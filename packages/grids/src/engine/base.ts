@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { open, stat, statfs, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   AUDIT_ID,
   bootstrap,
@@ -41,6 +42,7 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { type OwnOperation, ownStatement } from "./own";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
+import { checkSchemaStatements, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl, tableLifetimeSchemaGuard } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
@@ -91,11 +93,11 @@ export class GridsBase {
   static async create(host: Host, name: string, schema: BaseSchema, clock: () => string) {
     const checked = parseSchema(schema);
     checkSchemaGrowth(checked);
+    const batches = schemaBatches(bootstrap(checked));
     const store = await host.create(name);
-    // A fresh object is not published yet. rsql accepts at most 100 statements per turn;
+    // A fresh object is not published yet. Bound each turn by rsql's statement and request byte limits;
     // format/schema are the final marker, so an interrupted bootstrap never opens as a usable base.
-    const statements = bootstrap(checked);
-    for (let at = 0; at < statements.length; at += 100) await store.transaction(statements.slice(at, at + 100));
+    for (const batch of batches) await store.transaction(batch);
     return new GridsBase(store, checked, clock);
   }
 
@@ -572,8 +574,27 @@ export class GridsBase {
     const before = this.encode(t, this.computeRow(t, userFields));
     const row = this.encode(t, this.computeRow(t, { ...userFields, ...patch }));
     const seq = t.rules.finalise?.sequenceField;
-    // Write only the patched fields and what they compute, so a concurrent writer's other fields survive.
-    const cols = Object.keys(row).filter((c) => c !== seq && (c in patch || row[c] !== before[c]));
+    // Equal values do not create a revision (or another event for an automation that writes them back).
+    const cols = Object.keys(row).filter((c) => {
+      if (c === seq || row[c] === before[c]) return false;
+      // JSON objects are unordered; list/person array order remains part of the stored value.
+      const next = row[c];
+      const prev = before[c];
+      if (jsonField(t.fields.find((f) => f.name === c)) && typeof next === "string" && typeof prev === "string")
+        return !isDeepStrictEqual(JSON.parse(next), JSON.parse(prev));
+      return true;
+    });
+    if (!opts.finalize && cols.length === 0) {
+      // Still enter the guarded turn: a stale schema, retired generation or intervening write must refuse this too.
+      const [result] = await this.write(GRIDS, actor, [
+        { sql: `SELECT revision FROM ${q(table)} WHERE id = ?`, params: [id], mode: "query" },
+      ]);
+      const now = result!.data![0];
+      if (!now) throw new GridsDbError("not found", "not_found");
+      if (now.revision !== current.revision) throw new GridsDbError("the record changed since it was read", "changed");
+      if (current.state === "final") throw new GridsDbError("the record is finalised", "locked");
+      return;
+    }
     const set = cols.map((c) => `${q(c)} = ?`);
     const params: (string | number | null)[] = cols.map((c) => row[c] as string | number | null);
     // The row must still be the one this write was computed from (values only Grids computes depend on it).
@@ -1054,6 +1075,7 @@ export async function rebuildImport(
       if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
       schema = parseSchema(JSON.parse(meta.schema ?? "null"));
       checkSchemaGrowth(schema);
+      checkSchemaStatements(bootstrap(schema));
     } catch (e) {
       if (e instanceof GridsDbError) throw e;
       throw new GridsDbError(`invalid base metadata: ${(e as Error).message}`, "import");
@@ -1308,7 +1330,7 @@ function checkImportCells(src: Database, table: string, columns: string[], chars
   const sums = columns.map((col) => `coalesce(length(CAST(${q(col)} AS BLOB)), 0)`);
   const maxima = columns.map((col, i) => `max(length(${q(col)})) AS c${i}`);
   const row = src
-    .query<Record<string, bigint | null>, []>(`SELECT max(${sums.join(" + ")}) AS bytes, ${maxima.join(", ")} FROM ${q(table)}`)
+    .query<Record<string, bigint | null>, []>(`SELECT max(${sumSql(sums)}) AS bytes, ${maxima.join(", ")} FROM ${q(table)}`)
     .get()!;
   if (row.bytes !== null && row.bytes! > BigInt(GRIDS_QUERY_BYTES))
     throw new GridsDbError(`imported row in ${table} exceeds the SQL response budget`, "import");

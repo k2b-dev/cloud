@@ -35,7 +35,7 @@ bare look as the result.
 | `frame`, `list-detail`, `mail`, `actions` | hero (1), marks and one data picture per row (3), tinted head of the open entry (5), two-column detail on a large screen (12) |
 | `table`, `filtered-table`, `states` | hero with its trend (1), marks and a data column (3), the screen filled with real data, a context column on a large screen (12) |
 | `record`, `record-groups`, `record-scroll` | tinted object head with sign and key facts (5), people beside what they did (3) |
-| `form`, `form-detail`, `settings` | the object's tinted head (5); settings as `Setting` rows (10) |
+| `form`, `form-detail`, `form-head-action`, `settings` | the object's tinted head (5); settings as `Setting` rows (10) |
 | `dialogs`, `content` | marks and people in rows (3), a large screen that uses its room (12) |
 
 Each rebuilt recipe carries its screen brief (look.md, "Write the screen
@@ -195,6 +195,26 @@ in its words. Its `foot` saves with the page's one primary, "Termin anlegen".
   gives way to it.
 - On the phone the form is the page; `back` leads to the list.
 - States: `errors`, `saving`.
+
+## form-head-action.tsx: the main action in the head, on the phone in the foot
+
+![form with its action in the head at 1440 px](../images/form-head-action-1440.png)
+![form with its action in the fixed foot at 390 px](../images/form-head-action-390.png)
+
+An edit page whose "Speichern" stands at the top right of the page's head
+on a wide screen, whatever scrolls, and fixed at the bottom of the
+phone's window. The head's "Abbrechen" and "Speichern" are
+`Button wideOnly`; the pane's `foot` holds the same two buttons with
+`footPhoneOnly` and `footFixed`.
+
+- Each width shows the action once: the head's buttons give way under
+  768 px, the foot is not drawn from 768 px on. The stylesheet chooses,
+  so the server's picture is the live one and nothing moves across
+  768 px.
+- Use it where the page's main action belongs at the top of a wide
+  screen; a form whose buttons end it on every width takes a plain
+  `foot` (`form.tsx`).
+- States: `saving` (both buttons turn).
 
 ## row-box.tsx: an editor for rows of several fields
 
@@ -425,6 +445,24 @@ too); `empty` says "Keine offenen Rechnungen." in place of the table, and
 
 - The lead says the one thing; the rest are facts, which leave on the phone.
 - A deed per row is a `Button variant="text"` in its own last column.
+
+## table-expand.tsx: a table whose row unfolds
+
+![table with an open row at 1440 px](../images/table-expand-1440.png)
+![table with an open row at 390 px](../images/table-expand-390.png)
+
+Articles with their stock: `Table` with `rowKey`, `virtual` and `expand`.
+`expand.content(row)` shows the stock per warehouse under the open row as
+`Facts` with a `total`, and one deed (`Umbuchen`). The chevron at the start
+of the first cell opens and closes the row; on the phone it stands at the
+row's end. The rows open no page of their own, so a press anywhere on a row
+unfolds it too. One row is open at a time, Escape folds it, and the row and
+the rows above it stay where they are. `open` and `onOpenChange` keep the
+open row in the app's hands, so it can stand in the address.
+
+- Put into the details what belongs to the row but does not fit a column:
+  places, positions, a short history. A whole record opens as its own page.
+- Rows without details leave out their chevron with `when(row)`.
 
 ## filtered-table.tsx: a table people filter, sort and group
 

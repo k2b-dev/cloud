@@ -233,11 +233,10 @@ export function pageSuite(host: Host) {
       ]);
     });
 
-    test("however many products the lists hold, their examples stay one statement", async () => {
-      // 17 lists of 2 inputs and 62 products: 1,054 products, more than SQLite takes as arguments of one call. rsql
-      // refuses to create a table that wide (its rules trigger is longer than rsql takes as one statement), so there each
-      // of the 17 lists has 4 products.
-      const each = host.kind === "rsql" ? 4 : 62;
+    test("products across 17 lists take their examples in one statement with one JSON argument", async () => {
+      // Both hosts enforce the same generated-SQL budget. 17 lists with 62 products exceed the 64 KiB rules-trigger
+      // limit before this read runs; four products per list exercise the query using a schema accepted by both hosts.
+      const each = 4;
       const products = Array.from({ length: each }, (_, i) => ({
         name: `p${i}`,
         type: "decimal" as const,
@@ -260,6 +259,8 @@ export function pageSuite(host: Host) {
       const statements = spyOn(base.store, "query");
       const filled = await listProducts(base, "wide", 2);
       expect(statements).toHaveBeenCalledTimes(1);
+      expect(statements.mock.calls[0]?.[1]).toHaveLength(1);
+      expect(JSON.parse(String(statements.mock.calls[0]?.[1]?.[0]))).toHaveLength(17 * each);
       statements.mockRestore();
       expect(filled.find((p) => p.list === "l16" && p.column === `p${each - 1}`)?.rows).toEqual([
         [17, 3],

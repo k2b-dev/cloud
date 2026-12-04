@@ -36,7 +36,10 @@ test("the phone is one query, `not all and (min-width: 768px)`, so a fractional 
   root.walkAtRules("media", (rule) => {
     media.push(rule.params);
   });
-  expect(media.filter((params) => /width/.test(params))).toEqual(media.filter((params) => params === "not all and (min-width: 768px)"));
+  // A host's bar (Cloud's phone bar) shows under 48rem, which a browser font other than 16 px moves away from 768px.
+  // The rules that hand a part to that bar, or keep it where no such bar shows, use its edge: a query and its complement.
+  const edges = ["not all and (min-width: 768px)", "not all and (min-width: 48rem)", "(min-width: 48rem)"];
+  expect(media.filter((params) => /width/.test(params))).toEqual(media.filter((params) => edges.includes(params)));
   expect(media.filter((params) => /max-width/.test(params))).toEqual([]);
 });
 
@@ -163,7 +166,10 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // toast region writes its height on the page's root (`--k2-stack-toasts`), so the tray leaves it room above itself; the
 // tray writes what of its pane stands above the part of the window on screen (`--k2-tray-panned`), and core writes that
 // part's height on the toast region with the keyboard's inset (`--visual-viewport-height`)
+// a toast region writes how far its toasts rise above the bars at the bottom of a column on a wide screen on its
+// workspace (`--k2-stack-column`, tray-stack.ts)
 const foreignVariables = new Set([
+  "--k2-stack-column",
   "--k2-stack-tray",
   "--k2-stack-toasts",
   "--k2-tray-panned",

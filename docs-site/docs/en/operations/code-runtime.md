@@ -43,6 +43,13 @@ secret HTTP, then act ([example](/en/docs/platform/code-sdk#webhooks-without-sig
 Keep the shared runner, NATS, Postgres and Valkey healthy; request
 capacity competes with scheduled runs and authoring checks.
 
+Host navigation can read a resource's Code pages through
+[`core.code.owner.pages`](/en/docs/platform/code-page#list-a-resources-code-pages).
+Deploy Core and host applications from the same release before consuming this
+query. It reads checked metadata and current permissions without using a
+runner slot. There are no new settings or migrations. A host should read it
+once per request and offer reload when Core or the owner provider is unavailable.
+
 A page response is HTML, at most 128 KiB, in the same runner response budget.
 Core never serves it as a document of the Cloud origin: it puts the HTML into a
 sandboxed `srcdoc` frame (`allow-scripts allow-forms`, no `allow-same-origin`, no `allow-modals`)
