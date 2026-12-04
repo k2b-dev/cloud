@@ -1,5 +1,13 @@
 import { AccessEntrySchema, CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema, PrincipalSchema } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, getLocale, jsonResponse, respond } from "@k2b/cloud/server";
+import {
+  type AuthContext,
+  auth,
+  getLocale,
+  jsonResponse,
+  REQUEST_IDLE_TIMEOUT_SECONDS,
+  respond,
+  setRequestTimeout,
+} from "@k2b/cloud/server";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -7,6 +15,7 @@ import { z } from "zod";
 import { app } from "../config";
 import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
 import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, updateBase } from "../v2/bases";
+import { GRIDS_RSQL_BUDGETS } from "../v2/platform-store";
 import { setGroups } from "../v2/tables";
 import v2TablesApi from "./v2-tables";
 import { v } from "./validator";
@@ -56,6 +65,10 @@ const BaseSchema = z.object({
 const BaseListSchema = z.array(BaseSchema.pick({ id: true, name: true, icon: true, color: true, updatedAt: true }));
 const GroupsSchema = z.object({ version: z.number().int().min(0), groups: z.array(GroupSchema).max(50) }).strict();
 const NameSchema = z.object({ name: z.string().min(1).max(200) });
+const CreateSchema = NameSchema.extend({
+  template: z.enum(["rechnungen", "inventar", "belege", "termine", "projekte", "crm"]).optional(),
+  examples: z.boolean().optional(),
+});
 /** Name, icon and colour of a base; each is optional, one is needed. */
 const IdentitySchema = z
   .object({
@@ -100,11 +113,31 @@ const v2BasesApi = new Hono<AuthContext>()
     "/",
     describeRoute({
       tags: ["Grids v2:Base"],
-      summary: "Create an empty base; the caller manages it",
-      responses: { 200: jsonResponse(BaseSchema, "The new base"), ...errors },
+      summary: "Create a blank base or install a template, optionally with examples; the caller manages it",
+      responses: {
+        200: jsonResponse(BaseSchema, "The new base"),
+        503: jsonResponse(ErrorResponseSchema, "Installation failed; try again"),
+        ...errors,
+      },
     }),
-    v("json", NameSchema),
-    async (c) => respond(c, await createBase(c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+    v("json", CreateSchema),
+    async (c) => {
+      const input = c.req.valid("json");
+      // Allow the installation deadline and the final response read; keep the shared socket's ordinary timeout afterwards.
+      if (input.template) setRequestTimeout(c, (2 * GRIDS_RSQL_BUDGETS.statementMs) / 1000);
+      try {
+        return respond(
+          c,
+          await createBase(
+            input,
+            { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+            { signal: c.req.raw.signal },
+          ),
+        );
+      } finally {
+        if (input.template) setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+      }
+    },
   )
   .get(
     "/:id",
