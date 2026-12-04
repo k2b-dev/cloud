@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import { ssr } from "../../../config";
 import type { GridsBase, Row } from "../../../engine/base";
 import type { Table } from "../../../engine/model";
-import { cursorOf, type PageCursor, tablePage } from "../../../engine/page";
+import { cursorOf, PAGE_MAX, type PageCursor, tablePage } from "../../../engine/page";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase, openEngine, type V2Base } from "../../../v2/bases";
 import { people } from "../../../v2/people";
@@ -15,6 +15,7 @@ import { dayOf } from "../calendar/calendar-model";
 import type { Base } from "../model";
 import { type ViewTable, viewTable } from "../record-values";
 import { pageQueryOf, type TableListState, type TableQuery, tableQuery } from "../table/query";
+import { boardOf, COLUMN_CARDS } from "./board";
 import { viewMessages } from "./messages";
 import ViewScreen from "./ViewScreen.island";
 import { ART } from "./view-address";
@@ -91,8 +92,9 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   const kind = wanted === "calendar" && !display.calendar.start ? "table" : wanted;
   const writable = hasPermission(base.data.permission, "write");
   const shown = viewTable(table, engine.data.schema.tables, engine.data.schema.version, writable);
-  // no full-text search: a view's pages show no search field, so `q` filters nothing out of sight
-  const list = tableQuery(baseId, shown, locale, {}, { search: false });
+  // no full-text search: a view's pages show no search field, so `q` filters nothing out of sight; tiles group only by a
+  // choice (a board's columns), a calendar not at all
+  const list = tableQuery(baseId, shown, locale, {}, { search: false, groups: kind === "tiles" ? "choices" : kind !== "calendar" });
   const viewQuery = view?.config.query ?? "";
   // An address that holds the state (`stand=eigen`, or filters of its own) shows it, also emptied; one that names only
   // the view opens the view's query, and the page then writes that query into the address (ViewScreen). The state keeps
@@ -176,8 +178,9 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   const locale = getLocale(c);
   const { t } = viewMessages.resolve([locale]);
   const params = new URL(c.req.url).searchParams;
-  // tiles and calendars show no groups
-  const query = { ...pageQueryOf(opened.shown, opened.state), group: undefined };
+  const listed = pageQueryOf(opened.shown, opened.state);
+  // tiles show groups only as a board's columns, calendars none
+  const query = { ...listed, group: undefined };
   const summaries = (counts: { total: number; open?: number }) => viewTabs(opened, t.wholeTable, counts);
   const context = (page: { titles: RecordsContext["titles"] }, named: Map<string, { name: string }>): RecordsContext => ({
     baseId: opened.base.id,
@@ -198,6 +201,28 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
     writable: opened.writable,
     liveCursor,
   };
+
+  // tiles grouped by a choice: a board, every column's first cards with every column's count and sums in one statement
+  const columns = opened.table.fields.find((field) => field.name === listed.group && field.type === "select");
+  if (opened.kind === "tiles" && columns) {
+    const boardQuery = { ...listed, group: columns.name, perGroup: COLUMN_CARDS, limit: PAGE_MAX };
+    const page = await tablePage(opened.engine, opened.table.name, boardQuery);
+    const named = await people(personIds(opened.table, page.rows));
+    const board = boardOf(page, context(page, named), boardQuery, {
+      without: (field) => t.without({ field }),
+      year: new Date().getFullYear(),
+    });
+    return () => (
+      <Layout c={c} fullWidth ui="v2" headTitle="page" title={opened.table.label}>
+        <ViewScreen
+          {...common}
+          views={summaries({ total: page.total, open: page.matching })}
+          kind="tiles"
+          board={{ board, matching: page.matching, total: page.total }}
+        />
+      </Layout>
+    );
+  }
 
   if (opened.kind === "tiles") {
     // "Weitere zeigen" in a new tab: the page after the record the address names (`nach`)

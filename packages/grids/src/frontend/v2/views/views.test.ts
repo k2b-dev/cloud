@@ -60,7 +60,7 @@ describe("a table's display", () => {
     expect(defaultDisplay(parts)).toEqual({
       title: "name",
       facts: [],
-      tiles: { picture: "foto", fields: ["art_nr", "bestand", "preis"], choice: "lagerort" },
+      tiles: { picture: "foto", fields: ["art_nr", "bestand", "preis"], choice: "lagerort", sum: null },
       calendar: { start: "lieferung", end: null, color: "lagerort" },
     });
   });
@@ -69,13 +69,13 @@ describe("a table's display", () => {
     const stored = {
       title: "gone",
       facts: ["bestand", "bestand", "foto"],
-      tiles: { picture: "name", fields: ["art_nr"], choice: "lagerort" },
+      tiles: { picture: "name", fields: ["art_nr"], choice: "lagerort", sum: null },
       calendar: { start: "lieferung", end: "annahme", color: "bestand" },
     };
     expect(displayOf(parts, stored)).toEqual({
       title: null,
       facts: ["bestand"],
-      tiles: { picture: null, fields: ["art_nr"], choice: "lagerort" },
+      tiles: { picture: null, fields: ["art_nr"], choice: "lagerort", sum: null },
       calendar: { start: "lieferung", end: "annahme", color: null },
     });
     const good = defaultDisplay(parts);
@@ -147,5 +147,16 @@ describe("records as tiles and calendar entries", () => {
     expect(valueText(field("lieferung"), "2026-12-04", ctx)).toBe("04.12.2026");
     expect(valueText(field("monteur"), "account:1", ctx)).toBe("Jonas Berg");
     expect(valueText(field("notiz"), "", ctx)).toBe("");
+  });
+});
+
+describe("a board's column sum", () => {
+  test("is none by default, sums a number, money or sum field, and no other", () => {
+    expect(defaultDisplay(parts).tiles.sum).toBeNull();
+    expect(displayOf(parts, { tiles: { sum: "preis" } }).tiles.sum).toBe("preis");
+    expect(displayOf(parts, { tiles: { sum: "name" } }).tiles.sum).toBeNull();
+    const display = defaultDisplay(parts);
+    expect(displayIssue(parts, { ...display, tiles: { ...display.tiles, sum: "bestand" } })).toBeNull();
+    expect(displayIssue(parts, { ...display, tiles: { ...display.tiles, sum: "lagerort" } })).toContain("tiles.sum");
   });
 });

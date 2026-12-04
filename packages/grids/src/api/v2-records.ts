@@ -5,6 +5,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { PER_GROUP_MAX } from "../engine/page";
 import { CHANGES_PAGE_MAX, recordChanges } from "../v2/record-views";
 import {
   createRecord,
@@ -60,6 +61,10 @@ const PageQuerySchema = z
       .object({ field: name, from: z.string().min(10).max(40), until: z.string().min(10).max(40) })
       .strict()
       .optional(),
+    /** With `group`: at most this many records of each group (a board's columns); with `after`, that one group goes on. */
+    perGroup: z.number().int().min(1).max(PER_GROUP_MAX).optional(),
+    /** With `group`: that one group only (a board's column from its start), beside the filters, not counted with them. */
+    inGroup: z.object({ key: scalar }).strict().optional(),
     limit: z.number().int().min(1).max(1000).optional(),
   })
   .strict();

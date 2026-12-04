@@ -34,6 +34,16 @@ export default ssr<AuthContext>(async (c) => {
   const titles = Object.fromEntries(
     Object.entries(view.data.titles).map(([field, title]) => [field, { [String(view.data.record?.[field] ?? "")]: title }]),
   );
+  // a new record takes a choice's option its address names, as a board's "+" in a column asks (`?status=Offen`)
+  const params = new URL(c.req.url).searchParams;
+  const start = Object.fromEntries(
+    view.data.record === null
+      ? view.data.table.fields.flatMap((field) => {
+          const value = params.get(field.name);
+          return field.type === "select" && value !== null && field.options.includes(value) ? [[field.name, value]] : [];
+        })
+      : [],
+  );
   const title = view.data.record ? recordTitle(table, view.data.record, titles) : t.newRecordTitle({ record: table.recordName });
   return () => (
     <Layout c={c} fullWidth ui="v2" title={`${title} · ${table.name}`}>
@@ -41,6 +51,7 @@ export default ssr<AuthContext>(async (c) => {
         base={base}
         table={table}
         record={view.data.record}
+        start={start}
         titles={view.data.titles}
         people={view.data.people}
         history={view.data.history}

@@ -2009,7 +2009,20 @@ describe("Grids v2 base directory", () => {
       return result.data;
     };
     const version = must(await addTable(id, { version: created.data.schemaVersion, name: "Notizen" }, anna.caller)).schemaVersion;
-    must(await changeFields(id, "notizen", { version, fields: [{ id: "text", name: "Text", type: "text" }] }, anna.caller));
+    must(
+      await changeFields(
+        id,
+        "notizen",
+        {
+          version,
+          fields: [
+            { id: "text", name: "Text", type: "text" },
+            { id: "stufe", name: "Stufe", type: "select", options: ["a", "b"] },
+          ],
+        },
+        anna.caller,
+      ),
+    );
     const accountId = crypto.randomUUID();
     await sql`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${accountId}::uuid, 'Grids v2 Leser', 'standalone')`;
     must(
@@ -2045,6 +2058,23 @@ describe("Grids v2 base directory", () => {
       expect(((await empty.json()) as { record: { text: unknown } }).record.text).toBeNull();
       const wrong = await call(["grids:write"], "", { values: { text: { a: 1 } } });
       expect([wrong.status, ((await wrong.json()) as { code: string }).code]).toEqual([400, "VALUE"]);
+      // A board's column read from its start (`inGroup`) is the page's own bound beside the person's filters: it reads
+      // with the 20 filters a view may hold, and a 21st filter is still refused
+      must(await createRecord(id, "notizen", { text: "Notiz a", stufe: "a" }, anna.caller));
+      must(await createRecord(id, "notizen", { text: "Notiz b", stufe: "b" }, anna.caller));
+      const twenty = Array.from({ length: 20 }, () => ({ field: "text", contains: "Notiz" }));
+      const column = await call(["grids:read"], "/query", {
+        filters: twenty,
+        group: "stufe",
+        inGroup: { key: "b" },
+        perGroup: 20,
+        limit: 20,
+      });
+      expect(column.status).toBe(200);
+      expect(((await column.json()) as { rows: { text: string }[] }).rows.map((row) => row.text)).toEqual(["Notiz b"]);
+      const more = await call(["grids:read"], "/query", { filters: [...twenty, twenty[0]], group: "stufe", inGroup: { key: "b" } });
+      expect(more.status).toBe(400);
+      expect((await call(["grids:read"], "/query", { inGroup: { key: "b" } })).status).toBe(400);
     } finally {
       await writeKey("grids.v2_preview", false);
       await invalidateSettingsCache(["grids.v2_preview"]);

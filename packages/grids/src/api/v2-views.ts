@@ -28,7 +28,8 @@ const DisplaySchema = z
   .object({
     title: field,
     facts: z.array(name).max(3),
-    tiles: z.object({ picture: field, fields: z.array(name).max(3), choice: field }).strict(),
+    // `sum` came with the board; a client that does not know it yet sends none
+    tiles: z.object({ picture: field, fields: z.array(name).max(3), choice: field, sum: field.default(null) }).strict(),
     calendar: z.object({ start: field, end: field, color: field }).strict(),
   })
   .strict();
