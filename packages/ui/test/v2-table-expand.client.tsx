@@ -5,10 +5,17 @@ import { Facts, Pane, Table, Workspace } from "../src/v2";
 type Article = { id: string; name: string; stock: number; places: number };
 declare global {
   interface Window {
-    __expandTableConfig: { linked: boolean };
+    /** `paging`: the rows come in pages of 50 up to 200, without `virtual`, as a query's pages do. */
+    __expandTableConfig: { linked: boolean; paging?: boolean };
     /** The boxes a page began to observe inside a ResizeObserver delivery. */
     __observedInDelivery: string[];
-    __expandTable: { opened: (string | undefined)[]; grow: (count: number) => void; places: (id: string, places: number) => void };
+    __expandTable: {
+      opened: (string | undefined)[];
+      grow: (count: number) => void;
+      places: (id: string, places: number) => void;
+      /** How many pages were asked for. */
+      loads: () => number;
+    };
   }
 }
 
@@ -27,10 +34,20 @@ render(() => {
   // A virtual table makes every row before it is mounted, as on the server; the test grows it to 10,000 rows after.
   const [rows, setRows] = createSignal<Article[]>(articles(50));
   const opened: (string | undefined)[] = [];
+  const [loadingMore, setLoadingMore] = createSignal(false);
+  let loads = 0;
+  const loadMore = async () => {
+    loads += 1;
+    setLoadingMore(true);
+    await new Promise((done) => setTimeout(done, 50));
+    setRows(articles(Math.min(200, rows().length + 50)));
+    setLoadingMore(false);
+  };
   window.__expandTable = {
     opened,
     grow: (count) => setRows(articles(count)),
     places: (id, places) => setRows((all) => all.map((row) => (row.id === id ? { ...row, places } : row))),
+    loads: () => loads,
   };
   return (
     <Workspace>
@@ -39,7 +56,8 @@ render(() => {
           label="Articles"
           rows={rows()}
           rowKey={(row) => row.id}
-          virtual={{ restoreKey: "expand-rows" }}
+          virtual={config.paging ? undefined : { restoreKey: "expand-rows" }}
+          paging={config.paging ? { hasMore: () => rows().length < 200, loadingMore, error: () => null, loadMore } : undefined}
           open={config.linked ? (row) => ({ href: `#${row.id}` }) : undefined}
           expand={{
             // every tenth article has nothing to show

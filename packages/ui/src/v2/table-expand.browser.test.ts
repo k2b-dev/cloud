@@ -16,7 +16,7 @@ beforeAll(async () => {
 }, launchHookMs);
 afterAll(async () => browser?.close());
 
-const withPage = async (width: number, linked: boolean, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, linked: boolean, run: (page: Page) => Promise<void>, paging = false) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -43,12 +43,14 @@ const withPage = async (width: number, linked: boolean, run: (page: Page) => Pro
           }
         };
       },
-      { linked },
+      { linked, paging },
     );
     await page.addScriptTag({ content: client });
     await settled(page);
-    await page.evaluate(() => window.__expandTable.grow(10_000));
-    await settled(page);
+    if (!paging) {
+      await page.evaluate(() => window.__expandTable.grow(10_000));
+      await settled(page);
+    }
     await run(page);
     // A box first observed inside a delivery can stay undelivered, which WebKit reports now and then as a loop error.
     expect(await page.evaluate(() => window.__observedInDelivery)).toEqual([]);
@@ -263,5 +265,45 @@ for (const width of [1440, 390]) {
       await page.waitForFunction(() => location.hash === "#a3");
       expect(await detail(page)).toEqual({ count: 0 });
     });
+  });
+  test(`expandable Table at ${width} with paging: the open row stays open while pages load, and opens at the end`, async () => {
+    await withPage(
+      width,
+      false,
+      async (page) => {
+        const watched = ["a0", "a1", "a2", "a3"];
+        const before = await tops(page, watched);
+        await chevron(page, "a3").click();
+        await settled(page);
+        expect(await tops(page, watched)).toEqual(before);
+        expect(await detail(page)).toMatchObject({ count: 1, key: "a3", underRow: true, nextUnder: true, edge: true });
+        // the pages load as the end comes near; the details of the first page stay open
+        for (let turn = 0; turn < 40 && (await chevron(page, "a198").count()) === 0; turn++) await scrollTo(page, 10_000_000);
+        expect(await chevron(page, "a198").count()).toBe(1);
+        expect(await page.evaluate(() => window.__expandTable.loads())).toBe(3);
+        expect(await made(page)).toBeLessThan(60);
+        expect(await page.evaluate(() => window.__expandTable.opened)).toEqual(["a3"]);
+        await scrollTo(page, 0);
+        expect(await detail(page)).toMatchObject({ count: 1, key: "a3", underRow: true, nextUnder: true });
+        // the row before the last one opens under it at the end of the last page
+        await scrollTo(page, 10_000_000);
+        const end = await tops(page, ["a198"]);
+        await chevron(page, "a198").click();
+        await settled(page);
+        expect(await tops(page, ["a198"])).toEqual(end);
+        expect(await detail(page)).toMatchObject({ count: 1, key: "a198", underRow: true, nextUnder: true });
+        await scrollTo(page, 10_000_000);
+        const shown = await page.evaluate(
+          ({ root, scroller }) => {
+            const view = document.querySelector(scroller)!.getBoundingClientRect();
+            const item = document.querySelector(`${root} .k2-row-detail`)!.closest("tr, .k2-row-detail-item")!.getBoundingClientRect();
+            return item.top >= view.top && item.bottom <= view.bottom + 1;
+          },
+          { root, scroller },
+        );
+        expect(shown).toBe(true);
+      },
+      true,
+    );
   });
 }

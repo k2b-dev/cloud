@@ -334,10 +334,13 @@ export const useVirtualRows = (options: {
   // Held on scroll and on focus, never in an effect: one that ran after rows changed but before the place is kept
   // would hold the moved row where it stands now.
   let held: { key: unknown; start: number }[] = [];
+  // the scroller's offset when the place was held
+  let heldAt: number | undefined;
   const inSight = () => (options.root()?.getClientRects().length ?? 0) > 0;
   const hold = (offset = scroller?.scrollTop) =>
     untrack(() => {
       held = [];
+      heldAt = offset;
       if (!options.key || offset === undefined || !scroller || !inSight()) return;
       const top = offset - origin;
       if (top <= 0) return;
@@ -383,7 +386,12 @@ export const useVirtualRows = (options: {
         const index = positions().get(place.key);
         if (index === undefined) continue;
         const moved = starts()[index]! - place.start;
-        return moved ? scroller.scrollTop + moved : undefined;
+        if (!moved) return undefined;
+        // Count from where the place was held. A layout in the middle of the change can shorten the list for a moment
+        // (an open row's details that move from far above to a row at the end), and the browser then pulls the offset
+        // back; that pull would move the held row. A scroll since the hold is still waiting for its frame (`frame`):
+        // then the offset is the person's and counts.
+        return (heldAt !== undefined && !frame ? heldAt : scroller.scrollTop) + moved;
       }
     });
   const read = () => {
