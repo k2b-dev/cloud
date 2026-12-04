@@ -10,11 +10,11 @@ import {
   UserSchema,
 } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
+import { loadCodeOwnerPages } from "@k2b/cloud/ssr/code-page/owner-pages";
 import { Hono } from "hono";
 import { compileCapabilities, invokeCompiledCapability } from "../../../../scripts/fixtures/code-platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { loadCodeOwnerPages } from "../../../cloud/src/ssr/code-page/owner-pages";
 import { aiCapabilities } from "../capabilities";
 import { type CodeContext } from "./access";
 import { chatPageManifest } from "./chat-pages.test-fixture";
