@@ -1,4 +1,5 @@
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, Dialog, Input, Menu, type MenuEntry, Notice, SegmentedControl, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import type { ItemTemplateKind, SpaceItem, SpaceItemTemplate } from "@/contracts";
@@ -257,7 +258,7 @@ export default function QuickCreate(props: {
         value={title()}
         onInput={setTitle}
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.isComposing) return;
+          if (event.key !== "Enter" || isComposingKey(event)) return;
           event.preventDefault();
           void submit();
         }}

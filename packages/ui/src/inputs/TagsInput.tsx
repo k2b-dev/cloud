@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createSignal, createUniqueId, type JSX, Show } from "solid-js";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import type { ValueFieldProps } from "./field-contract";
@@ -107,7 +108,7 @@ export function TagsInput(props: TagsInputProps): JSX.Element {
             props.onValueCommit?.(next);
             setFocused(false);
           }}
-          onKeyDown={(event) => event.key === "Enter" && (event.preventDefault(), event.currentTarget.blur())}
+          onKeyDown={(event) => event.key === "Enter" && !isComposingKey(event) && (event.preventDefault(), event.currentTarget.blur())}
         />
       </div>
       <Show when={props.name}>{(name) => <input type="hidden" name={name()} value={value().join(",")} />}</Show>

@@ -1,4 +1,5 @@
 import { documentNavigate } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createMemo, createSignal, createUniqueId, For, type JSX, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { dropdownPosition } from "../actions/Dropdown";
@@ -236,6 +237,7 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
   };
 
   const onPanelKeyDown = (event: KeyboardEvent) => {
+    if (isComposingKey(event)) return;
     const target = event.target as HTMLElement;
     const all = rows();
     const index = all.indexOf(target);

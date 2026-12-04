@@ -15,6 +15,7 @@ import {
   onMount,
   children as resolveChildren,
   Show,
+  sharedConfig,
   untrack,
   useContext,
 } from "solid-js";
@@ -1206,8 +1207,11 @@ export const StatusRow = (incoming: StatusRowProps) => {
 // ── Notice ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type NoticeBase = {
-  /** What it is: a note of a person, a summary by AI, something wrong, something waiting. */
-  tone: "note" | "ai" | "bad" | "warn";
+  /**
+   * What it is: a note of a person that asks for care (`note`, yellow), words to read that are no warning such as an
+   * internal note (`neutral`, grey), a summary by AI, something wrong, something waiting.
+   */
+  tone: "note" | "neutral" | "ai" | "bad" | "warn";
   /**
    * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
    * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
@@ -1258,7 +1262,7 @@ export type NoticeProps = NoticeBase &
     deeds?: FourActions;
   };
 
-const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
+const toneIcon = { note: "note", neutral: "info-circle", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
 let warnedDeedsBeside = false;
 
@@ -1575,7 +1579,10 @@ export type RecordNote = {
 };
 
 export type RecordHeadProps = {
-  /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
+  /**
+   * The name of the record, the page's heading. One line, cut with "…" where the head has no room; as a pane's `head`
+   * on the phone two lines, then "…". Its hint on hover says it whole.
+   */
   name: string;
   /**
    * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
@@ -1583,8 +1590,13 @@ export type RecordHeadProps = {
    */
   actions?: JSX.Element;
   /**
-   * As a pane's `head`: at most four facts under the name, each its label over its value, side by side without boxes
-   * or lines (two by two on the phone). What sums the record up; the rest stands in the page's `Facts`.
+   * As a pane's `head`: the facts that sum the record up (usually up to four) under the name, each its label over its
+   * value, side by side without boxes or lines; they fold to a second line where the room ends (each as wide as its
+   * words), on the phone two by two. Every value stands on the face line (24 px, centred): a word, a face (`Avatar`) and
+   * a control share it, so a face that comes and goes keeps its row's height. Every fact given shows; the rest of the record stands in the page's `Facts`. A head that scrolls
+   * away shows in its line the facts with a word or a number as far as they fit beside the name, whole, from the first.
+   * A fact that comes and goes while the page is open (who reads along) stays, with a quiet "–", where its row would
+   * move the content.
    */
   facts?: readonly RecordFact[];
   /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
@@ -1648,7 +1660,7 @@ export type RecordHeadProps = {
 /**
  * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
  * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
- * end, up to four facts (label over value), its one problem or note, and its tabs as the last line on the head's bottom edge.
+ * end, the facts that sum it up (label over value, usually up to four; more wrap), its one problem or note, and its tabs as the last line on the head's bottom edge.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
  */
 export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
@@ -1700,9 +1712,11 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
       waiting.delete(trigger);
     };
   };
+  // the server drew the row (hydration): its name keeps the height of that page (bar-fold.ts)
+  const served = sharedConfig.context !== undefined;
   onMount(() => {
     if (!row) return;
-    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts);
+    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts, served);
     watch = fold;
     for (const trigger of waiting.keys()) waiting.set(trigger, fold.offer(trigger));
     onCleanup(() => {
@@ -1786,7 +1800,7 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
         <Show when={props.meta}>
           <span class="k2-ohead-line-fact k2-ohead-line-meta">{props.meta}</span>
         </Show>
-        <For each={props.facts?.slice(0, 4).filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
+        <For each={props.facts?.filter((fact) => typeof fact.value === "string" || typeof fact.value === "number")}>
           {(fact) => (
             <span class="k2-ohead-line-fact">
               <Show when={fact.status} fallback={<span class="k2-ohead-line-label">{fact.label}</span>}>
@@ -1816,7 +1830,11 @@ const RecordHeadBlock = (
 ) => {
   // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
   const head = useHeadFold(
-    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)", end: ":scope > .k2-ohead-end" },
+    {
+      start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)",
+      end: ":scope > .k2-ohead-end",
+      name: ":scope > .k2-ohead-name > .k2-record-title",
+    },
     () => props.actions,
   );
   const actions = head.deeds;
@@ -1826,7 +1844,9 @@ const RecordHeadBlock = (
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title">{props.name}</h1>
+          <h1 class="k2-record-title" title={props.name}>
+            {props.name}
+          </h1>
           <Show when={props.meta}>
             <span class="k2-ohead-meta">{props.meta}</span>
           </Show>
@@ -1841,7 +1861,7 @@ const RecordHeadBlock = (
       </div>
       <Show when={props.facts?.length}>
         <dl class="k2-ohead-facts">
-          <For each={props.facts?.slice(0, 4)}>
+          <For each={props.facts}>
             {(fact) => (
               <div class="k2-ohead-fact" data-wide-only={fact.wideOnly ? "" : undefined}>
                 <dt>{fact.label}</dt>

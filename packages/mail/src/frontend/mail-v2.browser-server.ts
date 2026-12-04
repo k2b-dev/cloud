@@ -30,7 +30,8 @@ const buildIslands = () =>
       entrypoints: [entry],
       files: { [entry]: "export {};" },
       outdir: join(root, "islands"),
-      plugins: [createConfig({ dev: false, verbose: false, rootDir: root, componentRoots: [import.meta.dir] }).plugin()],
+      // Solid's development build, which warns about a computation without an owner (the launcher's guard, #5338)
+      plugins: [createConfig({ dev: true, verbose: false, rootDir: root, componentRoots: [import.meta.dir] }).plugin()],
     });
     if (!build.success) throw new AggregateError(build.logs, "Mail v2 islands failed");
     return join(root, "islands", "_ssr");
