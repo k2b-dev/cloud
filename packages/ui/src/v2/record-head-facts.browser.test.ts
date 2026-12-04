@@ -10,10 +10,12 @@ import { measureV2Layout } from "./testing";
 // A record's head shows every fact it is given (test/v2-record-head-facts.client.tsx): five as Mail's reader has them
 // wrap to a second line on a wide screen and stand two by two with a third row on the phone. Before, the head cut
 // after four without a word, and Mail's "Liest mit" was gone. Every value stands on the face line, so a face or a
-// control never changes a row's height. `RECORD_HEAD_SCREENSHOTS=<dir>` keeps light pictures (the fixture loads no
-// icon font, so the "+" of the tags shows no sign).
+// control never changes a row's height. The page loads Onest and the icon font: where the line folds depends on the
+// widths of the words, and the engines' fallback fonts differ by 30 px. `RECORD_HEAD_SCREENSHOTS=<dir>` keeps light
+// pictures.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const dist = resolve(import.meta.dir, "../../dist");
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
 const shots = process.env.RECORD_HEAD_SCREENSHOTS;
 
@@ -31,11 +33,21 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
-    await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
-    );
+    // the page's own fonts, so both engines lay the facts out with the same widths (their fallbacks differ by 30 px)
+    await page.route("http://record-head-facts.test/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      return path === "/"
+        ? route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+          })
+        : route.fulfill({ path: resolve(dist, `.${path}`) });
+    });
+    await page.goto("http://record-head-facts.test/");
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.fonts.check("500 13px Onest"))).toBe(true);
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
