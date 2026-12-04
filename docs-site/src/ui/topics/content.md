@@ -36,6 +36,12 @@ Words in one of the four type roles (meta, row, body, lead); emphasis is a weigh
 
 <Props of="Text" />
 
+### VisuallyHidden
+
+Words only for assistive technology: a screen reader reads them where they stand, the screen shows nothing and the layout stays. For words that complete a name the screen gives by place, such as "Belege offen" after a count, or a column head whose column shows no words of its own; never for an action or words a sighted person needs. A control names itself (`Button label`, `Check labelHidden`).
+
+<Props of="VisuallyHidden" />
+
 ### Prose
 
 Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images. A Markdown table reads like a small table: cells 12 px apart on the text edge, the head as a Table head, a line between rows; a column aligned right (`--:`) holds numbers in tabular figures. With `compact`, for short text a person wrote such as a comment, a table shows its rows as lines of text instead and a heading is no larger than the text; links and inline code stay. As a part of a column it stands on the column's edge; inside an entry, such as a row's line or a comment drawn in a `Canvas`, it takes no edge of its own and starts on the entry's text edge.

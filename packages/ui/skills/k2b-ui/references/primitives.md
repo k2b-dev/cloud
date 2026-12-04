@@ -858,6 +858,24 @@ the status row (K1 holds for a one-line title).
 In a column it is a block with the text edge; in a bar or row it runs
 inline. Emphasis is a weight, never a size.
 
+### VisuallyHidden
+
+Words only for assistive technology: a screen reader reads them where
+they stand, the screen shows nothing, and the layout does not change.
+Use it for words that complete a name the screen gives by place, such
+as "Belege offen" after a count, or for a column head whose column
+shows no words of its own (the actions at a row's end). It is never a
+hiding place for an action, a link or words a sighted person needs.
+A control names itself: a button without words by its `label`, a
+`Check` whose row already says what it does by `labelHidden`. A change
+that happened goes through `announce`. Never write a hidden class
+yourself.
+
+```tsx
+<Row lines={["Lieferungen"]} meta={<>12<VisuallyHidden> Belege offen</VisuallyHidden></>} />
+<th scope="col"><VisuallyHidden>Mehr</VisuallyHidden></th>
+```
+
 ### Prose
 
 Reading text (14/22, measure 720): `markdown` (rendered safely: no images,

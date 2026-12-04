@@ -354,7 +354,8 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
               {/* k2b-ui gap: Setting (#4223): a switch at a row's end has no name of its own; the row already shows it. */}
               <Check
                 switch
-                label={<span class="k2-hidden-text">{label}</span>}
+                label={label}
+                labelHidden
                 checked={state.generalOn(type)}
                 disabled={!editable() || state.loading() || Boolean(row() && state.lastManagers().has(row()!.key))}
                 onChange={(value) => state.toggleGeneral(type, value)}
