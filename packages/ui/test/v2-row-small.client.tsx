@@ -5,7 +5,7 @@ import { Bar, FilterBar, List, Menu, Pane, RecordHead, Row, Steps, Tabs, Text, W
 import { defineListQuery, field, type ListQueryStateOf } from "../src/v2/list-query";
 
 // Small reports of the Warenfluss team about Row, Steps, RecordHead and Tabs (src/v2/row-small.browser.test.ts), one
-// screen each (`__k2Case`, set before the script runs):
+// screen each (`__k2RowScene`, set before the script runs):
 // - "record": a record's head, its steps and its rows one under the other (their left edges); rows with "…" at the
 //   end (its finger's area at the window's edge), rows whose title is a link, in rows of one, two and three lines (its
 //   focus ring), and rows with a time (the baseline of title and time);
@@ -15,7 +15,7 @@ import { defineListQuery, field, type ListQueryStateOf } from "../src/v2/list-qu
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __k2Case?: "record" | "block" | "tabs";
+    __k2RowScene?: "record" | "block" | "tabs";
   }
 }
 
@@ -100,7 +100,7 @@ const Views = () => {
           }
         />
       }
-      status={window.__k2Case === "block" ? <FilterBar query={query} state={state()} onChange={setState} /> : undefined}
+      status={window.__k2RowScene === "block" ? <FilterBar query={query} state={state()} onChange={setState} /> : undefined}
     >
       <Rows />
     </Pane>
@@ -114,7 +114,7 @@ render(
     <LocaleProvider locale="de">
       <Workspace>
         <Switch fallback={<Record />}>
-          <Match when={window.__k2Case === "block" || window.__k2Case === "tabs"}>
+          <Match when={window.__k2RowScene === "block" || window.__k2RowScene === "tabs"}>
             <Views />
           </Match>
         </Switch>

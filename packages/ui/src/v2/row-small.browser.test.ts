@@ -34,7 +34,7 @@ const withScene = async (width: number, scene: "record" | "block" | "tabs", run:
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
-    await page.evaluate((name) => (window.__k2Case = name), scene);
+    await page.evaluate((name) => (window.__k2RowScene = name), scene);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -98,6 +98,7 @@ for (const width of [1440, 390])
         const before = await place();
         for (let tab = 0; tab < 40 && !(await link.evaluate((element) => element === document.activeElement)); tab++)
           await page.keyboard.press("Tab");
+        await settled(page);
         expect(await link.evaluate((element) => element.matches(":focus-visible"))).toBe(true);
         expect(await place()).toEqual(before);
         const cuts = await link.evaluate((element) => {
