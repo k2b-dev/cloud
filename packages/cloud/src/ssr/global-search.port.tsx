@@ -4,7 +4,7 @@
    (SearchDialog, Seam with useGrip, ActionBar, Menu); the search itself is `createResourceSearch`. */
 import { dates } from "@k2b/stdlib";
 import { formatShortcut, toast } from "@k2b/ui";
-import { ActionBar, type ActionBarAction, Seam } from "@k2b/ui/v2";
+import { ActionBar, type ActionBarAction, Seam, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { SEARCH_LIST_MIN_PX } from "../_internal/app-workspace-state";
@@ -20,8 +20,6 @@ import type { ResultActionPhase } from "./global-search-approval";
 const LIST_DEFAULT_PX = 432;
 const LIST_NARROW_PX = 360;
 const narrowQuery = "(max-width: 1180px)";
-/** The v2 phone: below 768 px the dialog fills the screen and the preview is a second step. */
-const phoneQuery = "not all and (min-width: 768px)";
 
 const media = (query: string) => {
   const [matches, setMatches] = createSignal(typeof matchMedia === "function" && matchMedia(query).matches);
@@ -108,7 +106,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   const s = props.search;
   const tt = () => searchDialogMessages.resolve([s.locale()]).t;
   const t = s.t;
-  const phone = media(phoneQuery);
+  // the v2 phone: the dialog fills the screen and the preview is a second step
+  const phone = usePhone();
   const narrow = media(narrowQuery);
   const words = createMemo(() => queryWords(s.textQuery()));
   const [width, setWidth] = createSignal(props.listWidth);
