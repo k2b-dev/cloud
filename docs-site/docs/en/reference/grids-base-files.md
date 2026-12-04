@@ -124,19 +124,27 @@ record write within the normal 24-hour claim window. Uploading does not assign
 a file to a record or change its revision.
 
 Write is checked during preparation, review and every stream verb, including
-after receiving the body. `grids.max_file_size_mb` is checked at preparation
-and again before publication; lowering the setting can refuse an existing
-reservation with `FILE_TOO_LARGE`. The body must match its declared byte count.
+after receiving and storing the body. `grids.max_file_size_mb` is checked at
+preparation, storage and receipt; lowering the setting can refuse an existing
+reservation with `FILE_TOO_LARGE`. The receiver stops at the smaller of the
+installation limit and the declared byte count; excess bytes cancel the body
+immediately. A shorter body is also refused. The transport uses a write stream;
+the receiver buffers the file before passing it to the existing storage service.
 The static manifest uses the platform's safe-integer transport ceiling; the
 installation's setting remains the effective upload limit.
 
 Receipts and reservations expire after 24 hours. Retry the same metadata with
 the same idempotency key after a lost preparation response; query stream status
-after a lost write response. Concurrent writes serialize publication and return
-the committed receipt. Aborting a completed upload preserves its receipt.
+after a lost write response. Concurrent writes can store independently; their
+receipts serialize and return the committed result. Aborting a completed upload
+preserves its receipt. Completed retries and status calls do not renew the
+normal file claim. If it expires or is lost and a record write returns
+`FILE_UNCLAIMED`, upload the FileRef with a new idempotency key before retrying
+the record write; existing bytes deduplicate.
 Cancellation stops further receiving and storage steps; it does not remove
-a file already published. A schema change or generation switch before publication
-returns `FILE_UPLOAD_CHANGED`; prepare a new upload. A generation switch also
+a file already published. A schema change or generation switch before the receipt
+commits returns `FILE_UPLOAD_CHANGED`; prepare a new upload. Unused files left
+after a refusal follow the existing attachment cleanup lifecycle. A generation switch also
 invalidates earlier stream receipts. While v2 is disabled or a base is trashed,
 the capability finds no base.
 

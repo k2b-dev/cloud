@@ -15,6 +15,7 @@ import { createBase, deleteBase, openEngine } from "./bases";
 import { sweepFileUploads, v2FileActions } from "./file-capabilities";
 import * as fileService from "./files";
 import { readFile } from "./files";
+import { actorIdOf } from "./people";
 import { createRecord } from "./records";
 
 const fileTest = testFor("database", "valkey", "rsql", "nats");
@@ -151,7 +152,7 @@ describe("Grids v2 file capability", () => {
       const statements = await meter.during(async () => {
         written = await action.stream.write(prepared.stream, bodyOf(size), context);
       });
-      expect(statements).toHaveLength(11); // two checks on the same connection per tx; no SQL per body/chunk
+      expect(statements).toHaveLength(16); // admission, placement and receipt turns; no SQL per body/chunk
     } finally {
       await meter.close();
     }
@@ -175,6 +176,151 @@ describe("Grids v2 file capability", () => {
     expect(new Uint8Array(await new Response(download.stream()).arrayBuffer())).toEqual(
       new Uint8Array(await new Response(bodyOf(size)).arrayBuffer()),
     );
+  });
+
+  fileTest("a new idempotency key renews a lost claim while completed retries keep their receipt", async () => {
+    const { id, context, engine } = await base();
+    const prepared = must(await action.run(metadata(), context));
+    const saved = await action.stream.write(prepared.stream, bodyOf(), context);
+    const ref = saved.data.file!.ref;
+    const claims = must(
+      await fileService.checkFileRefs(
+        engine,
+        engine.schema.tables[0]!,
+        { scan: ref },
+        {
+          baseId: id,
+          actor: actorIdOf(context.actor),
+        },
+      ),
+    );
+    await fileService.redeemFileClaims(claims);
+    expect(await action.stream.status(prepared.stream, context)).toEqual({ state: "completed", result: saved });
+    expect(await action.stream.write(prepared.stream, bodyOf(), context)).toEqual(saved);
+    expect(await createRecord(id, "belege", { scan: ref }, callerOf(anna))).toMatchObject({
+      ok: false,
+      error: { code: "FILE_UNCLAIMED" },
+    });
+    const renewed = must(await action.run(metadata(), { ...context, idempotencyKey: testUuid() }));
+    expect((await action.stream.write(renewed.stream, bodyOf(), context)).data.file?.ref).toBe(ref);
+    expect(must(await createRecord(id, "belege", { scan: ref }, callerOf(anna))).record.id).toBeGreaterThan(0);
+    expect(await engine.store.query("SELECT count(*) AS n FROM grids_files")).toEqual([{ n: 1 }]);
+  });
+
+  fileTest("file byte storage leaves no idle transaction or base row lock", async () => {
+    const { id, context, engine } = await base();
+    const prepared = must(await action.run(metadata(), context));
+    let entered!: () => void;
+    let release!: () => void;
+    const storing = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const store = fileService.storeUploadedFile;
+    const pause = spyOn(fileService, "storeUploadedFile").mockImplementation(async (...args) => {
+      const actual = args[1].stageFileChunk.bind(args[1]);
+      const stage = spyOn(args[1], "stageFileChunk").mockImplementation(async (...chunk) => {
+        await actual(...chunk);
+        entered();
+        await gate;
+      });
+      try {
+        return await store(...args);
+      } finally {
+        stage.mockRestore();
+      }
+    });
+    const writing = action.stream.write(prepared.stream, bodyOf(), context);
+    const caught = writing.catch((error: unknown) => error);
+    await storing;
+    try {
+      const [pool] = await sql<{ idle: number }[]>`SELECT count(*)::int AS idle FROM pg_stat_activity
+        WHERE datname=current_database() AND state='idle in transaction'`;
+      expect(pool?.idle).toBe(0);
+      await sql.begin(async (tx) => {
+        expect(await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
+      });
+      await action.stream.abort(prepared.stream, context);
+    } finally {
+      release();
+      await caught;
+      pause.mockRestore();
+    }
+    expect(await caught).toMatchObject({ code: "CONFLICT" });
+    expect(await action.stream.status(prepared.stream, context)).toEqual({ state: "aborted" });
+    // Bytes stored before the final refusal are unreferenced and follow the existing file sweep.
+    expect(await engine.store.query("SELECT count(*) AS n FROM grids_files")).toEqual([{ n: 1 }]);
+  });
+
+  fileTest("the declared length stops receiving at the first excess chunk", async () => {
+    const { context, engine } = await base();
+    const prepared = must(await action.run(metadata(3), context));
+    let pulls = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (++pulls > 8) controller.close();
+          else controller.enqueue(new Uint8Array([0, 1]));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    await expect(action.stream.write(prepared.stream, body, context)).rejects.toMatchObject({ code: "BAD_INPUT" });
+    expect(pulls).toBe(2);
+    expect(cancelled).toBe(true);
+    expect(await engine.store.query("SELECT sha256 FROM grids_files")).toEqual([]);
+    const empty = must(await action.run(metadata(0), { ...context, idempotencyKey: testUuid() }));
+    expect((await action.stream.write(empty.stream, bodyOf(0), context)).data.file?.size).toBe(0);
+  });
+
+  fileTest("access, generation and schema are rechecked after storage before recording a receipt", async () => {
+    for (const change of ["permission", "generation", "schema"] as const) {
+      const { id, engine } = await base();
+      const grant = must(
+        await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "write", caller: callerOf(anna) }),
+      );
+      const writer = contextOf(ben, id);
+      const prepared = must(await action.run(metadata(), writer));
+      const store = fileService.storeUploadedFile;
+      const changedAfterStorage = spyOn(fileService, "storeUploadedFile").mockImplementation(async (...args) => {
+        const saved = await store(...args);
+        if (change === "permission") must(await revokeBaseAccess({ baseId: id, accessId: grant.id, caller: callerOf(anna) }));
+        else if (change === "generation") await sql`UPDATE grids.v2_bases SET generation=generation+1 WHERE id=${id}::uuid`;
+        else
+          await sql.begin(async (tx) => {
+            await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+            await applySchema(
+              engine,
+              { id: `account:${anna.id}` },
+              {
+                ...engine.schema,
+                tables: engine.schema.tables.map((table) => ({
+                  ...table,
+                  fields: [...table.fields, { name: "note", type: "text" as const }],
+                })),
+              },
+              { expectVersion: engine.schema.version, backupName: "before-late-note" },
+            );
+          });
+        return saved;
+      });
+      try {
+        await expect(action.stream.write(prepared.stream, bodyOf(), writer)).rejects.toMatchObject(
+          change === "permission" ? { status: 404 } : { code: "FILE_UPLOAD_CHANGED" },
+        );
+      } finally {
+        changedAfterStorage.mockRestore();
+      }
+      const [upload] = await sql<{ file: unknown }[]>`SELECT file FROM grids.v2_file_uploads WHERE id=${prepared.data.uploadId}::uuid`;
+      expect(upload?.file).toBeNull();
+      expect(await engine.store.query("SELECT count(*) AS n FROM grids_files")).toEqual([{ n: 1 }]);
+    }
   });
 
   fileTest("current grants cover review, prepare and every stream verb; revocation during receive prevents publication", async () => {

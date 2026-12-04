@@ -149,6 +149,7 @@ const stream = {
   direction: "write" as const,
   // The manifest is static; the installation's dynamic setting is checked at prepare and each write.
   // This is the platform metadata's numeric transport ceiling, not a second Grids file-size setting.
+  // The platform's exactStream independently enforces the prepared descriptor's declared length.
   maxBytes: Number.MAX_SAFE_INTEGER,
   async write(descriptor: CapabilityStream, body: ReadableStream<Uint8Array>, context: CapabilityExecutionContext) {
     try {
@@ -159,31 +160,42 @@ const stream = {
       }
       if (upload.aborted) throw err.conflict("File upload was cancelled; prepare a new upload.");
       const limit = await sizeLimit(Number(upload.size_bytes));
-      const read = await readUpload(body, limit, context.signal);
-      if (!read.ok) throw read.error;
+      const read = await readUpload(body, Math.min(limit, Number(upload.size_bytes)), context.signal);
+      if (!read.ok) throw read.error.code === "FILE_TOO_LARGE" ? err.badInput("The file did not match its declared size.") : read.error;
       if (read.data.bytes.byteLength !== Number(upload.size_bytes)) throw err.badInput("The file did not match its declared size.");
+      const target = await withUpload(descriptor, context, async (current, _tx, directory) => {
+        if (current.file) return { state: "completed", upload: current } as const;
+        if (current.aborted) throw err.conflict("File upload was cancelled; prepare a new upload.");
+        const maxBytes = Math.min(await sizeLimit(Number(current.size_bytes)), Number(current.size_bytes));
+        const { base } = await engine(context, directory, { table: current.table_name, field: current.field_name });
+        if (base.schema.version !== current.schema_version) throw changed();
+        return { state: "open", upload: current, base, maxBytes } as const;
+      });
+      if (target.state === "completed") return receipt(target.upload);
+      // Storage and its retryable claim run without a Postgres transaction or base row lock.
+      const saved = await storeUploadedFile(
+        context.target!.id,
+        target.base,
+        {
+          table: target.upload.table_name,
+          field: target.upload.field_name,
+          name: target.upload.name,
+          type: target.upload.media_type,
+          ...read.data,
+          maxBytes: target.maxBytes,
+          signal: context.signal,
+        },
+        callerOf(context),
+      );
       return await withUpload(descriptor, context, async (current, tx, directory) => {
         if (current.file) return receipt(current);
         if (current.aborted) throw err.conflict("File upload was cancelled; prepare a new upload.");
         await sizeLimit(Number(current.size_bytes));
         const { base } = await engine(context, directory, { table: current.table_name, field: current.field_name });
         if (base.schema.version !== current.schema_version) throw changed();
-        const saved = await storeUploadedFile(
-          context.target!.id,
-          base,
-          {
-            table: current.table_name,
-            field: current.field_name,
-            name: current.name,
-            type: current.media_type,
-            ...read.data,
-            maxBytes: limit,
-            signal: context.signal,
-          },
-          callerOf(context),
-        );
         if (!saved.ok) throw saved.error;
         // A crash before this commit is safe: retry stores/deduplicates the same bytes and grants the normal claim.
+        // A final refusal leaves unreferenced bytes to the existing file sweep.
         await tx`UPDATE grids.v2_file_uploads SET file=${JSON.stringify(saved.data)}::text::jsonb WHERE id=${current.id}::uuid`;
         return receipt({ ...current, file: saved.data });
       });

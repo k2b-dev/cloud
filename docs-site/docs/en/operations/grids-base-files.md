@@ -22,9 +22,12 @@ attachment blocks, so plan temporary disk space and processing time for them.
 The `v2.file.upload` capability uses the same upload limit and storage as HTTP
 uploads. Its reservation and completed receipt live in Postgres for 24 hours;
 the hourly attachment job removes expired rows in pages of 1,000. It does not
-keep a database connection while receiving the stream. Publication and its
-receipt serialize under the base lock, so restores and schema changes cannot
-redirect a prepared upload into a different generation or field layout.
+keep a database transaction or base lock while receiving or storing bytes.
+The receiver buffers at most the declared file size, bounded by the installation
+limit; assembling the file can temporarily hold a second copy in memory.
+The receipt commits under the base lock after checking current access,
+generation and schema again. Refused or interrupted writes can leave unused
+files, which follow the existing attachment cleanup lifecycle.
 Code requires its ordinary explicit Write grant; this capability creates no
 access grant.
 
