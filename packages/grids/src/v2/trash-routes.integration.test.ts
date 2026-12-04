@@ -12,7 +12,9 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
+import { GridsBase } from "../engine/base";
 import { applySchema } from "../engine/schema-change";
+import { GridsDbError } from "../engine/store";
 import { testUuid } from "../integration-test-utils";
 import type { BaseCaller } from "./access";
 import { createBase, deleteBase, getTrashedBase, openEngine } from "./bases";
@@ -168,6 +170,63 @@ describe("Grids v2 trash HTTP", () => {
     installPurgeGuard();
   });
 
+  routeTest("a pending draft removal is visible through list and get, refuses restore and can be continued", async () => {
+    const item = await fixture();
+    installPurgeGuard(async () => ok());
+    const failure = spyOn(GridsBase.prototype, "purge").mockRejectedValue(new GridsDbError("Storage offline", "unavailable"));
+    try {
+      expect((await request("admin", `${item.path}/${item.id}?revision=${item.revision}`, "DELETE")).status).toBe(503);
+    } finally {
+      failure.mockRestore();
+    }
+    const listed = await request("read", item.path);
+    expect(listed.status).toBe(200);
+    expect(typeof (await listed.json()).entries[0].purgeStartedAt).toBe("string");
+    const saved = await request("read", `${item.path}/${item.id}`);
+    expect(typeof (await saved.json()).purgeStartedAt).toBe("string");
+    const restore = await request("write", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision });
+    expect(restore.status).toBe(409);
+    expect(await restore.json()).toMatchObject({ code: "RECORD_PURGING" });
+    expect((await request("admin", `${item.path}/${item.id}?revision=${item.revision}`, "DELETE")).status).toBe(200);
+    expect((await request("read", `${item.path}/${item.id}`)).status).toBe(404);
+    installPurgeGuard();
+  });
+
+  routeTest("an authenticated principal without grants cannot discover or change another principal's trash", async () => {
+    const item = await fixture();
+    const outsiderId = crypto.randomUUID();
+    await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${outsiderId}::uuid,'Ungranted trash reader','standalone')`;
+    tokens.set(
+      "outsider",
+      must(
+        await serviceAccountCredentials.createApiToken({
+          serviceAccountId: outsiderId,
+          name: "No resource grant",
+          scopes: ["grids:admin"],
+        }),
+      ).token,
+    );
+    for (const [method, suffix, body] of [
+      ["GET", "", undefined],
+      ["GET", `/${item.id}`, undefined],
+      ["POST", `/${item.id}/restore`, { revision: item.revision }],
+      ["DELETE", `/${item.id}?revision=${item.revision}`, undefined],
+    ] as const)
+      expect((await request("outsider", `${item.path}${suffix}`, method, body)).status).toBe(404);
+    must(await deleteBase(item.base, caller));
+    const deleted = must(await getTrashedBase(item.base, caller));
+    // The global list filters inaccessible bases; it does not disclose their existence.
+    const list = await request("outsider", "/bases");
+    expect(list.status).toBe(200);
+    expect((await list.json()).entries).toEqual([]);
+    for (const [method, suffix, body] of [
+      ["GET", "", undefined],
+      ["POST", "/restore", { deletionId: deleted.deletion.deletionId }],
+      ["DELETE", `?deletionId=${deleted.deletion.deletionId}`, undefined],
+    ] as const)
+      expect((await request("outsider", `/bases/${item.base}${suffix}`, method, body)).status).toBe(404);
+  });
+
   routeTest("base trash names actors in a batch, requires Manage and fences the deletion stamp", async () => {
     const item = await fixture();
     must(await deleteBase(item.base, caller));
@@ -230,7 +289,7 @@ describe("Grids v2 trash HTTP", () => {
         expect(view.base.activity).toEqual([]);
         expect(view.base.tables[0]?.records).toBe(1);
       });
-      expect(statements).toHaveLength(6);
+      expect(statements).toHaveLength(7);
       expect(queries.some((query) => query.includes("FROM grids_audit"))).toBe(false);
       const denied = await trashRecordsPage(
         item.base,

@@ -30,6 +30,8 @@ import { changeTrash, readBaseTrash, readRecordTrash, TrashError } from "./api";
 import { trashMessages } from "./messages";
 import type { TrashEntry, TrashTable, TrashView } from "./model";
 
+type TrashIntent = { entry: TrashEntry; operation: "restore" | "purge"; focusOrigin?: Element | null };
+
 export type TrashScreenProps = {
   base?: BaseView;
   bases: BaseLink[];
@@ -65,8 +67,49 @@ export default function TrashScreen(props: TrashScreenProps) {
     setEnabled(true);
     void items.refresh();
   };
+  const listScope = () =>
+    Array.from(document.querySelectorAll<HTMLElement>("[data-k2-part=List]")).find(
+      (list) => list.getAttribute("aria-label") === (props.base ? t().records : t().bases),
+    );
+  const actionControl = (entry: TrashEntry, operation: "restore" | "purge") => {
+    const index = items.data()?.entries.findIndex((item) => item.id === entry.id) ?? -1;
+    const row = listScope()?.querySelectorAll(".k2-row").item(index);
+    return Array.from(row?.querySelectorAll<HTMLButtonElement>("button") ?? []).find(
+      (button) =>
+        button.getAttribute("aria-label") ===
+        `${operation === "restore" ? t().restore : entry.purgeStarted ? t().continueRemoval : t().more}: ${entry.name}`,
+    );
+  };
+  // List anchors scrolling, but does not restore focus when a mutation removes its row.
+  const refreshAfterRemoval = async (entry: TrashEntry, operation: "restore" | "purge", focusOrigin?: Element | null) => {
+    const active = document.activeElement;
+    const ownsFocus =
+      active === document.body || active === focusOrigin || !!actionControl(entry, operation)?.closest(".k2-row")?.contains(active);
+    const before = items.data()?.entries ?? [];
+    const index = before.findIndex((item) => item.id === entry.id);
+    const neighbours = [...before.slice(index + 1), ...before.slice(0, index).reverse()];
+    await items.refresh();
+    if (!ownsFocus || items.data()?.entries.some((item) => item.id === entry.id)) return;
+    // Keep a deliberate focus move made while the confirming read was in flight.
+    if (document.activeElement !== active && document.activeElement !== document.body) return;
+    const remaining = items.data()?.entries ?? [];
+    for (const neighbour of neighbours) {
+      const current = remaining.find((item) => item.id === neighbour.id);
+      if (!current) continue;
+      const control = actionControl(current, operation);
+      if (control && !control.disabled) {
+        control.focus();
+        return;
+      }
+    }
+    const list = listScope();
+    if (list) {
+      list.tabIndex = -1;
+      list.focus();
+    }
+  };
   const actions = mutation.keyed((_id: string) => ({
-    onBefore: async (intent: { entry: TrashEntry; operation: "restore" | "purge" }, { cancel }) => {
+    onBefore: async (intent: TrashIntent, { cancel }) => {
       const { entry, operation } = intent;
       if (
         operation === "purge" &&
@@ -79,12 +122,11 @@ export default function TrashScreen(props: TrashScreenProps) {
         }))
       )
         return cancel();
-      return intent;
+      // A closing dialog can return focus to a neighbouring enabled control.
+      return { ...intent, focusOrigin: document.activeElement };
     },
-    mutation: (
-      { entry, operation }: { entry: TrashEntry; operation: "restore" | "purge" },
-      { abortSignal }: { abortSignal: AbortSignal },
-    ) => changeTrash(props.base?.id, props.table?.name, entry, operation, abortSignal),
+    mutation: ({ entry, operation }: TrashIntent, { abortSignal }: { abortSignal: AbortSignal }) =>
+      changeTrash(props.base?.id, props.table?.name, entry, operation, abortSignal),
     onSuccess: (_done, context) => {
       if (!context) return;
       toast(
@@ -98,7 +140,7 @@ export default function TrashScreen(props: TrashScreenProps) {
           action: context.operation === "restore" ? { label: t().open, href: entryHref(context.entry) } : undefined,
         },
       );
-      void items.refresh();
+      void refreshAfterRemoval(context.entry, context.operation, context.focusOrigin);
     },
     onError: (error, _context, run) => {
       const ruleRefusal = error instanceof TrashError && error.status === 400;
@@ -123,6 +165,7 @@ export default function TrashScreen(props: TrashScreenProps) {
     if (!(error instanceof TrashError)) return t().writeFailed;
     if (error.code === "PURGE_PENDING") return t().pending;
     if (error.code === "PURGE_GUARD_UNAVAILABLE") return t().guard;
+    if (error.code === "BASE_PURGING" || error.code === "RECORD_PURGING") return t().purging;
     if (error.status === 400) {
       const message = error.message.trim();
       // Without a configured rule message the API can carry the engine diagnostic.
@@ -130,8 +173,8 @@ export default function TrashScreen(props: TrashScreenProps) {
       return message && !diagnostic ? error.message : t().ruleRefused;
     }
     if (error.status === 403) return t().forbidden;
-    if (error.status === 409 && error.code === "RECORD_CHANGED") return t().changed;
-    return error.status === 404 ? t().changed : error.message || t().writeFailed;
+    if (error.status === 409 && (error.code === "RECORD_CHANGED" || error.code === "CONFLICT")) return t().changed;
+    return error.status === 404 ? t().changed : t().writeFailed;
   };
   const draftsBase = () => props.base?.id ?? (props.bases.length ? (props.draftsBase ?? props.bases[0]?.id) : undefined);
   const draftsTable = () => props.table?.name ?? props.draftsTable;
@@ -205,57 +248,77 @@ export default function TrashScreen(props: TrashScreenProps) {
           >
             {(page) => (
               <>
-                <Show when={page().entries.length} fallback={<Empty icon="trash" text={t().empty} />}>
-                  <List label={props.base ? t().records : t().bases}>
-                    <For each={page().entries}>
-                      {(entry) => {
-                        const action = actions(entry.id);
-                        const by = () =>
-                          entry.person?.name && entry.person.name !== entry.deletedBy
-                            ? entry.person.name
-                            : entry.deletedBy.startsWith("service_account:")
-                              ? t().machine
-                              : t().unknown;
-                        return (
-                          <Row
-                            strong
-                            mark={{ icon: entry.icon, color: entry.color }}
-                            lines={[entry.name, t().deleted({ at: dateText(entry.deletedAt, locale(), true, props.timeZone), by: by() })]}
-                            states={entry.purgeStarted ? <Text type="meta">{t().pending}</Text> : undefined}
-                            end={
-                              <>
-                                <Show when={entry.restore}>
+                <List label={props.base ? t().records : t().bases}>
+                  <For each={page().entries}>
+                    {(entry) => {
+                      const restore = actions(`restore:${entry.id}`);
+                      const remove = actions(`purge:${entry.id}`);
+                      const removing = () => remove.status() === "pending" || remove.loading();
+                      const restoring = () => restore.status() === "pending" || restore.loading();
+                      const by = () =>
+                        entry.person?.name && entry.person.name !== entry.deletedBy
+                          ? entry.person.name
+                          : entry.deletedBy.startsWith("service_account:")
+                            ? t().machine
+                            : t().unknown;
+                      return (
+                        <Row
+                          strong
+                          mark={{ icon: entry.icon, color: entry.color }}
+                          lines={[entry.name, t().deleted({ at: dateText(entry.deletedAt, locale(), true, props.timeZone), by: by() })]}
+                          states={entry.purgeStarted ? <Text type="meta">{t().pending}</Text> : undefined}
+                          end={
+                            <>
+                              <Show when={entry.restore}>
+                                <Button
+                                  icon="restore"
+                                  label={`${t().restore}: ${entry.name}`}
+                                  variant="text"
+                                  mutation={restore}
+                                  disabled={removing()}
+                                  action={() => restore.mutate({ entry, operation: "restore" })}
+                                  failed={false}
+                                />
+                              </Show>
+                              <Show when={entry.purge}>
+                                <Show
+                                  when={entry.purgeStarted}
+                                  fallback={
+                                    <Menu
+                                      label={`${t().more}: ${entry.name}`}
+                                      disabled={removing() || restoring()}
+                                      items={[
+                                        {
+                                          label: purgeLabel(),
+                                          icon: "trash",
+                                          danger: true,
+                                          disabled: removing() || restoring(),
+                                          onClick: () => void remove.mutate({ entry, operation: "purge" }),
+                                        },
+                                      ]}
+                                    />
+                                  }
+                                >
                                   <Button
-                                    icon="restore"
-                                    label={`${t().restore}: ${entry.name}`}
+                                    icon="refresh"
+                                    label={`${t().continueRemoval}: ${entry.name}`}
                                     variant="text"
-                                    mutation={action}
-                                    action={() => action.mutate({ entry, operation: "restore" })}
+                                    mutation={remove}
+                                    disabled={restoring()}
                                     failed={false}
+                                    action={() => remove.mutate({ entry, operation: "purge" })}
                                   />
                                 </Show>
-                                <Show when={entry.purge}>
-                                  <Menu
-                                    label={`${t().more}: ${entry.name}`}
-                                    disabled={action.loading()}
-                                    items={[
-                                      {
-                                        label: purgeLabel(),
-                                        icon: "trash",
-                                        danger: true,
-                                        disabled: action.loading(),
-                                        onClick: () => void action.mutate({ entry, operation: "purge" }),
-                                      },
-                                    ]}
-                                  />
-                                </Show>
-                              </>
-                            }
-                          />
-                        );
-                      }}
-                    </For>
-                  </List>
+                              </Show>
+                            </>
+                          }
+                        />
+                      );
+                    }}
+                  </For>
+                </List>
+                <Show when={!page().entries.length}>
+                  <Empty icon="trash" text={t().empty} />
                 </Show>
                 <Show when={props.after || page().next}>
                   <Bar

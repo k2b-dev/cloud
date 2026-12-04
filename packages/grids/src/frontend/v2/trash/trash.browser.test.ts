@@ -205,7 +205,7 @@ describe("Grids v2 trash", () => {
     }
   }, 60_000);
 
-  test("removal from trash requires confirmation, keeps audit images explicit and leaves guard failure retryable", async () => {
+  test("removal confirms the consequence without technical details or progress on the restore control", async () => {
     for (const view of [wide, phone]) {
       const page = trashFixture();
       let calls: Call[] = [];
@@ -218,7 +218,13 @@ describe("Grids v2 trash", () => {
       try {
         const entry = page.entries[0]!;
         let dialog = await purge(tab, entry.name);
-        expect(await dialog.innerText()).toContain("Historische Audit-Inhalte und Sicherungen bleiben erhalten.");
+        expect(await dialog.innerText()).toContain(`„${entry.name}“ lässt sich danach nicht mehr wiederherstellen.`);
+        expect(await dialog.innerText()).not.toMatch(/Audit|Sicherungen|Sperren|Admin/);
+        expect(
+          await row(tab, entry.name)
+            .getByRole("button", { name: /^Wiederherstellen:/ })
+            .getAttribute("aria-busy"),
+        ).toBeNull();
         expect(await dialog.innerText()).not.toContain("endgültig");
         expect(await dialog.getByRole("heading").innerText()).toBe("Entwurf aus Papierkorb entfernen?");
         expect(await dialog.innerText()).toContain(entry.name);
@@ -292,16 +298,21 @@ describe("Grids v2 trash", () => {
     }
   }, 120_000);
 
-  test("non-retryable refusals only refresh and unknown codes keep the server message", async () => {
-    for (const [status, code, message] of [
-      [403, "FORBIDDEN", "Nicht erlaubt"],
-      [404, "NOT_FOUND", "Nicht mehr vorhanden"],
-      [409, "RECORD_CHANGED", "Geändert"],
-      [409, "FUTURE_REFUSAL", "Diese Aktion ist derzeit durch eine andere Prüfung gesperrt."],
+  test("conflicts are localized and unknown refusals use a neutral fallback with refresh", async () => {
+    for (const [status, code, expected] of [
+      [403, "FORBIDDEN", "Dein Zugriff erlaubt diese Aktion nicht mehr."],
+      [404, "NOT_FOUND", "Dieser Eintrag wurde geändert."],
+      [409, "RECORD_CHANGED", "Dieser Eintrag wurde geändert."],
+      [409, "CONFLICT", "Dieser Eintrag wurde geändert."],
+      [409, "BASE_PURGING", "Das Entfernen wurde bereits begonnen. Aktualisiere den Papierkorb, um es fortzusetzen."],
+      [409, "RECORD_PURGING", "Das Entfernen wurde bereits begonnen. Aktualisiere den Papierkorb, um es fortzusetzen."],
+      [409, "FUTURE_REFUSAL", "Das Ergebnis konnte nicht bestätigt werden."],
     ] as const) {
       const page = trashFixture();
       const { context, tab, errors } = await openV2(phone, RECORDS, async (tab) => {
-        await serve(tab, page, (call) => (call.method === "POST" ? { status, json: { code, message } } : undefined));
+        await serve(tab, page, (call) =>
+          call.method === "POST" ? { status, json: { code, message: "Internal English diagnostic" } } : undefined,
+        );
       });
       try {
         await row(tab, page.entries[0]!.name)
@@ -311,12 +322,84 @@ describe("Grids v2 trash", () => {
         await toast.waitFor();
         expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
         await toast.getByRole("button", { name: "Aktualisieren", exact: true }).waitFor();
-        if (code === "FUTURE_REFUSAL") expect(await toast.innerText()).toContain(message);
+        expect(await toast.locator(".k2-toast-text").innerText()).toBe(expected);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
       }
     }
+  }, 120_000);
+
+  test("a hanging draft removal hides restore, shows its state and offers continuation", async () => {
+    const page = trashFixture();
+    let attempts = 0;
+    const { context, tab, errors } = await openV2(phone, RECORDS, async (tab) => {
+      await serve(tab, page, (call) => {
+        if (call.method !== "DELETE" || ++attempts > 1) return;
+        page.entries = page.entries.map((entry, index) => (index ? entry : { ...entry, purgeStarted: true, restore: false }));
+        return { status: 503, json: { code: "UNAVAILABLE", message: "Storage offline" } };
+      });
+    });
+    try {
+      const entry = page.entries[0]!;
+      const dialog = await purge(tab, entry.name);
+      await dialog.getByRole("button", { name: "Aus Papierkorb entfernen", exact: true }).click();
+      const continuation = row(tab, entry.name).getByRole("button", { name: `Entfernen fortsetzen: ${entry.name}`, exact: true });
+      await continuation.waitFor();
+      expect(
+        await row(tab, entry.name)
+          .getByRole("button", { name: /^Wiederherstellen:/ })
+          .count(),
+      ).toBe(0);
+      expect(await row(tab, entry.name).innerText()).toContain("Das Löschen wurde begonnen");
+      await expectClean(tab);
+      await shoot(tab, "trash-pending-light-390");
+      await continuation.click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Aus Papierkorb entfernen", exact: true }).click();
+      await row(tab, entry.name).waitFor({ state: "detached" });
+      expect(attempts).toBe(2);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("removed rows pass focus to the same action on the next, previous or empty list", async () => {
+    for (const view of [wide, phone])
+      for (const operation of ["restore", "purge"] as const) {
+        const page = { ...trashFixture(), entries: trashFixture().entries.slice(0, 3) };
+        const { context, tab, errors } = await openV2(view, RECORDS, async (tab) => {
+          await serve(tab, page);
+        });
+        try {
+          for (const [index, next] of [
+            [1, 2],
+            [2, 0],
+            [0, null],
+          ] as const) {
+            const entry = page.entries[index]!;
+            if (operation === "restore")
+              await row(tab, entry.name)
+                .getByRole("button", { name: /^Wiederherstellen:/ })
+                .click();
+            else {
+              const dialog = await purge(tab, entry.name);
+              await dialog.getByRole("button", { name: "Aus Papierkorb entfernen", exact: true }).click();
+            }
+            await row(tab, entry.name).waitFor({ state: "detached" });
+            const focused =
+              next === null
+                ? tab.getByRole("list", { name: "Gelöschte Entwürfe", exact: true })
+                : row(tab, page.entries[next]!.name).getByRole("button", {
+                    name: operation === "restore" ? /^Wiederherstellen:/ : /^Weitere Aktionen:/,
+                  });
+            expect(await focused.evaluate((element) => element === document.activeElement)).toBe(true);
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
   }, 120_000);
 
   test("network and storage failures offer retry without moving the list", async () => {

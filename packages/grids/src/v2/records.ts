@@ -28,7 +28,7 @@ export type V2RecordPage = Page & { people: Record<string, V2Person> };
 export type V2Record = { record: Row; people: Record<string, V2Person> };
 /** A record after a write: the names come with reads, so a write costs Postgres only its permission check. */
 export type V2Written = { record: Row };
-export type TrashRecord = TrashedRow & { people: Record<string, V2Person> };
+export type TrashRecord = TrashedRow & { people: Record<string, V2Person>; purgeStartedAt: string | null };
 /** A refusal; a record someone changed meanwhile comes back as it is now. */
 export type RecordRefusal = ServiceError & { current?: Row; details?: GridsErrorDetails };
 /** Options for the same atomic update that stores the fields; a number preview never reserves a number. */
@@ -63,6 +63,17 @@ const personIds = (t: Table, rows: Row[]) => {
   return ids;
 };
 const named = async (t: Table, rows: Row[]) => Object.fromEntries(await people(personIds(t, rows)));
+
+/** One bounded lookup for the current generation, never a lookup per trash entry. */
+const pendingRemovals = async (baseId: string, table: string, rows: TrashedRow[]) => {
+  if (!rows.length) return new Map<string, string>();
+  const pending = await sql<{ row_id: string; revision: number; started_at: string }[]>`
+    SELECT p.row_id::text,p.revision,p.started_at::text FROM grids.v2_record_purges p
+    JOIN grids.v2_bases b ON b.id=p.base_id AND b.generation=p.generation
+    WHERE p.base_id=${baseId}::uuid AND p.table_name=${table} AND p.completed_at IS NULL
+      AND p.row_id=ANY(${rows.map((row) => Number(row.record.id))}::bigint[])`;
+  return new Map(pending.map((row) => [`${row.row_id}:${row.revision}`, row.started_at]));
+};
 
 /** Engine refusals as answers with stable codes; what the caller can fix is 4xx, a base that cannot answer is 503. */
 function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
@@ -361,8 +372,13 @@ export const getTrashedRecord = async (
   if (!opened.ok) return opened;
   try {
     const saved = await opened.data.base.getTrashed(table, Number(record));
+    const pending = await pendingRemovals(baseId, table, saved ? [saved] : []);
     return saved
-      ? ok({ ...saved, people: await named(opened.data.table, [saved.record, { created_by: saved.deletion.deletedBy }]) })
+      ? ok({
+          ...saved,
+          purgeStartedAt: pending.get(`${record}:${saved.record.revision}`) ?? null,
+          people: await named(opened.data.table, [saved.record, { created_by: saved.deletion.deletedBy }]),
+        })
       : fail(err.notFound("Record"));
   } catch (error) {
     return refused(error, opened.data.table);
@@ -384,6 +400,7 @@ export const listTrashedRecords = async (
   if (!opened.ok) return opened;
   try {
     const rows = await opened.data.base.listTrashed(table, { after, limit });
+    const pending = await pendingRemovals(baseId, table, rows);
     const names = await named(
       opened.data.table,
       rows.flatMap((row) => [row.record, { created_by: row.deletion.deletedBy }]),
@@ -393,7 +410,7 @@ export const listTrashedRecords = async (
         const people: Record<string, V2Person> = {};
         for (const id of personIds(opened.data.table, [row.record, { created_by: row.deletion.deletedBy }]))
           if (names[id]) people[id] = names[id]!;
-        return { ...row, people };
+        return { ...row, people, purgeStartedAt: pending.get(`${row.record.id}:${row.record.revision}`) ?? null };
       }),
       next: rows.length === limit ? trashCursor(`record:${baseId}:${table}`, Number(rows.at(-1)!.record.id)) : null,
     });

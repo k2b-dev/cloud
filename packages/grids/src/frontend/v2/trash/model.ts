@@ -41,7 +41,7 @@ export const baseTrashView = (page: TrashPage<TrashBase> & { people: Record<stri
 
 export const recordTrashView = (page: TrashPage<TrashRecord>, table: TrashTable, permission: "read" | "write" | "admin"): TrashView => ({
   next: page.next,
-  entries: page.entries.map(({ record, deletion, people }) => {
+  entries: page.entries.map(({ record, deletion, people, purgeStartedAt }) => {
     const id = z.number().int().positive().safe().parse(record.id);
     const revision = z.number().int().nonnegative().safe().parse(record.revision);
     const title = table.fields
@@ -57,9 +57,9 @@ export const recordTrashView = (page: TrashPage<TrashRecord>, table: TrashTable,
       deletedBy: deletion.deletedBy,
       person: people[deletion.deletedBy],
       version: { revision },
-      restore: permission !== "read",
+      restore: permission !== "read" && !purgeStartedAt,
       purge: permission === "admin",
-      purgeStarted: false,
+      purgeStarted: !!purgeStartedAt,
     };
   }),
 });

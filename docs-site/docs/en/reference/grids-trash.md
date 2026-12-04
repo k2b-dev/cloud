@@ -60,9 +60,13 @@ message unchanged, or a localized explanation when the message is missing or
 contains only a code or SQLite diagnostic. They offer **Adjust table rules**, which opens the table settings; they offer
 no retry. Retry is available for unavailable storage (503), network failures,
 `PURGE_GUARD_UNAVAILABLE` and `PURGE_PENDING`. Changed, missing or forbidden
-entries offer a list refresh. Unknown refusal codes keep the server message.
+entries offer a list refresh. Pending base or record removal uses a localized
+explanation; unknown refusal codes use a neutral localized fallback.
 The UI reads the authorized page again after each action. Read failures with
-existing data appear inline with a retry action. An interrupted base purge
+existing data appear inline with a retry action. Pending draft removal hides
+restoration and offers **Continue removal**. After a successful action removes a
+row, focus moves to the same action on the next row, then the previous row, or
+the list when no matching control remains. An interrupted base purge
 returns `PURGE_PENDING` (409): continue with the same deletion UUID; once
 purging has started the base cannot be restored.
 
@@ -132,7 +136,7 @@ view/display metadata operations cannot set lifecycle markers.
 | `v2/bases.ts` | `restoreTrashedBase(baseId, input, caller)`, `purgeBase(baseId, input, caller)` | `input: { deletionId: string }` |
 
 Functions return the existing `Result<T, ServiceError>` shape. A record result
-contains `record`, `deletion` and resolved `people`; a base result contains
+contains `record`, `deletion`, resolved `people` and nullable `purgeStartedAt`; a base result contains
 `base`, `deletion`, `permission` and nullable `purgeStartedAt`. `deletion` is
 `{ deletionId, deletedAt, deletedBy }`. Lists return `{ entries, next }` and
 accept `{ after?, limit? }`; use `next` unchanged as `after`. A cursor remains

@@ -31,7 +31,12 @@ const TrashedBase = z.object({
   permission: z.enum(["read", "write", "admin"]),
   purgeStartedAt: z.string().nullable(),
 });
-const TrashedRecord = z.object({ record: Row, deletion: Deletion, people: z.record(z.string(), Person) });
+const TrashedRecord = z.object({
+  record: Row,
+  deletion: Deletion,
+  people: z.record(z.string(), Person),
+  purgeStartedAt: z.string().nullable(),
+});
 const Page = z.object({ after: z.string().max(512).optional(), limit: z.coerce.number().int().min(1).max(1000).optional() }).strict();
 const Id = z.object({ id: z.string().uuid() });
 const Table = Id.extend({ table: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/) });

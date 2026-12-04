@@ -35,10 +35,11 @@ export const trashMessages = i18n.define({
       ruleRefused: "A table rule prevents restoration.",
       adjustRules: "Adjust table rules",
       pending: "Deletion has started and must be completed before this entry can leave the trash.",
+      continueRemoval: "Continue removal",
+      purging: "Removal has already started. Refresh the trash to continue it.",
       writeFailed: "The result could not be confirmed.",
       purgeQuestion: ({ name }: { name: string }) => `Permanently delete “${name}”?`,
-      purgeRecord: ({ name }: { name: string }) =>
-        `“${name}” can no longer be restored from the trash. Its historical audit contents and backups remain. They can only be erased separately after their retention period, hold checks and administrator confirmation.`,
+      purgeRecord: ({ name }: { name: string }) => `“${name}” can no longer be restored afterwards.`,
       purgeBase:
         "This permanently removes the base, all its records, backups and generations after checking holds and retention. Audit metadata remains. You cannot undo this action.",
       restored: ({ name }: { name: string }) => `“${name}” was restored.`,
@@ -78,10 +79,11 @@ export const trashMessages = i18n.define({
       ruleRefused: "Eine Tabellenregel verhindert die Wiederherstellung.",
       adjustRules: "Tabellenregeln anpassen",
       pending: "Das Löschen wurde begonnen und muss für diesen Eintrag fortgesetzt werden.",
+      continueRemoval: "Entfernen fortsetzen",
+      purging: "Das Entfernen wurde bereits begonnen. Aktualisiere den Papierkorb, um es fortzusetzen.",
       writeFailed: "Das Ergebnis konnte nicht bestätigt werden.",
       purgeQuestion: ({ name }: { name: string }) => `„${name}“ endgültig löschen?`,
-      purgeRecord: ({ name }: { name: string }) =>
-        `„${name}“ lässt sich danach nicht mehr aus dem Papierkorb wiederherstellen. Historische Audit-Inhalte und Sicherungen bleiben erhalten. Ihre Vernichtung ist ein eigener Schritt nach Ablauf der Aufbewahrungsfrist, Prüfung von Sperren und Bestätigung durch einen Admin.`,
+      purgeRecord: ({ name }: { name: string }) => `„${name}“ lässt sich danach nicht mehr wiederherstellen.`,
       purgeBase:
         "Die Base, alle ihre Datensätze, Sicherungen und Generationen werden nach Prüfung der Aufbewahrung und Sperren endgültig entfernt. Audit-Metadaten bleiben erhalten. Diese Aktion lässt sich nicht rückgängig machen.",
       restored: ({ name }: { name: string }) => `„${name}“ wurde wiederhergestellt.`,

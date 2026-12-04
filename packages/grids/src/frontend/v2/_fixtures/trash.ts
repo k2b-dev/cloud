@@ -73,6 +73,7 @@ export const rawTrashFixture = (page: TrashView) => ({
           record: { id: Number(entry.id), revision: entry.version.revision, title: entry.name },
           deletion,
           people: entry.person ? { [entry.deletedBy]: entry.person } : {},
+          purgeStartedAt: entry.purgeStarted ? entry.deletedAt : null,
         }
       : {
           base: { id: entry.id, name: entry.name, icon: entry.icon, color: "orange", updatedAt: entry.deletedAt },
