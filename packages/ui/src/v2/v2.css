@@ -1677,15 +1677,22 @@
 .k2-ui .k2-figure > dd > b {
   font: var(--k2-t-lead);
 }
-/* a figure with a state: its value in the state's ink after its dot; the words carry the meaning */
+/* a figure with a state: its value in the state's ink after its dot; the words carry the meaning. The dot stands in a
+   room of its own before the first word (8 px and 6 px), in the middle of the first line, so a value that breaks
+   between its words in a narrow column keeps it before its first word; the next line starts at the column's edge and
+   has the whole width for its word (#5551) */
+.k2-ui .k2-figure > dd[data-status] > b {
+  position: relative;
+  text-indent: 14px;
+}
 .k2-ui .k2-figure > dd[data-status] > b::before {
   content: "";
-  display: inline-block;
+  position: absolute;
+  inset-inline-start: 0;
+  top: 8px;
   width: 8px;
   height: 8px;
-  margin-inline-end: 6px;
   border-radius: var(--k2-r-round);
-  vertical-align: middle;
   background: var(--k2-state-dot);
 }
 .k2-ui .k2-figure > dd[data-status="ok"] {
@@ -1790,6 +1797,10 @@
     flex-wrap: wrap;
     column-gap: 6px;
     row-gap: 0;
+  }
+  /* a value too long for its column breaks between its words, never inside one (#5551) */
+  .k2-ui .k2-figure > dd > b {
+    white-space: normal;
   }
 }
 
@@ -8397,8 +8408,8 @@
 }
 
 /* A record's own head (RecordHead as a pane's head; accounts-v2-mockup v4, v2-taste-parts "Detail"): on the app's
-   tint, the sign of 40 px, the name 18/600 with one quiet line, the deeds at the end; under them up to four facts,
-   label over value, 36 px apart, no box and no line; the one problem; the tabs as the last line on the head's bottom
+   tint, the sign of 40 px, the name 18/600 with one quiet line, the deeds at the end; under them its facts (usually
+   up to four; more wrap to a second line), label over value, 36 px apart, no box and no line; the one problem; the tabs as the last line on the head's bottom
    edge. Facts, problem and tabs start where the name starts. */
 .k2-ui .k2-ohead {
   display: flex;
@@ -8490,15 +8501,36 @@
   font: var(--k2-t-meta);
   color: var(--k2-n600);
 }
+/* every value stands on the face line (24 px, an avatar's size), its content centred: a word and a face share one line,
+   and a row whose only face comes and goes keeps its height. A value that wraps on the phone grows, as text does. */
 .k2-ui .k2-ohead-fact > dd {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 24px;
   margin: 3px 0 0;
   font: var(--k2-t-row);
   font-weight: 500;
   color: var(--k2-text);
   white-space: nowrap;
+}
+/* a control in a value takes the face line too, so it never makes its row taller than a word's; on a touch screen a
+   hit area of 44 px stays around it, and what stands beside it stays where it is */
+.k2-ui .k2-ohead-fact > dd .k2-btn {
+  height: 24px;
+}
+.k2-ui .k2-ohead-fact > dd .k2-btn[data-icon-only] {
+  width: 24px;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-ohead-fact > dd .k2-btn {
+    position: relative;
+  }
+  .k2-ui .k2-ohead-fact > dd .k2-btn::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
+  }
 }
 .k2-ui .k2-ohead-hint {
   font-weight: 400;
@@ -10295,6 +10327,25 @@
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
 }
+/* Below 380 px of its pane the count and both buttons do not share one line ("12 Änderungen" beside "Verwerfen" and
+   "Speichern" at 320 or 360 px): the bar breaks into two lines, the dot and the whole count across it, the buttons
+   under them at its end. Nothing is cut and no button shrinks. Its column keeps the second line (20 px) and the 8 px
+   between them free as well, so the bar still covers no last row. */
+@container k2-pane (max-width: 379px) {
+  .k2-ui .k2-scroll > .k2-unsaved {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 8px;
+    height: auto;
+  }
+  /* the line beside the dot (8 px) and its 12 px gap */
+  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-text {
+    flex: 1 0 calc(100% - 20px);
+  }
+  .k2-ui .k2-pane > .k2-scroll:has(> .k2-unsaved) {
+    margin-bottom: 28px;
+  }
+}
 /* On the phone a split's list is the page and the page scrolls, not its column: there the bar keeps its place at the
    bottom of the window, in the column's flow, with the room of its own height at the end (the last row stands above
    it scrolled to the end), and the pane keeps no room of its own. */
@@ -10307,6 +10358,10 @@
     position: sticky;
     left: auto;
     right: auto;
+  }
+  /* there the bar stands in the column's flow and takes its own height, two lines too */
+  .k2-ui .k2-split > .k2-pane:not([data-detail]) > .k2-scroll:has(> .k2-unsaved) {
+    margin-bottom: 0;
   }
 }
 

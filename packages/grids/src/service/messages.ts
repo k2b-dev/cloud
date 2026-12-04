@@ -4,6 +4,8 @@ const gridsServiceMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      ftsProtectionUnavailable:
+        "The base could not be created because the database server does not confirm FTS storage protection. Ask an administrator to check that RSQL 1.3.0 or later is running.",
       table: "Table",
       base: "Base",
       retainedFile: "Retained file",
@@ -122,6 +124,8 @@ const gridsServiceMessages = i18n.define({
       templateCreateFailed: "Could not create base from template.",
     },
     de: {
+      ftsProtectionUnavailable:
+        "Die Base konnte nicht erstellt werden, weil der Datenbankserver den FTS-Speicherschutz nicht bestätigt. Bitte einen Administrator prüfen lassen, ob RSQL 1.3.0 oder neuer läuft.",
       table: "Tabelle",
       base: "Base",
       retainedFile: "Aufbewahrte Datei",
