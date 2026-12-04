@@ -14,6 +14,10 @@ export const recordsMessages = i18n.define({
       state: "State",
       stateDraft: "Not finalised",
       stateFinal: "Finalised",
+      // a reversal names the original it cancels, a cancelled original the reversal (mockup v19, part 1)
+      reversalOf: "Reversal of",
+      reversed: "Reversed",
+      reversedBy: ({ number }: { number: string }) => `by ${number}`,
       without: ({ field }: { field: string }) => `Without ${field}`,
       // filters and order
       contains: "contains",
@@ -134,6 +138,9 @@ export const recordsMessages = i18n.define({
       state: "Zustand",
       stateDraft: "Nicht finalisiert",
       stateFinal: "Finalisiert",
+      reversalOf: "Storno zu",
+      reversed: "Storniert",
+      reversedBy: ({ number }: { number: string }) => `durch ${number}`,
       without: ({ field }: { field: string }) => `Ohne ${field}`,
       contains: "enthält",
       created: "Angelegt",

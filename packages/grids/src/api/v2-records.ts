@@ -96,6 +96,8 @@ const PageAnswer = z.object({
   matching: z.number(),
   groups: z.array(z.object({ key: z.unknown(), count: z.number(), sums: z.record(z.string(), z.number()) })),
   titles: z.record(z.string(), z.record(z.string(), z.string())),
+  /** The number on the other side of a finalised reversal, by record id (see `Page.reversals`). */
+  reversals: z.record(z.string(), z.string()),
   people: z.record(z.string(), PersonSchema),
 });
 const TitlesAnswer = z.object({

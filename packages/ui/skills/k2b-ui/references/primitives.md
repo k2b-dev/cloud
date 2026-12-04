@@ -55,7 +55,8 @@ The working surface of an app: one per screen.
   because the floating primary appears only below 768 px). While an object is open,
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
-  the phone.
+  the phone. With `items`, the floating button opens them as a menu on the
+  phone; its twin in the head carries `floats`.
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
 - `plain`: no card around the content (no surface, edge or corners, no line
