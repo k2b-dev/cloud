@@ -8,7 +8,8 @@ import { Button, Dialog, Input, Pane, Table, Workspace } from "../src/v2";
 // lays them out in levels, where the row itself takes the focus, and `?plain` opens nothing, so the rows take the
 // focus. `?inner` puts a field in "Angebot"'s row (a rename in place) and a button in each row that opens a dialog;
 // `?nested` puts a table with deeds of its own in "Fotos"' row; `?virtual` shows 300 files in a virtual table.
-// `?scope` puts it all in a dark scope with an app colour and counts who watches that scope. `__files` changes the
+// `?scope` puts it all in a dark scope with an app colour, gives the rows a submenu "Markieren", and counts who watches
+// that scope. `__files` changes the
 // rows while a test runs and unmounts the page. The page has a key of its own, U, as Files' "Dateien hochladen", and
 // a field. What ran lands in `window.__deeds`.
 
@@ -147,6 +148,8 @@ render(() => {
               onClick: () => (file.id === "aufmass" ? Promise.reject(new Error("gesperrt")) : did(`rename:${file.id}`)),
             },
             { label: "Duplizieren", icon: "copy", onClick: () => did(`duplicate:${file.id}`) },
+            // in a scope: a submenu, so two popups stand open at once in the menu's layer
+            ...(scope ? [{ label: "Markieren", icon: "tag", items: [{ label: "Rot", icon: "circle", onClick: () => did(`red:${file.id}`) }] }] : []),
             {
               label: "In den Papierkorb",
               icon: "trash",
