@@ -1001,12 +1001,14 @@ test("a list in its pane's flow that shows again draws its rows without a Resize
         window.__virtual.hide(true);
       });
       await settled(page);
+      // all-forms: a list out of the page draws no rows at all, so showing it again draws its whole window
       expect(await page.locator(".k2-virtual-item").count()).toBe(0);
       const frames = await page.evaluate(async () => {
         const view = document.querySelector(".k2-pane > .k2-scroll")!;
         const look = () => {
           const first = document.querySelector<HTMLElement>(".k2-virtual-item");
           return {
+            // all-forms: the rows the list has drawn in this frame, seen or not yet
             rows: document.querySelectorAll(".k2-virtual-item").length,
             first: first ? [first.dataset.virtualKey, first.getBoundingClientRect().top - view.getBoundingClientRect().top] : null,
             offset: view.scrollTop,
