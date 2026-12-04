@@ -334,6 +334,11 @@ export const useVirtualRows = (options: {
   // Held on scroll and on focus, never in an effect: one that ran after rows changed but before the place is kept
   // would hold the moved row where it stands now.
   let held: { key: unknown; start: number }[] = [];
+  // The scroller's offset right before rows change, read while the page still shows the old rows: a layout in the
+  // middle of the change can shorten the list for a moment (an open row's details that move from far above to a row at
+  // the end), and the browser then pulls the offset back. A scroll before the change, also one a script made in the
+  // same task, is in it.
+  let before: number | undefined;
   const inSight = () => (options.root()?.getClientRects().length ?? 0) > 0;
   const hold = (offset = scroller?.scrollTop) =>
     untrack(() => {
@@ -383,7 +388,7 @@ export const useVirtualRows = (options: {
         const index = positions().get(place.key);
         if (index === undefined) continue;
         const moved = starts()[index]! - place.start;
-        return moved ? scroller.scrollTop + moved : undefined;
+        return moved ? (before ?? scroller.scrollTop) + moved : undefined;
       }
     });
   const read = () => {
@@ -561,6 +566,13 @@ export const useVirtualRows = (options: {
       });
     });
   });
+  // before the rows on the page change (a computed runs before the page is drawn again)
+  createComputed(() => {
+    if (!mounted() || !enabled()) return;
+    starts();
+    options.endHeight?.();
+    before = untrack(() => (scroller && inSight() ? scroller.scrollTop : undefined));
+  });
   createEffect(() => {
     if (!mounted() || !enabled()) return;
     // Data/row shape changes invalidate the core geometry; scroll/focus changes do not.
@@ -568,6 +580,7 @@ export const useVirtualRows = (options: {
     options.endHeight?.();
     untrack(() => {
       const offset = keep();
+      before = undefined;
       // the spacers grow only with the next window, so the browser may clamp the offset until then; sync's restore
       // sets it again once the window stands
       if (scroller && offset !== undefined) scroller.scrollTop = offset;

@@ -4315,6 +4315,116 @@
   display: inline-block;
   color: var(--k2-bad);
 }
+/* A row that unfolds (Table expand): its chevron stands before the first cell's words, as a tree's does, and turns down
+   while the row is open. The open row and its details read as one: a quiet ground under both, no line between them.
+   The details stand on the text edge of the first cell, as high as they are, and wrap. */
+.k2-ui .k2-table td[data-expand-cell] {
+  position: relative;
+  padding-left: calc(var(--k2-edge) + 24px);
+}
+.k2-ui .k2-row-expand {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: var(--k2-subtle);
+  font-size: 14px;
+  cursor: pointer;
+}
+.k2-ui .k2-table td[data-expand-cell] > .k2-row-expand {
+  position: absolute;
+  top: 50%;
+  left: var(--k2-edge);
+  margin-top: -10px;
+}
+.k2-ui .k2-table[data-lines="2"] td[data-expand-cell] > .k2-row-expand {
+  top: 18px;
+}
+.k2-ui .k2-row-expand:hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+.k2-ui .k2-row-expand:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
+}
+.k2-ui .k2-row-expand > .k2-icon {
+  transition: transform 120ms ease;
+}
+.k2-ui .k2-row-expand[aria-expanded="true"] > .k2-icon {
+  transform: rotate(90deg);
+}
+/* at a phone row's end "›" would read as a page that opens: there it points down, and up while the row is open */
+.k2-ui .k2-row-end > .k2-row-expand > .k2-icon {
+  transform: rotate(90deg);
+}
+.k2-ui .k2-row-end > .k2-row-expand[aria-expanded="true"] > .k2-icon {
+  transform: rotate(-90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-row-expand > .k2-icon {
+    transition: none;
+  }
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-row-expand {
+    position: relative;
+  }
+  .k2-ui .k2-row-expand::after {
+    content: "";
+    position: absolute;
+    inset: -12px;
+  }
+}
+.k2-ui .k2-table tr[data-unfolded] > td,
+.k2-ui .k2-table tr[data-detail] > td,
+.k2-ui .k2-row-detail-item {
+  background: var(--k2-n50);
+}
+.k2-ui .k2-table tr[data-unfolded] > td {
+  border-bottom-color: transparent;
+}
+.k2-ui .k2-table tr[data-detail] > td {
+  height: auto;
+  padding: 0;
+  vertical-align: top;
+  white-space: normal;
+}
+.k2-ui .k2-row-detail {
+  padding: 4px var(--k2-edge) 16px calc(var(--k2-edge) + 24px);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+/* the room that holds the place under a table when details close or shrink at the end of the scroll */
+.k2-ui .k2-table-room {
+  flex: none;
+}
+/* the details are a column of their own: Facts, a Notice or a Section placed in it stand on its edge */
+.k2-ui .k2-row-detail > :is(.k2-facts, .k2-facts-line, .k2-state, .k2-notice[data-inset], .k2-sec, .k2-codeline) {
+  --k2-edge: 0px;
+}
+/* a quiet deed in the details puts its sign on that edge, as the way back does in its bar */
+.k2-ui .k2-row-detail > .k2-btn[data-variant="text"] {
+  margin-left: -8px;
+}
+.k2-ui .k2-row-detail-item {
+  border-bottom: var(--k2-hairline-subtle);
+}
+/* on the phone the open row's chevron stands at its end; the row takes the details' ground */
+.k2-ui .k2-row:has(> .k2-row-end .k2-row-expand[aria-expanded="true"]) {
+  background: var(--k2-n50);
+  border-bottom-color: transparent;
+}
+.k2-ui .k2-row-detail-item[data-last] {
+  border-bottom-color: transparent;
+}
+.k2-ui .k2-row-detail-item > .k2-row-detail {
+  padding-left: var(--k2-edge);
+}
 .k2-ui .k2-table tr[data-more] > td {
   color: var(--k2-subtle);
 }
