@@ -117,8 +117,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // (as a reactive attribute it cost 132). Measured 04.12.2026 on main 36d124deaf: 74 399 bytes, with it 74 455 (56
 // more); the reserve stays.
 // A menu entry's keycaps come with `menuKeys`, so a menu without shortcuts loads none of their code; the menu only
-// reads the entry's `keys`. Measured 04.12.2026 on main c4b0120774: 74 455 bytes, with it 74 482 (27 more); the
-// reserve stays.
+// reads the entry's `keys`. Measured 04.12.2026 with main 9aa61a7c7a merged: 74 482 bytes, 27 more than the 74 455
+// above; the reserve stays.
 const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 56 + 27 + 500;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
