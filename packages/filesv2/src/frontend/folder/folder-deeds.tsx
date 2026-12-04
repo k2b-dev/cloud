@@ -115,9 +115,11 @@ export function createFolderDeeds(place: () => DeedsPlace, onChanged: (entry: Fi
           entry={entry()}
           onClose={() => setRenaming(null)}
           onDone={() => {
+            // read before the dialog leaves: its entry is gone with it
+            const renamed = entry();
             setRenaming(null);
             toast(b().renamed, { status: "ok" });
-            onChanged(entry());
+            onChanged(renamed);
           }}
         />
       )}
