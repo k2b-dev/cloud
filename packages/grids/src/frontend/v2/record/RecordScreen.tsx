@@ -903,7 +903,7 @@ export default function RecordScreen(props: RecordScreenProps) {
       />
     );
     return (
-      <dd data-gv-field={cell.field.name}>
+      <dd class="gv-refv" data-gv-field={cell.field.name}>
         <Show when={current()}>
           {(name) => (
             <>
