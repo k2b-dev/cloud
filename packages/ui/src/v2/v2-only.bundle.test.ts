@@ -116,10 +116,10 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A table's rows share one menu (`Table menu`, #5514): every `Menu` binds a context area that keeps the browser's menu
 // while a row says so and leaves the open marks to the row (`behavior/menu`), and a page layer follows the theme and
 // colour of its thing's scope, and of the page around it, while a popup is open (`page-layer`). Measured 04.12.2026 on
-// main ddc668c488: 74 399 bytes (the reserve of 500 was spent by main), with #5514 merged 75 208 (809 more: 385 the
-// layer, 233 the menu, 191 its behaviour); the budget takes the tenth for growing on top.
+// main ddc668c488 and again on 30116f1730: 74 399 bytes (the reserve of 500 was spent by main), with #5514 merged
+// 75 241 (842 more: 418 the layer, 233 the menu, 191 its behaviour); the budget takes the tenth for growing on top.
 const leanBudget =
-  Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 500 + Math.ceil(809 * 1.1);
+  Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 500 + Math.ceil(842 * 1.1);
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

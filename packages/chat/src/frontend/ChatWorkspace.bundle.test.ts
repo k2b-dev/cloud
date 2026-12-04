@@ -16,8 +16,10 @@ const STATIC_BUDGET = 1280 * 1024;
 // on demand). Since 03.12.2026 each draws the chats as a `VirtualList` and loads only its own frame: on the same base,
 // where the one v2 island measured 1,644,789 bytes, the page measured 1,657,439 (+12,650) and the panel 1,654,101
 // (+9,312); the virtual list, its paging and its states make that. A small margin as above; each island stays within
-// it on its own.
-const V2_STATIC_BUDGET = 1632 * 1024;
+// it on its own. A table's rows share one menu (#5514), and a page layer follows the theme of its thing's scope while a
+// popup is open: measured 04.12.2026 on main 30116f1730, the page 1,670,090 and the panel 1,666,366 bytes; with #5514
+// merged 1,671,912 and 1,668,188 (+1,822 each). The budget takes that share and a tenth.
+const V2_STATIC_BUDGET = 1632 * 1024 + Math.ceil(1_822 * 1.1);
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
