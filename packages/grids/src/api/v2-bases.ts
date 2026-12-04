@@ -17,6 +17,7 @@ import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess
 import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, updateBase } from "../v2/bases";
 import { GRIDS_RSQL_BUDGETS } from "../v2/platform-store";
 import { setGroups } from "../v2/tables";
+import { AVAILABLE_TEMPLATE_IDS } from "../v2/templates/summaries";
 import v2TablesApi from "./v2-tables";
 import { v } from "./validator";
 
@@ -66,7 +67,7 @@ const BaseListSchema = z.array(BaseSchema.pick({ id: true, name: true, icon: tru
 const GroupsSchema = z.object({ version: z.number().int().min(0), groups: z.array(GroupSchema).max(50) }).strict();
 const NameSchema = z.object({ name: z.string().min(1).max(200) });
 const CreateSchema = NameSchema.extend({
-  template: z.enum(["rechnungen", "inventar", "belege", "termine", "projekte", "crm"]).optional(),
+  template: z.enum(AVAILABLE_TEMPLATE_IDS).optional(),
   examples: z.boolean().optional(),
 });
 /** Name, icon and colour of a base; each is optional, one is needed. */

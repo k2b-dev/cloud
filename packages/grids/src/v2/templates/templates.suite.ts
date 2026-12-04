@@ -12,7 +12,7 @@ export function templatesSuite(host: Host) {
     const name = () => `template_${++serial}`;
 
     for (const examples of [false, true])
-      test(`invoice template installs with examples=${examples}, retains metadata on import and queries each view once`, async () => {
+      test(`invoice template installs with examples=${examples}, retains metadata on import and reads table pages in one query`, async () => {
         const template = baseTemplate("rechnungen", "de")!;
         const started = performance.now();
         const base = await GridsBase.create(host, name(), template.schema, frozenClock());
@@ -42,9 +42,9 @@ export function templatesSuite(host: Host) {
           ]);
         }
         const reads = spyOn(base.store, "query");
-        for (const view of template.views) {
+        for (const table of base.schema.tables) {
           reads.mockClear();
-          await tablePage(base, view.table, {});
+          await tablePage(base, table.name, {});
           expect(reads).toHaveBeenCalledTimes(1);
         }
         reads.mockRestore();
@@ -64,6 +64,12 @@ export function templatesSuite(host: Host) {
       const template = baseTemplate("rechnungen", "en")!;
       const base = await GridsBase.create(host, name(), template.schema, frozenClock());
       await installTemplate(base, actor, template, true);
+      expect(await base.get("kunden", 1)).toMatchObject({ name: "Küche Lindqvist" });
+      expect(await base.get("rechnungen", 1)).toMatchObject({
+        bestellnummer: "EXAMPLE-1",
+        positionen: [{ bezeichnung: "Workshop service" }],
+      });
+      expect(await base.get("zahlungen", 1)).toMatchObject({ notiz: "Example payment" });
       await expect(base.update(actor, "rechnungen", 1, { faellig: "2026-11-30" })).rejects.toMatchObject({ code: "check" });
       await expect(base.finalise(actor, "rechnungen", 1, { ust: 1, brutto: 11900 })).rejects.toMatchObject({ code: "check" });
       await base.finalise(actor, "rechnungen", 1, {});

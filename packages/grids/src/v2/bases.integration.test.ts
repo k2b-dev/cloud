@@ -8,6 +8,7 @@ import { connectRsql } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
+import { generateSpecs } from "hono-openapi";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
@@ -44,6 +45,7 @@ import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-stor
 import { createRecord, deleteRecord, getRecord, recordPage, recordTitles, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
 import { installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
+import { templateSummaries } from "./templates/summaries";
 
 const baseTest = testFor("database", "valkey", "rsql");
 /** A base that never restored lives in generation 0, in the object named by its id. */
@@ -289,6 +291,9 @@ describe("Grids v2 base directory", () => {
         });
       const ids: string[] = [];
       try {
+        const specification = await generateSpecs(v2Router);
+        const requestBody = specification.paths?.["/api/grids/v2/bases"]?.post?.requestBody;
+        expect(JSON.stringify(requestBody)).toContain(`"enum":${JSON.stringify(templateSummaries("en").map((t) => t.id))}`);
         for (const template of ["unknown", "inventar"]) expect((await call({ name: "Unavailable template", template })).status).toBe(400);
         expect(await sql`SELECT id FROM grids.v2_bases WHERE name = 'Unavailable template'`).toHaveLength(0);
         const response = await call({ name: "Invoices from HTTP", template: "rechnungen", examples: false });
@@ -300,6 +305,17 @@ describe("Grids v2 base directory", () => {
           { label: "Invoices", records: 0 },
           { label: "Payments", records: 0 },
         ]);
+        const examplesResponse = await call({ name: "English examples from HTTP", template: "rechnungen", examples: true });
+        expect(examplesResponse.status).toBe(200);
+        const exampleBase = (await examplesResponse.json()) as { id: string };
+        ids.push(exampleBase.id);
+        const engine = await openEngine(exampleBase.id);
+        if (!engine.ok) throw new Error(engine.error.message);
+        expect(await engine.data.get("rechnungen", 1)).toMatchObject({
+          bestellnummer: "EXAMPLE-1",
+          positionen: [{ bezeichnung: "Workshop service" }],
+        });
+        expect(await engine.data.get("zahlungen", 1)).toMatchObject({ notiz: "Example payment" });
         const blank = await call({ name: "Blank despite examples", examples: true });
         expect(blank.status).toBe(200);
         const empty = (await blank.json()) as { id: string; tables: unknown[] };

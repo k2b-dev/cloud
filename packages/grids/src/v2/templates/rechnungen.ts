@@ -153,8 +153,8 @@ export function invoicesTemplate(locale: string): BaseTemplate {
           kunde: { record: customer },
           datum: "2026-12-01",
           faellig: "2026-12-15",
-          bestellnummer: `BEISPIEL-${i + 1}`,
-          positionen: [{ bezeichnung: "Werkstattleistung", menge: 1000, einzelpreis: 1000000, ust_satz: 1900 }],
+          bestellnummer: t.exampleOrder({ number: i + 1 }),
+          positionen: [{ bezeichnung: t.exampleWork, menge: 1000, einzelpreis: 1000000, ust_satz: 1900 }],
           ust: 1900,
           brutto: 11900,
         },
@@ -162,12 +162,12 @@ export function invoicesTemplate(locale: string): BaseTemplate {
       {
         key: "payment0",
         table: "zahlungen",
-        values: { rechnung: { record: "invoice0" }, betrag: 5000, datum: "2026-12-02", notiz: "Beispielzahlung" },
+        values: { rechnung: { record: "invoice0" }, betrag: 5000, datum: "2026-12-02", notiz: t.examplePayment },
       },
       {
         key: "payment1",
         table: "zahlungen",
-        values: { rechnung: { record: "invoice1" }, betrag: 11900, datum: "2026-12-02", notiz: "Beispielzahlung" },
+        values: { rechnung: { record: "invoice1" }, betrag: 11900, datum: "2026-12-02", notiz: t.examplePayment },
       },
     ],
   };
