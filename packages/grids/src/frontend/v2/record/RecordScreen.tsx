@@ -1,6 +1,7 @@
 import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
 import type { Principal } from "@k2b/cloud/contracts";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { showFileDialog } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Avatar,
@@ -52,6 +53,8 @@ import {
 } from "../record-values";
 import { RecordsApiError, recordsApi } from "../records-api";
 import { recordsMessages } from "../records-messages";
+import HistoryDialog from "./HistoryDialog";
+import { historyDeed } from "./history-words";
 import ListEditor, { type GridColumn } from "./ListEditor";
 import { previewItem, previewRow } from "./preview";
 import { parseDay, showDay } from "./values";
@@ -74,10 +77,9 @@ export type RecordScreenProps = {
 /** What the draft holds: the values of the fields a person writes, as the engine stores them. */
 type Values = Record<string, unknown>;
 
-/** Fields a person writes on the record page; the others Grids computes, assigns or keeps (files come with their upload). */
+/** Fields a person writes on the record page; the others Grids computes or assigns, and app objects come from their app. */
 const writable = (field: EngineField) =>
   !computed(field) &&
-  field.type !== "file" &&
   field.type !== "app" &&
   field.type !== "refsum" &&
   // the original a reversal cancels: set by the reversal, never by a person (`rules.reversal`)
@@ -396,7 +398,16 @@ export default function RecordScreen(props: RecordScreenProps) {
     if (!(error instanceof RecordsApiError)) return { message: t().saveFailed };
     const named = namedField(error.message);
     const label = named && field(named) ? labelOf(field(named)!) : undefined;
+    // a refusal of a file names its field first (`v2/files.ts`), as the engine's guard does in its code
+    const fileField = /^(\w+) /.exec(error.message)?.[1];
+    const file = fileField && field(fileField)?.type === "file" ? { field: fileField } : {};
     switch (error.code) {
+      case "FILE":
+        return { message: t().fileInvalid, ...file };
+      case "FILE_MISSING":
+        return { message: t().fileMissing, ...file };
+      case "FILE_UNCLAIMED":
+        return { message: t().fileUnclaimed, ...file };
       case "REQUIRED":
         return { message: label ? t().requiredMissing({ field: label }) : t().requiredSomewhere, ...(named ? { field: named } : {}) };
       case "UNIQUE":
@@ -412,6 +423,8 @@ export default function RecordScreen(props: RecordScreenProps) {
         return { message: t().changedMeanwhile };
       case "SCHEMA_CHANGED":
         return { message: t().schemaChanged };
+      case "FINAL_RECORD":
+        return { message: t().finalDeleteRefused };
       case "LOCKED":
         return { message: t().lockedWords };
       case "BASE_RESTORING":
@@ -532,6 +545,8 @@ export default function RecordScreen(props: RecordScreenProps) {
       return refuse(answer);
     }
   };
+  /** The whole history in its dialog ("Alle N"). */
+  const [allHistory, setAllHistory] = createSignal(false);
   const remove = mutation.create<void, void>({
     onBefore: async (_none, { cancel }) => {
       if (
@@ -641,16 +656,7 @@ export default function RecordScreen(props: RecordScreenProps) {
           <dd class={preview()[name] ? "gv-mono" : "gv-muted"}>{preview()[name] ? String(preview()[name]) : t().numberOnFinalise}</dd>
         </Match>
         <Match when={cell.field.type === "file"}>
-          <dd>
-            <Show when={fileName(preview()[name])} fallback={<span class="gv-muted">–</span>}>
-              {(file) => (
-                <span class="gv-fchip">
-                  <i class="ti ti-file" aria-hidden="true" />
-                  {file()}
-                </span>
-              )}
-            </Show>
-          </dd>
+          <FileValue field={cell.field} />
         </Match>
         <Match when={!writable(cell.field)}>
           <dd class="gv-cv">{valueText(cell.field, preview()[name], words()) || "–"}</dd>
@@ -773,6 +779,85 @@ export default function RecordScreen(props: RecordScreenProps) {
           {(list) => <ListValue field={list() as Extract<EngineField, { type: "list" }>} />}
         </Match>
       </Switch>
+    );
+  };
+
+  /**
+   * A file field: the stored file as a chip that downloads it, a file chosen since as its name until the record is
+   * saved; "Datei hinzufügen" stores the bytes in the base at once and the save sets the field.
+   */
+  const FileValue = (cell: { field: EngineField }) => {
+    const name = cell.field.name;
+    const upload = mutation.create<{ ref: string }, File>({
+      mutation: (file) => recordsApi.upload(props.base.id, props.table.id, name, file),
+      onSuccess: (file) => {
+        if (refusal()?.field === name) setRefusal(undefined);
+        draft.set(name, file.ref);
+      },
+      onError: (error) => {
+        // each refusal by its own code: "too large" only for a file over the installation's limit
+        const words: Record<string, string> = {
+          FILE_TOO_LARGE: t().fileTooLarge,
+          BASE_FULL: t().baseFull,
+          FILE_BUDGET: t().fileBudget,
+          FILE_CONFLICT: t().fileConflict,
+          FILE_NAME: t().fileNameless,
+          FILE_CHANGED: t().fileChanged,
+        };
+        setRefusal({ message: (error instanceof RecordsApiError && words[error.code]) || t().uploadFailed, field: name });
+      },
+    });
+    const choose = async () => {
+      const file = await showFileDialog({}).catch(() => undefined);
+      if (file) await upload.mutate(file);
+    };
+    const value = () => draft.value()[name];
+    // a stored file downloads from its record; one chosen since is not stored in the record yet
+    const stored = () => row() !== null && value() !== null && value() === draft.stored()[name];
+    return (
+      <dd data-gv-field={name}>
+        <Show when={fileName(value())}>
+          {(file) => (
+            // the file and its "×" stand together, also where the line wraps
+            <span class="gv-fpick">
+              <Show
+                when={stored()}
+                fallback={
+                  <span class="gv-fchip">
+                    <i class="ti ti-file" aria-hidden="true" />
+                    {file()}
+                  </span>
+                }
+              >
+                <a class="gv-fchip" href={recordsApi.download(props.base.id, props.table.id, String(row()?.id), name)} download={file()}>
+                  <i class="ti ti-file-download" aria-hidden="true" />
+                  {file()}
+                </a>
+              </Show>
+              <Show when={!locked()}>
+                <Button
+                  variant="ghost"
+                  icon="x"
+                  label={t().removeFile({ field: labelOf(cell.field) })}
+                  onClick={() => draft.set(name, null)}
+                />
+              </Show>
+            </span>
+          )}
+        </Show>
+        <Show
+          when={!locked()}
+          fallback={
+            <Show when={!fileName(value())}>
+              <span class="gv-muted">–</span>
+            </Show>
+          }
+        >
+          <Button variant="ghost" icon="upload" busy={upload.loading()} onClick={() => void choose()}>
+            {fileName(value()) ? t().replaceFile : t().addFile}
+          </Button>
+        </Show>
+      </dd>
     );
   };
 
@@ -1066,7 +1151,9 @@ export default function RecordScreen(props: RecordScreenProps) {
                     <h2>
                       {t().history}
                       <Show when={props.changes > props.history.length}>
-                        <span class="gv-lnk">{t().allHistory({ count: props.changes })}</span>
+                        <button type="button" class="gv-lnk" aria-haspopup="dialog" onClick={() => setAllHistory(true)}>
+                          {t().allHistory({ count: props.changes })}
+                        </button>
                       </Show>
                     </h2>
                     <ul class="gv-vlist">
@@ -1084,8 +1171,7 @@ export default function RecordScreen(props: RecordScreenProps) {
                               <Avatar name={by(entry.by)} decorative />
                             </Show>
                             <span class="gv-vt">
-                              <b>{by(entry.by)}</b>{" "}
-                              {entry.op === "insert" ? t().historyCreated({ record: props.table.recordName }) : t().historyChanged}
+                              <b>{by(entry.by)}</b> {historyDeed(t(), locale(), props.table, entry)}
                               <span>{dateText(entry.at, locale(), true, props.timeZone)}</span>
                             </span>
                           </li>
@@ -1098,6 +1184,19 @@ export default function RecordScreen(props: RecordScreenProps) {
             </div>
           </div>
         </Canvas>
+        <Show when={row()}>
+          {(stored) => (
+            <HistoryDialog
+              base={props.base.id}
+              table={props.table}
+              record={stored().id as number}
+              count={props.changes}
+              timeZone={props.timeZone}
+              open={allHistory()}
+              onOpenChange={setAllHistory}
+            />
+          )}
+        </Show>
         <Dialog
           title={t().finaliseQuestion({ record: props.table.recordName })}
           meta={summary()}

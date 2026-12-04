@@ -43,11 +43,32 @@ Opening a reader does not create a separate job. The arrival already requests
 its first batch at this priority; a job per reader would add competing provider
 work.
 
+IMAP candidate discovery checks source eligibility in windows of at most 200
+pending bodies, then downloads at most 20 from the selected folder. This
+larger window lets interleaved folders fill a source batch. Unreadable copies
+and folders excluded from synchronization advance a durable cursor; they do
+not hide older readable messages. Before each probe, a delivery yields if it
+has scanned 5,000 candidates or 30 seconds have elapsed, using the existing
+reconciliation window and half the job heartbeat interval. Each database
+probe is bounded; a complete unreadable backlog still requires multiple
+deliveries. Scan-only deliveries acquire no provider lease.
+
+After an empty fresh-and-retry pass, the mailbox stays quiet for up to 15
+minutes, matching the folder-data-error recheck interval. This bounds repeated
+scans when folder selection or provider rights prevent hydration. A new
+hydration request clears that wait and restarts at the newest body. Changes
+to rights or folder selection without a hydration request take effect by the
+next recheck. The minute recovery scheduler republishes active passes while
+preserving their progress. Explicit requests for a single body still address
+that message directly.
+
 A body that has already failed or returned no source waits for a subsequent
 scheduled pass instead of retrying continuously. A message has at most five
 hydration attempts. The minute scheduler remains the recovery path for those
 message failures; it is not required to wake newly imported messages.
 
+JMAP uses the same bounded target discovery. Its account-wide source-batch
+query retains its existing cost when many pending bodies are unreadable.
 No mailbox uses JMAP yet; only tests call the JMAP path. For a JMAP account,
 Mail streams each message source from the server into the same parser and
 takes the same turns, priorities, and five attempts. Two JMAP messages with
@@ -152,11 +173,15 @@ explain time before that commit.
 ## Upgrade and recovery
 
 Mail adds `mail.hydration_work` on startup. It holds one scheduling and timing
-row per mailbox and is deleted with that mailbox. New envelope imports commit
-their hydration request in the same transaction. Repeated requests merge;
-a request made while the current job finishes gets a new job generation.
-A bounded publisher pass retries unpublished generations every second and
-recovers them after restart. No new environment setting is required.
+row per mailbox and is deleted with that mailbox. The additive `probe` column
+retains candidate progress and empty-pass recheck times across restarts.
+Each cursor is bound to its job generation; stale cursors left by rollback
+are ignored after roll-forward. New envelope imports commit their hydration
+request in the same transaction. Repeated
+requests merge; a request made while the current job finishes gets a new job
+generation. A bounded publisher pass retries unpublished generations every
+second and recovers them after restart. No new environment setting is
+required.
 
 Include this table in the existing Mail database backup. Rollback leaves the
 additive table in place; an older Mail image uses its former scheduler and

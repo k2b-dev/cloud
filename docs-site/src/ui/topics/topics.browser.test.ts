@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
 
@@ -8,6 +9,8 @@ type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
 registerSsrTestPlugin(await import("../../ssr"));
+// `CLOUD_DOCS_DEMO_SHOTS=<dir>` saves light pictures of the demo screens whose head scrolls away, at their top and scrolled.
+const shots = process.env.CLOUD_DOCS_DEMO_SHOTS;
 await (await import("../../build-assets")).buildAssets();
 const { recipeNames, recipeStates } = await import("./recipes");
 const { default: app } = await import("../../server");
@@ -181,6 +184,34 @@ describe("Example switches", () => {
           }),
         );
         expect(cramped).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+});
+
+// A demo screen renders on the server, as a Cloud page does, and its frame brings what needs the browser: here the watch
+// of a record's head that scrolls away. On the phone the record scrolls as one, so its head goes and the pane says so.
+describe("demo screens", () => {
+  for (const name of ["account-record", "group-record"])
+    test(`${name}: the server's workspace comes alive, and on the phone its head scrolls away`, async () => {
+      const { page, errors } = await open(`/en/ui/v2/screen/${name}`, 390);
+      try {
+        const pane = page.locator(".k2-pane[data-head-scrolls]");
+        await settled(page);
+        if (shots) await page.screenshot({ path: join(shots, `${name}-top-390.png`) });
+        await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+        await settled(page);
+        if (shots) await page.screenshot({ path: join(shots, `${name}-scrolled-390.png`) });
+        await page.locator(".k2-pane[data-head-scrolls][data-head-watched]").waitFor({ state: "attached", timeout: 10_000 });
+        await page.locator(".k2-pane[data-head-scrolls][data-head-rolled]").waitFor({ state: "attached", timeout: 10_000 });
+        const gone = await pane.evaluate(
+          (element) =>
+            element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <=
+            element.querySelector(":scope > .k2-scroll")!.getBoundingClientRect().top + 1,
+        );
+        expect(gone).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await page.close();

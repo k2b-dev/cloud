@@ -143,7 +143,9 @@ type Checkpoint = (stage?: TransferRow["stage"], checks?: TransferCheck[]) => Pr
 
 async function exportTransfer(row: TransferRow, token: string, signal: AbortSignal, checkpoint: Checkpoint) {
   if (!hasPermission(await transferReadPermission(row), "read")) throw new GridsDbError("Source access was revoked.", "access_revoked");
-  const [base] = await sql<{ object: string | null }[]>`SELECT object FROM grids.v2_bases WHERE id=${row.source_base_id}::uuid`;
+  const [base] = await sql<
+    { object: string | null }[]
+  >`SELECT object FROM grids.v2_bases WHERE id=${row.source_base_id}::uuid AND deleted_at IS NULL`;
   if (!base) throw new GridsDbError("The source base was removed.", "not_found");
   const db = await connectRsql(GRIDS_RSQL_BUDGETS).database(base.object ?? row.source_base_id!, { signal });
   const overview = unwrap(await db.overview.get(), "unavailable");

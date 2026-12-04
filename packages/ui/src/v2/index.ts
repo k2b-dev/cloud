@@ -140,7 +140,7 @@ export { Failed, type FailedProps } from "./failed";
 // the head of a page that answers with a number: a module of its own, so a page without it loads none of it
 export { type Figure, type FigureListProps, Figures, type FiguresProps } from "./figures";
 // A place to drop or pick files, and the whole page as one: a module of its own
-export { FileDrop, type FileDropProps, FileDropTarget, type FileDropTargetProps } from "./file-drop";
+export { type DroppedFolders, FileDrop, type FileDropProps, FileDropTarget, type FileDropTargetProps } from "./file-drop";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
 export { HeadSearch } from "./head-search";
@@ -235,6 +235,8 @@ export {
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
+// Work that runs on while the person goes on (an upload): a floating card with its progress and the pieces worth a look.
+export { ProgressTray, type ProgressTrayProps, type ProgressTrayRow } from "./progress-tray";
 // Reactions to a thing: a chip per emoji with its count, and "+".
 export { type Reaction, type ReactionChoices, type ReactionPicker, Reactions, type ReactionsProps } from "./reactions";
 export { SectionSearch, type SectionSearchProps } from "./section-search";

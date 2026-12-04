@@ -11,6 +11,7 @@ import { RsqlHost } from "./rsql-store";
 import { rulesSuite } from "./rules.suite";
 import { schemaChangeSuite } from "./schema-change.suite";
 import { sumsSuite } from "./sums.suite";
+import { trashSuite } from "./trash.suite";
 import { writePathsSuite } from "./write-paths.suite";
 
 // The same suites as engine.test.ts, against released rsql (generated triggers, FTS5, ALTER, import).
@@ -35,6 +36,7 @@ suiteFor("rsql")("Grids engine on rsql", () => {
   automationSuite(host);
   integritySuite(host);
   filesSuite(host);
+  trashSuite(host);
   schemaChangeSuite(host);
   pageSuite(host);
   writePathsSuite(host);

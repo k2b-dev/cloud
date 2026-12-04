@@ -25,6 +25,8 @@ import {
   type TestWeights,
   unitSuiteCapSeconds,
   unitSuiteTimeNotice,
+  unmeasuredNotice,
+  unmeasuredRank,
 } from "./run-tests";
 
 const workspaceRoot = join(import.meta.dir, "..");
@@ -324,6 +326,30 @@ describe("root test orchestration", () => {
     ]);
   });
 
+  // #5464: a slow new integration suite counted at the median squeezed a shard past its budget with no failing test.
+  test("an unknown integration suite counts at its table's 90th percentile (nearest rank); unit and WebKit keep the median", () => {
+    const ten = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`s${index}`, index + 1]));
+    expect(unmeasuredRank(true)).toBe(0.9);
+    expect(unmeasuredRank(false)).toBe(0.5);
+    expect(suiteWeight("unknown", ten, unmeasuredRank(true))).toBe(9);
+    expect(suiteWeight("unknown", ten, unmeasuredRank(false))).toBe(5.5);
+    expect(suiteWeight("unknown", { a: 9, b: 1, c: 4 }, 0.9)).toBe(9);
+    expect(suiteWeight("unknown", {}, 0.9)).toBe(1);
+    expect(suiteWeight("s0", ten, 0.9)).toBe(1);
+    // planned at that estimate, two new suites weigh as two slow ones, not as two average ones
+    const suites = makeSuites(["s9", "new-a", "new-b"]);
+    expect(planShards(suites, 2, ten, 0.9).map((shard) => shard.seconds)).toEqual([10, 18]);
+    expect(planShards(suites, 2, ten).map((shard) => shard.seconds)).toEqual([10, 11]);
+  });
+
+  test("a shard names its unmeasured suites in one notice, and says nothing when all are measured", () => {
+    const ten = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`s${index}`, index + 1]));
+    expect(unmeasuredNotice(["s0", "s1"], ten, 0.9)).toBeUndefined();
+    expect(unmeasuredNotice(["s0", "new-a", "new-b"], ten, 0.9)).toBe(
+      "::notice title=Unmeasured test suites::2 suite(s) planned at the 9 s estimate until measured: new-a, new-b; refresh scripts/test-weights.json with `bun scripts/test-weights.ts --run <id>`",
+    );
+  });
+
   test("unknown and invalid weights use the mode's median, or one for an empty table", () => {
     expect(suiteWeight("unknown", { a: 9, b: 1, c: 4 })).toBe(4);
     expect(suiteWeight("unknown", { a: 9, b: 1, c: 4, d: 6 })).toBe(5);
@@ -515,7 +541,8 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       // WebKit's measured p95 slowdown is 1.61x; reserve its full 2-minute warm-up:
       // 11 min * 1.61 + 2 min < the unchanged 20-minute execution budget (#1998).
       const targetMinutes = mode === "webkit" ? options.maxMinutes! * 0.55 : 15;
-      expect(shard.reduce((sum, suite) => sum + suiteWeight(suite.name, weights), 0)).toBeLessThanOrEqual(targetMinutes * 60);
+      const rank = unmeasuredRank(mode === "integration");
+      expect(shard.reduce((sum, suite) => sum + suiteWeight(suite.name, weights, rank), 0)).toBeLessThanOrEqual(targetMinutes * 60);
     }
     if (mode === "unit") {
       // One suite as large as the target fills a shard alone and leaves no room for a slow night: @k2b/ui rest was
@@ -637,12 +664,12 @@ test("a suite well above its weight is named, so the weights are refreshed befor
   );
 });
 
-test("an unmeasured heavy suite is named against the median estimate used to plan its shard", () => {
+test("an unmeasured heavy suite is named against the estimate used to plan its shard", () => {
   const table = { small: 8, median: 11.6, large: 30 };
   const estimate = suiteWeight("new flow", table);
   expect(suiteTimeNotice("new flow", 13, estimate, false)).toBeUndefined();
   expect(suiteTimeNotice("new flow", 352.8, estimate, false)).toBe(
-    "::warning title=Test suite above its weight::new flow took 352.8 s, 30.41x the 11.6 s median estimate for this unmeasured suite; refresh it with `bun scripts/test-weights.ts --run <id>` or split it",
+    "::warning title=Test suite above its weight::new flow took 352.8 s, 30.41x the 11.6 s estimate for this unmeasured suite; refresh it with `bun scripts/test-weights.ts --run <id>` or split it",
   );
 });
 

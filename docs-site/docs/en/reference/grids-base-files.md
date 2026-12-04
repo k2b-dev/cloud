@@ -29,11 +29,13 @@ After the owning service checks Write on the base, it computes SHA-256 from
 the upload bytes and calls these methods on its open `GridsBase`:
 
 - `stageFileChunk(actor, { sha256, n, bytes, maxBytes })` writes one unpublished
-  block and records its upload start and actor in the same transaction. The
+  block and refreshes its activity time and actor in the same transaction. The
   service supplies its resolved file-size setting as `maxBytes`; the position
-  and block must fit that budget. Identical retries keep the original start;
-  different bytes at the same position return `file_conflict`.
+  and block must fit that budget. Identical retries also renew activity, keeping
+  the publication marker. Different bytes at the same position return `file_conflict`
+  and roll back the activity update.
 - `readFileUpload(sha256)` reads `{ uploadId, startedAt, startedBy }`, or `null`.
+  `startedAt` and `startedBy` describe the latest successful staging activity.
   Read this marker before verifying the stored blocks.
 - `publishFile(actor, { sha256, type, size, chunks, uploadId })` publishes its
   metadata only after every block is present, the lengths match and the upload
@@ -53,13 +55,16 @@ the upload bytes and calls these methods on its open `GridsBase`:
 - `sweepStagedFiles(actor, { olderThan, maxBytes, limit? })` removes a batch of expired,
   unpublished upload hashes and their blocks, returning the removed hash count.
 - `collectUnusedFiles(actor, { olderThan, maxBytes, after?, limit? })` examines one page of published
-  hashes and removes only unlocked files with no record or retained audit
+  hashes and removes only unlocked files with no record, trash or retained audit
   reference whose creation and latest claim both precede the cutoff.
   It returns `{ after, removed }`; continue with `after` until null.
   Both maintenance methods default to 100 hashes and allow at most 1,000.
   Their selected files' actual block bytes must also fit `maxBytes`. A single
-  next file exceeding the budget returns `file_budget` without deleting it;
-  choose a sufficient budget before retrying. Each complete hash is removed
+  next file exceeding the budget throws `FileMaintenanceBudgetError` with code
+  `file_budget`, `requiredBytes` and `details.bytes`, without deleting it. Both
+  byte fields name the required maintenance budget. A maintenance service
+  can retry that page with the required bytes, capped by its base storage budget.
+  Each complete hash is removed
   atomically, and the budget applies across all selected hashes in that turn.
 
 Pass the request identity as `actor`; the access subject decides grants.
@@ -68,6 +73,9 @@ and restore fences. File services must not create their own tables or bypass
 this context with direct storage writes.
 
 The engine exports `FILE_CHUNK` from `engine/files.ts`: 393,216 bytes.
+It also exports `FILE_STAGING_IDLE_MS`, the 48-hour inactivity window for
+unfinished uploads. The Grids scheduler derives its cutoff from this constant;
+upload services use the same constant when enforcing a staging lifetime.
 Hex encoding fits one chunk inside the 1 MiB RSQL request and 4 MiB response
 limits. All blocks except the last are full. An empty file has one empty
 block. A partial upload can leave blocks without a published header; those
@@ -77,7 +85,7 @@ cancellation and cleanup for its hash. The service chooses `olderThan` from its
 upload lifetime and excludes active uploads; the engine does not choose a timeout.
 Published headers leave the staged-upload age index. Collection uses keyset pages,
 an indexed audit-reference catalog and per-field record indexes. References in
-retained audit images keep their files, including after fields or tables disappear;
+retained audit images and trash snapshots keep their files, including after fields or tables disappear;
 these contents belong to audit-image retention, not unused-file collection.
 Publication and deduplicated claims reserve a service-defined interval before
 the first record save. Choose `olderThan` to preserve this interval; a claim is
@@ -127,5 +135,7 @@ New databases initialize in transactions of at most 100 statements, RSQL's
 limit. Their format and schema marker is written last; a partial bootstrap
 cannot open as a usable Grids base.
 Older preview files install missing file tables and guards before opening. The
+upgrade tolerates another opener adding the same missing preview column;
+other storage failures remain errors and leave installation resumable. The
 upgrade replaces existing file triggers, rebuilds audit references in pages of 1,000 rows and records previously
 unstamped blocks with the upgrade time. It does not invent an earlier upload age.

@@ -209,12 +209,12 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
-  test("deleting asks first, then removes the base and goes back to Grids", async () => {
+  test("deleting asks first, then moves the base to trash and goes back to Grids", async () => {
     const { context, tab, errors } = await openV2(wide, SETTINGS);
     try {
       const calls = await api(tab, () => ({}));
       const zone = tab.getByRole("group", { name: "Gefahrenbereich" });
-      expect(await zone.innerText()).toContain("Löscht die Base mit ihren 6 Tabellen und allen Datensätzen darin.");
+      expect(await zone.innerText()).toContain("Verschiebt die Base mit ihren 6 Tabellen und allen Datensätzen darin in den Papierkorb.");
       await zone.getByRole("button", { name: "Base löschen" }).click();
       const question = tab.getByRole("alertdialog", { name: "Werkstatt löschen?" });
       await question.getByRole("button", { name: "Abbrechen" }).click();

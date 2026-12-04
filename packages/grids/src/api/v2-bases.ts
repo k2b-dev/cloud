@@ -15,7 +15,7 @@ const Level = z.enum(["read", "write", "admin"]);
 const PersonSchema = z.object({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(["user", "code", "service_account"]),
+  kind: z.enum(["user", "group", "code", "service_account"]),
   avatarHash: z.string().optional(),
 });
 const GroupSchema = z.object({
@@ -140,8 +140,8 @@ const v2BasesApi = new Hono<AuthContext>()
     "/:id",
     describeRoute({
       tags: ["Grids v2:Base"],
-      summary: "Delete a base and everything in it (Manage)",
-      responses: { 200: jsonResponse(z.null(), "Deleted"), ...errors },
+      summary: "Move a base and its records to the trash (Manage)",
+      responses: { 200: jsonResponse(z.null(), "Moved to trash"), ...errors },
     }),
     v("param", Id),
     async (c) => respond(c, await deleteBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
@@ -168,7 +168,7 @@ const v2BasesApi = new Hono<AuthContext>()
     "/:id/restore",
     describeRoute({
       tags: ["Grids v2:Base"],
-      summary: "Bring back the backup from before the newest change that removed data; the restore is a version (Manage)",
+      summary: "Bring back the newest schema backup after checking holds (Manage)",
       responses: { 200: jsonResponse(z.object({ schemaVersion: z.number() }), "The base's version after the restore"), ...errors },
     }),
     v("param", Id),
