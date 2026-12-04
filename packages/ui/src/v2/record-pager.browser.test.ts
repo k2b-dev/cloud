@@ -25,7 +25,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, scrolls = false) => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, scrolls = false, two = false) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -34,6 +34,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, scrol
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     if (scrolls) await page.evaluate(() => (window.__k2HeadScrolls = true));
+    if (two) await page.evaluate(() => (window.__k2TwoRecords = true));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -136,6 +137,64 @@ test("← and → page once per press, never on a held key, in a field, a menu o
     expect(await pages(page)).toEqual([]);
     await page.keyboard.press("Escape");
   });
+}, 20_000);
+
+// Each kind of control that a person moves through with the arrows keeps them: v2's Tabs (links without a tab role),
+// a SegmentedControl of addresses (links), a field and an open Select's listbox. Only the page's arrows page.
+test("arrows on a tab, a choice of addresses, a field or an open listbox never page", async () => {
+  await withPage(1440, async (page) => {
+    const press = async () => {
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowLeft");
+    };
+    await page.getByRole("link", { name: "Artikel" }).focus();
+    await press();
+    expect(await pages(page)).toEqual([]);
+    await page.locator("[data-k2-part='SegmentedControl'] a").first().focus();
+    await press();
+    expect(await pages(page)).toEqual([]);
+    await page.getByRole("textbox", { name: "Notiz" }).focus();
+    await press();
+    expect(await pages(page)).toEqual([]);
+    await page.getByRole("combobox", { name: "Lager" }).click();
+    await page.getByRole("listbox").waitFor({ state: "visible" });
+    await press();
+    expect(await pages(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    // the page itself still pages
+    await page.getByText("Zwei Listen sind fertig").click();
+    await page.keyboard.press("ArrowRight");
+    expect(await pages(page)).toEqual(["#el-4"]);
+    // a pager no person can reach (here hidden) takes no key: no hidden copy is pressed
+    await page.addStyleTag({ content: ".k2-pager { display: none !important; }" });
+    await page.getByText("Zwei Listen sind fertig").click();
+    await page.keyboard.press("ArrowRight");
+    expect(await pages(page)).toEqual([]);
+  });
+}, 20_000);
+
+// Two paged records side by side: the arrows page the one whose pane holds the focus; on the page itself, with two
+// pagers, neither moves.
+test("with two paged records, only the one in the focused pane moves", async () => {
+  await withPage(
+    1440,
+    async (page) => {
+      await page.getByRole("link", { name: "8 von 17, zur Liste" }).focus();
+      await page.keyboard.press("ArrowRight");
+      expect(await pages(page)).toEqual(["#b-9"]);
+      await page.getByRole("link", { name: "3 von 17, zur Liste" }).focus();
+      await page.keyboard.press("ArrowLeft");
+      expect(await pages(page)).toEqual(["#el-2"]);
+      // the focus on the page itself: two pagers, no owner
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+      await page.keyboard.press("ArrowRight");
+      expect(await pages(page)).toEqual([]);
+    },
+    false,
+    true,
+  );
 }, 20_000);
 
 test("the first and the last record keep their step, disabled; nothing moves from 9 to 10", async () => {

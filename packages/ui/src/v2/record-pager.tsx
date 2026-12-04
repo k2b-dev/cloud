@@ -25,14 +25,29 @@ export type RecordPager = {
 
 /**
  * Whether an arrow key belongs to what has the focus rather than to the page: a field, a dialog, a menu, or a part that
- * moves with arrows itself (tabs, a choice, a slider, a grid, a tree, a grip). A pager never takes it there.
+ * moves with arrows itself (tabs, a choice, a slider, a grid, a tree, a grip). A pager never takes it there. v2's own
+ * `Tabs` and `SegmentedControl` count by their part, also where they are links without a role: a person on a tab or a
+ * value expects the arrows to move there, never to another record.
  */
 const ownsArrows = (target: EventTarget | null) => {
   if (!(target instanceof Element)) return false;
   if (target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return true;
   return !!target.closest(
-    "dialog, [role='dialog'], [role='alertdialog'], [role='menu'], [role='menubar'], [role='listbox'], [role='tablist'], [role='radiogroup'], [role='slider'], [role='spinbutton'], [role='grid'], [role='treegrid'], [role='tree'], [role='toolbar'], [role='separator'], [role='combobox']",
+    "dialog, [role='dialog'], [role='alertdialog'], [role='menu'], [role='menubar'], [role='listbox'], [role='tablist'], [role='tab'], [role='radiogroup'], [role='slider'], [role='spinbutton'], [role='grid'], [role='treegrid'], [role='tree'], [role='toolbar'], [role='separator'], [role='combobox'], [data-k2-part='Tabs'], [data-k2-part='SegmentedControl']",
   );
+};
+
+/**
+ * Whether a key pressed with the focus on `target` is this pager's: the focus is in the pane of its record, or on no
+ * part at all (the page itself) while this is the page's only pager that takes keys. With two paged records side by
+ * side, only the one a person works in moves.
+ */
+const isMine = (pager: HTMLElement, target: EventTarget | null) => {
+  if (target instanceof Element && target !== document.body && target !== document.documentElement) {
+    const pane = pager.closest("[data-k2-part='Pane']");
+    return !!pane && pane.contains(target);
+  }
+  return document.querySelectorAll(".k2-pager[data-keys]").length === 1;
 };
 
 /** Whether a dialog or a menu stands open over the page, wherever the focus is. */
@@ -48,6 +63,7 @@ const overlayOpen = () =>
  */
 export const RecordPagerControls = (props: { pager: RecordPager; keys?: boolean }) => {
   const t = usePagerMessages();
+  let nav: HTMLElement | undefined;
   let prev: HTMLElement | undefined;
   let next: HTMLElement | undefined;
   onMount(() => {
@@ -56,24 +72,32 @@ export const RecordPagerControls = (props: { pager: RecordPager; keys?: boolean 
     const keys = (event: KeyboardEvent) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       if (event.repeat || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (ownsArrows(event.target) || overlayOpen()) return;
+      if (!nav || !isMine(nav, event.target) || ownsArrows(event.target) || overlayOpen()) return;
       const step = event.key === "ArrowLeft" ? (props.pager.prev ? prev : undefined) : props.pager.next ? next : undefined;
       if (!step) return;
-      event.preventDefault();
       // the same link a press takes, so `onNavigate` and the browser's own way stay one path; where the head scrolled
-      // away, the copy in its line is the one within reach
+      // away, the copy in its line is the one within reach. Without a step a person could reach, the key stays the page's.
       const way = step.dataset.step;
       const copies = [
         ...(step.closest("[data-slot='head']") ?? step.parentElement!).querySelectorAll<HTMLElement>(`[data-step="${way}"] .k2-btn`),
       ];
-      (copies.find((copy) => !copy.closest("[inert]") && copy.checkVisibility()) ?? copies[0])?.click();
+      const reachable = copies.find((copy) => !copy.closest("[inert]") && copy.checkVisibility());
+      if (!reachable) return;
+      event.preventDefault();
+      reachable.click();
     };
     document.addEventListener("keydown", keys);
     onCleanup(() => document.removeEventListener("keydown", keys));
   });
   const locale = useLocale();
   return (
-    <nav class="k2-pager" data-k2-part="RecordHead.pager" aria-label={t().pager}>
+    <nav
+      ref={(element) => (nav = element)}
+      class="k2-pager"
+      data-k2-part="RecordHead.pager"
+      data-keys={props.keys === false ? undefined : ""}
+      aria-label={t().pager}
+    >
       <span ref={(element) => (prev = element)} class="k2-pager-step" data-step="prev">
         <Button
           variant="ghost"
