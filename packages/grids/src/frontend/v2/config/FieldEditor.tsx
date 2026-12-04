@@ -1,4 +1,17 @@
-import { Button, Check, Chip, ColorInput, Input, Menu, type MenuEntry, Popover, Select, TagsInput, useLocale } from "@k2b/ui/v2";
+import {
+  Button,
+  Check,
+  Chip,
+  ColorInput,
+  Inline,
+  Input,
+  Menu,
+  type MenuEntry,
+  Popover,
+  Select,
+  TagsInput,
+  useLocale,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, on } from "solid-js";
 import { BASE_COLOR_HEX, BASE_COLORS, optionColor } from "../bases/identity";
 import { describeColumn, FIELD_ICONS } from "../describe";
@@ -26,6 +39,13 @@ export type FieldEditorProps = {
 const ROUNDINGS: Rounding[] = ["half-up", "half-even", "toward-zero"];
 /** The colours a choice may show in: the platform palette, as Grids draws a base's colour. */
 const OPTION_SWATCHES = BASE_COLORS.map((color) => BASE_COLOR_HEX[color]);
+
+/** A choice field without the colour of one choice; no `colors` once none is left, as the schema reads it back. */
+const withoutColor = (field: Extract<Field, { type: "select" }>, choice: string): Field => {
+  const { colors: _before, ...plain } = field;
+  const colors = Object.fromEntries(Object.entries(field.colors ?? {}).filter(([key]) => key !== choice));
+  return Object.keys(colors).length ? { ...plain, colors } : plain;
+};
 const CURRENCIES = ["EUR", "CHF", "USD", "GBP"];
 
 /** A whole number typed into a field, or the fallback while it is no number. */
@@ -136,8 +156,8 @@ export default function FieldEditor(props: FieldEditorProps) {
               ),
             },
             {
-              // one line per choice: the chip it shows as, and a button that opens the palette's swatches (all nine in
-              // one row); a pick closes the panel, and the focus goes back to its button
+              // one line per choice: the chip it shows as, and a button that opens "Keine Farbe" and the palette's
+              // swatches (all nine in one row); a pick closes the panel, and the focus goes back to its button
               label: t().choiceColors,
               control: (
                 <ChoiceColors>
@@ -166,18 +186,33 @@ export default function FieldEditor(props: FieldEditorProps) {
                             open={open()}
                             onOpenChange={setOpen}
                             content={
-                              <ColorInput
-                                label={t().choiceColor({ choice })}
-                                value={color()}
-                                swatches={OPTION_SWATCHES}
-                                custom={false}
-                                onChange={(hex) => {
-                                  const picked = BASE_COLORS.find((entry) => BASE_COLOR_HEX[entry] === hex.toLowerCase());
-                                  if (!picked) return;
-                                  patch("select", (value) => ({ ...value, colors: { ...value.colors, [choice]: picked } }));
-                                  setOpen(false);
-                                }}
-                              />
+                              <>
+                                {/* the first choice: the option as plain words again (ColorInput has no empty value) */}
+                                <Inline>
+                                  <Button
+                                    variant="ghost"
+                                    icon="circle-off"
+                                    onClick={() => {
+                                      patch("select", (value) => withoutColor(value, choice));
+                                      setOpen(false);
+                                    }}
+                                  >
+                                    {t().noColor}
+                                  </Button>
+                                </Inline>
+                                <ColorInput
+                                  label={t().choiceColor({ choice })}
+                                  value={color()}
+                                  swatches={OPTION_SWATCHES}
+                                  custom={false}
+                                  onChange={(hex) => {
+                                    const picked = BASE_COLORS.find((entry) => BASE_COLOR_HEX[entry] === hex.toLowerCase());
+                                    if (!picked) return;
+                                    patch("select", (value) => ({ ...value, colors: { ...value.colors, [choice]: picked } }));
+                                    setOpen(false);
+                                  }}
+                                />
+                              </>
                             }
                           />
                         </ChoiceColor>

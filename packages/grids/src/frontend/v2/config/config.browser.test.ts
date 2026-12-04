@@ -237,14 +237,33 @@ describe("Konfiguration › Felder", () => {
       const focused = () => tab.evaluate(() => document.activeElement?.getAttribute("role") ?? document.activeElement?.tagName);
       expect(await tint("Karte")).toBe("");
       const before = await chip("Bar").boundingBox();
-      // by keyboard: Enter opens the palette with the focus on its swatches, the arrows move, Enter picks; the panel
-      // closes and gives the focus back to its button, and the chip shows the colour
+      // the label stands on the line of the first option, as a label of a form does
+      const [label, first] = await Promise.all([
+        editor.locator(".gv-ef-l", { hasText: "Farben" }).boundingBox(),
+        editor.locator(".gv-ef-color").first().boundingBox(),
+      ]);
+      expect(label && first && Math.abs(label.y + label.height / 2 - (first.y + first.height / 2))).toBeLessThanOrEqual(1);
+      // by keyboard: Enter opens the panel with "Keine Farbe" first, Tab goes on to the swatches, the arrows move,
+      // Enter picks; the panel closes and gives the focus back to its button, and the chip shows the colour
       await button("Karte").focus();
       await tab.keyboard.press("Enter");
       await swatches("Karte").waitFor();
-      // the palette of the platform, nine colours in one row, and no own colour to type
+      // the palette of the platform, nine colours in one row on the panel's text edge, and no own colour to type
       expect(await swatches("Karte").getByRole("option").filter({ visible: true }).count()).toBe(9);
       expect(await tab.getByRole("textbox", { name: "Farbcode" }).count()).toBe(0);
+      const panel = tab.locator("[data-k2-part=Popover]").filter({ visible: true });
+      const [box, title, row] = await Promise.all([
+        panel.boundingBox(),
+        panel.getByText("Farbe von Karte", { exact: true }).boundingBox(),
+        swatches("Karte").boundingBox(),
+      ]);
+      // the swatches start where the title starts and keep at least that inset at the right
+      expect(box && title && row && [Math.round(row.x - title.x), box.x + box.width - (row.x + row.width) >= row.x - box.x]).toEqual([
+        0,
+        true,
+      ]);
+      expect(await tab.evaluate(() => document.activeElement?.textContent)).toBe("Keine Farbe");
+      await tab.keyboard.press("Tab");
       expect(await focused()).toBe("option");
       await tab.keyboard.press("Enter");
       await swatches("Karte").waitFor({ state: "hidden" });
@@ -253,6 +272,7 @@ describe("Konfiguration › Felder", () => {
       await button("Bar").focus();
       await tab.keyboard.press("Enter");
       await swatches("Bar").waitFor();
+      await tab.keyboard.press("Tab");
       await tab.keyboard.press("ArrowRight");
       await settled(tab);
       await shoot(tab, "config-option-colors-light-1440");
@@ -276,6 +296,21 @@ describe("Konfiguration › Felder", () => {
       await tab.getByText("Version 5 gespeichert").waitFor();
       await bar(tab).waitFor({ state: "detached" });
       expect([await tint("Karte"), await tint("Bar")]).toEqual([BLUE, EMERALD]);
+      // "Keine Farbe" takes the colour away again: the option shows as plain words, and the saved version keeps that
+      await button("Karte").click();
+      await swatches("Karte").waitFor();
+      await shoot(tab, "config-option-colors-none-light-1440");
+      await tab.getByRole("button", { name: "Keine Farbe" }).click();
+      await swatches("Karte").waitFor({ state: "hidden" });
+      expect([await tint("Karte"), await tint("Bar")]).toEqual(["", EMERALD]);
+      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      await bar(tab).getByRole("button", { name: "Vorschau" }).click();
+      await dialog.waitFor();
+      await dialog.getByRole("button", { name: "Ändern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      await tab.getByText("Version 6 gespeichert").waitFor();
+      await bar(tab).waitFor({ state: "detached" });
+      expect([await tint("Karte"), await tint("Bar")]).toEqual(["", EMERALD]);
       // the chips in the dark: the colour mixes with the dark surface and stays readable
       await tab.emulateMedia({ colorScheme: "dark" });
       await tab.evaluate(
