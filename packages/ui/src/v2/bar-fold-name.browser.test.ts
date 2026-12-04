@@ -25,6 +25,7 @@ const cases = [
   ["words without hidden, display: none, aria-hidden and the symbol, with words hidden only from the eye", "Archivieren alle"],
   ["an image's alt, not one shown for the look", "PDF öffnen"],
   ["a drawing's title, not its desc, not a hidden drawing", "PDF laden"],
+  ["a drawing for the look whose own label overrules that role", "PDF drucken"],
   ["title alone", "Speichern"],
 ] as const;
 
@@ -90,7 +91,16 @@ test("a folded button's entry has the name the button has where it stands", asyn
       window.__k2Reveal?.();
     });
     await page.getByRole("menuitem", { name: "Entwurf speichern", exact: true }).waitFor({ state: "visible" });
-    expect(await entries()).toEqual(names.with(3, "Archivieren verborgen gezeichnet alle").with(6, "Entwurf speichern"));
+    const renamed = names.with(3, "Archivieren verborgen gezeichnet alle").with(7, "Entwurf speichern");
+    expect(await entries()).toEqual(renamed);
+    // an image's alt that changes while the menu is open: the entry says the new words at once
+    await page.evaluate(() => window.__k2Retitle?.("Beleg"));
+    await page.getByRole("menuitem", { name: "Beleg öffnen", exact: true }).waitFor({ state: "visible" });
+    expect(await entries()).toEqual(renamed.with(4, "Beleg öffnen"));
+    // and a drawing's title (its words, a change of the text inside it)
+    await page.evaluate(() => window.__k2Redraw?.("Beleg"));
+    await page.getByRole("menuitem", { name: "Beleg laden", exact: true }).waitFor({ state: "visible" });
+    expect(await entries()).toEqual(renamed.with(4, "Beleg öffnen").with(5, "Beleg laden"));
     expect(errors).toEqual([]);
   } finally {
     await page.close();

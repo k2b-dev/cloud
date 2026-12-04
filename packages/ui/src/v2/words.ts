@@ -4,7 +4,7 @@
  * hidden one, else `aria-label`, else its words, else `title`. An image in it says its `alt`, a drawing (`svg`) its
  * own `title` (never its `desc`, which describes and does not name). Its words leave out what is hidden (`hidden`, an
  * inline `display: none`, `aria-hidden`), an image or drawing shown only for the look (`role="presentation"` or
- * `"none"`) and its keycaps (`Kbd`), which that place shows apart; words hidden only from the eye stay. It reads no
+ * `"none"`, unless a label of its own names it, which overrules that role) and its keycaps (`Kbd`), which that place shows apart; words hidden only from the eye stay. It reads no
  * layout: an inline `display: none` counts as it stands when the name is read, but a fold does not follow a change of
  * `style` alone (bar-fold.ts); v2 hides with `hidden` and `aria-hidden`.
  */
@@ -28,7 +28,9 @@ export const wordsOf = (control: Element): string => {
         child.nodeType === 3
           ? (child.textContent ?? "")
           : child.nodeType === 1 &&
-              !(child as Element).matches('.k2-kbd, :is(img, svg):is([role="presentation"], [role="none"])') &&
+              !(child as Element).matches(
+                '.k2-kbd, :is(img, svg):is([role="presentation"], [role="none"]):not([aria-label], [aria-labelledby])',
+              ) &&
               (reveal || !hidden(child as HTMLElement))
             ? name(child as HTMLElement, referenced, reveal)
             : "",

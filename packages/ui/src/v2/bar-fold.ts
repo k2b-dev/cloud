@@ -440,6 +440,7 @@ const states = [
   "title",
   "hidden",
   "aria-hidden",
+  "alt",
   "aria-busy",
   "href",
   "data-filled",
