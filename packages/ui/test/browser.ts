@@ -14,6 +14,7 @@ import {
 import { settled } from "../src/v2/testing/settled";
 import { launchBudgetMs, launchHookMs } from "./browser-budget";
 import { ownerlessGuard } from "./ownerless-guard";
+import { ownerlessRatchet } from "./ownerless-known";
 
 /**
  * The engine that Playwright tests run in, chosen with `TEST_BROWSER`:
@@ -572,6 +573,8 @@ const wrapContext = async (
   await context.addInitScript(ownerlessGuard);
   const watch = (page: Page) => {
     page.once("crash", () => crashed(page));
+    // every memo outside an owner counts for the ratchet, also on a page whose errors the test does not collect
+    page.on("pageerror", (error) => ownerlessRatchet.note(error.message));
     explainNavigations(page);
   };
   context.on("page", watch);
@@ -715,6 +718,8 @@ export const launchBrowser = async ({
     if (replacement) await within(replacement, gracefulDeadline - Date.now()).catch(() => false);
     retire(current, closeOptions);
     await Promise.all(closes);
+    // a file on the list of known memos outside an owner that made none leaves the list (`ownerless-known.ts`)
+    ownerlessRatchet.check();
   };
 
   return new Proxy(current.browser, {
@@ -982,6 +987,8 @@ export const pageErrors = (page: Page): string[] => {
     const joined = `${error.name}:/${error.message}`;
     const url = browserName === "webkit" ? refusedLoad.exec(joined)?.[1] : undefined;
     if (url === undefined) {
+      // a known memo outside an owner of a listed file is reported in the log, not failed (`ownerless-known.ts`)
+      if (ownerlessRatchet.known(error.message, error.stack)) return;
       errors.push(`${error.name}: ${error.message}`);
       return;
     }
