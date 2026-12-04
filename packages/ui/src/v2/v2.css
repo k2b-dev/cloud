@@ -3227,13 +3227,13 @@
    a long press away) */
 @media (hover: hover) {
   .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end,
-  .k2-ui .k2-table tr:not(:hover, :focus-within, :has(> td[data-row-menu] [aria-expanded="true"])) > td[data-row-menu] > * {
+  .k2-ui .k2-table tr:not(:hover, :focus-within, :has(> td[data-row-menu] [aria-expanded="true"])) > td[data-row-menu] > .k2-btn {
     opacity: 0;
   }
 }
 @media (hover: none) {
   .k2-ui .k2-row[data-end-hover] > .k2-row-end,
-  .k2-ui .k2-table td[data-row-menu] > * {
+  .k2-ui .k2-table td[data-row-menu] > .k2-btn {
     display: none;
   }
   /* the end is not drawn there, so the second line takes its column too (as in a row without an end) */

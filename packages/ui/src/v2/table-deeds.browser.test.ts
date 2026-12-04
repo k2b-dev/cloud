@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-deeds.client";
 import { describeV2Page, measureV2Layout } from "./testing";
@@ -81,7 +81,7 @@ test("1440: a row's '…' shows on hover in its own column, nothing moves, and a
   await withPage(async (page) => {
     const before = await cells(page);
     expect(await opacity(page, "Angebot")).toBe("0");
-    await row(page, "Angebot").hover();
+    await hoverInPlace(row(page, "Angebot"));
     await page.waitForFunction(() => getComputedStyle(document.querySelectorAll("td[data-row-menu] > .k2-btn")[1]!).opacity === "1");
     expect(await cells(page)).toEqual(before);
     // the "…" is the pointer's only: no Tab stop and hidden from assistive technology, its row names Shift+F10
@@ -128,6 +128,7 @@ test("the keys: Shift+F10 opens the menu, F2 and Delete run their entries on the
   await withPage(async (page) => {
     const link = row(page, "Angebot").locator(".k2-row-open");
     await link.focus();
+    await settled(page);
     // the focus in the row shows its "…" too
     expect(await opacity(page, "Angebot")).toBe("1");
     await page.keyboard.press("Shift+F10");
