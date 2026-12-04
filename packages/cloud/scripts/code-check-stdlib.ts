@@ -5,6 +5,32 @@ import ts from "@typescript/typescript6";
 import { z } from "zod";
 import { CODE_LIBRARY_IMPORTS } from "../src/code/checker-imports";
 
+/** A staged peer name must refer to one installed package, never a mix of versions. */
+export function codeStdlibDeclarationNames(files: readonly string[], types: string): Map<string, string> {
+  const names = new Map<string, string>();
+  const peerSources = new Map<string, string>();
+  for (const file of files) {
+    if (file.startsWith(`${types}/`)) {
+      names.set(file, relative(types, file));
+      continue;
+    }
+    const marker = "/node_modules/";
+    const index = file.lastIndexOf(marker);
+    if (index < 0) throw new Error(`Unstaged library type: ${file}`);
+    const peerPath = file.slice(index + marker.length);
+    const peer = peerPath
+      .split("/")
+      .slice(0, peerPath.startsWith("@") ? 2 : 1)
+      .join("/");
+    const source = file.slice(0, index + marker.length) + peer;
+    const previous = peerSources.get(peer);
+    if (previous && previous !== source) throw new Error(`Conflicting library peer ${peer}: ${previous} and ${source}`);
+    peerSources.set(peer, source);
+    names.set(file, `peers/${peerPath}`);
+  }
+  return names;
+}
+
 export async function buildCodeStdlib(destination: string) {
   const entry = Bun.resolveSync("@k2b/stdlib", import.meta.dir);
   const source = dirname(entry);
@@ -69,15 +95,9 @@ export async function buildCodeStdlib(destination: string) {
     host,
   );
   const sources = program.getSourceFiles().filter((file) => !program.isSourceFileDefaultLibrary(file));
-  const names = new Map(
-    sources.map((file) => {
-      const name = file.fileName.startsWith(`${types}/`)
-        ? relative(types, file.fileName)
-        : `peers/${file.fileName.slice(file.fileName.lastIndexOf("/node_modules/") + 14)}`;
-      if (name.startsWith("../") || (!file.fileName.startsWith(`${types}/`) && !file.fileName.includes("/node_modules/")))
-        throw new Error(`Unstaged library type: ${file.fileName}`);
-      return [file.fileName, name];
-    }),
+  const names = codeStdlibDeclarationNames(
+    sources.map((file) => file.fileName),
+    types,
   );
   const declarations: Record<string, string> = {};
   for (const file of sources) {

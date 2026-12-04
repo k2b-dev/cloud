@@ -106,10 +106,14 @@ export default app;
 
 The platform supplies the library, its types and its optional peers from the
 runner image's locked dependencies. Authors cannot select another version or
-install packages. Checking embeds the used library code in the version's
+install packages. Checking embeds the imported entry in the version's
 bundle; those bytes count toward the existing bundle limit. Running that
 version does not fetch packages. Pure calculations add no capability permission
 and do not bypass the permissions on SDK calls.
+
+The finance entry counts as a whole even when you use only `einvoice.calculate`:
+its measured bundle contribution on 2026-12-04 is 877,984 bytes (about 857 KiB),
+including `pdf-lib` through the dynamic `einvoice.parsePdf` import.
 
 Other stdlib entries, including `/finance/validate`, `/browser`, `/solid`
 and `/bun`, are rejected with `code_import_forbidden`. Dynamic imports also
@@ -1698,8 +1702,8 @@ returned cursor when `page.hasMore`. Streaming reads return `FileRef`, and
 Actions return domain data directly. The older `cloud.capabilities.run` keeps
 returning its capability envelope. This mode has no `app` or `owner`,
 and accepts dynamic IDs. The host also exports its existing `cloud.sheet`
-helpers as `sheet` from `@sdk`. The same [stdlib entries](#standard-library)
-are available here; other package imports remain unavailable.
+helpers as `sheet` from `@sdk`. Other package imports remain unavailable;
+chat runs do not have the [stdlib entries](#standard-library).
 `http` and `secrets` use the person's existing chat HTTP approvals and secret
 bindings. Secret values remain in the Assistant host. Files, views, progress,
 logs, return values and script errors keep their chat result format.

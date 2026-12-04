@@ -117,14 +117,14 @@ The runner image also supplies Code's allowed
 [stdlib entries](/en/docs/platform/code-sdk#standard-library). The image build
 prepares their JavaScript and declaration graph from the platform's lockfile,
 including optional peers. The checker uses only those staged files and embeds
-the selected library code in each checked bundle. Upgrade the runner image to
+each imported entry in the checked bundle. Upgrade the runner image to
 change these library versions; existing checked bundles keep their embedded
 code. No package download occurs during checking or execution, and the
 existing bundle-size and checker budgets still apply.
 
-Measured on 2026-12-04 with the checked SDK examples: the root example bundles
-to 112,907 bytes (about 110 KiB); `money` with `einvoice` bundles to 968,498 bytes
-(about 946 KiB). Finance includes `pdf-lib` through `einvoice.parsePdf`'s dynamic
+Measured on 2026-12-04 with the checked SDK example: `money` with `einvoice`
+bundles to 968,498 bytes (about 946 KiB). Finance contributes 877,984 bytes
+(about 857 KiB), including `pdf-lib` through `einvoice.parsePdf`'s dynamic
 import. This leaves 80,078 bytes (about 78 KiB) under the default 1 MiB bundle
 limit for that example. The finance checker test pins this measurement so
 dependency or SDK growth requires review. Other imports and project sources

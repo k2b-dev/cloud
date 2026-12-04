@@ -17,7 +17,7 @@ import {
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
 import { mailCapabilities } from "../../../mail/src/capabilities";
-import { buildCodeStdlib } from "../../scripts/code-check-stdlib";
+import { buildCodeStdlib, codeStdlibDeclarationNames } from "../../scripts/code-check-stdlib";
 import { capabilityHash } from "../_internal/capability-schemas";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import type { CloudCliContext } from "../cli";
@@ -103,6 +103,21 @@ const check = (source: string, extra: Partial<CodeCheckRequest> = {}) =>
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
 
+test("stdlib declaration staging rejects different sources for the same peer name", () => {
+  const files = ["/image/types/index.d.ts", "/image/node_modules/zod/index.d.ts", "/image/node_modules/zod/v4/core.d.ts"];
+  expect([...codeStdlibDeclarationNames(files, "/image/types").values()]).toEqual([
+    "index.d.ts",
+    "peers/zod/index.d.ts",
+    "peers/zod/v4/core.d.ts",
+  ]);
+  expect(() => codeStdlibDeclarationNames([...files, "/other/node_modules/zod/v3/schema.d.ts"], "/image/types")).toThrow(
+    "Conflicting library peer zod",
+  );
+  expect(() =>
+    codeStdlibDeclarationNames(["/one/node_modules/@scope/peer/a.d.ts", "/two/node_modules/@scope/peer/b.d.ts"], "/image/types"),
+  ).toThrow("Conflicting library peer @scope/peer");
+});
+
 test("the platform stdlib root is typed, bundled deterministically and charged to the bundle budget", async () => {
   const source = `import { app } from "@sdk";
 import { money, decimal, encoding, dates } from "@k2b/stdlib";
@@ -179,6 +194,7 @@ app.get("/", c => c.json({
   expect(oversized.diagnostics[0]?.message).toContain(`${Buffer.byteLength(first.bundle) - 1} bytes`);
   expect(oversized.diagnostics[0]?.message).toContain("@k2b/stdlib/finance:");
   expect(oversized.diagnostics[0]?.message).toContain("Remove unused imports or split");
+  console.log(oversized.diagnostics[0]?.message);
 }, 60_000);
 
 test("stdlib declarations reject wrong argument types and missing exports", async () => {

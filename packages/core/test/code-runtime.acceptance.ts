@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
@@ -59,36 +59,49 @@ suiteFor(
   "rsql",
 )("compiled runner through real Core routes", () => {
   test("checks, activates and executes a page in the production sandbox, then drains", async () => {
-    // Build the exact checkout; no mutable registry tag or prebuilt fixture bundle is accepted.
-    await docker(
-      "build",
-      "--target",
-      "production",
-      "--build-arg",
-      "INSTALL_LIMIT_SECONDS=120",
-      "-f",
-      "packages/runner/Dockerfile",
-      "-t",
-      image,
-      ".",
-    );
-    const database = await useMigratedDatabase("core_native_runner");
-    bindProcessApplicationId("core");
-    const connection = await connectTestNats();
-    const sync = createSync({ connection, namespace: testSyncNamespace("native-runner"), application: "core", defaults: { replicas: 1 } });
-    bindProcessSync(sync, connection);
+    let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+    let connection: Awaited<ReturnType<typeof connectTestNats>> | undefined;
+    let sync: ReturnType<typeof createSync> | undefined;
+    let boundProcess = false;
+    let boundSync = false;
+    let jobsStarted = false;
+    let runsStarted = false;
+    let directory: string | undefined;
     let server: ReturnType<typeof Bun.serve> | undefined;
     let container: string | undefined;
     let network: string | undefined;
     let phase = "setup";
     let databaseClient: CodeDatabaseClient | undefined;
-    const restoreApprovals = startCodeVersionApprovals();
-    // Discovery is empty for this pure page; checker, authoring, scheduling and auth are real.
-    const discovery = spyOn(catalog, "listCapabilityCatalog").mockResolvedValue({
-      ok: true,
-      data: { protocolVersion: 2, apps: [], page: { hasMore: false } },
-    });
+    let restoreApprovals: ReturnType<typeof startCodeVersionApprovals> | undefined;
+    let restoreDiscovery: (() => void) | undefined;
     try {
+      // Build the exact checkout; no mutable registry tag or prebuilt fixture bundle is accepted.
+      await docker(
+        "build",
+        "--target",
+        "production",
+        "--build-arg",
+        "INSTALL_LIMIT_SECONDS=120",
+        "-f",
+        "packages/runner/Dockerfile",
+        "-t",
+        image,
+        ".",
+      );
+      database = await useMigratedDatabase("core_native_runner");
+      bindProcessApplicationId("core");
+      boundProcess = true;
+      connection = await connectTestNats();
+      sync = createSync({ connection, namespace: testSyncNamespace("native-runner"), application: "core", defaults: { replicas: 1 } });
+      bindProcessSync(sync, connection);
+      boundSync = true;
+      restoreApprovals = startCodeVersionApprovals();
+      // Discovery is empty for this pure page; checker, authoring, scheduling and auth are real.
+      const discovery = spyOn(catalog, "listCapabilityCatalog").mockResolvedValue({
+        ok: true,
+        data: { protocolVersion: 2, apps: [], page: { hasMore: false } },
+      });
+      restoreDiscovery = () => discovery.mockRestore();
       await sync.ready();
       createAppEventTestHarness("core", aiCapabilities);
       await setSetting("app.url", issuer);
@@ -125,7 +138,7 @@ suiteFor(
       const enrollment = await appKeys.register({ actor: user, appId: "runner", publicKey: key.publicKey });
       if (!enrollment.ok) throw new Error(enrollment.error.message);
       // The public RFC fixture is staged through the same file entrypoint as deployment.
-      const directory = await mkdtemp(join(tmpdir(), "code-native-runner-"));
+      directory = await mkdtemp(join(tmpdir(), "code-native-runner-"));
       const keyPath = join(directory, "runner-key.fixture");
       await Bun.write(keyPath, formatAppKey({ appId: "runner", seed: key.seed, ...enrollment.data }), { mode: 0o600 });
       network = await docker("network", "create", "--internal", `code-native-${crypto.randomUUID()}`);
@@ -183,7 +196,9 @@ suiteFor(
         image,
       );
       codeJobOutbox.start();
+      jobsStarted = true;
       codeRunOutbox.start();
+      runsStarted = true;
       phase = "init";
       const created = await codeAuthoringServices.init({ title: "Native runtime acceptance" }, context);
       const codeId = created.config.codeId;
@@ -281,7 +296,11 @@ app.get("/", async c => c.json({ tax: money.taxFromNet(money.fromMinor(10000, "E
       container = undefined;
     } catch (error) {
       console.error(`Native runner acceptance failed during ${phase}`);
-      console.error(await sql`SELECT kind,state,result FROM code.jobs`);
+      try {
+        if (database) console.error(await sql`SELECT kind,state,result FROM code.jobs`);
+      } catch {
+        console.error("Could not read runner failure diagnostics");
+      }
       throw error;
     } finally {
       const cleanup: (() => unknown | Promise<unknown>)[] = [
@@ -294,24 +313,39 @@ app.get("/", async c => c.json({ tax: money.taxFromNet(money.fromMinor(10000, "E
         async () => {
           if (container) await docker("rm", container);
         },
-        () => codeJobOutbox.stop(),
-        () => codeRunOutbox.stop(),
+        async () => {
+          if (jobsStarted) await codeJobOutbox.stop();
+        },
+        async () => {
+          if (runsStarted) await codeRunOutbox.stop();
+        },
         () => server?.stop(true),
         async () => {
           if (network) await docker("network", "rm", network);
         },
-        () => discovery.mockRestore(),
-        () => restoreApprovals(),
-        () => unbindProcessSync(),
-        () => sync.drain(),
-        () => connection.drain(),
+        () => restoreDiscovery?.(),
+        () => restoreApprovals?.(),
+        () => {
+          if (boundSync) unbindProcessSync();
+        },
+        () => sync?.drain(),
+        () => connection?.drain(),
         async () => {
           if (databaseClient)
             for (const row of await sql<{ namespace: string }[]>`SELECT namespace FROM code.databases`)
               await databaseClient.remove(row.namespace);
         },
-        () => clearProcessApplicationId(),
-        () => database.drop(),
+        () => {
+          if (boundProcess) clearProcessApplicationId();
+        },
+        () => database?.drop(),
+        async () => {
+          if (directory) {
+            const keyPath = join(directory, "runner-key.fixture");
+            if (await Bun.file(keyPath).exists()) await unlink(keyPath);
+            await rmdir(directory);
+          }
+        },
       ];
       const errors: unknown[] = [];
       for (const close of cleanup) {
