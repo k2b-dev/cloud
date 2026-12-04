@@ -144,13 +144,17 @@ const option = (call: ts.CallExpression, name: string): ts.Expression | null => 
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** Whether `toast` in this file is v2's: a binding of `useToast()` imported from `@k2b/ui/v2`. */
-const v2Toast = (sourceFile: ts.SourceFile): boolean => {
+/**
+ * Whether `toast` in this file is v2's: a binding of `useToast()` imported from `@k2b/ui/v2`, or from `./toast` in v2
+ * itself (a part of v2 that reports a failed deed).
+ */
+const v2Toast = (sourceFile: ts.SourceFile, file: string): boolean => {
+  const from = file.startsWith("packages/ui/src/v2/") ? ["@k2b/ui/v2", "./toast"] : ["@k2b/ui/v2"];
   const imported = sourceFile.statements.some(
     (statement) =>
       ts.isImportDeclaration(statement) &&
       ts.isStringLiteral(statement.moduleSpecifier) &&
-      statement.moduleSpecifier.text === "@k2b/ui/v2" &&
+      from.includes(statement.moduleSpecifier.text) &&
       !!statement.importClause?.namedBindings &&
       ts.isNamedImports(statement.importClause.namedBindings) &&
       statement.importClause.namedBindings.elements.some((element) => element.name.text === "useToast"),
@@ -177,7 +181,7 @@ const v2Toast = (sourceFile: ts.SourceFile): boolean => {
 export const checkToastCopySource = (file: string, source: string, catalogs: Catalogs): ToastCopyFinding[] => {
   if (!inScope(file) || !/\btoast\b/.test(source)) return [];
   const { sourceFile, findings: unparsed } = parseSource(file, source);
-  const v2 = v2Toast(sourceFile);
+  const v2 = v2Toast(sourceFile, file);
   const findings: ToastCopyFinding[] = unparsed.map(({ line = 1, message }) => ({
     file,
     line,

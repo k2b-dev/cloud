@@ -807,6 +807,23 @@ then 44 px, as the mockup's lists), its
 decoration; where they say only when, it carries the name for screen readers); `phone(row)`
 takes a `mark` as well.
 
+`menu(row) => MenuEntry[]` gives each row its deeds (Files' "Umbenennen",
+"In den Papierkorb"), in groups with lines between them: a "…" at the
+row's end in a column of its own that keeps its room, shown only under the
+pointer, with the focus in the row or while its menu is open (the row then
+keeps the pointer's tint), no Tab stop; a right-click or a long press on the
+row and Shift+F10 on its focus open the same menu. The row's focus is its
+link, or the row itself where it opens nothing. An entry's `key` ("F2",
+"Delete") runs it there, once at a time, and a failure shows a toast; name
+it in `keys` ("Entf"). A field in a cell keeps the browser's menu and its
+keys; a control or a dialog in a cell keeps its keys. The phone's rows work
+the same. All rows share one menu. The open menu belongs to the row's
+`rowKey`: its entries follow the row's data, a virtual table keeps its row,
+and it closes when the row goes. A key's deed runs once per row, also across
+the table and the phone's rows. A table inside a row keeps its own menu. Not
+a `Menu` in a cell of its own: that stands on every row and reaches neither
+keys nor long press.
+
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
@@ -1838,7 +1855,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `disabled`, `color` (the data colour of what it stands for, such as an
   area of a notebook: a dot in the symbol's place, or the symbol in that
   colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
-  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `description`
+  given, anything else leaves the entry neutral), `meta` (a quiet note at the end, such as a count),
+  `keys` (the keys that do the same, such as "F2" or "⌘ D", at the end; a touch screen does not draw them), `key`
+  (in a `Table menu`: the named key that runs it on the row's focus, such as "F2" or "Delete"; no letter, arrow,
+  Enter, Tab or Escape, never with a modifier), `description`
   (one quiet sentence under the words, such as what a level of access allows or
   why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),
