@@ -108,6 +108,8 @@ export type V2Layout = {
   out: string[];
   /** Panes side by side whose first lines (under the head, or the status row) do not meet across the seam. */
   heads: string[];
+  /** Frames and rounded boxes whose edge lies off the device pixel grid, so their line smears or their sides differ. */
+  pixel: string[];
   type: string[];
   grip: string[];
   grips: V2GripMeasure[];
@@ -141,6 +143,7 @@ type DomResult = {
   cut: string[];
   out: string[];
   heads: string[];
+  pixel: string[];
   type: string[];
   grip: string[];
   grips: { grip: string; dom: number; rect: Rect; line: { x0: number; x1: number } | null }[];
@@ -158,6 +161,7 @@ function measureInPage(options: InPage): DomResult {
     cut: [],
     out: [],
     heads: [],
+    pixel: [],
     type: [],
     grip: [],
     grips: [],
@@ -301,6 +305,30 @@ function measureInPage(options: InPage): DomResult {
         return !host?.parentElement?.closest(options.skip) && visible(element);
       },
     );
+    // Whole device pixels: the engines put a box that layout places on a fraction of a pixel on the grid when they paint
+    // it, but not one a transform moves there (a centring `translate: -50%` of a width that is odd, or a fraction): its
+    // edges and its words are smeared over two pixels. Only a plain move counts (a turn or a scale is a drawing of its
+    // own), and only a box that holds still; what stands in a box already found is moved with it.
+    const pixel: string[] = [];
+    const moved: Element[] = [];
+    const scale = window.devicePixelRatio;
+    const offGrid = (value: number) => Math.abs(value * scale - Math.round(value * scale)) > 0.02;
+    for (const element of elements) {
+      if (element.localName === "k2-stand-in" || moved.some((box) => box.contains(element))) continue;
+      const style = getComputedStyle(element);
+      if (style.transform === "none" && style.translate === "none") continue;
+      if (style.rotate !== "none" || style.scale !== "none" || element.getAnimations().length) continue;
+      if (style.transform !== "none") {
+        const matrix = new DOMMatrixReadOnly(style.transform);
+        if (!matrix.is2D || matrix.a !== 1 || matrix.b !== 0 || matrix.c !== 0 || matrix.d !== 1) continue;
+      }
+      const r = element.getBoundingClientRect();
+      if (!offGrid(r.left) && !offGrid(r.top)) continue;
+      moved.push(element);
+      pixel.push(
+        `${name(element)} is moved by a transform to ${round(r.left)}, ${round(r.top)} px, off the device pixel grid at DPR ${scale}: centre it in layout`,
+      );
+    }
     // A box that cuts its content with a clip path `inset(…)` (as `Inline` does, so the focus rings of its controls stand
     // whole) cuts at its border box moved in by those lengths, out where they are negative; null for no such cut.
     const insetClip = (style: CSSStyleDeclaration, r: DOMRect) => {
@@ -1000,6 +1028,7 @@ function measureInPage(options: InPage): DomResult {
       cut,
       out: sticksOut,
       heads,
+      pixel,
       type: [...type].map(([key, count]) => `text outside the type roles: ${key}${count > 1 ? ` (${count}×)` : ""}`),
       grip,
       grips,
@@ -1162,6 +1191,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
       ...dom.cut,
       ...dom.out,
       ...dom.heads,
+      ...dom.pixel,
       ...dom.type,
       ...grip,
     ];
@@ -1173,6 +1203,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
       cut: dom.cut,
       out: dom.out,
       heads: dom.heads,
+      pixel: dom.pixel,
       type: dom.type,
       grip,
       grips,
