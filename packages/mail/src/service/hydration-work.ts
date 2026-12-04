@@ -84,8 +84,8 @@ export const finishMailboxHydration = async (
 ): Promise<void> => {
   const nextJobId = randomUUID();
   const storedProbe = continuation?.probe ? { ...continuation.probe, jobId: nextJobId } : null;
-  // Only an arrival batch consumes foreground intent. A deep continuation retains it,
-  // including when another background request coalesces while that batch is running.
+  // An arrival batch or an empty arrival pass consumes foreground intent. Deep
+  // continuations retain only unconsumed intent, including across coalesced requests.
   await sql`
     UPDATE mail.hydration_work SET
       job_id = CASE WHEN requested_again_at IS NOT NULL OR ${more} THEN ${nextJobId}::uuid ELSE NULL END,

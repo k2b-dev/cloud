@@ -4012,6 +4012,7 @@ export const hydrateMessageBatch = async (
             delayMs: 0,
             input: {
               ...ctx.input,
+              retryBodies: false,
               foregroundBodies: foregroundConsumed ? false : ctx.input.foregroundBodies,
               probe: advanceHydrationProbe(probe, cursor, false),
             },

@@ -101,6 +101,8 @@ suite("mail body hydration scheduling", () => {
   const broken = new Set<string>();
   // Accounts whose next source download fails before the first message.
   const unreachable = new Set<string>();
+  // Accounts whose next source batch disconnects after delivering its first message.
+  const disconnectAfterFirst = new Set<string>();
   // Accounts whose provider throttles every source FETCH but still lists the messages.
   const throttled = new Set<string>();
   // Accounts whose source downloads do not answer until the test releases them.
@@ -335,6 +337,9 @@ suite("mail body hydration scheduling", () => {
               })
             : Readable.from([source]);
           if ((await consume({ ...request, expectedSize: Buffer.byteLength(source), stream })) === "stop") break;
+          if (disconnectAfterFirst.delete(config.username)) {
+            throw Object.assign(new Error("Connection lost after the first source"), { code: "NoConnection" });
+          }
         }
       }),
     );
@@ -690,43 +695,58 @@ suite("mail body hydration scheduling", () => {
     },
   );
 
-  test("a retry batch with pending arrivals consumes only one attempt per body in its pass", async () => {
-    const fixture = await createSyncedMailbox("retry-once-with-arrivals");
-    await stopHydrationRuntime();
-    const failedIds: string[] = [];
-    try {
-      await deliver(fixture, 4);
-      const rows = await sql<{ id: string }[]>`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 1
+  test.each([false, true])(
+    "a retry batch with pending arrivals consumes only one attempt per body in its pass (provider interruption: %s)",
+    async (providerThrow) => {
+      const fixture = await createSyncedMailbox(`retry-once-with-arrivals-${providerThrow}`);
+      await stopHydrationRuntime();
+      const failedIds: string[] = [];
+      try {
+        await deliver(fixture, 4);
+        const rows = await sql<{ id: string }[]>`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 1
         WHERE mailbox_id = ${fixture.mailboxId}::uuid RETURNING id`;
-      for (const row of rows) {
-        failedIds.push(row.id);
-        broken.add(row.id);
-      }
-      let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined = {
-        retryBodies: true,
-        probe: { retry: true, arrivals: {}, deepNext: true },
-      };
-      for (let delivery = 0; continuation && delivery < 4; delivery++) {
-        const input = { mailboxId: fixture.mailboxId, ...continuation };
-        continuation = undefined;
-        const result = await hydrateMessageBatch({
-          input,
-          heartbeat: noHeartbeat,
-          resubmit: (options) => {
-            if (options?.input && "mailboxId" in options.input) continuation = options.input;
-          },
-        });
-        expect(result.empty, "Ending a retry batch does not prove the pending backlog empty").not.toBe(true);
-      }
-      expect(continuation).toBeUndefined();
-      const states = await sql<{ hydration_attempt: number }[]>`SELECT hydration_attempt FROM mail.message_contents
+        for (const row of rows) {
+          failedIds.push(row.id);
+          broken.add(row.id);
+        }
+        if (providerThrow) disconnectAfterFirst.add(fixture.account);
+        let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined = {
+          retryBodies: true,
+          probe: { retry: true, arrivals: {}, deepNext: true },
+        };
+        for (let delivery = 0; continuation && delivery < 4; delivery++) {
+          const input = { mailboxId: fixture.mailboxId, ...continuation };
+          continuation = undefined;
+          let result: Awaited<ReturnType<typeof hydrateMessageBatch>> | undefined;
+          let error: unknown;
+          try {
+            result = await hydrateMessageBatch({
+              input,
+              heartbeat: noHeartbeat,
+              resubmit: (options) => {
+                if (options?.input && "mailboxId" in options.input) continuation = options.input;
+              },
+            });
+          } catch (caught) {
+            error = caught;
+          }
+          if (providerThrow && delivery === 0) {
+            expect(error).toMatchObject({ code: "NoConnection" });
+            expect(continuation).toBeDefined();
+          } else if (error) throw error;
+          expect(result?.empty, "Ending a retry batch does not prove the pending backlog empty").not.toBe(true);
+        }
+        expect(continuation).toBeUndefined();
+        const states = await sql<{ hydration_attempt: number }[]>`SELECT hydration_attempt FROM mail.message_contents
         WHERE mailbox_id = ${fixture.mailboxId}::uuid ORDER BY id`;
-      expect(states.map((row) => row.hydration_attempt)).toEqual([2, 2, 2, 2]);
-    } finally {
-      for (const id of failedIds) broken.delete(id);
-      await startHydrationRuntime();
-    }
-  });
+        expect(states.map((row) => row.hydration_attempt).sort()).toEqual(providerThrow ? [1, 1, 1, 2] : [2, 2, 2, 2]);
+      } finally {
+        disconnectAfterFirst.delete(fixture.account);
+        for (const id of failedIds) broken.delete(id);
+        await startHydrationRuntime();
+      }
+    },
+  );
 
   test.each(["unclaimed", "provider failure"] as const)(
     "a deep batch with %s still continues its pending arrival without a tick",
