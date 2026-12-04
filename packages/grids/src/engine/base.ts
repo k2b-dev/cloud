@@ -501,9 +501,16 @@ export class GridsBase {
   }
 
   async get(table: string, id: number): Promise<Row | null> {
-    const [row] = await this.store.query(`${this.selectSql(table)} WHERE r.id = ?`, [id]);
-    if (!row) return null;
     const t = this.table(table);
+    // rsql divides its SQLite value budget by the result column count. One JSON column keeps a readable
+    // record's budget independent of its table width; the store still bounds the complete response.
+    const columns = [...storedColumns(t), ...t.fields.filter((f) => f.type === "refsum" || readTime(t, f)).map((f) => f.name)];
+    const object = columns.map((name) => `'${name}', r.${q(name)}`).join(", ");
+    const [result] = await this.store.query(`SELECT json_object(${object}) AS record FROM (${this.selectSql(table)}) r WHERE r.id = ?`, [
+      id,
+    ]);
+    if (!result) return null;
+    const row: Row = JSON.parse(String(result.record));
     for (const f of t.fields) {
       if (jsonField(f)) row[f.name] = JSON.parse(row[f.name] as string);
       else if (f.type === "boolean" && row[f.name] !== null) row[f.name] = row[f.name] === 1;

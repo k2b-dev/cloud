@@ -34,6 +34,34 @@ export function integritySuite(host: Host) {
       });
       return { base, customer, invoice };
     };
+
+    test("a wide record with a 215 KiB text value can be read and finalised", async () => {
+      const base = await GridsBase.create(
+        host,
+        `int${n++}`,
+        {
+          version: 1,
+          tables: [
+            {
+              name: "wide",
+              label: "Wide",
+              fields: [
+                { name: "number", type: "sequence", prefix: "N-", width: 4 },
+                { name: "body", type: "longtext" },
+                ...Array.from({ length: 20 }, (_, i) => ({ name: `field_${i}`, type: "text" as const })),
+              ],
+              rules: { finalise: { sequenceField: "number" } },
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      const body = "x".repeat(215 * 1024);
+      const id = await base.insert(anna, "wide", { body });
+      expect((await base.get("wide", id))?.body).toBe(body);
+      await base.update(anna, "wide", id, {}, { finalize: true, expectRevision: 0 });
+      expect(await base.get("wide", id)).toMatchObject({ body, state: "final", number: "N-0001", revision: 1 });
+    });
     /** The exported file, changed the way someone with the file could change it. */
     const tampered = async (base: GridsBase, sql: string[]) => {
       const db = Database.deserialize(await base.store.exportFile());
