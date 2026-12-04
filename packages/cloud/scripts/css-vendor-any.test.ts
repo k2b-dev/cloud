@@ -19,6 +19,10 @@ describe("dropVendorAnyCopies", () => {
       "[a],.b",
       '[a="v"],.b',
       "[a|='v'],.b",
+      "[x=--a],.b",
+      "[x=-a],.b",
+      "[x=_a],.b",
+      "[--x=a],.b",
       ":lang(ar),.b",
       ":not(:hover,.a)",
     ])
@@ -82,11 +86,21 @@ describe("dropVendorAnyCopies", () => {
       '[x="a\\"b"],.b',
       "[x=y  i],.b",
       '[a|="v" I],.b',
+      "[x=1],.b",
+      "[x=-1],.b",
+      "[x=-],.b",
+      "[1x=a],.b",
       "ns|a,.b",
       "*|a,.b",
       "[ns|a],.b",
     ])
       expect(dropVendorAnyCopies(triple(args))).toBe(triple(args));
+  });
+
+  test("keeps the copy where :is() drops an argument whose attribute value is a number, not an identifier", () => {
+    // `[x=-1]` is no valid selector, so `:is(th, #a[x=-1])` weighs a tag, while `:-webkit-any()` weighs a class
+    const css = ".x:-webkit-any(:is(th,#a[x=-1]),td){color:red}.x:is(:is(th,#a[x=-1]),td){color:red}th.x{color:blue}";
+    expect(dropVendorAnyCopies(css)).toBe(css);
   });
 
   test("leaves a rule it cannot parse as written and goes on", () => {

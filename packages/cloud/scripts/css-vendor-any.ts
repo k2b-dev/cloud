@@ -27,9 +27,10 @@ const SIMPLE_PSEUDO_CLASSES = new Set(
 );
 
 const isNot = (node: Node): node is Pseudo => selectorParser.isPseudo(node) && /^:not$/i.test(node.value);
-// An attribute selector as written, in full: a plain name, optionally a CSS 3 match against a plain name or a string
+// An attribute selector as written, in full: an identifier, optionally a CSS 3 match against an identifier or a string
 // without backslash, and optionally the modifier ` i`. No namespace, escape, comment or other modifier.
-const NAME = "[a-zA-Z_-][a-zA-Z0-9_-]*";
+// an ASCII identifier as CSS Syntax 3 reads one: `-1` or `1` unquoted is a number, so the browser drops the selector
+const NAME = "(?:--|-?[a-zA-Z_])[a-zA-Z0-9_-]*";
 const PLAIN_ATTRIBUTE = new RegExp(`^\\[${NAME}(?:[~|^$*]?=(?:${NAME}|"[^"\\\\]*"|'[^'\\\\]*')(?: i)?)?\\]$`);
 
 /** Whether a part of a vendor `any()` is surely read the same by every supported browser and by Blink's `:-webkit-any()`,
