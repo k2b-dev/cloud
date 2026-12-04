@@ -24,12 +24,13 @@ suiteFor("rsql")("Grids engine on rsql", () => {
   });
   const prefix = `grids_test_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const host = new RsqlHost(client, prefix);
+  // one delete after the other: with every suite's bases this takes longer than a hook's default 5 s on a busy runner
   afterAll(async () => {
     const all = await client.namespaces.listAll();
     if (!all.ok) return;
     // Bases and their backups share the prefix.
     for (const ns of all.data) if (ns.name.startsWith(prefix)) await client.namespaces.delete(ns.name);
-  });
+  }, 60_000);
   rulesSuite(host);
   sumsSuite(host);
   tableLifetimesSuite(host);

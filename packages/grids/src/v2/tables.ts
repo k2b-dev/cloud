@@ -86,12 +86,12 @@ const tableOf = (base: GridsBase, id: string): Table | undefined => base.schema.
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** Rows of a list's product the field editor works out as its example. */
-const EXAMPLES = 2;
+export const FORMULA_EXAMPLES = 2;
 
 /** The field editor's examples of the products in the table's lists, from their newest stored rows, by `list/column`. */
 async function formulaExamples(base: GridsBase, t: Table, fields: UiField[]): Promise<Record<string, FormulaExample>> {
   const examples: Record<string, FormulaExample> = {};
-  for (const product of await listProducts(base, t.name, EXAMPLES)) {
+  for (const product of await listProducts(base, t.name, FORMULA_EXAMPLES)) {
     const list = t.fields.find((f) => f.name === product.list);
     const shown = fields.find((f) => f.id === product.list);
     const column = shown?.type === "list" ? shown.columns.find((c) => c.id === product.column) : undefined;

@@ -300,9 +300,14 @@ export type ListProduct = { list: string; column: string; factors: [string, stri
 
 /**
  * Examples of the products in a table's lists: for every list column whose formula is `a × b` of two of its columns,
- * the `count` newest rows in which both hold a value, as stored (scaled integers). They come from the table's newest page
- * of records (`PAGE`), as a table view shows them first, so the read stays one page whatever the table holds. One
- * statement for all of them; none for a table without such a column.
+ * up to `count` rows of its list in which both hold a value, as stored (scaled integers): the first rows of the newest
+ * records, newest first. They come from the table's newest page of records (`PAGE`), as a table view shows them first,
+ * so the read stays one page whatever the table holds.
+ *
+ * One statement for all of them, none for a table without such a column. It reads rows per list, not per product: each
+ * list gives one part of a `UNION ALL` (a table has fewer lists than fields, far below SQLite's 500 parts) with the values
+ * of its factor columns (at most a list's 64 columns), so no call takes more arguments than one list row has columns, and
+ * the answer is at most `count` rows of each list, however many products the lists hold.
  */
 export async function listProducts(base: GridsBase, table: string, count: number): Promise<ListProduct[]> {
   const t = base.schema.tables.find((x) => x.name === table) ?? refuse(`unknown table ${table}`);
@@ -317,17 +322,36 @@ export async function listProducts(base: GridsBase, table: string, count: number
   });
   if (!products.length) return [];
   const limit = Math.max(1, Math.trunc(count));
-  const lists = [...new Set(products.map((p) => p.list))];
-  // the rows of one list in the order a record shows them, the newest record first; a row without both values has no example
-  const parts = products.map((p) => {
-    const [a, b] = p.factors.map((name) => `json_extract(j.value, '${`$.${name}`.replace(/'/g, "''")}')`) as [string, string];
-    return `json(coalesce((SELECT json_group_array(json_array(a, b)) FROM (
-        SELECT ${a} AS a, ${b} AS b FROM r, json_each(r.${q(p.list)}) j
-        WHERE ${a} IS NOT NULL AND ${b} IS NOT NULL ORDER BY r.id DESC, CAST(j.key AS INTEGER) LIMIT ${limit})), '[]'))`;
-  });
-  const sql = `WITH r AS (SELECT id, ${lists.map(q).join(", ")} FROM ${q(table)} ORDER BY id DESC LIMIT ${PAGE})
-    SELECT json_array(${parts.join(", ")}) AS products`;
+  // each list with the columns its products multiply
+  const lists = [...new Set(products.map((p) => p.list))].map((list) => ({
+    list,
+    factors: [...new Set(products.filter((p) => p.list === list).flatMap((p) => p.factors))],
+  }));
+  const path = (name: string) => `'${`$.${name}`.replace(/'/g, "''")}'`;
+  // a list's first rows of each record in the order the record shows them; only the first `limit` of a record can count
+  const parts = lists.map(
+    ({ list, factors }, at) =>
+      `SELECT ${at} AS l, r.id AS id, CAST(j.key AS INTEGER) AS k,
+        json_array(${factors.map((name) => `json_extract(j.value, ${path(name)})`).join(", ")}) AS v
+      FROM r, json_each(r.${q(list)}) j WHERE CAST(j.key AS INTEGER) < ${limit}`,
+  );
+  const sql = `WITH r AS (SELECT id, ${lists.map(({ list }) => q(list)).join(", ")} FROM ${q(table)} ORDER BY id DESC LIMIT ${PAGE}),
+    x AS (${parts.join(" UNION ALL ")}),
+    w AS (SELECT l, v, row_number() OVER (PARTITION BY l ORDER BY id DESC, k) AS n FROM x)
+    SELECT json_group_array(json_array(l, n, json(v))) AS rows FROM w WHERE n <= ${limit}`;
   const [row] = await base.store.query(sql);
-  const rows = JSON.parse(String(row?.products ?? "[]")) as [number, number][][];
-  return products.map((p, i) => ({ ...p, rows: rows[i] ?? [] }));
+  const read = (JSON.parse(String(row?.rows ?? "[]")) as [number, number, (number | null)[]][]).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  return products.map((p) => {
+    const at = lists.findIndex((entry) => entry.list === p.list);
+    const [a, b] = p.factors.map((name) => lists[at]!.factors.indexOf(name)) as [number, number];
+    // a row without both values has no example
+    const rows = read
+      .filter(([l]) => l === at)
+      .flatMap(([, , values]) => {
+        const x = values[a];
+        const y = values[b];
+        return typeof x === "number" && typeof y === "number" ? [[x, y] as [number, number]] : [];
+      });
+    return { ...p, rows };
+  });
 }

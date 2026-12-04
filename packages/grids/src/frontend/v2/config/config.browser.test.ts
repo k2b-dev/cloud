@@ -101,6 +101,20 @@ describe("Konfiguration › Felder", () => {
     }
   }, 60_000);
 
+  test("a computed money factor keeps its currency in the example", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2/werkstatt/angebote/konfiguration?field=posten");
+    try {
+      const editor = tab.getByRole("complementary", { name: "Posten" });
+      await editor.waitFor();
+      await editor.getByRole("button", { name: "Netto", exact: true }).click();
+      await editor.getByText("Spalte „Netto“").waitFor();
+      expect(await words(editor)).toContain("2,000 × 9,45 € = 18,90 € → 18,90 €");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a change waits in the draft; Vorschau opens the dialog, Abbrechen keeps the draft", async () => {
     const { context, tab, errors } = await openV2(wide, `${RECHNUNGEN}?field=positionen`);
     try {

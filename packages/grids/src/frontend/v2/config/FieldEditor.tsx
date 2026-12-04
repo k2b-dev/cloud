@@ -397,7 +397,9 @@ export default function FieldEditor(props: FieldEditorProps) {
     if (!example || example.expression !== entry.expression.trim()) return [];
     const currencyOf = (id: string) => {
       const factor = list()?.columns.find((candidate) => candidate.id === id);
-      return factor?.type === "money" ? factor.currency : undefined;
+      if (factor?.type === "money") return factor.currency;
+      // a computed factor is money when its formula gives money
+      return factor?.type === "formula" && factor.result.type === "money" ? factor.result.currency : undefined;
     };
     const [left, right] = example.factors;
     const currency = entry.result.type === "money" ? entry.result.currency : undefined;

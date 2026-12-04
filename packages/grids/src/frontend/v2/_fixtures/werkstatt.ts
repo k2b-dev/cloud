@@ -145,6 +145,49 @@ export const TABLE_CONFIGS: Record<string, TableConfig> = {
     ],
     examples: {},
   },
+  // a product whose factor is itself computed money: "Netto = Menge × Rabattpreis"
+  angebote: {
+    id: "angebote",
+    name: "Angebote",
+    recordName: "Angebot",
+    schemaVersion: 2,
+    changed: { at: "01.12.", by: PEOPLE.anna.name },
+    records: 12,
+    size: 96_000,
+    rules: 0,
+    fields: [
+      {
+        id: "posten",
+        name: "Posten",
+        type: "list",
+        maxItems: 50,
+        columns: [
+          { id: "menge", name: "Menge", type: "decimal", scale: 3 },
+          { id: "listenpreis", name: "Listenpreis", type: "money", currency: "EUR", scale: 2 },
+          {
+            id: "rabattpreis",
+            name: "Rabattpreis",
+            type: "formula",
+            expression: "Listenpreis × 0,9",
+            result: { type: "money", currency: "EUR", scale: 2 },
+            rounding: "half-up",
+          },
+          {
+            id: "netto",
+            name: "Netto",
+            type: "formula",
+            expression: "Menge × Rabattpreis",
+            result: { type: "money", currency: "EUR", scale: 2 },
+            rounding: "half-up",
+          },
+        ],
+      },
+    ],
+    versions: [],
+    examples: {
+      "posten/netto": { expression: "Menge × Rabattpreis", factors: ["menge", "rabattpreis"], pairs: [["2.000", "9.45"]] },
+    },
+  },
 };
 
 /** The stored discounts of a few customers, as the dry run of "Rabatt wird Dezimal" shows them. */

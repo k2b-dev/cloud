@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
+import type { BaseSchema } from "./model";
 import { listProducts, tablePage } from "./page";
 import { GridsDbError, type Host } from "./store";
 
@@ -118,5 +119,48 @@ export function pageSuite(host: Host) {
         },
       ]);
     });
+
+    test("however many products the lists hold, their examples stay one statement", async () => {
+      // 17 lists of 2 inputs and 62 products: 1,054 products, more than SQLite takes as arguments of one call. rsql
+      // refuses to create a table that wide (its rules trigger is longer than rsql takes as one statement), so there each
+      // of the 17 lists has 4 products.
+      const each = host.kind === "rsql" ? 4 : 62;
+      const products = Array.from({ length: each }, (_, i) => ({
+        name: `p${i}`,
+        type: "decimal" as const,
+        scale: 0,
+        formula: { op: "mul" as const, args: [{ ref: "a" }, { ref: "b" }] },
+      }));
+      const lists = Array.from({ length: 17 }, (_, i) => ({
+        name: `l${i}`,
+        type: "list" as const,
+        maxItems: 10,
+        fields: [{ name: "a", type: "integer" as const }, { name: "b", type: "integer" as const }, ...products],
+      }));
+      const schema: BaseSchema = { version: 1, tables: [{ name: "wide", label: "Breit", fields: lists, rules: {} }] };
+      const base = await GridsBase.create(host, `pg${n++}`, schema, frozenClock());
+      const empty = await listProducts(base, "wide", 2);
+      expect(empty).toHaveLength(17 * each);
+      expect(empty.every((p) => p.rows.length === 0)).toBe(true);
+      const row = (a: number) => ({ a, b: 3 });
+      await base.insert(anna, "wide", Object.fromEntries(lists.map((l, i) => [l.name, [row(i + 1), row(i + 2), row(i + 3)]])));
+      const statements = spyOn(base.store, "query");
+      const filled = await listProducts(base, "wide", 2);
+      expect(statements).toHaveBeenCalledTimes(1);
+      statements.mockRestore();
+      expect(filled.find((p) => p.list === "l16" && p.column === `p${each - 1}`)?.rows).toEqual([
+        [17, 3],
+        [18, 3],
+      ]);
+      expect(filled.every((p) => p.rows.length === 2)).toBe(true);
+    });
+
+    test("examples come only from the newest page of records", async () => {
+      const { base, mia } = await invoices();
+      const draft = { customer_id: mia, issue_date: "2026-11-30", kind: "invoice", lines: [] };
+      // 100 newer records without rows hide the rows of every older one
+      for (let i = 0; i < 100; i++) await base.insert(anna, "invoice", draft);
+      expect((await listProducts(base, "invoice", 2))[0]?.rows).toEqual([]);
+    }, 60_000);
   });
 }
