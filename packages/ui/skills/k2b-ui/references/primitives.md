@@ -1680,7 +1680,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   primary), children (fields, a notice, text; they scroll). 480 px in the
   middle; `wide` makes it 720 px for a list, a table or settings in
   sections (all chats of a project). Below 768 px a sheet from the bottom
-  that a swipe down closes, `wide` or not.
+  that a swipe down closes, `wide` or not; its foot is the phone's foot, as a
+  `Pane` foot's: the buttons 48 px high, the main one taking the room the
+  others leave (a foot with a `status` keeps its words beside the buttons).
   `stage` is a whole task in columns, such as choosing files (places, a
   folder, the file in focus): 1120 × 720 px within the window, one fixed
   size so nothing moves while a folder opens or a preview loads. A column

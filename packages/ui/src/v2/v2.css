@@ -9526,6 +9526,24 @@
 .k2-ui .k2-drawer.k2-dialog[data-presentation="sheet"] {
   padding-top: 16px;
 }
+/* The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking
+   the room the others leave. A foot with a status line keeps its words beside the buttons, and a docked UnsavedBar
+   keeps its own line. */
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) {
+  height: 64px;
+  padding-block: 8px;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) {
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn {
+  height: 48px;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 /* the grip of the sheet: a short bar in the middle of its top edge, shown only on the sheet */
 .k2-ui .k2-dialog-grip {
   display: none;
