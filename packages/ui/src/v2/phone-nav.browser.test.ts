@@ -160,7 +160,7 @@ for (const marker of ["data-k2-host-navigation", "data-k2-host-search", "data-k2
             await settled(page);
             const hostBar = width < edge;
             const toggle = page.getByRole("button", { name: "Seitenleiste zeigen" });
-            expect(await toggle.isVisible()).toBe(!hostBar);
+            await toggle.waitFor({ state: hostBar ? "hidden" : "visible" });
             expect(await page.locator(".k2-ws-side").evaluate((side) => side.getBoundingClientRect().width)).toBe(0);
             if (!hostBar) {
               await toggle.click();
