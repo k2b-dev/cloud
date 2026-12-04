@@ -1,4 +1,4 @@
-import { Dropdown, type DropdownAction, useLocale } from "@k2b/ui";
+import { Dropdown, type DropdownAction, type DropdownItem, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { platformMessages } from "./platform-messages";
 import { observePageMenu, type PageMenu, readPageMenu } from "./workspace-navigation";
@@ -11,6 +11,16 @@ export const pageMenuEntries = (menu: PageMenu | undefined): DropdownAction[] =>
     const action = item.action;
     return { ...common, action: () => (action ? menu?.run(action) : undefined) };
   });
+
+/**
+ * The dropdown's entries: the deeds the page's head folded into its "…" first, then a line, then the page's own entries,
+ * in the order the head's "…" lists them where it stands.
+ */
+export const pageMenuItems = (menu: PageMenu | undefined): DropdownItem[] => {
+  const own = pageMenuEntries(menu);
+  const folded = menu?.folded?.length ? pageMenuEntries({ ...menu, items: menu.folded }) : [];
+  return folded.length ? [...folded, { items: own }] : own;
+};
 
 /**
  * The page's menu "…" in the phone bar, beside the search (the approved phone frame): the same entries as the "…" of
@@ -28,7 +38,7 @@ export default function PageMenuButton() {
   });
   const label = () => menu()?.label || t().pageMenu;
   return (
-    <Dropdown.Root class="layout-header-page-menu" items={pageMenuEntries(menu())} label={label()} position="bottom-left">
+    <Dropdown.Root class="layout-header-page-menu" items={pageMenuItems(menu())} label={label()} position="bottom-left">
       <Dropdown.Trigger iconOnly label={label()}>
         <i class="ti ti-dots text-base" aria-hidden="true" />
       </Dropdown.Trigger>

@@ -201,7 +201,12 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // the end's last "…" menu, after which stand only parts that never fold (a closing ×, the primary, a menu of its
   // own), takes the folded buttons: nothing new stands beside it, and nothing after the ×
   const last = [...controls].reverse().find((control) => entry.hosts.has(control) || submenus.has(control) || !control.matches(neverFolds));
-  const host = last && entry.hosts.has(last) ? last : undefined;
+  // A hosted "…" that has left the head for the host's bar (`Menu hosted`) takes them there: the host lists them in its
+  // "…", so the head draws no second one. It stands nowhere in the end, so it takes no room.
+  const away = [...entry.hosts].find(
+    (offered) => offered.hasAttribute("data-hosted") && end.contains(offered) && offered.getClientRects().length === 0,
+  );
+  const host = away ?? (last && entry.hosts.has(last) ? last : undefined);
   const more = end.querySelector<HTMLElement>(":scope > .k2-bar-fold .k2-btn");
   // the bar's own "…" is a button of the bar's own height for controls, as square as an icon button
   // before it is drawn, as wide as a control of the bar (`--k2-h-control`), not as low a chip as the end may hold

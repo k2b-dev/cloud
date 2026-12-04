@@ -143,11 +143,11 @@ for (const page of pages)
     }
   }, 60_000);
 
-// A record whose name leaves no room for its deeds. On a wide screen they fold into the head's "…" ("Weitere Aktionen")
-// as before, and no second "…" stands beside it. On the phone the shell's bar holds the page's "…", and the head
-// folds its deeds into a "…" of its own: two "…" with different entries (the state this test pins).
+// A record whose name leaves no room for its deeds: they fold into the page's one "…" ("Weitere Aktionen") at every
+// width, first the deeds, then a line, then the page's own entries. On a wide screen that "…" stands in the head; on
+// the phone in the shell's bar (`hostedFold`), and the head draws no "…" of its own.
 for (const view of [wide, phone])
-  test(`a record with a long name at ${view.width} px: no "…" stands twice in one head`, async () => {
+  test(`a record with a long name at ${view.width} px: one "…" holds its folded deeds and the page's entries`, async () => {
     const { context, tab, errors } = await openLong(view);
     try {
       const all = await dots(tab);
@@ -162,11 +162,19 @@ for (const view of [wide, phone])
         await shoot(tab, `phone-page-menu-record-long-${view.name}-open`);
         await tab.keyboard.press("Escape");
       } else {
-        expect(all).toEqual(["shell: Weitere Aktionen", "page: Weitere Aktionen"]);
-        await tab.locator("[data-k2-workspace]").getByRole("button", { name: "Weitere Aktionen", exact: true }).first().click();
+        expect(all).toEqual(["shell: Weitere Aktionen"]);
+        await tab.locator(".layout-header").getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
         await tab.getByRole("menuitem").first().waitFor({ state: "visible" });
-        expect(await entries(tab)).toEqual(["Löschen", "Finalisieren"]);
+        const shown = await entries(tab);
+        expect(shown.slice(0, 2)).toEqual(["Löschen", "Finalisieren"]);
+        expect(shown).toHaveLength(3);
+        expect(shown[2]).toStartWith("Zu ");
+        // the line between the deeds and the page's own entries
+        expect(await tab.locator(".k2b-dropdown__section[data-divided]").filter({ visible: true }).count()).toBe(1);
         await shoot(tab, `phone-page-menu-record-long-${view.name}-open`);
+        // a folded deed runs in the page from the bar: "Löschen" asks first, as its button does
+        await tab.getByRole("menuitem", { name: "Löschen", exact: true }).click();
+        await tab.getByRole("alertdialog").waitFor({ state: "visible" });
         await tab.keyboard.press("Escape");
       }
       expect(errors).toEqual([]);

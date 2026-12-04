@@ -1,5 +1,5 @@
 import { type AppWorkspaceSidebarSwitcherProps, createNavigation, type NavigationItem } from "@k2b/ui";
-import type { MenuEntry, NavGroup, NavItem, NavTree, NavTreeNode, OnNavigate } from "@k2b/ui/v2";
+import { hostedFold, type MenuEntry, type NavGroup, type NavItem, type NavTree, type NavTreeNode, type OnNavigate } from "@k2b/ui/v2";
 import { type Accessor, createMemo, getOwner, runWithOwner } from "solid-js";
 import { useShellData } from "./shell-data";
 import WorkspaceNavigationProvider from "./WorkspaceNavigationProvider";
@@ -200,8 +200,11 @@ export default function V2WorkspaceNavigation(props: V2WorkspaceNavigationProps)
     const own = props.menu;
     if (!own) return;
     const click = new Map<string, () => void>();
-    const items = menuDeeds(click)(own.items, "page");
-    return { label: own.label, items, run: (action) => click.get(action)?.() };
+    const deeds = menuDeeds(click);
+    const items = deeds(own.items, "page");
+    // the deeds the head folded into its hosted "…" while that stands in the bar: the bar lists them first
+    const folded = deeds(hostedFold(), "fold");
+    return { label: own.label, items, ...(folded.length ? { folded } : {}), run: (action) => click.get(action)?.() };
   });
   return <WorkspaceNavigationProvider navigation={navigation} label={props.label} entries={SNAPSHOT_ENTRIES} menu={menu} />;
 }

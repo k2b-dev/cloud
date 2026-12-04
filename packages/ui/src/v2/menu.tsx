@@ -184,7 +184,8 @@ export type MenuProps = TriggerProps & {
    * The page's own menu "…" in its head (the end of a head `Bar`, or a `RecordHead`'s `actions`), which a host repeats
    * in a bar of its own on the phone (Cloud's phone bar, as `V2WorkspaceNavigation` `menu`): where the host says so
    * (`data-k2-host-menu` on the v2 scope), the head lets it go under 48rem, where such a bar shows, so the head's start
-   * keeps the room. Elsewhere it stays, and takes the head's folded buttons as any "…" does.
+   * keeps the room. Elsewhere it stays, and takes the head's folded buttons as any "…" does. Where it has left, it
+   * still takes them, and the host lists them first in its own "…" (`hostedFold`): one "…" holds all at every width.
    */
   hosted?: boolean;
   /**
@@ -716,11 +717,26 @@ const MenuRoot = (incoming: MenuRootProps) => {
   // second "…" stands beside it. Every "…" offers itself: no words and no symbol of its own, whatever its name says
   // ("Weitere Aktionen", "Mehr zum Angebot"). A `Menu icon="filter" label="Filter"` is another thing and takes none.
   const fold = useContext(BarFold);
-  // A hosted "…" offers itself too: where it has left the head (the host's phone bar), the fold sees it nowhere and draws
-  // its own "…" (bar-fold.ts counts only what is laid out), so no button leaves with it.
+  // A hosted "…" offers itself too. Where it has left the head (the host's phone bar), it still takes the folded buttons
+  // (bar-fold.ts), and the host's "…" lists them (`hostedFold`), so the head draws no second "…".
   onMount(() => {
     if (fold && trigger && iconOnly() && props.icon === undefined) onCleanup(fold.offer(trigger));
   });
+  // a hosted "…" tells the host what it holds of the fold, for the host's bar where this one has left the head
+  if (untrack(() => props.hosted))
+    createEffect(() => {
+      const own = trigger;
+      if (!fold || !own) return;
+      const folded = fold.host() === own ? fold.entries() : [];
+      setHostedFolds((all) => new Map(all).set(own, folded));
+      onCleanup(() =>
+        setHostedFolds((all) => {
+          const next = new Map(all);
+          next.delete(own);
+          return next;
+        }),
+      );
+    });
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
     const all: readonly MenuEntry[] = folded.length ? [...folded, "separator", ...props.items] : props.items;
@@ -873,6 +889,15 @@ export type BarFoldHost = {
   entries: Accessor<readonly MenuItem[]>;
 };
 export const BarFold = createContext<BarFoldHost | undefined>();
+
+/** The deeds each hosted "…" holds of its head's fold (a record's head and its line each have one). */
+const [hostedFolds, setHostedFolds] = createSignal<ReadonlyMap<HTMLElement, readonly MenuItem[]>>(new Map());
+/**
+ * The deeds a head folded into its `Menu hosted` while that "…" has left the head for the host's own bar (Cloud's
+ * phone bar). The host lists them first, then a line, then the page's own entries, as the head's "…" does where it
+ * stands: one "…" holds all at every width. Empty while nothing is folded.
+ */
+export const hostedFold = (): readonly MenuItem[] => [...hostedFolds().values()].find((items) => items.length > 0) ?? [];
 
 /**
  * A tab that opens a menu of further views (internal to `Tabs`): it looks like a tab, with the chevron after its

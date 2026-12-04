@@ -316,9 +316,11 @@ A v2 page can also give its own menu to the phone bar. Pass the same
 `actions`. Below 48rem, where the phone bar shows, the menu appears beside
 the shell's search, leaving the head's width for its view tabs. The bar and
 the head use the same breakpoint, so at every width and browser font size
-exactly one of them shows the menu. On wider screens it stays in the head
-and takes the head's folded buttons. Layout reserves its place in the
-server render.
+exactly one of them shows the menu. The head's folded buttons go with it:
+when a long title leaves no room for the head's buttons, the bar's menu lists
+them first, then a line, then the page's own entries. On wider screens the
+menu stays in the head and takes the same folded buttons there. Layout
+reserves its place in the server render.
 
 Use `fullWidth` for a multi-column workspace. Use `fullPage` for a fill-height
 surface without the footer. Full-page and focus-mode surfaces contain viewport
