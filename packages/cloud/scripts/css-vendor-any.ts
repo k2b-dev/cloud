@@ -16,50 +16,74 @@ const max = (list: Specificity[]): Specificity => list.reduce((high, value) => (
 
 const VENDOR_ANY = /:-(?:webkit|moz)-any\(/i;
 const isVendorAny = (node: Node): node is Pseudo => selectorParser.isPseudo(node) && /^:-(?:webkit|moz)-any$/i.test(node.value);
-const LEGACY_PSEUDO_ELEMENTS = new Set([":before", ":after", ":first-line", ":first-letter"]);
-const SELECTOR_LIST_PSEUDOS = new Set([":is", ":matches", ":not", ":has", ":-webkit-any", ":-moz-any"]);
-// The standard pseudo-classes. Inside a vendor `any()` anything else counts as unknown: `:is()` forgives an argument it
-// cannot read and drops it, so its weight could be less than reckoned here, and the vendor copy stays.
-const KNOWN_PSEUDO_CLASSES = new Set(
-  "active any-link autofill checked default defined dir disabled empty enabled first-child first-of-type focus focus-visible focus-within fullscreen has hover in-range indeterminate invalid is lang last-child last-of-type link modal not nth-child nth-last-child nth-last-of-type nth-of-type only-child only-of-type open optional out-of-range placeholder-shown popover-open read-only read-write required root scope target user-invalid user-valid valid visited where"
+const isSelectorList = (node: Node): node is Pseudo =>
+  selectorParser.isPseudo(node) && /^:(?:is|where|-webkit-any|-moz-any)$/i.test(node.value);
+// Pseudo-classes without arguments that Safari 16.4, Chrome 111 and Firefox 128 all read, checked against MDN's browser
+// compatibility data. A vendor copy goes only where its `any()` holds nothing else (see `simple`).
+const SIMPLE_PSEUDO_CLASSES = new Set(
+  "hover focus focus-visible focus-within active visited link disabled enabled checked indeterminate required optional invalid valid placeholder-shown read-only read-write first-child last-child only-child first-of-type last-of-type only-of-type empty root target"
     .split(" ")
     .map((name) => `:${name}`),
 );
 
-/** The specificity of the `:is()` form, where a vendor `any()` counts like `:is()`. It errs low, never high: a
- * pseudo-class or pseudo-element with other arguments (`:nth-child(… of S)`, `::slotted()`) counts without them. */
+const isNotOrHas = (node: Node): node is Pseudo => selectorParser.isPseudo(node) && /^:(?:not|has)$/i.test(node.value);
+
+/** Whether a part of a vendor `any()` is surely read the same by every supported browser: types, classes, IDs, `*`,
+ * attributes, combinators, the pseudo-classes above, `:lang()` of one plain language code, and `:is()`, `:where()`,
+ * `:not()` or `:has()` of the same (MDN: `:not()` of a list since Safari 9, Chrome 88, Firefox 84; `:has()` since
+ * Safari 15.4, Chrome 105, Firefox 121). Anything else (`:nth-child()`, `:dir()`, `:open`, `:has()` in `:has()`, an
+ * empty argument, a pseudo-element, the unknown) keeps the vendor copy: `:is()` forgives an argument a browser cannot
+ * read and drops it, so it could weigh less than reckoned. */
+const simple = (node: Node, inHas = false): boolean => {
+  if (node.type === "pseudo") {
+    const name = node.value.toLowerCase();
+    if (/^:(?:is|where|not|has|-webkit-any|-moz-any)$/.test(name)) {
+      const has = name === ":has";
+      if (has && inHas) return false;
+      return (
+        node.nodes.length > 0 && node.nodes.every((argument) => argument.type === "selector" && simpleSelector(argument, has, inHas || has))
+      );
+    }
+    if (name === ":lang") return node.nodes.length === 1 && /^[a-z]{2,3}$/i.test(String(node.nodes[0]).trim());
+    return SIMPLE_PSEUDO_CLASSES.has(name) && node.nodes.length === 0;
+  }
+  return ["tag", "class", "id", "universal", "attribute", "combinator"].includes(node.type);
+};
+
+/** Whether a selector is made of {@link simple} parts and names at least one; only an argument of `:has()` may start with
+ * a combinator (`:has(> .a)`). */
+const simpleSelector = (selector: Selector, relative = false, inHas = false): boolean => {
+  const parts = selector.nodes.filter((node) => !(node.type === "combinator" && node.value.trim() === ""));
+  if (parts.length === 0 || parts.every((node) => node.type === "combinator")) return false;
+  if (!relative && parts[0]?.type === "combinator") return false;
+  return selector.nodes.every((node) => simple(node, inHas));
+};
+
+/** The specificity of a {@link simple} selector in its `:is()` form, where a vendor `any()` counts like `:is()`. */
 const specificity = (selector: Selector): Specificity =>
   selector.nodes.reduce<Specificity>((total, node) => {
     if (node.type === "id") return add(total, [1, 0, 0]);
     if (node.type === "class" || node.type === "attribute") return add(total, PSEUDO_CLASS);
     if (node.type === "tag") return add(total, [0, 0, 1]);
     if (node.type !== "pseudo") return total;
-    const name = node.value.toLowerCase();
-    if (name.startsWith("::") || LEGACY_PSEUDO_ELEMENTS.has(name)) return add(total, [0, 0, 1]);
-    if (name === ":where") return total;
-    if (SELECTOR_LIST_PSEUDOS.has(name)) return add(total, max(node.nodes.map(specificity)));
+    if (/^:where$/i.test(node.value)) return total;
+    if (isSelectorList(node) || isNotOrHas(node)) return add(total, max(node.nodes.map(specificity)));
     return add(total, PSEUDO_CLASS);
   }, NONE);
 
-/** Whether every argument of a vendor `any()` is surely valid in `:is()`: no pseudo-element, which `:is()` drops, no
- * unknown pseudo-class, nesting selector, string or comment. Validity per browser is not reckoned: unsure keeps. */
-const surelyValid = (node: Node): boolean => {
-  if (node.type === "nesting" || node.type === "string" || node.type === "comment") return false;
-  if (selectorParser.isPseudo(node)) {
-    const name = node.value.toLowerCase();
-    if (name.startsWith("::") || LEGACY_PSEUDO_ELEMENTS.has(name)) return false;
-    if (!isVendorAny(node) && !KNOWN_PSEUDO_CLASSES.has(name)) return false;
-  }
-  return !selectorParser.isContainer(node) || node.nodes.every(surelyValid);
-};
-
 /** The `:is()` copy of a vendor copy's selector, and whether removing the vendor copy is safe. Only real vendor
- * pseudo-classes are rewritten, never text in an attribute value or an escape; without one there is no copy.
+ * pseudo-classes are rewritten, never text in an attribute value or an escape; without one, or for a selector that
+ * does not parse, there is no copy and the rule stays as written.
  * WebKit, Blink and Gecko count a vendor `any()` as one pseudo-class, `:is()` as its most specific argument. The
- * `:is()` copy is at least as specific as the vendor copy when every outermost vendor `any()` has an argument as
- * specific as a class. `:is(h2, h3)` does not: its vendor copy wins where a class rule competes, so it stays. */
+ * `:is()` copy is at least as specific as the vendor copy when every outermost vendor `any()` is {@link simple} and has
+ * an argument as specific as a class. `:is(h2, h3)` has none: its vendor copy wins where a class rule competes. */
 const isCopy = (selector: string): { twin: string; redundant: boolean } | undefined => {
-  const root = selectorParser().astSync(selector);
+  let root: ReturnType<ReturnType<typeof selectorParser>["astSync"]>;
+  try {
+    root = selectorParser().astSync(selector);
+  } catch {
+    return undefined;
+  }
   let redundant = true;
   const outermost: Pseudo[] = [];
   const visit = (node: Node): void => {
@@ -68,13 +92,15 @@ const isCopy = (selector: string): { twin: string; redundant: boolean } | undefi
   };
   root.each(visit);
   if (outermost.length === 0) return undefined;
-  for (const any of outermost)
-    if (!any.nodes.every(surelyValid) || compare(max(any.nodes.map(specificity)), PSEUDO_CLASS) < 0) redundant = false;
+  for (const any of outermost) if (!simple(any) || compare(max(any.nodes.map(specificity)), PSEUDO_CLASS) < 0) redundant = false;
   root.walkPseudos((pseudo) => {
     if (isVendorAny(pseudo)) pseudo.value = ":is";
   });
   return { twin: root.toString(), redundant };
 };
+
+/** Whether a vendor copy with this selector may go once its `:is()` copy follows (see {@link dropVendorAnyCopies}). */
+export const vendorCopyMayGo = (selector: string): boolean => isCopy(selector)?.redundant === true;
 
 const key = (selector: string, rule: Rule) => `${selector}{${rule.nodes.map(String).join(";")}}`;
 

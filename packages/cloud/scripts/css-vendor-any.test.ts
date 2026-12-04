@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { dropVendorAnyCopies, dropVendorAnyCopiesIn } from "./css-vendor-any";
+import { dropVendorAnyCopies, dropVendorAnyCopiesIn, vendorCopyMayGo } from "./css-vendor-any";
 import tailwind from "./tailwind";
 
 const triple = (args: string, body = "color:red") => `.x:-webkit-any(${args}){${body}}.x:-moz-any(${args}){${body}}.x:is(${args}){${body}}`;
@@ -10,12 +10,15 @@ const triple = (args: string, body = "color:red") => `.x:-webkit-any(${args}){${
 describe("dropVendorAnyCopies", () => {
   test("keeps only the :is() copy of a rule whose arguments are as specific as a class", () => {
     expect(dropVendorAnyCopies(triple(".a,.b"))).toBe(".x:is(.a,.b){color:red}");
-    expect(dropVendorAnyCopies(triple("[open],:popover-open"))).toBe(".x:is([open],:popover-open){color:red}");
+    expect(dropVendorAnyCopies(triple("[open],:focus-visible"))).toBe(".x:is([open],:focus-visible){color:red}");
+    expect(dropVendorAnyCopies(triple("#a>.b,*:hover"))).toBe(".x:is(#a>.b,*:hover){color:red}");
+    for (const args of [":not(.a)", ":has(> .a)", ":has(+.a,~#b)", ":lang(ar),.b", ":is(th,:has(#a)),td", ":not(:hover,.a)"])
+      expect(dropVendorAnyCopies(triple(args))).toBe(`.x:is(${args}){color:red}`);
     expect(dropVendorAnyCopies(triple("h2,.b"))).toBe(".x:is(h2,.b){color:red}");
     const nested = [":-webkit-any", ":-moz-any", ":is"]
-      .map((any) => `.x${any}(${any}(:lang(ar),:lang(he)),[dir=rtl] *){color:red}`)
+      .map((any) => `.x${any}(${any}(:first-child,:where(.a)),[dir=rtl] *){color:red}`)
       .join("");
-    expect(dropVendorAnyCopies(nested)).toBe(".x:is(:is(:lang(ar),:lang(he)),[dir=rtl] *){color:red}");
+    expect(dropVendorAnyCopies(nested)).toBe(".x:is(:is(:first-child,:where(.a)),[dir=rtl] *){color:red}");
   });
 
   test("keeps every copy where the vendor copy is more specific than :is()", () => {
@@ -26,10 +29,36 @@ describe("dropVendorAnyCopies", () => {
     expect(dropVendorAnyCopies(mixed)).toBe(mixed);
   });
 
-  test("keeps every copy where an argument of :is() might be dropped as invalid", () => {
+  test("keeps every copy where a browser might read an argument of :is() differently or drop it", () => {
     // `:is()` forgives `#ignored::before` and drops it, so `:is(:is(th, #ignored::before), td)` weighs a tag, not an id
-    for (const args of [":is(th,#ignored::before),td", "th:before,.b", ":-moz-focusring,.b", ":matches(.a),.b"])
+    for (const args of [
+      ":is(th,#ignored::before),td",
+      "th:before,.b",
+      ":-moz-focusring,.b",
+      ":matches(.a),.b",
+      ":open,.b",
+      ":popover-open,.b",
+      ":dir(ltr),.b",
+      ":is(th,#ignored:nth-child(bogus)),td",
+      ":nth-child(2),.b",
+      ":hover(.a),.b",
+      ":not(:nth-child(2)),.b",
+      ":not(:open),.b",
+      ":not(),.b",
+      ":has(:has(.a)),.b",
+      ":has(:not(:has(.a))),.b",
+      ":has(),.b",
+      ">.a,.b",
+      ':lang("ar"),.b',
+      ":lang(zh-Hant),.b",
+      ":lang(ar,he),.b",
+    ])
       expect(dropVendorAnyCopies(triple(args))).toBe(triple(args));
+  });
+
+  test("leaves a rule it cannot parse as written and goes on", () => {
+    const broken = triple(":is(th,#ignored:),td");
+    expect(dropVendorAnyCopies(broken + triple(".a,.b"))).toBe(`${broken}.x:is(.a,.b){color:red}`);
   });
 
   test("rewrites only real vendor pseudo-classes, never an attribute value", () => {
@@ -79,8 +108,7 @@ describe("dropVendorAnyCopiesIn", () => {
 });
 
 // The guard: Bun still lowers every :is() rule into vendor copies, and the shipped sheets keep only those that can win.
-// A vendor copy that stays names an argument group of tags alone, like :-webkit-any(th,td).
-const WEAK_GROUP = /:-(?:webkit|moz)-any\((?:(?:[a-z][\w-]*|\*)(?:,\s*(?:[a-z][\w-]*|\*))*)?\)/i;
+// A vendor copy that stays is one that `dropVendorAnyCopies` may not drop, never one whose `:is()` copy it missed.
 const root = resolve(import.meta.dir, "../../..");
 test.each([
   ["global.css", resolve(root, "styles.css"), [tailwind]],
@@ -95,7 +123,7 @@ test.each([
     const shipped = dropVendorAnyCopies(css);
     // without vendor copies from Bun none may stay; with them at most a quarter
     expect(4 * vendor(shipped).length).toBeLessThanOrEqual(vendor(css).length);
-    expect(vendor(shipped).filter((selector) => !WEAK_GROUP.test(selector))).toEqual([]);
+    expect(vendor(shipped).filter((rule) => vendorCopyMayGo(rule.slice(0, -1)))).toEqual([]);
   },
   60_000,
 );
