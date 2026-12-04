@@ -123,6 +123,39 @@ const contentsWithin =
   (page?: TrashPageInput) =>
     host.contents(id, createdAt, page, signal);
 
+const fileSweepQuery = async <T>(query: PromiseLike<T> & { cancel(): unknown }, signal?: AbortSignal): Promise<T> => {
+  signal?.throwIfAborted();
+  const cancel = () => void Promise.resolve(query.cancel()).catch(() => {});
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    return await query;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+  }
+};
+
+/** Rotate one place per hourly slot, without keeping a second, persistent cursor across deployments. */
+export const fileSweepStart = async (slot: Date, signal?: AbortSignal) => {
+  const [row] = await fileSweepQuery(
+    sql<{ id: string }[]>`
+    SELECT id::text FROM grids.v2_bases ORDER BY id
+    OFFSET (${Math.floor(slot.getTime() / 3_600_000)}::bigint % (SELECT greatest(count(*), 1) FROM grids.v2_bases)) LIMIT 1`,
+    signal,
+  );
+  return row?.id;
+};
+
+/** Current objects in a bounded keyset range; `through` ends the wraparound at the starting anchor. */
+export const fileSweepBasePage = (after?: string, signal?: AbortSignal, through?: string) =>
+  fileSweepQuery(
+    sql<{ id: string; object: string }[]>`
+    SELECT id::text, coalesce(object, id::text) AS object FROM grids.v2_bases
+    WHERE id > ${after ?? "00000000-0000-0000-0000-000000000000"}::uuid
+      ${through ? sql`AND id <= ${through}::uuid` : sql``}
+    ORDER BY id LIMIT ${PAGE}`,
+    signal,
+  );
+
 /**
  * The directory's current generation, for a caller already checked or internal delivery.
  * A supplied transaction locks the directory row so delivery finishes before a restore can fence and switch.

@@ -10,6 +10,7 @@ import * as outbox from "./service/record-event-outbox";
 import * as retention from "./service/record-external-identity";
 import * as workflows from "./service/workflow-runtime";
 import * as changes from "./v2/changes";
+import * as fileSweep from "./v2/file-sweep";
 import * as orphans from "./v2/orphan-sweep";
 import * as transfers from "./v2/transfer-jobs";
 
@@ -39,6 +40,8 @@ test("maintenance quiesce stops the background work of Grids but keeps the read-
   ] as const)
     for (const name of names) stub(module as Record<string, unknown>, name);
   const stopWorkflows = stub(workflows, "stopWorkflowRuntime");
+  const startFiles = stub(fileSweep, "startV2FileSweep");
+  const stopFiles = stub(fileSweep, "stopV2FileSweep");
   stub(workflows, "startWorkflowRuntime");
   const startTransfers = stub(transfers, "startV2Transfers");
   const stopTransfers = stub(transfers, "stopV2Transfers");
@@ -46,15 +49,19 @@ test("maintenance quiesce stops the background work of Grids but keeps the read-
 
   await gridsRuntime.start();
   expect(startTransfers).toHaveBeenCalledTimes(1);
+  expect(startFiles).toHaveBeenCalledTimes(1);
   expect(await processQuiesce.quiesce()).toEqual([]);
   expect(stopWorkflows).toHaveBeenCalledTimes(1);
   expect(stopTransfers).toHaveBeenCalledTimes(1);
+  expect(stopFiles).toHaveBeenCalledTimes(1);
   expect(stopPool).not.toHaveBeenCalled();
   expect(await processQuiesce.resume()).toEqual([]);
   expect(startTransfers).toHaveBeenCalledTimes(2);
+  expect(startFiles).toHaveBeenCalledTimes(2);
 
   await gridsRuntime.stop();
   expect(stopWorkflows).toHaveBeenCalledTimes(2);
   expect(stopTransfers).toHaveBeenCalledTimes(2);
+  expect(stopFiles).toHaveBeenCalledTimes(2);
   expect(stopPool).toHaveBeenCalledTimes(1);
 });

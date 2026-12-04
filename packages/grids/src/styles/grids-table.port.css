@@ -215,6 +215,13 @@
 .gv-pamt {
   display: none;
 }
+/* the face of one line here, of two lines on the phone (below) */
+.gv-face-one {
+  display: contents;
+}
+.gv-face-two {
+  display: none;
+}
 
 /* the row's deeds under the pointer (.acts) */
 .gv-acts {
@@ -312,6 +319,12 @@
   .gv-cust {
     display: flex;
     gap: 12px;
+  }
+  .gv-face-one {
+    display: none;
+  }
+  .gv-face-two {
+    display: contents;
   }
   .gv-cust-main {
     flex: 1;

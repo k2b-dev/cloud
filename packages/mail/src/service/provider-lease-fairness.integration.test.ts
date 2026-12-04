@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { redis, sql } from "@k2b/cloud";
 import type { JobContext } from "@k2b/sync";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { reviewedDraftContentHash } from "../../test/fixtures/send-content";
 import { type ConnectorVerification, type RemoteFolder, unavailableProviderLimitSnapshot } from "../contracts";
@@ -1747,13 +1748,38 @@ suite("mail provider lease fairness", () => {
         },
       });
       expect(handedOver).toBe(1);
-      expect(resubmitted).toEqual([{ delayMs: 0 }]);
+      expect(resubmitted).toHaveLength(1);
+      expect(resubmitted[0]).toMatchObject({
+        delayMs: 0,
+        input: { mailboxId: mailbox.mailboxId, retryBodies: false, probe: { retry: false, after: {} } },
+      });
     } finally {
       // Take the waiting sync's turn to remove its place from the provider lease line.
       const waiting = await acquireProviderLease(waiter);
       if (waiting.lock) await releaseProviderLease(waiting.lock);
     }
   }, 30_000);
+
+  test.each([1, 20])("a readable hydration batch of %s bodies keeps its SQL cost pinned", async (count) => {
+    const mailbox = await connect(`hydration-sql-${count}`);
+    await deliverAndSync(mailbox, count, `hydration-sql-${count}`);
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        expect(
+          await hydrateMessageBatch({
+            input: { mailboxId: mailbox.mailboxId, retryBodies: false },
+            heartbeat: async () => {},
+            resubmit: () => {},
+          }),
+        ).toEqual({ hydrated: true });
+      });
+      console.info("IMAP_HYDRATION_READABLE_STATEMENTS", count, statements.length);
+      expect(statements).toHaveLength(count === 1 ? 57 : 931);
+    } finally {
+      await meter.close();
+    }
+  });
 
   test("a first-attempt body keeps the lease ahead of a sync arriving one second later, and yields after one body", async () => {
     const mailbox = await connect("body-not-background");
