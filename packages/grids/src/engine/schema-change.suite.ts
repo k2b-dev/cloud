@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase, importBase, verify } from "./base";
 import { anna, ben, convertField, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import { type BaseSchema, type Field, stored, type Table } from "./model";
@@ -54,20 +54,34 @@ export function schemaChangeSuite(host: Host) {
     test("reference retargeting replaces the foreign key and keeps valid existing values atomically", async () => {
       const { base, mia } = await seeded();
       const suppliers: Table = { ...customers, name: "supplier", label: "Suppliers" };
-      await apply(base, withTables(1, customers, suppliers, orders));
+      const shipments: Table = {
+        name: "shipment",
+        label: "Shipments",
+        fields: [{ name: "order_id", type: "reference", table: "orders" }],
+        rules: {},
+      };
+      await apply(base, withTables(1, customers, suppliers, orders, shipments));
+      const shipment = await base.insert(anna, "shipment", { order_id: 1 });
       const shared = await base.insert(anna, "supplier", { name: "Shared ID" });
       expect(shared).toBe(mia);
       await base.insert(anna, "supplier", { name: "Second supplier" });
       const onlyNew = await base.insert(anna, "supplier", { name: "Only new target" });
-      const nextOrders = withFields(orders, [{ name: "customer_id", type: "reference", table: "supplier", required: true }, orders.fields[1]!]);
-      await apply(base, withTables(1, customers, suppliers, nextOrders));
+      const nextOrders = withFields(orders, [
+        { name: "customer_id", type: "reference", table: "supplier", required: true },
+        orders.fields[1]!,
+      ]);
+      const result = await apply(base, withTables(1, customers, suppliers, nextOrders, shipments));
+      expect(result.preview.destructive).toBe(true);
+      expect(result.backup).not.toBeNull();
       const [ddl] = await base.store.query("SELECT sql FROM sqlite_schema WHERE name = 'orders'");
       expect(ddl?.sql).toContain('REFERENCES "supplier"');
       expect(ddl?.sql).not.toContain('REFERENCES "customer"');
       expect((await base.get("orders", 1))?.customer_id).toBe(shared);
+      expect((await base.get("shipment", shipment))?.order_id).toBe(1);
       expect(await base.insert(anna, "orders", { customer_id: onlyNew })).toBeGreaterThan(1);
       await base.delete(anna, "customer", mia);
       expect(await code(base.delete(anna, "supplier", shared))).toBe("reference");
+      await verify(base);
     });
 
     test("reference retargeting refuses an existing value absent from the new table without a partial schema change", async () => {
@@ -76,8 +90,20 @@ export function schemaChangeSuite(host: Host) {
       await apply(base, withTables(1, customers, suppliers, orders));
       const before = await base.get("orders", 1);
       const schema = base.schema;
-      const nextOrders = withFields(orders, [{ name: "customer_id", type: "reference", table: "supplier", required: true }, orders.fields[1]!]);
+      const nextOrders = withFields(orders, [
+        { name: "customer_id", type: "reference", table: "supplier", required: true },
+        orders.fields[1]!,
+      ]);
       expect(await code(apply(base, withTables(1, customers, suppliers, nextOrders)))).toBe("reference");
+      expect(
+        await code(
+          applySchema(base, anna, withTables(1, customers, suppliers, nextOrders), {
+            expectVersion: schema.version,
+            backupName: "without_clearing_references",
+            clearFailing: true,
+          }),
+        ),
+      ).toBe("reference");
       expect(base.schema).toEqual(schema);
       expect(await GridsBase.open(base.store, frozenClock()).then((opened) => opened.schema)).toEqual(schema);
       expect(await base.get("orders", 1)).toEqual(before);
@@ -85,6 +111,71 @@ export function schemaChangeSuite(host: Host) {
       expect(ddl?.sql).toContain('REFERENCES "customer"');
       expect(ddl?.sql).not.toContain('REFERENCES "supplier"');
       expect(await schemaVersions(base)).toHaveLength(2);
+    });
+
+    for (const self of [false, true]) {
+      test(`reference retargeting ${self ? "from" : "to"} a self reference preserves nulls and regenerates its index`, async () => {
+        const supplier: Table = { ...customers, name: "supplier" };
+        const source = withFields(orders, [{ name: "parent", type: "reference", table: self ? "orders" : "supplier" }]);
+        const base = await GridsBase.create(host, `sc${n++}`, withTables(1, supplier, source), frozenClock());
+        await base.insert(anna, "supplier", { name: "Shared ID" });
+        const row = await base.insert(anna, "orders", { parent: null });
+        await base.update(anna, "orders", row, { parent: row });
+        const empty = await base.insert(anna, "orders", { parent: null });
+        const next = withFields(source, [{ name: "parent", type: "reference", table: self ? "supplier" : "orders" }]);
+        await apply(base, withTables(1, supplier, next));
+        expect((await base.get("orders", row))?.parent).toBe(row);
+        expect((await base.get("orders", empty))?.parent).toBeNull();
+        expect(
+          (await base.store.query("SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE 'grids_orders_parent_%'")).map(
+            (r) => r.name,
+          ),
+        ).toEqual([self ? "grids_orders_parent_ref" : "grids_orders_parent_unique"]);
+        await verify(base);
+      });
+    }
+
+    test("reference retargeting cannot change the meaning of a finalised reference", async () => {
+      const supplier: Table = { ...customers, name: "supplier" };
+      const numbered = {
+        ...orders,
+        fields: [...orders.fields, { name: "number", type: "sequence" as const, prefix: "N-", width: 4 }],
+        rules: { finalise: { sequenceField: "number" } },
+      };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, customers, supplier, numbered), frozenClock());
+      const target = await base.insert(anna, "customer", { name: "Original" });
+      await base.insert(anna, "supplier", { name: "Different meaning" });
+      const record = await base.insert(anna, "orders", { customer_id: target });
+      await base.finalise(anna, "orders", record, {});
+      const next = withFields(
+        numbered,
+        numbered.fields.map((f) => (f.type === "reference" ? { ...f, table: "supplier" } : f)),
+      );
+      expect(await code(apply(base, withTables(1, customers, supplier, next)))).toBe("blocked");
+      expect(base.schema.version).toBe(1);
+      expect(await schemaVersions(base)).toEqual([]);
+    });
+
+    test("reference retargeting rechecks values written after its preview in the schema transaction", async () => {
+      const { base } = await seeded();
+      const supplier: Table = { ...customers, name: "supplier" };
+      await apply(base, withTables(1, customers, supplier, orders));
+      await base.insert(anna, "supplier", { name: "Shared ID" });
+      const duplicate = base.store.duplicate.bind(base.store);
+      const duringBackup = spyOn(base.store, "duplicate").mockImplementation(async (name) => {
+        const copy = await duplicate(name);
+        await base.insert(ben, "orders", { customer_id: 2 });
+        return copy;
+      });
+      try {
+        const next = withFields(orders, [{ name: "customer_id", type: "reference", table: "supplier", required: true }, orders.fields[1]!]);
+        expect(await code(apply(base, withTables(1, customers, supplier, next)))).toBe("reference");
+        expect(base.schema.version).toBe(3);
+        expect((await base.get("orders", 2))?.customer_id).toBe(2);
+        expect(await schemaVersions(base)).toHaveLength(2);
+      } finally {
+        duringBackup.mockRestore();
+      }
     });
 
     for (const existingSum of [false, true]) {

@@ -77,6 +77,7 @@ const refused = (error: unknown): Result<never> => {
     case "schema_rows":
     case "trash_schema":
     case "unique":
+    case "reference":
     case "schema_empty":
       return fail({ code: `SCHEMA_${error.code.toUpperCase()}`, message: error.message, status: 409 });
     case "restoring":

@@ -237,7 +237,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
           destructive = true;
           // Swap the column, not the table: inbound references keep their target. Deferred foreign keys
           // validate every copied ID against the new target at commit; no value is silently cleared.
-          const temporary = `${fname}__v${next.version}`;
+          const temporary = "grids_reference_swap";
           ddl.push(
             { sql: `ALTER TABLE ${T} ADD COLUMN ${columnDef({ ...f, name: temporary }, t)}` },
             { sql: `UPDATE ${T} SET ${q(temporary)} = ${q(fname)}` },

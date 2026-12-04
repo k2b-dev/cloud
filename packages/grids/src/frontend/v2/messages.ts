@@ -224,6 +224,7 @@ export const v2Messages = i18n.define({
       changeFailed: "The fields could not be changed. Try again.",
       baseRestoring: "The base is being restored right now. Try again in a moment.",
       fieldsHeld: "A preservation hold protects these contents. The fields cannot be changed.",
+      referenceTargetMissing: "Some linked records are missing from the new table. Keep the current table or adjust the references first.",
       changedMeanwhile: "The fields were changed meanwhile. Reload the page to see them.",
       fieldsNeedManage: "Changing fields needs Manage on the base.",
       rowsBreak: ({ count }: { count: string }) => `${count} records do not fit the new rules.`,
@@ -412,6 +413,8 @@ export const v2Messages = i18n.define({
       changeFailed: "Die Felder ließen sich nicht ändern. Versuche es noch einmal.",
       baseRestoring: "Die Base wird gerade zurückgeholt. Versuche es gleich noch einmal.",
       fieldsHeld: "Eine Aufbewahrungssperre schützt diese Inhalte. Die Felder lassen sich nicht ändern.",
+      referenceTargetMissing:
+        "Einige verknüpfte Datensätze fehlen in der neuen Tabelle. Behalte die bisherige Tabelle oder passe zuerst die Verweise an.",
       changedMeanwhile: "Die Felder wurden inzwischen geändert. Lade die Seite neu, um sie zu sehen.",
       fieldsNeedManage: "Um Felder zu ändern, musst du die Base verwalten.",
       rowsBreak: ({ count }: { count: string }) => `${count} Datensätze passen nicht zu den neuen Regeln.`,

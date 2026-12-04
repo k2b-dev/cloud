@@ -97,6 +97,13 @@ statement using the caller's transaction and base lock. A Hold returns
 Label changes and additions remain available. Table Holds use incarnation
 UUIDs, so a Hold on another table does not block the change.
 
+Changing a reference field's target also uses this guard: a retained numeric
+ID would otherwise identify a different record. The change keeps existing
+IDs and empty values, and replaces the foreign key in the same schema
+transaction. If an ID is absent from the new table, the whole change is
+refused with `SCHEMA_REFERENCE` (409); references are never cleared by
+`clearFailing`. Finalised reference values refuse retargeting too.
+
 The schema binding is separate from the overall purge guard because the
 complete base and backup destruction fences are not installed yet. Backup
 restore and cleanup keep their current behavior. This binding does not

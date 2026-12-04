@@ -50,6 +50,21 @@ const preview = (over: Partial<SchemaPreview>): SchemaPreview => ({
 
 describe("fields screen store", () => {
   for (const locale of ["de", "en"]) {
+    test(`a reference target conflict explains the existing values in ${locale}`, async () => {
+      const words = v2Messages.resolve([locale]).t;
+      const fetch = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ code: "SCHEMA_REFERENCE" }, { status: 409 }));
+      try {
+        const store = apiFieldsStore(
+          "base",
+          "kunden",
+          () => words,
+          () => locale,
+        );
+        expect(await store.save(7, stored.fields, [])).toEqual({ ok: false, reason: words.referenceTargetMissing });
+      } finally {
+        fetch.mockRestore();
+      }
+    });
     test(`a preservation hold has its own ${locale} refusal, without a retry or stale-schema message`, async () => {
       const words = v2Messages.resolve([locale]).t;
       const fetch = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ code: "PURGE_HELD" }, { status: 409 }));
