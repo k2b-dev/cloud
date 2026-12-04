@@ -157,7 +157,8 @@
 .gb-card:hover {
   border-color: var(--k2-line-control);
 }
-.gb-card[data-dnd-draggable]:not([data-locked]) {
+/* a card that moves (Write, not finalised, not on the phone) takes the hand */
+.gb-card[data-movable] {
   cursor: grab;
 }
 .gb-kt {

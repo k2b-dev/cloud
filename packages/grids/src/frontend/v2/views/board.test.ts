@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { Row } from "../../../engine/base";
+import { GridsBase, type Row } from "../../../engine/base";
+import { MemoryHost } from "../../../engine/memory-store";
 import type { Table } from "../../../engine/model";
-import type { PageQuery } from "../../../engine/page";
-import { type BoardCard, boardOf, cardOf, moved, sumText, withMore } from "./board";
+import { cursorOf, PAGE_MAX, type PageQuery, tablePage } from "../../../engine/page";
+import { type BoardCard, boardOf, COLUMN_CARDS, cardOf, columnQuery, lengthsOf, moved, returned, sumText, withMore } from "./board";
 import { CHOICE_COLORS, type RecordsContext } from "./view-records";
 
 /** "Deals" of a small sales team, grouped by their phase. Invented data. */
@@ -161,4 +162,105 @@ describe("a moved card", () => {
       board.columns.map((column) => [column.count, column.sum, column.cards.map((entry) => entry.id)]),
     );
   });
+});
+
+describe("a refused move undone", () => {
+  // a column of 25, its first 20 cards loaded: the 20th is lifted, and a rule refuses it
+  const rows = Array.from({ length: 20 }, (_, index) => deal(index + 1, "Neu", 2000 - index * 10));
+  const page = { rows, groups: [{ key: "Neu", count: 25, sums: { wert: 40000 } }] };
+  const board = boardOf(page, ctx, query, labels);
+  const last = board.columns[0]!.cards[19]!;
+
+  test("stands again where it stood, also past the cards a column shows while it has more", () => {
+    const there = moved(board, last, "Gewonnen", "desc");
+    expect(there.columns[0]?.cards).toHaveLength(19);
+    const back = returned(there, last, "Gewonnen", 19);
+    expect(back.columns.map((column) => [column.count, column.sum, column.cards.map((card) => card.id)])).toEqual(
+      board.columns.map((column) => [column.count, column.sum, column.cards.map((card) => card.id)]),
+    );
+    // the cursor after it is the one the column had: nothing is skipped
+    expect(back.columns[0]?.next).toEqual(board.columns[0]?.next);
+  });
+
+  test("a card that stands in its column already is not added twice", () => {
+    expect(returned(board, last, "Gewonnen", 19).columns[0]?.cards).toHaveLength(20);
+  });
+});
+
+describe("a board read again", () => {
+  test("keeps as many cards of each column as it showed, and goes on after the last it keeps", () => {
+    const rows = Array.from({ length: 30 }, (_, index) => deal(index + 1, index < 26 ? "Neu" : "Verhandlung", 5000 - index));
+    const page = {
+      rows,
+      groups: [
+        { key: "Neu", count: 26, sums: {} },
+        { key: "Verhandlung", count: 4, sums: {} },
+      ],
+    };
+    const read = boardOf(page, ctx, query, { ...labels, lengths: new Map([["Neu", 24]]) });
+    expect(read.columns.map((column) => column.cards.length)).toEqual([24, 4, 0]);
+    expect(read.columns[0]?.next).toEqual(cursorOf(query, rows[23]!));
+    expect(lengthsOf(read)).toEqual(
+      new Map<string | null, number>([
+        ["Neu", 24],
+        ["Verhandlung", 4],
+        ["Gewonnen", 0],
+      ]),
+    );
+    // without lengths, a column shows its first page
+    expect(boardOf(page, ctx, query, labels).columns[0]?.cards).toHaveLength(COLUMN_CARDS);
+  });
+});
+
+describe("a column the board's page had no room for", () => {
+  // 51 filled options of 21 records each: 1071 records, more than the page's 1000 rows hold at 20 a column
+  const KANAELE = Array.from({ length: 51 }, (_, index) => `Kanal ${String(index + 1).padStart(2, "0")}`);
+  const tickets: Table = {
+    name: "tickets",
+    label: "Tickets",
+    record: "Ticket",
+    fields: [
+      { name: "titel", label: "Titel", type: "text" },
+      { name: "kanal", label: "Kanal", type: "select", options: KANAELE },
+    ],
+    rules: { search: ["titel"] },
+  };
+  const ticketCtx: RecordsContext = {
+    ...ctx,
+    table: tickets,
+    display: { ...ctx.display, tiles: { ...ctx.display.tiles, fields: [], sum: null } },
+  };
+  const ticketQuery: PageQuery & { group: string } = {
+    group: "kanal",
+    sort: { field: "id", direction: "asc" },
+    perGroup: COLUMN_CARDS,
+    limit: PAGE_MAX,
+  };
+
+  test("shows its count and reads its first cards by its value, then goes on after them", async () => {
+    const engine = await GridsBase.create(new MemoryHost(), "service", { version: 1, tables: [tickets] }, () => "2026-12-01T08:00:00.000Z");
+    let id = 0;
+    for (const kanal of KANAELE)
+      for (let n = 0; n < 21; n++) await engine.insert({ id: "account:ak" }, "tickets", { titel: `Ticket ${++id}`, kanal });
+    const board = boardOf(await tablePage(engine, "tickets", ticketQuery), ticketCtx, ticketQuery, labels);
+    expect(board.columns.map((column) => column.label)).toEqual(KANAELE);
+    expect(board.columns.every((column) => column.count === 21)).toBe(true);
+    // every column is reachable: those the page filled go on after their last card, the others from their start
+    const starved = board.columns.filter((column) => column.cards.length === 0);
+    expect(starved.length).toBeGreaterThan(0);
+    expect(starved.every((column) => column.next === "start")).toBe(true);
+    expect(board.columns.filter((column) => column.cards.length > 0).every((column) => typeof column.next === "object")).toBe(true);
+    const column = starved[0]!;
+    const first = await tablePage(engine, "tickets", columnQuery(ticketQuery, column)!);
+    expect(first.rows).toHaveLength(COLUMN_CARDS);
+    expect(first.rows.every((row) => row.kanal === column.key)).toBe(true);
+    const shown = withMore(
+      column,
+      first.rows.map((row) => cardOf(row, ticketCtx, ticketQuery, 2026)),
+      cursorOf(ticketQuery, first.rows.at(-1)!),
+    );
+    const rest = await tablePage(engine, "tickets", columnQuery(ticketQuery, shown)!);
+    expect(rest.rows.map((row) => row.kanal)).toEqual([column.key]);
+    expect(new Set([...shown.cards.map((card) => card.id), ...rest.rows.map((row) => String(row.id))]).size).toBe(21);
+  }, 60_000);
 });

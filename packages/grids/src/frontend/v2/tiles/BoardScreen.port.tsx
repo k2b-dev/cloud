@@ -209,6 +209,7 @@ export default function BoardScreen(props: BoardScreenProps) {
                         class="gb-card"
                         data-gb-card=""
                         data-locked={card.locked ? "" : undefined}
+                        data-movable={movable(card) && !phone() ? "" : undefined}
                         classList={{ "gb-pick": props.marked === card.id }}
                         ref={(element) => {
                           board.draggable(element, () => ({

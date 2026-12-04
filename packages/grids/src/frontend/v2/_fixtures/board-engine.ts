@@ -242,13 +242,18 @@ export async function boardEngine(table: "aufgaben" | "deals") {
   return engine;
 }
 
-/** The board's props for an address, as `views/page.tsx` renders them (`viewScreen` for tiles grouped by a choice). */
+/**
+ * The board's props for an address, as `views/page.tsx` renders them (`viewScreen` for tiles grouped by a choice).
+ * `live` in the address: the page follows the base from cursor 0; `readonly`: the person may read, not write.
+ */
 export async function boardProps(engine: GridsBase, table: "aufgaben" | "deals", search: string): Promise<ViewScreenProps> {
   const t = engine.schema.tables.find((entry) => entry.name === table)!;
   const shown = viewTable(t, engine.schema.tables, engine.schema.version, true);
   const list = tableQuery(BOARD_BASES[table].id, shown, "de", {}, { search: false, groups: "choices" });
   const params = new URLSearchParams(search);
-  for (const name of ["screen", "variant"]) params.delete(name);
+  const live = params.has("live");
+  const writable = !params.has("readonly");
+  for (const name of ["screen", "variant", "live", "readonly"]) params.delete(name);
   const state = list.parse(params.size ? params : BOARD_QUERY[table]).state;
   const listed = pageQueryOf(shown, state);
   const display = BOARD_DISPLAY[table];
@@ -266,7 +271,8 @@ export async function boardProps(engine: GridsBase, table: "aufgaben" | "deals",
     viewQuery: BOARD_QUERY[table],
     query: list.serialize({ ...state, view: "1" }).toString(),
     kind: "tiles" as const,
-    writable: true,
+    writable,
+    ...(live ? { liveCursor: "0" } : {}),
   };
   const context = { baseId: base.id, table: t, display, locale: "de", titles: {}, people: BOARD_PEOPLE };
   if (!listed.group) {
@@ -294,7 +300,8 @@ export async function boardProps(engine: GridsBase, table: "aufgaben" | "deals",
 /**
  * Serves the board to a page in the test: `/__grids-board?<address's search>` with the view's props for the harness,
  * and the records API of the base (a page of records, a change of one). Every change the page sends is kept in `calls`;
- * `before` runs before the base answers one (a test changes the record there as someone else).
+ * `before` runs before the base answers one (a test changes the record there as someone else); `hold` may hold a read
+ * of records until the test lets it go (an answer that comes late), which then answers only if the page still waits.
  */
 export async function serveBoard(
   tab: Tab,
@@ -302,6 +309,7 @@ export async function serveBoard(
   table: "aufgaben" | "deals",
   calls: { path: string; body: unknown }[] = [],
   before?: () => Promise<void>,
+  hold?: (query: PageQuery) => Promise<void> | undefined,
 ) {
   const reads: PageQuery[] = [];
   await tab.route("**/__grids-board**", async (route) => {
@@ -316,6 +324,13 @@ export async function serveBoard(
     try {
       if (request.method() === "POST" && record === "query") {
         reads.push(body as PageQuery);
+        const held = hold?.(body as PageQuery);
+        if (held) {
+          await held;
+          const json = { ...(await tablePage(engine, name, body as PageQuery)), people: BOARD_PEOPLE };
+          // a read the page stopped meanwhile has no one to answer
+          return route.fulfill({ json }).catch(() => undefined);
+        }
         return route.fulfill({ json: { ...(await tablePage(engine, name, body as PageQuery)), people: BOARD_PEOPLE } });
       }
       if (request.method() === "PATCH") {

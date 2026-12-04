@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { Page } from "playwright";
-import { launchHookMs } from "../../../../../ui/test/browser";
+import type { Page, WebSocketRoute } from "playwright";
+import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
 import { boardEngine, changeElsewhere, serveBoard, WON_NEEDS_A_DAY } from "../_fixtures/board-engine";
 import { axeViolations, expectClean, open, phone, shoot, start, stop, wide } from "../_harness/lane-b.browser-page";
 
@@ -22,6 +22,32 @@ const parts = (element: Element) =>
     .filter(Boolean)
     .join(" ");
 const head = async (tab: Page, label: string) => words(await column(tab, label).locator(".gb-colh").evaluate(parts));
+
+/** The live client's socket, from the base's side: it answers the page's subscription and sends a change of a record. */
+const liveSocket = () => {
+  const ready = Promise.withResolvers<void>();
+  let socket: WebSocketRoute | undefined;
+  let id = "";
+  let cursor = 1;
+  return {
+    ready: ready.promise,
+    install: (tab: Page) =>
+      tab.routeWebSocket("**/api/grids/live", (route) => {
+        socket = route;
+        route.onMessage((raw) => {
+          const message = JSON.parse(String(raw));
+          if (message.t !== "sub") return;
+          id = message.id;
+          route.send(JSON.stringify({ t: "ready", id, cursor: String(cursor) }));
+          ready.resolve();
+        });
+      }),
+    record: (table: string, record: number) =>
+      socket?.send(
+        JSON.stringify({ t: "event", id, cursor: String(++cursor), data: { type: "v2.record.saved", table, record, revision: 1 } }),
+      ),
+  };
+};
 
 /** Drags a card by the pointer onto a column, over a few steps, as a person does; `during` runs while it hovers there. */
 const drag = async (tab: Page, title: string, to: string, during?: () => Promise<void>) => {
@@ -225,6 +251,140 @@ describe("a board of tiles", () => {
     }
   }, 90_000);
 
+  test("a live change reads the board again and keeps the cards “N weitere” loaded", async () => {
+    const engine = await boardEngine("aufgaben");
+    const live = liveSocket();
+    let reads: { perGroup?: number; after?: unknown }[] = [];
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board?live=1", async (tab) => {
+      await live.install(tab);
+      reads = (await serveBoard(tab, engine, "aufgaben")).reads;
+    });
+    try {
+      await live.ready;
+      await column(tab, "Erledigt").locator(".gb-more").click();
+      await tab.waitForFunction(() => document.querySelectorAll('.gb-col[aria-label="Erledigt"] .gb-card').length === 24);
+      await changeElsewhere(engine, "aufgaben", 1, { titel: "Lastenheft abgestimmt" });
+      live.record("aufgaben", 1);
+      await tab.getByRole("link", { name: "Lastenheft abgestimmt", exact: true }).waitFor();
+      // one statement again, with as many cards a column as the longest showed; each column keeps its own
+      expect(reads.map((read) => [read.perGroup, read.after === undefined])).toEqual([
+        [20, false],
+        [24, true],
+      ]);
+      expect(await column(tab, "Erledigt").locator(".gb-card").count()).toBe(24);
+      expect(await column(tab, "Offen").locator(".gb-card").count()).toBe(12);
+      expect(await column(tab, "Erledigt").locator(".gb-more").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("next cards that come back after the order changed add nothing to the new board", async () => {
+    const engine = await boardEngine("aufgaben");
+    const late = Promise.withResolvers<void>();
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+      serveBoard(tab, engine, "aufgaben", [], undefined, (query) => (query.after ? late.promise : undefined)),
+    );
+    try {
+      await column(tab, "Erledigt").locator(".gb-more").click();
+      await tab.waitForFunction(() => document.querySelector('.gb-col[aria-label="Erledigt"] .gb-more')?.hasAttribute("disabled"));
+      // Back to an address in another order: the board reads its new state, the next cards of the old one still run
+      await tab.evaluate(() => {
+        history.pushState(null, "", `${location.pathname}?group=status&sort=titel.asc&stand=eigen`);
+        dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await tab.waitForFunction(
+        () => document.querySelector('.gb-col[aria-label="Erledigt"] .gb-kt')?.textContent?.trim() === "Altes Formular 1 entfernen",
+      );
+      late.resolve();
+      await settled(tab);
+      expect(await column(tab, "Erledigt").locator(".gb-card").count()).toBe(20);
+      expect(words(await column(tab, "Erledigt").locator(".gb-more").innerText())).toBe("4 weitere");
+      expect(await column(tab, "Erledigt").locator(".gb-more").isEnabled()).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("a move a rule refuses after a live change read the board again leaves the card once, in its column", async () => {
+    const engine = await boardEngine("deals");
+    const live = liveSocket();
+    const asked = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    let reads: unknown[] = [];
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/vertrieb/deals/view-board?live=1", async (tab) => {
+      await live.install(tab);
+      reads = (
+        await serveBoard(tab, engine, "deals", [], async () => {
+          asked.resolve();
+          await answer.promise;
+        })
+      ).reads;
+    });
+    try {
+      await live.ready;
+      const verhandlung = await head(tab, "Verhandlung");
+      const gewonnen = await head(tab, "Gewonnen");
+      await drag(tab, "Umbau Filiale Süd", "Gewonnen");
+      await asked.promise;
+      // while the change runs, a change elsewhere reads the board again: the card stands where the base has it
+      live.record("deals", 2);
+      await tab.waitForFunction(() => document.querySelector('.gb-col[aria-label="Verhandlung"] .gb-colh em')?.textContent === "3");
+      expect(reads).toHaveLength(1);
+      answer.resolve();
+      await tab.getByText(`„Umbau Filiale Süd“ bleibt in Verhandlung: ${WON_NEEDS_A_DAY}`).waitFor();
+      // the undo of the older board is not applied to the newer one: the board is read once more
+      await tab.waitForFunction(() => document.querySelector(".gb-card.gb-pick") !== null);
+      for (let waited = 0; reads.length < 2 && waited < 5000; waited += 50) await tab.waitForTimeout(50);
+      expect(reads).toHaveLength(2);
+      await settled(tab);
+      expect((await titles(tab, "Verhandlung")).filter((title) => title === "Umbau Filiale Süd")).toHaveLength(1);
+      expect(await titles(tab, "Gewonnen")).not.toContain("Umbau Filiale Süd");
+      expect([await head(tab, "Verhandlung"), await head(tab, "Gewonnen")]).toEqual([verhandlung, gewonnen]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
+  test("who may only read sees the board, opens its cards, and moves nothing", async () => {
+    const engine = await boardEngine("aufgaben");
+    const calls: { path: string; body: unknown }[] = [];
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/projekte/aufgaben/view-board?readonly=1", (tab) =>
+      serveBoard(tab, engine, "aufgaben", calls),
+    );
+    try {
+      await tab.locator(".gb-card").first().waitFor();
+      expect(await tab.locator(".gb-add").count()).toBe(0);
+      // no card offers itself to be lifted: no hand, no way of the keys
+      expect(await tab.locator(".gb-card[data-movable]").count()).toBe(0);
+      await settled(tab);
+      const hand = await tab
+        .locator(".gb-card")
+        .first()
+        .evaluate((card) => getComputedStyle(card).cursor);
+      expect(hand).not.toBe("grab");
+      expect(await tab.locator("[aria-describedby='gb-card-help']").count()).toBe(0);
+      const link = tab.getByRole("link", { name: "Navigation umbauen", exact: true });
+      await link.focus();
+      await tab.keyboard.press("Shift+F10");
+      await tab.keyboard.press("Space");
+      await settled(tab);
+      expect(await tab.getByRole("menu").count()).toBe(0);
+      expect(await tab.locator("body > .gb-card.gb-lift").count()).toBe(0);
+      await drag(tab, "Navigation umbauen", "Prüfung");
+      await settled(tab);
+      expect(await titles(tab, "Prüfung")).not.toContain("Navigation umbauen");
+      expect(calls).toEqual([]);
+      expect(await link.getAttribute("href")).toBe("/app/grids/v2/projekte/aufgaben/5");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
   test("on the phone the card's menu changes the status, as on a wide screen its right-click", async () => {
     const engine = await boardEngine("aufgaben");
     const calls: { path: string; body: unknown }[] = [];
@@ -242,8 +402,13 @@ describe("a board of tiles", () => {
         return board && column && Math.abs(column.left - board.left - 16) < 1;
       });
       const link = tab.getByRole("link", { name: "Navigation umbauen", exact: true });
-      await link.focus();
-      await tab.keyboard.press("Shift+F10");
+      // Safari (WebKit) fires no context menu event for Shift+F10, a key macOS does not know: there the pointer's
+      // context menu opens it (the keys move a card with Space and the arrows)
+      if (browserName === "webkit") await link.click({ button: "right" });
+      else {
+        await link.focus();
+        await tab.keyboard.press("Shift+F10");
+      }
       await tab.getByRole("menuitemradio", { name: /Prüfung/ }).waitFor();
       expect(words(await tab.getByRole("menu").innerText())).toContain("Status ändern");
       await shoot(tab, "grids-v2-board-aufgaben-menu-light-390");

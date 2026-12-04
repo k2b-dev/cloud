@@ -46,8 +46,11 @@ export type BoardColumn = {
   /** The sum of the display's sum field over all records of the column, raw; absent without a sum field. */
   sum?: number;
   cards: BoardCard[];
-  /** Where the column's next cards begin, while it has more than it shows. */
-  next?: PageCursor;
+  /**
+   * Where the column's next cards begin, while it has more than it shows: after its last card, or at its start
+   * (`"start"`) when the board's page had no room left for any of its cards.
+   */
+  next?: PageCursor | "start";
 };
 
 export type Board = {
@@ -131,7 +134,12 @@ export function boardOf(
   page: Pick<Page, "rows" | "groups">,
   ctx: RecordsContext,
   query: PageQuery & { group: string },
-  labels: { without: (field: string) => string; year: number },
+  labels: {
+    without: (field: string) => string;
+    year: number;
+    /** A board read again keeps as many cards of each column as it showed (each at least its first page). */
+    lengths?: ReadonlyMap<string | null, number>;
+  },
 ): Board {
   const field = fieldOf(ctx, query.group);
   const options = field?.type === "select" ? field.options : [];
@@ -147,7 +155,7 @@ export function boardOf(
     field: query.group,
     columns: keys.map((key) => {
       const group = counted.get(key);
-      const own = cards.filter((entry) => entry.card.key === key);
+      const own = cards.filter((entry) => entry.card.key === key).slice(0, Math.max(COLUMN_CARDS, labels.lengths?.get(key) ?? 0));
       const count = group?.count ?? 0;
       const last = own.at(-1);
       return {
@@ -158,11 +166,30 @@ export function boardOf(
         count,
         ...(sumField ? { sum: group?.sums[sumField.name] ?? 0 } : {}),
         cards: own.map((entry) => entry.card),
-        ...(last && own.length < count ? { next: cursorOf(query, last.row) } : {}),
+        ...(own.length < count ? { next: last ? cursorOf(query, last.row) : ("start" as const) } : {}),
       };
     }),
   };
 }
+
+/**
+ * The query of a column's next cards ("N weitere"): the board's own, continued after the column's last card, or, for a
+ * column the board's page had no room for, its first cards by its value.
+ */
+export const columnQuery = (query: PageQuery & { group: string }, column: BoardColumn): PageQuery | undefined =>
+  column.next === undefined
+    ? undefined
+    : column.next === "start"
+      ? {
+          ...query,
+          filters: [...(query.filters ?? []), { field: query.group, in: [column.key] }],
+          perGroup: COLUMN_CARDS,
+          limit: COLUMN_CARDS,
+        }
+      : { ...query, after: column.next, perGroup: COLUMN_CARDS, limit: COLUMN_CARDS };
+
+/** How many cards each column shows, which a board read again keeps. */
+export const lengthsOf = (board: Board | undefined) => new Map(board?.columns.map((column) => [column.key, column.cards.length]));
 
 /** The column's next cards after those it shows, without one twice (a card moved in may stand among them). */
 export const withMore = (column: BoardColumn, more: BoardCard[], next: PageCursor | undefined): BoardColumn => ({
@@ -196,6 +223,33 @@ export function moved(board: Board, card: BoardCard, key: string | null, directi
             ? column.cards
             : [...column.cards, placed];
       return { ...column, count: column.count + 1, ...(column.sum === undefined ? {} : { sum: column.sum + card.amount }), cards };
+    }),
+  };
+}
+
+/**
+ * A refused move undone: the card leaves the column it was moved to and stands again at its place in its own column
+ * (`at`, where it stood when it was lifted), also where that column now shows more cards than its first page.
+ */
+export function returned(board: Board, card: BoardCard, to: string | null, at: number): Board {
+  return {
+    ...board,
+    columns: board.columns.map((column) => {
+      if (column.key === to && to !== card.key)
+        return {
+          ...column,
+          count: column.count - 1,
+          ...(column.sum === undefined ? {} : { sum: column.sum - card.amount }),
+          cards: column.cards.filter((shown) => shown.id !== card.id),
+        };
+      if (column.key !== card.key || to === card.key || column.cards.some((shown) => shown.id === card.id)) return column;
+      const place = at < 0 ? column.cards.length : Math.min(at, column.cards.length);
+      return {
+        ...column,
+        count: column.count + 1,
+        ...(column.sum === undefined ? {} : { sum: column.sum + card.amount }),
+        cards: [...column.cards.slice(0, place), card, ...column.cards.slice(place)],
+      };
     }),
   };
 }
