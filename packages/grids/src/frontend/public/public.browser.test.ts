@@ -789,11 +789,18 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
           const notice = tab.locator(".gp-pub-foot [data-k2-part=Notice]");
           await notice.waitFor();
           expect(await notice.innerText()).toBe("Das Formular wurde geändert, deine nicht bestätigten Angaben sind weg.");
-          // as tall as the action beside it, and never lower than the one above it on the phone
+          // centred on the action beside it, its words on the action's line: a notice's words are the row's 20 px line in
+          // every tone, as the action's label, so its card of one line is 2 px taller than the action (its edge and
+          // padding around that line) and stands 1 px over it above and below; never lower than the action on the phone
           const action = (await tab.locator(".gp-pub-foot button[type=submit]").boundingBox())!;
           const card = (await notice.boundingBox())!;
-          if (view.width >= 768) expect([card.y, card.height]).toEqual([action.y, action.height]);
-          else expect(card.height).toBeGreaterThanOrEqual(action.height);
+          const words = (await notice.locator(".k2-notice-text").boundingBox())!;
+          if (view.width >= 768) {
+            const middle = action.y + action.height / 2;
+            expect(Math.abs(card.y + card.height / 2 - middle)).toBeLessThanOrEqual(0.5);
+            expect(Math.abs(words.y + words.height / 2 - middle)).toBeLessThanOrEqual(0.5);
+            expect(words.height).toBe(20);
+          } else expect(card.height).toBeGreaterThanOrEqual(action.height);
           await tab.evaluate(() => document.fonts.ready);
           await notice.scrollIntoViewIfNeeded();
           await startsOver(tab);

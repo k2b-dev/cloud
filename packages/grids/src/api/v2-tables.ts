@@ -1,4 +1,4 @@
-import { ErrorResponseSchema } from "@k2b/cloud/contracts";
+import { CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, jsonResponse, respond } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -18,6 +18,7 @@ import {
 } from "../v2/tables";
 import v2FilesApi from "./v2-files";
 import v2RecordsApi from "./v2-records";
+import v2ViewsApi from "./v2-views";
 import { v } from "./validator";
 
 /** The fields of a table as the v2 screens edit them (`frontend/v2/model.ts`); names are labels, not identifiers. */
@@ -55,7 +56,16 @@ const FieldSchema = z.discriminatedUnion("type", [
   z.object({ ...field, type: z.literal("text"), maxLength: z.number().int().min(1).max(1_000_000).optional() }).strict(),
   z.object({ ...field, type: z.literal("longtext") }).strict(),
   z.object({ ...field, type: z.literal("boolean") }).strict(),
-  z.object({ ...field, type: z.literal("select"), options, default: z.string().max(200).optional() }).strict(),
+  z
+    .object({
+      ...field,
+      type: z.literal("select"),
+      options,
+      default: z.string().max(200).optional(),
+      // a choice's colour of the platform palette, by choice (the engine refuses one for a choice the field lacks)
+      colors: z.record(z.string().min(1).max(200), z.enum(CAPABILITY_RESOURCE_COLORS)).optional(),
+    })
+    .strict(),
   z.object({ ...field, type: z.literal("integer") }).strict(),
   z.object({ ...field, type: z.literal("decimal"), scale, unit: z.string().max(20).optional() }).strict(),
   z.object({ ...field, type: z.literal("money"), currency, scale: scale.optional() }).strict(),
@@ -78,7 +88,8 @@ const FieldSchema = z.discriminatedUnion("type", [
   z.object({ ...field, type: z.literal("sum"), from: label, of: label }).strict(),
 ]);
 const Version = z.number().int().min(0);
-const FieldsChangeSchema = z
+/** A change of a table's fields as the screens send it: every field the v2 model knows passes (`v2-tables.test.ts`). */
+export const FieldsChangeSchema = z
   .object({ version: Version, fields: z.array(FieldSchema).max(STORED_TABLE_FIELDS_MAX), clearFailing: z.boolean().optional() })
   .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
@@ -324,6 +335,7 @@ const v2TablesApi = new Hono<AuthContext>()
     },
   )
   .route("/:table/records", v2RecordsApi)
-  .route("/:table/files", v2FilesApi);
+  .route("/:table/files", v2FilesApi)
+  .route("/:table", v2ViewsApi);
 
 export default v2TablesApi;

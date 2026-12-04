@@ -682,7 +682,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const itemMenu = (): MenuEntry[] => [
     ...(canEditItem()
       ? [
-          { label: t.editItem, icon: "pencil", meta: "E", onClick: () => void handleEdit() },
+          { label: t.editItem, icon: "pencil", keys: "E", onClick: () => void handleEdit() },
           { label: t.duplicateItem, icon: "copy", onClick: () => void duplicateMutation.mutate() },
           { label: t.saveAsTemplate, icon: "template", onClick: () => void saveAsTemplate() },
         ]

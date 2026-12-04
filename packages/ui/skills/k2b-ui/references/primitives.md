@@ -3,9 +3,10 @@
 Every part marks its root with `data-k2-part="<Name>"`; that name is what
 `describeV2` prints. No part takes `class`, `style`, `size`, `gap`,
 `padding` or `density`. Shared types: `Action = { label, icon?, href?,
-onNavigate?, onClick?, meta?, forward?, disabled?, busy?, items? }` (`items`: further choices, such as
+onNavigate?, onClick?, meta?, forward?, disabled?, reason?, busy?, items? }` (`items`: further choices, such as
 "Später" with its times: the action is then a menu button, and a submenu where a bar folds it into
-its "…"), `Width = { min, default }` (px), `Status =
+its "…"; `reason`, with `disabled`: why it cannot be taken now, as `Button reason`; an action with `items` shows no
+reason, it is only dimmed), `Width = { min, default }` (px), `Status =
 "ok" | "warn" | "bad"`, `Person = { name, initials?, color?, image? }` (`image` is the address of a picture). Icons are
 Tabler names without `ti-` (`plus`, `package`).
 
@@ -16,8 +17,8 @@ button keeps its dimensions, name and focus, says `aria-busy="true"`, and
 takes no second press without becoming natively disabled. Reduced motion
 leaves the progress sign still. An action folded into a bar's menu is
 unavailable while its button is busy; the folded entry shows no spinner.
-`busy` is not supported on an action with `items` (also in a head),
-`Workspace.primary` or `Section.more`. Menu entries
+`busy` is not supported on an action with `items` (also in a head) or
+`Section.more`. Menu entries
 use their existing returned-Promise progress, rather than `Action.busy`.
 `Failed.onRetry` is a compact fallback outside Action: replace it with
 Loading for the retry, or use a kept Notice beside existing content.
@@ -56,7 +57,9 @@ The working surface of an app: one per screen.
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone. With `items`, the floating button opens them as a menu on the
-  phone; its twin in the head carries `floats`.
+  phone; its twin in the head carries `floats`. Disabled, it stays opaque
+  over the page (the quiet surface and ink, its shadow kept); give it the
+  `reason` it cannot be taken now, as every `Action`.
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
 - `plain`: no card around the content (no surface, edge or corners, no line
@@ -94,7 +97,10 @@ The working surface of an app: one per screen.
   supplies a phone bar marks the v2 scope with `data-k2-host-search`,
   `data-k2-host-menu` or `data-k2-host-navigation`, so workspaces inside it,
   including nested `k2-ui` scopes, add no second menu button. Use
-  `data-k2-host-navigation` when the host offers neither search nor a page menu. The server already sends the
+  `data-k2-host-navigation` when the host offers neither search nor a page menu. The host hands these parts over
+  under 48rem, where its bar shows, so the edge follows the browser's font size. It marks its own button for the
+  navigation `data-k2-host-navigation-button`: an open drawer that closes as the bar takes over hands its focus
+  there. The server already sends the
   sidebar room and trigger; the phone head has its final height before
   the browser attaches its behaviour.
   Put the location and `Tabs` in `Bar start` inside an `Inline`: the active
@@ -284,6 +290,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   both mark their foot: while the detail is open, its foot stands fixed.
   The mark is in the server's markup, so nothing moves when the page
   comes alive.
+- `footPhoneOnly`: the `foot` stands on the phone only; a wide screen does
+  not draw it. For a page whose main action stands at the top right of
+  its head on a wide screen: give the head's buttons `wideOnly` and the
+  same buttons to the `foot` with `footPhoneOnly` and `footFixed`, so
+  each width shows the action once and assistive technology finds one. CSS alone, so the
+  server's picture is the live one and nothing moves across 768 px.
+  Recipe: `form-head-action.tsx`.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
 ### Pane.Split
@@ -794,6 +807,23 @@ then 44 px, as the mockup's lists), its
 decoration; where they say only when, it carries the name for screen readers); `phone(row)`
 takes a `mark` as well.
 
+`menu(row) => MenuEntry[]` gives each row its deeds (Files' "Umbenennen",
+"In den Papierkorb"), in groups with lines between them: a "…" at the
+row's end in a column of its own that keeps its room, shown only under the
+pointer, with the focus in the row or while its menu is open (the row then
+keeps the pointer's tint), no Tab stop; a right-click or a long press on the
+row and Shift+F10 on its focus open the same menu. The row's focus is its
+link, or the row itself where it opens nothing. An entry's `key` ("F2",
+"Delete") runs it there, once at a time, and a failure shows a toast; name
+it in `keys` ("Entf"). A field in a cell keeps the browser's menu and its
+keys; a control or a dialog in a cell keeps its keys. The phone's rows work
+the same. All rows share one menu. The open menu belongs to the row's
+`rowKey`: its entries follow the row's data, a virtual table keeps its row,
+and it closes when the row goes. A key's deed runs once per row, also across
+the table and the phone's rows. A table inside a row keeps its own menu. Not
+a `Menu` in a cell of its own: that stands on every row and reaches neither
+keys nor long press.
+
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
@@ -902,6 +932,24 @@ a row's title and line: `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>,
 stay, so rows with their hits marked stand exactly as without. The app
 knows where its hits are and wraps each one (recipe `conversations`,
 state `searched`). Never use it for emphasis or a state.
+
+### VisuallyHidden
+
+Words only for assistive technology: a screen reader reads them where
+they stand, the screen shows nothing, and the layout does not change.
+Use it for words that complete a name the screen gives by place, such
+as "Belege offen" after a count, or for a column head whose column
+shows no words of its own (the actions at a row's end). It is never a
+hiding place for an action, a link or words a sighted person needs.
+A control names itself: a button without words by its `label`, a
+`Check` whose row already says what it does by `labelHidden`. A change
+that happened goes through `announce`. Never write a hidden class
+yourself.
+
+```tsx
+<Row lines={["Lieferungen"]} meta={<>12<VisuallyHidden> Belege offen</VisuallyHidden></>} />
+<th scope="col"><VisuallyHidden>Mehr</VisuallyHidden></th>
+```
 
 ### Prose
 
@@ -1098,7 +1146,14 @@ screens. Compact buttons keep 28 px.
   `download`: `true` or a file name, the browser saves the file),
   `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;
-  `Row` does this for its `action`), `disabled` (dimmed), `busy` (a
+  `Row` does this for its `action`), `disabled` (dimmed), `reason` (with
+  `disabled`: why the deed cannot be taken now, such as "Erst die Zahlung
+  zuordnen"; the button keeps the focus (`aria-disabled`), a press does
+  nothing and shows the reason as its tip, as hover and the keyboard's focus
+  do, and assistive technology hears it as the description; while a reason
+  holds, the button is no submitter: do not send a form through it, as
+  `requestSubmit(button)` throws; Enter in a field sends nothing only while
+  the button is its form's first submit button), `busy` (a
   turning sign over the label while its deed runs, such as a save: the
   width, the look and the focus stay, a second press and a second sending
   of the form do nothing), `pressed` (a toggle such as a favourite star:
@@ -1138,7 +1193,14 @@ screens. Compact buttons keep 28 px.
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
   keeps its height), one control as child. Place fields directly in a
   `Band`, or in a titled `Section` for a detail form. `Field.Row`
-  aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). Labels of `Field`
+  aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). `Field.Beside`
+  holds the fields of a short form, such as a dialog's: their labels stand
+  in one column of 132 px beside the controls, which start on one edge,
+  and a hint or error stands under its control; a field's `action` stands
+  under its label, a `Check` that names itself or a `Field.Row` on the
+  controls' edge. It decides by its own width: below 428 px (the phone's
+  sheet) the labels stand over their controls. A `Dialog` around it is
+  560 px wide by itself. Never a label column of your own. Labels of `Field`
   and `Setting` wrap to at most two lines, breaking a long token only when
   necessary, then end in an ellipsis. The complete label stays the control’s
   name through its native label or `aria-labelledby`. String labels supply
@@ -1204,6 +1266,16 @@ screens. Compact buttons keep 28 px.
   shown, while it cannot be changed). The page carries its trigger and
   form input; the list's code loads when someone first reaches for it,
   and their first press or key is carried out then.
+- `Combobox`: a free text with suggestions while typing (a maker, a
+  brand): `value` (the text), `onChange(text, item?)` (on typing, on a
+  chosen suggestion with its item, `""` on "Leeren"), `load` (the
+  `LookupLoad` of `Lookup`, same timing and states), `allowCustom`
+  (default; `false` takes only a suggestion, a text no one chose goes
+  back to the last one), `minChars` (1), `limit` (8, at most 50),
+  `placeholder`, `name`, `label`, `disabled`. The focus stays in the
+  field (`aria-activedescendant`); Enter or a press takes a suggestion,
+  Escape and Tab keep the typed text. "Leeren" keeps its place while the
+  field is empty. The list stands over the page.
 - `TagsInput`: several short values as chips in one field (domains,
   server addresses): `value`, `onChange`, `suggestions` (values to pick
   while typing; any other text is taken on Enter), `placeholder`,
@@ -1324,8 +1396,9 @@ screens. Compact buttons keep 28 px.
   between views (`Tabs`). One Tab stop, arrows move and choose; the chosen
   one fills, nothing moves. As wide as its values; a `Field` names it.
   With `href` on every option each value is a link to its own address,
-  the chosen one current (no script; reload keeps it); `wide` shares the
-  whole width in equal parts, such as the kind of account above a sign-in.
+  the chosen one current (no script; reload keeps it); `wide` fills the
+  whole width, each value as wide as its words and the rest shared in equal
+  parts, such as the kind of account above a sign-in.
 - `Rating`: stars from 1 to 5 as one radio group: `value`, `onChange`,
   `name`, `label` (as for `Choice`), `disabled`. One Tab stop, arrows move
   and choose, Space and Enter choose; each star is named "3 von 5
@@ -1512,8 +1585,12 @@ screens. Compact buttons keep 28 px.
   A head whose start holds only a quiet `Text` (a list's count, "12
   Gruppen") beside its search gives way on the phone in the same way.
 - `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
-  "next" | "partial" | "late" | "ended" }[]`; a way of a few steps, such as a
-  delivery's way inside its `Group`.
+  "next" | "partial" | "late" | "ended" | "failed" | "skipped" }[]`,
+  `vertical?`; a way of a few steps, such as a delivery's way inside its
+  `Group`. `vertical` makes it the steps of a run (a workflow): down at
+  every width, each `meta` (its time, "2,3 s · Vorlage") on a quiet line
+  under its words; a `failed` step is red with a cross, the ones `skipped`
+  after it a quiet dash.
   A `late` step requires `reason`: visible words such as “14 days overdue”,
   also read by assistive technology. Its mark is an amber warning, never a
   completion tick; only `now` has `aria-current="step"`. `partial` is done in
@@ -1529,7 +1606,8 @@ screens. Compact buttons keep 28 px.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
   yellow and asks for care; `neutral` is grey with a quiet sign, for words
-  that are no warning, such as an internal note); `title`, `meta`, `icon`,
+  that are no warning, such as an internal note; the words are the row's
+  type in every tone); `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
@@ -1635,6 +1713,15 @@ screens. Compact buttons keep 28 px.
   the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
   on its bottom edge. Put no strip of figures under it.
+  `pager: { index, total, list, prev?, next? }` (`RecordPager`; each target
+  `{ href, onNavigate? }`) pages through the list the record was opened
+  from: "‹ 3 von 17 ›" before the deeds, "3 von 17" a link to the list, a
+  missing `prev` or `next` a disabled step; ← and → page too, never in a
+  field, dialog, menu, listbox, tab, `SegmentedControl` or arrow-key part,
+  never with a modifier, on a held key or while an input method composes,
+  and only for the nearest paged record around the focus. The line of a head that scrolled away carries a copy; on the phone
+  only the two symbols stand, in the head or at the way back's end before
+  the deeds (recipe `record-scroll`, state `paged`).
   In a list with its detail, tabs that switch only the detail's views
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
@@ -1682,7 +1769,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   primary), children (fields, a notice, text; they scroll). 480 px in the
   middle; `wide` makes it 720 px for a list, a table or settings in
   sections (all chats of a project). Below 768 px a sheet from the bottom
-  that a swipe down closes, `wide` or not.
+  that a swipe down closes, `wide` or not; its foot is the phone's foot, as a
+  `Pane` foot's: the buttons 48 px high, the main one taking the room the
+  others leave (a foot with a `status` keeps its words beside the buttons).
   `stage` is a whole task in columns, such as choosing files (places, a
   folder, the file in focus): 1120 × 720 px within the window, one fixed
   size so nothing moves while a folder opens or a preview loads. A column
@@ -1766,7 +1855,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `disabled`, `color` (the data colour of what it stands for, such as an
   area of a notebook: a dot in the symbol's place, or the symbol in that
   colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
-  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `description`
+  given, anything else leaves the entry neutral), `meta` (a quiet note at the end, such as a count),
+  `keys` (the keys that do the same, such as "F2" or "⌘ D", at the end; a touch screen does not draw them), `key`
+  (in a `Table menu`: the named key that runs it on the row's focus, such as "F2" or "Delete"; no letter, arrow,
+  Enter, Tab or Escape, never with a modifier), `description`
   (one quiet sentence under the words, such as what a level of access allows or
   why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),

@@ -4,11 +4,13 @@ import * as actions from "../skills/k2b-ui/recipes/actions";
 import * as content from "../skills/k2b-ui/recipes/content";
 import * as conversations from "../skills/k2b-ui/recipes/conversations";
 import * as detailSheet from "../skills/k2b-ui/recipes/detail-sheet";
+import * as dialogForm from "../skills/k2b-ui/recipes/dialog-form";
 import * as dialogs from "../skills/k2b-ui/recipes/dialogs";
 import * as files from "../skills/k2b-ui/recipes/files";
 import * as filteredTable from "../skills/k2b-ui/recipes/filtered-table";
 import * as form from "../skills/k2b-ui/recipes/form";
 import * as formDetail from "../skills/k2b-ui/recipes/form-detail";
+import * as formHeadAction from "../skills/k2b-ui/recipes/form-head-action";
 import * as frame from "../skills/k2b-ui/recipes/frame";
 import * as home from "../skills/k2b-ui/recipes/home";
 import * as illustratedStates from "../skills/k2b-ui/recipes/illustrated-states";
@@ -25,6 +27,7 @@ import * as settingsPage from "../skills/k2b-ui/recipes/settings-page";
 import * as start from "../skills/k2b-ui/recipes/start";
 import * as states from "../skills/k2b-ui/recipes/states";
 import * as table from "../skills/k2b-ui/recipes/table";
+import * as tableExpand from "../skills/k2b-ui/recipes/table-expand";
 import * as tree from "../skills/k2b-ui/recipes/tree";
 
 // The recipes of the k2b-ui skill in the browser, as Fibel's Example shows them: the page names a recipe and one of its
@@ -38,10 +41,12 @@ const recipes: Record<string, Recipe> = {
   "content.tsx": content,
   "conversations.tsx": conversations,
   "detail-sheet.tsx": detailSheet,
+  "dialog-form.tsx": dialogForm,
   "dialogs.tsx": dialogs,
   "files.tsx": files,
   "filtered-table.tsx": filteredTable,
   "form-detail.tsx": formDetail,
+  "form-head-action.tsx": formHeadAction,
   "form.tsx": form,
   "frame.tsx": frame,
   "home.tsx": home,
@@ -59,6 +64,7 @@ const recipes: Record<string, Recipe> = {
   "start.tsx": start,
   "states.tsx": states,
   "table.tsx": table,
+  "table-expand.tsx": tableExpand,
   "tree.tsx": tree,
 };
 

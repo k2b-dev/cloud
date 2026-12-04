@@ -207,7 +207,7 @@ export const createMenuEntries = (options: {
   const blank = (of: ItemType, label: string, key: string): MenuItem => ({
     label,
     icon: "plus",
-    meta: options.shortcuts ? key : undefined,
+    keys: options.shortcuts ? key : undefined,
     onClick: () => choose({ type: "blank", kind: of }),
   });
   const blanks =

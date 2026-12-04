@@ -113,7 +113,29 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // (`pane-head-scroll.ts`, loaded with the page's head) keeps the deeds within reach and the focus on a deed while the
 // window turns, and a `Menu wideOnly` closes when the window turns to the phone. Measured 04.12.2026 on main
 // b9c439f4cb merged into #5418: 73 888 bytes, with it 74 345 (457 more: 319 the watch, 138 the menu); the reserve stays.
-const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 500;
+// A foot for the phone only (`Pane footPhoneOnly`) is one attribute every `Pane` writes, read once as the pane is made
+// (as a reactive attribute it cost 132). Measured 04.12.2026 on main 36d124deaf: 74 399 bytes, with it 74 455 (56
+// more); the reserve stays.
+// A disabled `Button` says why (#5565), and the floating main action renders through it: its focusable `aria-disabled`,
+// description, hint and form stand-in, which the server's first render and hydration need (the tip loads apart).
+// Measured 04.12.2026 on main 1c9b169320 merged into #5565: 74 455 bytes, with it 75 282 (827 more: the reason's
+// attributes, the form stand-in and the tip's loader, which a failed load lets the next focus or press retry); the
+// reserve stays.
+// A table's rows share one menu (`Table menu`, #5514): every `Menu` binds a context area that keeps the browser's menu
+// while a row says so and leaves the open marks to the row (`behavior/menu`), and a page layer follows the theme and
+// colour of its thing's scope, and of the page around it, while a popup is open (`page-layer`). Measured 04.12.2026 on
+// main 5dfbb77f86 and again on d1d494ce43: 75 282 bytes (46 of the reserve left), with #5514 merged 76 126 (844
+// more: 420 the layer, 233 the menu, 191 its behaviour); the budget takes the tenth for growing on top.
+const leanBudget =
+  Math.ceil(64_453 * 1.1) +
+  305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
+  1_601 +
+  683 +
+  457 +
+  56 +
+  827 +
+  500 +
+  Math.ceil(844 * 1.1);
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -240,8 +262,15 @@ test("Board brings the board along, and only it", async () => {
 // A bound Button adds only its busy reading, a press taken before its watcher loads and a hook that loads its failure
 // watcher after mount; the watcher, the page lookup, failure copy and toast rendering never ship in the island itself.
 // Measured 02.12.2026 (Bun 1.4.4, minified, with the shared-row disable): 4,010 B of this package with the Button, plus a tenth for
-// growing, as the lean budget above (before the binding, on a0f0b611f8: 3,629 B).
-const buttonBudget = Math.ceil(4_010 * 1.1);
+// growing, as the lean budget above (before the binding, on a0f0b611f8: 3,629 B). Measured 04.12.2026 on fix/ui-fab-disabled
+// (main 83c2d20cf1: 4,247 B): 4,843 B with a disabled reason, its SSR attributes (focusable `aria-disabled`, its
+// description and hint, a disabled link's role and tab stop) and its lazy tip; the tip itself loads on demand. Measured
+// again 04.12.2026 on fix/ui-fab-disabled: 5,187 B, as a disabled submit button with its reason sends no form (its
+// unseen disabled stand-in takes Enter), a press before the tip loads opens it, and the tip on its way waits in a
+// Suspense of its own instead of the page's. Since 04.12.2026 the tip loads through a signal instead of `lazy` and that
+// Suspense, which suspends nothing and spares a Chat island Solid's Suspense (1,085 B): 5,352 B, within the budget. A
+// failed load is retried by the next focus or press, and a press counts only for the reason it saw: 5,395 B.
+const buttonBudget = Math.ceil(5_187 * 1.1);
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound

@@ -8,6 +8,7 @@ import {
   Button,
   Canvas,
   Check,
+  Chip,
   createDraft,
   DateTimeInput,
   Dialog,
@@ -37,6 +38,7 @@ import type { Base } from "../model";
 import { parseNumberInput } from "../number-input";
 import { GRIDS_ACCENT, v2Paths } from "../paths";
 import {
+  choiceColor,
   computed,
   dateText,
   fileName,
@@ -754,6 +756,16 @@ export default function RecordScreen(props: RecordScreenProps) {
               onChange={(on) => draft.set(name, on)}
             />
           </dd>
+        </Match>
+        {/* a locked record shows a coloured choice as the table does, as a chip in its colour */}
+        <Match when={locked() && choiceColor(cell.field, value())}>
+          {(color) => (
+            <dd>
+              <Chip tag color={color()}>
+                {String(value())}
+              </Chip>
+            </dd>
+          )}
         </Match>
         <Match when={cell.field.type === "select"}>
           <dd>

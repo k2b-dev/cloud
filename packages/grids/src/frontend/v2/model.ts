@@ -1,3 +1,5 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
+
 /**
  * What the v2 screens of Grids show, before the engine (slice 1) and its API (slices 5b and 6b) deliver it. The field
  * shapes follow the engine model of the SQLite proof (`experiments/grids-sqlite/model.ts`: scaled decimals, money with
@@ -66,7 +68,8 @@ export type Field = FieldBase &
     | { type: "text"; maxLength?: number }
     | { type: "longtext" }
     | { type: "boolean" }
-    | { type: "select"; options: string[]; default?: string }
+    /** `colors`: a choice's colour of the platform palette, by choice; a choice without one shows as plain words. */
+    | { type: "select"; options: string[]; default?: string; colors?: Record<string, CapabilityResourceColor> }
     | { type: "integer" }
     | { type: "decimal"; scale: number; unit?: string }
     | { type: "money"; currency: string; scale?: number }

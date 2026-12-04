@@ -22,6 +22,12 @@ A new appointment, opened from the Nav's "+" ("Neuer Termin") as a `Pane detail`
 
 <Example recipe="form-detail" height="640" default="Filled" />
 
+## A form in a dialog
+
+Sharing a file: "Öffentlich teilen" opens a dialog with a short form. `Field.Beside` sets its labels in one column of 132 px beside their controls, so the controls start on one edge and the form reads down it; a hint or an error stands under its control. The group decides by its own width, not by the window's: below 428 px, as in the phone's sheet, its labels stand over their controls as in every `Field`. The dialog takes the label column's room by itself: 560 px instead of 480, so the five values of how long the link holds fit. What the link will allow stands quiet in the dialog's foot, beside its one primary. Switch the state: the dialog open, and open after the password was refused.
+
+<Example recipe="dialog-form" height="560" default="Folder" />
+
 ## A settings page
 
 Sign-in of an administration: the state first as key numbers with colour, symbol and word, then the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
@@ -47,7 +53,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the deed that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.
 - **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (across the pane on the phone, above the safe area), and shows only while something changed, in the one look of the floating bars (the app's colour with the ink that reads on it, a light grey in dark): a dot, "**1 Änderung** nicht gespeichert", a quiet "Verwerfen" and "Speichern". While it shows, the pane keeps a room of its own at its bottom and the column ends above that room, so it covers no field, scrolled or not, also where a `Canvas` draws the form; nothing moves when it comes. A save that throws keeps it with the reason and "Erneut versuchen". A save that takes a step first names it with `saveLabel` ("Vorschau" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
-- **One primary:** a form that makes something new has "Speichern" as its one primary in its pane's `foot`, the main action last. On a wide screen the foot is a bar at the end of the content, its buttons at the end of the form's column. Marked `footFixed`, it stands fixed on the phone at the bottom of the window across the whole width, its buttons 48 px high, whatever scrolls; the page keeps 24 px and the bar free under its end and a focused field scrolls above the bar, so the bar covers no field, and toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar. A form whose foot saves needs no `UnsavedBar`; where a pane has both, the `UnsavedBar` stands 8 px above the foot on the phone. While the marked foot shows, `Workspace primary` does not float, so the page has one main action. The author marks at most one foot a page shows; a marked foot beside an open detail, under `hidden` or in a `wideOnly` pane does not count, so a list and its detail may both mark theirs. In development a second one that shows is a console warning. The author decides which form takes a foot; nothing counts fields. Settings with the `UnsavedBar` have no foot.
+- **One primary:** a form that makes something new has "Speichern" as its one primary in its pane's `foot`, the main action last. On a wide screen the foot is a bar at the end of the content, its buttons at the end of the form's column. Marked `footFixed`, it stands fixed on the phone at the bottom of the window across the whole width, its buttons 48 px high, whatever scrolls; the page keeps 24 px and the bar free under its end and a focused field scrolls above the bar, so the bar covers no field, and toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar. A form whose foot saves needs no `UnsavedBar`; where a pane has both, the `UnsavedBar` stands 8 px above the foot on the phone. While the marked foot shows, `Workspace primary` does not float, so the page has one main action. The author marks at most one foot a page shows; a marked foot beside an open detail, under `hidden` or in a `wideOnly` pane does not count, so a list and its detail may both mark theirs. In development a second one that shows is a console warning. The author decides which form takes a foot; nothing counts fields. A page whose main action stands at the top right of its head on a wide screen gives the head's buttons `wideOnly` and the foot `footPhoneOnly` and `footFixed`: the foot is not drawn from 768 px on, so each width shows the action once (recipe `form-head-action`). Settings with the `UnsavedBar` have no foot.
 
 ## Choice or select?
 
@@ -65,7 +71,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - Two to five short values side by side, such as the format of an image ("JPEG", "PNG", "WebP") or a unit.
 - A choice of a value, never a way between views: views are `Tabs`.
 - Takes one line; the values are words, not sentences.
-- A value the page is about, such as the kind of account above a sign-in form, is an address of its own: give every option an `href`, and each value is a link, the chosen one current, so reload and back keep it. `wide` lets the values share the whole width.
+- A value the page is about, such as the kind of account above a sign-in form, is an address of its own: give every option an `href`, and each value is a link, the chosen one current, so reload and back keep it. `wide` lets the values fill the whole width, each as wide as its words and the rest shared in equal parts.
 
 ### Select
 
@@ -84,9 +90,9 @@ The label accepts inline content, such as a coloured required mark when the form
 
 Omit `label` (or pass `null`) for a control that names itself, such as a consent `Check`: the Field adds only its hint or error below the control, with no empty label line or unnamed group, and keeps the control aligned in a `Field.Row`.
 
-Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side with label bottoms and control tops aligned even when a label wraps or only one field has a hint or error, and stacks independent fields on the phone. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
+Names one control with a label, a hint or an error, and "optional" or a unit, or one deed at the end of its label line (`action`, such as "Auf Standard zurücksetzen"); `Field.Row` puts fields side by side with label bottoms and control tops aligned even when a label wraps or only one field has a hint or error, and stacks independent fields on the phone. `Field.Beside` sets the labels of a short form, such as a dialog's, in one column of 132 px beside their controls while the group is at least 428 px wide; narrower they stand over their controls. In it, a field's `action` stands under its label, and a control that names itself (`Check`) or a `Field.Row` starts on the controls' edge. An `action` with `href` leads elsewhere, such as "Passwort vergessen?", and reads as a link in the link colour. An error carries the alert sign before its words.
 
-<Props of="Field Field.Row" />
+<Props of="Field Field.Row Field.Beside" />
 
 ### Setting
 
@@ -118,6 +124,14 @@ One choice from many options, in a list that opens.
 
 <Props of="Select SelectOption" />
 
+### Combobox
+
+A free text that suggests while a person types, such as a maker with the usual spellings a marketplace knows: the text is the value, and a suggestion only fills it in. The app loads the suggestions with `load`, as for `Lookup`: 200 ms after typing pauses, an older search aborted, placeholders when a search takes longer than 150 ms, and the same states when nothing matches or a search fails ("Erneut versuchen"). ↓ and ↑ mark a suggestion while the focus stays in the field, Enter or a press takes it, and Tab leaves without taking a marked suggestion. Escape works in two steps, as the ARIA combobox pattern has it: on the open list it only closes the list, the text stays and the edit goes on; on the closed list it puts back the last text taken and ends the edit. With `allowCustom` only Enter and the focus leaving the field and its list take a typed text. "Leeren" at the field's end empties it with one press and gives the focus back; it keeps its place while the field is empty, so the text never moves. With `allowCustom={false}` only a suggestion counts: a text no one chose goes back to the last chosen one when the edit ends. The field tells a person's edit from the app's own value without any timing: while a person edits (from the first key until a choice, Enter with `allowCustom`, Escape on the closed list, "Leeren" or the focus leaving the field and its list; a focus on "Erneut versuchen" in the list stays in the edit), a `value` the app sets only changes the text, also one it normalised, at once or later. A value it sets outside of editing, such as a record it loaded, is the one a text no one chose goes back to. Keys of an input method's composition stay with the text being composed. The list stands over the page, so nothing moves when it opens. Choose the state "Maker".
+
+<Example recipe="form" height="600" default="Maker" />
+
+<Props of="Combobox" />
+
 ### TagsInput
 
 Several short values, such as domains or server addresses, as chips in one field; Enter adds the typed text, `suggestions` offer values to pick. With `type="email"` it takes e-mail addresses: a comma, a semicolon or a paste of several turns them into chips, `Name <address>` and `"Berg, Anna" <address>` as well. A value is the address in the form it came in, and the same address in other letters is one chip. A text that is no address stays in the field with a sentence why, and the form is not sent until it is fixed. While a person types, an address becomes a chip when a separator closes it; the last one when they press Enter, paste or leave the field. Every `TagsInput` takes at most `max` values (200 addresses by default, as one To of Mail) and says how many it left out. Long values wrap inside their chip, leaving its remove button visible. Each chip's button is named for what it removes; Backspace in the empty field takes the last one back, and a status says what was added or removed.
@@ -138,7 +152,7 @@ A number on a range, such as an opacity or a zoom, with the number as it reads a
 
 ### ColorInput
 
-A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of square swatches, one Tab stop, the arrows move and Enter picks. `preview` stands before them: what the colour marks, such as the space's `Mark` with `color` set to the chosen value, so it follows each pick.
+A colour: its swatch and code in one line, and the given swatches. The swatch opens a panel with a surface of saturation and brightness and a hue slider. A colour that is one of a few, such as a space's, takes `custom={false}`: only the row of square swatches, one Tab stop, the arrows move and Enter picks. `preview` stands before them: what the colour marks, such as the space's `Mark` with `color` set to the chosen value, so it follows each pick. A colour that may also be none, such as an option's, takes `none`: "Keine Farbe" is the first swatch, named and reached by the arrows as the others, chosen while `value` is empty; picking it sends `""`. Beside the picker of an own colour, the code stays empty and the swatch shows the same slash while there is no colour; a code typed in becomes the colour.
 
 A swatch that is a tone of the named data palette (`dataColorTones[name].light`) is named by its colour in the page's language, such as "Smaragd", shows that name as a tip, and is drawn in its light step on a dark page, as its chips are. An own colour can bring its name as `{ value, label }`; a swatch without a name says its code. The value stays a hex code either way.
 
@@ -222,14 +236,14 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 ### Do
 
-- Put every control in a `Field`; give it a `label` unless the control names itself, and use `Field.Row` for fields side by side, which stack on the phone.
+- Put every control in a `Field`; give it a `label` unless the control names itself. Use `Field.Row` for fields side by side, which stack on the phone, and one `Field.Beside` for the fields of a short form in a dialog, so their controls start on one edge.
 - Put an error at its field, and a conflict in a `Notice` that names the deed.
 - End a form with a page of its own in its pane's `foot`: "Abbrechen", then the save. Mark the foot with the page's main action `footFixed`, so it stays in reach on the phone. A short form whose save stays in reach on the phone may end in a plain `Bar` right after the fields instead.
 - Show `busy` while saving, and `disabled` while saving cannot work.
 
 ### Don't
 
-- Write a red line of your own under the form.
+- Write a red line of your own under the form, or set a label column of your own with CSS or a media query; `Field.Beside` switches by its own width.
 - Mark required fields with a star; mark the optional ones.
 - Add a second filled button beside the page's one primary.
 - Confirm a form with `Workspace primary`.

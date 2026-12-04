@@ -1,7 +1,7 @@
 import { render } from "solid-js/web";
 import { Field, Input, Pane, Workspace } from "../src/v2";
 
-// Two fields side by side in a grid of the app's own (Warenfluss "Einlieferung"), not a `Field.Row`: the one with a hint
+// Two fields side by side in a grid of the app's own (its "Einlieferung"), not a `Field.Row`: the one with a hint
 // is taller, so the grid stretches its neighbour to the row's height. Both controls stand on the same line.
 
 declare global {

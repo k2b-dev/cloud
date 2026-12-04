@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
-import { listProducts, tablePage } from "./page";
+import { cursorOf, listProducts, type PageQuery, tablePage } from "./page";
 import { GridsDbError, type Host } from "./store";
 
 const STAMPS =
@@ -97,6 +97,116 @@ export function pageSuite(host: Host) {
       expect(await code(tablePage(base, "invoice", { filters: many }))).toBe("query");
       expect((await tablePage(base, "invoice", { limit: 5000 })).rows.length).toBeLessThanOrEqual(1000);
     });
+    // parts with equal counts, without a count and without a kind, so every tie and empty value has to keep its place
+    const partsSchema: BaseSchema = {
+      version: 1,
+      tables: [
+        {
+          name: "part",
+          label: "Teile",
+          fields: [
+            { name: "name", type: "text" },
+            { name: "qty", type: "integer" },
+            { name: "kind", type: "select", options: ["a", "b"] },
+          ],
+          rules: {},
+        },
+      ],
+    };
+    const parts = async () => {
+      const base = await GridsBase.create(host, `pc${n++}`, partsSchema, frozenClock());
+      for (const [qty, kind] of [
+        [3, "a"],
+        [null, "b"],
+        [1, null],
+        [3, "b"],
+        [null, null],
+        [2, "a"],
+        [3, "a"],
+        [1, "b"],
+        [null, "a"],
+      ] as const)
+        await base.insert(anna, "part", { name: `p${qty}${kind}`, qty, kind });
+      return base;
+    };
+    /** Every page after the one before, by its last record, until none is left. */
+    const walk = async (base: GridsBase, query: PageQuery) => {
+      const ids: unknown[] = [];
+      let page = await tablePage(base, "part", { ...query, limit: 2 });
+      for (let pages = 0; page.rows.length && pages < 20; pages++) {
+        ids.push(...page.rows.map((row) => row.id));
+        page = await tablePage(base, "part", { ...query, limit: 2, after: cursorOf(query, page.rows.at(-1)!) });
+      }
+      return ids;
+    };
+
+    test("a page continues after the record the page before ended with, also over ties, empty values and groups", async () => {
+      const base = await parts();
+      for (const query of [
+        { sort: { field: "qty", direction: "asc" } },
+        { sort: { field: "qty", direction: "desc" } },
+        { sort: { field: "qty", direction: "asc" }, group: "kind" },
+        { sort: { field: "qty", direction: "desc" }, group: "kind" },
+        { sort: { field: "name", direction: "asc" } },
+        {},
+      ] satisfies PageQuery[]) {
+        const whole = await tablePage(base, "part", { ...query, limit: 100 });
+        expect(await walk(base, query)).toEqual(whole.rows.map((row) => row.id));
+      }
+      // empty values stand last in either direction, in the groups as in the order
+      const down = await tablePage(base, "part", { sort: { field: "qty", direction: "desc" }, limit: 100 });
+      const up = await tablePage(base, "part", { sort: { field: "qty", direction: "asc" }, group: "kind", limit: 100 });
+      expect(down.rows.slice(-3).map((row) => row.qty)).toEqual([null, null, null]);
+      expect(up.rows.at(-1)?.kind).toBeNull();
+      expect(up.groups.at(-1)?.key).toBeNull();
+    });
+
+    test("a record written between two pages moves nothing: no record twice, none left out", async () => {
+      const base = await parts();
+      const query: PageQuery = { sort: { field: "qty", direction: "desc" } };
+      const first = await tablePage(base, "part", { ...query, limit: 3 });
+      await base.insert(anna, "part", { name: "new", qty: 9, kind: "a" });
+      const next = await tablePage(base, "part", { ...query, limit: 100, after: cursorOf(query, first.rows.at(-1)!) });
+      const seen = [...first.rows, ...next.rows].map((row) => row.id);
+      expect(new Set(seen).size).toBe(seen.length);
+      expect(seen).toHaveLength(9);
+    });
+
+    test("a cursor continues only the order it came from, names its group exactly when grouped, and never comes with an offset", async () => {
+      const base = await parts();
+      const sort = { field: "qty", direction: "asc" } as const;
+      const cursor = { field: "qty", direction: "asc", sort: 1, id: 1 } as const;
+      expect(await code(tablePage(base, "part", { sort, after: cursor }))).toBe("ok");
+      expect(await code(tablePage(base, "part", { sort, offset: 2, after: cursor }))).toBe("query");
+      // a cursor of another order would skip records silently: another field, direction or grouping is refused
+      expect(await code(tablePage(base, "part", { sort: { field: "name", direction: "asc" }, after: cursor }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort: { field: "qty", direction: "desc" }, after: cursor }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort, group: "kind", after: cursor }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort, after: { ...cursor, groupField: "kind", group: "a" } }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort, after: { ...cursor, id: 0 } }))).toBe("query");
+    });
+
+    test("a window bounds a date field beside the filters, from inclusive until exclusive", async () => {
+      const base = await GridsBase.create(
+        host,
+        `pw${n++}`,
+        {
+          version: 1,
+          tables: [{ name: "slot", label: "Termine", fields: [{ name: "at", type: "date", time: true }], rules: {} }],
+        },
+        frozenClock(),
+      );
+      for (const at of ["2026-11-29T22:59:59Z", "2026-11-29T23:00:00Z", "2026-12-06T22:59:59Z", "2026-12-06T23:00:00Z"])
+        await base.insert(anna, "slot", { at });
+      const twenty = Array.from({ length: 20 }, () => ({ field: "at", min: "2000-01-01T00:00:00Z" }));
+      const week = await tablePage(base, "slot", {
+        filters: twenty,
+        window: { field: "at", from: "2026-11-29T23:00:00Z", until: "2026-12-06T23:00:00Z" },
+        sort: { field: "at", direction: "asc" },
+      });
+      expect(week.rows.map((row) => row.at)).toEqual(["2026-11-29T23:00:00Z", "2026-12-06T22:59:59Z"]);
+      expect(await code(tablePage(base, "slot", { window: { field: "id", from: "1", until: "2" } }))).toBe("query");
+    });
 
     test("a product in a list takes its examples from the newest rows, in one statement", async () => {
       const { base, mia } = await invoices();
@@ -123,11 +233,10 @@ export function pageSuite(host: Host) {
       ]);
     });
 
-    test("however many products the lists hold, their examples stay one statement", async () => {
-      // 17 lists of 2 inputs and 62 products: 1,054 products, more than SQLite takes as arguments of one call. rsql
-      // refuses to create a table that wide (its rules trigger is longer than rsql takes as one statement), so there each
-      // of the 17 lists has 4 products.
-      const each = host.kind === "rsql" ? 4 : 62;
+    test("products across 17 lists take their examples in one statement with one JSON argument", async () => {
+      // Both hosts enforce the same generated-SQL budget. 17 lists with 62 products exceed the 64 KiB rules-trigger
+      // limit before this read runs; four products per list exercise the query using a schema accepted by both hosts.
+      const each = 4;
       const products = Array.from({ length: each }, (_, i) => ({
         name: `p${i}`,
         type: "decimal" as const,
@@ -150,6 +259,8 @@ export function pageSuite(host: Host) {
       const statements = spyOn(base.store, "query");
       const filled = await listProducts(base, "wide", 2);
       expect(statements).toHaveBeenCalledTimes(1);
+      expect(statements.mock.calls[0]?.[1]).toHaveLength(1);
+      expect(JSON.parse(String(statements.mock.calls[0]?.[1]?.[0]))).toHaveLength(17 * each);
       statements.mockRestore();
       expect(filled.find((p) => p.list === "l16" && p.column === `p${each - 1}`)?.rows).toEqual([
         [17, 3],

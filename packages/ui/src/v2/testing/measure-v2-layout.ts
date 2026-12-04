@@ -43,6 +43,13 @@
  * - **heads:** panes (`.k2-pane`) that stand side by side from the same top draw their first line, under the head or
  *   under the status row of a pane without a head, at the same height (K1). A head that grew for a title of two lines
  *   is left out.
+ * - **pixel:** no box is moved by a transform by a fraction of a device pixel, such as a bar or a toast centred with
+ *   `translate: -50%` at a width with a fraction: its frame and its words would smear over two pixels. Layout places
+ *   boxes on fractions too (equal columns, `margin: auto`), but the engines paint those on whole pixels and then add
+ *   the move as it is, so only the move counts, read from the computed `transform` and `translate` (a percentage of
+ *   the box its `transform-box` names). A box that shows no box, outline or picture (itself and all it holds that
+ *   shows: words alone stand on fractions anyway), a turn, a scale and a box that is moving are left out. Nothing is
+ *   written.
  *
  * ```ts
  * import { measureV2Layout } from "@k2b/ui/v2/testing";
@@ -108,6 +115,8 @@ export type V2Layout = {
   out: string[];
   /** Panes side by side whose first lines (under the head, or the status row) do not meet across the seam. */
   heads: string[];
+  /** Boxes a transform moves by a fraction of a device pixel, so their lines and words smear over two pixels. */
+  pixel: string[];
   type: string[];
   grip: string[];
   grips: V2GripMeasure[];
@@ -141,6 +150,7 @@ type DomResult = {
   cut: string[];
   out: string[];
   heads: string[];
+  pixel: string[];
   type: string[];
   grip: string[];
   grips: { grip: string; dom: number; rect: Rect; line: { x0: number; x1: number } | null }[];
@@ -158,6 +168,7 @@ function measureInPage(options: InPage): DomResult {
     cut: [],
     out: [],
     heads: [],
+    pixel: [],
     type: [],
     grip: [],
     grips: [],
@@ -301,6 +312,124 @@ function measureInPage(options: InPage): DomResult {
         return !host?.parentElement?.closest(options.skip) && visible(element);
       },
     );
+    // Whole device pixels: the engines put a box that layout places on a fraction of a pixel on the grid when they paint
+    // it, and then move it by its transform as it is: a move of a fraction (a centring `translate: -50%` of a width that
+    // is odd, or itself a fraction) smears its lines and words over two pixels, also where layout's fraction and the
+    // move's add up to a whole pixel, and a whole move does not, also from a fraction of layout (Chromium at DPR 1 and
+    // 2, checked against the screen's pixels; WebKit puts a move of a half pixel at DPR 1 on whole pixels). So the
+    // move counts, read from the box's computed transform and translate (nothing is written), times the DPR. Only a plain
+    // move counts (a turn or a scale is a drawing of its own), only a box that holds still, and only one that shows a
+    // box, an outline or a picture, itself or what it holds that shows: words stand on fractions of a pixel anyway (a
+    // list's marker moved by its own width). What stands in a box already found is moved with it.
+    const pixel: string[] = [];
+    const moved: Element[] = [];
+    const scale = window.devicePixelRatio;
+    const offGrid = (value: number) => Math.abs(value * scale - Math.round(value * scale)) > 0.02;
+    // Only what shows counts. A part draws nothing when it is not shown (`display: none`, a hidden input, `visibility:
+    // hidden` on it, `opacity: 0` on it or above it), when it has no size, or when the boxes that clip it cut it away
+    // entirely. An outline is a frame too and reaches past the box by its width and offset, also one a pseudo-element
+    // draws alone (a pseudo-element that draws a box has a stand-in, which is a part like any other).
+    const outlined = (style: CSSStyleDeclaration) =>
+      style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0 && !clear(style.outlineColor);
+    // a box whose overflow clips what an absolute or fixed part holds: its containing block or one above that
+    const holds = (style: CSSStyleDeclaration) =>
+      style.transform !== "none" ||
+      style.translate !== "none" ||
+      style.filter !== "none" ||
+      /paint|layout|strict|content/.test(style.contain);
+    const uncut = (part: Element, style: CSSStyleDeclaration) => {
+      const box = part.getBoundingClientRect();
+      const grow = outlined(style) ? Math.max(0, Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset || "0")) : 0;
+      let [left, top, right, bottom] = [box.left - grow, box.top - grow, box.right + grow, box.bottom + grow];
+      let position = style.position;
+      for (let at = part.parentElement; at && right > left && bottom > top; at = at.parentElement) {
+        const clip = getComputedStyle(at);
+        const contains = position === "fixed" ? holds(clip) : position === "absolute" ? clip.position !== "static" || holds(clip) : true;
+        if (!contains) continue;
+        position = clip.position;
+        const edge = at.getBoundingClientRect();
+        if (clip.overflowX !== "visible") [left, right] = [Math.max(left, edge.left), Math.min(right, edge.right)];
+        if (clip.overflowY !== "visible") [top, bottom] = [Math.max(top, edge.top), Math.min(bottom, edge.bottom)];
+      }
+      return right > left && bottom > top;
+    };
+    const paints = (element: Element) =>
+      [element, ...Array.from(element.querySelectorAll("*"))].some((part) => {
+        if (!part.checkVisibility({ opacityProperty: true })) return false;
+        const style = getComputedStyle(part);
+        const own =
+          style.visibility === "visible" &&
+          (draws(style) || outlined(style) || /^(img|svg|canvas|video|input|textarea|select)$/.test(part.localName)) &&
+          uncut(part, style);
+        return (
+          own ||
+          (["before", "after"] as const).some((which) => {
+            const pseudo = getComputedStyle(part, `::${which}`);
+            return (
+              pseudo.content !== "none" &&
+              pseudo.content !== "normal" &&
+              pseudo.display !== "none" &&
+              pseudo.visibility === "visible" &&
+              outlined(pseudo)
+            );
+          })
+        );
+      });
+    // `translate` keeps its percentages when computed: a length and percentages of the box's own size, also in `calc()`
+    const length = (value: string, size: number) =>
+      [...value.matchAll(/([+-])?\s*(\d*\.?\d+(?:e[+-]?\d+)?)(px|%)/g)].reduce(
+        (sum, [, sign, amount, unit]) => sum + (sign === "-" ? -1 : 1) * Number(amount) * (unit === "%" ? size / 100 : 1),
+        0,
+      );
+    const parts = (value: string) => {
+      const found: string[] = [];
+      let depth = 0;
+      let part = "";
+      for (const char of value) {
+        depth += char === "(" ? 1 : char === ")" ? -1 : 0;
+        if (char === " " && depth === 0) {
+          if (part) found.push(part);
+          part = "";
+        } else part += char;
+      }
+      return part ? [...found, part] : found;
+    };
+    // every moved box, also one hidden itself: a part with `visibility: visible` inside it shows, moved with it
+    const movable = [root, ...Array.from(root.querySelectorAll("*"))].filter((element) => {
+      const host = element.localName === "k2-stand-in" ? element.parentElement : element;
+      return !host?.parentElement?.closest(options.skip);
+    });
+    for (const element of movable) {
+      if (!(element instanceof HTMLElement) || moved.some((box) => box.contains(element))) continue;
+      const style = getComputedStyle(element);
+      if (style.transform === "none" && style.translate === "none") continue;
+      if (style.rotate !== "none" || style.scale !== "none" || element.getAnimations().length) continue;
+      let dx = 0;
+      let dy = 0;
+      if (style.transform !== "none") {
+        const matrix = new DOMMatrixReadOnly(style.transform);
+        if (!matrix.is2D || matrix.a !== 1 || matrix.b !== 0 || matrix.c !== 0 || matrix.d !== 1) continue;
+        dx += matrix.e;
+        dy += matrix.f;
+      }
+      if (style.translate !== "none") {
+        // without a turn or a scale the box's size is its layout size; percentages count from the box `transform-box`
+        // names: its content box for `content-box` and `fill-box`, its border box otherwise
+        const r = element.getBoundingClientRect();
+        const inner = style.transformBox === "content-box" || style.transformBox === "fill-box";
+        const inside = (...sides: string[]) =>
+          inner ? sides.reduce((sum, side) => sum + Number.parseFloat(style.getPropertyValue(side)), 0) : 0;
+        const [x = "0px", y = "0px"] = parts(style.translate);
+        dx += length(x, r.width - inside("padding-left", "padding-right", "border-left-width", "border-right-width"));
+        dy += length(y, r.height - inside("padding-top", "padding-bottom", "border-top-width", "border-bottom-width"));
+      }
+      if (!offGrid(dx) && !offGrid(dy)) continue;
+      if (!paints(element)) continue;
+      moved.push(element);
+      pixel.push(
+        `${name(element)} is moved by a transform of ${round(dx)}, ${round(dy)} px, a fraction of a device pixel at DPR ${scale}: centre it in layout`,
+      );
+    }
     // A box that cuts its content with a clip path `inset(…)` (as `Inline` does, so the focus rings of its controls stand
     // whole) cuts at its border box moved in by those lengths, out where they are negative; null for no such cut.
     const insetClip = (style: CSSStyleDeclaration, r: DOMRect) => {
@@ -1000,6 +1129,7 @@ function measureInPage(options: InPage): DomResult {
       cut,
       out: sticksOut,
       heads,
+      pixel,
       type: [...type].map(([key, count]) => `text outside the type roles: ${key}${count > 1 ? ` (${count}×)` : ""}`),
       grip,
       grips,
@@ -1162,6 +1292,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
       ...dom.cut,
       ...dom.out,
       ...dom.heads,
+      ...dom.pixel,
       ...dom.type,
       ...grip,
     ];
@@ -1173,6 +1304,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
       cut: dom.cut,
       out: dom.out,
       heads: dom.heads,
+      pixel: dom.pixel,
       type: dom.type,
       grip,
       grips,

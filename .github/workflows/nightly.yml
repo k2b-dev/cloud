@@ -138,16 +138,18 @@ jobs:
             sleep 1
           done
           echo "Stalwart JMAP session did not return 200 within 90 s (last HTTP status: $status)" >&2
-          docker logs nightly-stalwart || true
+          docker logs --tail 200 nightly-stalwart || true
           exit 1
       - run: bun run test --integration --exclude grids
       - if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         env:
           JOB_STATUS: ${{ job.status }}
         run: |
-          if [[ "$JOB_STATUS" != success ]]; then docker logs nightly-stalwart || true; fi
+          if [[ "$JOB_STATUS" != success ]]; then docker logs --tail 200 nightly-stalwart || true; fi
           docker rm --force --volumes nightly-stalwart || true
-          docker compose -f compose.test-s3.yml logs
+          docker compose -f compose.test-s3.yml logs --tail 200
           docker compose -f compose.test-s3.yml down --volumes
           docker rm --force nightly-nats
 
@@ -205,12 +207,16 @@ jobs:
         env:
           GRIDS_VERIFY_REPORTS_DIR: ${{ runner.temp }}/grids-certification
       - if: failure()
+        timeout-minutes: 1
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-grids-certification-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/grids-certification
           if-no-files-found: ignore
       - if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         run: docker rm --force grids-postgres grids-nats
 
   virtual-list:
@@ -238,8 +244,10 @@ jobs:
       - name: Measure 2,000 real frames per mode and width
         run: bun test ./packages/ui/test/virtual-list-benchmark.test-fixture.ts
       - if: always() && matrix.browser == 'webkit'
+        timeout-minutes: 1
+        continue-on-error: true
         run: |
-          docker logs playwright 2>&1 | tail -50
+          docker logs --tail 50 playwright 2>&1
           docker rm --force playwright
 
   mail-v2-boot:
@@ -307,8 +315,12 @@ jobs:
           bun test --preload ./scripts/fixtures/test-infra.ts packages/gateway-ops/src/observability/nats/service.integration.test.ts
           bun test --preload ./scripts/fixtures/test-infra.ts packages/cloud/src/_internal/process-sync.test.ts
       - if: failure()
+        timeout-minutes: 1
+        continue-on-error: true
         run: docker compose -f compose.sync-test.yml logs --tail 100 nats-1 nats-2 nats-3
       - if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         run: docker compose -f compose.sync-test.yml down --volumes
 
   shared-text:
@@ -330,6 +342,8 @@ jobs:
           bun --no-env-file packages/cloud/test/shared-text-table-fuzz.ts --cases 5000 --start 1 --profile both | tee shared-text-fuzz.jsonl
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         with:
           name: shared-text-fuzz
           path: shared-text-fuzz.jsonl
@@ -440,8 +454,12 @@ jobs:
           done
           [[ ${#failed[@]} -eq 0 ]] || { echo "::error::Browser smoke failed for: ${failed[*]}"; exit 1; }
       - if: failure()
+        timeout-minutes: 1
+        continue-on-error: true
         run: for container in app-core gateway app-accounts app-chat app-grids app-mail playwright; do docker logs --tail 200 "$container" || true; done
       - if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         run: docker rm --force app-core gateway app-accounts app-chat app-grids app-mail playwright postgres nats valkey || true
 
   scale-acceptance:

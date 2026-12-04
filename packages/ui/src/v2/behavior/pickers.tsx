@@ -4,6 +4,7 @@
  * the text input that reads any CSS colour and preset swatches from core's `colorPicker`. The v2 primitives add the
  * look; no ui-sdk type crosses these exports.
  */
+import { formatColor, parseColor } from "@ui-sdk/core/color";
 import { colorPicker } from "@ui-sdk/core/color-picker";
 import { slider } from "@ui-sdk/core/slider";
 import { mergeProps, onCleanup, onMount } from "solid-js";
@@ -118,6 +119,12 @@ export type ColorParts = {
   /** A preset colour: pass its `value`. */
   SwatchItem: SlotComponent;
   HiddenInput: SlotComponent;
+};
+
+/** A CSS colour typed in, written as the picker writes its value (`#rrggbb`); null for text that is no colour. */
+export const colorCode = (text: string) => {
+  const color = parseColor(text.trim());
+  return color ? formatColor(color, "hex") : null;
 };
 
 export function useColor(options: () => ColorOptions): ColorParts {

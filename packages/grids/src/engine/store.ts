@@ -26,7 +26,10 @@ export interface BaseStore {
   transaction(statements: Statement[]): Promise<Result[]>;
   query(sql: string, params?: Statement["params"]): Promise<Record<string, unknown>[]>;
   exportFile(): Promise<Uint8Array>;
-  /** A consistent copy of the base under a new name (backup before destructive steps). */
+  /**
+   * A consistent copy before destructive steps. The host tracks copies it creates and owns cleanup after any
+   * failed change, including refusal of a returned copy name that exceeds the preflight request reservation.
+   */
   duplicate(target: string): Promise<BaseStore>;
 }
 
