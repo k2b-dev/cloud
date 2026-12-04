@@ -313,8 +313,8 @@ function measureInPage(options: InPage): DomResult {
     // Whole device pixels: the engines put a box that layout places on a fraction of a pixel on the grid when they paint
     // it, and then move it by its transform as it is: a move of a fraction (a centring `translate: -50%` of a width that
     // is odd, or itself a fraction) smears its lines and words over two pixels, also where layout's fraction and the
-    // move's add up to a whole pixel, and a whole move does not, also from a fraction of layout (WebKit at DPR 1 and 2,
-    // checked against the screen's pixels; Chromium smears such a move only on a layer of its own, as a toast's). So the
+    // move's add up to a whole pixel, and a whole move does not, also from a fraction of layout (Chromium at DPR 1 and
+    // 2, checked against the screen's pixels; WebKit puts a move of a half pixel at DPR 1 on whole pixels). So the
     // move counts, read from the box's computed transform and translate (nothing is written), times the DPR. Only a plain
     // move counts (a turn or a scale is a drawing of its own), only a box that holds still, and only one that paints,
     // itself or what it holds; what stands in a box already found is moved with it.

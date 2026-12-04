@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-whole-pixel.client";
 import { measureV2Layout } from "./testing";
@@ -61,8 +61,8 @@ for (const [width, column] of [
       }, 30_000);
 
 // The rule against the real pixels: framed boxes placed by layout, by a move and by both, each on whole pixels or on a
-// fraction (a grey pixel across a frame line in the screenshot is a smear). In WebKit the rule names exactly the
-// smeared boxes; Chromium smears a subset of them. A moved box that paints nothing is never named, and the measurement
+// fraction (a grey pixel across a frame line in the screenshot is a smear). In Chromium the rule names exactly the
+// smeared boxes; WebKit smears a subset of them. A moved box that paints nothing is never named, and the measurement
 // leaves every inline style as it was (a transition written as one longhand included).
 const controls = [
   { probe: "layout-half", style: "left: 100.5px; top: 20.5px" },
@@ -94,6 +94,7 @@ for (const deviceScaleFactor of [1, 2])
       await page.setContent(
         `<!doctype html><html><head><style>${css}</style><style>html, body { margin: 0; background: #fff; }</style></head><body class="k2-ui">${boxes}${blank}</body></html>`,
       );
+      await settled(page);
       const styles = () => page.evaluate(() => [...document.querySelectorAll("[data-probe]")].map((element) => element.getAttribute("style")));
       const before = await styles();
       const { pixel } = await measureV2Layout(page);
@@ -129,10 +130,10 @@ for (const deviceScaleFactor of [1, 2])
         },
         { png, scale: deviceScaleFactor },
       );
-      // WebKit smears exactly the boxes moved by a fraction, wherever layout put them. Chromium puts such a move of a box
-      // that has no layer of its own on whole pixels too, so it smears fewer of them, never another one.
-      if (browser.browserType().name() === "webkit") expect(named).toEqual(smeared);
-      else expect(smeared.filter((probe) => !named.includes(probe as (typeof named)[number]))).toEqual([]);
+      // Chromium smears exactly the boxes moved by a fraction, wherever layout put them. WebKit puts a move of a half
+      // pixel at DPR 1 on whole pixels too, so it smears fewer of them, never another one.
+      if (browserName === "chromium") expect(named).toEqual(smeared);
+      else expect(smeared.filter((probe) => !named.some((name) => name === probe))).toEqual([]);
       expect(named).toEqual(
         deviceScaleFactor === 1
           ? ["move-half", "layout-half-move-half", "move-quarter", "centred-odd", "wrapper-half"]
