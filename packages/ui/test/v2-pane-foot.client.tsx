@@ -37,7 +37,16 @@ declare global {
     __footTop?: boolean;
     __footUnsaved?: boolean;
     __footLayout?: FootLayout;
-    __foot: { toast: () => void; tray: (on: boolean) => void; detail: (on: boolean) => void; reverse: () => void };
+    __foot: {
+      toast: () => void;
+      tray: (on: boolean) => void;
+      detail: (on: boolean) => void;
+      reverse: () => void;
+      /** the changes the UnsavedBar of `__footUnsaved` counts (1 at first) */
+      changes: (count: number) => void;
+      /** whether that UnsavedBar is there at all */
+      unsaved: (on: boolean) => void;
+    };
   }
 }
 
@@ -60,7 +69,16 @@ render(() => {
   const [tray, setTray] = createSignal(false);
   const [detail, setDetail] = createSignal(false);
   const [order, setOrder] = createSignal<readonly ("form" | "contact")[]>(["form", "contact"]);
-  window.__foot = { toast: () => undefined, tray: setTray, detail: setDetail, reverse: () => setOrder((now) => [...now].reverse()) };
+  const [changes, setChanges] = createSignal(1);
+  const [unsaved, setUnsaved] = createSignal(true);
+  window.__foot = {
+    toast: () => undefined,
+    tray: setTray,
+    detail: setDetail,
+    reverse: () => setOrder((now) => [...now].reverse()),
+    changes: setChanges,
+    unsaved: setUnsaved,
+  };
   const foot = (main = "Speichern") => (
     <>
       <Button>Abbrechen</Button>
@@ -80,7 +98,11 @@ render(() => {
           )}
         </For>
       </Band>
-      {window.__footUnsaved && <UnsavedBar changes={{ count: () => 1, discard: () => undefined, save: async () => undefined }} />}
+      {window.__footUnsaved && (
+        <Show when={unsaved()}>
+          <UnsavedBar changes={{ count: changes, discard: () => undefined, save: async () => undefined }} />
+        </Show>
+      )}
     </>
   );
   const floating = () => (

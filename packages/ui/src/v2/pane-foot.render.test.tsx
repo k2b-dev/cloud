@@ -14,7 +14,7 @@ const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-pane-foot-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { Button, Pane } = await import("./index");
+const { Button, Pane, UnsavedBar } = await import("./index");
 type Props = Parameters<typeof Pane>[0];
 const pane = (props: Props) => createComponent(Pane, props);
 /** The feet of the markup in its order, each with whether it is the fixed one. */
@@ -22,7 +22,15 @@ const feet = (render: () => JSX.Element) =>
   [...renderToString(render).matchAll(/<div([^>]*data-slot="foot"[^>]*)>[\s\S]*?k2-btn-label[^>]*>([^<]+)/g)].map(
     ([, attributes, label]) => ({ label, fixed: attributes?.includes("data-k2-foot-fixed") ?? false }),
   );
+/** The value of each foot's mark, in the markup's order; `null` for a foot without one. */
+const marks = (render: () => JSX.Element) =>
+  [...renderToString(render).matchAll(/<div([^>]*data-slot="foot"[^>]*)>/g)].map(
+    ([, attributes]) =>
+      attributes?.match(/data-k2-foot-fixed(?:="([^"]*)")?/)?.[1] ?? (attributes?.includes("data-k2-foot-fixed") ? "" : null),
+  );
 const foot = (label: string) => createComponent(Button, { children: label });
+/** An UnsavedBar with one change, which shows from the server's picture on. */
+const unsaved = () => createComponent(UnsavedBar, { changes: { count: () => 1, discard: () => undefined, save: async () => undefined } });
 
 test("the server fixes the foot of a form's pane", () => {
   expect(feet(() => pane({ label: "Neuer Lieferant", foot: foot("Speichern") }))).toEqual([{ label: "Speichern", fixed: true }]);
@@ -66,4 +74,35 @@ test("the server fixes the foot of a sheet over a page whose pane has a foot", (
   // the page's pane does not know of the sheet when it marks its foot; the browser takes that mark (the page's foot
   // stands under the sheet, so nothing on screen moves)
   expect(feet(sheet).find((each) => each.label === "Speichern")).toEqual({ label: "Speichern", fixed: true });
+});
+
+// The mark's value says whether an UnsavedBar of the fixed foot's own pane shows (`unsaved`): the stack then holds the
+// bar on the foot. The server knows it from the pane's float, which the bar holds while it is made.
+test("the server's mark is `unsaved` only while an UnsavedBar of the foot's own pane shows", () => {
+  const form = (bar: boolean) => () =>
+    pane({
+      label: "Neuer Lieferant",
+      foot: foot("Speichern"),
+      get children() {
+        return bar ? unsaved() : undefined;
+      },
+    });
+  expect(marks(form(true))).toEqual(["unsaved"]);
+  expect(marks(form(false))).toEqual([""]);
+  // a bar of another pane, such as a list beside the form, stands on its own pane, not on this foot
+  const beside = () =>
+    createComponent(Pane.Split, {
+      get children() {
+        return [
+          pane({
+            label: "Liste",
+            get children() {
+              return unsaved();
+            },
+          }),
+          pane({ label: "Neuer Lieferant", foot: foot("Speichern") }),
+        ];
+      },
+    });
+  expect(marks(beside)).toEqual([""]);
 });

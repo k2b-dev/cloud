@@ -532,8 +532,34 @@ test("on the phone an UnsavedBar of a list that gives way adds nothing to the fi
     const toast = await page.locator(".k2-toast").evaluate((element) => element.getBoundingClientRect().bottom);
     expect(Math.round(foot.top - toast)).toBe(8);
   });
-  // in the foot's own pane it does: the mark says so
+});
+
+// The UnsavedBar of the foot's own pane stands on the foot while it shows: the mark says so (`unsaved`), and the stack
+// holds it. When it hides (nothing changed any more) or goes, the mark and the stack follow at once.
+test("on the phone the mark follows the UnsavedBar of the foot's own pane as it shows, hides and goes", async () => {
   await open(390, { unsaved: true }, async (page) => {
-    expect(await page.locator("[data-k2-foot-fixed]").getAttribute("data-k2-foot-fixed")).toBe("unsaved");
+    await page.evaluate(() => window.__foot.toast());
+    await page.locator(".k2-toast").waitFor();
+    /** The mark's value, and what stands 8 px under the toast: the UnsavedBar or the foot. */
+    const state = async () => {
+      await settled(page);
+      return page.evaluate(() => {
+        const toast = [...document.querySelectorAll(".k2-toast")].at(-1)!.getBoundingClientRect().bottom;
+        const bar = document.querySelector(".k2-scroll > .k2-unsaved");
+        const foot = document.querySelector("[data-k2-foot-fixed]")!;
+        return {
+          mark: foot.getAttribute("data-k2-foot-fixed"),
+          bar: bar !== null,
+          under: Math.round((bar ?? foot).getBoundingClientRect().top - toast),
+        };
+      });
+    };
+    expect(await state()).toEqual({ mark: "unsaved", bar: true, under: 8 });
+    await page.evaluate(() => window.__foot.changes(0));
+    expect(await state()).toEqual({ mark: "", bar: false, under: 8 });
+    await page.evaluate(() => window.__foot.changes(2));
+    expect(await state()).toEqual({ mark: "unsaved", bar: true, under: 8 });
+    await page.evaluate(() => window.__foot.unsaved(false));
+    expect(await state()).toEqual({ mark: "", bar: false, under: 8 });
   });
 });
