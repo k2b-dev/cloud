@@ -382,8 +382,9 @@ test("checker jobs preserve Core's memory limit independently of the runtime pro
     outputBytes: CODE_CHECK_LIMITS.outputBytes,
   };
   expect(config.processMemoryBytes).toBeLessThan(CODE_CHECK_LIMITS.memoryBytes);
-  const result = await executeRunnerJob(job, input, config, AbortSignal.timeout(5000), (command) => {
+  const result = await executeRunnerJob(job, input, config, AbortSignal.timeout(5000), (command, stderr) => {
     expect(command.at(-1)).toBe("/app/checker.js");
+    expect(stderr).toBe("inherit");
     return Bun.spawn(
       [
         process.execPath,
@@ -397,6 +398,40 @@ test("checker jobs preserve Core's memory limit independently of the runtime pro
     );
   });
   expect(result).toEqual({ kind: "check", result: { ok: false, diagnostics: [] } });
+});
+
+test.each(["test", "simulate"] as const)("%s jobs keep untrusted stderr out of the server log", async (kind) => {
+  const input = JSON.stringify({ kind, execution: {}, limits: {} });
+  const result = await executeRunnerJob(
+    {
+      kind,
+      jobId: "11111111-1111-4111-8111-111111111111",
+      generation: 1,
+      leaseKey: "a".repeat(64),
+      deadlineAt: NOW + 30000,
+      leaseExpiresAt: NOW + 15000,
+      heartbeatMs: 5000,
+      inputBytes: Buffer.byteLength(input),
+      outputBytes: CODE_CHECK_LIMITS.outputBytes,
+    },
+    input,
+    config,
+    AbortSignal.timeout(5000),
+    (_command, stderr) => {
+      expect(stderr).toBe("ignore");
+      return Bun.spawn(
+        [
+          process.execPath,
+          "--no-env-file",
+          "-e",
+          `await Bun.stdin.json(); console.error("untrusted stderr");
+           console.log(JSON.stringify({version: 1, mode: ${JSON.stringify(kind)}, ok: true, error: null, diagnostics: [], cases: []}));`,
+        ],
+        { env: {}, stdin: "pipe", stdout: "pipe", stderr },
+      );
+    },
+  );
+  expect(result).toMatchObject({ kind, result: { ok: true } });
 });
 
 for (const cooperative of [true, false])

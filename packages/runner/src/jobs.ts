@@ -3,7 +3,8 @@ import { type RunnerConfig, type RunnerJobLease, type RunnerJobResult, RunnerJob
 import { readBytes } from "./bridge";
 import { reserveJobIdentities } from "./identities";
 
-const launchJob = (command: string[]) => Bun.spawn(command, { env: {}, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+const launchJob = (command: string[], stderr: "inherit" | "ignore") =>
+  Bun.spawn(command, { env: {}, stdin: "pipe", stdout: "pipe", stderr });
 
 /** Launcher owns process-tree teardown. No key, Core URL, run token, or inherited descriptors reach either role. */
 export async function executeRunnerJob(
@@ -29,14 +30,18 @@ export async function executeRunnerJob(
   const identities = reserveJobIdentities();
   const child = (() => {
     try {
-      return launch([
-        "/app/job-isolate",
-        String(identities.first),
-        String(2 * CODE_CHECK_LIMITS.requestBytes),
-        process.execPath,
-        "--no-env-file",
-        lease.kind === "check" ? "/app/checker.js" : "/app/code-test.js",
-      ]);
+      return launch(
+        [
+          "/app/job-isolate",
+          String(identities.first),
+          String(2 * CODE_CHECK_LIMITS.requestBytes),
+          process.execPath,
+          "--no-env-file",
+          lease.kind === "check" ? "/app/checker.js" : "/app/code-test.js",
+        ],
+        // Only the trusted checker reports operational diagnostics; untrusted test output stays isolated.
+        lease.kind === "check" ? "inherit" : "ignore",
+      );
     } catch (error) {
       identities.release();
       throw error;

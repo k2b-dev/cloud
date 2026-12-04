@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -971,6 +971,84 @@ test("cancellation has a visible result", async () => {
   const cancelled = await checkCode({ ...base, entry: "code.ts", files: { "code.ts": schedule("") } }, host, AbortSignal.abort());
   expect(cancelled).toMatchObject({ ok: false, diagnostics: [expect.objectContaining({ code: "code_check_cancelled" })] });
 });
+
+test.each(["analyze", "typecheck", "bundle"] as const)(
+  "a checker deadline names the %s child without changing its diagnostic",
+  async (role) => {
+    const nativeSpawn = Bun.spawn;
+    const started = Promise.withResolvers<number>();
+    const output = spyOn(console, "error").mockImplementation(() => {});
+    const spawn = spyOn(Bun, "spawn").mockImplementation((...args) => {
+      const [command, options] = args;
+      if (options !== undefined && (typeof options !== "object" || options === null)) throw new Error("Invalid spawn options");
+      const request = Array.isArray(command) ? { ...options, cmd: command } : command;
+      const selected = role === "typecheck" ? request.cmd.includes(host.compiler) : request.cmd.includes(role);
+      // Hold the real sandbox child until its existing deadline; a fast exit must not race the assertion.
+      const child = nativeSpawn(
+        selected ? { ...request, cmd: [host.isolate, host.bun, "--no-env-file", "-e", "setInterval(() => {}, 1_000)"] } : request,
+      );
+      if (selected) started.resolve(child.pid);
+      return child;
+    });
+    const controller = new AbortController();
+    jest.useFakeTimers();
+    const checking = checkCode({ ...base, entry: "code.ts", files: { "code.ts": schedule("") } }, host, controller.signal);
+    try {
+      const pid = await Promise.race([
+        started.promise,
+        checking.then(() => {
+          throw new Error(`Checker returned before starting ${role}`);
+        }),
+      ]);
+      jest.advanceTimersByTime(CODE_CHECK_LIMITS.checkMs);
+      const result = await checking;
+      expect(result).toEqual({
+        ok: false,
+        diagnostics: [
+          {
+            code: "code_check_time_limit",
+            message: "The check reached its time limit. Simplify the types or ask an administrator to adjust the limit.",
+            file: "code.ts",
+            line: 1,
+            column: 1,
+          },
+        ],
+      });
+      expect(output).toHaveBeenCalledTimes(1);
+      const [line] = output.mock.calls[0]!;
+      if (typeof line !== "string") throw new Error("Expected a structured timeout log");
+      const diagnostic = JSON.parse(line);
+      let previousMs = 0;
+      for (const phase of diagnostic.phases) {
+        expect(phase.elapsedMs).toBeGreaterThanOrEqual(previousMs);
+        expect(phase.elapsedMs).toBeLessThanOrEqual(diagnostic.elapsedMs);
+        previousMs = phase.elapsedMs;
+      }
+      expect(diagnostic).toMatchObject({
+        code: "code_check_time_limit",
+        phase: `${role}:run`,
+        pid,
+        elapsedMs: expect.any(Number),
+        phases: expect.arrayContaining([
+          { phase: "write-inputs", elapsedMs: 0 },
+          { phase: `${role}:spawn`, elapsedMs: expect.any(Number) },
+          { phase: `${role}:run`, elapsedMs: expect.any(Number), pid },
+        ]),
+      });
+      expect(line).not.toContain(directory);
+      expect(line).not.toContain("code.ts");
+    } finally {
+      controller.abort();
+      jest.useRealTimers();
+      try {
+        await checking;
+      } finally {
+        spawn.mockRestore();
+        output.mockRestore();
+      }
+    }
+  },
+);
 
 test("cancels and reaps an in-flight checker child", async () => {
   const controller = new AbortController();
