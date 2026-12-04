@@ -1225,6 +1225,12 @@ type NoticeBase = {
    * notice is a band from edge to edge with a line under it.
    */
   inset?: boolean;
+  /**
+   * `false` for a problem that is already there when the page loads, such as a record that stands in error: a `bad`
+   * notice then reads as a note and is not announced as an alert. By default a `bad` notice is an alert, so a problem
+   * that arrives while a person works is read out at once.
+   */
+  announce?: boolean;
 };
 
 /**
@@ -1282,7 +1288,7 @@ export const Notice = (props: NoticeProps) => {
       data-inset={props.inset ? "" : undefined}
       data-bare={props.icon === false ? "" : undefined}
       data-deeds={deeds().length ? "" : undefined}
-      role={props.tone === "bad" ? "alert" : "note"}
+      role={props.tone === "bad" && props.announce !== false ? "alert" : "note"}
     >
       <Show when={props.icon !== false}>
         <Icon name={props.icon || toneIcon[props.tone]} />
