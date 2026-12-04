@@ -41,7 +41,7 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { type OwnOperation, ownStatement } from "./own";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
-import { checkSchemaStatements, schemaBatches } from "./schema-sql";
+import { checkSchemaStatements, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl, tableLifetimeSchemaGuard } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
@@ -1310,7 +1310,7 @@ function checkImportCells(src: Database, table: string, columns: string[], chars
   const sums = columns.map((col) => `coalesce(length(CAST(${q(col)} AS BLOB)), 0)`);
   const maxima = columns.map((col, i) => `max(length(${q(col)})) AS c${i}`);
   const row = src
-    .query<Record<string, bigint | null>, []>(`SELECT max(${sums.join(" + ")}) AS bytes, ${maxima.join(", ")} FROM ${q(table)}`)
+    .query<Record<string, bigint | null>, []>(`SELECT max(${sumSql(sums)}) AS bytes, ${maxima.join(", ")} FROM ${q(table)}`)
     .get()!;
   if (row.bytes !== null && row.bytes! > BigInt(GRIDS_QUERY_BYTES))
     throw new GridsDbError(`imported row in ${table} exceeds the SQL response budget`, "import");

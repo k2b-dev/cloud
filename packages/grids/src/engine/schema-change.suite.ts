@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { GridsBase, importBase, verify } from "./base";
 import { anna, ben, convertField, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
+import { MemoryHost } from "./memory-store";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import { tablePage } from "./page";
 import { parseSchema, TABLE_FIELDS_MAX } from "./schema";
@@ -44,6 +45,59 @@ export function schemaChangeSuite(host: Host) {
     const empty = () => GridsBase.create(host, `sc${n++}`, { version: 1, tables: [] }, frozenClock());
     const apply = (base: GridsBase, next: BaseSchema) =>
       applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: `pre_v${base.schema.version + 1}` });
+    test("schema SQL budgets: 120 table rechecks stay shallow without DDL", async () => {
+      const tables: Table[] = Array.from({ length: 120 }, (_, i) => ({
+        name: `dates_${i}`,
+        label: "Dates",
+        fields: [{ name: "date", type: "date", required: true }],
+        rules: {},
+      }));
+      // Fixture setup is not the measured path: import an engine-built file instead of installing 120 tables over HTTP.
+      const fixture = await GridsBase.create(new MemoryHost(), "many_tables", withTables(1, ...tables), frozenClock());
+      const id = await fixture.insert(anna, "dates_119", { date: "2026-12-04" });
+      const base = await GridsBase.open(await host.importFile(`sc${n++}`, await fixture.store.exportFile()), frozenClock());
+      const next = withTables(
+        1,
+        ...tables.map((table) => ({ ...table, fields: table.fields.map((field) => ({ ...field, label: "Date" })) })),
+      );
+      expect((await previewSchema(base, next)).violations).toEqual([]);
+      await apply(base, next);
+      expect((await base.get("dates_119", id))?.date).toBe("2026-12-04");
+    }, 60_000);
+    test("schema SQL budgets: 120 read-time removals keep finalised recount shallow", async () => {
+      const formulas: Field[] = Array.from({ length: 120 }, (_, i) => ({
+        name: `copy_${i}`,
+        type: "decimal",
+        scale: 0,
+        formula: { ref: "total" },
+      }));
+      const table: Table = {
+        name: "parent",
+        label: "Parent",
+        fields: [
+          { name: "number", type: "sequence", prefix: "N-", width: 4 },
+          { name: "total", type: "refsum", table: "child", ref: "parent_id", of: "amount" },
+          ...formulas,
+        ],
+        rules: { finalise: { sequenceField: "number" } },
+      };
+      const child: Table = {
+        name: "child",
+        label: "Child",
+        fields: [
+          { name: "parent_id", type: "reference", table: "parent" },
+          { name: "amount", type: "integer" },
+        ],
+        rules: {},
+      };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, table, child), frozenClock());
+      const id = await base.insert(anna, "parent", {});
+      await base.insert(anna, "child", { parent_id: id, amount: 7 });
+      const next = withTables(1, { ...table, fields: table.fields.slice(0, 2) }, child);
+      const result = await apply(base, next);
+      expect(result.backup).not.toBeNull();
+      expect((await base.get("parent", id))?.total).toBe(7);
+    }, 60_000);
     test("schema SQL budgets: 120 sum predicates create and enforce their final field", async () => {
       const sums: Field[] = Array.from({ length: 120 }, (_, i) => ({ name: `sum_${i}`, type: "sum", list: "items", of: "amount" }));
       const table: Table = {

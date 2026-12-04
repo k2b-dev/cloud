@@ -16,7 +16,7 @@ import {
 import { formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
-import { checkSchemaStatements, checkSchemaTransaction, either, SQL_TRANSACTION_STATEMENTS, schemaBatches } from "./schema-sql";
+import { checkSchemaStatements, checkSchemaTransaction, either, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
 
@@ -506,19 +506,17 @@ export async function applySchema(
           throw new GridsDbError(`${f.name} is computed only by Grids and can be added to an empty table only`, "schema_empty");
       }
     }
-  const finalised = finalisedTouches(base.schema, plan)
-    .map((x) => x.sql)
-    .join(" + ");
+  const finalised = sumSql(finalisedTouches(base.schema, plan).map((x) => x.sql));
   const failed = opts.clearFailing
-    ? ""
-    : plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`).join(" + ");
-  const rows = plan.recheck.map((t) => `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(t)})`).join(" + ");
+    ? "0"
+    : sumSql(plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`));
+  const rows = sumSql(plan.recheck.map((t) => `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(t)})`));
   const report = (backup: string | null) => JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
   // Memory uses the requested name; rsql prefixes source + '__'; platform prefixes source + ':backup:'.
   // Reserve the longest spelling before copying, so a request-budget refusal creates no backup.
   const reservedBackup = plan.destructive ? `${base.store.name}:backup:${opts.backupName}` : null;
   const migration: Statement = {
-    sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised || "0"}, 'failed', ${failed || "0"})))`,
+    sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised}, 'failed', ${failed})))`,
     params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report(reservedBackup)],
   };
   const statements: Statement[] = [
@@ -527,7 +525,7 @@ export async function applySchema(
     ...plan.statements,
     { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] },
     {
-      sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows || "0"}) WHERE version = ?`,
+      sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows}) WHERE version = ?`,
       params: [plan.next.version],
     },
     { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
@@ -536,7 +534,8 @@ export async function applySchema(
   // The previous backup stays until commit; a failed change never takes its last backup away.
   const backup = plan.destructive ? (await base.store.duplicate(opts.backupName)).name : null;
   migration.params![3] = report(backup);
-  // Also validate the returned name for hosts implementing the engine seam themselves.
+  // Custom hosts may return a longer name. They own cleanup of that copy if this final preflight refuses it,
+  // just as they own copies left by a transaction failure; BaseStore has no copy-deletion operation.
   checkSchemaTransaction(statements);
   try {
     await base.store.transaction(statements);
