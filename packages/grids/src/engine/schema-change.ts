@@ -479,14 +479,21 @@ export async function applySchema(
   base: GridsBase,
   actor: Actor,
   requested: BaseSchema,
-  opts: { expectVersion: number; backupName: string; clearFailing?: boolean },
+  opts: {
+    expectVersion: number;
+    backupName: string;
+    clearFailing?: boolean;
+    /** Reuse only for the same requested schema while retaining the base lock; commit rechecks still run. */
+    preview?: SchemaPreview;
+  },
 ): Promise<{ version: number; preview: SchemaPreview; backup: string | null }> {
   const [stored] = await base.store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
   const current = parseSchema(JSON.parse(String(stored!.value)));
   if (opts.expectVersion !== current.version) throw new GridsDbError("the schema changed since it was read", "changed");
   base.schema = current;
   const plan = planSchemaChange(base.schema, requested);
-  const preview = await previewSchema(base, requested);
+  const preview = opts.preview ?? (await previewSchema(base, requested));
+  if (preview.version !== plan.next.version) throw new GridsDbError("the schema preview is stale", "changed");
   assertSchemaPreview(preview, opts);
   for (const t of plan.next.tables)
     for (const f of t.fields) {

@@ -228,8 +228,10 @@ async function change(
       const schema = next(base.schema);
       if (!schema.ok) return schema;
       const plan = planSchemaChange(base.schema, schema.data);
+      let preview: SchemaPreview | undefined;
       if (plan.destructive) {
-        assertSchemaPreview(await previewSchema(base, schema.data), opts);
+        preview = await previewSchema(base, schema.data);
+        assertSchemaPreview(preview, opts);
         const affected = new Map<string, string[] | null>();
         for (const touch of plan.touches) {
           if (!touch.field) affected.set(touch.table, null);
@@ -255,6 +257,7 @@ async function change(
         expectVersion: version,
         backupName: `v${version + 1}`,
         clearFailing: opts.clearFailing,
+        preview,
       });
       // In the change's transaction, behind any access event before it: open screens read the new fields.
       await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(baseId), data: { type: "v2.schema.changed", version: base.schema.version } });
