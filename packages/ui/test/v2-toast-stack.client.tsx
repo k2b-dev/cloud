@@ -5,13 +5,13 @@ import { Band, Bar, Button, Field, Input, List, Pane, Row, SelectionBar, Text, U
 // The toasts on the stack of what stands at the bottom of a column, also on a wide screen: a form whose page ends in its
 // buttons (`Pane foot`, marked to stand fixed on the phone, `#foot`; `#short` with two fields), a list with entries
 // chosen (`SelectionBar`, `#select`), a form with a change that waits (`UnsavedBar`, `#unsaved`), and a page with none
-// of them (`#plain`). `__k2Toast()` shows a toast, `__k2Bottom(on)` shows or hides the bottom line of the page (the
-// foot's pane, the chosen entries, the change).
+// of them (`#plain`). `__k2StackToast()` shows a toast, `__k2Bottom(on)` shows or hides the bottom line of the page
+// (the foot's pane, the chosen entries, the change).
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __k2Toast: () => void;
+    __k2StackToast: () => void;
     __k2Bottom: (on: boolean) => void;
   }
 }
@@ -22,7 +22,7 @@ const suppliers = Array.from({ length: 30 }, (_, index) => `Lieferant ${index + 
 
 const ToastHook = () => {
   const toast = useToast();
-  window.__k2Toast = () => void toast("Lieferant angelegt", { status: "ok" });
+  window.__k2StackToast = () => void toast("Lieferant angelegt", { status: "ok" });
   return null;
 };
 

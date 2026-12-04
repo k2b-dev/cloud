@@ -163,7 +163,9 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // toast region writes its height on the page's root (`--k2-stack-toasts`), so the tray leaves it room above itself; the
 // tray writes what of its pane stands above the part of the window on screen (`--k2-tray-panned`), and core writes that
 // part's height on the toast region with the keyboard's inset (`--visual-viewport-height`)
+// a toast region writes how far its workspace ends above the window on the workspace (`--k2-ws-below`, tray-stack.ts)
 const foreignVariables = new Set([
+  "--k2-ws-below",
   "--k2-stack-tray",
   "--k2-stack-toasts",
   "--k2-tray-panned",

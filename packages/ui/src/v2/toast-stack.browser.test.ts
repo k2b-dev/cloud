@@ -47,8 +47,8 @@ const read = async (page: Page, line: string) => {
   await page.evaluate(() => {
     for (const column of document.querySelectorAll<HTMLElement>(".k2-pane > .k2-scroll")) column.scrollTop = column.scrollHeight;
   });
-  await page.evaluate(() => window.__k2Toast());
-  await page.locator(".k2-toast").waitFor();
+  await page.evaluate(() => window.__k2StackToast());
+  await page.locator(".k2-toast").first().waitFor();
   await settled(page);
   return page.evaluate((line) => {
     // the region ends with the lowest toast

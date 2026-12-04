@@ -10899,7 +10899,7 @@
    full. Like core's defaults it centres with `translate` and keeps clear of the safe area and of an open on-screen
    keyboard (`--keyboard-inset`, which core writes on the region from the visual viewport). */
 .k2-ui .k2-toasts {
-  --k2-toasts-bottom: 16px;
+  --k2-toasts-bottom: calc(16px + var(--k2-stack-column, 0px));
   position: fixed;
   inset: auto auto calc(var(--k2-toasts-bottom) + var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) 50%;
   translate: -50% 0;
@@ -10918,23 +10918,21 @@
   max-width: calc(100vw - 32px);
   pointer-events: none;
 }
-/* On a wide screen too the toasts stand on what stands at the bottom of a column, never on it (the phone's stack
-   below, Warenfluss 17): a pane's foot (`Pane foot`, its bar a head high, at the column's end once the form reaches
-   it) and a SelectionBar with entries chosen or an UnsavedBar (44 px, 22 px above the column's bottom). Each is the
-   room of the stack's bar (`--k2-stack-bar`), so a toast stands 8 px above it; the toasts start 16 px up. The bars
-   stand on the workspace's bottom and the toasts on the window's, so the room adds how far the workspace ends above
-   the window (`--k2-ws-below`, its edge and a shell's room under its card, which the toast region measures). A foot
-   that ends a short form stands higher, and the toasts keep the same place. An app never sets `--k2-toasts-bottom`. */
-@media (min-width: 768px) {
-  .k2-ui .k2-ws:has(.k2-pane > .k2-scroll > [data-slot="foot"]:not([hidden] *)) {
-    --k2-stack-bar: calc(var(--k2-ws-below, 0px) + var(--k2-h-head) + 8px - 16px);
-  }
-  .k2-ui .k2-ws:has(.k2-selbar[data-on]:not([hidden] *), .k2-scroll > .k2-unsaved:not([hidden] *)) {
-    --k2-stack-bar: calc(var(--k2-ws-below, 0px) + 22px + 44px + 8px - 16px);
-  }
-  .k2-ui .k2-toasts {
-    --k2-toasts-bottom: calc(16px + var(--k2-stack-bar, 0px));
-  }
+/* On a wide screen too the toasts stand on what stands at the bottom of a column, never on it (Warenfluss 17), as
+   the phone's stack does (`--k2-stack-bar`, below): a pane's foot (`Pane foot`, its bar a head high, at the
+   column's end once the form reaches it) and a SelectionBar with entries chosen or an UnsavedBar (44 px, 22 px above
+   the column's bottom). Each is the room of the column's bar (`--k2-stack-column`), so a toast stands 8 px above it;
+   the toasts start 16 px up. The bars stand on the workspace's bottom and the toasts on the window's, so the room adds
+   how far the workspace ends above the window (`--k2-ws-below`, its edge and a shell's room under its card, which the
+   toast region measures). A foot that ends a short form stands higher, and the toasts keep the same place. The
+   phone's toasts read only its own stack, so these rules hold at every width and change nothing there. An app never
+   sets `--k2-toasts-bottom`. */
+.k2-ui .k2-ws:has(.k2-pane > .k2-scroll > [data-slot="foot"]:not([hidden] *)) {
+  --k2-stack-column: calc(var(--k2-ws-below, 0px) + var(--k2-h-head) + 8px - 16px);
+}
+/* the higher bar wins: same weight as the foot's rule, and later */
+.k2-ui .k2-ws:has(.k2-selbar[data-on]:not([hidden] *), .k2-pane > .k2-scroll > .k2-unsaved:not([hidden] *)) {
+  --k2-stack-column: calc(var(--k2-ws-below, 0px) + 22px + 44px + 8px - 16px);
 }
 /* closed while it shows no toast (see openWhileShowing in toast.tsx) */
 .k2-ui .k2-toasts[popover]:not(:popover-open) {
