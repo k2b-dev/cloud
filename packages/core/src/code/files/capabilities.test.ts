@@ -44,29 +44,34 @@ test("generated helpers compile as read streams and read-only Code policy", () =
   const sdk = generateCodeSdk([manifest], { mode: "personal" });
   for (const name of ["pdf", "sheet", "finance", "chart", "files"]) expect(sdk.declarations).toContain(`export declare const ${name}:`);
 });
-test.each(["text/plain", "text/csv", "text/markdown", "text/xml", "application/xml", "application/json", "Text/Plain"])(
-  "text files preserve UTF-8 bytes and the shared stream metadata for %s",
-  async (mediaType) => {
-    const f = fixture();
-    const text = '\uFEFF<invoice note="Grüße 😀">\r\n100.00</invoice>\n';
-    const result = await f.queries["file.text.from-text.v1"].run({ name: "invoice.xml", mediaType, text }, context);
-    expect(result).toMatchObject({
-      ok: true,
-      data: {
-        data: { generated: true },
-        stream: {
-          name: "invoice.xml",
-          mediaType: mediaType.toLowerCase(),
-          size: Buffer.byteLength(text),
-          direction: "read",
-          expiresAt: "2026-11-11T10:10:00Z",
-        },
+test.each([
+  ...["text/plain", "text/csv", "text/markdown", "application/xml", "application/json"].flatMap((mediaType) => [
+    { mediaType, expected: mediaType },
+    { mediaType: `${mediaType}; charset=utf-8`, expected: `${mediaType}; charset=utf-8` },
+  ]),
+  { mediaType: "Text/Plain", expected: "text/plain" },
+  { mediaType: "APPLICATION/JSON;CHARSET=UTF-8", expected: "application/json; charset=utf-8" },
+  { mediaType: ' application/xml ; charset = "UTF-8" ', expected: "application/xml; charset=utf-8" },
+])("text files preserve UTF-8 bytes and the shared stream metadata for %j", async ({ mediaType, expected }) => {
+  const f = fixture();
+  const text = '\uFEFF<invoice note="Grüße 😀">\r\n100.00</invoice>\n';
+  const result = await f.queries["file.text.from-text.v1"].run({ name: "invoice.xml", mediaType, text }, context);
+  expect(result).toMatchObject({
+    ok: true,
+    data: {
+      data: { generated: true },
+      stream: {
+        name: "invoice.xml",
+        mediaType: expected,
+        size: Buffer.byteLength(text),
+        direction: "read",
+        expiresAt: "2026-11-11T10:10:00Z",
       },
-    });
-    expect(f.bytes()).toEqual(new TextEncoder().encode(text));
-    expect(f.reservations()).toBe(1);
-  },
-);
+    },
+  });
+  expect(f.bytes()).toEqual(new TextEncoder().encode(text));
+  expect(f.reservations()).toBe(1);
+});
 test("empty text creates an empty file without adding bytes", async () => {
   const f = fixture();
   expect((await f.queries["file.text.from-text.v1"].run({ name: "empty.txt", mediaType: "text/plain", text: "" }, context)).ok).toBe(true);
@@ -78,13 +83,21 @@ test.each([
   "application/vnd.oasis.opendocument.spreadsheet",
   "image/png",
   "image/svg+xml",
+  "image/svg+xml; charset=utf-8",
   "text/html",
+  "text/html; charset=utf-8",
+  "text/xml",
+  "text/xml; charset=utf-8",
   "text/javascript",
   "text/css",
   "application/xhtml+xml",
   "application/xml-dtd",
   "text/",
   "text/plain; charset=iso-8859-1",
+  "text/plain; charset=utf8",
+  "text/plain; charset=utf-8; charset=utf-8",
+  "application/json; version=1",
+  "application/xml; charset=utf-8; version=1",
 ])("unsupported text media type %s is refused before reservation", async (mediaType) => {
   const f = fixture();
   await expect(f.queries["file.text.from-text.v1"].run({ name: "output.txt", mediaType, text: "data" }, context)).rejects.toMatchObject({

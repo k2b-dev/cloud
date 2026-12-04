@@ -61,18 +61,20 @@ export function createGeneratedFileQueries(store = generatedFileStore) {
   return {
     "file.text.from-text.v1": generatedFileQuery(
       "Create text file",
-      "Encode text as a temporary UTF-8 file. Returns a read stream; saving or sending is a separate Action.",
+      "Encode valid Unicode text as a temporary UTF-8 file. Returns a read stream; saving or sending is a separate Action.",
       textInput,
       (input) => {
-        const mediaType = input.mediaType.toLowerCase();
-        if (!["text/plain", "text/csv", "text/markdown", "text/xml", "application/xml", "application/json"].includes(mediaType))
+        const match = input.mediaType
+          .trim()
+          .match(/^(text\/(?:plain|csv|markdown)|application\/(?:xml|json))(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(utf-8|"utf-8"))?$/i);
+        if (!match?.[1])
           throw {
             code: "CODE_FILE_MEDIA_TYPE",
             message:
-              "Use text/plain, text/csv, text/markdown, text/xml, application/xml or application/json without parameters. The file is encoded as UTF-8.",
+              "Use text/plain, text/csv, text/markdown, application/xml or application/json, optionally with charset=utf-8. The file is encoded as UTF-8.",
             status: 415,
           };
-        return mediaType;
+        return `${match[1].toLowerCase()}${match[2] ? "; charset=utf-8" : ""}`;
       },
       (input) => encode(input.text),
     ),

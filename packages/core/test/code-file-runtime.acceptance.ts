@@ -232,14 +232,16 @@ suiteFor(
       phase = "create and check Code";
       const text = '<invoice note="Grüße 😀">\r\n100.00</invoice>\n';
       const inputLimit = await codeSettings.get("core.code.payload_bytes");
-      const source = `import { app, files, CodeError } from "@sdk";
+      const source = `import { app, core, CodeError } from "@sdk";
 app.get("/", async c => {
-  const file = await files.fromText({ name: "invoice.xml", mediaType: "application/xml", text: ${JSON.stringify(text)} });
-  let rejected = "";
-  try { await files.fromText({ name: "binary.dat", mediaType: "application/octet-stream", text: "not binary" }); }
-  catch (error) { if (!(error instanceof CodeError)) throw error; rejected = error.code; }
+  const file = await core.file.text.fromText.v1({ name: "invoice.xml", mediaType: "application/xml; charset=utf-8", text: ${JSON.stringify(text)} });
+  const rejected: string[] = [];
+  for (const mediaType of ["application/octet-stream", "image/svg+xml", "text/html"]) {
+    try { await core.file.text.fromText.v1({ name: "unsupported.txt", mediaType, text: "unsupported" }); }
+    catch (error) { if (!(error instanceof CodeError)) throw error; rejected.push(error.code); }
+  }
   let oversized = "";
-  try { await files.fromText({ name: "too-large.txt", mediaType: "text/plain", text: "x".repeat(${inputLimit}) }); }
+  try { await core.file.text.fromText.v1({ name: "too-large.txt", mediaType: "text/plain", text: "x".repeat(${inputLimit}) }); }
   catch (error) { if (!(error instanceof CodeError)) throw error; oversized = error.code; }
   return c.json({ file, rejected, oversized });
 });
@@ -276,11 +278,15 @@ export default app;`;
       const result = z
         .object({
           file: CodeFileRefSchema,
-          rejected: z.literal("code_file_media_type"),
+          rejected: z.array(z.literal("code_file_media_type")).length(3),
           oversized: z.literal("code_input_limit"),
         })
         .parse(JSON.parse(answer.body));
-      expect(result.file).toMatchObject({ name: "invoice.xml", mediaType: "application/xml", size: Buffer.byteLength(text) });
+      expect(result.file).toMatchObject({
+        name: "invoice.xml",
+        mediaType: "application/xml; charset=utf-8",
+        size: Buffer.byteLength(text),
+      });
       expect(result.file.id).not.toContain(text);
       // Inspect the provider's cache separately from run-bound FileRef redemption.
       // The context was captured after real invocation verification, never supplied by the test.

@@ -14,8 +14,10 @@ const scalar = z.union([z.string().max(CAPABILITY_MAX_REQUEST_BYTES), z.number()
 const margin = z.number().nonnegative().describe("Margin in millimetres.");
 export const textInput = z.strictObject({
   name,
-  mediaType: CapabilityFileMetadataSchema.shape.mediaType.describe("Text media type without parameters; the file is UTF-8 encoded."),
-  text: z.string().max(CAPABILITY_MAX_REQUEST_BYTES).describe("Text to encode as UTF-8, unchanged and without an added BOM."),
+  mediaType: CapabilityFileMetadataSchema.shape.mediaType.describe(
+    "text/plain, text/csv, text/markdown, application/xml or application/json; optional charset=utf-8. The file is UTF-8 encoded.",
+  ),
+  text: z.string().max(CAPABILITY_MAX_REQUEST_BYTES).describe("Valid Unicode text to encode as UTF-8, unchanged and without an added BOM."),
 });
 export const pdfInput = z.strictObject({
   name,

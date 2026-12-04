@@ -6,7 +6,8 @@ export const generatedFilePresentation = {
     description: "Text als vorübergehende UTF-8-Datei erzeugen. Speichern oder Senden ist eine eigene Action.",
     input: {
       name: outputName,
-      mediaType: "Text-Medientyp ohne Parameter; die Datei wird als UTF-8 kodiert.",
+      mediaType:
+        "text/plain, text/csv, text/markdown, application/xml oder application/json; optional charset=utf-8. Die Datei wird als UTF-8 kodiert.",
       text: "Text für die unveränderte UTF-8-Ausgabe ohne zusätzliches Byte-Reihenfolge-Zeichen.",
     },
   },

@@ -115,9 +115,9 @@ const textFileSdk = () =>
 
 test("text generation typechecks as a branded FileRef accepted by a receiving Action", async () => {
   const result = await check(
-    `import { app, files, imports, type FileRef } from "@sdk";
+    `import { app, core, imports, type FileRef } from "@sdk";
 app.get("/", async c => {
-  const file: FileRef = await files.fromText({ name: "invoice.xml", mediaType: "application/xml", text: "<invoice/>" });
+  const file: FileRef = await core.file.text.fromText.v1({ name: "invoice.xml", mediaType: "application/xml", text: "<invoice/>" });
   await imports.import({ file, idempotencyKey: "invoice:one" });
   return c.json({ size: file.size });
 }); export default app;`,
@@ -129,8 +129,8 @@ app.get("/", async c => {
 
 test("text generation rejects binary input in the actual SDK typechecker", async () => {
   const result = await check(
-    `import { app, files } from "@sdk";
-app.get("/", async c => c.json(await files.fromText({ name: "data.txt", mediaType: "text/plain", text: new Uint8Array([1, 2]) })));
+    `import { app, core } from "@sdk";
+app.get("/", async c => c.json(await core.file.text.fromText.v1({ name: "data.txt", mediaType: "text/plain", text: new Uint8Array([1, 2]) })));
 export default app;`,
     { sdk: textFileSdk() },
   );
