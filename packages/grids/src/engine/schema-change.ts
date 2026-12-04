@@ -118,6 +118,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   const retypes: Plan["retypes"] = [];
   const recheck: Table[] = [];
   const structural = new Set<string>();
+  const retargeted = new Set<string>();
   const ddl: Statement[] = [];
   const refsumFills: Statement[] = [];
   const backfill: Statement[] = [];
@@ -228,6 +229,22 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         if (places !== null) throw new GridsDbError(`changing the places of ${fname}${places} is not available yet`, "schema");
         if (computed(t, f) && !sameShape({ ...prev, label: undefined }, { ...f, label: undefined }))
           throw new GridsDbError(`changing how ${fname} is computed is not available yet`, "schema");
+        if (prev.type === "reference" && f.type === "reference" && prev.table !== f.table) {
+          checkTypeChangeCapacity(old, columns);
+          structural.add(name);
+          retargeted.add(name);
+          touches.push({ table: name, field: fname });
+          destructive = true;
+          // Swap the column, not the table: inbound references keep their target. Deferred foreign keys
+          // validate every copied ID against the new target at commit; no value is silently cleared.
+          const temporary = `${fname}__v${next.version}`;
+          ddl.push(
+            { sql: `ALTER TABLE ${T} ADD COLUMN ${columnDef({ ...f, name: temporary }, t)}` },
+            { sql: `UPDATE ${T} SET ${q(temporary)} = ${q(fname)}` },
+            { sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` },
+            { sql: `ALTER TABLE ${T} RENAME COLUMN ${q(temporary)} TO ${q(fname)}` },
+          );
+        }
         // A removed list column loses data like a removed field: a backup first, and finalised lists block it.
         if (removedColumns(prev, f).length) {
           destructive = true;
@@ -272,8 +289,10 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     const indexName = (sql: string) => /INDEX "([^"]+)"/.exec(sql)![1]!;
     const indexesBefore = new Map((old ? tableIndexes(old) : []).map((sql) => [indexName(sql), sql]));
     const indexesAfter = new Map((now ? tableIndexes(now) : []).map((sql) => [indexName(sql), sql]));
-    for (const [index, sql] of indexesBefore) if (indexesAfter.get(index) !== sql && now) drops.push({ sql: `DROP INDEX ${q(index)}` });
-    for (const [index, sql] of indexesAfter) if (indexesBefore.get(index) !== sql) indexes.push({ sql });
+    // A replacement reference column temporarily removes its indexes, including an unchanged reference index.
+    for (const [index, sql] of indexesBefore)
+      if ((retargeted.has(name) || indexesAfter.get(index) !== sql) && now) drops.push({ sql: `DROP INDEX ${q(index)}` });
+    for (const [index, sql] of indexesAfter) if (retargeted.has(name) || indexesBefore.get(index) !== sql) indexes.push({ sql });
     const searchBefore = old ? searchDdl(old) : null;
     const searchAfter = now ? searchDdl(now) : null;
     const searchChanged =
