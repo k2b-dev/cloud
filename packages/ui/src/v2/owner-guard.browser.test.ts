@@ -39,10 +39,17 @@ const entry = resolve(import.meta.dir, "../../test/ownerless-app.entry.ts");
 const ownerless = async (script: string) => {
   const page = await browser.newPage();
   const errors = pageErrors(page);
+  // a test's own collector of console errors, as some app tests keep: the guard reports as a debug message, so a listed
+  // file's memo never reaches it (#5480)
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
   try {
     await page.setContent("<!doctype html><html><body></body></html>");
     await page.addScriptTag({ content: script });
     await settled(page);
+    expect(consoleErrors).toEqual([]);
     const found = errors.some((error) => error.includes("computations created outside a createRoot"));
     // the entry's one memo, made on purpose and checked by the caller: no finding for the ratchet
     if (found) ownerlessRatchet.consume(1);

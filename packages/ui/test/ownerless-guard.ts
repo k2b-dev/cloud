@@ -9,14 +9,15 @@ export const ownerlessError = "Error: Solid: computations created outside a crea
  * development build warns about a memo or an effect made outside any owner (a condition in a JSX prop read from an
  * event handler, for one). The guard reports it on the page's console with the stack of where it was made, prefixed
  * with `ownerlessMarker`; the launcher counts it for the running test file, and `pageErrors` fails the test on it. Such
- * a computation is never disposed and runs again on every read. A report on the console, not a page error, so a
- * test's own `pageerror` listener sees nothing of it and the launcher alone decides (`ownerless-known.ts`).
+ * a computation is never disposed and runs again on every read. A debug message on the console, not a page error or
+ * a console error, so a test's own `pageerror` or console error listener sees nothing of it and the launcher alone
+ * decides (`ownerless-known.ts`).
  */
 export const ownerlessGuard = `(() => {
   if (globalThis.__k2OwnerlessGuard) return;
   globalThis.__k2OwnerlessGuard = true;
   const warn = console.warn.bind(console);
-  const report = console.error.bind(console);
+  const report = console.debug.bind(console);
   console.warn = (...args) => {
     warn(...args);
     if (!String(args[0]).includes("computations created outside a \\\`createRoot\\\`")) return;

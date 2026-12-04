@@ -36,7 +36,6 @@ packages/filesv2/src/frontend/Pagination.browser.test.ts
 packages/filesv2/src/frontend/Search.browser.test.ts
 packages/filesv2/src/frontend/Selection.browser.test.ts
 packages/filesv2/src/frontend/SidebarFrames.browser.test.ts
-packages/grids/src/frontend/v2/restore-live.browser.test.ts
 packages/mail/src/frontend/MailboxCode.browser.test.ts
 packages/mail/src/frontend/_components/MailComposerEditor.browser.test.ts
 packages/mail/src/frontend/_components/MailRemoteImages.browser.test.ts
