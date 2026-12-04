@@ -327,10 +327,11 @@ export const useVirtualRows = (options: {
   // Held on scroll and on focus, never in an effect: one that ran after rows changed but before the place is kept
   // would hold the moved row where it stands now.
   let held: { key: unknown; start: number }[] = [];
+  const inSight = () => (options.root()?.getClientRects().length ?? 0) > 0;
   const hold = (offset = scroller?.scrollTop) =>
     untrack(() => {
       held = [];
-      if (!options.key || offset === undefined || !scroller) return;
+      if (!options.key || offset === undefined || !scroller || !inSight()) return;
       const top = offset - origin;
       if (top <= 0) return;
       const at = starts();
@@ -369,7 +370,8 @@ export const useVirtualRows = (options: {
    */
   const keep = () =>
     untrack(() => {
-      if (!scroller || restore()) return;
+      // a list out of sight holds nothing: its scroller may show other content now, such as a record's details
+      if (!scroller || restore() || !inSight()) return;
       for (const place of held) {
         const index = positions().get(place.key);
         if (index === undefined) continue;
@@ -451,6 +453,7 @@ export const useVirtualRows = (options: {
       const place = () => {
         const shown = root.getClientRects().length > 0;
         setVisible(shown);
+        if (!shown) held = [];
         if (!shown || !scroller) return;
         options.measure?.();
         origin =

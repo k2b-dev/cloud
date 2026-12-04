@@ -394,7 +394,7 @@ test("a row whose context menu holds the focus stays while the list scrolls it o
 
 /**
  * Where the row with `key` stands below the top of the list's view: once before `change` (a call of the fixture), then in
- * each of the next frames, as they are painted.
+ * each of the next frames, both at its animation frame and after its resize observers ran and it was painted.
  */
 type Change = { call: "prepend" | "moveToTop" | "prune"; arg: number } | { call: "drop"; arg: string[] };
 const placesThrough = (page: Page, key: string, change: Change) =>
@@ -410,6 +410,9 @@ const placesThrough = (page: Page, key: string, change: Change) =>
       else window.__virtual[change.call](change.arg);
       for (let frame = 0; frame < 6; frame++) {
         await new Promise((done) => requestAnimationFrame(done));
+        tops.push(top());
+        // and once the frame's resize observers have run and it is painted
+        await new Promise((done) => setTimeout(done, 0));
         tops.push(top());
       }
       return tops;
@@ -468,6 +471,30 @@ test("at the list's top nothing is held: a new row shows up first", async () => 
     await settled(page);
     expect(await firstInView(page)).toBe("new-0");
     expect(await scroller(page).evaluate((element) => element.scrollTop)).toBe(0);
+  });
+});
+
+// A list out of sight holds no place: its scroller shows other content now, such as a record's details beside its
+// members, and a live change of the list must not move that content.
+test("a list out of sight leaves its scroller alone when rows come above its old place", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200, hideable: true }, async (page) => {
+    await scroll(page, 1500);
+    await page.evaluate(() => window.__virtual.hide(true, 4000));
+    await settled(page);
+    await scroll(page, 1000);
+    const offsets = await page.evaluate(async () => {
+      const view = document.querySelector(".k2-pane > .k2-scroll")!;
+      const seen = [view.scrollTop];
+      window.__virtual.prepend(3);
+      for (let frame = 0; frame < 6; frame++) {
+        await new Promise((done) => requestAnimationFrame(done));
+        seen.push(view.scrollTop);
+        await new Promise((done) => setTimeout(done, 0));
+        seen.push(view.scrollTop);
+      }
+      return seen;
+    });
+    expect(offsets).toEqual(offsets.map(() => 1000));
   });
 });
 
