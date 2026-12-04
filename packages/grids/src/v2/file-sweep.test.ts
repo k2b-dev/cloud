@@ -5,6 +5,7 @@ import { MemoryHost } from "../engine/memory-store";
 import type { BaseStore } from "../engine/store";
 import * as limits from "../service/file-limits";
 import * as directory from "./bases";
+import * as uploads from "./file-capabilities";
 import { sweepBaseFiles, sweepV2Files } from "./file-sweep";
 import { PlatformHost } from "./platform-store";
 
@@ -16,8 +17,27 @@ afterEach(() => {
   mock.restore();
 });
 beforeEach(() => {
+  spyOn(uploads, "sweepFileUploads").mockResolvedValue(0);
   spyOn(app.settings, "get").mockResolvedValue(64 * 1024 * 1024);
   spyOn(directory, "fileSweepStart").mockResolvedValue(undefined);
+});
+
+test("the hourly pass drains expired capability receipts in pages before visiting bases", async () => {
+  const sweep = spyOn(uploads, "sweepFileUploads").mockResolvedValueOnce(1000).mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+  spyOn(limits, "getMaxFileSizeBytes").mockResolvedValue(1);
+  spyOn(directory, "fileSweepBasePage").mockResolvedValue([]);
+  let heartbeats = 0;
+  await sweepV2Files(
+    {
+      signal: new AbortController().signal,
+      heartbeat: async () => {
+        heartbeats++;
+      },
+    },
+    now,
+  );
+  expect(sweep.mock.calls).toEqual([[now], [now], [now]]);
+  expect(heartbeats).toBe(2);
 });
 
 test("resuming an old upload refreshes inactivity without changing its publication marker", async () => {

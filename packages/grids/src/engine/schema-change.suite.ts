@@ -1,9 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase, importBase, verify } from "./base";
 import { anna, ben, convertField, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import { type BaseSchema, type Field, stored, type Table } from "./model";
 import { tablePage } from "./page";
-import { applySchema, continueAuditAfter, previewSchema, RESTORE_HEAD_SQL, retire, schemaVersions, unretire } from "./schema-change";
+import {
+  applySchema,
+  continueAuditAfter,
+  planSchemaChange,
+  previewSchema,
+  RESTORE_HEAD_SQL,
+  retire,
+  schemaVersions,
+  unretire,
+} from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -41,6 +50,46 @@ export function schemaChangeSuite(host: Host) {
     const empty = () => GridsBase.create(host, `sc${n++}`, { version: 1, tables: [] }, frozenClock());
     const apply = (base: GridsBase, next: BaseSchema) =>
       applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: `pre_v${base.schema.version + 1}` });
+    test("schema statement budget includes every fixed write at the rsql transaction cap", async () => {
+      const source: Table = { name: "items", label: "Items", fields: [{ name: "name", type: "text" }], rules: {} };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, source), frozenClock());
+      const requested = (extra: number) =>
+        withTables(
+          1,
+          withFields(source, [...source.fields, ...Array.from({ length: extra }, (_, i): Field => ({ name: `extra_${i}`, type: "text" }))]),
+        );
+      const generated = planSchemaChange(base.schema, requested(1)).statements.length - 1;
+      // rsql permits 100 entries. applySchema adds context open/close, migration
+      // insert/recheck, and the schema write: five entries besides the plan.
+      const planned = 100 - 5;
+      const atCap = requested(planned - generated);
+      expect(planSchemaChange(base.schema, atCap).statements).toHaveLength(planned);
+      const transaction = base.store.transaction.bind(base.store);
+      const sizes: number[] = [];
+      const meter = spyOn(base.store, "transaction").mockImplementation((statements) => {
+        sizes.push(statements.length);
+        return transaction(statements);
+      });
+      try {
+        await apply(base, atCap);
+        expect(Math.max(...sizes)).toBe(100);
+        expect(base.schema.tables[0]!.fields).toEqual(atCap.tables[0]!.fields);
+      } finally {
+        meter.mockRestore();
+      }
+
+      const refused = await GridsBase.create(host, `sc${n++}`, withTables(1, source), frozenClock());
+      const copy = spyOn(refused.store, "duplicate");
+      try {
+        expect(await code(apply(refused, requested(planned - generated + 1)))).toBe("schema");
+        expect(refused.schema.version).toBe(1);
+        expect((await GridsBase.open(refused.store, frozenClock())).schema.tables[0]!.fields).toEqual(source.fields);
+        expect(copy).not.toHaveBeenCalled();
+        expect(await schemaVersions(refused)).toEqual([]);
+      } finally {
+        copy.mockRestore();
+      }
+    });
     /** A base with customers and orders pointing to them, the case that rules out rebuilding tables. */
     const seeded = async () => {
       const base = await empty();

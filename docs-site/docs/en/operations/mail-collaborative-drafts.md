@@ -153,8 +153,9 @@ with database writes.
 
 An isolated PostgreSQL 17.11 run with 10,000 mailboxes and 50,000 open lock
 drafts completed the switch in 1.134 seconds. `meterSql()` counted 100
-nonempty batches, one terminal probe, 101 transactions and 908 statements
-(including BEGIN/COMMIT). The longest transaction was 37 ms, measured from
+nonempty batches, one terminal probe, 101 transactions and 908 migration statements
+(including BEGIN/COMMIT). Its completion log adds one INSERT, for 909 statements
+when the meter drains all writes. The longest transaction was 37 ms, measured from
 PostgreSQL statement timestamps through COMMIT completion at 1 ms resolution.
 This measures the setting migration after schema and log preparation.
 
@@ -234,6 +235,24 @@ Reopening the draft edits the current version and offers to restore the copy.
 A draft with incomplete history keeps the explicit recovery below instead. A
 draft lists at most 100 recovery copies, so Mail refuses a new copy beyond that;
 the device keeps its text.
+
+When that draft has been sent, scheduled or discarded, the person who wrote
+the refused input can choose **Open as a new draft** in the composer or draft
+reader. This opens only the selected refused-input copy as a separate new
+message; the original message stays unchanged. The contributor still needs
+mailbox-wide write access; the draft's author cannot open another contributor's
+input on their behalf. Other recovery copies and legacy copies without
+explicit refused-input provenance keep their existing restore behavior.
+Recovery copies stay stored; only irreversible reply-draft consolidation (F6)
+erases them. API clients use the existing recovery restore endpoint with
+`asNew: true`; the CLI uses `cld mail draft recovery restore <draft> <copy>
+--revision <revision> --as-new --mailbox <mailbox>`.
+The copy list returns `openedDraftId` once opening commits, so a client can
+retry that explicit copy after a lost response and receive the same draft.
+
+Operator note: Mail adds the recovery provenance and retry-link columns during
+its startup migration. Update Mail before clients use `asNew` or `--as-new`;
+existing restore requests keep their behavior.
 
 Input for a reply that can no longer take it lands in the conversation's reply
 slot. When an open reply holds the slot, the input becomes its recovery copy.

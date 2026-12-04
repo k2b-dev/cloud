@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { codeOwnerDeleted, codeOwnerTitleChanged, sql } from "@k2b/cloud";
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import {
   createAccess,
@@ -17,17 +17,8 @@ import type { SQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { titleSql } from "../engine/page";
-import {
-  continueAuditAfter,
-  currentBackup,
-  RESTORE_HEAD_SQL,
-  recordRestore,
-  retire,
-  schemaVersions,
-  unretire,
-} from "../engine/schema-change";
+import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
 import { type BaseStore, GridsDbError } from "../engine/store";
-import { tableLifetimes } from "../engine/table-lifetimes";
 import type { DeletionStamp } from "../engine/trash";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { serviceMessagesFor } from "../service/messages";
@@ -441,6 +432,7 @@ export const updateBase = async (
       color = coalesce(${input.color ?? null}, color),
       updated_at = now()
       WHERE id = ${id}::uuid`;
+    if (name?.ok) await codeOwnerTitleChanged(tx, { type: "grids.v2_base", id }, name.data);
     await audit.record(
       {
         action: "grids.v2_base.update",
@@ -638,6 +630,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
           message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
         });
       await publishBaseTrash(tx, id, input.deletionId, "purge");
+      await codeOwnerDeleted(tx, { type: "grids.v2_base", id });
       await removeDirectoryRows(id, caller, tx);
       return ok();
     });
@@ -787,23 +780,12 @@ export const restoreBackup = async (
       if (base.schema.version !== input.version) return fail(err.conflict("The base changed in the meantime. Reload and try again."));
       const newest = (await schemaVersions(base, 200)).find((v) => v.backup);
       if (newest?.version !== input.before) return fail(err.conflict("There is no backup from before this version."));
-      // Retention owns these rows. Its Hold writers acquire this same base lock, so a legacy
-      // restore cannot silently give held tables new UUIDs between the check and publication.
+      // Hold writers acquire this same base lock. Conservatively keep the current
+      // generation while any contents are held, even with a complete target catalog.
       const [held] = await tx<{ present: boolean }[]>`SELECT EXISTS (
-        SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND table_id IS NOT NULL AND released_at IS NULL
+        SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND released_at IS NULL
       ) AS present`;
-      if (held?.present) {
-        const backup = await currentBackup(current);
-        const target = backup ? await host.open(backup) : undefined;
-        const [catalog] = target ? await target.query("SELECT value FROM grids_meta WHERE key = 'table_lifetimes'") : [];
-        // Check before opening/upgrading the target: backfill must never stand in for provenance.
-        if (catalog?.value !== "1" || !target || !(await tableLifetimes(target, { limit: 1 })).complete)
-          return fail({
-            code: "BACKUP_IDENTITY_UNKNOWN",
-            status: 409,
-            message: "This backup has no complete table-incarnation catalog. An active table hold prevents restoring it.",
-          });
-      }
+      if (held?.present) return fail({ code: "PURGE_HELD", status: 409, message: "A preservation hold prevents restoring this backup." });
       const version = input.version + 1;
       attempt = { from: { generation, object: row.object ?? id }, next: attemptObject(id, generation + 1, token) };
       await probes.started?.();
