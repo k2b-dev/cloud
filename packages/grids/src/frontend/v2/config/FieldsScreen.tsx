@@ -26,8 +26,6 @@ export type FieldsScreenProps = {
   /** Where the screen checks and saves a change; the base's API unless the browser harness gives fixtures. */
   store?: FieldsStore;
   liveCursor?: string;
-  /** Rows a formula column's example multiplies, by list and column; none until records come (slice 6b). */
-  examples?: Record<string, [string, string][]>;
 };
 
 type Pending = { changes: FieldChange[]; dryRun: DryRun; resolve: (stored: FieldsDraft | false) => void };
@@ -283,7 +281,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                   <FieldEditor
                     field={field()}
                     tables={tables()}
-                    examples={props.examples ?? {}}
+                    examples={config().examples}
                     onChange={update}
                     types={typeEntries}
                     onChangeType={(type) => update(retyped(field(), type, tables()))}

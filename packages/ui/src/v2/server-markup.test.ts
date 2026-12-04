@@ -53,6 +53,16 @@ test("busy actions send their state, original name and spinner without native di
   expect(markup).not.toMatch(/ disabled(?:[ =>])/);
 });
 
+test("a bad notice is an alert unless it says it was there on load; other tones never are", () => {
+  const role = (props: Parameters<typeof Notice>[0]) => renderToString(() => createComponent(Notice, props)).match(/role="([a-z]+)"/)?.[1];
+  expect(role({ tone: "bad", children: "Die Waage antwortet nicht." })).toBe("alert");
+  expect(role({ tone: "bad", announce: true, children: "Die Waage antwortet nicht." })).toBe("alert");
+  // a problem already standing when the page loads reads as a note: no alert on every visit
+  expect(role({ tone: "bad", announce: false, children: "Der Beleg steht im Fehler." })).toBe("note");
+  expect(role({ tone: "warn", children: "Wartet auf Freigabe." })).toBe("note");
+  expect(role({ tone: "note", announce: true, children: "Interne Notiz." })).toBe("note");
+});
+
 test("number targets arrive once with readable names before JavaScript", () => {
   const markup = renderToString(() => [
     createComponent(Figures, {

@@ -638,7 +638,8 @@ export type PaneProps = {
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
    * the state of an open entry, such as "3 Nachrichten · Wartet auf Antwort · Tag" above a reader. With a `head` it is
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
-   * joins the head's row.
+   * joins the head's row. A `FilterBar` joins it only while nothing is set ("+ Filter"); with a filter set its
+   * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
    */
   status?: JSX.Element;
   /**
@@ -773,6 +774,13 @@ export type PaneProps = {
    * marked foot shows, the `Workspace primary` does not float on the phone: the foot holds the page's main action.
    */
   footFixed?: boolean;
+  /**
+   * The foot is for the phone only (under 768 px): a wide screen does not draw it, so its action stands once, in the
+   * head as a `Button wideOnly`, and on the phone once, in the foot (marked `footFixed`, it stands fixed there). Server
+   * and phone draw the same; the stylesheet alone hides it, so nothing moves when the page comes alive or the window
+   * crosses 768 px. Read once, as the pane is made.
+   */
+  footPhoneOnly?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
   children?: JSX.Element;
 };
@@ -840,6 +848,8 @@ export const Pane = (incoming: PaneProps) => {
   // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
   // on it; the bar holds the pane's float while it is made, before this foot, so the server writes the same
   const fixed = () => (props.footFixed && foot() ? (float.unsaved() ? "unsaved" : "") : undefined);
+  // a foot for the phone only (`footPhoneOnly`), read once as the pane is made: the stylesheet leaves it out on a wide screen
+  const phoneOnly = props.footPhoneOnly ? "" : undefined;
   // The content is made first, also on the server: its floating bars tell the pane which of them shows before the
   // status row (which may take what is chosen) is made, so the server's picture is the live one.
   const content = resolveChildren(() => (
@@ -1024,7 +1034,7 @@ export const Pane = (incoming: PaneProps) => {
         {/* the form's buttons, in the column after its content; on the phone the marked one stands on the window's
             bottom (`footFixed`, v2.css) */}
         <Show when={foot()}>
-          <div class="k2-slot" data-slot="foot" data-foot-fixed={fixed()}>
+          <div class="k2-slot" data-slot="foot" data-phone-only={phoneOnly} data-foot-fixed={fixed()}>
             <div class="k2-bar">
               <div class="k2-bar-end">{foot()}</div>
             </div>

@@ -1,0 +1,6 @@
+### A Mail browser test with two whole pages ran out of time in WebKit
+
+- **What happened:** The Mail v2 test "a failed list says what failed in words and offers to try again" failed in WebKit with a 5000 ms timeout ([#5595](https://github.com/k2b-dev/cloud/issues/5595)). It passed in Chromium and passed again on a second WebKit run.
+- **Root cause:** The test opened two whole Mail pages, one with a failed list and one with a search that is not valid. One Mail page boots in about 2.2 s in WebKit, so the two boots used 4.6 to 5.0 s of the test's 5 s default. The time did not grow with a recent change: before #5505 the same test took 4.8 s. The test server also waited for the fonts and only then loaded the islands, which added a few hundred milliseconds to every boot.
+- **Error class:** A test does more bounded work than its time budget allows. It passes on the faster engine and fails at random on the slower one.
+- **Guard:** The test is now two tests with one page each (2.2 to 2.8 s in WebKit), and a comment in `packages/mail/src/frontend/mail-v2.browser.test.ts` states the rule: one page per test. The test server in `mail-v2.browser-server.ts` loads the fonts and the islands together, as Mail's own page does. A test that boots more than one Mail page gets an explicit time budget, like the other boot tests with `60_000`.

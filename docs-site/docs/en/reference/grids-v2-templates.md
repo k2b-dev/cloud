@@ -1,0 +1,75 @@
+---
+title: Grids v2 base templates
+navTitle: Grids base templates
+section: Reference
+order: 551
+description: Create a Grids v2 base from a typed template, with optional example records.
+tags: [grids, templates]
+updated: 2026-12-04
+---
+
+# Grids v2 base templates
+
+`POST /api/grids/v2/bases` creates either a blank base or a base from a
+template. The caller needs a credential that may write and becomes the new
+base's manager. A resource-bound key cannot create another base. The Grids v2
+preview switch applies to this route.
+
+```json
+{
+  "name": "Workshop invoices",
+  "template": "rechnungen",
+  "examples": true
+}
+```
+
+Omit `template` for a blank base. `examples` defaults to `false` and is ignored
+without a template. Unknown or unavailable templates return 400 before a base
+is created. The response is the ordinary base response, including its tables
+and the caller's permission.
+
+The base becomes visible when installation is complete. A failed installation
+returns 503 and removes its unpublished base. If the account may no longer
+create bases when installation is published, the call returns 403 and removes
+the base. Template changes apply to new bases; existing bases keep their
+configuration and records.
+
+## Invoice template
+
+The first template, `rechnungen`, provides Customers, Invoices and Payments.
+Labels and rule messages use the request locale, with English as the fallback;
+field and table identifiers remain stable. The base gets the receipt icon in
+blue. Managers can change its name, icon, colour, fields and rules as usual.
+
+An invoice has embedded line items with exact net calculations, VAT and gross
+amounts, a payment total, an outstanding amount, dates, attachments and an
+optional reference to the invoice it reverses. Finalization checks that gross
+equals net plus VAT, assigns a consecutive `RE-` number and locks the invoice.
+The due date cannot be before the invoice date. Corrections use the normal
+reversal action. VAT and gross amounts are entered explicitly; the template
+does not calculate VAT or generate PDF or electronic invoices.
+
+The template stores an All invoices table view and a Due dates calendar view,
+with the calendar date taken from the due-date field. No Code pages,
+automations, company details or additional access grants are installed.
+
+With `examples: true`, it adds three invented customers, four draft invoices
+and two payments. Their dates are fixed examples, not current deadlines.
+Example email addresses use `example.invalid`. Examples follow the same
+formula, reference, rule and audit paths as ordinary records; the creator is
+recorded as their actor. They can be edited or removed like other drafts.
+
+## Declare and describe a template
+
+The application owns the typed TypeScript declarations in
+`packages/grids/src/v2/templates/`: schema, table display settings, saved views
+and optional examples. Example references name an earlier example key; the
+installer resolves the actual record ID. A template installs without example
+records by default. Each template's acceptance suite exercises Memory and
+rsql, its rules, single-query table pages and export/import.
+
+`summaries.ts` exports `TemplateId`, `TemplateSummary` and
+`templateSummaries(locale)`. The browser-safe module offers only implemented
+templates and describes their localized tables, views, rules, available
+example counts and sign. It imports no engine, database or example rows.
+Server-side installation is exported separately by `index.ts`.

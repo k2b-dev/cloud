@@ -1,9 +1,68 @@
-import { expect } from "bun:test";
+import { afterAll, beforeAll, expect } from "bun:test";
 import type { SQL } from "bun";
 // A live binding: the meter rebinds this handle through itself and back.
-import { createSql, sql } from "../../packages/cloud/src/runtime/clients";
-import { testFor } from "../../scripts/fixtures/test-infra";
+import { closePlatformClients, createSql, sql } from "../../packages/cloud/src/runtime/clients";
+import { logger } from "../../packages/cloud/src/services/logging";
+import { testFor, testInfra, useMigratedDatabase } from "../../scripts/fixtures/test-infra";
 import { meterSql } from "./sql-meter";
+
+let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+beforeAll(async () => {
+  if (testInfra.database) database = await useMigratedDatabase("sql_meter");
+});
+afterAll(async () => {
+  if (!database) return;
+  await closePlatformClients();
+  await database.drop();
+});
+
+testFor("database")("drains earlier error logs before a window but counts logs produced by the measured path", async () => {
+  const source = `sql-meter-${crypto.randomUUID()}`;
+  const meter = await meterSql();
+  try {
+    // The error is observed synchronously, but its SQL insert is fire-and-forget.
+    // Do not yield between the previous operation's log and the next window.
+    logger(source).error("Previous operation failed", { code: "MalformedSharedTextEventError" });
+    const statements = await meter.during(async () => {
+      await sql`SELECT 1 AS measured_path`;
+    });
+    expect(statements).toEqual(["SELECT 1 AS measured_path"]);
+    expect(await sql`SELECT 1 FROM logging.entries WHERE source=${source} AND message='Previous operation failed'`).toHaveLength(1);
+
+    const logged = await meter.during(async () => {
+      logger(source).error("Measured operation failed");
+    });
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toStartWith("INSERT INTO logging.entries");
+    expect(await sql`SELECT 1 FROM logging.entries WHERE source=${source} AND message='Measured operation failed'`).toHaveLength(1);
+  } finally {
+    await meter.close();
+    await sql`DELETE FROM logging.entries WHERE source=${source}`;
+  }
+});
+
+testFor("database")("a failed measured operation drains its error log before the next window", async () => {
+  const source = `sql-meter-${crypto.randomUUID()}`;
+  const meter = await meterSql();
+  const failure = new Error("Measured operation failed");
+  try {
+    let caught: unknown;
+    try {
+      await meter.during(async () => {
+        logger(source).error(failure.message);
+        throw failure;
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBe(failure);
+    expect(await meter.during(async () => {})).toEqual([]);
+    expect(await sql`SELECT 1 FROM logging.entries WHERE source=${source}`).toHaveLength(1);
+  } finally {
+    await meter.close();
+    await sql`DELETE FROM logging.entries WHERE source=${source}`;
+  }
+});
 
 testFor("database")("records each statement of the platform handle, transactions included, and nothing outside the window", async () => {
   const meter = await meterSql();

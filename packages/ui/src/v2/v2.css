@@ -884,6 +884,15 @@
   display: block;
   flex: none;
 }
+/* a foot for the phone only (`Pane footPhoneOnly`): a wide screen has the action in the head (`Button wideOnly`) */
+.k2-ui .k2-pane > .k2-scroll > [data-slot="foot"][data-phone-only] {
+  display: none;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"][data-phone-only] {
+    display: block;
+  }
+}
 .k2-ui .k2-pane > .k2-scroll > [data-slot="foot"] > .k2-bar {
   justify-content: flex-end;
   max-width: 600px;
@@ -1207,12 +1216,10 @@
 .k2-ui [data-slot="head"][data-block] > .k2-bar > [data-slot="status"] > .k2-fbar {
   padding-top: 0;
 }
-/* Tabs mark the open view on the very bottom edge of their row (1 px below it): while the filters stand under it, in two
-   rows, they keep their air, so nothing touches the mark. */
-@container k2-pane (max-width: 1079.98px) {
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start .k2-tabs) > [data-slot="status"] > .k2-fbar {
-    padding-top: 8px;
-  }
+/* Tabs mark the open view on the very bottom edge of their row (1 px below it): the filters stand under it in a row of
+   their own on every width (a FilterBar with a filter set), and keep their air, so nothing touches the mark. */
+.k2-ui [data-slot="head"][data-block=""] > .k2-bar:has(> .k2-bar-start .k2-tabs) > [data-slot="status"] > .k2-fbar {
+  padding-top: 8px;
 }
 /* a head without a start shares the toolbar's row, as high as a status row: a detail beside it meets its line (K1) */
 .k2-ui [data-slot="head"][data-block="row"] > .k2-bar {
@@ -1231,20 +1238,25 @@
 .k2-ui [data-slot="head"][data-block="row"] > .k2-bar[data-k2-measuring] > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
   width: max-content;
 }
+/* From 1080 px of the pane a toolbar of state (a StatusRow, a selection) joins the head's one row, as the approved list
+   heads draw it (#4537, #4665). Filters that are set never do: a FilterBar with a filter keeps its row under the start
+   and the end on every width, as on the phone, so its statements wrap there instead of being cut in a row of 52 px,
+   and the head row stays where the quiet head (`"line"`, 48 px) had it (Valentin 28.11.). The exception is `:where`, so
+   it adds no weight: a StatusRow's own height in the block (44 px) still wins over the row's padding here. */
 @container k2-pane (min-width: 1080px) {
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar {
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:where(:not(:has(> [data-slot="status"] > .k2-fbar))) {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: var(--k2-h-status);
     grid-template-areas: "start status end";
   }
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar:where(:not(:has(> [data-slot="status"] > .k2-fbar))) > [data-slot="status"] > .k2-bar {
     min-width: 0;
     margin-inline: 0;
     padding-inline: 12px;
     padding-block: 6px;
     height: auto;
   }
-  .k2-ui [data-slot="head"][data-block=""] > .k2-bar[data-k2-measuring] > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar[data-k2-measuring]:where(:not(:has(> [data-slot="status"] > .k2-fbar))) > [data-slot="status"] > .k2-bar {
     width: max-content;
   }
   /* in the head's one row the bar of a selection is the row's middle, not a band of its own: no tint that would stop
@@ -1456,12 +1468,8 @@
 .k2-ui .k2-fbar-tail [data-k2-wrapped] {
   visibility: hidden;
 }
-/* the row keeps the height the block takes with a filter, so the head's start and end stand still when one comes */
-@container k2-pane (min-width: 1200px) {
-  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar {
-    grid-template-rows: var(--k2-h-status);
-  }
-}
+/* the quiet head's row is the head row of the block with a filter set (48 px on every width, the filters under it), so
+   the head's start and end stand still when the first filter comes or the last one goes */
 .k2-ui .k2-pane[data-detail] > [data-slot="head"] > .k2-bar {
   padding-right: 12px;
   gap: 4px;
@@ -3380,6 +3388,12 @@
 .k2-ui .k2-row-open:focus-visible::after {
   box-shadow: inset 0 0 0 2px var(--k2-blue);
 }
+/* a row without a link to open takes the focus itself when the row beside it went (keepRowFocus): the same ring,
+   drawn inside, so nothing moves */
+.k2-ui .k2-row[tabindex]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
 /* in a row the open element holds nothing and lies over the whole row, outside its grid */
 .k2-ui .k2-row > .k2-row-open {
   position: absolute;
@@ -3579,6 +3593,17 @@
 .k2-ui .k2-virtual-item > .k2-row {
   height: 100%;
   min-height: 0;
+}
+/* The item is the window's stop for the keys (and for a removed row's focus, keepRowFocus): the ring lies inside its
+   edge, over the row's tint, so nothing moves; forced colours draw it in the system's highlight. */
+.k2-ui .k2-virtual-item:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-virtual-item:focus-visible {
+    outline-color: Highlight;
+  }
 }
 /* A row of a VirtualList is exactly its slot: no rule for a row's own height (a mark's 56 px on the phone) grows it. */
 .k2-ui .k2-virtual > .k2-virtual-item > .k2-row[data-lines] {
@@ -4169,20 +4194,31 @@
   position: relative;
   padding-left: calc(var(--k2-edge) + 24px + min(var(--k2-tree-level, 1) - 1, 8) * var(--k2-level-step));
 }
-.k2-ui .k2-table tr[data-tree-row] {
+/* a row of a tree, and a row without a link to open that takes the focus itself when the row beside it went
+   (keepRowFocus): the ring lies on its cells, inside, so nothing moves */
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]) {
   outline: none;
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td {
   box-shadow: inset 0 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:first-child {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:first-child {
   box-shadow: inset 2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:last-child {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:last-child {
   box-shadow: inset -2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
-.k2-ui .k2-table tr[data-tree-row]:focus-visible > td:only-child {
+.k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:only-child {
   box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+/* Forced colours drop the ring's shadow: a row that holds the focus itself stands in a frame of the system's
+   highlight, inside its edge, so nothing moves. */
+@media (forced-colors: active) {
+  .k2-ui .k2-row[tabindex]:focus-visible,
+  .k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .k2-ui .k2-tree-chev {
   position: absolute;
@@ -6211,8 +6247,9 @@
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow) {
   max-width: 600px;
 }
-/* a control in the flow of a column without a field, such as a reply box in a band, stands on the text edge */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-input {
+/* a control in the flow of a column without a field, such as a reply box in a band or a colour in a popover, stands
+   on the text edge */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > :is(.k2-input, .k2-color) {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-field-label {
@@ -6507,6 +6544,28 @@
   .k2-ui .k2-code-caret {
     animation: none;
   }
+}
+/* Combobox: the text field is the whole field, over its edge, so its list opens under the field's edge, as wide as
+   it, and a press anywhere in it types; its words keep the field's 12 px. "Leeren" stands over its end, 4 px inside
+   as a button at a field's end does, with the 8 px gap before it kept free; it keeps its place while the field is
+   empty, unseen and out of reach. */
+.k2-ui .k2-input[data-combobox] {
+  position: relative;
+  padding: 0;
+}
+.k2-ui .k2-input[data-combobox] > input {
+  align-self: stretch;
+  height: auto;
+  margin: -1px;
+  padding: 0 calc(var(--k2-h-control-small) + 13px) 0 13px;
+}
+.k2-ui .k2-input[data-combobox] > .k2-input-end {
+  position: absolute;
+  inset-block: 0;
+  right: 12px;
+}
+.k2-ui .k2-input[data-combobox] > .k2-input-end[data-empty] {
+  visibility: hidden;
 }
 /* tags: chips and the typed text in one round field that grows by a line when the chips need one */
 .k2-ui .k2-input[data-tags] {
@@ -6921,6 +6980,17 @@
 }
 .k2-ui .k2-color-preview > .k2-mk > .k2-icon {
   font-size: 18px;
+}
+/* "no colour" (ColorInput `none`): an empty swatch of the same size and shape, a slash from corner to corner; the swatch
+   that opens the picker shows the same while there is no colour */
+.k2-ui :is(.k2-color-preset, .k2-color-fill)[data-none] {
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 0.75px),
+    var(--k2-muted) calc(50% - 0.75px),
+    var(--k2-muted) calc(50% + 0.75px),
+    transparent calc(50% + 0.75px)
+  );
 }
 .k2-ui .k2-color-preset:focus-visible {
   outline: none;
@@ -9478,10 +9548,21 @@
 .k2-ui .k2-dialog[data-stage] > [data-slot="foot"] {
   border-top: var(--k2-hairline);
 }
-/* The foot's status: one quiet line before the buttons, which give it the room they do not need. */
+/* The foot's status: one quiet line before the buttons, which give it the room they do not need. A status that does not
+   fit beside them in one line takes a line of its own above them, as wide as the foot, and wraps there; the buttons keep
+   their place at the end of the line under it. A foot whose status fits keeps the height of a head: its room above and
+   below is what the head leaves around a button. */
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  height: auto;
+  min-height: var(--k2-h-head);
+  padding-block: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+}
 .k2-ui .k2-dialog-status {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-width: 0;
+  max-width: 100%;
   font: var(--k2-t-row);
   color: var(--k2-muted);
   overflow-wrap: anywhere;
@@ -9525,6 +9606,24 @@
 }
 .k2-ui .k2-drawer.k2-dialog[data-presentation="sheet"] {
   padding-top: 16px;
+}
+/* The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking
+   the room the others leave. A foot with a status line keeps its words beside the buttons, and a docked UnsavedBar
+   keeps its own line. */
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) {
+  height: 64px;
+  padding-block: 8px;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) {
+  flex: 1;
+  min-width: 0;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn {
+  height: 48px;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:last-child {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 /* the grip of the sheet: a short bar in the middle of its top edge, shown only on the sheet */
 .k2-ui .k2-dialog-grip {
@@ -9622,16 +9721,16 @@
 /* SearchDialog: the frame of a search over everything (approved mockup cloud-dev/v2-global-search v9): 1160 x 740 px,
    40 px below the top of the window and 24 px from its sides at most, the card's radius, edge and the large shadow;
    no head or foot of its own, the content lays itself out in it. On the phone it fills the screen, without radius,
-   edge or shadow. */
+   edge or shadow. It is centred in layout, on whole pixels (a `translate: -50%` of an odd width smears its edge). */
 .k2-ui .k2-search-dialog {
   position: fixed;
   z-index: 70;
   top: 40px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
   width: min(1160px, calc(100vw - 48px));
   height: min(740px, calc(100dvh - 72px));
-  margin: 0;
+  margin: 0 auto;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -9649,7 +9748,7 @@
 @media not all and (min-width: 768px) {
   .k2-ui .k2-search-dialog {
     inset: 0;
-    transform: none;
+    margin: 0;
     width: 100vw;
     height: 100dvh;
     border: 0;
@@ -10036,6 +10135,15 @@
   padding-bottom: calc(12px + env(safe-area-inset-bottom));
   box-shadow: var(--k2-float-large);
 }
+/* a panel of swatches only (ColorInput custom={false}) is as wide as its row of swatches on its text edge, at least the
+   panel's 280 px and at most the screen; its title wraps in that width and never widens it */
+.k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-color[data-swatches-only]) {
+  width: max-content;
+  min-width: 280px;
+}
+.k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-color[data-swatches-only]) > .k2-pop-title {
+  contain: inline-size;
+}
 .k2-ui .k2-pop-title {
   margin: 0;
   padding: 0 var(--k2-edge);
@@ -10237,8 +10345,11 @@
    concentric: its radius is that of the button in its corner plus the room around it (16, 14 or 12 px).
    Surface and ink come only together: the bar's colours stand in the donut scope below, with its controls' (`@scope`).
    A browser without it shows the bar as the page shows it, its surface, words, a line and the float shadow, so its
-   plain v2 buttons read on it. */
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+   plain v2 buttons read on it.
+   A toast that reports or reports success floats at the bottom as these bars do and takes their surface and ink too
+   (approved mockup cloud/toast-app-colour v2, #5589); an error toast keeps its own look (n950, the theme's strongest
+   ink) with the red sign, so a failure never wears the colour of a success. */
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
   --k2-bar-bg: var(--k2-surface);
   --k2-bar-ink: var(--k2-text);
   --k2-bar-quiet: var(--k2-muted);
@@ -10254,10 +10365,10 @@
    descendant, also in the top layer) keeps the colours of that surface. A donut scope: each bar's rules stop at an
    overlay inside it, and a bar inside that overlay (or a bar in a dialog or sheet) starts a scope of its own. `.k2-btn`
    stands three times to keep the weight these rules had before the scope (a scope's root adds none). */
-@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
   /* without relative colours (an older browser) the light bar is the neutral one of the mockup's variant C; `:is()` gives
      the root the weight of the plain rule above, which it follows */
-  :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+  :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
     --k2-bar-bg: var(--k2-n800);
     --k2-bar-ink: var(--k2-n50);
     --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
@@ -10272,7 +10383,7 @@
      or more. The query asks for every part the colours use (relative OKLCH and linear sRGB, `sign()`): a browser that
      has relative colours but not `sign()` would make the surface invalid, transparent under white words, and keeps C. */
   @supports (color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) {
-    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
       /* shadow-tokens: allow a colour reckoned from the app colour's channels, not a shadow */
       --k2-bar-tone: oklch(
         from var(--k2-app, var(--k2-blue)) l c h / calc(1 - max(0, sign(h - 55)) * max(0, sign(115 - h)) * max(0, sign(c - 0.03)))
@@ -10311,9 +10422,15 @@
   :scope .k2-btn.k2-btn.k2-btn:focus-visible {
     box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
   }
+  /* a toast reached with F6: the focus ring stands off its surface by a gap of the page's, so it shows also where the
+     surface is the focus colour itself (a blue app); here in the scope, so no rule of the bar's own shadow wins over it */
+  :scope.k2-toast:focus-visible {
+    box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
+  }
   /* with forced colours the shadows are gone: the focus is an outline in the system's colour */
   @media (forced-colors: active) {
-    :scope .k2-btn.k2-btn.k2-btn:focus-visible {
+    :scope .k2-btn.k2-btn.k2-btn:focus-visible,
+    :scope.k2-toast:focus-visible {
       outline: 2px solid Highlight;
       outline-offset: 2px;
     }
@@ -10321,9 +10438,9 @@
 }
 /* dark: the light grey bar with its darkest ink, and the filled action keeps the page's primary, as the mockup draws it
    (its own controls only, as above) */
-@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar), .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar), .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])), .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])), .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
   @media screen {
-    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
+    :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
       --k2-bar-bg: var(--k2-n600);
       --k2-bar-ink: var(--k2-n50);
       --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
@@ -10331,6 +10448,10 @@
       --k2-bar-edge: var(--k2-n600);
       --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
       box-shadow: var(--k2-float);
+    }
+    /* the toast's focus ring as in light (above): after the bar's own shadow, which would hide it */
+    :scope.k2-toast:focus-visible {
+      box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
     }
     :scope .k2-btn.k2-btn.k2-btn[data-variant="primary"] {
       border-color: var(--k2-primary);
@@ -10441,13 +10562,15 @@
   border-radius: calc(var(--k2-r-control) + 8px);
   font: var(--k2-t-row);
 }
-/* docked in the pane's room, out of the column's flow */
+/* docked in the pane's room, out of the column's flow; centred by layout, which keeps its frame and words on whole
+   pixels (a `translate: -50%` of a width with a fraction smears them) */
 .k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
   position: absolute;
   bottom: 22px;
-  left: 50%;
-  translate: -50% 0;
-  margin: 0;
+  left: 0;
+  right: 0;
+  width: max-content;
+  margin: 0 auto;
   white-space: nowrap;
 }
 .k2-ui .k2-unsaved-text > b {
@@ -10505,7 +10628,7 @@
   .k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
     left: 12px;
     right: 12px;
-    translate: none;
+    width: auto;
     margin: 0;
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
@@ -10560,8 +10683,11 @@
   position: absolute;
   z-index: 3;
   bottom: 22px;
-  left: 50%;
-  translate: -50% 0;
+  /* centred by layout, on whole pixels (see the UnsavedBar) */
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin-inline: auto;
   max-width: calc(100% - 24px);
   box-sizing: border-box;
   display: flex;
@@ -10700,7 +10826,7 @@
 .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
   position: sticky;
   left: auto;
-  translate: none;
+  right: auto;
   align-self: center;
   margin: auto 0 22px;
 }
@@ -10732,7 +10858,7 @@
     border-radius: calc(var(--k2-r-control) + 6px);
     left: 12px;
     right: 12px;
-    translate: none;
+    width: auto;
     max-width: none;
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     height: 56px;
@@ -10896,14 +11022,15 @@
 /* Toast: one sentence and at most one deed such as "Undo", at the bottom in the middle; the newest stands on top, so
    nothing that is already shown moves when another comes */
 /* The region is a popover in the top layer (core's popover="manual"), so its inset, margin and box are set here in
-   full. Like core's defaults it centres with `translate` and keeps clear of the safe area and of an open on-screen
+   full. It is centred by layout, not by core's `translate: -50%`, which put a toast of a width with a fraction on a
+   fraction of a pixel and smeared its edges and words; it keeps clear of the safe area and of an open on-screen
    keyboard (`--keyboard-inset`, which core writes on the region from the visual viewport). */
 .k2-ui .k2-toasts {
   --k2-toasts-bottom: 16px;
   position: fixed;
-  inset: auto auto calc(var(--k2-toasts-bottom) + var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) 50%;
-  translate: -50% 0;
-  margin: 0;
+  inset: auto 0 calc(var(--k2-toasts-bottom) + var(--keyboard-inset, 0px) + env(safe-area-inset-bottom, 0px)) 0;
+  translate: none;
+  margin: 0 auto;
   padding: 0;
   border: 0;
   background: none;
@@ -10968,9 +11095,16 @@
 .k2-ui .k2-toast > .k2-icon[data-tone="bad"] {
   color: var(--k2-bad-dot);
 }
+/* a toast in the floating bars' colours (above) draws its sign in their ink, as a bar draws its count and dot; only an
+   error toast keeps the red sign on its own surface */
+.k2-ui .k2-toast:not([data-type="error"]) > .k2-icon[data-tone] {
+  color: var(--k2-bar-ink);
+}
 .k2-ui .k2-toast .k2-btn[data-variant="text"] {
   flex: none;
-  color: var(--k2-surface);
+  /* the ink of a toast in the bars' colours (also the page's words where a browser has no @scope), else the error
+     toast's light words */
+  color: var(--k2-bar-ink, var(--k2-surface));
   font: var(--k2-t-row);
   font-weight: 500;
 }
