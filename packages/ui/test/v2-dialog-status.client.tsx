@@ -4,7 +4,7 @@ import { Button, Dialog, Field, Input, Pane, Text, Workspace } from "../src/v2";
 
 // A dialog whose foot says what follows from the choice (Dialog status): a short status stands beside the buttons, a
 // long one (`__k2SetStatus`) takes a line of its own above them. Words under the amount give the content room it can
-// give up while the amount keeps the focus.
+// give up while the amount keeps the focus; the purpose under them is a field further down.
 
 declare global {
   interface Window {
@@ -43,6 +43,9 @@ render(
           Die Zahlung wird mit dem Tag des Eingangs gebucht. Ein Rest bleibt als Teilzahlung bei der Rechnung stehen, bis die nächste
           Zahlung kommt oder jemand ihn ausbucht; die Mahnung wartet so lange.
         </Text>
+        <Field name="purpose" label="Verwendungszweck">
+          <Input value="RE-2611-042" />
+        </Field>
       </Dialog>
     </Workspace>
   ),

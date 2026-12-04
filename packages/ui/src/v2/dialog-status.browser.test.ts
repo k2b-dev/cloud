@@ -12,7 +12,9 @@ import { measureV2Layout } from "./testing";
 // foot's text edge to its end, and the buttons keep their place at the end of the line under it. While the status
 // changes the dialog keeps its top, so the content and the amount a person types in stay where they are: the dialog
 // grows down as far as its air allows, then the content gives room and scrolls, never past the end of the field that
-// has the focus. A sheet keeps its bottom, so its content gives the room.
+// has the focus; where even that does not fit, the dialog moves up, and only then does the content scroll as little
+// as shows the whole field. A sheet stays where it stands (growing would move its top and the field under the
+// finger), so its content gives the room. A window that changes size lays the dialog out anew, inside it.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -49,14 +51,18 @@ const withPage = async (width: number, height: number, run: (page: Page) => Prom
   }
 };
 
-const read = (page: Page) =>
-  page.evaluate(() => {
+/** The fields: the amount at the content's start, the purpose further down. */
+const amount = 0;
+const purpose = 1;
+
+const read = (page: Page, which = amount) =>
+  page.evaluate((which) => {
     const dialog = document.querySelector<HTMLElement>(".k2-dialog")!;
     const body = dialog.querySelector<HTMLElement>(".k2-dialog-body")!;
     const foot = dialog.querySelector<HTMLElement>('[data-slot="foot"] > .k2-bar')!;
     const status = foot.querySelector<HTMLElement>('[role="status"]')!;
     const buttons = foot.querySelector<HTMLElement>(".k2-bar-end")!;
-    const input = body.querySelector<HTMLInputElement>("input")!;
+    const input = body.querySelectorAll<HTMLInputElement>("input")[which]!;
     const box = (element: HTMLElement) => element.getBoundingClientRect();
     const at = (element: Element) => {
       const rect = element.getBoundingClientRect();
@@ -99,21 +105,27 @@ const read = (page: Page) =>
       // the foot stays whole in the window
       footShown: box(foot).bottom <= window.innerHeight + 0.5 && box(foot).top >= 0,
       more: dialog.getAttribute("data-more"),
+      scrolled: Math.round(body.scrollTop),
     };
-  });
+  }, which);
 
-/** Focuses the amount, sets the long status, and types into the amount while the status is long. */
-const typeWhileLong = async (page: Page) => {
-  const input = page.locator(".k2-dialog-body input");
+/** Focuses a field, sets the long status, and types into the field while the status is long. */
+const typeWhileLong = async (page: Page, which = amount) => {
+  const input = page.locator(".k2-dialog-body input").nth(which);
+  const before = await input.inputValue();
   await input.focus();
   await page.evaluate((text) => window.__k2SetStatus!(text), long);
   await settled(page);
-  const wrapped = await read(page);
+  const wrapped = await read(page, which);
+  await typeInto(page, which, `${before}5`);
+  return wrapped;
+};
+const typeInto = async (page: Page, which: number, expected: string) => {
+  const input = page.locator(".k2-dialog-body input").nth(which);
   await page.keyboard.press("End");
   await page.keyboard.type("5");
-  expect(await input.inputValue()).toBe("1.240,505");
+  expect(await input.inputValue()).toBe(expected);
   expect(await input.evaluate((element) => document.activeElement === element)).toBe(true);
-  return wrapped;
 };
 
 for (const width of [1440, 390])
@@ -170,5 +182,70 @@ test("1440 px, a short window: the dialog keeps its top, the content gives room 
     const again = await read(page);
     expect(again.dialog).toEqual(short.dialog);
     expect(again.height).toBe(short.height);
+  });
+}, 20_000);
+
+// A field further down, where the content cannot keep room down to it without the dialog moving: the dialog moves up as
+// far as it must (within 32 px of the window), and only what is still missing the content scrolls, as little as shows
+// the whole field.
+test("1440 px, a field further down: the dialog moves up as far as it must, the field stays whole and takes the keys", async () => {
+  await withPage(1440, 500, async (page) => {
+    const short = await read(page, purpose);
+    const wrapped = await typeWhileLong(page, purpose);
+    expect(wrapped).toMatchObject({ whole: true, footShown: true, above: true });
+    expect(wrapped.dialog.top).toBeLessThan(short.dialog.top);
+    expect(wrapped.dialog.top).toBeGreaterThanOrEqual(32);
+    expect(wrapped.bottom).toBeLessThanOrEqual(500 - 32);
+  });
+}, 20_000);
+
+test("1440 px, a field further down in a short window: the content scrolls as little as shows the whole field", async () => {
+  await withPage(1440, 360, async (page) => {
+    await page.locator(".k2-dialog-body input").nth(purpose).focus();
+    await settled(page);
+    const short = await read(page, purpose);
+    const wrapped = await typeWhileLong(page, purpose);
+    expect(wrapped).toMatchObject({ whole: true, footShown: true, above: true });
+    expect(wrapped.dialog.top).toBeGreaterThanOrEqual(32);
+    expect(wrapped.bottom).toBeLessThanOrEqual(360 - 32);
+    // the field's end stands on the content's end: scrolled as far as it needs, not further
+    expect(wrapped.scrolled).toBeGreaterThan(short.scrolled);
+    const gap = await page.evaluate(() => {
+      const body = document.querySelector<HTMLElement>(".k2-dialog-body")!;
+      const input = body.querySelectorAll("input")[1]!;
+      return Math.round(body.getBoundingClientRect().top + body.clientHeight - input.getBoundingClientRect().bottom);
+    });
+    expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+  });
+}, 20_000);
+
+// The sheet stays where it stands, also for a field further down: its content gives the room and scrolls as little as
+// shows the field.
+test("390 px, a field further down: the sheet keeps its box, its content scrolls as little as shows the field", async () => {
+  await withPage(390, 800, async (page) => {
+    const short = await read(page, purpose);
+    const wrapped = await typeWhileLong(page, purpose);
+    expect(wrapped).toMatchObject({ whole: true, footShown: true, above: true });
+    expect({ dialog: wrapped.dialog, height: wrapped.height, bottom: wrapped.bottom, content: wrapped.content }).toEqual({
+      dialog: short.dialog,
+      height: short.height,
+      bottom: short.bottom,
+      content: short.content,
+    });
+  });
+}, 20_000);
+
+// A window that gets shorter while a long status is kept: the dialog is laid out anew inside it, its foot in the
+// window, the field whole and still taking the keys.
+test("1440 px, the window gets shorter while the status is long: the dialog stands inside it, the field stays whole", async () => {
+  await withPage(1440, 800, async (page) => {
+    await typeWhileLong(page);
+    await page.setViewportSize({ width: 1440, height: 360 });
+    await settled(page);
+    const shorter = await read(page);
+    expect(shorter).toMatchObject({ whole: true, footShown: true, above: true });
+    expect(shorter.dialog.top).toBeGreaterThanOrEqual(32);
+    expect(shorter.bottom).toBeLessThanOrEqual(360 - 32);
+    await typeInto(page, amount, "1.240,5055");
   });
 }, 20_000);
