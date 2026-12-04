@@ -25,6 +25,7 @@ import { type ConnectorEnvelope, imapSmtpConnector, type RemoteMessageState } fr
 import { keepConversation } from "./conversation-keeps";
 import { createDraft } from "./drafts";
 import { getMailboxOperationalHealth } from "./health";
+import * as hydrationWork from "./hydration-work";
 import { applyImapPushHints, type ImapPushBindingPlan } from "./imap-push-runtime";
 import { createMailbox, updateMailbox } from "./mailboxes";
 import { runMaintenanceJob, startMaintenanceRuntime, stopMaintenanceRuntime, submitDueMaintenanceCommands } from "./maintenance-runtime";
@@ -932,6 +933,111 @@ suite("mail provider lease fairness", () => {
     }
     if (userId) await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   }, 30_000);
+
+  test("coalesced IMAP push submission uses its known resource without SQL", async () => {
+    const mailbox = await connect("push-no-sql");
+    const plan: ImapPushBindingPlan = {
+      bindingId: mailbox.bindingId,
+      remoteResourceId: mailbox.remoteResourceId,
+      folderId: mailbox.folderId(INBOX),
+      folderPath: INBOX,
+      // The hint only needs identity/fencing; no connection is opened in this guard.
+      mailboxId: mailbox.mailboxId,
+      connectionId: crypto.randomUUID(),
+      secretRevision: 1,
+      imapHost: "mail.example.invalid",
+      uidValidity: "1",
+      highestModseq: null,
+      capabilities: { idle: true, condstore: true, qresync: false, notify: false },
+    };
+    // Run before the worker-driven cases: there is no previous hydration backlog to resume.
+    // Drain command workers too before the meter rebinds the process SQL pool.
+    await stopCommandWorkers();
+    const publish = hydrationWork.publishPendingHydrationWork;
+    let publication = Promise.resolve();
+    const publications = spyOn(hydrationWork, "publishPendingHydrationWork").mockImplementation((...args) => {
+      publication = publish(...args);
+      return publication;
+    });
+    const schedule = globalThis.setInterval;
+    let forcePublisherTick: (() => void) | undefined;
+    let publisherTicks = 0;
+    let publisherPaused = false;
+    // A proxy preserves the native timer's overloads and return value.
+    const timers = spyOn(globalThis, "setInterval").mockImplementation(
+      new Proxy(schedule, {
+        apply(target, receiver, args: unknown[]) {
+          const [handler, intervalMs, ...values] = args;
+          if (intervalMs !== 1_000 || typeof handler !== "function") return Reflect.apply(target, receiver, args);
+          expect(forcePublisherTick, "only the hydration publisher has a one-second timer here").toBeUndefined();
+          const tick = () => {
+            publisherTicks += 1;
+            if (!publisherPaused) handler(...values);
+          };
+          forcePublisherTick = tick;
+          return Reflect.apply(target, receiver, [tick, intervalMs]);
+        },
+      }),
+    );
+    try {
+      await ensureHydrationRuntime();
+      timers.mockRestore();
+      // Gate only the timer, not the publisher function or any SQL from the push path.
+      publisherPaused = true;
+      await publication;
+      // Let the publisher clear its in-flight flag after the awaited startup pass.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const tick = forcePublisherTick;
+      if (!tick) throw new Error("Hydration publisher timer was not registered");
+      const meter = await meterSql();
+      try {
+        const hints = Array.from({ length: 10 }, () => ({
+          type: "folder_changed" as const,
+          cause: "exists" as const,
+          folderPath: INBOX,
+          uid: null,
+          modseq: null,
+        }));
+        const statements = await meter.during(async () => {
+          const ticksBefore = publisherTicks;
+          const passesBefore = publications.mock.calls.length;
+          tick();
+          await publication;
+          expect(publisherTicks).toBe(ticksBefore + 1);
+          expect(publications.mock.calls.length).toBe(passesBefore);
+          await applyImapPushHints({
+            expected: plan,
+            hints,
+            announced: true,
+            assertLeaseActive: async () => undefined,
+            loadPlan: async () => plan,
+            enqueueFolder: async (folderId, options) => {
+              await enqueueFolderSync(folderId, { ...options, trigger: "push" });
+            },
+            enqueueReconciliation: async () => {
+              throw new Error("ordinary arrivals need no reconciliation");
+            },
+            enqueueRediscovery: async () => {
+              throw new Error("ordinary arrivals need no discovery");
+            },
+            loadReconnectBudget: async () => {
+              throw new Error("ordinary arrivals need no budget read");
+            },
+          });
+        });
+        expect(statements, "one coalesced push submit must not look up the known IMAP resource").toEqual([]);
+        expect(await redis.get(`mail:sync-requested:${plan.folderId}`), "the guard really submitted").toBe("1");
+      } finally {
+        await meter.close();
+      }
+    } finally {
+      timers.mockRestore();
+      await stopHydrationRuntime();
+      hydrationStarted = false;
+      publications.mockRestore();
+      await startCommandWorkers();
+    }
+  });
 
   test("a command gets a turn within two sync batches on a continuously syncing mailbox with many folders", async () => {
     const mailbox = await connect("many-folders", { extraFolders: 60 });
@@ -2259,60 +2365,6 @@ suite("mail provider lease fairness", () => {
     });
     return parkedTurn(result, turnResult.next) ? "parked" : turnResult.next;
   };
-
-  test("coalesced IMAP push submission uses its known resource without SQL", async () => {
-    await ensureHydrationRuntime();
-    const mailbox = await connect("push-no-sql");
-    const plan: ImapPushBindingPlan = {
-      bindingId: mailbox.bindingId,
-      remoteResourceId: mailbox.remoteResourceId,
-      folderId: mailbox.folderId(INBOX),
-      folderPath: INBOX,
-      // The hint only needs identity/fencing; no connection is opened in this guard.
-      mailboxId: mailbox.mailboxId,
-      connectionId: crypto.randomUUID(),
-      secretRevision: 1,
-      imapHost: "mail.example.invalid",
-      uidValidity: "1",
-      highestModseq: null,
-      capabilities: { idle: true, condstore: true, qresync: false, notify: false },
-    };
-    const meter = await meterSql();
-    try {
-      const hints = Array.from({ length: 10 }, () => ({
-        type: "folder_changed" as const,
-        cause: "exists" as const,
-        folderPath: INBOX,
-        uid: null,
-        modseq: null,
-      }));
-      const statements = await meter.during(() =>
-        applyImapPushHints({
-          expected: plan,
-          hints,
-          announced: true,
-          assertLeaseActive: async () => undefined,
-          loadPlan: async () => plan,
-          enqueueFolder: async (folderId, options) => {
-            await enqueueFolderSync(folderId, { ...options, trigger: "push" });
-          },
-          enqueueReconciliation: async () => {
-            throw new Error("ordinary arrivals need no reconciliation");
-          },
-          enqueueRediscovery: async () => {
-            throw new Error("ordinary arrivals need no discovery");
-          },
-          loadReconnectBudget: async () => {
-            throw new Error("ordinary arrivals need no budget read");
-          },
-        }),
-      );
-      expect(statements, "one coalesced push submit must not look up the known IMAP resource").toEqual([]);
-      expect(await redis.get(`mail:sync-requested:${plan.folderId}`), "the guard really submitted").toBe("1");
-    } finally {
-      await meter.close();
-    }
-  });
 
   test("an Inbox sync the server pushed takes the next turn ahead of twenty waiting folder checks, and they go on after it", async () => {
     // The listener's job runs as the worker would; it needs the request markers of a running Mail.
