@@ -38,6 +38,14 @@ discussions. Existing record comments stay separate.
 
 ## Use Grids
 
+### Create a Grids v2 invoice base
+
+The Grids v2 API can create a base from the `rechnungen` template, with
+Customers, Invoices, Payments, invoice rules and saved views. Choose whether
+to include the invented example records. Existing bases keep their data and
+configuration when a template changes. See [Grids v2 base templates](/en/docs/reference/grids-v2-templates)
+for the request and invoice model.
+
 Grids resources use six-character public IDs in URLs, API and CLI responses,
 relations, workflow results, and live updates. Database UUIDs stay internal.
 Cloud account/group identities and operational audit IDs use their own
