@@ -310,6 +310,60 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 60_000);
 
+  test("in a window of an odd width the dialog stands on whole pixels", async () => {
+    // centred in a window of 1001 or 1441 px, its width (953 px or 1160 px) leaves a half pixel on each side
+    for (const width of [1001, 1441]) {
+      const { page, close } = await open({ width, height: 900, touch: false }, "q=rechnung%202026-118");
+      try {
+        await waitForRows(page, 6);
+        const { pixel } = await measureV2Layout(page, {
+          root: '[data-k2-part="SearchDialog"]',
+          untyped: "kbd",
+          skip: ".gs-pvb",
+          grips: "[data-none]",
+        });
+        expect({ width, pixel }).toEqual({ width, pixel: [] });
+        // Opened again with motion allowed, the dialog stands from its first frame where it rests (where layout put it,
+        // which the pixel rule above checks): on its insertion and in the two frames after it, no transform moves it.
+        const frame = () =>
+          page.evaluate(() => {
+            const box = document.querySelector('[data-k2-part="SearchDialog"]')!.getBoundingClientRect();
+            return [box.left, box.top, box.width, box.height].join(" ");
+          });
+        const rest = await frame();
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        await page.keyboard.press("Escape");
+        await page.locator('[data-k2-part="SearchDialog"]').waitFor({ state: "detached" });
+        await page.evaluate(() => {
+          const seen: string[] = [];
+          Reflect.set(window, "dialogFrames", seen);
+          const note = (dialog: Element) => {
+            const box = dialog.getBoundingClientRect();
+            const style = getComputedStyle(dialog);
+            seen.push(`${[box.left, box.top, box.width, box.height].join(" ")} ${style.transform} ${style.translate}`);
+          };
+          const observer = new MutationObserver(() => {
+            const dialog = document.querySelector('[data-k2-part="SearchDialog"]');
+            if (!dialog) return;
+            observer.disconnect();
+            note(dialog);
+            requestAnimationFrame(() => {
+              note(dialog);
+              requestAnimationFrame(() => note(dialog));
+            });
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+        });
+        await page.evaluate(() => (Reflect.get(window, "reopen") as () => void)());
+        await page.waitForFunction(() => (Reflect.get(window, "dialogFrames") as string[]).length === 3);
+        const first = await page.evaluate(() => [...(Reflect.get(window, "dialogFrames") as string[])]);
+        expect({ width, first }).toEqual({ width, first: [1, 2, 3].map(() => `${rest} none none`) });
+      } finally {
+        await close();
+      }
+    }
+  }, 60_000);
+
   test("↓ selects and previews, ↵ opens, ⌘↵ runs the main action, ⇧⌘↵ opens a new tab, Esc closes", async () => {
     const { page, close } = await open(desktop, "q=rechnung%202026-118");
     try {

@@ -1,3 +1,4 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import type { BaseSchema, Field, ListField, Table } from "../engine/model";
 import { scaleOf } from "../engine/model";
 import type { ListColumn, Field as UiField } from "../frontend/v2/model";
@@ -61,6 +62,12 @@ export function identifierOf(label: string, taken: Set<string>): string {
 
 const labelOf = (x: { name: string; label?: string }) => x.label || x.name;
 
+/** The colours of the choices a field still offers: a removed or renamed choice takes its colour with it. */
+const optionColors = (options: readonly string[], colors: Record<string, CapabilityResourceColor> | undefined) => {
+  const kept = Object.entries(colors ?? {}).filter(([choice]) => options.includes(choice));
+  return kept.length ? { colors: Object.fromEntries(kept) } : {};
+};
+
 /** The fields of `table` as the screens show them. */
 export function fieldsOfTable(schema: BaseSchema, table: string): UiField[] {
   const t = schema.tables.find((x) => x.name === table);
@@ -95,7 +102,7 @@ function uiField(schema: BaseSchema, t: Table, f: Field, labels: Map<string, str
     case "date":
       return { ...base, type: "date", ...(f.time ? { time: true } : {}) };
     case "select":
-      return { ...base, type: "select", options: f.options };
+      return { ...base, type: "select", options: f.options, ...(f.colors && Object.keys(f.colors).length ? { colors: f.colors } : {}) };
     case "reference":
       return { ...base, type: "reference", table: labelOf(schema.tables.find((x) => x.name === f.table) ?? { name: f.table }) };
     case "person":
@@ -213,7 +220,7 @@ export function withTableFields(schema: BaseSchema, table: string, fields: UiFie
       case "date":
         return { ...base, type: "date", ...(ui.time ? { time: true } : {}) };
       case "select":
-        return { ...base, type: "select", options: ui.options };
+        return { ...base, type: "select", options: ui.options, ...optionColors(ui.options, ui.colors) };
       case "person":
         return { ...base, type: "person", ...(ui.multiple ? { multiple: true } : {}) };
       case "app": {

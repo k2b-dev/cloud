@@ -248,7 +248,7 @@ Cheapest first; stop at the first step that finds something, fix, repeat.
    count, and ends with `Problems` when something is off. About 30 lines,
    no picture.
 4. **The layout measurement** (`measureV2Layout`) checks edges, double
-   lines, type roles and grips at 1440 and 390 px.
+   lines, type roles, grips and off-pixel boxes at 1440 and 390 px.
 5. **A screenshot** only when the outline leaves a doubt. A ported screen
    ends with its side-by-side against the mockup at 390, 1024 and 1440 px;
    the measurement skips the inside of a `Canvas`, so axe and the

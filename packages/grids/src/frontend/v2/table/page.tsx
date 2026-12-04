@@ -28,7 +28,8 @@ export default ssr<AuthContext>(async (c) => {
     (table, schemaVersion) => {
       // the permission is checked before: the base answered, so the caller reads it
       const shown = viewTable(table, [], schemaVersion, false);
-      const { state } = tableQuery(baseId, shown, locale).parse(params);
+      // the table's page shows no search field (v20 searches through the global search), so `q` filters nothing here
+      const { state } = tableQuery(baseId, shown, locale, {}, { search: false }).parse(params);
       parsed = { table: shown, state };
       return pageQueryOf(shown, state);
     },
