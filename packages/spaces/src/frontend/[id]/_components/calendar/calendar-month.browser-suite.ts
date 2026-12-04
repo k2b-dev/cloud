@@ -35,8 +35,8 @@ const dispatcherEntry = resolve(import.meta.dir, "command-dispatcher.browser-fix
 const dispatcherBuild = await Bun.build({
   entrypoints: [dispatcherEntry],
   files: {
-    [dispatcherEntry]: `import { attachCommandShortcuts } from ${JSON.stringify(resolve(import.meta.dir, "../../../../../../cloud/src/browser/command-shortcuts.ts"))};
-attachCommandShortcuts((command) => { if (typeof command.action === "function") void command.action(); });`,
+    [dispatcherEntry]: `import { attachTestCommandShortcuts } from "@k2b/cloud/browser/testing";
+attachTestCommandShortcuts();`,
   },
   target: "browser",
   format: "iife",

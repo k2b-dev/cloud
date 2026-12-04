@@ -87,9 +87,8 @@ describe("Spaces keyboard shortcuts", () => {
     dom.root.className = "k2b-ui";
     const { default: KanbanBoard } = await import("../src/frontend/[id]/_components/kanban/KanbanBoard.port");
     const { defaultFilter } = await import("../src/frontend/[id]/_components/filter/types");
-    const { attachCommandShortcuts } = await import("../../cloud/src/browser/command-shortcuts");
-    const { runContextAwareCommand } = await import("@k2b/cloud/browser/commands");
-    const stopKeyboard = attachCommandShortcuts((command) => void runContextAwareCommand(command));
+    const { attachTestCommandShortcuts } = await import("@k2b/cloud/browser/testing");
+    const stopKeyboard = attachTestCommandShortcuts();
     const dispose = render(
       () =>
         createComponent(KanbanBoard, {

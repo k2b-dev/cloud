@@ -197,7 +197,7 @@ beforeAll(async () => {
   const shortcutBuild = await Bun.build({
     entrypoints: [shortcutEntry],
     files: {
-      [shortcutEntry]: `import { attachCommandShortcuts } from ${JSON.stringify(resolve(import.meta.dir, "../../../../../../cloud/src/browser/command-shortcuts.ts"))}; attachCommandShortcuts(command => { if (typeof command.action === "function") void command.action(); });`,
+      [shortcutEntry]: `import { attachTestCommandShortcuts } from "@k2b/cloud/browser/testing"; attachTestCommandShortcuts();`,
     },
     target: "browser",
   });
