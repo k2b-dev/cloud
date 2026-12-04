@@ -5,17 +5,16 @@ import {
   createUniqueId,
   getOwner,
   type JSX,
-  lazy,
   onCleanup,
   onMount,
   children as resolveChildren,
   runWithOwner,
   Show,
-  Suspense,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
+import type { MarkReason } from "./mark-reason";
 import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
 import { noMemo } from "./no-memo";
@@ -157,13 +156,19 @@ export type ButtonProps = ButtonBase &
   );
 
 // The tip with the reason of a disabled button (`reason`), loaded by the first button that has one: a button without a
-// reason carries none of it. Where it cannot load, the browser's own hint (`title`) keeps showing the reason.
-const ReasonTip = lazy(() =>
-  import("./mark-reason").then(
-    ({ MarkReason }) => ({ default: MarkReason }),
-    () => ({ default: () => undefined }),
-  ),
-);
+// reason carries none of it. Where it cannot load, the browser's own hint (`title`) keeps showing the reason. A signal,
+// not `lazy`: the tip on its way suspends nothing, so a Suspense around the button never shows its fallback for it, and
+// no Suspense of its own is needed.
+const [reasonTip, setReasonTip] = createSignal<typeof MarkReason>();
+let tipAsked = false;
+const loadTip = () => {
+  if (tipAsked) return;
+  tipAsked = true;
+  void import("./mark-reason").then(
+    ({ MarkReason }) => setReasonTip(() => MarkReason),
+    () => undefined,
+  );
+};
 
 /** `Button` with the look of the phone's floating main action (`fab`), for `Workspace` only. */
 export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
@@ -320,13 +325,15 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
           </span>
         </Show>
         {/* the tip stands at the end of the page (PageLayer), never inside the button or its name */}
-        {/* its own Suspense: the tip on its way never hands the page around it to that page's fallback */}
         <Show when={reason() !== undefined && box()}>
-          {(at) => (
-            <Suspense>
-              <ReasonTip box={at()} reason={reason() ?? ""} asked={asked()} alone />
-            </Suspense>
-          )}
+          {(at) => {
+            loadTip();
+            return (
+              <Show when={reasonTip()}>
+                {(tip) => <Dynamic component={tip()} box={at()} reason={reason() ?? ""} asked={asked()} alone />}
+              </Show>
+            );
+          }}
         </Show>
       </>
     </Dynamic>
