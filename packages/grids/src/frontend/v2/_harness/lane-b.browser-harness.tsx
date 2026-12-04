@@ -223,12 +223,17 @@ const RealTilesPage = () => {
         { id: "2", name: "Liste", kind: "table", count: 642 },
       ]}
       view="1"
-      viewQuery="lagerort=Regal+B&sort=name.asc"
-      // `quiet`: the view's filter removed in the address, so the head holds "+ Filter" in its row
+      // `quiet`: a view that saves no filter, so all 642 records match and the head holds "+ Filter" in its row
+      viewQuery={variant === "quiet" ? "sort=name.asc" : "lagerort=Regal+B&sort=name.asc"}
       query={variant === "quiet" ? "sort=name.asc" : "lagerort=Regal+B&sort=name.asc"}
       kind="tiles"
       writable
-      tiles={{ records: rows.map((row) => tileOf(row, realContext(PARTS, PARTS_DISPLAY))), matching: rows.length, total: 642, size: 48 }}
+      tiles={{
+        records: rows.map((row) => tileOf(row, realContext(PARTS, PARTS_DISPLAY))),
+        matching: variant === "quiet" ? 642 : rows.length,
+        total: 642,
+        size: 48,
+      }}
     />
   );
 };

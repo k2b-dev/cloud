@@ -101,6 +101,11 @@ describe("a real table's views", () => {
       // nothing set: the head block is one row with the quiet filters in it
       expect(await tab.locator('.k2-pane > [data-slot="head"]').first().getAttribute("data-block")).toBe("line");
       expect(await tab.locator("[data-k2-canvas] .gk-grid .gk-card").count()).toBe(8);
+      // no filter is set: no chip, no way back to the view, and the count is the whole table
+      const status = tab.locator('.k2-pane [data-slot="status"]').first();
+      expect(await status.getByText("Lagerort").count()).toBe(0);
+      expect(await tab.getByText("Zurücksetzen").count()).toBe(0);
+      expect(await tab.locator(".gw-count").first().textContent()).toBe("642");
       await expectClean(tab);
       expect(errors).toEqual([]);
     } finally {
