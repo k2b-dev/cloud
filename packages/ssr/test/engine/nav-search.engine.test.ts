@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { toJSON } from "seroval";
-import { launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../ui/test/browser";
 import { buildIslands } from "../../src/build";
 import { islandIdFromFile } from "../../src/island-id";
 import { TYPED_INPUT_SCRIPT } from "../../src/typed-fields";
@@ -23,6 +23,13 @@ let searchId: string;
 /** While set, page fetches of the swap wait for it; `asked` resolves when one arrived. */
 let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
 let asked = Promise.withResolvers<void>();
+/** The chunk of the carry's module, which `swapPage()` loads when it starts from a field. */
+let carryChunk: string;
+/** The carry's chunk answers with an error. */
+let carryRefused = false;
+/** While set, the carry's chunk waits for it; `carryAsked` resolves when it was asked for. */
+let carryGate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+let carryAsked = Promise.withResolvers<void>();
 /** Page fetches of the swap so far. */
 let swaps = 0;
 
@@ -94,12 +101,29 @@ beforeAll(async () => {
   railId = islandIdFromFile(rail, root);
   searchId = islandIdFromFile(search, root);
   await buildIslands({ pattern: "**/*.island.tsx", cwd: root, outdir: join(root, "_ssr"), dev: false, verbose: false });
+  // The only module the build loads by a fixed name on demand is the carry's.
+  const lazy = new Set(
+    readdirSync(join(root, "_ssr"))
+      .filter((file) => file.endsWith(".js"))
+      .flatMap((file) =>
+        [...readFileSync(join(root, "_ssr", file), "utf8").matchAll(/import\("\.\/(chunk-\w+\.js)"\)/g)].map((match) => match[1]!),
+      ),
+  );
+  expect(lazy.size).toBe(1);
+  carryChunk = [...lazy][0]!;
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname.startsWith("/_ssr/v1/")) {
+        if (url.pathname.endsWith(`/${carryChunk}`)) {
+          if (carryRefused) return new Response("refused", { status: 500 });
+          if (carryGate) {
+            carryAsked.resolve();
+            await carryGate.promise;
+          }
+        }
         const file = Bun.file(join(root, "_ssr", url.pathname.split("/").at(-1)!));
         return (await file.exists())
           ? new Response(file, { headers: { "content-type": "text/javascript" } })
@@ -123,6 +147,10 @@ afterEach(() => {
   gate?.resolve();
   gate = undefined;
   asked = Promise.withResolvers<void>();
+  carryGate?.resolve();
+  carryGate = undefined;
+  carryRefused = false;
+  carryAsked = Promise.withResolvers<void>();
 });
 afterAll(async () => {
   try {
@@ -247,6 +275,53 @@ test("a field labelled by the page's words carries its typing to the field label
     gate.resolve();
     await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for angebot");
     expect(await field(tab)).toMatchObject({ focused: true, value: "angebot neu", caret: [11, 11] });
+  } finally {
+    await tab.close();
+  }
+});
+
+test("a swap whose carry cannot load commits its page with the focus on the heading, and reports nothing", async () => {
+  const tab = await open("rechnung");
+  const errors = pageErrors(tab);
+  try {
+    carryRefused = true;
+    await tab.evaluate(() => Object.assign(window, { stays: true }));
+    await tab.keyboard.type("angebot");
+    gate = Promise.withResolvers<void>();
+    await tab.keyboard.press("Enter");
+    await asked.promise;
+    await tab.keyboard.type(" neu");
+    gate.resolve();
+    await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for angebot");
+    // the swap committed (no document load), without the carry: the page's words, the heading focused
+    expect(await field(tab)).toMatchObject({ focused: false, value: "angebot" });
+    expect(await tab.evaluate(() => [document.activeElement?.localName, "stays" in window])).toEqual(["h1", true]);
+    expect(errors).toEqual([]);
+  } finally {
+    await tab.close();
+  }
+});
+
+test("a swap a newer one replaced while its carry loaded never commits", async () => {
+  const tab = await open("rechnung");
+  try {
+    carryGate = Promise.withResolvers<void>();
+    await tab.keyboard.type("angebot");
+    const answered = tab.waitForEvent("requestfinished", (request) => new URL(request.url()).searchParams.get("q") === "angebot");
+    await tab.keyboard.press("Enter");
+    await carryAsked.promise;
+    await answered;
+    // the first swap has its page and waits for the carry; a link starts the next one, which commits
+    await tab.evaluate(() => document.getElementById("away")!.click());
+    await tab.waitForFunction(() => document.querySelector("h1")?.textContent === "Results for other");
+    const entries = await tab.evaluate(() => history.length);
+    const loaded = tab.waitForEvent("requestfinished", (request) => request.url().endsWith(`/${carryChunk}`));
+    carryGate.resolve();
+    await loaded;
+    await tab.waitForTimeout(300);
+    expect(
+      await tab.evaluate(() => [document.querySelector("h1")?.textContent, new URL(location.href).searchParams.get("q"), history.length]),
+    ).toEqual(["Results for other", "other", entries]);
   } finally {
     await tab.close();
   }
