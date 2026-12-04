@@ -187,6 +187,8 @@ test("without allowCustom a text no one chose goes back to the last chosen one",
     await page.getByRole("option", { name: "Spedition Haas" }).click();
     await settled(page);
     await field.pressSequentially(" Süd");
+    // Tab twice: past "Leeren", part of the field, out of it
+    await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await settled(page);
     expect(await field.inputValue()).toBe("Spedition Haas");
