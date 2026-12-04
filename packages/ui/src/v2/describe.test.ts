@@ -295,15 +295,21 @@ describe("describeV2", () => {
 // A shortcut holds both keyboards' caps (`Kbd`): the outline names the one the page names (`<html data-k2-keyboard>`),
 // and a button with keycaps by its words alone.
 test("Kbd names the page's keyboard, once; a button with keycaps is named by its words", async () => {
-  const { Button, Kbd } = await import("./index");
-  const markup = renderToString(() => [
-    createComponent(Kbd, { keys: "mod+k" }),
-    createComponent(Button, {
-      get children() {
-        return ["Suchen ", createComponent(Kbd, { keys: "mod+k" })];
+  const { Bar, Button, Kbd } = await import("./index");
+  const markup = renderToString(() =>
+    createComponent(Bar, {
+      get start() {
+        return createComponent(Kbd, { keys: "mod+k" });
+      },
+      get end() {
+        return createComponent(Button, {
+          get children() {
+            return ["Suchen ", createComponent(Kbd, { keys: "mod+k" })];
+          },
+        });
       },
     }),
-  ]);
+  );
   const at = (keyboard?: string) => {
     const window = new Window();
     windows.push(window);
@@ -314,9 +320,9 @@ test("Kbd names the page's keyboard, once; a button with keycaps is named by its
   const other = at();
   expect(other).toContain("[Control K]");
   expect(other).not.toContain("Command K");
-  expect(other).toContain('["Suchen"');
+  expect(other).toContain('["Suchen"]');
   const apple = at("apple");
   expect(apple).toContain("[Command K]");
   expect(apple).not.toContain("Control K");
-  expect(apple).toContain('["Suchen"');
+  expect(apple).toContain('["Suchen"]');
 });

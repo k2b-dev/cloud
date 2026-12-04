@@ -39,11 +39,10 @@ for (const scene of [
       await page.addScriptTag({ content: client });
       await page.waitForFunction(() => window.__k2Mounted === true);
       await settled(page);
-      // wide, nothing folds: the outline names the button by its words and the keycaps by the page's keyboard, once
+      // wide, nothing folds: the outline names the button by its words, without its keycaps
       const outline = await describeV2Page(page, "#root");
-      expect(outline).toContain("[Suchen]");
-      expect(outline).toContain(`[${scene.heard}]`);
-      expect(outline).not.toContain(scene.keyboard === "apple" ? "Steuerung K" : "Befehlstaste K");
+      expect(outline).toContain('["Suchen"]');
+      expect(outline).not.toMatch(/Steuerung|Befehlstaste/);
       expect(await page.getByRole("button", { name: "Weitere Aktionen" }).count()).toBe(0);
       // narrow: the actions fold into "…"
       await page.evaluate(() => document.getElementById("root")?.style.setProperty("width", "360px"));
