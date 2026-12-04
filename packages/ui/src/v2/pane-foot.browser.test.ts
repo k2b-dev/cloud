@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
-import type {} from "../../test/v2-pane-foot.client";
+import type { FootLayout } from "../../test/v2-pane-foot.client";
 import { measureV2Layout } from "./testing";
 
 // A form's buttons at the end of its pane (`Pane foot`, test/v2-pane-foot.client.tsx), in Chromium and WebKit. On a
@@ -29,7 +29,7 @@ afterAll(async () => {
 
 const open = async (
   width: number,
-  flags: { short?: boolean; unsaved?: boolean; layout?: "pane" | "detail" | "hidden" | "split" },
+  flags: { short?: boolean; unsaved?: boolean; layout?: FootLayout },
   run: (page: Page) => Promise<void>,
 ) => {
   const phone = width < 768;
@@ -47,6 +47,8 @@ const open = async (
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
+    // the workspace attaches itself once it mounts, and from then on keeps the mark of the fixed foot
+    await page.locator("[data-k2-ws-live]").waitFor({ state: "attached" });
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
@@ -296,5 +298,175 @@ test("on the phone a field that takes the focus near the end stands above the fo
     const box = await page.getByRole("textbox", { name: "Zahlungsziel", exact: true }).boundingBox();
     const foot = await place(page);
     expect(box!.y + box!.height).toBeLessThanOrEqual(foot.top);
+  });
+});
+
+// ── Several feet: only the last that shows stands fixed (`data-k2-foot-fixed`) ─────────────────────────────────────
+
+/** Every foot of the page in its order: its main button, the mark, whether it shows, and where it stands. */
+const feet = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('[data-slot="foot"]')].map((foot) => {
+      const box = foot.getBoundingClientRect();
+      return {
+        main: foot.querySelector(".k2-btn:last-child")?.textContent?.trim(),
+        fixed: foot.hasAttribute("data-k2-foot-fixed"),
+        shown: foot.getClientRects().length > 0,
+        position: getComputedStyle(foot).position,
+        top: box.top,
+        bottom: box.bottom,
+      };
+    }),
+  );
+
+/**
+ * Scrolled to the end, what stands between the end of the content and the fixed foot, in the scroller that holds the
+ * foot (its nearest ancestor that scrolls): the content is its fields, rows and the buttons of a foot that stays in it.
+ */
+const reach = async (page: Page) => {
+  await toEnd(page);
+  return page.evaluate(() => {
+    const foot = document.querySelector<HTMLElement>("[data-k2-foot-fixed]")!;
+    let scroller: HTMLElement | null = foot.parentElement;
+    while (scroller && !(/auto|scroll/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight + 1))
+      scroller = scroller.parentElement;
+    const scope = scroller ?? document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+    const parts = [...scope.querySelectorAll(".k2-band, .k2-field, .k2-row, [data-slot='foot']:not([data-k2-foot-fixed]) .k2-btn")].filter(
+      (part) => part.getClientRects().length > 0,
+    );
+    const end = Math.max(...parts.map((part) => part.getBoundingClientRect().bottom));
+    return {
+      gap: Math.round(foot.getBoundingClientRect().top - end),
+      atEnd: scroller ? scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 1 : true,
+      onBottom: Math.abs(foot.getBoundingClientRect().bottom - window.innerHeight) <= 1,
+    };
+  });
+};
+
+/** What the workspace takes for the fixed foot: the floating main action, the room under the page and the stack. */
+const stack = (page: Page) =>
+  page.evaluate(() => {
+    const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+    const fab = document.querySelector(".k2-fab");
+    return {
+      fab: fab ? fab.checkVisibility() : false,
+      room: getComputedStyle(workspace).getPropertyValue("--k2-foot-room").trim(),
+      bar: getComputedStyle(workspace).getPropertyValue("--k2-stack-bar").trim(),
+    };
+  });
+
+/** Whether anything from the fixed foot up to the page fades it out. */
+const fixedMasked = (page: Page) =>
+  page.evaluate(() => {
+    let element: Element | null = document.querySelector("[data-k2-foot-fixed]");
+    while (element) {
+      if (getComputedStyle(element).maskImage !== "none") return element.className;
+      element = element.parentElement;
+    }
+    return "none";
+  });
+
+test("on the phone a foot inside a list that gives way to an open detail is not fixed, however deep it stands", async () => {
+  await open(390, { layout: "nested" }, async (page) => {
+    // the form in a split inside the list gives way with the list: no foot shows, so none is fixed
+    expect(await feet(page)).toEqual([expect.objectContaining({ main: "Speichern", fixed: false, shown: false })]);
+    expect(await stack(page)).toEqual({ fab: true, room: "", bar: "" });
+  });
+  // on a wide screen the list shows beside the detail, and its foot is a bar at the end of its form
+  await open(1440, { layout: "nested" }, async (page) => {
+    expect(await feet(page)).toEqual([expect.objectContaining({ main: "Speichern", shown: true, position: "static" })]);
+  });
+});
+
+test("on the phone of two forms one under the other only the last foot is fixed, the first stays at its form's end", async () => {
+  await open(390, { layout: "two" }, async (page) => {
+    const [first, last] = await feet(page);
+    expect(first).toEqual(expect.objectContaining({ main: "Speichern", fixed: false, shown: true, position: "static" }));
+    expect(last).toEqual(expect.objectContaining({ main: "Kontakt speichern", fixed: true, position: "fixed" }));
+    expect((await stack(page)).fab).toBe(false);
+    // the last field of the page, and the first foot's buttons on the way, stand 24 px above the fixed foot
+    expect(await reach(page)).toEqual({ gap: 24, atEnd: true, onBottom: true });
+    expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+    if (shots) await page.screenshot({ path: `${shots}/pane-foot-two-390-end.png` });
+  });
+});
+
+test("on the phone an open detail with a foot around a form with one fixes the detail's, and nothing fades it", async () => {
+  await open(390, { layout: "outer" }, async (page) => {
+    const [inner, outer] = await feet(page);
+    expect(inner).toEqual(expect.objectContaining({ main: "Kontakt speichern", fixed: false, shown: true, position: "static" }));
+    expect(outer).toEqual(expect.objectContaining({ main: "Speichern", fixed: true, position: "fixed" }));
+    // no column on the way up fades the foot: neither the detail's nor the one of the split inside it
+    expect(await fixedMasked(page)).toBe("none");
+    expect(await reach(page)).toEqual({ gap: 24, atEnd: true, onBottom: true });
+    expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+  });
+});
+
+test("on the phone a sheet with a foot over a page with one fixes the sheet's, and its last field stays reachable", async () => {
+  await open(390, { layout: "sheet" }, async (page) => {
+    await page.locator('.k2-pane[data-phone="sheet"]').waitFor();
+    await settled(page);
+    const all = await feet(page);
+    expect(all.find((foot) => foot.main === "Speichern")).toEqual(expect.objectContaining({ fixed: true, position: "fixed" }));
+    expect(all.find((foot) => foot.main === "Liste speichern")).toEqual(expect.objectContaining({ fixed: false, position: "static" }));
+    // the sheet scrolls on its own: its end keeps the room above the foot
+    expect(await reach(page)).toEqual({ gap: 24, atEnd: true, onBottom: true });
+    if (shots) await page.screenshot({ path: `${shots}/pane-foot-sheet-390-end.png` });
+  });
+});
+
+test("on the phone the mark moves when a detail with a foot opens and closes, and when a pane is hidden", async () => {
+  await open(390, { layout: "toggle" }, async (page) => {
+    const fixed = async () => (await feet(page)).filter((foot) => foot.fixed).map((foot) => foot.main);
+    expect(await fixed()).toEqual(["Speichern"]);
+    // the detail is the phone's page: the form gives way, and the detail's foot stands fixed
+    await page.evaluate(() => window.__foot.detail(true));
+    await settled(page);
+    expect(await fixed()).toEqual(["Kontakt speichern"]);
+    // its short form ends well above the foot
+    const detail = await reach(page);
+    expect(detail.gap).toBeGreaterThanOrEqual(24);
+    expect(detail.onBottom).toBe(true);
+    await page.evaluate(() => window.__foot.detail(false));
+    await settled(page);
+    expect(await fixed()).toEqual(["Speichern"]);
+    expect((await stack(page)).fab).toBe(false);
+  });
+  await open(390, { layout: "two" }, async (page) => {
+    const fixed = async () => (await feet(page)).filter((foot) => foot.fixed).map((foot) => foot.main);
+    // the last pane hidden in place: the first form's foot stands fixed until it shows again
+    await page.evaluate(() => document.querySelector('.k2-pane[aria-label="Ansprechpartner"]')!.toggleAttribute("hidden", true));
+    await settled(page);
+    expect(await fixed()).toEqual(["Speichern"]);
+    // the room under the page moves to the first form's pane (the hidden pane's line before it stays, 1 px)
+    const first = await reach(page);
+    expect(first.gap).toBeGreaterThanOrEqual(24);
+    expect(first).toEqual(expect.objectContaining({ atEnd: true, onBottom: true }));
+    await page.evaluate(() => document.querySelector('.k2-pane[aria-label="Ansprechpartner"]')!.toggleAttribute("hidden", false));
+    await settled(page);
+    expect(await fixed()).toEqual(["Kontakt speichern"]);
+  });
+});
+
+test("the mark follows the window from wide to phone and back", async () => {
+  await open(1440, { layout: "toggle" }, async (page) => {
+    await page.evaluate(() => window.__foot.detail(true));
+    await settled(page);
+    // beside each other both forms show: the detail's foot is the last; on a wide screen the mark changes nothing
+    const wide = await feet(page);
+    expect(wide.map((foot) => [foot.main, foot.fixed, foot.position])).toEqual([
+      ["Speichern", false, "static"],
+      ["Kontakt speichern", true, "static"],
+    ]);
+    await page.setViewportSize({ width: 390, height: 800 });
+    await settled(page);
+    expect((await feet(page)).map((foot) => [foot.main, foot.fixed, foot.shown])).toEqual([
+      ["Speichern", false, false],
+      ["Kontakt speichern", true, true],
+    ]);
+    await page.evaluate(() => window.__foot.detail(false));
+    await settled(page);
+    expect((await feet(page)).map((foot) => [foot.main, foot.fixed, foot.position])).toEqual([["Speichern", true, "fixed"]]);
   });
 });

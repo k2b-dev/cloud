@@ -1,0 +1,69 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { createComponent, type JSX } from "solid-js";
+import { renderToString } from "solid-js/web";
+import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
+
+// Which foot the server's markup fixes on the phone (`Pane foot`, `data-k2-foot-fixed`): the pane decides it from what
+// it knows while it renders, so the first picture is the live one and nothing moves when the page comes alive. The
+// browser keeps the mark right afterwards (pane-foot.browser.test.ts).
+
+const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-pane-foot-"));
+registerSsrTestPlugin({ dev: true, rootDir: root });
+process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+
+const { Button, Pane } = await import("./index");
+type Props = Parameters<typeof Pane>[0];
+const pane = (props: Props) => createComponent(Pane, props);
+/** The feet of the markup in its order, each with whether it is the fixed one. */
+const feet = (render: () => JSX.Element) =>
+  [...renderToString(render).matchAll(/<div([^>]*data-slot="foot"[^>]*)>[\s\S]*?k2-btn-label[^>]*>([^<]+)/g)].map(
+    ([, attributes, label]) => ({ label, fixed: attributes?.includes("data-k2-foot-fixed") ?? false }),
+  );
+const foot = (label: string) => createComponent(Button, { children: label });
+
+test("the server fixes the foot of a form's pane", () => {
+  expect(feet(() => pane({ label: "Neuer Lieferant", foot: foot("Speichern") }))).toEqual([{ label: "Speichern", fixed: true }]);
+  // a pane without a foot has none
+  expect(feet(() => pane({ label: "Lieferanten" }))).toEqual([]);
+});
+
+test("the server fixes the outer foot of panes inside each other, and none of a task for a wide screen", () => {
+  const nested = () =>
+    pane({
+      label: "Neuer Lieferant",
+      foot: foot("Speichern"),
+      get children() {
+        return pane({ label: "Ansprechpartner", foot: foot("Kontakt speichern") });
+      },
+    });
+  expect(feet(nested)).toEqual([
+    { label: "Kontakt speichern", fixed: false },
+    { label: "Speichern", fixed: true },
+  ]);
+  expect(feet(() => pane({ label: "Tabelle einrichten", wideOnly: "Am Computer einrichten", foot: foot("Speichern") }))).toEqual([
+    { label: "Speichern", fixed: false },
+  ]);
+});
+
+test("the server fixes the foot of a sheet over a page whose pane has a foot", () => {
+  const sheet = () =>
+    pane({
+      label: "Lieferanten",
+      foot: foot("Liste speichern"),
+      get children() {
+        return pane({
+          label: "Neuer Lieferant",
+          detail: true,
+          phone: "sheet",
+          back: { label: "Lieferanten", href: "#" },
+          foot: foot("Speichern"),
+        });
+      },
+    });
+  // the page's pane does not know of the sheet when it marks its foot; the browser takes that mark (the page's foot
+  // stands under the sheet, so nothing on screen moves)
+  expect(feet(sheet).find((each) => each.label === "Speichern")).toEqual({ label: "Speichern", fixed: true });
+});

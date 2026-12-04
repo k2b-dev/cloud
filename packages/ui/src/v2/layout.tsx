@@ -29,6 +29,7 @@ import { ActionButton, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { refreshFeet } from "./foot-fixed";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
@@ -616,8 +617,6 @@ type SplitEntry = {
   readonly need: number;
   /** A detail (`Pane detail`): its room is the workspace's declared `detail`, open or closed. */
   readonly detail: boolean;
-  /** A detail that opens as a sheet on the phone (`phone="sheet"`): what it belongs to stays the page behind it. */
-  readonly sheet?: boolean;
   element?: HTMLElement;
   /** The pane's width in px while its grip has moved it. */
   size?: Accessor<number | undefined>;
@@ -631,6 +630,11 @@ const emptyDetail: SplitEntry = { need: 0, detail: true };
 const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
 const ContextualContext = createContext<Accessor<boolean>>();
+/**
+ * Inside a pane that has a foot of its own, or gives way on the phone (`wideOnly`): a foot in here is never the one
+ * that stands fixed. The pane around it has the later foot, or takes this one with it.
+ */
+const FootInsideContext = createContext(false);
 
 export type PaneProps = {
   /** The head of this column: a `Bar` (56 px; 52 px for a reader beside a list) or `Tabs`. */
@@ -756,13 +760,16 @@ export type PaneProps = {
    * The buttons that end a form with a page of its own, the main one last, such as "Abbrechen" and "Speichern", as in
    * a dialog's foot. On a wide screen they stand in a bar at the end of the content. On the phone (under 768 px) the bar
    * stands fixed at the bottom of the window across its whole width, above the safe area, whatever scrolls (the
-   * column, or the page of a split), its buttons 48 px high and the main one taking the room the others leave. The page
-   * keeps 24 px and the bar free under its end and a field that takes the focus scrolls above the bar, so the bar covers
-   * nothing; toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar, which stays on the
-   * window's bottom. Its main action is the page's one: while a pane shows a foot, the `Workspace primary` does not
-   * float on the phone; a foot of a column that gives way to an open detail does not count. The author decides: a form whose main action
-   * must stay in reach takes a foot; a short one may end in a plain `Bar`. A form whose foot saves needs no
-   * `UnsavedBar`; where a pane has both, the bar stands 8 px above the foot on the phone.
+   * column, the page of a split, a sheet), its buttons 48 px high and the main one taking the room the others leave. The
+   * page keeps 24 px and the bar free under its end and a field that takes the focus scrolls above the bar, so the bar
+   * covers nothing; toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar, which stays on the
+   * window's bottom. Where a page shows several feet (panes one under the other, a pane inside a pane), only the last
+   * one stands fixed, and one in an open sheet before those of the page behind it; the others stay bars at the end of
+   * their panes. A foot of a column that gives way on the phone (to an open detail, as a task for a wide screen) does
+   * not count. The fixed foot's main action is the page's one: the `Workspace primary` does not float on the phone
+   * while it shows. The author decides: a form whose main action must
+   * stay in reach takes a foot; a short one may end in a plain `Bar`. A form whose foot saves needs no `UnsavedBar`;
+   * where a pane has both, the bar stands 8 px above the fixed foot on the phone.
    */
   foot?: JSX.Element;
   /** Bands, rows, sections; the pane pads nothing. */
@@ -805,9 +812,6 @@ export const Pane = (incoming: PaneProps) => {
     get detail() {
       return props.detail === true;
     },
-    get sheet() {
-      return props.phone === "sheet";
-    },
     size,
     resize: setSize,
   };
@@ -831,16 +835,26 @@ export const Pane = (incoming: PaneProps) => {
   const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
-  // The content is made first, also on the server: its floating bars tell the pane which of them shows before the
+  const foot = resolveChildren(() => props.foot);
+  // Of the feet that show on the phone, the last in the page's order stands fixed (`data-k2-foot-fixed`, foot-fixed.ts);
+  // a sheet stands over the page, so its feet come before those of the page behind it. What the pane knows while it
+  // renders decides the server's picture and the first one in the browser alike: a foot inside a pane with a foot, or
+  // in a task for a wide screen, never stands fixed, unless a sheet stands between them. Panes after this one (a second
+  // foot beside it, a detail that hides its column) are not known yet; the workspace moves the mark once it is attached.
+  const opensSheet = props.detail === true && props.phone === "sheet" && props.back !== undefined;
+  const inside = useContext(FootInsideContext) && !opensSheet;
+  const fixedAtFirst = Boolean(foot()) && !props.wideOnly && !inside;
+  // The content is made next, also on the server: its floating bars tell the pane which of them shows before the
   // status row (which may take what is chosen) is made, so the server's picture is the live one.
   const content = resolveChildren(() => (
     <ColumnsContext.Provider value={undefined}>
       <PaneFloatContext.Provider value={float}>
-        <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+        <FootInsideContext.Provider value={inside || Boolean(foot()) || Boolean(props.wideOnly)}>
+          <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+        </FootInsideContext.Provider>
       </PaneFloatContext.Provider>
     </ColumnsContext.Provider>
   ));
-  const foot = resolveChildren(() => props.foot);
   const status = resolveChildren(() => (
     <PaneFloatContext.Provider value={float}>
       <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
@@ -924,6 +938,18 @@ export const Pane = (incoming: PaneProps) => {
       stop?.();
     });
   });
+  // A pane that comes or goes, or a foot that does, may change which foot stands fixed: the workspace measures again.
+  onMount(() => {
+    const workspace = section?.closest<HTMLElement>("[data-k2-workspace]");
+    if (!workspace) return;
+    createEffect(
+      on(
+        () => Boolean(foot()),
+        () => refreshFeet(workspace),
+      ),
+    );
+    onCleanup(() => refreshFeet(workspace));
+  });
   // A detail appears because something opened it, which then has the focus (the row). When the detail goes while the
   // focus is in it (its way back, its close button), the focus returns there instead of falling to the page.
   onMount(() => {
@@ -996,9 +1022,10 @@ export const Pane = (incoming: PaneProps) => {
         {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
         <Show when={rolls()}>{slots()}</Show>
         {content()}
-        {/* the form's buttons, in the column after its content: on the phone it stays on the column's bottom (`foot`) */}
+        {/* the form's buttons, in the column after its content: on the phone the one marked stays on the window's
+            bottom (`foot`); the mark is the first picture's, the workspace keeps it right after (foot-fixed.ts) */}
         <Show when={foot()}>
-          <div class="k2-slot" data-slot="foot">
+          <div class="k2-slot" data-slot="foot" data-k2-foot-fixed={fixedAtFirst ? "" : undefined}>
             <div class="k2-bar">
               <div class="k2-bar-end">{foot()}</div>
             </div>
@@ -1224,9 +1251,6 @@ const SplitBody = (props: {
         data-k2-part="Pane.Split"
         data-k2-split={rule() === undefined ? undefined : id}
         data-context={room() === undefined ? undefined : ""}
-        // an open detail is the phone's page and the other panes give way there: what of theirs floats (a `Pane foot`)
-        // takes no room of the page's floating stack (v2.css); registered while the panes rendered, as `room`
-        data-detail-page={props.entries.some((entry) => entry.detail && !entry.sheet) ? "" : undefined}
       >
         <For each={panes()}>
           {(pane, index) => (

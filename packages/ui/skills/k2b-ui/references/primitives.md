@@ -265,10 +265,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   the main one taking the room the others leave. The page keeps 24 px and
   the bar free under its end, and a field that takes the focus scrolls
   above the bar, so the bar covers nothing; a toast or a `ProgressTray`
-  stands 8 px above it. An on-screen keyboard covers the bar. Its main
-  action is the page's one: while a pane shows a foot, `Workspace primary`
-  does not float; the foot of a column that gives way to an open detail
-  does not count. The author decides: a form whose main action must stay in reach
+  stands 8 px above it. An on-screen keyboard covers the bar. Where the
+  phone shows several feet (panes one under the other, a pane inside a
+  pane), only the last one stands fixed, and one in an open sheet before
+  those of the page behind it; the others stay bars at the end of their
+  panes. The foot of a column that gives way to an open detail
+  does not count. The fixed foot's main action is the page's one: while it
+  shows, `Workspace primary` does not float. The author decides: a form whose main action must stay in reach
   takes a `foot`; there is no rule that counts fields. A form whose foot
   saves needs no `UnsavedBar`. Where a pane has both, the bar stands 8 px
   above the foot on the phone, and in the pane's room under the column on a

@@ -1,4 +1,4 @@
-import { createSignal, For, type JSX } from "solid-js";
+import { createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import { Band, Bar, Button, Field, Input, List, Pane, ProgressTray, Row, Text, UnsavedBar, useToast, Workspace } from "../src/v2";
@@ -8,16 +8,22 @@ import { Band, Bar, Button, Field, Input, List, Pane, ProgressTray, Row, Text, U
 // `__footShort` keeps two fields, so the content ends high in the column; `__footUnsaved` adds an UnsavedBar with one
 // change to the form's pane; `__footLayout` places the form: alone in its pane (`pane`), as the open detail beside a
 // list (`detail`), in a list's pane while a detail without a foot is open (`hidden`: on the phone the list gives way),
-// or in a split beside another pane, one under the other on the phone (`split`). Hooks on `window` show a toast and a
-// ProgressTray.
+// or in a split beside another pane, one under the other on the phone (`split`). Layouts with several feet, of which
+// the phone fixes only the last that shows: a form in a split inside a list that gives way to an open detail without
+// a foot (`nested`); two forms one under the other (`two`); an open detail with a foot around a split whose first pane
+// has one too (`outer`); a list with a foot and, in a split inside the page's pane, a sheet with a long form and its
+// foot (`sheet`); a form whose detail with a foot opens and closes (`toggle`). Hooks on `window` show a toast and a
+// ProgressTray, and open the detail of `toggle`.
+
+export type FootLayout = "pane" | "detail" | "hidden" | "split" | "nested" | "two" | "outer" | "sheet" | "toggle";
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __footShort?: boolean;
     __footUnsaved?: boolean;
-    __footLayout?: "pane" | "detail" | "hidden" | "split";
-    __foot: { toast: () => void; tray: (on: boolean) => void };
+    __footLayout?: FootLayout;
+    __foot: { toast: () => void; tray: (on: boolean) => void; detail: (on: boolean) => void };
   }
 }
 
@@ -38,19 +44,20 @@ const root = document.getElementById("root");
 if (!root) throw new Error("pane-foot: #root is missing");
 render(() => {
   const [tray, setTray] = createSignal(false);
-  window.__foot = { toast: () => undefined, tray: setTray };
-  const foot = () => (
+  const [detail, setDetail] = createSignal(false);
+  window.__foot = { toast: () => undefined, tray: setTray, detail: setDetail };
+  const foot = (main = "Speichern") => (
     <>
       <Button>Abbrechen</Button>
       <Button variant="primary" type="submit">
-        Speichern
+        {main}
       </Button>
     </>
   );
-  const form = () => (
+  const form = (fields = names) => (
     <>
       <Band>
-        <For each={names}>
+        <For each={fields}>
           {(name) => (
             <Field name={name} label={name}>
               <Input value="" />
@@ -84,7 +91,83 @@ render(() => {
       {children}
     </List>
   );
+  const contact = ["Vorname", "Nachname", "Durchwahl", "Mobil"];
   const content = (): JSX.Element => {
+    if (layout === "nested")
+      return (
+        <Pane.Split>
+          <Pane label="Lieferanten" width={{ min: 320, default: 400 }}>
+            <Pane.Split>
+              <Pane label="Neuer Lieferant" foot={foot()}>
+                {form()}
+              </Pane>
+              <Pane label="Zuletzt">{list()}</Pane>
+            </Pane.Split>
+          </Pane>
+          <Pane detail label="Holzhandel Brandt" back={{ label: "Lieferanten", href: "#" }}>
+            <Band>
+              <Text type="body">Holzhandel Brandt liefert seit 2019 Bretter und Leisten.</Text>
+            </Band>
+            {floating()}
+          </Pane>
+        </Pane.Split>
+      );
+    if (layout === "two")
+      return (
+        <Pane.Split>
+          <Pane label="Neuer Lieferant" foot={foot()}>
+            {form()}
+          </Pane>
+          <Pane label="Ansprechpartner" foot={foot("Kontakt speichern")}>
+            {form(contact)}
+            {floating()}
+          </Pane>
+        </Pane.Split>
+      );
+    if (layout === "outer")
+      return (
+        <Pane.Split>
+          <Pane label="Lieferanten" width={{ min: 320, default: 400 }}>
+            {list()}
+          </Pane>
+          <Pane detail label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()}>
+            <Pane.Split>
+              <Pane label="Ansprechpartner" foot={foot("Kontakt speichern")}>
+                {form(contact)}
+              </Pane>
+              <Pane label="Zuletzt">{list()}</Pane>
+            </Pane.Split>
+            {form()}
+            {floating()}
+          </Pane>
+        </Pane.Split>
+      );
+    if (layout === "sheet")
+      return (
+        <Pane label="Lieferanten" foot={foot("Liste speichern")}>
+          <Pane.Split>
+            <Pane label="Lieferanten">{list()}</Pane>
+            <Pane detail phone="sheet" label="Neuer Lieferant" back={{ label: "Lieferanten", href: "#" }} foot={foot()}>
+              {form()}
+              {floating()}
+            </Pane>
+          </Pane.Split>
+        </Pane>
+      );
+    if (layout === "toggle")
+      return (
+        <Pane.Split>
+          <Pane label="Neuer Lieferant" width={{ min: 320, default: 400 }} foot={foot()}>
+            {form()}
+            {floating()}
+          </Pane>
+          <Show when={detail()}>
+            <Pane detail label="Ansprechpartner" back={{ label: "Neuer Lieferant", href: "#" }} foot={foot("Kontakt speichern")}>
+              {form(contact)}
+            </Pane>
+          </Show>
+        </Pane.Split>
+      );
     if (layout === "detail")
       return (
         <Pane.Split>
@@ -131,7 +214,7 @@ render(() => {
   return (
     <LocaleProvider locale="de">
       <Workspace
-        detail={layout === "detail" || layout === "hidden" ? true : undefined}
+        detail={["detail", "hidden", "nested", "outer", "toggle"].includes(layout) ? true : undefined}
         head={<Bar start={<Text type="body">Neuer Lieferant</Text>} />}
         primary={{ label: "Neuer Lieferant", icon: "plus", onClick: () => undefined }}
       >
