@@ -153,8 +153,9 @@ with database writes.
 
 An isolated PostgreSQL 17.11 run with 10,000 mailboxes and 50,000 open lock
 drafts completed the switch in 1.134 seconds. `meterSql()` counted 100
-nonempty batches, one terminal probe, 101 transactions and 908 statements
-(including BEGIN/COMMIT). The longest transaction was 37 ms, measured from
+nonempty batches, one terminal probe, 101 transactions and 908 migration statements
+(including BEGIN/COMMIT). Its completion log adds one INSERT, for 909 statements
+when the meter drains all writes. The longest transaction was 37 ms, measured from
 PostgreSQL statement timestamps through COMMIT completion at 1 ms resolution.
 This measures the setting migration after schema and log preparation.
 
