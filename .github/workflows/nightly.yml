@@ -275,8 +275,10 @@ jobs:
       - name: Boot Mail v2 nine times per state
         run: bun test ./packages/mail/src/frontend/mail-v2-boot-budget.test-fixture.ts
       - if: always() && matrix.browser == 'webkit'
+        timeout-minutes: 1
+        continue-on-error: true
         run: |
-          docker logs playwright 2>&1 | tail -50
+          docker logs --tail 50 playwright 2>&1
           docker rm --force playwright
 
   nats-cluster:
