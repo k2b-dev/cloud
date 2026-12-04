@@ -43,9 +43,10 @@ export type MenuLevelParts = {
   /**
    * Makes an element that is already on the page the menu's context area: a right-click or a long press opens the
    * menu at the pointer, Shift+F10 and the context menu key at the element. Core attaches its own listeners, so the
-   * area needs no wrapper element. While `skip` says so, the area keeps the browser's own menu and no long press. The
-   * area takes none of core's open marks: the thing whose menu is open marks itself (`data-menu-open`), since an area
-   * may hold many things, and a row's own `data-open` means that it opens something. Returns the function that lets go.
+   * area needs no wrapper element and carries `data-k2-context`. While `skip` says so, the area keeps the browser's own
+   * menu and no long press. The area takes none of core's open marks: the thing whose menu is open marks itself
+   * (`data-menu-open`), since an area may hold many things, and a row's own `data-open` means that it opens something.
+   * Returns the function that lets go.
    */
   bindContext: (element: HTMLElement, skip?: () => boolean) => () => void;
   /** A submenu of this level. Call it in a component under this level's popup. */
@@ -165,7 +166,13 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
           return skip?.() ?? false;
         },
       };
-      return bindSlot(handle, "context-trigger", props, element, ["data-open", "data-closed", "data-disabled"]);
+      // marked, so a table around it leaves its presses to it (`RowsMenu`)
+      element.setAttribute("data-k2-context", "");
+      const unbind = bindSlot(handle, "context-trigger", props, element, ["data-open", "data-closed", "data-disabled"]);
+      return () => {
+        unbind();
+        element.removeAttribute("data-k2-context");
+      };
     },
     useSubmenu: () =>
       levelParts(
