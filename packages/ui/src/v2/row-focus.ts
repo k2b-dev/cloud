@@ -1,4 +1,18 @@
+import { i18n } from "@k2b/stdlib";
+import { useLocale } from "../intl/locale";
 import { announce } from "./announce";
+
+// The words live with the lists that say them, not in the catalogue every island loads.
+const messages = /* @__PURE__ */ i18n.define({
+  baseLocale: "en",
+  messages: { en: { left: "No entries left." }, de: { left: "Keine Einträge mehr." } },
+});
+
+/** What a list says when its last row went, in the page's language: read where the list is drawn, for `left`. */
+export const useRowFocusLeft = () => {
+  const locale = useLocale();
+  return () => messages.resolve([locale()]).t.left;
+};
 
 /** What can hold the focus in a row. */
 const controls = "a[href], button, input, select, textarea, [tabindex]";

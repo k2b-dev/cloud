@@ -23,7 +23,6 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { useLocale } from "../intl/locale";
-import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
@@ -36,7 +35,7 @@ import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
-import { keepRowFocus } from "./row-focus";
+import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderRows, PlaceholderValue } from "./states";
 import type { TypeRole } from "./tokens";
@@ -402,14 +401,14 @@ const keepPlace = (list: HTMLElement) => {
 /** Rows one under the other. (Selection, keyboard and drag come with the behaviour layer.) */
 export const List = (props: ListProps) => {
   let list: HTMLDivElement | undefined;
-  const t = useUiMessages();
+  const left = useRowFocusLeft();
   onMount(() => {
     if (!list) return;
     keepPlace(list);
     // a table's phone rows are the table's to hand on: it knows its data and its empty state
     const rows = list;
     if (!rows.closest(".k2-table-phone"))
-      onCleanup(keepRowFocus(rows, { rows: () => rows.querySelectorAll<HTMLElement>(":scope > .k2-row"), left: () => t().noEntriesLeft }));
+      onCleanup(keepRowFocus(rows, { rows: () => rows.querySelectorAll<HTMLElement>(":scope > .k2-row"), left }));
   });
   return (
     <div
@@ -1184,7 +1183,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     onCleanup(() => observer.disconnect());
   };
   const t = useTreeMessages();
-  const ui = useUiMessages();
+  const left = useRowFocusLeft();
   const said = useBehaviorMessages();
   const grid = () => selection() !== undefined || props.sticky === true;
   // A touch on the head gives its column grips a target of a fingertip until a touch or a click lands elsewhere; a tap
@@ -1958,7 +1957,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           ...(body?.querySelectorAll<HTMLElement>(":scope > tr:not(.k2-virtual-gap, [data-loading], [data-more], [data-group])") ?? []),
           ...(phoneBody?.querySelectorAll<HTMLElement>(":scope > .k2-list > :is(.k2-row, .k2-virtual-item)") ?? []),
         ],
-        left: () => ui().noEntriesLeft,
+        left,
         home: (parent) => (emptied?.isConnected ? emptied : parent?.closest<HTMLElement>("table, .k2-list")),
         // a windowed table keeps its focused row however far it scrolled: the neighbour comes from the data
         data: {
