@@ -11348,23 +11348,22 @@
 }
 /* A host's bar shows under 48rem (Cloud's phone bar, `global.css`). With a larger browser font 48rem is wider than
    768px: between the two that bar stands above a wide layout, so a hosted workspace leaves its menu button and its
-   head's search to it, as on the phone, instead of offering both twice. The search stays in reach of the bar's focus. */
-@media (min-width: 768px) {
-  @media not all and (min-width: 48rem) {
-    .k2-ui .k2-ws:is(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main {
-      --k2-ws-toggle: none;
-      --k2-ws-drawer: 0;
-    }
-    .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      margin: -1px;
-      padding: 0;
-      border: 0;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
+   head's search to it, as on the phone, instead of offering both twice. The search stays in reach of the bar's focus.
+   Under 768px the phone's own rules give the same. */
+@media not all and (min-width: 48rem) {
+  .k2-ui .k2-ws:is(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main {
+    --k2-ws-toggle: none;
+    --k2-ws-drawer: 0;
+  }
+  .k2-ui[data-k2-host-search] [data-slot="head"] > .k2-bar > .k2-bar-end > .k2-input[data-search]:not(:focus-within, [data-filled], [data-held]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 @media not all and (min-width: 768px) {

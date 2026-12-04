@@ -116,6 +116,8 @@ export function AppLaunchpadButton(props: AppLaunchpadContext & { variant: "rail
         type="button"
         class="layout-header-title-menu"
         aria-haspopup="dialog"
+        // the host's button for a v2 page's navigation: a drawer that closes because this bar took it hands its focus here
+        data-k2-host-navigation-button=""
         onClick={open}
         aria-busy={action.busy() ? "true" : undefined}
       >

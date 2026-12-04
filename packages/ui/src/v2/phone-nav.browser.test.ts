@@ -178,6 +178,53 @@ for (const marker of ["data-k2-host-navigation", "data-k2-host-search", "data-k2
         20_000,
       );
 
+// The drawer is open with the focus in it, and the window narrows past 48rem: the host's bar takes the navigation, the
+// workspace's menu button leaves and the drawer closes. The focus goes to the host's own button for the navigation
+// (`data-k2-host-navigation-button`), not to the sidebar that no longer shows.
+for (const { font, from, to } of [
+  { font: 20, from: 1000, to: 900 },
+  { font: 12, from: 700, to: 560 },
+])
+  test.skipIf(browserName === "webkit")(
+    `${from} to ${to}px with a ${font} px browser font: the drawer that closes for the host's bar hands its focus to the host's button`,
+    async () => {
+      const page = await browser.newPage({ viewport: { width: from, height: 900 } });
+      page.setDefaultTimeout(2000);
+      const errors = pageErrors(page);
+      try {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Page.setFontSizes", { fontSizes: { standard: font } });
+        await page.route("http://phone-nav.test/**", (route) => {
+          const path = new URL(route.request().url()).pathname;
+          return path === "/"
+            ? route.fulfill({
+                contentType: "text/html",
+                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:48px 0 0;display:flex}</style></head><body class="k2-ui" data-k2-host-navigation><button data-k2-host-navigation-button aria-label="Bar">Navigation</button><div id="root">${markup}</div></body></html>`,
+              })
+            : route.fulfill({ path: resolve(dist, `.${path}`) });
+        });
+        await page.goto("http://phone-nav.test/");
+        await page.evaluate(() => document.fonts.ready);
+        await page.addScriptTag({ content: client });
+        await page.waitForFunction(() => window.__mounted === true);
+        await settled(page);
+        await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
+        const panel = page.getByRole("dialog", { name: "Seitenleiste", exact: true });
+        await panel.waitFor();
+        await panel.locator("a[href], button").first().focus();
+        expect(await panel.evaluate((panel) => panel.contains(document.activeElement))).toBe(true);
+        await page.setViewportSize({ width: to, height: 900 });
+        await panel.waitFor({ state: "detached" });
+        await settled(page);
+        expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Bar");
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    20_000,
+  );
+
 for (const state of ["collapsible", "collapsed"] as const)
   for (const width of [1024, 390, 320])
     test(`${width}px: the menu button covers nothing of the head of a ${state} workspace with the rail, before and after mounting`, async () => {
