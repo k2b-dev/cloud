@@ -34,6 +34,42 @@ sockets on every node. There is no periodic access query. Deploy the matching
 Core identity-event support and browser assets with Mail. Existing tabs that
 cannot resume retain their local input and request reopening.
 
+## External body edits
+
+Applying a signature or template preserves unchanged shared text and concurrent
+peer edits. Device pauses no longer consume an editing deadline. Typing continues
+through the shared editor without this diff search.
+
+Mail bounds complex external edits by work: after trimming identical edges,
+search considers at most 128 inserted/deleted code points and at most the longer
+remaining text length plus 8,192 character comparisons. Pure insertions or
+deletions need no search. Both inputs retain the 2 Mi UTF-16 schema bound.
+If the search is exhausted, no body or header changes: the composer keeps the
+proposal for copying, discarding or retrying after reducing the change. It never
+falls back to replacing a broad shared span.
+
+To repeat the CPU and wall-clock measurements:
+
+```sh
+bun packages/mail/scripts/measure-draft-body-diff.ts
+```
+
+Five warmed Bun 1.4.4 samples produced these medians (milliseconds):
+
+| Text size | Signature, wall / CPU | Disjoint small edits, wall / CPU | Refused replacement, wall / CPU |
+| --- | --- | --- | --- |
+| 4 Ki | 0.11 / 0.11 | 0.54 / 0.75 | 2.17 / 2.27 |
+| 64 Ki | 0.25 / 0.25 | 3.50 / 3.57 | 3.24 / 3.24 |
+| 2 Mi | 2.61 / 2.61 | 183.38 / 198.56 | 89.02 / 101.65 |
+
+The 128-step search left typical small inputs below one frame in this measurement;
+linear tokenization and reconstruction of distant edits at the schema maximum
+still block synchronously. The largest observed disjoint-edit sample was 202.33 ms;
+the former timed algorithm had a 133.34 ms median for that case. These are process
+measurements, including GC/JIT CPU, rather than a phone latency guarantee. A physical
+slow phone was not measured. The work bound makes acceptance independent of load;
+it does not guarantee completion within one frame on every device.
+
 ## Upgrade and switch back to lock
 
 The one-time upgrade has the same draft-mode semantics as an administrator's

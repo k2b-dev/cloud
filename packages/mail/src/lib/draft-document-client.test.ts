@@ -135,10 +135,20 @@ for (const peerId of [1, 1000]) {
 test("an exhausted external diff budget leaves every original text identity untouched", () => {
   const doc = createDraftDocument(content);
   const original = Y.encodeStateAsUpdate(doc);
+  try {
+    expect(() => spliceDraftText(doc.getText(DRAFT_BODY), "Ж".repeat(256))).toThrow("editing budget");
+    expect(Y.encodeStateAsUpdate(doc)).toEqual(original);
+  } finally {
+    doc.destroy();
+  }
+});
+
+test("small external edits survive a diff-clock stall and preserve emoji boundaries", () => {
+  const doc = createDraftDocument(content);
   const clock = spyOn(Date, "now").mockReturnValueOnce(0).mockReturnValue(1000);
   try {
-    expect(() => spliceDraftText(doc.getText(DRAFT_BODY), "Entirely different body")).toThrow("editing budget");
-    expect(Y.encodeStateAsUpdate(doc)).toEqual(original);
+    spliceDraftText(doc.getText(DRAFT_BODY), content.body.replace("🌍", "🌎") + "\nSignature");
+    expect(readDraftDocument(doc).body).toBe(content.body.replace("🌍", "🌎") + "\nSignature");
   } finally {
     clock.mockRestore();
     doc.destroy();
