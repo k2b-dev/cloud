@@ -1114,11 +1114,14 @@ describe("MailComposer robustness", () => {
       const response = Promise.withResolvers<Response>();
       let openingSignal: AbortSignal | undefined;
       let reads = 0;
+      let copyReads = 0;
+      const openings: Array<{ path: string; input: unknown }> = [];
       globalThis.fetch = Object.assign(
         async (input: RequestInfo | URL, init?: RequestInit) => {
           const request = input instanceof Request ? input : new Request(new URL(String(input), "http://localhost"), init);
           const path = new URL(request.url).pathname;
-          if (path.endsWith("/recovery-copies"))
+          if (path.endsWith("/recovery-copies")) {
+            copyReads++;
             return Response.json([
               {
                 id: "10000000-0000-4000-8000-000000000001",
@@ -1128,8 +1131,10 @@ describe("MailComposer robustness", () => {
                 createdBy: { kind: "user", userId: "Usr001" },
               },
             ]);
+          }
           if (path.endsWith("/restore")) {
             openingSignal = request.signal;
+            openings.push({ path, input: await request.json() });
             return response.promise;
           }
           if (path.endsWith("/drafts/Draft1") && request.method === "GET") {
@@ -1151,6 +1156,7 @@ describe("MailComposer robustness", () => {
           Array.from(dom.root.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
             button.textContent?.includes("Open as a new draft"),
           );
+        expect(copyReads, "copies load only after the explicit action").toBe(0);
         action()!.click();
         await waitFor(() => Boolean(openingSignal));
         const socket = OfflineWebSocket.instances.at(-1)!;
@@ -1166,6 +1172,10 @@ describe("MailComposer robustness", () => {
         socket.message({ t: "event", id: "1", cursor: "s6t.mail.6", data: { conversationId: null } });
         await waitFor(() => dom.root.textContent?.includes(`Refresh ${previousReads + 1}`) ?? false);
         expect(dom.root.querySelector('[role="alert"]')?.textContent).toContain("Saved copy is still available");
+        action()!.click();
+        await waitFor(() => openings.length === 2 && action()?.disabled === false);
+        expect(copyReads, "retry keeps the explicit selection across live updates").toBe(1);
+        expect(openings[1]).toEqual(openings[0]);
       } finally {
         response.resolve(Response.json(closed));
       }
