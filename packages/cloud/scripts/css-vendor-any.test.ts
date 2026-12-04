@@ -96,6 +96,12 @@ describe("dropVendorAnyCopies", () => {
       "a*,.b",
       "*a,.b",
       " .a,.b",
+      // a separator that is no CSS whitespace: the browser drops `#a<VT>` from `:is()`
+      ":is(th,#a\u000b),td",
+      "th,#a\u000b,td",
+      "#a\u00a0,.b",
+      ".a,\ufeff.b",
+      ".a\u2003,.b",
       ":focus-visible-x,.b",
       "ns|a,.b",
       "*|a,.b",

@@ -28,6 +28,8 @@ const REVIEWED = [
   "ns|a,.b",
   ":open,.b",
   ":dir(ltr),.b",
+  ":is(th,#a\u000b),td",
+  "th,#a\u000b,td",
 ];
 
 /** A small deterministic generator (mulberry32). */
@@ -81,7 +83,24 @@ const PSEUDOS = [
   ":not()",
 ];
 const COMBINATORS = [" ", ">", " > ", "+", "~", "||", " /**/ "];
-const COMMAS = [",", ", ", " ,", " , ", ",  ", ",\n"];
+const COMMAS = [
+  ",",
+  ", ",
+  " ,",
+  " , ",
+  ",\t",
+  ",\n",
+  "\r\n,\f",
+  ",\u000b",
+  "\u000b,",
+  ",\u00a0",
+  "\u00a0,",
+  "\ufeff,",
+  ",\u2003",
+  "\u3000,",
+];
+// whitespace at an argument's edge: CSS whitespace first, then characters CSS does not count as whitespace
+const EDGES = [" ", "\t", "\n", "\u000b", "\u00a0", "\ufeff", "\u2003", "\u3000"];
 
 const attribute = (): string => {
   const operator = from(OPERATORS, 7);
@@ -99,15 +118,16 @@ const part = (depth: number): string => {
 const compound = (depth: number): string => {
   const head = chance(0.4) ? from(HEADS, 6) : "";
   const parts = Array.from({ length: Math.floor(next() * 3) + (head ? 0 : 1) }, () => part(depth)).join("");
-  // out of place: a type or `*` after a part
-  const written = chance(sound ? 0.01 : 0.06) ? `${parts}${pick(HEADS)}` : `${head}${parts}`;
+  // out of place: a type or `*` after a part or after a type (`a*`)
+  const odd = chance(sound ? 0.01 : 0.06);
+  const written = odd ? (chance(0.5) ? `${parts}${pick(HEADS)}` : `${pick(HEADS)}${pick(HEADS)}${parts}`) : `${head}${parts}`;
   return chance(sound ? 0.02 : 0.08) ? `${written}${pick(COMBINATORS)}${pick(HEADS)}${part(depth)}` : written;
 };
 const list = (depth: number): string => {
   const items = Array.from({ length: Math.floor(next() * 3) + 1 }, () => compound(depth));
-  let text = items.map((item, index) => (index === 0 ? item : `${from(COMMAS, 5)}${item}`)).join("");
-  if (chance(sound ? 0.005 : 0.03)) text = ` ${text}`;
-  if (chance(sound ? 0.005 : 0.03)) text = `${text} `;
+  let text = items.map((item, index) => (index === 0 ? item : `${from(COMMAS, 7)}${item}`)).join("");
+  if (chance(sound ? 0.005 : 0.03)) text = `${pick(EDGES)}${text}`;
+  if (chance(sound ? 0.005 : 0.03)) text = `${text}${pick(EDGES)}`;
   return text;
 };
 const rough = Array.from({ length: 1000 }, () => list(0));
@@ -118,7 +138,8 @@ const corpus = [...REVIEWED, ...rough, ...Array.from({ length: 1000 }, () => lis
 const argumentsOf = (args: string): string[] => {
   const found: string[] = [];
   const visit = (node: Node): void => {
-    if (node.type === "selector") found.push(String(node).trim());
+    // as written, without only CSS whitespace at its edges: `#a<VT>` stays what the browser reads
+    if (node.type === "selector") found.push(String(node).replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, ""));
     if (selectorParser.isContainer(node)) node.each(visit);
   };
   selectorParser().astSync(args).each(visit);
@@ -145,9 +166,9 @@ test(`${browserName} reads every argument of each :is() copy a vendor copy goes 
     // the judge itself: it tells a broken argument from a sound one
     const judged = await page.evaluate(
       (probe) => probe.map((selector) => CSS.supports(`selector(${selector})`)),
-      ["#1a", "[x=-1]", "a*", ".a", "[x=y i]", ":not(.a)"],
+      ["#1a", "[x=-1]", "a*", "#a\u000b", ".a", "[x=y i]", ":not(.a)"],
     );
-    expect(judged).toEqual([false, false, false, true, true, true]);
+    expect(judged).toEqual([false, false, false, false, true, true, true]);
     const unread = await page.evaluate((list) => list.filter((selector) => !CSS.supports(`selector(${selector})`)), pieces);
     console.info(
       `[${browserName}] corpus ${corpus.length}: ${dropped.length} vendor copies go, ${corpus.length - dropped.length} stay; ${pieces.length} arguments read`,

@@ -28,9 +28,11 @@ const isNot = (node: Node): node is Pseudo => selectorParser.isPseudo(node) && /
 // The written form a vendor copy may go for, read on the selector's text and not on the parser's tree, so nothing the
 // parser keeps silently (an escape, a comment, a modifier) passes: a list of compound selectors, each an optional type
 // or `*` and then classes, IDs, attributes, the pseudo-classes above, `:lang()` of one language code, and `:is()`,
-// `:where()` or `:not()` of such a list. Identifiers are ASCII as CSS Syntax 3 reads them (`1a` or `-1` is none);
-// whitespace stands only around a comma. Blink reads only compound selectors inside `:-webkit-any()`, and a browser
-// drops an argument of the forgiving `:is()` it cannot read, so anything else keeps the vendor copy.
+// `:where()` or `:not()` of such a list. Identifiers are ASCII as CSS Syntax 3 reads them (`1a` or `-1` is none).
+// Whitespace stands only around a comma, and only what CSS counts as whitespace: space, tab, line feed, carriage return
+// and form feed, not a vertical tab, a no-break space or another Unicode space. Blink reads only compound selectors
+// inside `:-webkit-any()`, and a browser drops an argument of the forgiving `:is()` it cannot read, so anything else
+// keeps the vendor copy.
 const IDENT = "(?:--|-?[a-zA-Z_])[a-zA-Z0-9_-]*";
 const HEAD = /^(?:-?[a-zA-Z_][a-zA-Z0-9_-]*|\*)/;
 const PART = new RegExp(
@@ -45,6 +47,7 @@ const PART = new RegExp(
     .join("|"),
 );
 const LIST_PSEUDO = /^:(?:is|where|not)\(/;
+const COMMA = /^[ \t\n\r\f]*,[ \t\n\r\f]*/;
 
 /** The end of the compound selector that starts at `start`, or -1 where none does. */
 const compoundEnd = (text: string, start: number): number => {
@@ -71,7 +74,7 @@ const compoundEnd = (text: string, start: number): number => {
 const listEnd = (text: string, start: number): number => {
   let at = compoundEnd(text, start);
   while (at >= 0) {
-    const comma = /^\s*,\s*/.exec(text.slice(at));
+    const comma = COMMA.exec(text.slice(at));
     if (!comma) return at;
     at = compoundEnd(text, at + comma[0].length);
   }
