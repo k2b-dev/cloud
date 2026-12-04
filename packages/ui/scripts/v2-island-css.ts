@@ -371,8 +371,16 @@ const scopePrelude = (params: string, parts: ReadonlySet<string>): string => {
     .join(" ");
 };
 
-/** The index of the quote that closes the string opening at `start`, past escaped quotes; the end if none closes it. */
-export const stringEnd = (text: string, start: number): number => {
+/**
+ * The last index of the comment or string that opens at `start` (a string past its escaped quotes), `start` itself if
+ * none opens there, the end of `text` if it never closes. A quote inside a comment opens no string.
+ */
+export const skipQuoted = (text: string, start: number): number => {
+  if (text.startsWith("/*", start)) {
+    const end = text.indexOf("*/", start + 2);
+    return end < 0 ? text.length : end + 1;
+  }
+  if (text[start] !== '"' && text[start] !== "'") return start;
   for (let index = start + 1; index < text.length; index++) {
     if (text[index] === "\\") index += 1;
     else if (text[index] === text[start]) return index;
@@ -386,8 +394,12 @@ export const scopeLists = (params: string): { roots?: string; limits?: string } 
   const list = (): string => {
     let depth = 0;
     for (let index = 0; index < rest.length; index++) {
-      if (rest[index] === '"' || rest[index] === "'") index = stringEnd(rest, index);
-      else if (rest[index] === "(") depth += 1;
+      const skipped = skipQuoted(rest, index);
+      if (skipped !== index) {
+        index = skipped;
+        continue;
+      }
+      if (rest[index] === "(") depth += 1;
       if (rest[index] === ")" && --depth === 0) {
         const inner = rest.slice(1, index);
         rest = rest.slice(index + 1).trim();

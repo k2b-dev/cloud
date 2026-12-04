@@ -1,6 +1,6 @@
 import postcss from "postcss";
 import selectorParser, { type Node, type Selector } from "postcss-selector-parser";
-import { scopeLists, stringEnd } from "./v2-island-css";
+import { scopeLists, skipQuoted } from "./v2-island-css";
 
 // WebKit files a `:has()` argument under a class, id, attribute or tag of its subject, the last compound of the
 // argument. An argument whose subject names none of them (`> *`, `> :not(.a)`, `> :is(.a, .b)`, `:focus-visible`) it
@@ -48,12 +48,9 @@ const keyOf = (argument: Selector): string => {
   return String(copy).trim();
 };
 
-/** Whether `text` holds a backslash outside its quoted strings. */
+/** Whether `text` holds a backslash outside its quoted strings and comments. */
 const escapes = (text: string): boolean => {
-  for (let index = 0; index < text.length; index++) {
-    if (text[index] === '"' || text[index] === "'") index = stringEnd(text, index);
-    else if (text[index] === "\\") return true;
-  }
+  for (let index = 0; index < text.length; index = skipQuoted(text, index) + 1) if (text[index] === "\\") return true;
   return false;
 };
 

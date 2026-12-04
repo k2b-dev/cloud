@@ -101,8 +101,15 @@ test("an escape outside a string in an at-rule's keyword or an @scope prelude fa
   ]);
 });
 
-test("a parenthesis inside a string and an upper-case TO leave an @scope prelude readable", async () => {
+test("a quote inside a comment opens no string that could hide an escape", async () => {
+  const css = '.a/*"*/:\\68 as(> *)/*"*/ { color:red }';
+  expect((await run(".a { color: red; }", undefined, false, css)).found).toEqual(["packages/ui/src/styles/chart.css:1"]);
+  expect((await run(css)).found.map((at) => at.replace(/:\d*$/, ""))).toEqual(["packages/ui/src/v2/v2.css"]);
+});
+
+test("a parenthesis inside a string or a comment and an upper-case TO leave an @scope prelude readable", async () => {
   expect((await run('@scope ([title=")"]) TO (.b:has(> .c)) {\n  .x { color: red; }\n}')).found).toEqual([]);
+  expect((await run("@scope (.a/*(*/) {\n  .x { color: red; }\n}")).found).toEqual([]);
 });
 
 test("--fix writes nothing when a sheet cannot be read in full", async () => {
