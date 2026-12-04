@@ -15,7 +15,7 @@ import TilesScreen from "../tiles/TilesScreen";
 import type { TileRecord } from "../tiles/tiles-model";
 import { viewsApi } from "./api";
 import { viewMessages } from "./messages";
-import ViewBar from "./ViewBar";
+import ViewBar, { ViewTools } from "./ViewBar";
 import { viewAddress } from "./view-address";
 import { kindIcon, type ViewKind, type ViewSummary } from "./view-kind";
 import type { V2Display } from "./view-model";
@@ -278,21 +278,7 @@ export default function ViewScreen(props: ViewScreenProps) {
   };
 
   const record = props.table.record ?? props.table.label;
-  const viewBar = () => (
-    <ViewBar
-      views={props.views}
-      view={props.view}
-      record={record}
-      paths={paths}
-      {...(props.kind === "tiles"
-        ? {
-            count: { shown: matching(), total: props.tiles?.total ?? 0 },
-            order: <ListOrder query={list()} state={state()} onChange={order} />,
-            kind: "tiles" as const,
-          }
-        : {})}
-    />
-  );
+  const viewBar = () => <ViewBar views={props.views} view={props.view} record={record} paths={paths} />;
   const paths = {
     view: viewHref,
     kind: kindHref,
@@ -344,6 +330,16 @@ export default function ViewScreen(props: ViewScreenProps) {
       {props.kind === "tiles" ? (
         <TilesScreen
           head={viewBar()}
+          // count, order and kind at the end of the filters' line, as the table view: a quiet head holds them beside
+          // "+ Filter", and set filters take their row with them
+          end={
+            <ViewTools
+              count={{ shown: matching(), total: props.tiles?.total ?? 0 }}
+              order={<ListOrder query={list()} state={state()} onChange={order} />}
+              kind="tiles"
+              href={kindHref}
+            />
+          }
           table={{ name: props.table.label, record, total: props.tiles?.total ?? 0 }}
           view={props.view || "alle"}
           newRecord={paths.newRecord}

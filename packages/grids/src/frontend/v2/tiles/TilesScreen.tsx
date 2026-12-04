@@ -28,6 +28,8 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
   current?: string;
   /** The view's head (`ViewBar`): with the filters under it one block with one line, as the mockup's head. */
   head?: JSX.Element;
+  /** How the tiles show (`ViewTools`: count, order, kind) at the end of the filters' line, as the table view has them. */
+  end?: JSX.Element;
 };
 
 /**
@@ -55,7 +57,9 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
           base={props.viewState}
           onChange={props.onQueryChange}
           views={props.views}
-          results={t().shownOf({ shown: number(props.shown), total: number(props.table.total) })}
+          end={props.end}
+          // the count stands in `end` when the screen gives one (`ViewTools`), as in the table view: not twice
+          results={props.end ? undefined : t().shownOf({ shown: number(props.shown), total: number(props.table.total) })}
         />
       }
     >

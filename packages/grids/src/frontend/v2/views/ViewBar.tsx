@@ -27,6 +27,60 @@ export type ViewBarProps = {
   kind?: ViewKind;
 };
 
+export type ViewToolsProps = {
+  /** How many records the open view shows, of how many: "8 von 642"; without a filter only the total. */
+  count?: { shown: number; total: number };
+  /** The order of the view, `ListOrder`, after the count. */
+  order?: JSX.Element;
+  /** The open view's kind, for the kind switch. */
+  kind?: ViewKind;
+  /** The open view shown as another kind. */
+  href: (kind: ViewKind) => string;
+};
+
+/**
+ * How many records a view shows, its order and its kind (mockup `.whead` end, `styles/grids-views.port.css`): in the
+ * end of the view's `FilterBar`, as the table view has them, so a quiet head holds them beside "+ Filter" and set
+ * filters take their row under the head with them at its end; or in the head's end where a view has no filters.
+ */
+export function ViewTools(props: ViewToolsProps) {
+  const locale = useLocale();
+  const t = () => viewMessages.resolve([locale()]).t;
+  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
+  return (
+    <>
+      <Show when={props.count}>
+        {(count) => (
+          <Canvas label={t().count}>
+            <span class="gw-tool">
+              <span class="gw-count">
+                <Show when={count().shown !== count().total} fallback={number(count().total)}>
+                  <b>{number(count().shown)}</b> {t().ofTotal({ total: number(count().total) })}
+                </Show>
+              </span>
+              <Show when={props.order}>
+                <span class="gw-sep" aria-hidden="true" />
+                {props.order}
+              </Show>
+            </span>
+          </Canvas>
+        )}
+      </Show>
+      <Show when={props.kind}>
+        {(kind) => (
+          <Canvas label={t().kindGroup}>
+            <KindSwitch
+              kind={kind()}
+              href={props.href}
+              labels={{ group: t().kindGroup, table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar }}
+            />
+          </Canvas>
+        )}
+      </Show>
+    </>
+  );
+}
+
 /**
  * The head of a table's view (mockup `cloud-dev/grids-v2-neu` v19, parts 1–3, `.whead`): the views as tabs with their
  * kind and count and "Neue Ansicht", then how many records show, the order, the kind switch, the table's settings and
@@ -37,7 +91,6 @@ export type ViewBarProps = {
 export default function ViewBar(props: ViewBarProps) {
   const locale = useLocale();
   const t = () => viewMessages.resolve([locale()]).t;
-  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   return (
     <Bar
       start={
@@ -66,34 +119,7 @@ export default function ViewBar(props: ViewBarProps) {
       }
       end={
         <>
-          <Show when={props.count}>
-            {(count) => (
-              <Canvas label={t().count}>
-                <span class="gw-tool">
-                  <span class="gw-count">
-                    <Show when={count().shown !== count().total} fallback={number(count().total)}>
-                      <b>{number(count().shown)}</b> {t().ofTotal({ total: number(count().total) })}
-                    </Show>
-                  </span>
-                  <Show when={props.order}>
-                    <span class="gw-sep" aria-hidden="true" />
-                    {props.order}
-                  </Show>
-                </span>
-              </Canvas>
-            )}
-          </Show>
-          <Show when={props.kind}>
-            {(kind) => (
-              <Canvas label={t().kindGroup}>
-                <KindSwitch
-                  kind={kind()}
-                  href={props.paths.kind}
-                  labels={{ group: t().kindGroup, table: t().kindTable, tiles: t().kindTiles, calendar: t().kindCalendar }}
-                />
-              </Canvas>
-            )}
-          </Show>
+          <ViewTools count={props.count} order={props.order} kind={props.kind} href={props.paths.kind} />
           <Button variant="ghost" icon="settings" label={t().tableSettings} href={props.paths.settings} />
           <Button variant="primary" icon="plus" href={props.paths.newRecord} floats>
             {props.record}
