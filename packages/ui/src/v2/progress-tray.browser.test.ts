@@ -173,10 +173,10 @@ test("390 × 667: with the keyboard open, the UnsavedBar, the action and many fi
   await withPage(
     390,
     async (page) => {
-      // an open keyboard: core writes its height on the toasts' region (as menus.browser.test.ts does)
-      await page.locator(".k2-toasts").evaluate((region: HTMLElement) => region.style.setProperty("--keyboard-inset", "300px"));
       await page.evaluate(() => window.__tray.toast());
       await page.locator(".k2-toast").waitFor();
+      // an open keyboard: core writes its height on the toasts' region (as menus.browser.test.ts does)
+      await page.locator(".k2-toasts").evaluate((region: HTMLElement) => region.style.setProperty("--keyboard-inset", "300px"));
       await settled(page);
       await shoot(page, "tray-stack-keyboard");
       const pane = await box(page, ".k2-pane");
