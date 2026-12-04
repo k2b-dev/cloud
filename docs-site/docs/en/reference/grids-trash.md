@@ -51,10 +51,13 @@ blocked, and its exports are revoked. Restoring it uses its deletion UUID;
 an old request cannot affect a later deletion. `restoreTrashedBase` is separate
 from restoring a schema backup. Backup cleanup and orphan collection preserve
 the storage of trashed bases. Restoring a schema backup or cleaning backups of
-an active base checks an installed guard under the base lock. Without the
-retention module, these backup operations keep their existing behavior.
-Once installed, the guard checks holds: a hold refuses restoration and
-cleanup; a guard that cannot answer preserves the backups. Removal from trash always requires a working guard.
+an active base checks its runtime guard under the base lock. Holds cover
+restore and backup cleanup: an active base or table Hold refuses backup
+restore; cleanup preserves its selected copies if any contains a held table
+incarnation, or a base Hold applies. An unbound or unavailable guard refuses
+restore with `PURGE_GUARD_UNAVAILABLE` (503) and leaves backups for a later
+cleanup. Without a Hold, cleanup keeps its existing behavior. Removal from
+trash always requires its own working guard.
 
 ## Internal services for transfer and UI modules
 
@@ -127,16 +130,21 @@ during startup. Its `PurgeGuard` receives a base target with `kind: "base"`,
 It also receives `{ tx, caller? }`, and
 returns `Promise<Result<void, ServiceError>>`. Base operations distinguish
 `backup_restore` and `backup_cleanup`; an omitted operation means purge.
-Base purge also carries the checked deletion stamp. All base operations
+Base purge also carries the checked deletion stamp. Base operations
 provide the paginated contents inventory described in
 [table incarnations](./grids-table-incarnations.md). A record's `tableId` is
 its engine incarnation UUID, not the route name. The guard consumes inventory
 readers while the same transaction holds the lock; incomplete provenance
 cannot authorize destruction.
 Background cleanup has no request caller and an installed guard still checks
-holds. A missing caller never bypasses an installed guard. When the retention
-module has not installed a guard, backup restoration and cleanup remain
-available; base and record purge remain refused.
+holds. Cleanup exposes only its exact removal selection, at most 20 objects
+from 200 listed copies; the same lock covers that decision and removal.
+Historical, removed table incarnations count too. Incomplete attribution
+preserves the selection when a table Hold exists. One five-second deadline
+covers selection, inventory and removal. A missing caller never bypasses
+the guard; background cleanup does not require a request actor. The runtime
+binds `retentionBackupHoldGuard`, which authorizes only backup operations.
+Base and record purge remain refused by this binding.
 
 Schema changes that remove tables, fields or list columns, or convert stored
 field values, require an effective guard before taking a backup or

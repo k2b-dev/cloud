@@ -44,8 +44,8 @@ incarnations retain their stored policy, but cannot receive a new policy
 until they are active again. An unavailable identity reader refuses the
 mutation with 503.
 
-A backup without a complete incarnation catalog cannot be restored while
-an active table hold exists (`BACKUP_IDENTITY_UNKNOWN`, 409). The check and
+An active base or table Hold refuses backup restore (`PURGE_HELD`, 409),
+including backups with incomplete incarnation catalogs. The check and
 restore hold the same base lock. A base in the trash currently returns 404
 from these retention services; placing or changing holds there awaits the
 guard integration.
@@ -97,10 +97,16 @@ statement using the caller's transaction and base lock. A Hold returns
 Label changes and additions remain available. Table Holds use incarnation
 UUIDs, so a Hold on another table does not block the change.
 
-The schema binding is separate from the overall purge guard because the
-complete base and backup destruction fences are not installed yet. Backup
-restore and cleanup keep their current behavior. This binding does not
-authorize record removal or audit-image erasure.
+The runtime also installs `retentionBackupHoldGuard` through `installPurgeGuard`.
+Holds cover restore and backup cleanup under the same base lock and transaction
+as Hold changes. An active base or table Hold refuses restoring the whole base.
+Cleanup checks the exact bounded removal selection against held incarnation
+UUIDs, including historical tables. A base Hold or a matching table Hold
+preserves the selection. Unknown attribution preserves it while a table Hold
+exists. An unbound or unavailable guard refuses restore with
+`PURGE_GUARD_UNAVAILABLE` (503) and preserves backups. Hold-free cleanup keeps
+its existing behavior; retention deadlines for backups follow separately.
+This binding does not authorize base or record purge or audit-image erasure.
 
 The internal record guard is implemented but is not bound at startup yet.
 When bound for integration tests, it checks active base and matching-table

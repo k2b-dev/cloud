@@ -1,4 +1,4 @@
-import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
+import { err, fail, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import type { TableLifetimePage } from "../engine/table-lifetimes";
 import type { DeletionStamp } from "../engine/trash";
@@ -33,6 +33,7 @@ export type TrashTarget =
       kind: "base";
       baseId: string;
       operation: "backup_restore" | "backup_cleanup";
+      /** Cleanup exposes its exact bounded removal selection; restore exposes the base inventory. */
       contents: (input?: { after?: string; limit?: number }) => Promise<ContentObjectPage>;
     }
   | { kind: "record"; baseId: string; table: string; tableId: string; recordId: number; revision: number; deletion: DeletionStamp };
@@ -60,9 +61,6 @@ export async function checkPurge(target: TrashTarget, tx: SQL, caller?: BaseCall
       if (schemaHoldGuard) return await schemaHoldGuard(target, { tx, caller });
     } else {
       if (purgeGuard) return await purgeGuard(target, { tx, caller });
-      // Until the complete purge guard is installed, existing backup operations keep working.
-      // Removal from trash always needs its guard; schema protection is installed separately.
-      if (target.kind === "base" && (target.operation === "backup_restore" || target.operation === "backup_cleanup")) return ok();
     }
   } catch {
     /* Fail closed when retention or Holds cannot be checked. */

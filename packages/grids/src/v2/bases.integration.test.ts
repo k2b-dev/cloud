@@ -31,8 +31,9 @@ import { CHANGE_BATCH, deliverChanges, startV2Changes, stopV2Changes, sweepPage 
 import { people } from "./people";
 import { attemptObject, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, recordTitles, updateRecord } from "./records";
+import { retentionBackupHoldGuard } from "./retention-guard";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
-import { installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
+import { installPurgeGuard, installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
 
 const baseTest = testFor("database", "valkey", "rsql");
 /** A base that never restored lives in generation 0, in the object named by its id. */
@@ -70,8 +71,14 @@ describe("Grids v2 base directory", () => {
 
   // These existing schema cases model an available schema Hold guard.
   // The missing-guard case below explicitly unbinds it before destructive work.
-  beforeEach(() => installSchemaHoldGuard(async () => ok()));
-  afterEach(() => installSchemaHoldGuard());
+  beforeEach(() => {
+    installSchemaHoldGuard(async () => ok());
+    installPurgeGuard(retentionBackupHoldGuard);
+  });
+  afterEach(() => {
+    installSchemaHoldGuard();
+    installPurgeGuard();
+  });
 
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;

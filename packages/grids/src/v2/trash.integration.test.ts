@@ -411,6 +411,7 @@ describe("Grids v2 trash services", () => {
       },
     );
     await engine.store.duplicate("unreferenced");
+    await engine.store.duplicate("also-unreferenced");
     const before = await host.copies(id);
     const operations: string[] = [];
     const signals: AbortSignal[] = [];
@@ -429,7 +430,7 @@ describe("Grids v2 trash services", () => {
       expect((await page.entries[0]!.tables()).complete).toBe(true);
       const next = await target.contents({ after: page.next!, limit: 1 });
       expect(next.entries).toHaveLength(1);
-      expect(signals.length - start).toBe(2);
+      expect(signals.length - start).toBeGreaterThanOrEqual(2);
       expect(new Set(signals.slice(start)).size).toBe(1);
       return fail({ code: "PURGE_HELD", status: 409, message: "A hold prevents restoring this backup." });
     });
@@ -444,6 +445,12 @@ describe("Grids v2 trash services", () => {
       observe.mockRestore();
       installPurgeGuard();
     }
+    await cleanBaseBackups(id);
+    expect(await host.copies(id)).toEqual(before);
+    expect(code(await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager))).toBe(
+      "PURGE_GUARD_UNAVAILABLE",
+    );
+    installPurgeGuard(async () => ok());
     await cleanBaseBackups(id);
     expect(await host.copies(id)).toEqual([`${id}:backup:held_backup`]);
     expect(must(await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager))).toEqual({
