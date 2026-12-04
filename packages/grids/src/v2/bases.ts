@@ -30,6 +30,7 @@ import { type BaseStore, GridsDbError } from "../engine/store";
 import { tableLifetimes } from "../engine/table-lifetimes";
 import type { DeletionStamp } from "../engine/trash";
 import { gridsLive, gridsLiveKey } from "../service/live";
+import { serviceMessagesFor } from "../service/messages";
 import {
   type BaseCaller,
   basePermission,
@@ -168,6 +169,7 @@ export const baseStore = async (id: string, tx?: SQL) => {
   return host.open(row.object ?? id);
 };
 const log = logger("grids:v2-restore");
+const creationLog = logger("grids:v2-create");
 const clock = () => new Date().toISOString();
 
 /**
@@ -406,6 +408,10 @@ export const createBase = async (input: { name: string }, caller: BaseCaller): P
   } catch (error) {
     await removeDirectoryEntry(created.data.id);
     await host.remove(created.data.id).catch(() => undefined);
+    if (error instanceof GridsDbError && error.code === "fts_protection_unavailable") {
+      creationLog.warn("Base creation requires RSQL FTS storage protection", { baseId: created.data.id, code: error.code });
+      return fail(err.unavailable(serviceMessagesFor(caller.locale).ftsProtectionUnavailable));
+    }
     if (error instanceof GridsDbError) return fail(err.unavailable("The base could not be created. Try again."));
     throw error;
   }
