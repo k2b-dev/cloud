@@ -381,8 +381,10 @@ export type ListProps = {
    * The keyboard walks the rows, such as a picker of categories; each `Row` then needs its `value`. The list is one
    * stop of the Tab key (the row last focused, else the first chosen, else the first): ↑ and ↓ move one row, Home and
    * End to the first and the last, Enter acts on the row (`onAction`, else what the row opens: `href` or `onOpen`). The
-   * keys stay in the list that has the focus, so several lists on one page each keep their own. Its rows hold no
-   * controls of their own (`end`, `action`, `select`, `tick`): their words are what assistive technology reads.
+   * keys stay in the list that has the focus, so several lists on one page each keep their own. The list itself takes
+   * the focus too and hands it to that row (`list.focus()`, a test's `getByRole("listbox").press("ArrowDown")`). Its
+   * rows hold no controls of their own (`end`, `action`, `select`, `tick`): their words are what assistive technology
+   * reads.
    */
   keys?: { onAction?: (value: string) => void };
   /**
@@ -556,6 +558,19 @@ export const List = (props: ListProps) => {
       role={walks ? (props.onExpandedChange ? "tree" : "listbox") : "list"}
       aria-multiselectable={walks && props.selection?.multiple ? "true" : undefined}
       aria-label={props.label}
+      // The list itself takes the focus too, out of the order of the Tab key, and hands it on to its stop: a script's
+      // `list.focus()` or a test's `getByRole("listbox").press("ArrowDown")` reaches the rows' keys, as on a menu.
+      tabindex={walks ? -1 : undefined}
+      onFocus={
+        walks
+          ? (event: FocusEvent) => {
+              if (!list || event.target !== list) return;
+              const stop = list.querySelector<HTMLElement>(":scope > .k2-row[tabindex='0']");
+              stop?.focus({ preventScroll: true });
+              stop?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }
+          : undefined
+      }
       onKeyDown={walks ? keyDown : undefined}
     >
       <ListContext.Provider value={scope}>{props.children}</ListContext.Provider>

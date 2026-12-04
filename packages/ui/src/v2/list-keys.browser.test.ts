@@ -139,6 +139,34 @@ test("Tab enters each list once on its stop, and Shift+Tab comes back to the row
   });
 });
 
+// A test that presses on the list itself (`getByRole("tree").press(…)`, which focuses it first) and a script's
+// `list.focus()` reach the rows' keys: the list hands the focus to its stop, as a menu takes it itself. It stays out of
+// the order of the Tab key.
+test("the list itself takes the focus and hands it to its stop, so a press on the list reaches the rows' keys", async () => {
+  await withPage(async (page) => {
+    await page.getByRole("tree", { name: "Kategorien" }).press("ArrowDown");
+    expect(await focused(page)).toEqual({ list: "Kategorien", value: "laubholz" });
+    // the chosen row is the stop of a list to choose in
+    await page.getByRole("listbox", { name: "Farben" }).press("ArrowDown");
+    expect(await focused(page)).toEqual({ list: "Farben", value: "gelb" });
+    expect(await chosen(page)).toEqual({ colours: ["gelb"], ticks: [] });
+    await page.evaluate(() => document.querySelector<HTMLElement>('.k2-list[aria-label="Orte"]')?.focus());
+    expect(await focused(page)).toEqual({ list: "Orte", value: "lager" });
+    // the list is no stop of the Tab key of its own, and a plain list takes no focus
+    expect(await page.evaluate(() => [...document.querySelectorAll(".k2-list")].map((list) => list.getAttribute("tabindex")))).toEqual([
+      "-1",
+      "-1",
+      "-1",
+      "-1",
+      "-1",
+      null,
+    ]);
+    await row(page, "Kategorien", "holz").focus();
+    await page.keyboard.press("Tab");
+    expect(await focused(page)).toEqual({ list: "Farben", value: "gelb" });
+  });
+});
+
 test("the arrows, Home and End move the focus without wrapping; Ctrl+arrow belongs to the page", async () => {
   await withPage(async (page) => {
     await row(page, "Kategorien", "holz").focus();
