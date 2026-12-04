@@ -168,8 +168,15 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
           await place(targetObjectId, target);
           return client.namespaces.duplicate(namespace, target);
         },
-        configure: (bytes: number, timeoutMs: number, storage: RsqlStorageOptions) =>
-          client.namespaces.update(namespace, configuration(bytes, timeoutMs, storage)),
+        async configure(bytes: number, timeoutMs: number, storage?: RsqlStorageOptions) {
+          const settings = configuration(bytes, timeoutMs, storage ?? { ftsSecureDelete: false });
+          if (storage === undefined) {
+            const current = await client.namespaces.get(namespace);
+            if (!current.ok) return current;
+            settings.fts_secure_delete = current.data.config?.fts_secure_delete === true;
+          }
+          return client.namespaces.update(namespace, settings);
+        },
         export: () => client.namespaces.exportDb(namespace),
         /** Streams a replacement into this app's existing object, bounded by its storage quota and this handle's signal. */
         async import(source: ReadableStream<Uint8Array>): Promise<RsqlResult<{ imported: boolean; type: string }>> {

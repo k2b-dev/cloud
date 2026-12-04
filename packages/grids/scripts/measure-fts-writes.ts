@@ -43,7 +43,7 @@ try {
     class MeasurementHost extends RsqlHost {
       override async create(name: string) {
         const store = await super.create(name);
-        unwrap(
+        const configured = unwrap(
           await client.namespaces.update(store.name, {
             journal_mode: "wal",
             busy_timeout: 5000,
@@ -54,6 +54,8 @@ try {
           }),
           "unavailable",
         );
+        if (configured.config?.fts_secure_delete !== protection)
+          throw new Error("RSQL did not confirm the requested FTS protection mode; measurement refused.");
         return store;
       }
     }

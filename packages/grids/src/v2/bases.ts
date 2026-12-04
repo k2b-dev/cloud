@@ -21,6 +21,7 @@ import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVers
 import { type BaseStore, GridsDbError } from "../engine/store";
 import type { DeletionStamp } from "../engine/trash";
 import { gridsLive, gridsLiveKey } from "../service/live";
+import { serviceMessagesFor } from "../service/messages";
 import {
   type BaseCaller,
   basePermission,
@@ -392,6 +393,10 @@ export const createBase = async (input: { name: string }, caller: BaseCaller): P
   } catch (error) {
     await removeDirectoryEntry(created.data.id);
     await host.remove(created.data.id).catch(() => undefined);
+    if (error instanceof GridsDbError && error.code === "fts_protection_unavailable") {
+      log.warn("Base creation requires RSQL FTS storage protection", { baseId: created.data.id, code: error.code });
+      return fail(err.unavailable(serviceMessagesFor(caller.locale).ftsProtectionUnavailable));
+    }
     if (error instanceof GridsDbError) return fail(err.unavailable("The base could not be created. Try again."));
     throw error;
   }

@@ -41,13 +41,18 @@ afterAll(async () => {
 test("erasure completion distinguishes absent targets, protection refusals and retryable failures", async () => {
   const host = new PlatformHost(async () => 1048576);
   for (const [upstream, status, code] of [
-    ["not_found", 404, "not_found"],
+    ["namespace_not_found", 404, "not_found"],
+    ["not_found", 404, "unavailable"],
     ["fts_purge_disabled", 409, "fts_purge_disabled"],
     ["fts_residue", 409, "fts_residue"],
     ["database_busy", 503, "unavailable"],
     ["sql_timeout", 408, "unavailable"],
   ] as const) {
-    reply = () => Response.json({ error: upstream, message: "storage completion refused" }, { status });
+    reply = () =>
+      Response.json(
+        { error: upstream, message: upstream === "not_found" ? "Endpoint not found" : "storage completion refused" },
+        { status },
+      );
     try {
       await host.finishErasure("base", AbortSignal.timeout(5000));
       throw new Error(`expected refusal for ${upstream}`);

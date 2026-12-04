@@ -161,7 +161,10 @@ export class PlatformHost implements Host {
       const result = await db.purge();
       if (!result.ok && (result.error.error === "fts_purge_disabled" || result.error.error === "fts_residue"))
         throw new GridsDbError(result.error.message, result.error.error);
-      if (!result.ok && result.status === 404) throw new GridsDbError("the erasure target no longer exists", "not_found");
+      if (!result.ok && result.status === 404) {
+        if (result.error.error === "namespace_not_found") throw new GridsDbError("the erasure target no longer exists", "not_found");
+        throw new GridsDbError("the storage completion endpoint is unavailable", "unavailable");
+      }
       unwrap(result, "unavailable");
     });
   }

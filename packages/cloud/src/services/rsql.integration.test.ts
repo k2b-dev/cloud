@@ -128,6 +128,9 @@ suiteFor(
       const created = await source.create(1048576, 15000, { ftsSecureDelete: true });
       expect(created.ok).toBe(true);
       if (created.ok) expect(created.data.config?.fts_secure_delete).toBe(true);
+      const compatible = await source.configure(2097152, 15000);
+      expect(compatible.ok).toBe(true);
+      if (compatible.ok) expect(compatible.data.config).toMatchObject({ max_db_size: 2097152, fts_secure_delete: true });
       expect((await imported.create(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
       expect((await source.query.exec({ sql: "CREATE VIRTUAL TABLE search USING fts5(value)" })).ok).toBe(true);
       expect((await source.query.exec({ sql: "INSERT INTO search VALUES ('erased')" })).ok).toBe(true);
@@ -147,8 +150,11 @@ suiteFor(
       const unverified = await imported.purge();
       expect(unverified.ok).toBe(false);
       if (!unverified.ok) expect([unverified.status, unverified.error.error]).toEqual([409, "fts_residue"]);
-      // Configuration replaces the complete settings; callers must repeat their storage option.
+      // Explicit policies change protection; omitted policies preserve the server's current value.
       expect((await source.configure(1048576, 15000, { ftsSecureDelete: false })).ok).toBe(true);
+      const unprotected = await source.configure(2097152, 15000);
+      expect(unprotected.ok).toBe(true);
+      if (unprotected.ok) expect(unprotected.data.config).toMatchObject({ max_db_size: 2097152, fts_secure_delete: false });
       const reset = await source.purge();
       expect(reset.ok).toBe(false);
       if (!reset.ok) expect([reset.status, reset.error.error]).toEqual([409, "fts_purge_disabled"]);
@@ -184,11 +190,32 @@ suiteFor(
       }
       response = { config: { fts_secure_delete: true } };
       expect((await database.create(1048576, 15000, { ftsSecureDelete: true })).ok).toBe(true);
-      // Old untyped callers cannot silently disable protection when changing only a quota.
       const before = requests;
-      // @ts-expect-error configure requires an explicit storage policy, including for untyped clients.
-      expect(() => database.configure(2097152, 15000)).toThrow(TypeError);
+      await expect(database.configure(0, 15000)).rejects.toBeInstanceOf(TypeError);
+      await expect(database.configure(2097152, 15001, { ftsSecureDelete: true })).rejects.toBeInstanceOf(TypeError);
       expect(requests).toBe(before);
+    } finally {
+      await server.stop(true);
+    }
+  });
+  test("configuration without a policy stops if the current namespace configuration cannot be read", async () => {
+    const methods: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        methods.push(request.method);
+        return Response.json({ error: "database_busy", message: "retry shortly" }, { status: 503 });
+      },
+    });
+    try {
+      await writeKey("rsql.url", server.url.toString());
+      await writeKey("rsql.allowed_targets", ["127.0.0.1"]);
+      const database = await connection("rsql-config-read").database(objectId);
+      const result = await database.configure(2097152, 15000);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.error).toBe("database_busy");
+      expect(methods).toEqual(["GET"]);
     } finally {
       await server.stop(true);
     }

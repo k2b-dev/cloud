@@ -90,6 +90,41 @@ describe("Grids v2 base directory", () => {
     await database?.drop();
   });
 
+  baseTest("unconfirmed FTS protection gives localized guidance, logs once and removes the failed directory entry", async () => {
+    const create = spyOn(PlatformHost.prototype, "create").mockRejectedValue(
+      new GridsDbError("RSQL did not confirm protection", "fts_protection_unavailable"),
+    );
+    const warning = spyOn(console, "warn");
+    try {
+      for (const [locale, message] of [
+        [
+          "de",
+          "Die Base konnte nicht erstellt werden, weil der Datenbankserver den FTS-Speicherschutz nicht bestätigt. Bitte einen Administrator prüfen lassen, ob RSQL 1.3.0 oder neuer läuft.",
+        ],
+        [
+          "en",
+          "The base could not be created because the database server does not confirm FTS storage protection. Ask an administrator to check that RSQL 1.3.0 or later is running.",
+        ],
+      ] as const) {
+        warning.mockClear();
+        const name = `FTS refused ${locale}`;
+        const result = await createBase({ name }, { ...anna.caller, locale });
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.error).toMatchObject({ status: 503, message });
+        expect(warning).toHaveBeenCalledTimes(1);
+        expect(warning).toHaveBeenCalledWith(
+          "[grids:v2-restore]",
+          "Base creation requires RSQL FTS storage protection",
+          expect.objectContaining({ code: "fts_protection_unavailable" }),
+        );
+        expect(await sql`SELECT id FROM grids.v2_bases WHERE name = ${name}`).toHaveLength(0);
+      }
+    } finally {
+      create.mockRestore();
+      warning.mockRestore();
+    }
+  });
+
   baseTest("a new base is empty, its creator manages it, and nobody else sees it", async () => {
     const base = await createBase({ name: "  Werkstatt  " }, anna.caller);
     if (!base.ok) throw new Error(base.error.message);

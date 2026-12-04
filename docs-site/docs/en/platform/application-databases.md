@@ -32,7 +32,7 @@ const created = await database.create(limits.databaseBytes, limits.statementMs);
 const failure = rsqlFailure(created);
 if (failure === "retryable") throw new Error("Database temporarily unavailable. Retry provisioning shortly.");
 if (!created.ok && failure !== "exists") throw new Error("Database provisioning failed.");
-const configured = await database.configure(limits.databaseBytes, limits.statementMs, { ftsSecureDelete: false });
+const configured = await database.configure(limits.databaseBytes, limits.statementMs);
 if (!configured.ok) throw new Error("Database configuration failed.");
 const result = await database.query.run({ sql: "SELECT ? AS value", params: ["bound"] });
 if (!result.ok) throw new Error("Database query failed.");
@@ -68,7 +68,7 @@ write's outcome unknown; check that outcome before retrying the write.
 This classifier is not a query retry policy. A query that exceeds its deadline
 can need a cheaper query or a larger configured budget; repeating it unchanged
 does not resolve that limit.
-Use `configure(bytes, timeoutMs, { ftsSecureDelete })` to enforce the current quota before execution.
+Use `configure(bytes, timeoutMs, options?)` to enforce the current quota before execution.
 Quotas must be positive safe integers. Query timeouts must fit the connection's
 statement deadline. Namespaces use WAL, foreign keys and a busy timeout of at
 most five seconds. Removing an absent database returns RSQL's 404 result and
@@ -79,10 +79,12 @@ For databases whose contents will be erased under a retention policy, pass
 options)`. This enables RSQL's FTS overwriting before the first full-text index
 write. Creation checks the server's confirmation and throws `RsqlCapabilityError`
 with code `rsql_fts_unsupported` if protection was requested but not confirmed.
-`configure(bytes, timeoutMs, options)` replaces the settings and requires an
-explicit boolean: repeat `{ ftsSecureDelete: true }` on every quota or timeout
-change to keep protection enabled. Only creation defaults to false. Enabling
-it later does not erase previous FTS residue.
+`configure(bytes, timeoutMs, options?)` reads and preserves the namespace's current
+FTS policy when the third argument is omitted. If that read fails, it returns the
+failure without changing the configuration. Pass `{ ftsSecureDelete: true }` or
+`{ ftsSecureDelete: false }` to choose a policy explicitly. Creation defaults to
+false. Enabling protection later does not erase previous FTS residue. Invalid
+configuration arguments reject the returned promise with `TypeError`.
 
 After the application authorizes and commits an erasure, call
 `database.purge()` to finish RSQL's storage cleanup, including its WAL
@@ -90,7 +92,9 @@ checkpoint. This keeps the database and its remaining rows. It uses the same
 app-bound placement, allowlist, statement deadline and cancellation signal as
 queries. Check the result before marking an erasure complete: retry
 `database_busy` or `sql_timeout`; `fts_purge_disabled` and `fts_residue` refuse
-completion. A 404 identifies an absent target, rather than a retryable failure.
+completion. Only a 404 with `error: "namespace_not_found"` identifies an absent
+target. Other 404 responses, including an unsupported purge endpoint, do not
+confirm completion and must be treated as unavailable.
 A successful SQL deletion alone does not establish that storage
 cleanup finished. Imported FTS segments have unverified protection history,
 including segments exported from RSQL, and can return `fts_residue` even in
