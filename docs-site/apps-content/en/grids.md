@@ -398,6 +398,34 @@ preview grants no exception. Open screens receive the existing schema-change
 invalidation after a successful save.
 Rule changes appear as `edit_rules` in schema history.
 
+Use `unique` for a combination of fields or uniqueness under a condition:
+
+```json
+{
+  "unique": [
+    { "name": "vendor_number", "fields": ["vendor", "number"], "message": "This vendor already has that receipt number." },
+    { "name": "open_loan", "fields": ["item"], "when": { "op": "empty", "ref": "returned_at" }, "message": "This item already has an open loan." }
+  ]
+}
+```
+
+Each rule names at least one stored scalar field. Lists, files, app references,
+long text, multiple people and values computed on read cannot form a key.
+Names are unique across checks and uniqueness rules. Each kind accepts at most
+100 rules, subject to the schema's storage SQL budget. Conditional rules use
+the same bounded condition trees as checks; only a true condition participates.
+Tuples containing a null value do not conflict. Text compares exactly as
+stored; no case folding or trimming is added.
+
+The preview's `duplicates` entries include `rule`, `fields`, the first `field`
+and the count of excess matching records in `values`. Saving refuses existing
+duplicates with `SCHEMA_UNIQUE` (409); a conflict that arrives after preview
+still rolls back the schema transaction. Record writes return `UNIQUE` (400),
+the rule's message and `{ "rule": "vendor_number", "fields": ["vendor", "number"] }`
+in `details`. Trashed records release their key; restoring a conflicting record
+is refused and keeps it in trash. Direct SQL and imported files enforce the
+same rules. Disable a uniqueness rule before converting one of its key or condition fields.
+
 A record write refused by a table rule returns HTTP 400 with `code: "CHECK"`,
 the rule's configured `message`, and, for example,
 `details: { "rule": "positive", "fields": ["amount"] }`. `fields` lists the

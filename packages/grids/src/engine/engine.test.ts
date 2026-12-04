@@ -10,11 +10,13 @@ import { schemaChangeSuite } from "./schema-change.suite";
 import { sumsSuite } from "./sums.suite";
 import { tableLifetimesSuite } from "./table-lifetimes.suite";
 import { trashSuite } from "./trash.suite";
+import { uniqueRulesSuite } from "./unique-rules.suite";
 import { writePathsSuite } from "./write-paths.suite";
 
 // The engine against SQLite in process; engine.integration.test.ts runs the same suites against rsql.
 const host = new MemoryHost();
 rulesSuite(host);
+uniqueRulesSuite(host);
 sumsSuite(host);
 tableLifetimesSuite(host);
 propertySuite(host);

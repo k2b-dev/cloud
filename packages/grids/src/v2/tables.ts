@@ -113,7 +113,7 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
     records: Number(counts?.records ?? 0),
     finalised: t.rules.finalise ? Number(counts?.finalised ?? 0) : null,
     baseSize: await baseBytes(base.store.name),
-    rules: t.rules.checks?.length ?? 0,
+    rules: (t.rules.checks?.length ?? 0) + (t.rules.unique?.length ?? 0),
     fields: fieldsOfTable(base.schema, t.name),
     versions: history.map((v) => ({
       version: v.version,

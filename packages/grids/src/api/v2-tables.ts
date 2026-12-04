@@ -144,7 +144,15 @@ const PreviewSchema = z.object({
         }),
       ),
       violations: z.array(z.object({ table: z.string(), rows: z.number(), ids: z.array(z.number()) })),
-      duplicates: z.array(z.object({ table: z.string(), field: z.string(), values: z.number() })),
+      duplicates: z.array(
+        z.object({
+          table: z.string(),
+          field: z.string(),
+          values: z.number(),
+          rule: z.string().optional(),
+          fields: z.array(z.string()).optional(),
+        }),
+      ),
     })
     .nullable(),
 });

@@ -68,6 +68,8 @@ export type TableRules = {
   reversal?: { negate: string[]; invert: { list: string; column: string } };
   /** Cross-field rules that hold for every write path (compiled to a CHECK). */
   checks?: { name: string; when: Condition; message: string }[];
+  /** One tuple per matching live record; tuples containing NULL do not conflict. */
+  unique?: { name: string; fields: string[]; when?: Condition; message: string }[];
   search?: string[];
 };
 
