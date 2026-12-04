@@ -4,14 +4,14 @@ import { Combobox, Field, Pane, Text, Workspace } from "../src/v2";
 import type { LookupItem } from "../src/v2/list-query";
 
 // A brand typed with suggestions (Combobox): the app filters the usual spellings of a marketplace after a short wait;
-// any text is a value. A supplier beside it takes only a suggestion (`allowCustom={false}`). `__k2Changes` holds every
+// any text is a value. A supplier beside it takes only a suggestion (`allowCustom={false}`). `__k2ComboChanges` holds every
 // `onChange` as "text|item value"; `__k2Loads` every search the app was asked for; `__k2LoadFails` makes the next
 // loads fail and `__k2LoadMs` sets how long a load takes.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __k2Changes?: string[];
+    __k2ComboChanges?: string[];
     __k2Loads?: string[];
     __k2LoadFails?: boolean;
     __k2LoadMs?: number;
@@ -29,7 +29,7 @@ const suppliers: LookupItem[] = [
   { value: "spedition-kraus", label: "Spedition Kraus" },
   { value: "spedition-haas", label: "Spedition Haas" },
 ];
-window.__k2Changes = [];
+window.__k2ComboChanges = [];
 window.__k2Loads = [];
 const load =
   (list: LookupItem[]) =>
@@ -57,7 +57,7 @@ render(
           <Combobox
             value={brand()}
             onChange={(text, item) => {
-              window.__k2Changes!.push(`${text}|${item?.value ?? ""}`);
+              window.__k2ComboChanges!.push(`${text}|${item?.value ?? ""}`);
               setBrand(text);
             }}
             load={load(brands)}
@@ -69,7 +69,7 @@ render(
             value={supplier()}
             allowCustom={false}
             onChange={(text, item) => {
-              window.__k2Changes!.push(`${text}|${item?.value ?? ""}`);
+              window.__k2ComboChanges!.push(`${text}|${item?.value ?? ""}`);
               setSupplier(text);
             }}
             load={load(suppliers)}

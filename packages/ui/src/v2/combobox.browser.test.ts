@@ -45,8 +45,11 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
   }
 };
 
-const changes = (page: Page) => page.evaluate(() => window.__k2Changes!.splice(0));
+const changes = (page: Page) => page.evaluate(() => window.__k2ComboChanges!.splice(0));
 const brand = (page: Page) => page.getByRole("combobox", { name: "Marke" });
+/** The brand field's "Leeren"; `includeHidden` finds it also while the empty field keeps it unseen. */
+const brandClear = (page: Page) =>
+  page.locator("[data-k2-part='Combobox']").first().getByRole("button", { name: "Leeren", includeHidden: true });
 const options = (page: Page) => page.getByRole("option").allTextContents();
 /** Types and waits until the suggestions for the typed text are there. */
 const typeAndWait = async (page: Page, text: string) => {
@@ -76,6 +79,15 @@ for (const width of [1440, 390])
           [...document.querySelectorAll(".k2-input, .k2-text")].map((element) => JSON.stringify(element.getBoundingClientRect())),
         ),
       ).toEqual(before);
+      // the list opens under the field's edge and is at least as wide; the text field is the whole field, so a press
+      // anywhere in it types, and its words keep the field's 12 px
+      const box = (await page.locator("[data-k2-part='Combobox']").first().boundingBox())!;
+      const list = (await page.getByRole("listbox").boundingBox())!;
+      expect(Math.abs(list.x - box.x)).toBeLessThanOrEqual(0.5);
+      expect(list.width).toBeGreaterThanOrEqual(box.width - 0.5);
+      expect(list.y).toBeGreaterThanOrEqual(box.y + box.height - 0.5);
+      expect(await field.boundingBox()).toEqual(box);
+      expect(await field.evaluate((element) => getComputedStyle(element).paddingLeft)).toBe("13px");
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       const marked = await field.getAttribute("aria-activedescendant");
@@ -101,9 +113,13 @@ test("Tab leaves with the typed text and takes no marked suggestion; Escape clos
     await page.keyboard.press("Tab");
     await settled(page);
     expect(await field.inputValue()).toBe("Holz");
-    expect(await page.evaluate(() => document.activeElement?.closest(".k2-input")?.getAttribute("data-k2-part"))).not.toBe("Combobox");
     expect((await changes(page)).filter((change) => !change.endsWith("|"))).toEqual([]);
     expect(await page.getByRole("listbox").count()).toBe(0);
+    // the next stop is "Leeren", which a typed text brings into reach; the one after it is the next field
+    expect(await brandClear(page).evaluate((button) => button === document.activeElement)).toBe(true);
+    await page.keyboard.press("Tab");
+    const supplier = page.getByRole("combobox", { name: "Lieferant" });
+    expect(await supplier.evaluate((element) => element === document.activeElement)).toBe(true);
     // a typed brand no list knows stays a value
     await field.focus();
     await field.fill("");
@@ -120,14 +136,17 @@ test("Tab leaves with the typed text and takes no marked suggestion; Escape clos
 test("Leeren empties the field with one press, gives the focus back, and keeps its place while the field is empty", async () => {
   await withPage(1440, async (page) => {
     const field = brand(page);
-    const clear = page.getByRole("button", { name: "Leeren" });
+    const clear = brandClear(page);
     const end = page.locator("[data-k2-part='Combobox'] > .k2-input-end").first();
     const empty = { box: await end.boundingBox(), field: await field.boundingBox() };
     // while the field is empty "Leeren" is out of sight and out of reach, but keeps its place
     expect(await clear.count()).toBe(1);
     expect(await end.evaluate((element) => getComputedStyle(element).visibility)).toBe("hidden");
+    expect(await page.locator("[data-k2-part='Combobox']").first().getByRole("button", { name: "Leeren" }).count()).toBe(0);
     await field.focus();
     await typeAndWait(page, "Kra");
+    // ↓ marks the first suggestion, Enter takes it
+    await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await settled(page);
     expect(await field.inputValue()).toBe("Kraus & Söhne");
