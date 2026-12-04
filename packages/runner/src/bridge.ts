@@ -12,8 +12,13 @@ import {
   RunnerLeaseLostError,
 } from "@k2b/cloud/code/runner";
 
-/** Read bounded bytes, including chunked responses. A timeout also bounds body consumption. */
-export const readBytes = async (response: Response, max: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> => {
+/** Read bounded bytes; truncation retains a prefix and drains the rest until EOF or cancellation. */
+export const readBytes = async (
+  response: Response,
+  max: number,
+  signal: AbortSignal,
+  overflow: "reject" | "truncate" = "reject",
+): Promise<Uint8Array<ArrayBuffer>> => {
   const reader = response.body?.getReader();
   if (!reader) return new Uint8Array();
   const abort = () => {
@@ -27,12 +32,16 @@ export const readBytes = async (response: Response, max: number, signal: AbortSi
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      size += value.byteLength;
-      if (size > max) {
+      const remaining = max - size;
+      if (value.byteLength > remaining && overflow === "reject") {
         abort();
         throw new Error("runner_response_too_large");
       }
-      chunks.push(value);
+      if (remaining > 0) {
+        const kept = value.byteLength > remaining ? value.slice(0, remaining) : value;
+        size += kept.byteLength;
+        chunks.push(kept);
+      }
     }
     signal.throwIfAborted();
     const bytes = new Uint8Array(size);

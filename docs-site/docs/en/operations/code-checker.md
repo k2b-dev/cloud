@@ -60,8 +60,11 @@ in a `finally` block. A failed check returns a stable diagnostic and must be
 shown with a retry action by its CLI or UI caller.
 
 When a check reaches `checkMs`, its stderr contains a structured
-`code_check_time_limit` record. The runner forwards checker stderr to its server
-log. The record names the active write, child execution or response phase, the
+`code_check_time_limit` record. The runner reads checker stderr through a bounded
+pipe and writes at most 2 KiB to its server log, including a truncation marker
+when needed. Additional bytes are discarded while the pipe drains, so excess
+diagnostic output does not block the job. The record names the active write,
+child execution or response phase, the
 child PID when available, and milliseconds since the check started for each
 pipeline transition. It contains no source, request contents, paths or child
 output. The checker only parses and bundles user code; these phases do not
