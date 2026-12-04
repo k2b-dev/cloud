@@ -981,6 +981,35 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).not.toContain("ti-user");
 });
 
+// `reason` changes a button only while it is disabled: a button without one sends the markup it sent before `reason`
+// came (copied from main 83c2d20cf1), and a disabled button with one keeps the focus and carries its words.
+test("a button without a reason sends the markup it sent before; a disabled one with a reason keeps the focus", async () => {
+  const { Button } = await import("./button");
+  const draw = (props: Parameters<typeof Button>[0]) =>
+    renderToString(() => createComponent(Button, props)).replace(/ data-hk="[^"]*"/g, "");
+  const words = '<span class="k2-btn-label">Buchen</span>';
+  expect(draw({ children: "Buchen" })).toBe(`<button type="button" class="k2-btn " data-k2-part="Button" >${words}</button>`);
+  expect(draw({ disabled: true, children: "Buchen" })).toBe(
+    `<button type="button" disabled class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  expect(draw({ disabled: true, href: "/x", children: "Öffnen" })).toBe(
+    '<a aria-disabled="true" class="k2-btn " data-k2-part="Button" ><span class="k2-btn-label">Öffnen</span></a>',
+  );
+  expect(draw({ title: "Hinweis", children: "Buchen" })).toBe(
+    `<button type="button" title="Hinweis" class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  // a reason on a button that can be pressed changes nothing
+  expect(draw({ reason: "Nur eine Admin-Person", children: "Buchen" })).toBe(draw({ children: "Buchen" }));
+  const why = draw({ disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });
+  expect(why).not.toMatch(/ disabled[ >]/);
+  for (const part of ['aria-disabled="true"', 'aria-description="Nur eine Admin-Person"', 'title="Nur eine Admin-Person"'])
+    expect(why).toContain(part);
+  // a disabled link with a reason is an anchor without an address that still takes the focus
+  const link = draw({ disabled: true, href: "/x", reason: "Nur eine Admin-Person", children: "Öffnen" });
+  for (const part of ['role="link"', 'tabindex="0"', 'aria-disabled="true"']) expect(link).toContain(part);
+  expect(link).not.toContain("href=");
+});
+
 // A card's deeds stand in `Tools` on the server's page already, so v2.css draws them small before the page wakes.
 test("Tools sends its place and the buttons and menus it holds in the server's markup", async () => {
   const { Button } = await import("./button");
