@@ -13,8 +13,9 @@ import {
   tableIndexes,
   tableTriggers,
 } from "./ddl";
-import { formulaSql } from "./formula";
+import { conditionRefs, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
+import { overlapInvalidIds } from "./no-overlap";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
@@ -352,12 +353,23 @@ const finalisedTouches = (current: BaseSchema, plan: Plan) =>
     .filter((x) => x !== null);
 
 /** Rules of the new table that the stored rows can already be checked against (fields that exist with that type). */
+function changedOverlap(current: Table, next: Table): NonNullable<Table["rules"]["noOverlap"]> {
+  return (next.rules.noOverlap ?? []).filter(
+    (rule) =>
+      !current.rules.noOverlap?.some((before) => sameShape(before, rule)) ||
+      [rule.start, rule.end].some((name) => {
+        const before = current.fields.find((field) => field.name === name),
+          after = next.fields.find((field) => field.name === name);
+        return before?.type === "date" && after?.type === "date" && !!before.time !== !!after.time;
+      }),
+  );
+}
 function checkableNow(current: Table, next: Table): Table {
   const was = fieldsOf(current);
   const fields = next.fields.filter((f) => was.get(f.name)?.type === f.type && stored(current, was.get(f.name)!));
   const names = new Set(fields.map((f) => f.name));
   const checks = (next.rules.checks ?? []).filter((c) =>
-    [...JSON.stringify(c.when).matchAll(/"ref":"([^"]+)"/g)].every((m) => names.has(m[1]!)),
+    conditionRefs(c.when).every((name) => names.has(name) || (name === "state" && !!next.rules.finalise)),
   );
   const finalise =
     next.rules.finalise && names.has(next.rules.finalise.sequenceField)
@@ -366,13 +378,19 @@ function checkableNow(current: Table, next: Table): Table {
   const rev = next.rules.reversal;
   const reversal =
     rev && names.has("reverses_id") && names.has(rev.invert.list) && rev.negate.every((name) => names.has(name)) ? rev : undefined;
-  const noOverlap = next.rules.noOverlap?.filter((rule) => [rule.reference, rule.start, rule.end].every((name) => names.has(name)));
+  const noOverlap = changedOverlap(current, next).filter((rule) =>
+    [rule.reference, rule.start, rule.end, ...(rule.when ? conditionRefs(rule.when) : [])].every(
+      (name) => names.has(name) || (name === "state" && !!current.rules.finalise),
+    ),
+  );
   return { ...next, fields, rules: { checks, finalise, reversal, noOverlap } };
 }
 const violationSql = (t: Table, draft = false) => {
   // Before the first finalisation rule, state and finalisation stamps have no physical columns yet.
   const checkable = draft ? { ...t, rules: { ...t.rules, finalise: undefined } } : t;
   const bad = rowRules(checkable, "r", draft ? "draft" : undefined).map((rule) => rule.bad);
+  const overlaps = (t.rules.noOverlap ?? []).map((rule) => overlapInvalidIds(t, rule));
+  if (overlaps.length) bad.push(`r.id IN (${overlaps.join(" UNION ")})`);
   if (draft && t.rules.finalise) bad.push(`r.${q(t.rules.finalise.sequenceField)} IS NOT NULL`);
   const required = draft ? [] : (t.rules.finalise?.requires ?? []);
   if (required.length) bad.push(`r.state = 'final' AND (${required.map((name) => `r.${q(name)} IS NULL`).join(" OR ")})`);
@@ -514,7 +532,13 @@ export async function applySchema(
   const failed = opts.clearFailing
     ? ""
     : plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`).join(" + ");
-  const rows = plan.recheck.map((t) => `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(t)})`).join(" + ");
+  const rows = plan.recheck
+    .map((t) => {
+      const old = base.schema.tables.find((before) => before.name === t.name)!;
+      const checked = { ...t, rules: { ...t.rules, noOverlap: changedOverlap(old, t) } };
+      return `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(checked)})`;
+    })
+    .join(" + ");
   const report = JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
   try {
     await base.store.transaction([

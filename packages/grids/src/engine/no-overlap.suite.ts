@@ -1,10 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { GridsBase, importBase } from "./base";
 import { anna, frozenClock } from "./engine.test-fixture";
 import type { BaseSchema, TableRules } from "./model";
 import { parseSchema } from "./schema";
 import { applySchema, previewSchema } from "./schema-change";
 import type { Host } from "./store";
+import { noOverlapTriggers, overlapInvalidIds, overlapViolation } from "./no-overlap";
 
 const rules: TableRules = {
   noOverlap: [
@@ -64,13 +66,13 @@ export function noOverlapSuite(host: Host) {
       await base.insert(anna, "bookings", { resource: other, start: at(10), end: at(12) });
       const [explained] = await base.store.transaction([
         {
-          sql: `EXPLAIN QUERY PLAN SELECT 1 FROM bookings o WHERE o.resource=? AND o.start<? AND o.end>?`,
-          params: [resource, at(12), at(10)],
+          sql: `EXPLAIN QUERY PLAN SELECT r.id FROM bookings r WHERE ${overlapViolation(base.table("bookings"), rules.noOverlap![0]!, "r")}`,
           mode: "query",
         },
       ]);
       const plan = explained!.data!;
-      expect(plan.map((row) => row.detail).join(" ")).toContain("grids_bookings_overlap_resource_time");
+      expect(plan.map((row) => row.detail).join(" ")).toContain("SEARCH o USING COVERING INDEX grids_overlap_index_bookings_resource_time");
+      expect(plan.map((row) => row.detail).join(" ")).not.toContain("USE TEMP B-TREE");
     });
 
     test("end must follow start; incomplete optional records are allowed", async () => {
@@ -188,6 +190,13 @@ export function noOverlapSuite(host: Host) {
             tables: [original.tables[0], { ...booking, rules: { noOverlap: [{ ...rules.noOverlap![0], ...patch }] } }],
           }),
         ).toThrow();
+      for (const when of [{ op: "empty", ref: "missing" } as const, { op: "draft" } as const])
+        expect(() =>
+          parseSchema({
+            ...original,
+            tables: [original.tables[0], { ...booking, rules: { noOverlap: [{ ...rules.noOverlap![0]!, when }] } }],
+          }),
+        ).toThrow();
       expect(() =>
         parseSchema({
           ...original,
@@ -198,5 +207,108 @@ export function noOverlapSuite(host: Host) {
         }),
       ).toThrow();
     });
+
+    test("100 overlap rules keep one trigger pair and allow adding a field", async () => {
+      const many: TableRules = { noOverlap: Array.from({ length: 100 }, (_, i) => ({ ...rules.noOverlap![0]!, name: `slot_${i}` })) };
+      const { base, resource } = await fresh(many);
+      await base.insert(anna, "bookings", { resource, start: at(10), end: at(12) });
+      const next = {
+        ...base.schema,
+        tables: base.schema.tables.map((t) =>
+          t.name === "bookings" ? { ...t, fields: [...t.fields, { name: "note", type: "text" as const }] } : t,
+        ),
+      };
+      const tx = spyOn(base.store, "transaction");
+      try {
+        await applySchema(base, anna, next, { expectVersion: 1, backupName: "many_rules" });
+        const sql = tx.mock.calls.flatMap(([statements]) => statements.map((statement) => statement.sql));
+        expect(sql.filter((sql) => sql.startsWith("CREATE TRIGGER") && sql.includes("grids_overlap_trigger_"))).toHaveLength(2);
+        expect(sql.filter((sql) => sql.includes(" OVER (") || sql.includes("SELECT o."))).toHaveLength(2); // trigger definitions only
+      } finally {
+        tx.mockRestore();
+      }
+      await expect(base.insert(anna, "bookings", { resource, start: at(11), end: at(13) })).rejects.toMatchObject({ code: "overlap" });
+    });
+
+    test("dates include both endpoints and allow a one-day booking", async () => {
+      const source = schema();
+      source.tables[1]!.fields = source.tables[1]!.fields.map((f) => (f.type === "date" ? { ...f, time: false } : f));
+      const base = await GridsBase.create(host, `overlap_dates${n++}`, source, frozenClock());
+      const resource = await base.insert(anna, "resources", { name: "Room" });
+      await base.insert(anna, "bookings", { resource, start: "2026-12-01", end: "2026-12-05" });
+      await expect(base.insert(anna, "bookings", { resource, start: "2026-12-05", end: "2026-12-07" })).rejects.toMatchObject({
+        code: "overlap",
+      });
+      await base.insert(anna, "bookings", { resource, start: "2026-12-06", end: "2026-12-06" });
+      await expect(base.insert(anna, "bookings", { resource, start: "2026-12-06", end: "2026-12-06" })).rejects.toMatchObject({
+        code: "overlap",
+      });
+      await expect(base.insert(anna, "bookings", { resource, start: "2026-12-10", end: "2026-12-09" })).rejects.toMatchObject({
+        code: "overlap",
+      });
+    });
+
+    test("conditions exclude cancelled intervals and changing a condition field reclaims the interval", async () => {
+      const source = schema({ noOverlap: [{ ...rules.noOverlap![0]!, when: { op: "empty", ref: "cancelled" } }] });
+      source.tables[1]!.fields.push({ name: "cancelled", type: "date" });
+      const base = await GridsBase.create(host, `overlap_when${n++}`, source, frozenClock());
+      const resource = await base.insert(anna, "resources", { name: "Room" });
+      const first = await base.insert(anna, "bookings", { resource, start: at(10), end: at(12) });
+      const second = await base.insert(anna, "bookings", { resource, start: at(10), end: at(12), cancelled: "2026-12-01" });
+      await expect(base.update(anna, "bookings", second, { cancelled: null })).rejects.toMatchObject({ code: "overlap" });
+      await base.update(anna, "bookings", first, { cancelled: "2026-12-01" });
+      await base.update(anna, "bookings", second, { cancelled: null });
+      expect(noOverlapTriggers(base.table("bookings"))[1]!.sql).toContain('UPDATE OF "resource", "start", "end", "cancelled"');
+    });
+
+    test("import rejects existing and nested overlaps with an ordered window check", async () => {
+      const { base, resource } = await fresh({});
+      const first = await base.insert(anna, "bookings", { resource, start: at(8), end: at(18) });
+      const second = await base.insert(anna, "bookings", { resource, start: at(9), end: at(10) });
+      const third = await base.insert(anna, "bookings", { resource, start: at(11), end: at(12) });
+      expect((await previewSchema(base, schema())).violations).toEqual([{ table: "bookings", rows: 3, ids: [first, second, third] }]);
+      const file = Database.deserialize(await base.store.exportFile());
+      let bytes: Uint8Array;
+      try {
+        for (const trigger of file.query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type='trigger'").all())
+          file.run(`DROP TRIGGER "${trigger.name}"`);
+        file.run("UPDATE grids_meta SET value=? WHERE key='schema'", [JSON.stringify(schema())]);
+        bytes = new Uint8Array(file.serialize());
+      } finally {
+        file.close();
+      }
+      await expect(importBase(host, `overlap_bad${n++}`, bytes, frozenClock(), { bytes: 8 * 1024 * 1024 })).rejects.toMatchObject({
+        code: "import",
+      });
+    });
+
+    test("20,000 historical bookings do not cause a correlated recheck for unchanged rules", async () => {
+      const { base, resource } = await fresh();
+      await base.tx(anna, [
+        {
+          sql: `INSERT INTO bookings(resource,start,end,created_at,created_by,updated_at,updated_by) SELECT ?, strftime('%Y-%m-%dT%H:%M:%SZ', '2026-01-01', '+'||(j.value*120)||' seconds'), strftime('%Y-%m-%dT%H:%M:%SZ', '2026-01-01', '+'||(j.value*120+60)||' seconds'), (SELECT now FROM grids_context), 'account:anna', (SELECT now FROM grids_context), 'account:anna' FROM json_each(?) j`,
+          params: [resource, JSON.stringify(Array.from({ length: 20_000 }, (_, i) => i))],
+        },
+      ]);
+      const next = {
+        ...base.schema,
+        tables: base.schema.tables.map((t) =>
+          t.name === "bookings" ? { ...t, fields: t.fields.map((f) => ({ ...f, label: `${f.name} label` })) } : t,
+        ),
+      };
+      const tx = spyOn(base.store, "transaction");
+      try {
+        await applySchema(base, anna, next, { expectVersion: 1, backupName: "labels" });
+        const sql = tx.mock.calls.flatMap(([statements]) => statements.map((statement) => statement.sql));
+        expect(sql.some((sql) => sql.includes(" OVER (") || sql.includes("SELECT o."))).toBe(false);
+      } finally {
+        tx.mockRestore();
+      }
+      const [plan] = await base.store.transaction([
+        { sql: `EXPLAIN QUERY PLAN ${overlapInvalidIds(base.table("bookings"), rules.noOverlap![0]!)}`, mode: "query" },
+      ]);
+      expect(plan!.data!.map((row) => row.detail).join(" ")).toContain("grids_overlap_index_bookings_resource_time");
+      expect(plan!.data!.map((row) => row.detail).join(" ")).not.toContain("CORRELATED");
+    }, 30_000);
   });
 }

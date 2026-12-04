@@ -407,23 +407,30 @@ Use `noOverlap` to reserve a resource for one record at a time:
     "reference": "resource",
     "start": "start",
     "end": "end",
-    "message": "Choose a free interval with the end after its start."
+    "message": "Choose a free interval."
   }]
 }
 ```
 
 `reference` names a reference field, and `start` and `end` name two distinct
-date fields with the same time setting. The end must follow the start.
-Intervals are half-open: a booking may start exactly when another ends.
+date fields with the same time setting. Dates with time are half-open and the
+end must follow the start: a booking may start exactly when another ends.
+Plain dates include both endpoints. December 1–5 and December 5–7 overlap;
+December 6–6 is a valid one-day booking after December 1–5.
 Different resources can share a time slot. Optional empty values do not
 reserve a complete interval; mark all three fields required to prevent
 incomplete bookings. Dates with time use the engine's UTC second precision.
 Rule names are unique across checks and overlap rules. A table accepts at most
 100 overlap rules, subject to the schema's storage SQL budget.
+An optional `when` uses the same bounded condition tree as checks; only matching
+records reserve an interval. For example, `when: { "op": "empty", "ref": "cancelled_at" }`
+releases cancelled bookings. On a reversal table, use
+`when: { "op": "empty", "ref": "reverses_id" }` to exclude correction records.
 
 Preview lists existing conflicting or invalid intervals in `violations`, with
 their count and up to 20 record IDs. Saving refuses them with
-`SCHEMA_SCHEMA_ROWS` (409); the schema transaction checks the records again.
+`SCHEMA_SCHEMA_ROWS` (409); the schema transaction checks new or changed overlap
+rules again. Unchanged overlap rules do not scan historical bookings on a schema edit.
 Writes through the API or SQL, including concurrent reservations, enforce the
 same rule. The record API returns `OVERLAP` (400) with the configured message
 and the rule's three field identifiers in `details`. Trashing a record releases its interval.

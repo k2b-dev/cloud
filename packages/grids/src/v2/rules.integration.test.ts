@@ -159,6 +159,7 @@ describe("Grids v2 table rules", () => {
         reference: "resource",
         start: "start",
         end: "end",
+        when: { op: "empty", ref: "title" },
         message: "Choose a free interval with the end after its start.",
       },
     ],
@@ -503,6 +504,7 @@ describe("Grids v2 table rules", () => {
               message: noOverlap.noOverlap![0]!.message,
               details: { rule: "resource_time", fields: ["resource", "start", "end"] },
             });
+            expect((await bookingCall("POST", "records", { values: { ...values, title: "Cancelled" } })).status).toBe(200);
             expect((await bookingCall("POST", "rules/preview", { version: 4, rules: noOverlap })).status).toBe(200);
             await writeKey("grids.v2_preview", false);
             await invalidateSettingsCache(["grids.v2_preview"]);

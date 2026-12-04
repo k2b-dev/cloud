@@ -1,7 +1,7 @@
 import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNameSql } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
-import { noOverlapCode, noOverlapIndexes, noOverlapTriggers, overlapViolation } from "./no-overlap";
+import { noOverlapCode, noOverlapIndexes, noOverlapTriggers, overlapInvalidIds } from "./no-overlap";
 import type { Statement } from "./store";
 import { beginTableLifetime, tableLifetimeDdl } from "./table-lifetimes";
 import { DELETION_ID, restoreAllowed, tombstone, trashTables } from "./trash";
@@ -129,11 +129,6 @@ const jsonArray = (x: string) => `(CASE WHEN json_valid(${x}) THEN json_type(${x
 export function rowRules(t: Table, row: string, state?: "draft"): { code: string; bad: string; listRow?: string }[] {
   const col = (name: string) => (name === "state" && state === "draft" ? "'draft'" : `${row}.${q(name)}`);
   const out: { code: string; bad: string; listRow?: string }[] = [];
-  for (const rule of t.rules.noOverlap ?? [])
-    out.push({
-      code: noOverlapCode(rule),
-      bad: overlapViolation(t, rule, row),
-    });
   for (const f of t.fields) {
     if (!stored(t, f)) continue;
     const first = out.length;
@@ -261,6 +256,8 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
   const count = (name: string, where: string) => ({ name, sql: `SELECT count(*) AS n FROM ${T} r WHERE ${where}` });
   const out: { name: string; sql: string }[] = [];
   for (const rule of rowRules(t, "r")) out.push(count(`${t.name} ${rule.code}`, rule.bad));
+  for (const rule of t.rules.noOverlap ?? [])
+    out.push({ name: `${t.name} ${noOverlapCode(rule)}`, sql: `SELECT count(*) AS n FROM (${overlapInvalidIds(t, rule)})` });
   const fin = t.rules.finalise;
   if (fin) {
     const seq = q(fin.sequenceField);
@@ -342,8 +339,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     );
 
   // Every row rule in one insert and one update trigger: the first broken rule names the refusal.
-  // Cross-record rules have their own indexed triggers; rowRules also supplies preview/import checks.
-  const rules = rowRules(t, "NEW").filter((rule) => !rule.code.startsWith("overlap:"));
+  const rules = rowRules(t, "NEW");
   if (rules.length) {
     const raise = `SELECT CASE ${rules
       .map(
