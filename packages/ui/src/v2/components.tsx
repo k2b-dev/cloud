@@ -1553,6 +1553,8 @@ export type RecordFact = {
   status?: Status;
   /** A quiet word after the value, such as "vor 8 Tagen" after a date. */
   hint?: string;
+  /** A fact for a wide screen only: on the phone it is not there, where the app keeps it elsewhere, such as in its "…". As `Button wideOnly`. */
+  wideOnly?: boolean;
 };
 
 export type RecordNote = {
@@ -1649,7 +1651,8 @@ export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? 
 
 /**
  * A record's own head: the tinted block of a pane's head. In a pane whose head scrolls away (`Pane headScrolls`) its
- * line stands over the pane's top as well, and its tabs stand after the block, where they can stick under that line.
+ * line stands over the pane's top as well (on the phone only its deeds, at the way back's end), and its tabs stand
+ * after the block, where they can stick under that line.
  */
 const RecordBlock = (props: RecordHeadProps) => {
   const scrolls = useContext(HeadScrollsContext);
@@ -1658,10 +1661,12 @@ const RecordBlock = (props: RecordHeadProps) => {
   // own deeds, once.
   const problem = resolveChildren(() => props.problem);
   const tabs = resolveChildren(() => props.tabs);
+  // The facts are read once as well: a fact's value can be JSX (a link), which each read of the prop would make anew.
+  const facts = createMemo(() => props.facts);
   return (
     <>
-      <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} problem={problem()} back={scrolls().back()} />}</Show>
-      <RecordHeadBlock {...props} made={{ problem, tabs }} tabsAfter={scrolls !== undefined} />
+      <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} facts={facts()} problem={problem()} back={scrolls().back()} />}</Show>
+      <RecordHeadBlock {...props} facts={facts()} made={{ problem, tabs }} tabsAfter={scrolls !== undefined} />
       <Show when={scrolls && tabs()}>
         <div class="k2-ohead-tabs" data-sticks="">
           {tabs()}
@@ -1764,7 +1769,7 @@ const RecordHeadBlock = (
         <dl class="k2-ohead-facts">
           <For each={props.facts?.slice(0, 4)}>
             {(fact) => (
-              <div class="k2-ohead-fact">
+              <div class="k2-ohead-fact" data-wide-only={fact.wideOnly ? "" : undefined}>
                 <dt>{fact.label}</dt>
                 <dd>
                   <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>

@@ -551,7 +551,7 @@ describe("Datensatz", () => {
       }
   }, 120_000);
 
-  test("the record's head scrolls away and leaves its line; its deeds stand once", async () => {
+  test("the record's head scrolls away and leaves its line, on the phone it goes whole; its deeds stand once", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(mia(), view);
       try {
@@ -574,7 +574,8 @@ describe("Datensatz", () => {
                 (heading.closest("[data-scroll-preserve]")?.getBoundingClientRect().top ?? Number.POSITIVE_INFINITY),
             ),
         ).toBe(true);
-        // in sight now: the line's deed, once
+        // in sight now: the line's deed, once; on the phone no line comes, and the record has no way back to carry its
+        // deeds, so they went with the head (Pane headScrolls)
         const inSight = await tab.getByRole("button", { name: "Löschen", exact: true }).evaluateAll(
           (all) =>
             all.filter((element) => {
@@ -582,7 +583,7 @@ describe("Datensatz", () => {
               return box.width > 0 && box.top >= 0 && box.bottom <= innerHeight && getComputedStyle(element).visibility !== "hidden";
             }).length,
         );
-        expect(inSight).toBe(1);
+        expect(inSight).toBe(view === phone ? 0 : 1);
         await shoot(tab, `record-head-scrolled-light-${view.name}`);
         expect(errors).toEqual([]);
       } finally {

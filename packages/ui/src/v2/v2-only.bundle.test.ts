@@ -109,7 +109,11 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A menu named by a value keeps the width of the longest value it can show, and `name` stands before its words: that
 // lives in every `Menu` too, so its button never changes width on the first choice. Measured 03.12.2026 on main
 // 88b9a7690f: 72 805 bytes, with it 73 488 (683 more); the reserve of 500 stays.
-const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 500;
+// On the phone a head that scrolls away goes whole and its way back carries its deeds (#5418): the watch of such a head
+// (`pane-head-scroll.ts`, loaded with the page's head) keeps the deeds within reach and the focus on a deed while the
+// window turns, and a `Menu wideOnly` closes when the window turns to the phone. Measured 04.12.2026 on main
+// b9c439f4cb merged into #5418: 73 888 bytes, with it 74 345 (457 more: 319 the watch, 138 the menu); the reserve stays.
+const leanBudget = Math.ceil(64_453 * 1.1) + 305 /* head block, measured 28.11.2026 on 1574c0a269 */ + 1_601 + 683 + 457 + 500;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
