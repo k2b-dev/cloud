@@ -16,21 +16,22 @@ import type { Person } from "./types";
 export type ComboboxProps = {
   /**
    * The text in the field. With `allowCustom` it is any text a person typed; otherwise a suggestion's `label`. While a
-   * person edits (from the first key until a choice, a closing list, "Leeren" or the focus leaving the field) a value
-   * the app sets only changes the text, also one it normalised, at once or later; set outside of editing it is the value
-   * the field holds, which a text no one chose goes back to.
+   * person edits (from the first key until a choice, Enter with `allowCustom`, Escape on the closed list, "Leeren" or
+   * the focus leaving the field and its list) a value the app sets only changes the text, also one it normalised, at
+   * once or later; set outside of editing it is the value the field holds, which a text no one took goes back to.
    */
   value: string;
   /**
    * Called with the text on every change: on typing (no `item`), on a chosen suggestion (its `label`, and the `item`),
-   * on "Leeren" (`""`), and, without `allowCustom`, when a typed text that was not chosen goes back to the last one.
+   * on "Leeren" (`""`), and when a typed text goes back to the last one taken: on Escape on the closed list, and,
+   * without `allowCustom`, when the edit ends without a choice.
    */
   onChange: (text: string, item?: LookupItem) => void;
   /** Loads the suggestions for the typed text, as `Lookup` does; the app filters, also on a server. */
   load: LookupLoad;
   /**
    * Any typed text is a value (the default), such as a brand that is not in the list yet; the suggestions only help.
-   * `false`: only a suggestion is taken; a text no one chose goes back to the last chosen one when the field closes.
+   * `false`: only a suggestion is taken; a text no one chose goes back to the last chosen one when the edit ends.
    */
   allowCustom?: boolean;
   /** Characters the text needs before suggestions load; 1 by default. */
@@ -51,9 +52,10 @@ export type ComboboxProps = {
  * text is the value, a suggestion fills it in. The suggestions load as in `Lookup` (200 ms after typing pauses, the
  * older load aborted, placeholders after 150 ms, the same empty and failed states). The keys are the combobox's:
  * ↓ and ↑ move through the suggestions while the focus stays in the field (`aria-activedescendant`), Enter or a press
- * takes the marked one, Escape closes the list, Tab leaves with the typed text and never takes a marked suggestion.
- * "Leeren" at the field's end empties it and gives the focus back to the field; it keeps its place when the field is
- * empty. Keys of an input method's composition stay with the text being composed. The list stands over the page, so
+ * takes the marked one, Tab leaves and never takes a marked suggestion. Escape on the open list only closes it and the
+ * text stays; Escape on the closed list puts back the last text taken. With `allowCustom` Enter and leaving the field
+ * and its list take the typed text; they are the only ways a typed text is taken. "Leeren" at the field's end empties
+ * it and gives the focus back to the field; it keeps its place when the field is empty. Keys of an input method's composition stay with the text being composed. The list stands over the page, so
  * nothing moves when it opens.
  */
 export const Combobox = (incoming: ComboboxProps) => {
@@ -69,18 +71,29 @@ export const Combobox = (incoming: ComboboxProps) => {
   // goes back to without `allowCustom`
   const [chosen, setChosen] = createSignal<LookupItem>();
   let taken: { text: string; item?: LookupItem } = { text: props.value };
-  // A person edits from the first key they type until the text is taken: a chosen suggestion, the way back without
-  // `allowCustom`, a closing list, "Leeren", or the focus leaving the field. While they edit, a value the app sets (its
-  // answer to the typing, also one it normalised, such as "HAAS" for "haas", at once or later) only changes the text.
-  // Outside of editing a value the app sets is one it holds, such as one it loaded (also one a person once typed), and
-  // a text no one chose goes back to it. No timing decides this, so an effect that runs late (under Suspense) counts
-  // the same.
+  // A person edits from the first key they type until the edit ends: a chosen suggestion, Enter (`allowCustom`),
+  // Escape on a closed list, "Leeren", or the focus leaving the field and its list (one boundary: a focus on "Erneut
+  // versuchen" or on a suggestion stays in the edit). While they edit, a value the app sets (its answer to the typing, also one it
+  // normalised, such as "HAAS" for "haas", at once or later) only changes the text. Outside of editing a value the app
+  // sets is one it holds, such as one it loaded (also one a person once typed), and a text no one chose goes back to
+  // it. No timing decides this, so an effect that runs late (under Suspense) counts the same.
   let editing = false;
   // the edit ends with the text as it stands: with `allowCustom` that text is taken
   const commit = () => {
     editing = false;
     if (custom()) taken = { text: props.value, item: chosen() };
   };
+  // the edit ends without taking the text: it goes back to the last one taken
+  const back = () => {
+    editing = false;
+    found.stop();
+    if (props.value !== taken.text || chosen() !== taken.item) {
+      setChosen(taken.item);
+      props.onChange(taken.text, taken.item);
+    }
+  };
+  // the focus left the field and its list: with `allowCustom` the text is taken, otherwise it goes back
+  const leave = () => (custom() ? commit() : back());
   createEffect(
     on(
       () => props.value,
@@ -95,6 +108,14 @@ export const Combobox = (incoming: ComboboxProps) => {
   );
   const [open, setOpen] = createSignal(false);
   let input: HTMLInputElement | undefined;
+  // the field and its list are one boundary of the focus ("Leeren" is part of the field)
+  let edge: HTMLElement | undefined;
+  let list: HTMLElement | undefined;
+  const within = (node: EventTarget | null) =>
+    node instanceof Node && (edge?.contains(node) === true || (list?.isConnected === true && list.contains(node)));
+  const left = (event: FocusEvent) => {
+    if (editing && !within(event.relatedTarget)) leave();
+  };
   field?.named(() => input?.focus());
 
   const slow = () => found.phase() === "loading" && found.slow();
@@ -142,19 +163,12 @@ export const Combobox = (incoming: ComboboxProps) => {
         found.search(next);
         return;
       }
-      // a choice says itself through the value
-      if (details.reason === "item-press") return;
-      // a closing list keeps the typed text, unless only a suggestion counts
-      if (custom()) {
-        commit();
-        return;
-      }
-      found.stop();
-      editing = false;
-      if (props.value !== taken.text || chosen() !== taken.item) {
-        setChosen(taken.item);
-        props.onChange(taken.text, taken.item);
-      }
+      // a choice says itself through the value; Escape on an open list only closes it: the text stays and the edit goes
+      // on (a second Escape, on the closed list, goes back; see the keys below)
+      if (details.reason === "item-press" || details.reason === "escape-key") return;
+      // any other closing list (Enter, Tab, a press outside) ends the edit: it takes the typed text, unless only a
+      // suggestion counts
+      leave();
     },
     onValueChange: (value: string | null, details?: { reason: string }) => {
       // only a press or Enter on a suggestion takes it; a closing list, Tab or Escape never does
@@ -171,18 +185,28 @@ export const Combobox = (incoming: ComboboxProps) => {
     <>
       <span
         ref={(box) => {
-          // keys of an input method's composition (Enter, the arrows, Escape) stay with the text being composed
-          const composing = (event: KeyboardEvent) => {
-            if (isComposingKey(event) && event.target === input) event.stopPropagation();
+          edge = box;
+          const keys = (event: KeyboardEvent) => {
+            if (event.target !== input) return;
+            // keys of an input method's composition (Enter, the arrows, Escape) stay with the text being composed
+            if (isComposingKey(event)) {
+              event.stopPropagation();
+              return;
+            }
+            if (!editing) return;
+            // Enter with no suggestion marked takes the typed text with `allowCustom` (a marked one is a choice)
+            if (event.key === "Enter" && custom() && !input.getAttribute("aria-activedescendant")) commit();
+            // Escape on a closed list (an open one only closes) goes back to the last text taken and ends the edit, and
+            // goes no further: a dialog around the field stays open
+            if (event.key === "Escape" && input.getAttribute("aria-expanded") !== "true") {
+              event.stopPropagation();
+              back();
+            }
           };
-          box.addEventListener("keydown", composing, true);
-          // the focus leaving the field ends an edit ("Leeren" is part of the field)
-          const left = (event: FocusEvent) => {
-            if (editing && !(event.relatedTarget instanceof Node && box.contains(event.relatedTarget))) commit();
-          };
+          box.addEventListener("keydown", keys, true);
           box.addEventListener("focusout", left);
           onCleanup(() => {
-            box.removeEventListener("keydown", composing, true);
+            box.removeEventListener("keydown", keys, true);
             box.removeEventListener("focusout", left);
           });
         }}
@@ -214,6 +238,10 @@ export const Combobox = (incoming: ComboboxProps) => {
         {(name) => <input type="hidden" name={name()} value={props.value} disabled={props.disabled} />}
       </Show>
       <combo.Popup
+        ref={(element: HTMLElement) => {
+          list = element;
+        }}
+        onFocusOut={left}
         class="k2-menu"
         data-listbox=""
         data-k2-part="Combobox.list"
@@ -247,7 +275,14 @@ export const Combobox = (incoming: ComboboxProps) => {
         </Show>
         <Show when={found.phase() === "error"}>
           <div class="k2-lookup-state">
-            <Failed text={words().loadFailed} onRetry={() => found.run(props.value.trim())} />
+            {/* the focus goes back to the field, where the edit goes on, before the button leaves with its state */}
+            <Failed
+              text={words().loadFailed}
+              onRetry={() => {
+                input?.focus();
+                found.run(props.value.trim());
+              }}
+            />
           </div>
         </Show>
         <Show when={found.phase() === "done" && found.items().length === 0}>

@@ -9,8 +9,8 @@ import { lookupTiming } from "./lookup-search";
 import { measureV2Layout } from "./testing";
 
 // A text field that suggests while a person types (Combobox, test/v2-combobox.client.tsx): the focus stays in the
-// field while ↓ and ↑ mark a suggestion (`aria-activedescendant`), Enter takes it, Escape closes, Tab leaves with the
-// typed text and takes no marked suggestion. "Leeren" empties the field and gives the focus back; it keeps its place
+// field while ↓ and ↑ mark a suggestion (`aria-activedescendant`), Enter takes it, Escape closes the list and a second
+// Escape puts back the last text taken, Tab leaves and takes no marked suggestion. "Leeren" empties the field and gives the focus back; it keeps its place
 // while the field is empty. Without `allowCustom` a text no one chose goes back to the last one. Keys of an input
 // method's composition never choose. Opening the list moves nothing.
 
@@ -51,6 +51,12 @@ const brand = (page: Page) => page.getByRole("combobox", { name: "Marke" });
 const brandClear = (page: Page) =>
   page.locator("[data-k2-part='Combobox']").first().getByRole("button", { name: "Leeren", includeHidden: true });
 const options = (page: Page) => page.getByRole("option").allTextContents();
+/** Escape twice: the first closes the list (or, on a closed one, goes back), the second goes back to the last text taken. */
+const goBack = async (page: Page) => {
+  await page.keyboard.press("Escape");
+  await settled(page);
+  await page.keyboard.press("Escape");
+};
 /** Types and waits until the suggestions for the typed text are there. */
 const typeAndWait = async (page: Page, text: string) => {
   await brand(page).pressSequentially(text);
@@ -170,7 +176,7 @@ test("without allowCustom a text no one chose goes back to the last chosen one",
     await field.pressSequentially("Hamburg");
     await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
     await settled(page);
-    await page.keyboard.press("Escape");
+    await goBack(page);
     await settled(page);
     expect(await field.inputValue()).toBe("Spedition Kraus");
     expect((await changes(page)).at(-1)).toBe("Spedition Kraus|");
@@ -200,7 +206,7 @@ test("without allowCustom a text no one chose goes back to the value the app hol
     await field.pressSequentially("Hamburg");
     await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
     await settled(page);
-    await page.keyboard.press("Escape");
+    await goBack(page);
     await settled(page);
     expect(await field.inputValue()).toBe("Spedition Haas");
     expect((await changes(page)).at(-1)).toBe("Spedition Haas|");
@@ -215,7 +221,7 @@ test("without allowCustom a value the app sets later counts, also one a person o
     await field.pressSequentially("Spedition Haas");
     await page.waitForFunction(() => window.__k2Loads!.includes("Spedition Haas"));
     await settled(page);
-    await page.keyboard.press("Escape");
+    await goBack(page);
     await settled(page);
     // typed, not chosen: back to the supplier it began with
     expect(await field.inputValue()).toBe("Spedition Kraus");
@@ -227,7 +233,7 @@ test("without allowCustom a value the app sets later counts, also one a person o
     await field.pressSequentially("Hamburg");
     await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
     await settled(page);
-    await page.keyboard.press("Escape");
+    await goBack(page);
     await settled(page);
     expect(await field.inputValue()).toBe("Spedition Haas");
     expect((await changes(page)).at(-1)).toBe("Spedition Haas|");
@@ -244,7 +250,7 @@ test("without allowCustom what the app answers while a person edits only changes
     await settled(page);
     expect(await field.inputValue()).toBe("HAAS");
     await page.evaluate(() => (window.__k2UpperSupplier = false));
-    await page.keyboard.press("Escape");
+    await goBack(page);
     await settled(page);
     expect(await field.inputValue()).toBe("Spedition Kraus");
     // after the edit the app sets exactly "haas" itself, such as a record it loaded: that is its value now
@@ -255,7 +261,7 @@ test("without allowCustom what the app answers while a person edits only changes
     await field.pressSequentially("Hamburg");
     await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
     await settled(page);
-    await page.keyboard.press("Escape");
+    await goBack(page);
     await settled(page);
     expect(await field.inputValue()).toBe("haas");
     expect((await changes(page)).at(-1)).toBe("haas|");
@@ -280,7 +286,7 @@ test("under Suspense, answers while a person edits, at once or later, change onl
     await settled(page);
     expect(await field.inputValue()).toBe("HAAS");
     await page.evaluate(() => (window.__k2UpperCarrier = false));
-    await page.keyboard.press("Escape");
+    await goBack(page);
     await settled(page);
     expect(await field.inputValue()).toBe("Spedition Kraus");
     // later: the app answers "haas" again 40 ms after, in capitals, while the person still edits
@@ -288,7 +294,7 @@ test("under Suspense, answers while a person edits, at once or later, change onl
     await field.fill("haas");
     await page.waitForFunction(() => (document.activeElement as HTMLInputElement | null)?.value === "HAAS");
     await page.evaluate(() => (window.__k2LateUpper = false));
-    await page.keyboard.press("Escape");
+    await goBack(page);
     await settled(page);
     expect(await field.inputValue()).toBe("Spedition Kraus");
     // outside of editing, at once and later: the app's value is the one to go back to
@@ -296,7 +302,7 @@ test("under Suspense, answers while a person edits, at once or later, change onl
     await settled(page);
     await field.fill("Ham");
     await page.waitForFunction(() => window.__k2Loads!.includes("Ham"));
-    await page.keyboard.press("Escape");
+    await goBack(page);
     await settled(page);
     expect(await field.inputValue()).toBe("Spedition Haas");
     await field.blur();
@@ -305,9 +311,114 @@ test("under Suspense, answers while a person edits, at once or later, change onl
     await page.waitForFunction((element) => (element as HTMLInputElement).value === "Spedition Kraus", input);
     await field.fill("Ham");
     await page.waitForFunction(() => window.__k2Loads!.filter((query) => query === "Ham").length === 2);
-    await page.keyboard.press("Escape");
+    await goBack(page);
     await settled(page);
     expect(await field.inputValue()).toBe("Spedition Kraus");
+  });
+}, 20_000);
+
+test("Escape on the open list only closes it and keeps the text; on the closed list it puts back the last text taken", async () => {
+  await withPage(1440, async (page) => {
+    // with allowCustom: a chosen brand, then a typed text that no one takes
+    const field = brand(page);
+    await field.focus();
+    await typeAndWait(page, "Holzl");
+    await page.getByRole("option", { name: /^Holzland/ }).click();
+    await settled(page);
+    expect(await field.inputValue()).toBe("Holzland");
+    await field.fill("");
+    await typeAndWait(page, "Kra");
+    await changes(page);
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect({ text: await field.inputValue(), list: await page.getByRole("listbox").count(), changes: await changes(page) }).toEqual({
+      text: "Kra",
+      list: 0,
+      changes: [],
+    });
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect({ text: await field.inputValue(), changes: await changes(page) }).toEqual({ text: "Holzland", changes: ["Holzland|holzland"] });
+    // without allowCustom the same two steps
+    const supplier = page.getByRole("combobox", { name: "Lieferant" });
+    await supplier.focus();
+    await supplier.fill("");
+    await supplier.pressSequentially("Hamburg");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
+    await page.getByRole("listbox").waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect({ text: await supplier.inputValue(), list: await page.getByRole("listbox").count() }).toEqual({ text: "Hamburg", list: 0 });
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await supplier.inputValue()).toBe("Spedition Kraus");
+  });
+}, 20_000);
+
+test("a focus in the list, such as on Erneut versuchen, stays in the edit: what the app answers then changes only the text", async () => {
+  await withPage(1440, async (page) => {
+    const field = page.getByRole("combobox", { name: "Spediteur" });
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll<HTMLInputElement>("input[role='combobox']")].filter((input) => input.value === "Spedition Kraus")
+          .length === 2,
+    );
+    await settled(page);
+    await page.evaluate(() => (window.__k2LoadFails = true));
+    await field.focus();
+    await field.fill("haas");
+    const retry = page.getByRole("button", { name: "Erneut versuchen" });
+    await retry.waitFor({ state: "visible" });
+    await retry.focus();
+    // the app answers while the focus stands in the list: a later, normalised answer of the edit
+    await page.evaluate(() => window.__k2SetCarrier!("HAAS"));
+    await settled(page);
+    expect(await field.inputValue()).toBe("HAAS");
+    await page.evaluate(() => (window.__k2LoadFails = false));
+    await field.focus();
+    await goBack(page);
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Kraus");
+  });
+}, 20_000);
+
+test("the edit ends when the focus leaves the field and its list: with allowCustom the text is taken, without it goes back", async () => {
+  await withPage(1440, async (page) => {
+    // with allowCustom: Escape closes the list and the edit goes on; leaving the field takes the text
+    const field = brand(page);
+    await field.focus();
+    await typeAndWait(page, "Holzmanufaktur");
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await page.getByRole("listbox").count()).toBe(0);
+    await field.blur();
+    await settled(page);
+    expect(await field.inputValue()).toBe("Holzmanufaktur");
+    // taken: a later text no one takes goes back to it, not to the empty field it began with
+    await field.focus();
+    await field.pressSequentially(" Ost");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Holzmanufaktur Ost"));
+    await page.getByRole("listbox").waitFor({ state: "visible" });
+    await goBack(page);
+    await settled(page);
+    expect(await field.inputValue()).toBe("Holzmanufaktur");
+    // without allowCustom: leaving the field with a closed list and a text no one chose goes back
+    const supplier = page.getByRole("combobox", { name: "Lieferant" });
+    await supplier.focus();
+    await supplier.fill("");
+    await supplier.pressSequentially("Hamburg");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
+    await page.getByRole("listbox").waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await supplier.inputValue()).toBe("Hamburg");
+    await changes(page);
+    await supplier.blur();
+    await settled(page);
+    expect({ text: await supplier.inputValue(), changes: await changes(page) }).toEqual({
+      text: "Spedition Kraus",
+      changes: ["Spedition Kraus|"],
+    });
   });
 }, 20_000);
 
