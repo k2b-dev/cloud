@@ -176,6 +176,54 @@ describe("Hosts on v2", () => {
     300_000,
   );
 
+  // A host's and a group's head scrolls away with its record: wide, its line stays with the name and the deeds; on the
+  // phone the head goes with the page (whether a line comes there belongs to @k2b/ui). A window lower than the record,
+  // so its page scrolls.
+  for (const [what, search] of [
+    ["host", "?group=server&host=db1.werkstatt.example"],
+    ["group", "?group=server"],
+  ] as const)
+    test(`an open ${what}'s head scrolls away with its record; wide its line stays`, async () => {
+      for (const view of [
+        { ...desktop, height: 560 },
+        { ...phone, height: 400 },
+      ]) {
+        const { context, tab, errors } = await open(view, `/admin/ipa-hosts${search}`);
+        try {
+          const pane = tab.locator(".k2-pane[data-detail][data-head-scrolls]");
+          await tab.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
+          await shoot(tab, `head-${what}-${view.width}`);
+          // wide the record's column scrolls; on the phone the workspace's main column does, as it does under a `top`
+          // (the band), also while the record is the page (k2b-ui gap: its pane then never says that its head has gone)
+          const scroller = view.touch ? tab.locator(".k2-ws-main") : pane.locator(":scope > .k2-scroll");
+          await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+          if (!view.touch) await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor({ state: "attached" });
+          await settled(tab);
+          const where = await scroller.evaluate((element) => {
+            const record = window.document.querySelector(".k2-pane[data-detail]")!;
+            const name = record.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+            const head = record.querySelector(".k2-ohead")!.getBoundingClientRect();
+            // wide: under the line, at the column's top; on the phone: out of the window
+            const top = element.classList.contains("k2-scroll") ? element.getBoundingClientRect().top : 0;
+            return {
+              scrolled: element.scrollTop > 0,
+              gone: head.bottom <= top + 1,
+              line: Boolean(
+                window.document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line"),
+              ),
+            };
+          });
+          expect(view.touch ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+          // wide, the deeds stay in reach in the line
+          if (!view.touch) await tab.locator(".k2-ohead-line").getByRole("button", { name: "Bearbeiten" }).waitFor();
+          await shoot(tab, `scrolled-${what}-${view.width}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
+
   const host = "/admin/ipa-hosts?group=server&host=db1.werkstatt.example";
   const closed = (tab: Page) => tab.waitForFunction(() => !window.document.querySelector('[role="dialog"], [role="alertdialog"]'));
 
