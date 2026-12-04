@@ -259,14 +259,19 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   one last ("Abbrechen", "Speichern"), as in a dialog's foot. On a wide
   screen a bar at the end of the content, its buttons at the end of the
   form's 600 px column. On the phone (under 768 px) it stands fixed at the
-  bottom across the whole width, above the safe area: its buttons 48 px
-  high, the main one taking the room the others leave. The column keeps
-  24 px and the bar free under its last part, so the bar covers nothing,
-  and a toast or a `ProgressTray` stands 8 px above it. Its main action is
-  the page's one: while a pane shows a foot, `Workspace primary` does not
-  float. The author decides: a form whose main action must stay in reach
-  takes a `foot`; there is no rule that counts fields. Recipes: `form.tsx`,
-  `form-detail.tsx`.
+  bottom of the window across its whole width, above the safe area,
+  whatever scrolls (the column or a split's page): its buttons 48 px high,
+  the main one taking the room the others leave. The page keeps 24 px and
+  the bar free under its end, and a field that takes the focus scrolls
+  above the bar, so the bar covers nothing; a toast or a `ProgressTray`
+  stands 8 px above it. An on-screen keyboard covers the bar. Its main
+  action is the page's one: while a pane shows a foot, `Workspace primary`
+  does not float; the foot of a column that gives way to an open detail
+  does not count. The author decides: a form whose main action must stay in reach
+  takes a `foot`; there is no rule that counts fields. A form whose foot
+  saves needs no `UnsavedBar`. Where a pane has both, the bar stands 8 px
+  above the foot on the phone, and in the pane's room under the column on a
+  wide screen. Recipes: `form.tsx`, `form-detail.tsx`.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
 ### Pane.Split

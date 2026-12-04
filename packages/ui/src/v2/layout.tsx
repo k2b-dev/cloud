@@ -601,6 +601,8 @@ type SplitEntry = {
   readonly need: number;
   /** A detail (`Pane detail`): its room is the workspace's declared `detail`, open or closed. */
   readonly detail: boolean;
+  /** A detail that opens as a sheet on the phone (`phone="sheet"`): what it belongs to stays the page behind it. */
+  readonly sheet?: boolean;
   element?: HTMLElement;
   /** The pane's width in px while its grip has moved it. */
   size?: Accessor<number | undefined>;
@@ -738,11 +740,14 @@ export type PaneProps = {
   /**
    * The buttons that end a form with a page of its own, the main one last, such as "Abbrechen" and "Speichern", as in
    * a dialog's foot. On a wide screen they stand in a bar at the end of the content. On the phone (under 768 px) the bar
-   * stands fixed at the bottom of the column across its whole width, above the safe area, its buttons 48 px high and
-   * the main one taking the room the others leave; the column keeps 24 px and the bar free under its last part, so the
-   * bar covers nothing, and toasts and a `ProgressTray` stand above it. Its main action is the page's one: while a pane
-   * shows a foot, the `Workspace primary` does not float on the phone. The author decides: a form whose main action
-   * must stay in reach takes a foot; a short one may end in a plain `Bar`.
+   * stands fixed at the bottom of the window across its whole width, above the safe area, whatever scrolls (the
+   * column, or the page of a split), its buttons 48 px high and the main one taking the room the others leave. The page
+   * keeps 24 px and the bar free under its end and a field that takes the focus scrolls above the bar, so the bar covers
+   * nothing; toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar, which stays on the
+   * window's bottom. Its main action is the page's one: while a pane shows a foot, the `Workspace primary` does not
+   * float on the phone; a foot of a column that gives way to an open detail does not count. The author decides: a form whose main action
+   * must stay in reach takes a foot; a short one may end in a plain `Bar`. A form whose foot saves needs no
+   * `UnsavedBar`; where a pane has both, the bar stands 8 px above the foot on the phone.
    */
   foot?: JSX.Element;
   /** Bands, rows, sections; the pane pads nothing. */
@@ -784,6 +789,9 @@ export const Pane = (incoming: PaneProps) => {
     },
     get detail() {
       return props.detail === true;
+    },
+    get sheet() {
+      return props.phone === "sheet";
     },
     size,
     resize: setSize,
@@ -1201,6 +1209,9 @@ const SplitBody = (props: {
         data-k2-part="Pane.Split"
         data-k2-split={rule() === undefined ? undefined : id}
         data-context={room() === undefined ? undefined : ""}
+        // an open detail is the phone's page and the other panes give way there: what of theirs floats (a `Pane foot`)
+        // takes no room of the page's floating stack (v2.css); registered while the panes rendered, as `room`
+        data-detail-page={props.entries.some((entry) => entry.detail && !entry.sheet) ? "" : undefined}
       >
         <For each={panes()}>
           {(pane, index) => (
