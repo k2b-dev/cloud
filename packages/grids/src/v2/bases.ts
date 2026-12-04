@@ -905,14 +905,11 @@ let orphanAfter: string | undefined;
  */
 export async function sweepOrphanObjects(limit = 20): Promise<number> {
   // Only marked installations, never a published base that lost its grants. Also covers a stop before namespace creation.
-  await sql.begin(async (tx) => {
-    const abandoned = await tx<{ id: string }[]>`SELECT id FROM grids.v2_bases b
+  await sql`WITH abandoned AS (SELECT id FROM grids.v2_bases
       WHERE initializing_at < now() - ${IMPORT_GC_GRACE_MS} * interval '1 millisecond'
-      ORDER BY initializing_at, id LIMIT ${Math.min(Math.max(1, limit), ORPHAN_PAGE)} FOR UPDATE SKIP LOCKED`;
-    for (const { id } of abandoned)
-      await tx`DELETE FROM grids.v2_bases b WHERE id = ${id}::uuid AND initializing_at IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM grids.v2_base_access a WHERE a.base_id = b.id)`;
-  });
+      ORDER BY initializing_at, id LIMIT ${Math.min(Math.max(1, limit), ORPHAN_PAGE)} FOR UPDATE SKIP LOCKED)
+    DELETE FROM grids.v2_bases b USING abandoned WHERE b.id = abandoned.id AND b.initializing_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM grids.v2_base_access a WHERE a.base_id = b.id)`;
   const page = await connectRsql(GRIDS_RSQL_BUDGETS).objects(ID_STARTS[orphanStart]!, { after: orphanAfter, limit: ORPHAN_PAGE });
   if (page.length < ORPHAN_PAGE) {
     orphanStart = (orphanStart + 1) % ID_STARTS.length;

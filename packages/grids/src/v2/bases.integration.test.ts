@@ -1634,8 +1634,8 @@ describe("Grids v2 base directory", () => {
       try {
         const counts = [];
         for (let prefix = 0; prefix < 16; prefix++) counts.push((await meter.during(() => sweepOrphanObjects())).length);
-        // One platform object listing, plus one combined lookup for a page with base IDs.
-        expect(Math.max(...counts)).toBe(2);
+        // One bounded installation cleanup, one platform object listing and one combined directory/import-target lookup.
+        expect(Math.max(...counts)).toBe(3);
       } finally {
         await meter.close();
       }
