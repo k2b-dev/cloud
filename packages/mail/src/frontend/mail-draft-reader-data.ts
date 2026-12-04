@@ -143,6 +143,12 @@ export const loadMailDraftReader = async (
       ? person({ name: sender.displayName || null, address: sender.fromAddress })
       : undefined;
   const target = writable?.ok && writable.data ? (await projectSsrMailboxList([writable.data]))[0]?.id : undefined;
+  const currentActor =
+    context.actor.kind === "user"
+      ? { kind: "user" as const, id: context.actor.user.id }
+      : context.actor.kind === "service_account"
+        ? { kind: "service_account" as const, id: context.actor.serviceAccount.id }
+        : null;
   const deed: MailDraftDeed | undefined =
     draft.state === "draft"
       ? write.ok
@@ -186,6 +192,9 @@ export const loadMailDraftReader = async (
     ...base,
     ...view(shown, files, { ...(revision !== null ? { revision: draft.revision } : {}), ...(from ? { from } : {}) }),
     ...(deed ? { deed } : {}),
+    ...(draft.state !== "draft" && draft.refusedRecoveryCopyCount && write.ok && write.data.scope !== "assigned" && currentActor
+      ? { recovery: { revision: draft.revision, currentActor } }
+      : {}),
     ...(approvals.count > 0 ? { approvals: { link: approvalLink, initial: approvals } } : {}),
   };
 };
