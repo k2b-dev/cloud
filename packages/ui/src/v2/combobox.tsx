@@ -1,5 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { Button } from "./button";
 import { useControlMessages } from "./control-messages";
@@ -64,6 +64,20 @@ export const Combobox = (incoming: ComboboxProps) => {
   // goes back to without `allowCustom`
   const [chosen, setChosen] = createSignal<LookupItem>();
   let taken: { text: string; item?: LookupItem } = { text: props.value };
+  // the text this field last reported while typing; any other value the app sets is a value it holds, such as one it
+  // loaded, so a text no one chose goes back to that one
+  let typed: string | undefined;
+  createEffect(
+    on(
+      () => props.value,
+      (value) => {
+        if (value === typed || value === taken.text) return;
+        taken = { text: value };
+        setChosen(undefined);
+      },
+      { defer: true },
+    ),
+  );
   const [open, setOpen] = createSignal(false);
   let input: HTMLInputElement | undefined;
   field?.named(() => input?.focus());
@@ -76,6 +90,7 @@ export const Combobox = (incoming: ComboboxProps) => {
       : found.items().map((item) => ({ value: item.value, label: item.label, disabled: item.unavailable !== undefined }));
   const take = (text: string, item?: LookupItem) => {
     taken = { text, item };
+    typed = undefined;
     setChosen(item);
     props.onChange(text, item);
   };
@@ -95,16 +110,24 @@ export const Combobox = (incoming: ComboboxProps) => {
     allowCustomValue: custom(),
     // the list opens while there is something to show: matches, their placeholders, or why there are none
     open: open() && found.phase() !== "idle",
-    onOpenChange: (next: boolean) => setOpen(next),
+    onOpenChange: (next: boolean) => {
+      // a closing list (Escape, Tab, a press outside) ends the search that waits or loads, its signal aborted, and
+      // forgets what it had not found yet
+      if (!next && (found.phase() === "waiting" || found.phase() === "loading")) found.reset();
+      setOpen(next);
+    },
     onQueryChange: (next: string, details: { reason: string }) => {
       if (details.reason === "input-change") {
         if (next !== chosen()?.label) setChosen(undefined);
+        typed = next;
         props.onChange(next);
         found.search(next);
         return;
       }
-      // a choice says itself through the value; a closing list keeps the typed text, unless only a suggestion counts
-      if (details.reason === "item-press" || custom()) return;
+      // a choice says itself through the value
+      if (details.reason === "item-press") return;
+      // a closing list keeps the typed text, unless only a suggestion counts
+      if (custom()) return;
       found.stop();
       if (props.value !== taken.text || chosen() !== taken.item) {
         setChosen(taken.item);

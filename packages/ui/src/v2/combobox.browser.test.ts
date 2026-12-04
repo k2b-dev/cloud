@@ -188,6 +188,61 @@ test("without allowCustom a text no one chose goes back to the last chosen one",
   });
 }, 20_000);
 
+test("without allowCustom a text no one chose goes back to the value the app holds now, also one it set itself", async () => {
+  await withPage(1440, async (page) => {
+    const field = page.getByRole("combobox", { name: "Lieferant" });
+    // the app loads another supplier into the field (it began with Spedition Kraus)
+    await page.evaluate(() => window.__k2SetSupplier!("Spedition Haas"));
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Haas");
+    await field.focus();
+    await field.fill("");
+    await field.pressSequentially("Hamburg");
+    await page.waitForFunction(() => window.__k2Loads!.includes("Hamburg"));
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Spedition Haas");
+    expect((await changes(page)).at(-1)).toBe("Spedition Haas|");
+  });
+}, 20_000);
+
+test("Enter with nothing marked keeps the typed text; the arrows open a closed list and mark nothing on their own", async () => {
+  await withPage(1440, async (page) => {
+    const field = brand(page);
+    await field.focus();
+    await typeAndWait(page, "Hol");
+    // the list is open, nothing is marked: Enter takes no suggestion, not even the first
+    expect(await field.getAttribute("aria-activedescendant")).toBeNull();
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Hol");
+    expect((await changes(page)).filter((change) => !change.endsWith("|"))).toEqual([]);
+    // a closed list: ↓ opens it with the same suggestions, the text stays; Escape closes it again
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await page.getByRole("listbox").count()).toBe(0);
+    await page.keyboard.press("ArrowDown");
+    await settled(page);
+    await page.getByRole("listbox").waitFor({ state: "visible" });
+    expect(await options(page)).toEqual(["Holzwerk BrandtMöbel", "HolzlandBaumarkt", "Hollandia"]);
+    expect(await field.inputValue()).toBe("Hol");
+    await page.keyboard.press("Escape");
+    await settled(page);
+    await page.keyboard.press("ArrowUp");
+    await settled(page);
+    await page.getByRole("listbox").waitFor({ state: "visible" });
+    expect(await field.inputValue()).toBe("Hol");
+    // Enter on the closed list after Escape keeps the text as well
+    await page.keyboard.press("Escape");
+    await settled(page);
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await field.inputValue()).toBe("Hol");
+    expect((await changes(page)).filter((change) => !change.endsWith("|"))).toEqual([]);
+  });
+}, 20_000);
+
 test("keys of an input method's composition never choose a suggestion", async () => {
   await withPage(1440, async (page) => {
     const field = brand(page);
@@ -229,5 +284,28 @@ test("a slow search shows placeholders after 150 ms, a failed one says so and lo
     await page.evaluate(() => (window.__k2LoadFails = false));
     await page.getByRole("button", { name: "Erneut versuchen" }).click();
     await page.getByRole("option", { name: /Holzwerk Brandt/ }).waitFor({ state: "visible" });
+  });
+}, 20_000);
+
+test("a list that closes while its search loads ends that search: Escape and Tab abort it, and nothing shows later", async () => {
+  await withPage(1440, async (page) => {
+    await page.evaluate((ms) => (window.__k2LoadMs = ms), lookupTiming.placeholder * 4);
+    const field = brand(page);
+    for (const key of ["Escape", "Tab"]) {
+      await field.focus();
+      await field.fill("");
+      await field.pressSequentially("Kra");
+      await page.waitForFunction(() => window.__k2Loads!.includes("Kra"));
+      await page.evaluate(() => {
+        window.__k2Loads!.length = 0;
+        window.__k2Aborted!.length = 0;
+      });
+      await page.keyboard.press(key);
+      // its signal aborted, so the fixture's load never answers: no list comes, and the typed text stays
+      await page.waitForFunction(() => window.__k2Aborted!.includes("Kra"));
+      await settled(page);
+      expect(await page.getByRole("listbox").count()).toBe(0);
+      expect(await field.inputValue()).toBe("Kra");
+    }
   });
 }, 20_000);

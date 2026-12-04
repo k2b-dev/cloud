@@ -6,7 +6,8 @@ import type { LookupItem } from "../src/v2/list-query";
 // A brand typed with suggestions (Combobox): the app filters the usual spellings of a marketplace after a short wait;
 // any text is a value. A supplier beside it takes only a suggestion (`allowCustom={false}`). `__k2ComboChanges` holds every
 // `onChange` as "text|item value"; `__k2Loads` every search the app was asked for; `__k2LoadFails` makes the next
-// loads fail and `__k2LoadMs` sets how long a load takes.
+// loads fail and `__k2LoadMs` sets how long a load takes; `__k2Aborted` holds every search whose signal aborted.
+// `__k2SetSupplier` sets the supplier as the app would, such as after it loaded a record.
 
 declare global {
   interface Window {
@@ -15,6 +16,8 @@ declare global {
     __k2Loads?: string[];
     __k2LoadFails?: boolean;
     __k2LoadMs?: number;
+    __k2Aborted?: string[];
+    __k2SetSupplier?: (text: string) => void;
   }
 }
 
@@ -31,6 +34,7 @@ const suppliers: LookupItem[] = [
 ];
 window.__k2ComboChanges = [];
 window.__k2Loads = [];
+window.__k2Aborted = [];
 const load =
   (list: LookupItem[]) =>
   (query: string, { signal, limit }: { signal: AbortSignal; limit: number }) =>
@@ -41,11 +45,15 @@ const load =
         const words = query.toLowerCase();
         done({ items: list.filter((item) => item.label.toLowerCase().includes(words)).slice(0, limit) });
       }, window.__k2LoadMs ?? 20);
-      signal.addEventListener("abort", () => clearTimeout(timer));
+      signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+        window.__k2Aborted!.push(query);
+      });
     });
 
 const [brand, setBrand] = createSignal("");
 const [supplier, setSupplier] = createSignal("Spedition Kraus");
+window.__k2SetSupplier = setSupplier;
 
 const root = document.getElementById("root");
 if (!root) throw new Error("combobox: #root is missing");
