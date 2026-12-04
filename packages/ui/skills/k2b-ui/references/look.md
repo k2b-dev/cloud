@@ -183,7 +183,11 @@ never a picture as decoration.
   meta.
 
 Red only for failure. A column of numbers stands right-aligned in tabular
-figures.
+figures (a `Table` column with `align: "end"`, a row's end, a total), so its
+digits line up. Everything else keeps proportional figures: names, numbers
+such as "K7M HGT 118", dates in a text column ("03.11.") and counts that
+stand alone (in the sidebar, tabs, section heads, reactions). With Onest a
+tabular "1" leaves a gap that reads as a space.
 
 ### 4. Rows keep one height
 
@@ -203,12 +207,13 @@ A row uses at most two type styles, a style being font, size and weight
 line). Colour works inside them: quiet for what recedes (units, meta),
 one state colour for what stands out. An accent is colour OR weight, never
 both: "2 beschädigt" is red in 400, not red in 500. Keep units the same
-size, only quiet. Numbers in a column (a table's cells, the time or amount
-at a row's end) use tabular figures, which are not a new style. A title, a
-sentence, a headline figure and a date in running text use the font's own
-proportional figures: a tabular "1" leaves a gap on both sides. Codes such
-as `B-05-1` and `EP-2023` use the row's font and size, in a table with
-tabular figures. Monospace is for reading or copying sign by sign, such as
+size, only quiet. Numbers in a column (a table's end column, the time or
+amount at a row's end) use tabular figures, which are not a new style. A
+title, a sentence, a headline figure, a date in running text or in a text
+column, and a count that stands alone use the font's own proportional
+figures: a tabular "1" leaves a gap on both sides. Codes such as `B-05-1`
+and `EP-2023` use the row's font and size, with proportional figures, also
+in a table. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
 An amount in a table defaults to a plain right-aligned number in the row
@@ -567,7 +572,7 @@ fetch failed), the values today, the last fetch. The open source has its
 problem in its tinted head: "Liefert seit 10:40 keine Werte ·
 Zeitüberschreitung nach 15 s, 3 Abrufe in Folge · Alarm an Felix Thal und
 Lena Hartwig", and its latest fetches as a short table with times in
-the row font with tabular figures.
+the row font.
 
 ## When a part is missing
 

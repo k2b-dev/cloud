@@ -277,6 +277,7 @@ export default function TableScreen(props: TableScreenProps) {
                 rows={rows()}
                 sample={first().rows}
                 groups={first().groups}
+                reversals={Object.assign({}, ...pages().map((page) => page.reversals))}
                 grouped={state().group === undefined ? undefined : nameOf(state().group!)}
                 sorted={nameOf(state().sort.field)}
                 descending={state().sort.direction === "desc"}

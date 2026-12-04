@@ -392,6 +392,112 @@ test("a row whose context menu holds the focus stays while the list scrolls it o
   });
 });
 
+/**
+ * Where the row with `key` stands below the top of the list's view: once before `change` (a call of the fixture), then in
+ * each of the next frames, both at its animation frame and after its resize observers ran and it was painted.
+ */
+type Change = { call: "prepend" | "moveToTop" | "prune"; arg: number } | { call: "drop"; arg: string[] };
+const placesThrough = (page: Page, key: string, change: Change) =>
+  page.evaluate(
+    async ({ key, change }) => {
+      const view = document.querySelector(".k2-pane > .k2-scroll")!;
+      const top = () => {
+        const row = document.querySelector(`[data-virtual-key="${key}"]`);
+        return row ? row.getBoundingClientRect().top - view.getBoundingClientRect().top : null;
+      };
+      const tops = [top()];
+      if (change.call === "drop") window.__virtual.drop(change.arg);
+      else window.__virtual[change.call](change.arg);
+      for (let frame = 0; frame < 6; frame++) {
+        await new Promise((done) => requestAnimationFrame(done));
+        tops.push(top());
+        // and once the frame's resize observers have run and it is painted
+        await new Promise((done) => setTimeout(done, 0));
+        tops.push(top());
+      }
+      return tops;
+    },
+    { key, change },
+  );
+/** The key of the first row whose top is in the list's view. */
+const firstInView = (page: Page) =>
+  page.evaluate(() => {
+    const view = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>(".k2-virtual-item[data-virtual-key]")].find(
+      (row) => row.getBoundingClientRect().top >= view.top,
+    )!.dataset.virtualKey!;
+  });
+
+// As List does: rows that come, go or move above the place someone works on leave it where it was, in every frame; the
+// list switches the browser's own scroll anchoring off (`overflow-anchor: none`), so it holds the place itself.
+for (const mode of ["list", "group"] as const)
+  test(`${mode}: rows that come, go or move above the view leave the first row in view where it was`, async () => {
+    await withPage({ mode, initial: 200, total: 200 }, async (page) => {
+      await scroll(page, 1500);
+      // (a group's rows stand together, so in groups no row moves away from its own)
+      const changes: Change[] = [
+        { call: "prepend", arg: 3 },
+        ...(mode === "list" ? [{ call: "moveToTop", arg: 150 } as const] : []),
+        { call: "prune", arg: 10 },
+      ];
+      for (const change of changes) {
+        const key = await firstInView(page);
+        const tops = await placesThrough(page, key, change);
+        expect({ change: change.call, tops }).toEqual({ change: change.call, tops: tops.map(() => tops[0]!) });
+        await settled(page);
+      }
+    });
+  });
+
+// (made with `row`, so the focused row stays the same element while it moves)
+test("rows that come above leave the focused row where it was; when it goes itself, the row after it takes its place", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200, rows: true }, async (page) => {
+    await scroll(page, 1500);
+    await page.getByRole("button", { name: "Entry 45", exact: true }).focus();
+    await settled(page);
+    const tops = await placesThrough(page, "row-45", { call: "prepend", arg: 2 });
+    expect(tops).toEqual(tops.map(() => tops[0]!));
+    await settled(page);
+    // a row above goes, and the focused one itself: the row after it (40 px lower) takes its place, in every frame
+    const next = await placesThrough(page, "row-46", { call: "drop", arg: ["row-44", "row-45"] });
+    expect(next.slice(1)).toEqual(next.slice(1).map(() => next[0]! - 40));
+  });
+});
+
+test("at the list's top nothing is held: a new row shows up first", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200 }, async (page) => {
+    await page.evaluate(() => window.__virtual.prepend(1));
+    await page.getByRole("button", { name: "New 0", exact: true }).waitFor();
+    await settled(page);
+    expect(await firstInView(page)).toBe("new-0");
+    expect(await scroller(page).evaluate((element) => element.scrollTop)).toBe(0);
+  });
+});
+
+// A list out of sight holds no place: its scroller shows other content now, such as a record's details beside its
+// members, and a live change of the list must not move that content.
+test("a list out of sight leaves its scroller alone when rows come above its old place", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200, hideable: true }, async (page) => {
+    await scroll(page, 1500);
+    await page.evaluate(() => window.__virtual.hide(true, 4000));
+    await settled(page);
+    await scroll(page, 1000);
+    const offsets = await page.evaluate(async () => {
+      const view = document.querySelector(".k2-pane > .k2-scroll")!;
+      const seen = [view.scrollTop];
+      window.__virtual.prepend(3);
+      for (let frame = 0; frame < 6; frame++) {
+        await new Promise((done) => requestAnimationFrame(done));
+        seen.push(view.scrollTop);
+        await new Promise((done) => setTimeout(done, 0));
+        seen.push(view.scrollTop);
+      }
+      return seen;
+    });
+    expect(offsets).toEqual(offsets.map(() => 1000));
+  });
+});
+
 test("a repeated key shows its first row only and warns while developing", async () => {
   await withPage({ mode: "list", initial: 50, total: 50 }, async (page) => {
     const warnings: string[] = [];
@@ -985,6 +1091,105 @@ test("review 3: paging reads the current rowKey function", async () => {
     await scroll(page, 1600);
     await page.waitForFunction(() => window.__virtual.calls === 1);
     expect(await page.evaluate((start) => (window.__virtual.keyReads["new:"] ?? 0) - start, before)).toBeGreaterThan(0);
+  });
+});
+
+// A list in its pane's flow that shows again (a record's tab back to its members) must not draw anything new inside the
+// resize observer's delivery that reports it: that would grow its part, which the delivery already reported (WebKit:
+// "ResizeObserver loop completed with undelivered notifications", which pageErrors() fails on). Out of sight it keeps
+// its last window, rows and spacers, so it shows again as it was in every painted frame; it places itself in the next.
+for (const [details, renamed] of [
+  [100, true],
+  [4000, false],
+] as const)
+  test(`a list in its pane's flow shows again as it was, in every frame, without a ResizeObserver loop (details ${details} px)`, async () => {
+    await withPage({ mode: "list", initial: 200, total: 200, hideable: true }, async (page) => {
+      await scroll(page, 600);
+      /** What the list's scroller shows: the rows drawn, the first one and where it stands, the offset and the height. */
+      const look = () =>
+        page.evaluate(() => {
+          const view = document.querySelector(".k2-pane > .k2-scroll")!;
+          const first = document.querySelector<HTMLElement>(".k2-virtual-item");
+          return {
+            // all-forms: the rows the list has drawn, seen or not yet
+            rows: document.querySelectorAll(".k2-virtual-item").length,
+            first: first ? [first.dataset.virtualKey, first.getBoundingClientRect().top - view.getBoundingClientRect().top] : null,
+            offset: view.scrollTop,
+            height: view.scrollHeight,
+          };
+        });
+      const before = await look();
+      expect(before.rows).toBeGreaterThan(0);
+      for (let round = 0; round < 3; round++) {
+        // as a record's tabs do: details take the list's place, and its place may have another name meanwhile
+        await page.evaluate(
+          ({ details, renamed }) => {
+            if (renamed) window.__virtual.name("entries:hidden");
+            window.__virtual.hide(true, details);
+          },
+          { details, renamed },
+        );
+        await settled(page);
+        // short details leave the scroller nothing to keep the list's offset with
+        if (renamed) expect((await look()).offset).toBeLessThan(600);
+        const frames = await page.evaluate(async (renamed) => {
+          const view = document.querySelector(".k2-pane > .k2-scroll")!;
+          const look = () => {
+            const first = document.querySelector<HTMLElement>(".k2-virtual-item");
+            return {
+              // all-forms: the rows the list has drawn, seen or not yet
+              rows: document.querySelectorAll(".k2-virtual-item").length,
+              first: first ? [first.dataset.virtualKey, first.getBoundingClientRect().top - view.getBoundingClientRect().top] : null,
+              offset: view.scrollTop,
+              height: view.scrollHeight,
+            };
+          };
+          if (renamed) window.__virtual.name("entries");
+          window.__virtual.hide(false);
+          const early = [];
+          const painted = [];
+          for (let frame = 0; frame < 6; frame++) {
+            await new Promise((done) => requestAnimationFrame(done));
+            // at the frame's start, so a late timer cannot skip a frame
+            early.push(look());
+            // once the frame's resize observers have run and it is painted
+            await new Promise((done) => setTimeout(done, 0));
+            painted.push(look());
+          }
+          return { early, painted };
+        }, renamed);
+        await settled(page);
+        // the first frame starts before its observer brought the scroller back to the list's place, with the rows drawn
+        expect(frames.early[0]!.rows).toBe(before.rows);
+        expect(frames.early.slice(1)).toEqual(frames.early.slice(1).map(() => before));
+        expect(frames.painted).toEqual(frames.painted.map(() => before));
+        expect(await look()).toEqual(before);
+      }
+    });
+  });
+
+// Rows that change while the list is out of sight: it keeps a window of rows that exist, and shows again with them.
+test("a list whose rows changed while it was out of sight shows again with rows in its first frame", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200, hideable: true }, async (page) => {
+    await scroll(page, 600);
+    await page.evaluate(() => window.__virtual.hide(true, 4000));
+    await settled(page);
+    await page.evaluate(() => window.__virtual.replace(5));
+    await settled(page);
+    const frames = await page.evaluate(async () => {
+      // all-forms: the rows the list has drawn, seen or not yet
+      const rows = () => document.querySelectorAll(".k2-virtual-item").length;
+      window.__virtual.hide(false);
+      const seen = [];
+      for (let frame = 0; frame < 6; frame++) {
+        await new Promise((done) => requestAnimationFrame(done));
+        seen.push(rows());
+        await new Promise((done) => setTimeout(done, 0));
+        seen.push(rows());
+      }
+      return seen;
+    });
+    expect(frames).toEqual(frames.map(() => 5));
   });
 });
 

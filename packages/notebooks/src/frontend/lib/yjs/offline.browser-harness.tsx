@@ -22,7 +22,7 @@ Object.assign(window, {
 });
 render(
   () => (
-    <LocaleProvider locale="en">
+    <LocaleProvider locale={new URLSearchParams(location.search).get("locale") ?? "en"}>
       <NoteEditor
         noteId="Note01"
         noteTitle="Saved"

@@ -306,6 +306,7 @@
   --k2-avs-n: initial;
   --k2-avs-rest: initial;
   --k2-avs-w: initial;
+  --k2-digits: initial;
   --k2-heat-at: initial;
   --k2-canvas-h: initial;
   --k2-per-row: initial;
@@ -1805,7 +1806,6 @@
   margin-left: auto;
   flex: none;
   color: var(--k2-text);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .k2-ui .k2-cell-value {
@@ -2339,7 +2339,6 @@
 }
 .k2-ui .k2-sh > .k2-sh-count {
   color: var(--k2-subtle);
-  font-variant-numeric: tabular-nums;
 }
 /* a quiet note after the count (Section meta), such as the day of a day list; it gives way first, cut with "…" */
 .k2-ui .k2-sh > .k2-sh-meta {
@@ -3357,7 +3356,6 @@
 /* separate borders, so a row of 40 px is 40 px with its line, as in the large table of the mockup */
 .k2-ui .k2-table {
   width: 100%;
-  font-variant-numeric: tabular-nums;
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
@@ -3425,8 +3423,11 @@
 .k2-ui .k2-table td:last-child {
   padding-right: var(--k2-edge);
 }
+/* A column at the end holds amounts, counts and sums: its figures line up, one width each. Every other cell keeps
+   proportional figures, so a name, a number such as "K7M HGT 118" or a date such as "03.11." reads without gaps. */
 .k2-ui .k2-table [data-align="end"] {
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .k2-ui .k2-table tr:last-child td {
   border-bottom: 0;
@@ -3456,7 +3457,6 @@
 }
 .k2-ui .k2-list-group-count {
   font: var(--k2-t-meta);
-  font-variant-numeric: tabular-nums;
   color: var(--k2-subtle);
 }
 /* Fixed row geometry is shared by the table and list virtualizer; spacers never inherit a table cell's padding. */
@@ -5243,10 +5243,10 @@
   /* its own room, never more than its place: faces of 20 px, each over the one before by 2 px, and only when people
      are left over the room of its widest count at its end: 6 px and its signs (--k2-avs-rest, from the server, half a
      sign more for the "+"), in the count's own font, so "+1" and "+999" each fit and the width is the same before and
-     after the page comes alive; the faces it can hold whole decide how many stand (below) */
+     after the page comes alive (its proportional figures are each at most 1ch wide); the faces it can hold whole
+     decide how many stand (below) */
   container: k2-avs / inline-size;
   font: var(--k2-t-meta);
-  font-variant-numeric: tabular-nums;
   --k2-avs-room: calc(var(--k2-avs-rest) * 1ch + min(6px, var(--k2-avs-rest) * 6px));
   box-sizing: border-box;
   padding-inline-end: var(--k2-avs-room);
@@ -7053,11 +7053,15 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* the count speaks in the entry's size, quiet and in tabular figures, never in its weight */
+/* The count speaks in the entry's size, quiet and in proportional figures ("12", not "1 2"), never in its weight. It
+   stands at the end in the room of its figures (`--k2-digits`, one ch each, as every Onest figure fits) and at least
+   of two, so a count that changes live (1 to 2, 9 to 10, 118 to 128) never moves the dot beside it or the cut of the
+   name. */
 .k2-ui .k2-ni-count {
+  min-width: max(2ch, calc(var(--k2-digits, 0) * 1ch));
+  text-align: end;
   font: var(--k2-t-row);
   color: var(--k2-subtle);
-  font-variant-numeric: tabular-nums;
 }
 .k2-ui .k2-ni[data-hint] {
   display: grid;
@@ -7389,6 +7393,7 @@
   .k2-ui .k2-ni > :is(.k2-ni-name, .k2-ni-count) {
     position: absolute;
     width: 1px;
+    min-width: 0;
     height: 1px;
     margin: 0;
     overflow: hidden;
@@ -7424,6 +7429,7 @@
     top: 8px;
     inset-inline-end: 8px;
     width: 6px;
+    min-width: 0;
     height: 6px;
     border-radius: var(--k2-r-round);
     background: var(--k2-subtle);
@@ -7646,10 +7652,13 @@
   padding-top: 2px;
   white-space: nowrap;
 }
+/* a tab's count in the room of its figures (`--k2-digits`), centred: a count that changes live (Mail's views) keeps the
+   tab's width, so the tabs after it never move or fold into "More" */
 .k2-ui .k2-tab-count {
+  min-width: calc(var(--k2-digits, 0) * 1ch);
+  text-align: center;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-  font-variant-numeric: tabular-nums;
 }
 .k2-ui .k2-tab[aria-current] {
   color: var(--k2-text);
@@ -8089,7 +8098,7 @@
 }
 /* Notice deeds (approved Notebooks proposal A of 03.12.): up to four deeds on a line of their own under the words, on
    their edge, of one size (a small framed first, quiet text after it on its baseline), wrapping two to a line on a
-   phone; the band then has as much room above and below as at its side, and room before what follows. */
+   phone, side by side; the band then has as much room above and below as at its side, and room before what follows. */
 .k2-ui .k2-notice[data-deeds] {
   padding-block: var(--k2-edge);
   margin-bottom: 16px;
@@ -8135,11 +8144,12 @@
 .k2-ui .k2-notice[data-bare] > .k2-notice-deeds {
   grid-column: 1 / -1;
 }
-/* on a phone two to a line, in two columns, whatever the length of their names */
+/* on a phone two to a line, in two columns as wide as their deeds: the second stands one gap beside the first, as on
+   a wide screen, and two long names share the line, each as much as it needs */
 @media not all and (min-width: 768px) {
   .k2-ui .k2-notice > .k2-notice-deeds {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, max-content));
     justify-items: start;
     /* a deed of two lines makes its line taller; the deed beside it keeps its own height */
     align-items: start;
@@ -9863,7 +9873,6 @@
   border-radius: var(--k2-r-control);
   background: none;
   font: var(--k2-t-row);
-  font-variant-numeric: tabular-nums;
   color: var(--k2-text-2);
   cursor: default;
   outline: none;
@@ -10935,23 +10944,37 @@
   flex: 1;
 }
 @media not all and (min-width: 768px) {
-  /* across the pane, 12 px from its edges, above the floating main action (16 + 48 + 8 px), the UnsavedBar
-     (16 + 44 + 8 px) or, while entries are chosen, the SelectionBar (16 + 56 + 8 px); and above an open on-screen
-     keyboard (`--keyboard-inset`, which the tray writes from the visible part of the window), its height within what
-     stays in sight */
+  /* across the pane, 12 px from its edges, on the stack of the floating layers (the bar, the floating main action; see
+     `--k2-stack-bar`), so it stands above both, never on one; and above an open on-screen keyboard (`--keyboard-inset`,
+     which the tray writes from the visible part of the window). The keyboard covers the bar and the action, so the
+     stack under the tray is the higher of the two, not their sum. Its height is what the pane leaves above that stack,
+     less the room of the toasts above it (their height, which their region writes as `--k2-stack-toasts`, and 8 + 16
+     px around them; 72 px at least, for one toast that comes), so the toasts stay in sight, and less what of the pane
+     stands above the part of the window on screen (`--k2-tray-panned`, while iOS pans the page down to a field, which
+     the tray writes). However little is left,
+     its head and line (56 + 3 px) stay whole: the list gives way first, then the foot, and then the head alone may
+     cover the pane above it. */
   .k2-ui .k2-tray {
+    --k2-tray-bottom: calc(
+      16px +
+        max(var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) + env(safe-area-inset-bottom, 0px), var(--keyboard-inset, 0px))
+    );
     left: 12px;
     right: 12px;
     width: auto;
-    bottom: calc(16px + var(--k2-tray-under) + env(safe-area-inset-bottom, 0px) + var(--keyboard-inset, 0px));
-    max-height: min(360px, calc(100% - 96px - var(--keyboard-inset, 0px)));
+    bottom: var(--k2-tray-bottom);
+    max-height: max(
+      56px + 3px,
+      min(
+        360px,
+        calc(100% - var(--k2-tray-bottom) - var(--k2-tray-panned, 0px) - max(72px, var(--k2-stack-toasts, 0px) + 24px))
+      )
+    );
   }
-  .k2-ui .k2-ws:has(> .k2-fab) :is(.k2-tray, .k2-scroll:has(> .k2-unsaved) > .k2-tray) {
-    --k2-tray-under: calc(48px + 8px);
-  }
-  /* the floating main action gives way while entries are chosen: the SelectionBar is what the tray stands above */
-  .k2-ui .k2-pane > .k2-scroll:has(> .k2-selbar[data-on]) > .k2-tray {
-    --k2-tray-under: calc(56px + 8px);
+  .k2-ui .k2-tray-foot {
+    flex: 0 0.001 40px;
+    min-height: 0;
+    overflow: hidden;
   }
 }
 
@@ -10982,8 +11005,9 @@
 }
 
 /* Reactions: a chip per emoji with its count, closer than a word chip; the "+" is framed and round like them, one
-   height for all; they wrap in a narrow place. Emoji and count stand 4 px apart; digits use tabular figures. The quick
-   choices stand in a grid of six. */
+   height for all; they wrap in a narrow place. Emoji and count stand 4 px apart. The count has proportional figures in
+   the room of its figures (`--k2-digits`), so a count that changes live from 1 to 2 or 11 to 12 keeps its chip's
+   width. The quick choices stand in a grid of six. */
 .k2-ui .k2-reactions {
   display: flex;
   flex-wrap: wrap;
@@ -11000,7 +11024,9 @@
   margin-inline-end: 4px;
 }
 .k2-ui .k2-reaction-count {
-  font-variant-numeric: tabular-nums;
+  display: inline-block;
+  min-width: calc(var(--k2-digits, 0) * 1ch);
+  text-align: center;
 }
 .k2-ui .k2-reactions > .k2-chip[data-kind="control"] {
   padding: 0 8px;
@@ -11703,6 +11729,26 @@
     box-shadow: var(--k2-float);
     z-index: 4;
   }
+  /* The floating layers at the bottom of a phone's page stand on each other in one order, from the bottom up: a bar of
+     a pane (the UnsavedBar, or the SelectionBar, which the floating main action gives way to), the floating main
+     action, then the toasts; each 8 px above the layer under it, never on its controls. The room each layer takes is
+     a variable of the workspace (`--k2-stack-bar`, `--k2-stack-fab`), so a layer that floats there reads the one
+     stack and stands where it belongs. A bar stands above the safe area; `--k2-stack-edge` carries it to what stands
+     on the bar. */
+  .k2-ui .k2-ws:has(.k2-scroll > .k2-unsaved) {
+    --k2-stack-bar: calc(44px + 8px);
+    --k2-stack-edge: env(safe-area-inset-bottom, 0px);
+  }
+  .k2-ui .k2-ws:has(.k2-selbar[data-on]) {
+    --k2-stack-bar: calc(56px + 8px);
+    --k2-stack-edge: env(safe-area-inset-bottom, 0px);
+  }
+  .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on])) {
+    --k2-stack-fab: calc(48px + 8px);
+  }
+  .k2-ui .k2-ws > .k2-fab {
+    bottom: calc(16px + var(--k2-stack-bar, 0px) + var(--k2-stack-edge, 0px));
+  }
   /* the page leaves room under its end for the floating main action (16 + 48 + 16 px), so the last row stays readable
      when scrolled to the end: the outermost pane of a workspace with that action ends in a spacer, and so does the
      last pane of a split that stands in its place that the phone shows (the empty place of a detail is not there) */
@@ -11712,9 +11758,24 @@
     flex: none;
     height: 80px;
   }
-  /* a toast stands where the floating main action leaves room (16 + 48 + 8 px), never on it */
+  /* a toast stands on the stack of the floating layers (above, and a ProgressTray, which writes its height as
+     `--k2-stack-tray`), never on one of them, and at least where the floating main action leaves room (16 + 48 + 8
+     px): a sheet's foot and the deeds at the bottom of a page stay free. An open keyboard covers the bar and the
+     action, so only what of them stands above it counts. However high the stack, the toasts stay within the part of
+     the window on screen (`--visual-viewport-height`, which core writes on the region with the keyboard's inset; iOS
+     may pan the page down to a field, so its top is not the window's), 8 px below its top (their height is
+     `--k2-stack-toasts`), and may then cover the tray. */
   .k2-ui .k2-toasts {
-    --k2-toasts-bottom: 72px;
+    --k2-toasts-bottom: min(
+      max(
+        72px,
+        calc(16px + max(0px, var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px) - var(--keyboard-inset, 0px)) + var(--k2-stack-tray, 0px))
+      ),
+      calc(
+        var(--visual-viewport-height, calc(100dvh - var(--keyboard-inset, 0px))) - env(safe-area-inset-bottom, 0px) -
+          var(--k2-stack-toasts, 0px) - 8px
+      )
+    );
   }
   .k2-ui .k2-notice {
     grid-template-columns: 16px minmax(0, 1fr);
@@ -11950,7 +12011,6 @@
 .k2-ui .k2-es-code {
   font: 600 280px/1 var(--k2-font);
   letter-spacing: -0.045em;
-  font-variant-numeric: tabular-nums;
   color: transparent;
   -webkit-text-stroke: 1px var(--k2-n300);
   margin: 0 0 4px;
