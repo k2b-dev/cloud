@@ -25,6 +25,8 @@ import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { useLocale } from "../intl/locale";
 import { announce } from "./announce";
+import type { CollectionSelection } from "./behavior/collection-selection";
+import { listRows } from "./behavior/list-keys";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
@@ -336,7 +338,22 @@ export const Facts = (props: FactsProps) => {
 
 // ── Row and List ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-const ListContext = createContext(false);
+/** What a `List` tells its rows: nothing for a plain list; for one the keyboard walks, its tab stop and its selection. */
+type ListScope = {
+  walk?: {
+    role: () => "option" | "treeitem";
+    /** The row the Tab key enters the list on. */
+    tabStop: (value: string) => boolean;
+    /** A row is made: the first one is the tab stop until another is focused or chosen (server and client alike). */
+    made: (value: string) => void;
+    focused: (value: string) => void;
+    selection: () => CollectionSelection | undefined;
+    /** The row's level opens or closes (its arrow, → and ←). */
+    expand: (value: string, now: boolean) => void;
+  };
+};
+const ListContext = createContext<ListScope | undefined>();
+let warnedListRow = false;
 /**
  * The hint of a row whose deeds a table holds (internal to `Table menu`): its link, or the row itself where it opens
  * nothing (it then takes the focus), names Shift+F10 and says how the deeds open.
@@ -360,6 +377,28 @@ export type ListProps = {
    * Drawing only: the order of the Tab key and what assistive technology hears (`aria-level`) stay as they are.
    */
   treeLines?: boolean;
+  /**
+   * The keyboard walks the rows, such as a picker of categories; each `Row` then needs its `value`. The list is one
+   * stop of the Tab key (the row last focused, else the first chosen, else the first): ↑ and ↓ move one row, Home and
+   * End to the first and the last, Enter acts on the row (`onAction`, else what the row opens: `href` or `onOpen`). The
+   * keys stay in the list that has the focus, so several lists on one page each keep their own. Its rows hold no
+   * controls of their own (`end`, `action`, `select`, `tick`): their words are what assistive technology reads.
+   */
+  keys?: { onAction?: (value: string) => void };
+  /**
+   * Rows that open and close their level (`Row expanded`, with `Row level`): → opens a closed row and enters an open
+   * one, ← closes an open row and goes to the row above it otherwise. The app shows a row's children while it is open.
+   * Assistive technology hears the list as a tree (else as a list box). The keyboard walks the rows as with `keys`.
+   */
+  onExpandedChange?: (value: string, open: boolean) => void;
+  /**
+   * Rows to choose, the selection a `DataTable` takes (`createCollectionSelection`, its `ids` the values of the rows as
+   * they show): a press chooses one row, Ctrl or Cmd adds or removes one, Shift a range; the arrows move the choice
+   * along (with `checklist` they only move the focus, and a press adds or removes), Space chooses or lets go, Ctrl+A
+   * chooses all of a `multiple` one and Escape lets all go. Chosen rows take the blue tint. Not with `Row select`. The
+   * keyboard walks the rows as with `keys`.
+   */
+  selection?: CollectionSelection;
 };
 
 /**
@@ -402,40 +441,111 @@ const keepPlace = (list: HTMLElement) => {
       previous: isRow(previous) ? placeOf(previous) : undefined,
     };
   };
+  // With no place held, the next one is read with the next frame's own layout. Read at once, it would lay out the whole
+  // page a second time while it is first drawn: a list mounts with its page, and its rows come in right after (in WebKit
+  // about 180 ms for Mail's mailbox, #5605).
+  let frame = 0;
+  const holdNextFrame = () => {
+    frame ||= requestAnimationFrame(() => {
+      frame = 0;
+      hold();
+    });
+  };
   const changed = (records: MutationRecord[]) => {
     if (!records.some((record) => [...record.addedNodes, ...record.removedNodes].some(isRow))) return;
     const place = [held?.place, held?.next, held?.previous].find((each) => each?.row.isConnected);
-    if (place) {
-      const moved = place.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - place.top;
-      if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
-    }
+    if (!place) return holdNextFrame();
+    const moved = place.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - place.top;
+    if (Math.abs(moved) >= 1) scroller.scrollTop += moved;
     hold();
   };
   const rows = new MutationObserver(changed);
   rows.observe(list, { childList: true });
   scroller.addEventListener("scroll", hold, { passive: true });
   scroller.addEventListener("focusin", hold);
-  hold();
+  holdNextFrame();
   onCleanup(() => {
+    cancelAnimationFrame(frame);
     rows.disconnect();
     scroller.removeEventListener("scroll", hold);
     scroller.removeEventListener("focusin", hold);
   });
 };
 
-/** Rows one under the other. (Selection, keyboard and drag come with the behaviour layer.) */
+/** Rows one under the other; with `keys`, `onExpandedChange` or `selection`, rows the keyboard walks. (Drag comes with the behaviour layer.) */
 export const List = (props: ListProps) => {
   let list: HTMLDivElement | undefined;
+  // whether the keyboard walks the rows is the list's kind: it is read once
+  const walks = untrack(() => props.keys !== undefined || props.onExpandedChange !== undefined || props.selection !== undefined);
+  const [stop, setStop] = createSignal<string>();
+  let first: string | undefined;
+  const rows = () => (list ? [...list.querySelectorAll<HTMLElement>(":scope > .k2-row[data-value]")] : []);
+  const rowOf = (value: string) => list?.querySelector<HTMLElement>(`:scope > .k2-row[data-value="${CSS.escape(value)}"]`);
+  const scope: ListScope = walks
+    ? {
+        walk: {
+          role: () => (props.onExpandedChange ? "treeitem" : "option"),
+          tabStop: (value) => (props.selection?.focused() ?? stop() ?? first) === value,
+          made: (value) => {
+            first ??= value;
+          },
+          focused: (value) => {
+            setStop(value);
+            props.selection?.markFocused(value);
+          },
+          selection: () => props.selection,
+          expand: (value, now) => props.onExpandedChange?.(value, now),
+        },
+      }
+    : {};
+  const focusRow = (value: string) => {
+    const row = rowOf(value);
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  // Only the keys on a row itself, in this list: a list inside another keeps its own.
+  const keyDown = (event: KeyboardEvent) => {
+    if (!walks || event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+    const row = event.target;
+    const value = row.dataset.value;
+    if (row.parentElement !== list || value === undefined) return;
+    // ↑ ↓ Home End, Space, Ctrl+A and Escape choose as in a DataTable
+    if (props.selection?.keyDown(event, value)) return;
+    const step = treegridStep(listRows(rows()), value, event);
+    if (!step) return;
+    event.preventDefault();
+    if ("focus" in step) focusRow(step.focus);
+    else if ("expand" in step) scope.walk?.expand(step.expand, true);
+    else if ("collapse" in step) scope.walk?.expand(step.collapse, false);
+    else if (props.keys?.onAction) props.keys.onAction(step.open);
+    else row.querySelector<HTMLElement>(":scope > .k2-row-open")?.click();
+  };
   const left = useRowFocusLeft();
   onMount(() => {
     if (!list) return;
     keepPlace(list);
     // a table's phone rows are the table's to hand on: it knows its data and its empty state
-    const rows = list;
-    if (!rows.closest(".k2-table-phone"))
-      onCleanup(keepRowFocus(rows, { rows: () => rows.querySelectorAll<HTMLElement>(":scope > .k2-row"), left }));
+    const element = list;
+    if (!element.closest(".k2-table-phone"))
+      onCleanup(keepRowFocus(element, { rows: () => element.querySelectorAll<HTMLElement>(":scope > .k2-row"), left }));
+    if (!walks) return;
+    // The tab stop's row went (and the focus was elsewhere): the first chosen row, else the first row, takes its place,
+    // so the Tab key still enters the list.
+    const repair = () => {
+      const all = rows();
+      if (all.length === 0 || all.some((row) => row.tabIndex === 0)) return;
+      const chosen = props.selection?.selected();
+      const next = all.find((row) => chosen?.has(row.dataset.value!)) ?? all[0]!;
+      setStop(next.dataset.value);
+      props.selection?.markFocused(next.dataset.value!);
+    };
+    const watch = new MutationObserver(repair);
+    watch.observe(list, { childList: true });
+    onCleanup(() => watch.disconnect());
   });
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useAriaPropsSupportedByRole: the keys move the focus between the rows, which take it themselves; aria-multiselectable stands only with the listbox or tree role
     <div
       ref={list}
       class="k2-list"
@@ -443,10 +553,12 @@ export const List = (props: ListProps) => {
       data-k2-owner={props.color ? "" : undefined}
       data-tree-lines={props.treeLines ? "" : undefined}
       style={custom({ "--k2-app": props.color })}
-      role="list"
+      role={walks ? (props.onExpandedChange ? "tree" : "listbox") : "list"}
+      aria-multiselectable={walks && props.selection?.multiple ? "true" : undefined}
       aria-label={props.label}
+      onKeyDown={walks ? keyDown : undefined}
     >
-      <ListContext.Provider value={true}>{props.children}</ListContext.Provider>
+      <ListContext.Provider value={scope}>{props.children}</ListContext.Provider>
     </div>
   );
 };
@@ -498,9 +610,17 @@ export type RowProps = {
   /**
    * The depth of the entry in a flat list, 1 to 6, such as the headings of a note: each level stands 20 px further
    * in (`--k2-level-step`, the step of `Table tree`), and in a `List` assistive technology hears it as
-   * `aria-level`. Nothing folds; for places that open and close, use a `Nav` group's `tree` or `Table tree`.
+   * `aria-level`. Nothing folds, except in a `List` with `onExpandedChange` (`expanded`); for places that load as they
+   * open, use a `Nav` group's `tree` or `Table tree`.
    */
   level?: 1 | 2 | 3 | 4 | 5 | 6;
+  /** The row's stable key in a `List` the keyboard walks (`keys`, `onExpandedChange`, `selection`). */
+  value?: string;
+  /**
+   * The row opens a level of rows under it, and is open now, in a `List` with `onExpandedChange`; a row without it
+   * opens nothing. The app shows the rows of its level while it is open.
+   */
+  expanded?: boolean;
   /**
    * The row can be chosen, such as for "10 ausgewählt" (pair it with `StatusRow selection`): a box in the lead, named
    * by the title, and the blue tint while `selected`, as `Table select` draws it. The box stands over the lead's
@@ -630,7 +750,26 @@ export const chooseInRange = new WeakMap<Element, (range: boolean) => void>();
 export const Row = (incoming: RowProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
-  const inList = useContext(ListContext);
+  const scope = useContext(ListContext);
+  const inList = scope !== undefined;
+  // in a list the keyboard walks: the row takes the focus itself, and its words are what assistive technology reads
+  const walk = scope?.walk;
+  const value = () => (walk ? props.value : undefined);
+  untrack(() => {
+    const own = props.value;
+    if (walk && own !== undefined) walk.made(own);
+    if (DEV && walk && !warnedListRow && (own === undefined || props.end !== undefined || props.action || props.select || props.tick)) {
+      warnedListRow = true;
+      console.warn(
+        "Row: a row of a List with keys, onExpandedChange or selection needs a value and holds no controls (end, action, select, tick).",
+      );
+    }
+  });
+  const listChoice = () => {
+    const key = value();
+    const chosen = walk?.selection();
+    return chosen && key !== undefined ? chosen.selected().has(key) : undefined;
+  };
   const deeds = useContext(RowDeeds);
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
@@ -706,33 +845,66 @@ export const Row = (incoming: RowProps) => {
     <div
       class="k2-row"
       data-k2-part="Row"
-      role={inList ? "listitem" : undefined}
+      role={value() !== undefined ? walk?.role() : inList ? "listitem" : undefined}
+      data-value={value()}
+      // a row the keyboard walks is a stop of the walk; a row with deeds that opens nothing takes the focus itself, so the
+      // keys reach its deeds
+      tabindex={
+        value() !== undefined ? (walk?.tabStop(value()!) ? 0 : -1) : deeds && props.href === undefined && !props.onOpen ? 0 : undefined
+      }
+      aria-selected={listChoice() === undefined ? undefined : listChoice() ? "true" : "false"}
+      // a row the selection refuses stays in the walk and says that it cannot be chosen
+      aria-disabled={value() !== undefined && walk?.selection()?.isDisabled(value()!) ? "true" : undefined}
+      aria-expanded={
+        value() !== undefined && walk?.role() === "treeitem" && props.expanded !== undefined
+          ? props.expanded
+            ? "true"
+            : "false"
+          : undefined
+      }
       data-open={props.href !== undefined || props.onOpen ? "" : undefined}
       data-lines={String(lines())}
       data-level={level()}
-      aria-level={inList ? level() : undefined}
+      aria-level={inList && walk?.role() !== "option" ? level() : undefined}
       data-unread={props.unread ? "" : undefined}
       data-strong={props.strong ? "" : undefined}
       data-current={props.current ? "" : undefined}
       aria-current={props.current || paired() ? "true" : undefined}
-      data-selected={selection()?.selected ? "" : undefined}
+      data-selected={selection()?.selected || listChoice() ? "" : undefined}
       data-select={chosen() ? "" : undefined}
       data-selecting={chosen()?.active ? "" : undefined}
       data-select-unavailable={chosen()?.unavailable !== undefined ? "" : undefined}
-      // a row with deeds that opens nothing takes the focus itself, so the keys reach its deeds
-      tabindex={deeds && props.href === undefined && !props.onOpen ? 0 : undefined}
       aria-keyshortcuts={deeds && props.href === undefined && !props.onOpen ? "Shift+F10" : undefined}
       aria-description={deeds && props.href === undefined && !props.onOpen ? deeds.hint : undefined}
       data-menu-open={deeds?.open() ? "" : undefined}
       data-pending={deeds?.pending() ? "" : undefined}
-      ref={(row) =>
+      ref={(row) => {
         chooseInRange.set(row, (range) => {
           const select = chosen();
           if (!select || select.unavailable !== undefined) return;
           if (range || !select.selected) select.onChange(true, { range });
-        })
-      }
+        });
+        const key = value();
+        if (key !== undefined) walk?.selection()?.register(key, row);
+      }}
       onKeyDown={keys}
+      onFocus={(event: FocusEvent & { currentTarget: HTMLDivElement }) => {
+        const key = value();
+        if (key !== undefined && event.target === event.currentTarget) walk?.focused(key);
+      }}
+      // A press on the row's own link (it lies over the row) gives the focus to the row, so the keys and the Tab key go
+      // on from it; a control of its own inside the row keeps its focus.
+      onFocusIn={(event: FocusEvent & { currentTarget: HTMLDivElement }) => {
+        const target = event.target;
+        if (value() === undefined || !(target instanceof HTMLElement)) return;
+        if (target.parentElement === event.currentTarget && target.classList.contains("k2-row-open"))
+          event.currentTarget.focus({ preventScroll: true });
+      }}
+      onClick={(event: MouseEvent) => {
+        const key = value();
+        const chooses = walk?.selection();
+        if (chooses && key !== undefined) chooses.select(key, event);
+      }}
       // a drag starts only from the mouse (a long press on a touch screen opens the row's menu), and only while the row
       // has `drag` now (it may come and go)
       onPointerDown={(event: PointerEvent & { currentTarget: HTMLDivElement }) => {
@@ -752,6 +924,26 @@ export const Row = (incoming: RowProps) => {
       // a deed or an end beside the time: on one line both stand at the end, the time first
       data-end={end() !== undefined || props.action ? "" : undefined}
     >
+      {/* In a tree the arrow at the row's level folds its level open and shut, as in a Table tree, for the pointer and
+          for touch; → and ← on the row do the same. A press on it chooses nothing. */}
+      <Show when={value() !== undefined && walk?.role() === "treeitem"}>
+        <span
+          class="k2-tree-chev"
+          aria-hidden="true"
+          data-branch={props.expanded !== undefined ? "" : undefined}
+          data-expanded={props.expanded ? "" : undefined}
+          onClick={(event) => {
+            const key = value();
+            if (props.expanded === undefined || key === undefined) return;
+            event.stopPropagation();
+            walk?.expand(key, !props.expanded);
+          }}
+        >
+          <Show when={props.expanded !== undefined}>
+            <Icon name="chevron-right" />
+          </Show>
+        </span>
+      </Show>
       {/* What opens the row lies over all of it and is named by the title; it holds no part of the row, so a link in
           the title stays a link of its own (no link inside a link). */}
       <Show when={props.href !== undefined || props.onOpen}>
@@ -761,6 +953,7 @@ export const Row = (incoming: RowProps) => {
             <button
               type="button"
               class="k2-row-open"
+              tabindex={value() !== undefined ? -1 : undefined}
               data-k2-slot="open"
               aria-labelledby={title()}
               aria-describedby={whyNot()}
@@ -777,6 +970,7 @@ export const Row = (incoming: RowProps) => {
             class="k2-row-open"
             data-k2-slot="open"
             draggable={props.drag ? false : undefined}
+            tabindex={value() !== undefined ? -1 : undefined}
             href={props.href ?? ""}
             aria-labelledby={title()}
             aria-describedby={whyNot()}
@@ -3069,7 +3263,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               );
                               return (
                                 <Show when={virtualized()} fallback={row()}>
-                                  <ListContext.Provider value={false}>
+                                  <ListContext.Provider value={undefined}>
                                     <div
                                       class="k2-virtual-item"
                                       role="listitem"

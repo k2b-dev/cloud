@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { startPlatform } from "../src/start";
 import { writeAppFavicon } from "./app-favicon";
 import { buildBrowserPerformance } from "./browser-performance";
+import { dropVendorAnyCopiesInFile } from "./css-vendor-any";
 import { writeInstallableIcons } from "./installable-assets";
 import tailwind from "./tailwind";
 
@@ -56,20 +57,26 @@ await mkdir(publicDir, { recursive: true });
 
 const globalCssEntry = resolve(root, "styles.css");
 
+// The same stylesheets as the production build: without the vendor copies of `:is()` rules that never apply.
+const finishCss = async (result: Awaited<ReturnType<typeof Bun.build>>) => {
+  for (const output of result.outputs) if (output.path.endsWith(".css")) await dropVendorAnyCopiesInFile(output.path);
+};
+
 const buildGlobalCss = async () => {
   // Use the same global entrypoint as the production extras build.
-  await Bun.build({
+  const result = await Bun.build({
     entrypoints: [globalCssEntry],
     outdir: publicDir,
     naming: "global.css",
     plugins: [tailwind],
   });
+  await finishCss(result);
 };
 
 // Core's v2-only sheet for v2 pages without the shell, built like the production extras (no Tailwind, no v1).
 const v2CssEntry = resolve(frameworkDir, "src/styles/v2-page.css");
 const buildV2Css = async () => {
-  await Bun.build({ entrypoints: [v2CssEntry], outdir: publicDir, naming: "v2.css" });
+  await finishCss(await Bun.build({ entrypoints: [v2CssEntry], outdir: publicDir, naming: "v2.css" }));
 };
 
 const appCssPath = resolve(appDir, "src/styles/app.css");
@@ -80,13 +87,14 @@ const buildAppCss = async () => {
   // outdir, so Layout's `<link href="/public/<id>/app.css">` 404s and only
   // global.css's classes reach the browser. That's why responsive grid
   // utilities went missing on dashboard.
-  await Bun.build({
+  const result = await Bun.build({
     entrypoints: [appCssPath],
     outdir: resolve(publicDir, appId),
     naming: "app.css",
     root,
     plugins: [tailwind],
   });
+  await finishCss(result);
 };
 
 const watchDevCss = (label: string, paths: string[], build: () => Promise<void>) => {

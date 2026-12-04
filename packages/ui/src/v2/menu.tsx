@@ -992,15 +992,19 @@ const MenuContext = (props: MenuContextProps) => {
     onCleanup(level.bindContext(area));
   });
   // The menu stands at the end of the page, not beside the thing: a role="menu" inside a list is no list item, and
-  // a sibling after a row would end the list's last-row rules while the menu is open.
+  // a sibling after a row would end the list's last-row rules while the menu is open. Its layer comes only while the
+  // menu shows: one for every row of a list, added as the page went live, made Solid replace every row and restyle the
+  // page (#5605).
   return (
     <>
       {resolved()}
-      <PageLayer from={element}>
-        <level.Popup class="k2-menu" data-k2-part="Menu" collisionPadding={edgeRoom}>
-          <Entries level={level} entries={props.items} />
-        </level.Popup>
-      </PageLayer>
+      <Show when={level.shown()}>
+        <PageLayer from={element}>
+          <level.Popup class="k2-menu" data-k2-part="Menu" collisionPadding={edgeRoom}>
+            <Entries level={level} entries={props.items} />
+          </level.Popup>
+        </PageLayer>
+      </Show>
     </>
   );
 };
