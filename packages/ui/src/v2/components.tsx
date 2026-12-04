@@ -42,6 +42,7 @@ import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import { useStepsMessages } from "./steps-messages";
 import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
+import { wordsOf } from "./words";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -2027,7 +2028,7 @@ const RecordLine = (props: RecordHeadProps) => {
             const button = event.currentTarget.querySelector<HTMLElement>(":scope > .k2-btn");
             const label = button?.querySelector<HTMLElement>(":scope > .k2-btn-label");
             if (!button || !label) return;
-            if (label.scrollWidth > label.clientWidth + 0.5) button.title = label.textContent?.trim() ?? "";
+            if (label.scrollWidth > label.clientWidth + 0.5) button.title = wordsOf(label);
             else button.removeAttribute("title");
           }}
         >

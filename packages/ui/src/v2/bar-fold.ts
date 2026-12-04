@@ -1,5 +1,6 @@
 import { createContext } from "solid-js";
 import type { MenuEntry, MenuItem } from "./menu";
+import { wordsOf } from "./words";
 
 /** Whether a part is made in the start of a `Bar`: a `RecordHead` there is the identity in a head's line. */
 export const InBarStart = createContext(false);
@@ -93,25 +94,17 @@ const laidOut = (element: Element): HTMLElement[] =>
     return style.position === "absolute" || style.position === "fixed" ? [] : [child];
   });
 
-/** The name a person hears for a button: its own words or label, and what `about` adds to it. */
-const nameOf = (control: HTMLElement): string => {
-  const own = control.querySelector(":scope > .k2-btn-label")?.textContent?.trim() || control.getAttribute("aria-label") || "";
-  const about = (control.getAttribute("aria-labelledby") ?? "")
-    .split(/\s+/)
-    .filter((id) => id && id !== control.id)
-    .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
-    .filter(Boolean);
-  return [own || control.textContent?.trim() || "", ...about].join(" ");
-};
-
 const entryOf = (control: HTMLElement): MenuItem => {
   const pressed = control.getAttribute("aria-pressed");
   // the symbol before the words, not the chevron of `forward` or `menu` after them
   const lead = control.firstElementChild?.matches(".k2-icon") ? control.firstElementChild.getAttribute("data-name") : null;
   // a disabled link is an anchor without an address (`Button`): it stays a link entry, which then leads nowhere
   const href = control instanceof HTMLAnchorElement ? (control.getAttribute("href") ?? "") : null;
+  // the button's keycaps at the entry's end, copied when drawn from those it holds then: a copy holds both keyboards,
+  // and the page's keyboard shows one of them
   const entry: MenuItem = {
-    label: nameOf(control),
+    label: wordsOf(control),
+    keys: control.querySelector(".k2-kbd") ? { Caps: () => control.querySelector(".k2-kbd")?.cloneNode(true) } : undefined,
     icon: lead ?? undefined,
     disabled: control.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]') || undefined,
     checked: pressed === null ? undefined : pressed === "true",
@@ -371,11 +364,19 @@ const fold = (bars: Iterable<Watched>) => {
       entry.kept = undefined;
     }
     entry.first = false;
-    // the words or the state of a button may have changed while it stayed folded
-    const entries = next.filter(folds).map(entryOf);
+    // the words, the keycaps or the state of a button may have changed while it stayed folded
+    const listed = next.filter(folds);
+    const entries = listed.map(entryOf);
     const shown = JSON.stringify([
       host ? 1 : 0,
-      entries.map(({ label, icon, disabled, checked, href }) => [label, icon, disabled, checked, href]),
+      entries.map(({ label, icon, disabled, checked, href }, at) => [
+        label,
+        icon,
+        disabled,
+        checked,
+        href,
+        listed[at]!.querySelector(".k2-kbd")?.textContent,
+      ]),
     ]);
     if (shown !== entry.shown) {
       entry.shown = shown;
@@ -422,8 +423,29 @@ const watchFonts = () => {
   });
 };
 
-/** The states of a button that its menu entry shows; and a head search's words and overlay, which set its room in the row. */
-const states = ["disabled", "aria-disabled", "aria-pressed", "aria-label", "aria-busy", "href", "data-filled", "data-overlay"];
+/**
+ * The states of a button that its menu entry shows, with what names it (`wordsOf`) on the button and inside it; and a
+ * head search's words and overlay, which set its room in the row. The nodes `aria-labelledby` names outside the button
+ * are not watched: that would take an observer on each of them, anywhere on the page, for a name that changes there
+ * while its button stays folded, which v2 barely has (`about` names a row's title, which a new row brings anew). Nor is
+ * `style`: inline styles change in every frame of a motion or a hover, and each change would start a fold; an inline
+ * `display: none` is read when the entry is drawn, and v2 hides with `hidden` and `aria-hidden`.
+ */
+const states = [
+  "disabled",
+  "aria-disabled",
+  "aria-pressed",
+  "aria-label",
+  "aria-labelledby",
+  "title",
+  "hidden",
+  "aria-hidden",
+  "alt",
+  "aria-busy",
+  "href",
+  "data-filled",
+  "data-overlay",
+];
 
 export type Fold = {
   /** Stops watching and gives every folded button back. */

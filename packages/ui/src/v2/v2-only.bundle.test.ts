@@ -129,6 +129,10 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // While its sidebar is a drawer, a Workspace shows its main action (`primary`) beside the drawer's button in its head
 // (#5059): from 768 px nothing floats, and the closed drawer hides the action in the sidebar's name row. Measured
 // 04.12.2026 on main 0ffdae7796: 76 126 bytes, with it 76 329 (203 more: the head's copy of the action).
+// A menu entry's keycaps come with `menuKeys`, so a menu without shortcuts loads none of their code; the menu only
+// reads the entry's `keys`, and a fold names a folded button as assistive technology does (`words`). Measured
+// 04.12.2026 on main 30bfa17b6e: 76 126 bytes, with it 76 231 (105 more), and again on main 71ca354a8b: 76 426, with
+// it 76 531 (105 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -139,7 +143,8 @@ const leanBudget =
   827 +
   500 +
   Math.ceil(844 * 1.1) +
-  203;
+  203 +
+  105;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
