@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../../ui/test/browser";
+import { browserName, launchHookMs } from "../../../../ui/test/browser";
 import { WERKSTATT_BASE } from "./_fixtures/bases";
 import { serveWerkstatt, werkstattEngine } from "./_fixtures/werkstatt-engine";
 import {
@@ -19,19 +19,35 @@ import {
 // A Grids v2 page with a "…" in its head, inside the Cloud shell: on the phone the shell's bar shows that "…" beside its
 // search and "Apps" stays, and the head lets its own go, so exactly one "…" opens the page's actions; on a wide screen
 // the head keeps it as before. The shell is marked as the page's server render marks it (phone-page-menu.render.test),
-// and its button runs as its island does in Cloud (v2.browser-harness.tsx).
+// and its button runs as its island does in Cloud (v2.browser-harness.tsx). Every count takes all the "…" a person sees,
+// whatever they are named: the page's, the shell's, and a head's own fold of its buttons.
 
 beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
-let mia = "";
-let open: (view: View) => ReturnType<typeof openV2>;
+type Configure = (tab: Page) => Promise<void>;
+let open: (view: View, configure?: Configure) => ReturnType<typeof openV2>;
+let openLong: (view: View) => ReturnType<typeof openV2>;
 beforeAll(async () => {
-  const { engine, ids } = await werkstattEngine();
-  mia = `/app/grids/v2/werkstatt/rechnungen/${ids.get("re-mia")}`;
-  open = (view) => openV2(view, mia, (tab) => serveWerkstatt(tab, engine), undefined, { pageMenu: true });
+  const [usual, long] = await Promise.all([werkstattEngine(), werkstattEngine({ names: [LONG] })]);
+  const mia = (ids: Map<string, number>) => `/app/grids/v2/werkstatt/rechnungen/${ids.get("re-mia")}`;
+  open = (view, configure) =>
+    openV2(
+      view,
+      mia(usual.ids),
+      async (tab) => {
+        await serveWerkstatt(tab, usual.engine);
+        await configure?.(tab);
+      },
+      undefined,
+      { pageMenu: true },
+    );
+  openLong = (view) => openV2(view, mia(long.ids), (tab) => serveWerkstatt(tab, long.engine), undefined, { pageMenu: true });
 });
+
+/** A customer's name too long to stand beside the record's deeds, so its head folds them. */
+const LONG = "Fahrradwerkstatt Lindqvist-Hohenberg am Bodensee für Lastenräder, Tandems und Liegeräder GmbH & Co. KG";
 
 const pages = [
   {
@@ -39,19 +55,24 @@ const pages = [
     shot: "base-home",
     label: "Mehr zu dieser Base",
     entries: ["Einstellungen", "Zugriff", "Papierkorb"],
-    open: (view: View) => openV2(view, `/app/grids/v2/${WERKSTATT_BASE.id}`, undefined, undefined, { pageMenu: true }),
+    open: (view: View, configure?: Configure) =>
+      openV2(view, `/app/grids/v2/${WERKSTATT_BASE.id}`, configure, undefined, { pageMenu: true }),
   },
-  { name: "record", shot: "record", label: "Weitere Aktionen", entries: ["Zu "], open: (view: View) => open(view) },
+  {
+    name: "record",
+    shot: "record",
+    label: "Weitere Aktionen",
+    entries: ["Zu "],
+    open: (view: View, configure?: Configure) => open(view, configure),
+  },
 ];
 
-/** The buttons named `label` a person sees: in the shell's bar or in the page, outside a hidden or inert part. */
-const seen = (tab: Page, label: string) =>
-  tab.evaluate(
-    (label) =>
-      [...document.querySelectorAll<HTMLElement>(`button[aria-label="${label}"]`)]
-        .filter((button) => !button.closest("[inert]") && button.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
-        .map((button) => (button.closest(".layout-header") ? "shell" : "page")),
-    label,
+/** Every "…" a person sees, whatever its name: where it stands (the shell's bar or the page) and its name. */
+const dots = (tab: Page) =>
+  tab.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("button:has(.ti-dots)")]
+      .filter((button) => !button.closest("[inert]") && button.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      .map((button) => `${button.closest(".layout-header") ? "shell" : "page"}: ${button.getAttribute("aria-label")}`),
   );
 
 /** The entries of the open menu, as a person reads them. */
@@ -61,7 +82,7 @@ for (const page of pages) {
   test(`${page.name} at 390 px: one "…", in the shell's bar beside the search, opens the page's actions, and Apps stays`, async () => {
     const { context, tab, errors } = await page.open(phone);
     try {
-      expect(await seen(tab, page.label)).toEqual(["shell"]);
+      expect(await dots(tab)).toEqual([`shell: ${page.label}`]);
       await expect(tab.locator('.layout-header [aria-label="Apps öffnen"]').first().isVisible()).resolves.toBe(true);
       await shoot(tab, `phone-page-menu-${page.shot}-390`);
       await tab.locator(".layout-header").getByRole("button", { name: page.label, exact: true }).click();
@@ -81,7 +102,7 @@ for (const page of pages) {
   test(`${page.name} at 1440 px: the head keeps its "…", and the shell shows none`, async () => {
     const { context, tab, errors } = await page.open(wide);
     try {
-      expect(await seen(tab, page.label)).toEqual(["page"]);
+      expect(await dots(tab)).toEqual([`page: ${page.label}`]);
       await shoot(tab, `phone-page-menu-${page.shot}-1440`);
       await tab.locator("[data-k2-workspace]").getByRole("button", { name: page.label, exact: true }).first().click();
       await tab.getByRole("menuitem").first().waitFor({ state: "visible" });
@@ -95,3 +116,61 @@ for (const page of pages) {
     }
   }, 30_000);
 }
+
+// The shell's bar shows under 48rem, so with a smaller font of the browser (12 px: 576 px) it goes before the page's
+// phone layout does (768 px). The head lets its "…" go exactly where the bar shows it: one "…" at every width around
+// both edges. Only Chromium sets the browser's font size (Page.setFontSizes); WebKit checks the edge at the usual size.
+const smallFont: Configure = async (tab) => {
+  const cdp = await tab.context().newCDPSession(tab);
+  await cdp.send("Page.setFontSizes", { fontSizes: { standard: 12 } });
+};
+for (const page of pages)
+  test(`${page.name}: one "…" at every width around the bar's edge, also with a smaller font of the browser`, async () => {
+    const runs = [
+      ...[767, 768].map((width) => ({ width, configure: undefined })),
+      ...(browserName === "chromium" ? [560, 575, 576, 600, 700, 767].map((width) => ({ width, configure: smallFont })) : []),
+    ];
+    for (const { width, configure } of runs) {
+      const { context, tab, errors } = await page.open({ width, height: 800, touch: false, name: String(width) }, configure);
+      try {
+        const where = configure ? `${width} px at 12 px` : `${width} px`;
+        const shell = await tab.evaluate(() => matchMedia("not all and (min-width: 48rem)").matches);
+        expect({ where, dots: await dots(tab) }).toEqual({ where, dots: [`${shell ? "shell" : "page"}: ${page.label}`] });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+// A record whose name leaves no room for its deeds. On a wide screen they fold into the head's "…" ("Weitere Aktionen")
+// as before, and no second "…" stands beside it. On the phone the shell's bar holds the page's "…", and the head
+// folds its deeds into a "…" of its own: two "…" with different entries (the state this test pins).
+for (const view of [wide, phone])
+  test(`a record with a long name at ${view.width} px: no "…" stands twice in one head`, async () => {
+    const { context, tab, errors } = await openLong(view);
+    try {
+      const all = await dots(tab);
+      await shoot(tab, `phone-page-menu-record-long-${view.name}`);
+      if (view === wide) {
+        expect(all).toEqual(["page: Weitere Aktionen"]);
+        await tab.locator("[data-k2-workspace]").getByRole("button", { name: "Weitere Aktionen", exact: true }).first().click();
+        await tab.getByRole("menuitem").first().waitFor({ state: "visible" });
+        const shown = await entries(tab);
+        expect(shown.slice(0, 2)).toEqual(["Löschen", "Finalisieren"]);
+        expect(shown.at(-1)).toStartWith("Zu ");
+        await shoot(tab, `phone-page-menu-record-long-${view.name}-open`);
+        await tab.keyboard.press("Escape");
+      } else {
+        expect(all).toEqual(["shell: Weitere Aktionen", "page: Weitere Aktionen"]);
+        await tab.locator("[data-k2-workspace]").getByRole("button", { name: "Weitere Aktionen", exact: true }).first().click();
+        await tab.getByRole("menuitem").first().waitFor({ state: "visible" });
+        expect(await entries(tab)).toEqual(["Löschen", "Finalisieren"]);
+        await shoot(tab, `phone-page-menu-record-long-${view.name}-open`);
+        await tab.keyboard.press("Escape");
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);

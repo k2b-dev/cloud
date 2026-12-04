@@ -313,9 +313,12 @@ button opens the global search, and the app menu has no such entry. The app chan
 A v2 page can also give its own menu to the phone bar. Pass the same
 `{ label, items }` as `menu` to `V2WorkspaceNavigation` and mark the head's
 `Menu` as `hosted`, at the end of a head `Bar` or among a `RecordHead`'s
-`actions`. On a phone the menu appears beside the shell's search,
-leaving the head's width for its view tabs. On wider screens it stays in
-the head. Layout reserves its place in the server render.
+`actions`. Below 48rem, where the phone bar shows, the menu appears beside
+the shell's search, leaving the head's width for its view tabs. The bar and
+the head use the same breakpoint, so at every width and browser font size
+exactly one of them shows the menu. On wider screens it stays in the head
+and takes the head's folded buttons. Layout reserves its place in the
+server render.
 
 Use `fullWidth` for a multi-column workspace. Use `fullPage` for a fill-height
 surface without the footer. Full-page and focus-mode surfaces contain viewport

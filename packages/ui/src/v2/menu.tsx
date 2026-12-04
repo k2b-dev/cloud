@@ -181,9 +181,10 @@ export type MenuProps = TriggerProps & {
   /** The entries: items, sections under a heading, and `"separator"` between groups. */
   items: readonly MenuEntry[];
   /**
-   * The page's own menu "…" in its head (the end of a head `Bar`, or a `RecordHead`'s `actions`), which a host repeats in a bar of its own on the phone (Cloud's phone bar, as
-   * `V2WorkspaceNavigation` `menu`): where the host says so (`data-k2-host-menu` on the v2 scope), the
-   * head lets it go there, so the head's start keeps the room. Elsewhere it stays.
+   * The page's own menu "…" in its head (the end of a head `Bar`, or a `RecordHead`'s `actions`), which a host repeats
+   * in a bar of its own on the phone (Cloud's phone bar, as `V2WorkspaceNavigation` `menu`): where the host says so
+   * (`data-k2-host-menu` on the v2 scope), the head lets it go under 48rem, where such a bar shows, so the head's start
+   * keeps the room. Elsewhere it stays, and takes the head's folded buttons as any "…" does.
    */
   hosted?: boolean;
   /**
@@ -715,9 +716,10 @@ const MenuRoot = (incoming: MenuRootProps) => {
   // second "…" stands beside it. Every "…" offers itself: no words and no symbol of its own, whatever its name says
   // ("Weitere Aktionen", "Mehr zum Angebot"). A `Menu icon="filter" label="Filter"` is another thing and takes none.
   const fold = useContext(BarFold);
-  // a hosted "…" leaves the head on the phone, so it holds none of the bar's buttons: they would leave with it
+  // A hosted "…" offers itself too: where it has left the head (the host's phone bar), the fold sees it nowhere and draws
+  // its own "…" (bar-fold.ts counts only what is laid out), so no button leaves with it.
   onMount(() => {
-    if (fold && trigger && iconOnly() && props.icon === undefined && !props.hosted) onCleanup(fold.offer(trigger));
+    if (fold && trigger && iconOnly() && props.icon === undefined) onCleanup(fold.offer(trigger));
   });
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];

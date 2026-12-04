@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import "../_components/ssr-test-plugin";
@@ -63,4 +65,30 @@ test("a record gives its head's \"…\" to the phone bar from the server's first
   expect(carried(html)?.label).toBe("Weitere Aktionen");
   expect(carried(html)?.items).toHaveLength(1);
   expect(carried(html)?.items[0]).toStartWith("Zu ");
+});
+
+// The shell shows its bar's "…" and a head lets its own go at one breakpoint, or at some width (a browser with a
+// smaller font) the page shows two or none: the three rules stand under the same media condition.
+test('the shell\'s "…" and the heads that let theirs go share one breakpoint', () => {
+  const condition = (file: string, selector: string) => {
+    const css = readFileSync(resolve(import.meta.dir, file), "utf8");
+    const at = css.indexOf(`  ${selector} {`);
+    expect(at, `${file}: ${selector}`).toBeGreaterThan(0);
+    return css
+      .slice(0, at)
+      .match(/@media ([^{]+)\{\s*$/)?.[1]
+      ?.trim();
+  };
+  const shell = condition(
+    "../../../../cloud/src/styles/global.css",
+    ".layout-shell-content[data-page-menu] .layout-header .layout-header-page-menu",
+  );
+  expect(shell).toBe("not all and (min-width: 48rem)");
+  expect(
+    condition(
+      "../../../../ui/src/v2/v2.css",
+      '.k2-ui[data-k2-host-menu] :is([data-slot="head"] > .k2-bar > .k2-bar-end, .k2-ohead-end, .k2-ohead-line-end) > [data-hosted]',
+    ),
+  ).toBe(shell);
+  expect(condition("../../styles/grids-v2-frame.port.css", "[data-k2-host-menu] .gp-acts2 > [data-hosted]")).toBe(shell);
 });
