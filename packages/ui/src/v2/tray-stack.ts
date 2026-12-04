@@ -61,12 +61,14 @@ export const measureToasts = (region: HTMLElement): (() => void) => {
 const columnBars = '.k2-pane > .k2-scroll > [data-slot="foot"], .k2-selbar[data-on], .k2-scroll > .k2-unsaved';
 
 /**
- * On a wide screen, while a toast region shows toasts: how far they must rise to stand 8 px above the highest bar at
- * the bottom of a column that reaches into their place (16 px above the window's bottom, as high as the toasts), as
- * `--k2-stack-column` on the workspace (v2.css). Read from the boxes as they are drawn, so a narrow column's bar, a
- * short form's foot, a shell around the workspace and a page that scrolls count without numbers of their own. It
- * measures once per frame after a change of size, of the page's tree, a scroll, a transition or the window, and
- * listens only while toasts show. The phone has its own stack. Returns what stops it.
+ * On a wide screen, while a toast region shows toasts: how far they must rise so that no bar at the bottom of a column
+ * stands under them, as `--k2-stack-column` on the workspace (v2.css). They start 16 px above the window's bottom; a
+ * bar that shares their width and reaches into their place lifts them to 8 px above its top, and from there the next
+ * one that reaches the lifted toasts, until none does. Read from the boxes as they are drawn (transforms included), so
+ * a narrow column's bar, a column beside the toasts, a short form's foot, a shell around the workspace and a page that
+ * scrolls count without numbers of their own. It measures once per frame after a change of size, of the page's tree,
+ * a scroll, a transition or the window, and watches the bars only while toasts show. The phone has its own stack.
+ * Returns what stops it.
  */
 export const liftAboveColumnBars = (region: HTMLElement): (() => void) => {
   const workspace = region.closest<HTMLElement>(".k2-ws");
@@ -74,20 +76,36 @@ export const liftAboveColumnBars = (region: HTMLElement): (() => void) => {
   if (!workspace || !view || typeof ResizeObserver === "undefined" || typeof MutationObserver === "undefined") return () => {};
   const wide = view.matchMedia("(min-width: 768px)");
   let frame = 0;
+  // the bars whose size is watched: those of the last measure while toasts showed
+  let watched = new Set<HTMLElement>();
+  const watch = (bars: HTMLElement[]) => {
+    const next = new Set(bars);
+    for (const bar of watched) if (!next.has(bar)) sizes.unobserve(bar);
+    for (const bar of next) if (!watched.has(bar)) sizes.observe(bar);
+    watched = next;
+  };
   const measure = () => {
     frame = 0;
-    const toasts = region.getBoundingClientRect().height;
-    const place = view.innerHeight - 16;
-    let lift = 0;
-    if (wide.matches && toasts > 0)
-      for (const bar of workspace.querySelectorAll<HTMLElement>(columnBars)) {
-        sizes.observe(bar);
-        const box = bar.getBoundingClientRect();
-        // a bar out of sight, or above the toasts' place with 8 px between, leaves them where they are
-        if (box.height === 0 || box.top >= view.innerHeight || box.bottom <= place - toasts - 8) continue;
-        lift = Math.max(lift, place - (box.top - 8));
-      }
-    if (lift > 0) workspace.style.setProperty("--k2-stack-column", `${Math.ceil(lift)}px`);
+    const toasts = region.getBoundingClientRect();
+    const bars = wide.matches && toasts.height > 0 ? [...workspace.querySelectorAll<HTMLElement>(columnBars)] : [];
+    watch(bars);
+    // the bars that can stand under the toasts: drawn, seen, in sight, and sharing their width
+    const under = bars
+      .filter((bar) => bar.checkVisibility?.({ visibilityProperty: true }) !== false)
+      .map((bar) => bar.getBoundingClientRect())
+      .filter((box) => box.height > 0 && box.top < view.innerHeight && box.right > toasts.left && box.left < toasts.right);
+    // the toasts' bottom: 16 px above the window's, then 8 px above each bar that reaches into them with 8 px between
+    const rest = view.innerHeight - 16;
+    let bottom = rest;
+    for (let moved = true; moved; ) {
+      moved = false;
+      for (const box of under)
+        if (box.top - 8 < bottom && box.bottom > bottom - toasts.height - 8) {
+          bottom = box.top - 8;
+          moved = true;
+        }
+    }
+    if (bottom < rest) workspace.style.setProperty("--k2-stack-column", `${Math.ceil(rest - bottom)}px`);
     else workspace.style.removeProperty("--k2-stack-column");
   };
   const soon = () => {
@@ -113,7 +131,7 @@ export const liftAboveColumnBars = (region: HTMLElement): (() => void) => {
     workspace.removeEventListener("animationend", soon, true);
     tree.disconnect();
   };
-  // the region's size says whether toasts show; the workspace's and each bar's size move the bars
+  // the region's size says whether toasts show; the workspace's and each watched bar's size move the bars
   const sizes = new ResizeObserver(() => {
     listen(region.getBoundingClientRect().height > 0);
     soon();

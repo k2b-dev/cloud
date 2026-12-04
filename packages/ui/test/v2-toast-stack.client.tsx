@@ -4,7 +4,8 @@ import { Band, Bar, Button, Field, Input, List, Pane, Row, SelectionBar, Text, U
 
 // The toasts on the stack of what stands at the bottom of a column, also on a wide screen. The hash names the page:
 // `foot` a form whose page ends in its buttons (`Pane foot`, marked to stand fixed on the phone), `select` a list with
-// entries chosen (`SelectionBar`), `unsaved` a form with a change that waits (`UnsavedBar`), `plain` none of them; then
+// entries chosen (`SelectionBar`), `unsaved` a form with a change that waits (`UnsavedBar`), `two` two forms side by
+// side with their buttons at their ends (the first long, the second of two fields), `plain` none of them; then
 // `fields=<n>` the form's length (14 by default) and `late` for a bottom line that shows only once `__k2Bottom(true)`
 // asks for it. `__k2StackToast()` shows one more toast, `__k2Bottom(on)` shows or hides the bottom line of the page
 // (the foot's pane, the chosen entries, the change).
@@ -89,6 +90,23 @@ render(() => {
       </Show>
       <Show when={mode === "plain"}>
         <Pane label="Neuer Lieferant">{form()}</Pane>
+      </Show>
+      <Show when={mode === "two"}>
+        <For each={["Neuer Lieferant", "Neue Marke"]}>
+          {(label, index) => (
+            <Pane label={label} footFixed foot={<Button variant="primary">Speichern</Button>}>
+              <Band>
+                <For each={index() === 0 ? fields : fields.slice(0, 2)}>
+                  {(name) => (
+                    <Field name={`${label} ${name}`} label={name}>
+                      <Input value="" />
+                    </Field>
+                  )}
+                </For>
+              </Band>
+            </Pane>
+          )}
+        </For>
       </Show>
     </Workspace>
   );

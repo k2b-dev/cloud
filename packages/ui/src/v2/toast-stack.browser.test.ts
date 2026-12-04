@@ -6,11 +6,12 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-toast-stack.client";
 
-// The toasts stand on what stands at the bottom of a column, also on a wide screen (Warenfluss 17): a pane's foot, a
-// SelectionBar with entries chosen and an UnsavedBar that reach into their place lift them 8 px above the bar's top;
-// otherwise they stand 16 px above the window's bottom (test/v2-toast-stack.client.tsx). Read from the boxes as they
-// are drawn: form lengths, window heights, several toasts, a narrow column, a bar that comes later, a shell around
-// the workspace and a page that scrolls.
+// The toasts stand on what stands at the bottom of a column, also on a wide screen: a pane's foot, a SelectionBar
+// with entries chosen and an UnsavedBar under them that reach into their place lift them 8 px above the bar's top, and
+// then above the next one that reaches them there; otherwise they stand 16 px above the window's bottom
+// (test/v2-toast-stack.client.tsx). Read from the boxes as they are drawn: form lengths, window heights, several
+// toasts, a narrow column under them or beside them, two columns, a bar that comes later, a moved or unseen bar, a
+// shell around the workspace and a page that scrolls.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
@@ -92,9 +93,39 @@ const place = (page: Page, line: string) =>
         : under && Math.round(under.top) - bottom === 8
           ? "above"
           : `bottom ${bottom}, line ${under ? Math.round(under.top) : "-"}, window ${window.innerHeight}`;
-    const clear = !under || under.height === 0 || bottom <= Math.round(under.top) - 8 || top >= Math.round(under.bottom);
+    const clear =
+      !under ||
+      under.height === 0 ||
+      bottom <= Math.round(under.top) - 8 ||
+      top >= Math.round(under.bottom) ||
+      toasts.right <= under.left ||
+      toasts.left >= under.right;
     return { where, clear };
   }, line);
+
+/**
+ * Where the toasts stand against every bar at the bottom of a column: `rest`, `above` (8 px above one of them) or the
+ * numbers, and the bars under them that they do not keep clear of.
+ */
+const among = (page: Page) =>
+  page.evaluate(() => {
+    const toasts = document.querySelector(".k2-toasts")!.getBoundingClientRect();
+    const bars = [...document.querySelectorAll(".k2-pane > .k2-scroll > [data-slot='foot'], .k2-selbar[data-on], .k2-scroll > .k2-unsaved")]
+      .map((bar) => bar.getBoundingClientRect())
+      .filter((box) => box.height > 0 && box.right > toasts.left && box.left < toasts.right);
+    const bottom = Math.round(toasts.bottom);
+    const top = Math.round(toasts.top);
+    const where =
+      window.innerHeight - bottom === 16
+        ? "rest"
+        : bars.some((box) => Math.round(box.top) - bottom === 8)
+          ? "above"
+          : `bottom ${bottom}, bars ${bars.map((box) => Math.round(box.top)).join(" ")}`;
+    const covered = bars
+      .filter((box) => bottom > Math.round(box.top) - 8 && top < Math.round(box.bottom))
+      .map((box) => `${Math.round(box.top)}–${Math.round(box.bottom)} under ${top}–${bottom}`);
+    return { where, covered };
+  });
 
 for (const width of [1440, 1024])
   for (const [mode, line] of lines)
@@ -138,7 +169,7 @@ test("1440 px: a form whose foot ends far above the window's bottom keeps its to
   });
 }, 20_000);
 
-test("1440 px: in a 340 px column the UnsavedBar takes its narrow form, and the toast stands 8 px above it", async () => {
+test("1440 px: in a 340 px column under the toasts the UnsavedBar takes its narrow form, and the toast stands 8 px above it", async () => {
   await open(
     1440,
     "unsaved",
@@ -147,7 +178,65 @@ test("1440 px: in a 340 px column the UnsavedBar takes its narrow form, and the 
       await show(page);
       expect(await place(page, ".k2-scroll > .k2-unsaved")).toEqual({ where: "above", clear: true });
     },
+    { more: "#root { left: 550px; right: auto; width: 340px; }" },
+  );
+}, 20_000);
+
+test("1440 px: a 340 px column beside the toasts leaves them 16 px above the window's bottom", async () => {
+  await open(
+    1440,
+    "unsaved",
+    async (page) => {
+      await toEnd(page);
+      await show(page);
+      expect(await place(page, ".k2-scroll > .k2-unsaved")).toEqual({ where: "rest", clear: true });
+    },
     { more: "#root { right: auto; width: 340px; }" },
+  );
+}, 20_000);
+
+test("1440 px: two columns with their buttons at different heights: three toasts keep clear of both, wherever the second one stands", async () => {
+  await open(1440, "two", async (page) => {
+    await toEnd(page);
+    await show(page, 3);
+    const found: string[] = [];
+    // the second form grows above its buttons, 12 px at a time, until they stand at the window's bottom
+    for (let room = 0; room <= 480; room += 12) {
+      await page.evaluate((room) => {
+        const second = document.querySelectorAll<HTMLElement>(".k2-pane > .k2-scroll > [data-slot='foot']")[1]!;
+        if (second.previousElementSibling?.matches("[data-room]")) second.previousElementSibling.remove();
+        const space = document.createElement("div");
+        space.dataset.room = "";
+        space.style.height = `${room}px`;
+        second.before(space);
+      }, room);
+      await drawn(page);
+      const at = await among(page);
+      if (at.covered.length > 0 || (at.where !== "rest" && at.where !== "above"))
+        found.push(`${room} px more: ${at.where}, covers ${at.covered.join(", ")}`);
+    }
+    expect(found).toEqual([]);
+  });
+}, 60_000);
+
+test("1440 px: a bar moved by a transform counts where it is drawn, and one that is not seen does not count", async () => {
+  await open(
+    1440,
+    "select",
+    async (page) => {
+      await show(page);
+      expect(await place(page, ".k2-selbar[data-on]")).toEqual({ where: "above", clear: true });
+    },
+    { more: ".k2-ui .k2-selbar[data-on] { transform: translateY(-120px); }" },
+  );
+  await open(
+    1440,
+    "select",
+    async (page) => {
+      await show(page);
+      expect(await place(page, "")).toEqual({ where: "rest", clear: true });
+    },
+    { more: ".k2-ui .k2-selbar[data-on] { visibility: hidden; }" },
   );
 }, 20_000);
 
