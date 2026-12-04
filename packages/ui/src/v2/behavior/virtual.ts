@@ -175,7 +175,7 @@ export const useVirtualRows = (options: {
    * Whether the list was in sight once. Out of sight again (a tab that shows other content), it keeps its last window,
    * its rows and spacers, so it shows again as it was in the very frame it shows, without drawing anything new there.
    */
-  const [drawn, setDrawn] = createSignal(false);
+  const drawn = createMemo<boolean>((before) => before || visible(), false);
   const [view, setView] = createSignal({ top: 0, height: 0 });
   const [focus, setFocus] = createSignal<{ index: number; key: unknown }>();
   const positions = createMemo(() => {
@@ -390,10 +390,7 @@ export const useVirtualRows = (options: {
       };
       const place = () => {
         const shown = root.getClientRects().length > 0;
-        batch(() => {
-          setVisible(shown);
-          if (shown) setDrawn(true);
-        });
+        setVisible(shown);
         if (!shown || !scroller) return;
         options.measure?.();
         origin =
