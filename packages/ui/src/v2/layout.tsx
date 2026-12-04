@@ -1710,6 +1710,7 @@ const TileCard = (props: { tile: Tile }) => (
     role="listitem"
     data-open={props.tile.href !== undefined || props.tile.onOpen ? "" : undefined}
     data-preview={props.tile.preview ? "" : undefined}
+    data-color={props.tile.color ? "" : undefined}
     style={custom({ "--k2-c": props.tile.color })}
   >
     <Show when={props.tile.preview}>{(preview) => <TilePreviewView preview={preview()} />}</Show>

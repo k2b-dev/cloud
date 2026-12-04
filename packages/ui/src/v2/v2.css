@@ -268,7 +268,7 @@
   font-family: var(--k2-font-mono);
 }
 .k2-ui > .k2-text,
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-dialog-body, .k2-pop-body) > .k2-text {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-dialog-body, .k2-dialog-body > form, .k2-pop-body) > .k2-text {
   display: block;
   padding-inline: var(--k2-edge);
 }
@@ -2086,6 +2086,20 @@
   margin: auto;
   font-size: 28px;
   color: var(--k2-subtle);
+}
+/* the symbol of a thing with a colour, such as a template on a start card, stands on a tint of that colour in its ink,
+   as its mark does; a thing without a colour stays neutral */
+.k2-ui .k2-tile[data-color] > .k2-tile-preview:has(> .k2-icon) {
+  background: color-mix(in srgb, var(--k2-c) 9%, var(--k2-surface));
+}
+.k2-ui .k2-tile[data-color] > .k2-tile-preview > .k2-icon {
+  color: color-mix(in srgb, var(--k2-c) 85%, var(--k2-ink-mix));
+}
+/* a start card's line says what the way makes, such as a template's tables: it wraps, never cut; the cards of a row
+   keep one height, the grid's */
+.k2-ui .k2-tiles[data-variant="card"] > .k2-tile[data-preview] .k2-tile-meta {
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-tile > .k2-tile-preview {
@@ -4545,7 +4559,7 @@
 .k2-ui .k2-inline > * {
   flex: none;
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-inline {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > form, .k2-pop-body) > .k2-inline {
   padding: 0 var(--k2-edge);
 }
 /* A line of things that has no room wraps, in a column of any width, so no chip or action is cut in half (or lost);
@@ -5921,7 +5935,100 @@
 .k2-ui .k2-choice-chip[data-disabled] > .k2-mark-input {
   cursor: default;
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > :is(.k2-choice, .k2-choices) {
+/* A choice as cards, two to a row: a mark of 28, the words with a quiet line that wraps, the point at the end. The
+   chosen card has the accent's edge, 1 px drawn twice so it does not grow. On the phone one row each, as a list: 56 px
+   rows between hairlines, the chosen one tinted, its point 20 px. */
+.k2-ui .k2-choices[data-cards] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.k2-ui .k2-choice-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 10px;
+  background: var(--k2-surface);
+  cursor: pointer;
+}
+.k2-ui .k2-choice-card[data-checked] {
+  border-color: var(--k2-blue);
+  box-shadow: inset 0 0 0 1px var(--k2-blue);
+}
+.k2-ui .k2-choice-card:has(> .k2-mark > .k2-mark-input:focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--k2-blue), 0 0 0 3px var(--k2-blue-ring);
+}
+.k2-ui .k2-choice-card[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+.k2-ui .k2-choice-card > .k2-mk {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+.k2-ui .k2-choice-card > .k2-mk > .k2-icon {
+  font-size: 16px;
+}
+.k2-ui .k2-choice-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.k2-ui .k2-choice-card-label {
+  font: var(--k2-t-row);
+  font-weight: 500;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-choice-card-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  overflow-wrap: anywhere;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-choices[data-cards] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin-inline: calc(-1 * var(--k2-edge));
+  }
+  .k2-ui .k2-choice-card {
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px var(--k2-edge);
+    border: 0;
+    border-top: var(--k2-hairline-subtle);
+    border-radius: 0;
+    background: none;
+  }
+  .k2-ui .k2-choice-card:first-child {
+    border-top: 0;
+  }
+  .k2-ui .k2-choice-card[data-checked] {
+    background: var(--k2-blue-tint);
+    box-shadow: none;
+  }
+  .k2-ui .k2-choice-card:has(> .k2-mark > .k2-mark-input:focus-visible) {
+    box-shadow: inset 0 0 0 3px var(--k2-blue-ring);
+  }
+  .k2-ui .k2-choice-card-label {
+    font: var(--k2-t-body);
+    font-weight: 500;
+  }
+  .k2-ui .k2-choice-card > .k2-mark > .k2-radio {
+    width: 20px;
+    height: 20px;
+    margin-block: 0;
+  }
+}
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > form, .k2-pop-body) > :is(.k2-choice, .k2-choices) {
   padding-inline: var(--k2-edge);
 }
 .k2-ui .k2-choice[data-label-hidden] {
@@ -5983,7 +6090,7 @@
   border-radius: var(--k2-r-control);
   background: var(--k2-n100);
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-seg {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > form, .k2-pop-body) > .k2-seg {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-seg-item {
@@ -6168,7 +6275,7 @@
 .k2-ui .k2-field:where([data-unlabelled]) {
   grid-template-rows: none;
 }
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-field {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > form, .k2-pop-body) > .k2-field {
   padding: 0 var(--k2-edge);
 }
 /* a form reads down one column of a fixed width: its fields never run across a wide pane (settings stand as rows) */
@@ -6176,7 +6283,7 @@
   max-width: 600px;
 }
 /* a control in the flow of a column without a field, such as a reply box in a band, stands on the text edge */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-input {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > form, .k2-pop-body) > .k2-input {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-field-label {
@@ -9573,6 +9680,17 @@
 .k2-ui .k2-dialog-body > * {
   flex: none;
 }
+/* a form that holds the dialog's fields, so Enter sends it, lays them out as the body does: the same gap, and the same
+   edge through the rules that name `.k2-dialog-body > form` beside the body */
+.k2-ui .k2-dialog-body > form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.k2-ui .k2-dialog-body > form > * {
+  flex: none;
+}
 .k2-ui .k2-dialog:is([data-more="above"], [data-more="both"]) > [data-slot="head"] > .k2-bar {
   box-shadow: 0 1px 0 var(--k2-line);
 }
@@ -11244,7 +11362,7 @@
   min-width: 0;
 }
 /* in a column the group carries the text edge itself, as a line of things does */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-reactions {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > form, .k2-pop-body) > .k2-reactions {
   padding: 0 var(--k2-edge);
 }
 .k2-ui .k2-reaction-emoji {
@@ -14472,7 +14590,7 @@
     font-size: 16px;
   }
   /* Only flow bars grow around a field. Head/status/foot slots keep their frame and collapse contracts. */
-  .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-bar:has(.k2-input) {
+  .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > form, .k2-pop-body) > .k2-bar:has(.k2-input) {
     min-height: 52px;
   }
   /* Keep one text line above the foot when a control scrolls into view. Native focus must not scroll a radio
