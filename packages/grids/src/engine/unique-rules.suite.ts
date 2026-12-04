@@ -67,7 +67,10 @@ export function uniqueRulesSuite(host: Host) {
       await expect(base.update(anna, "entries", closed, { returned: null })).rejects.toMatchObject({ code: "unique" });
       await base.update(anna, "entries", first, { returned: "2026-12-03" });
       await base.update(anna, "entries", closed, { returned: null });
-      const plan = await base.store.query(`EXPLAIN QUERY PLAN SELECT 1 FROM entries o WHERE o.returned IS NULL AND o.supplier = ?`, ["A"]);
+      const [explained] = await base.store.transaction([
+        { sql: `EXPLAIN QUERY PLAN SELECT 1 FROM entries o WHERE o.returned IS NULL AND o.supplier = ?`, params: ["A"], mode: "query" },
+      ]);
+      const plan = explained!.data!;
       expect(plan.map((row) => row.detail).join(" ")).toContain("grids_entries_unique_open_loan");
     });
 
