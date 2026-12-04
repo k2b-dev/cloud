@@ -8,7 +8,7 @@ import type {} from "../../test/v2-toast-action.client";
 
 // A toast that reports, or reports a success, wears the floating bars' surface and ink (approved mockup
 // cloud/toast-app-colour v2, #5589): in light the app's colour darkened under white words and signs, yellow, ochre and
-// brown on n800; in dark the bars' light grey with their dark ink. An error toast keeps its dark surface and red sign in
+// brown on n800; in dark the bars' light grey with their dark ink. An error toast keeps its own look (n950, the theme's strongest ink) and red sign in
 // every app colour, so a failure never looks like a success. Read from painted colours against a floating bar on the
 // same page, never from numbers in this test.
 
@@ -149,7 +149,7 @@ const readToasts = async (page: Page) => {
 
 for (const width of [1440, 390])
   for (const theme of ["light", "dark"] as const)
-    test(`${width} ${theme}: a success or report toast takes the floating bars' surface and ink in every app colour, an error toast stays dark`, async () => {
+    test(`${width} ${theme}: a success or report toast takes the floating bars' surface and ink in every app colour, an error toast keeps its own`, async () => {
       await open(width, theme, async (page) => {
         for (const app of theme === "dark" ? apps.slice(0, 3) : apps) {
           await page.evaluate((colour) => document.body.style.setProperty("--k2-app", colour), app);
@@ -194,3 +194,48 @@ for (const width of [1440, 390])
         }
       });
     }, 60_000);
+
+for (const theme of ["light", "dark"] as const)
+  test(`1440 ${theme}: a toast in the bars' colours reached with F6 shows its focus ring, off its surface, also in a blue app`, async () => {
+    await open(1440, theme, async (page) => {
+      for (const app of ["#2563eb", "#0f766e"]) {
+        await page.evaluate((colour) => document.body.style.setProperty("--k2-app", colour), app);
+        const ids = await page.evaluate(() => [
+          window.__k2Toast("Gespeichert", { status: "ok" }),
+          window.__k2Toast("Datensatz gelöscht", { undo: () => {} }),
+        ]);
+        await page.locator(".k2-toast[data-type='success']").waitFor();
+        await page.getByRole("button", { name: "Verschieben" }).focus();
+        await page.keyboard.press("F6");
+        await page.waitForFunction(() => document.activeElement?.classList.contains("k2-toast") === true);
+        await settled(page);
+        const ring = await page.evaluate(() => {
+          const toast = document.activeElement as HTMLElement;
+          const colour = (variable: string) => {
+            const probe = document.createElement("span");
+            probe.style.color = `var(${variable})`;
+            toast.append(probe);
+            const value = getComputedStyle(probe).color;
+            probe.remove();
+            return value;
+          };
+          return {
+            type: toast.dataset.type,
+            visible: toast.matches(":focus-visible"),
+            shadow: getComputedStyle(toast).boxShadow,
+            expected: `${colour("--k2-surface")} 0px 0px 0px 2px, ${colour("--k2-blue")} 0px 0px 0px 4px`,
+          };
+        });
+        expect({ app, type: ring.type === "error", visible: ring.visible, ring: ring.shadow.startsWith(ring.expected) }).toEqual({
+          app,
+          type: false,
+          visible: true,
+          ring: true,
+        });
+        await page.evaluate((ids) => {
+          for (const id of ids) window.__k2Toast.dismiss(id);
+        }, ids);
+        await page.waitForFunction(() => !document.querySelector(".k2-toast"));
+      }
+    });
+  }, 30_000);

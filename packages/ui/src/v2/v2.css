@@ -10146,8 +10146,8 @@
    A browser without it shows the bar as the page shows it, its surface, words, a line and the float shadow, so its
    plain v2 buttons read on it.
    A toast that reports or reports success floats at the bottom as these bars do and takes their surface and ink too
-   (approved mockup cloud/toast-app-colour v2, #5589); an error toast keeps its own dark look with the red sign, so a
-   failure never wears the colour of a success. */
+   (approved mockup cloud/toast-app-colour v2, #5589); an error toast keeps its own look (n950, the theme's strongest
+   ink) with the red sign, so a failure never wears the colour of a success. */
 .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])) {
   --k2-bar-bg: var(--k2-surface);
   --k2-bar-ink: var(--k2-text);
@@ -10221,9 +10221,15 @@
   :scope .k2-btn.k2-btn.k2-btn:focus-visible {
     box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
   }
+  /* a toast reached with F6: the focus ring stands off its surface by a gap of the page's, so it shows also where the
+     surface is the focus colour itself (a blue app); here in the scope, so no rule of the bar's own shadow wins over it */
+  :scope.k2-toast:focus-visible {
+    box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
+  }
   /* with forced colours the shadows are gone: the focus is an outline in the system's colour */
   @media (forced-colors: active) {
-    :scope .k2-btn.k2-btn.k2-btn:focus-visible {
+    :scope .k2-btn.k2-btn.k2-btn:focus-visible,
+    :scope.k2-toast:focus-visible {
       outline: 2px solid Highlight;
       outline-offset: 2px;
     }
@@ -10241,6 +10247,10 @@
       --k2-bar-edge: var(--k2-n600);
       --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
       box-shadow: var(--k2-float);
+    }
+    /* the toast's focus ring as in light (above): after the bar's own shadow, which would hide it */
+    :scope.k2-toast:focus-visible {
+      box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
     }
     :scope .k2-btn.k2-btn.k2-btn[data-variant="primary"] {
       border-color: var(--k2-primary);
@@ -10879,7 +10889,7 @@
   color: var(--k2-bad-dot);
 }
 /* a toast in the floating bars' colours (above) draws its sign in their ink, as a bar draws its count and dot; only an
-   error toast keeps the red sign on its dark surface */
+   error toast keeps the red sign on its own surface */
 .k2-ui .k2-toast:not([data-type="error"]) > .k2-icon[data-tone] {
   color: var(--k2-bar-ink);
 }
