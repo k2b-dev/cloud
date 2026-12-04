@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { type Accessor, createEffect, createMemo, createUniqueId, type JSX, on, onMount, Show } from "solid-js";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
@@ -88,7 +89,7 @@ export function MenuSearch(props: {
   });
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.isComposing) return;
+    if (isComposingKey(event)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       mark(active + (event.key === "ArrowDown" ? 1 : -1));

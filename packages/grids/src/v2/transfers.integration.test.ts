@@ -511,6 +511,84 @@ describe("Grids v2 transfers", () => {
     }
   });
 
+  transferTest("an interrupted search range stays private and retry rebuilds every range", async () => {
+    const source = await fixture();
+    for (let n = 0; n < 5; n++)
+      await source.base.insert({ id: `account:${anna.id}` }, "sale", { title: `range${n} ${"token ".repeat(100_000)}`, lines: [] });
+    const imported = await beginImport(await source.base.store.exportFile());
+    const open = PlatformHost.prototype.open;
+    let refills = 0;
+    let abandoned: string | null = null;
+    const observe = spyOn(PlatformHost.prototype, "open").mockImplementation(async function (this: PlatformHost, name, signal) {
+      const store = await open.call(this, name, signal);
+      const transaction = store.transaction.bind(store);
+      store.transaction = async (statements) => {
+        if (statements.some((s) => s.sql.startsWith('INSERT INTO "sale_search"(rowid, body) SELECT'))) {
+          expect(statements).toHaveLength(1);
+          if (++refills === 2) throw new GridsDbError("Interrupted between search ranges", "import");
+        }
+        return transaction(statements);
+      };
+      return store;
+    });
+    const completion = spyOn(PlatformHost.prototype, "finishErasure");
+    try {
+      await runTransfer(imported.id, 1, context());
+      expect(refills).toBe(2); // First range committed; the second never started.
+      expect(completion).not.toHaveBeenCalled();
+      const row = await loadTransfer(imported.id);
+      expect(row).toMatchObject({ status: "failed", error: "import", stage: "install" });
+      abandoned = row!.candidate;
+      expect(abandoned?.startsWith(`${row!.target_base_id}:g0.`)).toBe(true);
+      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${row!.target_base_id}::uuid`).toHaveLength(0);
+      expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
+    } finally {
+      observe.mockRestore();
+      completion.mockRestore();
+    }
+    await runTransfer(imported.id, 2, context());
+    const ready = await getTransfer(imported.id, caller);
+    if (!ready.ok || !ready.data.baseId) throw new Error(JSON.stringify(ready));
+    created.push(ready.data.baseId);
+    expect(ready.data.status).toBe("ready");
+    const copies = await connectRsql(GRIDS_RSQL_BUDGETS).objects(`${ready.data.baseId}:g0.`);
+    expect(copies).toHaveLength(1);
+    expect(copies).not.toContain(abandoned);
+    const copy = await openBase(ready.data.baseId, caller, "read");
+    if (!copy.ok) throw new Error(copy.error.message);
+    expect(await copy.data.store.query("SELECT rowid FROM sale_search WHERE sale_search MATCH 'token' ORDER BY rowid")).toEqual(
+      [2, 3, 4, 5, 6].map((rowid) => ({ rowid })),
+    );
+    expect(await copy.data.store.query("SELECT rowid FROM sale_search WHERE sale_search MATCH 'sound'")).toEqual([{ rowid: 1 }]);
+  });
+
+  transferTest("storage completion refusal keeps an imported candidate private and retry rebuilds it", async () => {
+    const source = await fixture();
+    const imported = await beginImport(await source.base.store.exportFile());
+    const completion = spyOn(PlatformHost.prototype, "finishErasure").mockRejectedValue(
+      new GridsDbError("Storage completion refused", "fts_residue"),
+    );
+    try {
+      await runTransfer(imported.id, 1, context());
+      expect(completion).toHaveBeenCalledTimes(1);
+      const row = await loadTransfer(imported.id);
+      expect(row).toMatchObject({ status: "failed", error: "fts_residue", stage: "install" });
+      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${row!.target_base_id}::uuid`).toHaveLength(0);
+      expect((await getTransfer(imported.id, caller)).ok).toBe(true);
+      expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
+    } finally {
+      completion.mockRestore();
+    }
+    await runTransfer(imported.id, 2, context());
+    const ready = await getTransfer(imported.id, caller);
+    if (!ready.ok || !ready.data.baseId) throw new Error(JSON.stringify(ready));
+    created.push(ready.data.baseId);
+    expect(ready.data.status).toBe("ready");
+    const copy = await openBase(ready.data.baseId, caller, "read");
+    if (!copy.ok) throw new Error(copy.error.message);
+    expect(await copy.data.store.query("SELECT rowid FROM sale_search WHERE sale_search MATCH ?", ["sound"])).toEqual([{ rowid: 1 }]);
+  });
+
   transferTest("cancellation at the publication checkpoint fences the import; retry publishes once", async () => {
     const source = await fixture();
     const imported = await beginImport(await source.base.store.exportFile());
@@ -532,7 +610,19 @@ describe("Grids v2 transfers", () => {
     expect(retried.data.attempt).toBe(2);
     await runTransfer(imported.id, 1, context());
     expect((await loadTransfer(imported.id))?.status).toBe("queued");
-    await runTransfer(imported.id, 2, context());
+    const completion = spyOn(PlatformHost.prototype, "finishErasure");
+    const timeouts = spyOn(AbortSignal, "timeout");
+    const cancellation = new AbortController();
+    try {
+      await runTransfer(imported.id, 2, { ...context(), signal: cancellation.signal });
+      expect(completion).toHaveBeenCalledTimes(1);
+      expect(timeouts.mock.calls.map(([ms]) => ms)).toContain(GRIDS_RSQL_BUDGETS.exportMs);
+      cancellation.abort();
+      expect(completion.mock.calls[0]![1].aborted).toBe(true);
+    } finally {
+      completion.mockRestore();
+      timeouts.mockRestore();
+    }
     const ready = await getTransfer(imported.id, caller);
     expect(ready.ok && ready.data.status).toBe("ready");
     if (ready.ok && ready.data.baseId) created.push(ready.data.baseId);

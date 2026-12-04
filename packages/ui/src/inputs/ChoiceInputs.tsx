@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { For, type JSX, Show, splitProps } from "solid-js";
 import { IconButton } from "../actions/Button";
 import { cssColor } from "../internal/color";
@@ -40,7 +41,7 @@ export function PinInput(props: PinInputProps): JSX.Element {
 
   const handleKeyDown = (index: number, event: KeyboardEvent) => {
     if (props.disabled || props.readOnly) return;
-    if (event.key === "Enter" && props.onSubmit && !event.shiftKey && !event.metaKey) {
+    if (event.key === "Enter" && props.onSubmit && !event.shiftKey && !event.metaKey && !isComposingKey(event)) {
       event.preventDefault();
       props.onSubmit();
     } else if (event.key === "ArrowLeft" && index > 0) {
