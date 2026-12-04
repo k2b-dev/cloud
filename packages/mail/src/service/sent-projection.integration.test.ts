@@ -4571,6 +4571,75 @@ suite("mail sent message projection", () => {
     },
   );
 
+  test("an editable reply scheduled while provider import waits is reclassified before taking its slot", async () => {
+    const provider = createProvider("imap");
+    let releaseWriter = async () => {};
+    let importing: Promise<unknown> | undefined;
+    try {
+      const mailbox = await connect(provider, false, "lock");
+      const inbound = await receive(provider, mailbox, "provider-scheduling-transition");
+      const draft = await replyDraft(mailbox, inbound);
+      await waitForDraftExport(draft.id, ["active"]);
+      await settleDraftImports(mailbox.mailboxId);
+      await stopDraftProjectionRuntime();
+      const original = [...provider.folder(provider.draftsPath).entries.values()][0]!;
+      await provider.saveDraftElsewhere(
+        draftElsewhere(original.messageId!, draft.subject, "External input while scheduling").replace(
+          "Content-Type:",
+          `In-Reply-To: ${inbound.messageId}\r\nContent-Type:`,
+        ),
+      );
+      await mailbox.syncAll();
+      const [snapshot] = await sql<{ id: string }[]>`SELECT id FROM mail.draft_provider_snapshots
+        WHERE mailbox_id = ${mailbox.mailboxId}::uuid AND direction = 'import' AND state = 'external'`;
+      if (!snapshot) throw new Error("Missing external provider draft observation");
+      const writer = await sql.reserve();
+      releaseWriter = async () => {
+        try {
+          await writer<[]>`ROLLBACK`.simple();
+        } finally {
+          writer.release();
+        }
+      };
+      await writer<[]>`BEGIN`.simple();
+      const [backend] = await writer<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      if (!backend) throw new Error("Missing scheduling backend");
+      await writer`UPDATE mail.drafts SET state = 'scheduled' WHERE id = ${draft.id}::uuid`;
+      // The uncommitted schedule is invisible to the unlocked context read.
+      // Import sees an editable reply, then waits for this transaction's row lock.
+      importing = processImportSnapshot(snapshot.id, async () => {}).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await waitFor(async () => {
+        const [blocked] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+            AND ${backend.pid} = ANY(pg_blocking_pids(pid))
+        ) AS waiting`;
+        return blocked?.waiting === true;
+      }, "provider import to reach the scheduled reply's row lock");
+      await writer<[]>`COMMIT`.simple();
+      expect(await importing, "retry before acquiring a slot under the newly scheduled row").toMatchObject({
+        code: "DRAFT_IMPORT_CONTEXT_CHANGED",
+      });
+      expect(await mailboxDrafts(mailbox.mailboxId)).toEqual([
+        expect.objectContaining({ id: draft.id, state: "scheduled", body: draft.body, recoveries: 0 }),
+      ]);
+      await processImportSnapshot(snapshot.id, async () => {});
+      expect(await mailboxDrafts(mailbox.mailboxId)).toEqual([
+        expect.objectContaining({ id: draft.id, state: "scheduled", body: draft.body, recoveries: 1 }),
+      ]);
+      const copies = await sql<{ body: string }[]>`SELECT content->>'body' AS body FROM mail.draft_recovery_copies
+        WHERE draft_id = ${draft.id}::uuid`;
+      expect(copies).toEqual([{ body: "External input while scheduling" }]);
+    } finally {
+      await releaseWriter();
+      if (importing) await importing;
+      await startDraftProjectionRuntime();
+      provider.restore();
+    }
+  });
+
   test("a headerless provider import has a fixed SQL statement count", async () => {
     const provider = createProvider("imap");
     let closeMeter = async () => {};
@@ -4593,9 +4662,9 @@ suite("mail sent message projection", () => {
       closeMeter = () => meter.close();
       const statements = await meter.during(() => processImportSnapshot(snapshot.id, async () => {}));
       // Complete one-source import, including MIME storage and BEGIN/COMMIT.
-      // One unlocked context read makes slot-before-row ordering safe even
-      // when a concurrent send changes the classification before row locking.
-      expect(statements.length, JSON.stringify(statements)).toBe(45);
+      // A replacement without In-Reply-To cannot need a reply slot: retain
+      // the original count instead of reading its context a second time.
+      expect(statements.length, JSON.stringify(statements)).toBe(44);
       expect(await mailboxDrafts(mailbox.mailboxId)).toEqual([
         expect.objectContaining({ id: draft.id, state: "draft", body: "External replacement", recoveries: 0 }),
       ]);

@@ -1177,12 +1177,15 @@ const applyImportedDraft = async (params: {
     // A headerless copy can stop belonging to its linked draft when a send
     // closes it. Decide which slot we need without locking that draft row:
     // reply creation owns the slot before it locks the occupying reply.
-    const [observed] = draftId
-      ? await tx<{ state: string; conversation_id: string | null }[]>`
+    // Without In-Reply-To this path cannot take a reply slot, so the existing
+    // row lock is enough; do not add a context lookup to ordinary replacements.
+    const [observed] =
+      draftId && params.parsed.inReplyTo
+        ? await tx<{ state: string; conversation_id: string | null }[]>`
           SELECT state, conversation_id FROM mail.drafts
           WHERE id = ${draftId}::uuid AND mailbox_id = ${params.snapshot.mailbox_id}::uuid AND origin = 'user'
         `
-      : [];
+        : [];
     const createsDraft = !observed || (!params.parsed.cloudDraftId && observed.state !== "draft");
     const [thread] =
       createsDraft && params.parsed.inReplyTo
@@ -1229,7 +1232,7 @@ const applyImportedDraft = async (params: {
       : [];
     // Waiting for a row or slot can change whether this import needs a slot.
     // Roll back and reclassify on retry; never take a new slot after a row lock.
-    if (observed?.state !== found?.state || observed?.conversation_id !== found?.conversation_id) {
+    if (params.parsed.inReplyTo && (observed?.state !== found?.state || observed?.conversation_id !== found?.conversation_id)) {
       throw Object.assign(new Error("Draft import context changed before its row lock; retry reconciliation"), {
         code: "DRAFT_IMPORT_CONTEXT_CHANGED",
       });
