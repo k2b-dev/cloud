@@ -1,7 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, Dialog, Failed, Row, Text, useLocale, VirtualList } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
-import { isServer } from "solid-js/web";
+import { Button, Dialog, Failed, Row, Text, useLocale, usePhone, VirtualList } from "@k2b/ui/v2";
+import { createMemo, Show } from "solid-js";
 import type { V2RecordChange, V2RecordChanges } from "../../../v2/record-views";
 import { dateText, type ViewTable } from "../record-values";
 import { recordsApi } from "../records-api";
@@ -67,16 +66,9 @@ function HistoryList(props: HistoryProps) {
     for (const page of list.pages()) if (page.people[entry.by]) return page.people[entry.by]!.name;
     return entry.by;
   };
-  // on the phone (v2 lays out the phone below 768 px) the deed takes a line of its own, so it is not cut: a virtual
-  // list's rows have one height per list, so the row has three lines there instead of two
-  const phoneQuery = "not all and (min-width: 768px)";
-  const [phone, setPhone] = createSignal(!isServer && matchMedia(phoneQuery).matches);
-  onMount(() => {
-    const media = matchMedia(phoneQuery);
-    const update = () => setPhone(media.matches);
-    media.addEventListener("change", update);
-    onCleanup(() => media.removeEventListener("change", update));
-  });
+  // on the phone the deed takes a line of its own, so it is not cut: a virtual list's rows have one height per list,
+  // so the row has three lines there instead of two
+  const phone = usePhone();
   return (
     <Show
       when={!(list.pages().length === 0 && list.error())}

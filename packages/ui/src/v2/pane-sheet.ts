@@ -1,3 +1,5 @@
+import { phoneQuery } from "./phone";
+
 /**
  * The phone's sheet of a detail (`Pane detail phone="sheet"`): while the window is a phone (below 768 px, the one query
  * of v2.css for the phone layout), the detail stands over what it belongs to as a sheet (v2.css draws it: the dimmed
@@ -7,7 +9,6 @@
  * that goes back to what opened it stay as the way back has them. On a wider window it does nothing.
  */
 
-const phoneQuery = "not all and (min-width: 768px)";
 const focusable =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 /** What a finger on the head may still press or type into: no swipe starts there. */

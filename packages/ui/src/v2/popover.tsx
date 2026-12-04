@@ -4,8 +4,8 @@ import { useTip } from "./behavior/tip";
 import { OverPage } from "./columns-context";
 import { alignTo, TriggerFace, type TriggerProps } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
-import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
+import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 
 export type PopoverPanelProps = TriggerProps & {

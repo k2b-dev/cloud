@@ -21,8 +21,8 @@ import { safeColor } from "./colors";
 import { custom, Icon } from "./marks";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
-import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
+import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import type { OnNavigate } from "./types";
 

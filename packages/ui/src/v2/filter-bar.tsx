@@ -39,6 +39,7 @@ import { Icon } from "./marks";
 import { ActionMenu, GroupingMenu, Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
 import { noMemo } from "./no-memo";
 import { Dialog } from "./overlays";
+import { phoneQuery } from "./phone";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import { useToast } from "./toast";
@@ -254,8 +255,6 @@ const follow = <F extends Fields, S extends string, G extends string>(
   return issues.length > 0 ? undefined : next;
 };
 
-/** The phone of v2: every width below 768 px. */
-const phoneQuery = "not all and (min-width: 768px)";
 const isPhone = () => !isServer && matchMedia(phoneQuery).matches;
 
 // ── FilterBar ──────────────────────────────────────────────────────────────────────────────────────────────────
