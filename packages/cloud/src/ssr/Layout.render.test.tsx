@@ -651,6 +651,7 @@ const swapServer = new Hono<{ Variables: { runtime: RuntimeContext; user: import
           routes: ["/app/swap"],
           nav: { href: "/app/swap", section: "primary" },
           panel: { href: "/app/swap/panel", label: "Panel", icon: "ti ti-box" },
+          ...(c.req.query("accent") ? { appearance: { accent: "#0f766e" } } : {}),
         },
       ],
     });
@@ -668,6 +669,7 @@ const swapServer = new Hono<{ Variables: { runtime: RuntimeContext; user: import
           fullPage: c.req.query("fullPage") === "true",
           fullWidth: c.req.query("fullWidth") === "true",
           focusMode: c.req.query("focusMode") === "true",
+          ...(c.req.query("ui") === "v2" ? { ui: "v2" as const } : {}),
           children: "Swappable content",
         }),
     ),
@@ -876,6 +878,32 @@ test("Layout and AdminLayout serialize the canonical configured origin; MinimalL
   expect(data).not.toHaveProperty("cloudOrigin");
   const minimal = await (await server.request(`/minimal/on?${parameter}`)).text();
   expect(minimal).not.toContain('id="cloud-shell-data"');
+});
+
+test("a v1 page and a v2 page of one app keep different shells, so a link between them loads the document", async () => {
+  const spies = [
+    spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
+    spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+  ];
+  try {
+    const page = async (query: string) => {
+      const html = await (await swapServer.request(`/app/swap${query}`)).text();
+      return {
+        signature: html.match(/data-nav-shell="([^"]+)"/)?.[1],
+        // the body a swap would keep: a v2 page's app inks sit on it
+        body: html.match(/<body[^>]*>/)?.[0],
+      };
+    };
+    const [v1, v2, v2Wide] = [await page("?accent=1"), await page("?accent=1&ui=v2"), await page("?accent=1&ui=v2&fullWidth=true")];
+    expect(v1.signature).toBeDefined();
+    expect(v2.signature).toBeDefined();
+    expect(v2.body).not.toBe(v1.body);
+    expect(v2.signature).not.toBe(v1.signature);
+    // v2 pages swap between each other
+    expect(v2Wide.signature).toBe(v2.signature);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
 });
 
 test("changing the canonical origin changes the kept shell's page-swap signature", async () => {
