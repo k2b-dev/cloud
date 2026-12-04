@@ -62,6 +62,10 @@ declare global {
       replace: (count: number) => void;
       /** Puts new rows ("New 0" …) before the ones there are, as a live list does with new entries. */
       prepend: (count: number) => void;
+      /** Moves the row at `index` to the start, as a live list does with an entry that changed. */
+      moveToTop: (index: number) => void;
+      /** Takes the rows with these IDs away, as a live list does with deleted entries. */
+      drop: (ids: readonly string[]) => void;
       /** Other rows in the same list, as an app shows another page's rows without a new list. */
       show: (start: number, count: number) => void;
       /** The name of what the list shows (`restoreKey`, "entries" at first). */
@@ -138,6 +142,11 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
         ...rows(),
       ]);
     },
+    moveToTop: (index: number) => {
+      const before = rows();
+      setOverride([before[index]!, ...before.slice(0, index), ...before.slice(index + 1)]);
+    },
+    drop: (ids: readonly string[]) => setOverride(rows().filter((row) => !ids.includes(row.id))),
     show: (start: number, count: number) => setOverride(range(start, start + count)),
     name: setPlaceKey,
     renameAndRemove: (key: string) =>

@@ -392,6 +392,84 @@ test("a row whose context menu holds the focus stays while the list scrolls it o
   });
 });
 
+/**
+ * Where the row with `key` stands below the top of the list's view: once before `change` (a call of the fixture), then in
+ * each of the next frames, as they are painted.
+ */
+type Change = { call: "prepend" | "moveToTop" | "prune"; arg: number } | { call: "drop"; arg: string[] };
+const placesThrough = (page: Page, key: string, change: Change) =>
+  page.evaluate(
+    async ({ key, change }) => {
+      const view = document.querySelector(".k2-pane > .k2-scroll")!;
+      const top = () => {
+        const row = document.querySelector(`[data-virtual-key="${key}"]`);
+        return row ? row.getBoundingClientRect().top - view.getBoundingClientRect().top : null;
+      };
+      const tops = [top()];
+      if (change.call === "drop") window.__virtual.drop(change.arg);
+      else window.__virtual[change.call](change.arg);
+      for (let frame = 0; frame < 6; frame++) {
+        await new Promise((done) => requestAnimationFrame(done));
+        tops.push(top());
+      }
+      return tops;
+    },
+    { key, change },
+  );
+/** The key of the first row whose top is in the list's view. */
+const firstInView = (page: Page) =>
+  page.evaluate(() => {
+    const view = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>(".k2-virtual-item[data-virtual-key]")].find(
+      (row) => row.getBoundingClientRect().top >= view.top,
+    )!.dataset.virtualKey!;
+  });
+
+// As List does: rows that come, go or move above the place someone works on leave it where it was, in every frame; the
+// list switches the browser's own scroll anchoring off (`overflow-anchor: none`), so it holds the place itself.
+for (const mode of ["list", "group"] as const)
+  test(`${mode}: rows that come, go or move above the view leave the first row in view where it was`, async () => {
+    await withPage({ mode, initial: 200, total: 200 }, async (page) => {
+      await scroll(page, 1500);
+      // (a group's rows stand together, so in groups no row moves away from its own)
+      const changes: Change[] = [
+        { call: "prepend", arg: 3 },
+        ...(mode === "list" ? [{ call: "moveToTop", arg: 150 } as const] : []),
+        { call: "prune", arg: 10 },
+      ];
+      for (const change of changes) {
+        const key = await firstInView(page);
+        const tops = await placesThrough(page, key, change);
+        expect({ change: change.call, tops }).toEqual({ change: change.call, tops: tops.map(() => tops[0]!) });
+        await settled(page);
+      }
+    });
+  });
+
+// (made with `row`, so the focused row stays the same element while it moves)
+test("rows that come above leave the focused row where it was; when it goes itself, the row after it takes its place", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200, rows: true }, async (page) => {
+    await scroll(page, 1500);
+    await page.getByRole("button", { name: "Entry 45", exact: true }).focus();
+    const tops = await placesThrough(page, "row-45", { call: "prepend", arg: 2 });
+    expect(tops).toEqual(tops.map(() => tops[0]!));
+    await settled(page);
+    // a row above goes, and the focused one itself: the row after it (40 px lower) takes its place, in every frame
+    const next = await placesThrough(page, "row-46", { call: "drop", arg: ["row-44", "row-45"] });
+    expect(next.slice(1)).toEqual(next.slice(1).map(() => next[0]! - 40));
+  });
+});
+
+test("at the list's top nothing is held: a new row shows up first", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200 }, async (page) => {
+    await page.evaluate(() => window.__virtual.prepend(1));
+    await page.getByRole("button", { name: "New 0", exact: true }).waitFor();
+    await settled(page);
+    expect(await firstInView(page)).toBe("new-0");
+    expect(await scroller(page).evaluate((element) => element.scrollTop)).toBe(0);
+  });
+});
+
 test("a repeated key shows its first row only and warns while developing", async () => {
   await withPage({ mode: "list", initial: 50, total: 50 }, async (page) => {
     const warnings: string[] = [];
