@@ -522,13 +522,8 @@ div.pl-line .pl-words > b {
 .pl-grp:not([data-details]) > .pl-ctx {
   display: none;
 }
-/* While the details show, the members keep their rows and lose only their height and their sight: a list that windows
-   its rows draws them when it shows again, inside a resize observer's delivery, and in the pane's flow that would grow
-   what stands above it within that delivery (WebKit: "ResizeObserver loop completed with undelivered notifications"). */
 .pl-grp[data-details] > .pl-gmem {
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
+  display: none;
 }
 /* the head stays while the members scroll under it, under the parts' tabs; its name stands in the tab beside the
    details */
@@ -564,9 +559,7 @@ div.pl-line .pl-words > b {
     display: block;
   }
   .pl-grp[data-details] > .pl-gmem {
-    height: auto;
-    overflow: visible;
-    visibility: visible;
+    display: block;
   }
   /* the details stay beside the members while they scroll, under the head's line; taller than the room the column
      shows under it (`--k2-sticky-room` of the Canvas), they scroll on their own */

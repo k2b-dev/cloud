@@ -562,7 +562,7 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
   });
 }
 
-test.each(["ui", "spaces", "notebooks"])(
+test.each(["ui", "spaces", "notebooks", "core"])(
   "CI unit shards run every %s test file exactly once, including behavior tests",
   async (workspace) => {
     const cwd = join(workspaceRoot, "packages", workspace);
@@ -688,6 +688,7 @@ test("a package's test parts run every file: the rest part excludes exactly what
   for (const [workspace, name] of [
     ["packages/chat", "@k2b/cloud-app-chat"],
     ["packages/cloud", "@k2b/cloud"],
+    ["packages/core", "@k2b/cloud-app-core"],
     ["packages/mail", "@k2b/cloud-app-mail"],
     ["packages/notebooks", "@k2b/cloud-app-notebooks"],
     ["packages/spaces", "@k2b/cloud-app-spaces"],

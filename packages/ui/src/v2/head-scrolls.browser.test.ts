@@ -661,12 +661,13 @@ for (const width of [1440, 390])
       const names = () =>
         page.evaluate(
           (pane) =>
-            [...document.querySelectorAll<HTMLElement>(`${pane} :is(.k2-ohead .k2-ohead-end, .k2-ohead-line-end) .k2-btn`)]
-              .filter((deed) => deed.checkVisibility({ visibilityProperty: true }))
+            // a deed that stands, or that folded into the head's "…" where it had no room beside the name; not the "…"
+            [...document.querySelectorAll<HTMLElement>(`${pane} :is(.k2-ohead .k2-ohead-end, .k2-ohead-line-end) > .k2-btn`)]
+              .filter((deed) => deed.checkVisibility({ visibilityProperty: true }) || deed.hasAttribute("data-k2-folded"))
               .map((deed) => (deed.getAttribute("aria-label") ?? deed.textContent ?? "").trim()),
           pane,
         );
-      // at the top: the head's deeds; on the phone those at the way back's end, without the one that drops away
+      // at the top: the head's deeds; on the phone those at the way back's end, without the ones for a wide screen only
       expect(await names()).toEqual(
         width < 768
           ? ["Laufzettel", "Weitere Aktionen"]

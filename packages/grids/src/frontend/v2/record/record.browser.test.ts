@@ -687,8 +687,12 @@ describe("Datensatz", () => {
         await settled(tab);
         await shoot(tab, `record-final-light-${view.name}`);
 
-        // a reversal is a new draft that names the invoice it cancels
-        await tab.getByRole("button", { name: "Stornieren" }).click();
+        // a reversal is a new draft that names the invoice it cancels. On the phone the head's deed folds into its "…"
+        // beside the long name (the number and the customer), as a bar's deeds do; the menu lists it first
+        if (view === phone) {
+          await tab.getByRole("button", { name: "Weitere Aktionen" }).click();
+          await tab.getByRole("menuitem", { name: "Stornieren" }).click();
+        } else await tab.getByRole("button", { name: "Stornieren" }).click();
         await tab.waitForURL((url) => !url.pathname.endsWith(`/${own.ids.get("re-mia")}`));
         await tab.getByText(next, { exact: true }).waitFor();
         const reversal = await own.engine.get("rechnungen", Number(new URL(tab.url()).pathname.split("/").at(-1)));

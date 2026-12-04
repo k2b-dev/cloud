@@ -5,7 +5,7 @@ section: Operations
 order: 1196
 description: Distinguish body queue wait, provider contention, and delayed message discovery.
 tags: [mail, operations, synchronization]
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Diagnose delayed Mail content
@@ -54,11 +54,14 @@ probe is bounded; a complete unreadable backlog still requires multiple
 deliveries. Scan-only deliveries acquire no provider lease.
 
 After an empty fresh-and-retry pass, the mailbox stays quiet for up to 15
-minutes, matching the folder-data-error recheck interval. This bounds repeated
-scans when folder selection or provider rights prevent hydration. A new
-hydration request clears that wait and restarts at the newest body. Changes
-to rights or folder selection without a hydration request take effect by the
-next recheck. The minute recovery scheduler republishes active passes while
+minutes, matching the folder-data-error recheck interval and measured by the
+database clock. This bounds repeated scans when folder selection or provider
+rights prevent hydration. A new hydration request clears that wait and checks
+the newest bodies separately from an unfinished backlog scan. When both have
+work, new-arrival and backlog deliveries alternate, so continuous arrivals do
+not restart the deep scan or prevent older failed bodies from being retried.
+Changes to rights or folder selection without a hydration request take effect
+by the next recheck. The minute recovery scheduler republishes active passes while
 preserving their progress. Explicit requests for a single body still address
 that message directly.
 
