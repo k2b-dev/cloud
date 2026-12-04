@@ -321,8 +321,8 @@ test("an empty state's sign has a tone for wrong and for waiting, in the tints o
 });
 
 test("the floating bars take their colours only where the browser has @scope, C without relative colours", () => {
-  // @k2b/ui's own bars and an app's floating toolbar (`k2-floatbar`) alike
-  const list = ".k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar";
+  // @k2b/ui's own bars, an app's floating toolbar (`k2-floatbar`) and a toast that is no error alike
+  const list = '.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])';
   // outside a scope the bar is the page's: its surface and words, so plain v2 buttons read on it (no @scope)
   const plain = declarations(`.k2-ui :is(${list})`);
   expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-surface)", "var(--k2-text)"]);
