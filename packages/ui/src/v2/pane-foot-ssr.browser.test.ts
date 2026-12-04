@@ -124,6 +124,31 @@ test("on the phone a sheet's foot stands fixed over the page's on the server's p
     ]);
     expect(workspace.fab).toBe(false);
   });
+  // a sheet stands over everything beneath it, also over a later pane with a foot, and its end keeps the room above
+  await open(390, "sheetBeside", async (page) => {
+    const { feet, workspace } = await read(page);
+    expect(feet).toEqual([
+      expect.objectContaining({ main: "Speichern", position: "fixed" }),
+      expect.objectContaining({ main: "Notiz speichern", position: "static" }),
+    ]);
+    expect(workspace.fab).toBe(false);
+    expect(workspace.room).not.toBe("");
+    expect(
+      await page.evaluate(() => getComputedStyle(document.querySelector('.k2-pane[data-phone="sheet"] > .k2-scroll')!, "::after").content),
+    ).not.toBe("none");
+  });
+});
+
+test("on the phone a form's foot stands fixed before a pane whose foot gives way to its open detail on the server's page", async () => {
+  await open(390, "wrapped", async (page) => {
+    const { feet, workspace } = await read(page);
+    expect(feet).toEqual([
+      expect.objectContaining({ main: "Speichern", shown: true, position: "fixed", onBottom: true }),
+      expect.objectContaining({ main: "Kontakt speichern", shown: false, position: "static" }),
+    ]);
+    expect(workspace.fab).toBe(false);
+    expect(workspace.room).not.toBe("");
+  });
 });
 
 test("on the phone an UnsavedBar of the fixed foot's pane stands 8 px above it on the server's page", async () => {
@@ -142,7 +167,7 @@ test("on the phone an UnsavedBar of the fixed foot's pane stands 8 px above it o
 });
 
 test("on a wide screen no foot of the server's page stands fixed, and nothing is kept for one", async () => {
-  for (const layout of ["hidden", "two", "sheet"] as const)
+  for (const layout of ["hidden", "two", "sheet", "sheetBeside", "wrapped"] as const)
     await open(1440, layout, async (page) => {
       const { feet, workspace } = await read(page);
       expect(feet.map((foot) => foot.position)).toEqual(feet.map(() => "static"));
