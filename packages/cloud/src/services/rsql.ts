@@ -170,7 +170,7 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
         },
         async configure(bytes: number, timeoutMs: number, storage?: RsqlStorageOptions) {
           const settings = configuration(bytes, timeoutMs, storage ?? { ftsSecureDelete: false });
-          if (storage === undefined) {
+          if (storage == null) {
             const current = await client.namespaces.get(namespace);
             if (!current.ok) return current;
             settings.fts_secure_delete = current.data.config?.fts_secure_delete === true;

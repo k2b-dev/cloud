@@ -137,6 +137,10 @@ suiteFor(
       const resized = await source.configure(2097152, 15000, { ftsSecureDelete: true });
       expect(resized.ok).toBe(true);
       if (resized.ok) expect(resized.data.config).toMatchObject({ max_db_size: 2097152, fts_secure_delete: true });
+      // @ts-expect-error Untyped callers can pass null instead of omitting the storage option.
+      const nullable = await source.configure(2097152, 15000, null);
+      expect(nullable.ok).toBe(true);
+      if (nullable.ok) expect(nullable.data.config?.fts_secure_delete).toBe(true);
       expect((await source.duplicate(copyId)).ok).toBe(true);
       const snapshot = await source.export();
       if (!snapshot.ok || !snapshot.data.body) throw new Error("No snapshot");

@@ -113,7 +113,7 @@ describe("Grids v2 base directory", () => {
         if (!result.ok) expect(result.error).toMatchObject({ status: 503, message });
         expect(warning).toHaveBeenCalledTimes(1);
         expect(warning).toHaveBeenCalledWith(
-          "[grids:v2-restore]",
+          "[grids:v2-create]",
           "Base creation requires RSQL FTS storage protection",
           expect.objectContaining({ code: "fts_protection_unavailable" }),
         );

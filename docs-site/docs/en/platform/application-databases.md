@@ -80,9 +80,12 @@ options)`. This enables RSQL's FTS overwriting before the first full-text index
 write. Creation checks the server's confirmation and throws `RsqlCapabilityError`
 with code `rsql_fts_unsupported` if protection was requested but not confirmed.
 `configure(bytes, timeoutMs, options?)` reads and preserves the namespace's current
-FTS policy when the third argument is omitted. If that read fails, it returns the
-failure without changing the configuration. Pass `{ ftsSecureDelete: true }` or
-`{ ftsSecureDelete: false }` to choose a policy explicitly. Creation defaults to
+FTS policy when the third argument is omitted or null. This read followed by an
+update is not atomic; pass `{ ftsSecureDelete: true }` explicitly for protected
+databases, including quota changes. If RSQL rejects the read, configuration
+returns that failure without an update. A transport timeout or unreachable
+server rejects with `RsqlTransportError`. Pass `{ ftsSecureDelete: false }` to
+choose an unprotected policy explicitly. Creation defaults to
 false. Enabling protection later does not erase previous FTS residue. Invalid
 configuration arguments reject the returned promise with `TypeError`.
 
