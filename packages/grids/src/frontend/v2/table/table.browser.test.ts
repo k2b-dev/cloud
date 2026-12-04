@@ -99,6 +99,17 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
+  test("a search in the address filters nothing: the page shows no search field, so nothing filters out of sight", async () => {
+    const { context, tab, errors } = await open(`${TABLE}?q=gibt-es-nicht`);
+    try {
+      expect(await rows(tab).count()).toBe(100);
+      expect(await words(tab.locator(".gv-count"))).not.toContain(" von ");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a record opens from its row; a new record has its own address", async () => {
     const { context, tab, errors } = await open(ALLE);
     try {
