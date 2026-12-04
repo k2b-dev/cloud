@@ -6,10 +6,11 @@ type Article = { id: string; name: string; stock: number; places: number };
 declare global {
   interface Window {
     /**
-     * `paging`: the rows come in pages of 50 up to 200, without `virtual`, as a query's pages do. `jsx`: the row's name is
-     * markup (a `<strong>`), not a string.
+     * `paging`: the rows come in pages of 50 up to 200, without `virtual` unless `virtual` is set too, as a query's pages
+     * do. `plain`: neither, in the page itself, which the document scrolls. `jsx`: the row's name is markup (a
+     * `<strong>`), not a string.
      */
-    __expandTableConfig: { linked: boolean; paging?: boolean; jsx?: boolean };
+    __expandTableConfig: { linked: boolean; paging?: boolean; virtual?: boolean; plain?: boolean; jsx?: boolean };
     /** The boxes a page began to observe inside a ResizeObserver delivery. */
     __observedInDelivery: string[];
     __expandTable: {
@@ -60,39 +61,42 @@ render(() => {
     hide: (id) => setHidden((all) => new Set([...all, id])),
   };
   const name = (row: Article) => (config.jsx ? <strong>{row.name}</strong> : row.name);
-  return (
+  const table = () => (
+    <Table
+      label="Articles"
+      rows={rows()}
+      rowKey={(row) => row.id}
+      virtual={config.plain || (config.paging && !config.virtual) ? undefined : { restoreKey: "expand-rows" }}
+      paging={config.paging ? { hasMore: () => rows().length < 200, loadingMore, error: () => null, loadMore } : undefined}
+      open={config.linked ? (row) => ({ href: `#${row.id}` }) : undefined}
+      expand={{
+        // every tenth article has nothing to show
+        when: (row) => !row.id.endsWith("9") && !hidden().has(row.id),
+        onOpenChange: (key) => opened.push(key),
+        content: (row) => (
+          <>
+            <Facts
+              items={Array.from({ length: row.places }, (_, place) => ({
+                label: `Warehouse ${place + 1}`,
+                value: String(row.stock + place),
+              }))}
+            />
+            <button type="button">Reorder {row.name}</button>
+          </>
+        ),
+      }}
+      columns={[
+        { title: "Article", cell: name, width: { min: 120, default: 240 } },
+        { title: "Stock", cell: (row) => String(row.stock) },
+      ]}
+      phone={(row) => ({ lines: [name(row), String(row.stock)] })}
+    />
+  );
+  return config.plain ? (
+    table()
+  ) : (
     <Workspace>
-      <Pane label="Articles">
-        <Table
-          label="Articles"
-          rows={rows()}
-          rowKey={(row) => row.id}
-          virtual={config.paging ? undefined : { restoreKey: "expand-rows" }}
-          paging={config.paging ? { hasMore: () => rows().length < 200, loadingMore, error: () => null, loadMore } : undefined}
-          open={config.linked ? (row) => ({ href: `#${row.id}` }) : undefined}
-          expand={{
-            // every tenth article has nothing to show
-            when: (row) => !row.id.endsWith("9") && !hidden().has(row.id),
-            onOpenChange: (key) => opened.push(key),
-            content: (row) => (
-              <>
-                <Facts
-                  items={Array.from({ length: row.places }, (_, place) => ({
-                    label: `Warehouse ${place + 1}`,
-                    value: String(row.stock + place),
-                  }))}
-                />
-                <button type="button">Reorder {row.name}</button>
-              </>
-            ),
-          }}
-          columns={[
-            { title: "Article", cell: name, width: { min: 120, default: 240 } },
-            { title: "Stock", cell: (row) => String(row.stock) },
-          ]}
-          phone={(row) => ({ lines: [name(row), String(row.stock)] })}
-        />
-      </Pane>
+      <Pane label="Articles">{table()}</Pane>
     </Workspace>
   );
 }, root);

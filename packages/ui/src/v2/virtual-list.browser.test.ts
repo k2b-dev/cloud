@@ -464,6 +464,26 @@ test("rows that come above leave the focused row where it was; when it goes itse
   });
 });
 
+// A script that scrolls and adds rows above in one task: no scroll event has come yet, and the scroll still counts.
+test("a scroll and rows above in the same task: the rows keep the scroll's place", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200 }, async (page) => {
+    await scroll(page, 1500);
+    const key = await firstInView(page);
+    const top = () =>
+      page.evaluate(
+        (key) => Math.round(document.querySelector(`.k2-virtual-item[data-virtual-key="${key}"]`)!.getBoundingClientRect().top),
+        key,
+      );
+    const before = await top();
+    await page.evaluate(() => {
+      document.querySelector(".k2-pane > .k2-scroll")!.scrollTop += 100;
+      window.__virtual.prepend(3);
+    });
+    await settled(page);
+    expect(await top()).toBe(before - 100);
+  });
+});
+
 test("at the list's top nothing is held: a new row shows up first", async () => {
   await withPage({ mode: "list", initial: 200, total: 200 }, async (page) => {
     await page.evaluate(() => window.__virtual.prepend(1));

@@ -18,13 +18,13 @@ afterAll(async () => browser?.close());
 
 type Config = Partial<typeof window.__expandTableConfig>;
 const withPage = async (width: number, config: Config, run: (page: Page) => Promise<void>) => {
-  const paging = config.paging === true;
+  const grows = !config.paging && !config.plain;
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="en"><head><style>${css}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="en"><head><style>${css}${config.plain ? "html,body{margin:0}" : "html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}"}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.evaluate(
       (config) => {
@@ -49,7 +49,7 @@ const withPage = async (width: number, config: Config, run: (page: Page) => Prom
     );
     await page.addScriptTag({ content: client });
     await settled(page);
-    if (!paging) {
+    if (grows) {
       await page.evaluate(() => window.__expandTable.grow(10_000));
       await settled(page);
     }
@@ -268,41 +268,42 @@ for (const width of [1440, 390]) {
       expect(await detail(page)).toEqual({ count: 0 });
     });
   });
-  test(`expandable Table at ${width} with paging: the open row stays open while pages load, and opens at the end`, async () => {
-    await withPage(width, { paging: true }, async (page) => {
-      const watched = ["a0", "a1", "a2", "a3"];
-      const before = await tops(page, watched);
-      await chevron(page, "a3").click();
-      await settled(page);
-      expect(await tops(page, watched)).toEqual(before);
-      expect(await detail(page)).toMatchObject({ count: 1, key: "a3", underRow: true, nextUnder: true, edge: true });
-      // the pages load as the end comes near; the details of the first page stay open
-      for (let turn = 0; turn < 40 && (await chevron(page, "a198").count()) === 0; turn++) await scrollTo(page, 10_000_000);
-      expect(await chevron(page, "a198").count()).toBe(1);
-      expect(await page.evaluate(() => window.__expandTable.loads())).toBe(3);
-      expect(await made(page)).toBeLessThan(60);
-      expect(await page.evaluate(() => window.__expandTable.opened)).toEqual(["a3"]);
-      await scrollTo(page, 0);
-      expect(await detail(page)).toMatchObject({ count: 1, key: "a3", underRow: true, nextUnder: true });
-      // the row before the last one opens under it at the end of the last page
-      await scrollTo(page, 10_000_000);
-      const end = await tops(page, ["a198"]);
-      await chevron(page, "a198").click();
-      await settled(page);
-      expect(await tops(page, ["a198"])).toEqual(end);
-      expect(await detail(page)).toMatchObject({ count: 1, key: "a198", underRow: true, nextUnder: true });
-      await scrollTo(page, 10_000_000);
-      const shown = await page.evaluate(
-        ({ root, scroller }) => {
-          const view = document.querySelector(scroller)!.getBoundingClientRect();
-          const item = document.querySelector(`${root} .k2-row-detail`)!.closest("tr, .k2-row-detail-item")!.getBoundingClientRect();
-          return item.top >= view.top && item.bottom <= view.bottom + 1;
-        },
-        { root, scroller },
-      );
-      expect(shown).toBe(true);
+  for (const virtual of [false, true])
+    test(`expandable Table at ${width} with paging${virtual ? " and virtual" : ""}: the open row stays open while pages load, and opens at the end`, async () => {
+      await withPage(width, { paging: true, virtual }, async (page) => {
+        const watched = ["a0", "a1", "a2", "a3"];
+        const before = await tops(page, watched);
+        await chevron(page, "a3").click();
+        await settled(page);
+        expect(await tops(page, watched)).toEqual(before);
+        expect(await detail(page)).toMatchObject({ count: 1, key: "a3", underRow: true, nextUnder: true, edge: true });
+        // the pages load as the end comes near; the details of the first page stay open
+        for (let turn = 0; turn < 40 && (await chevron(page, "a198").count()) === 0; turn++) await scrollTo(page, 10_000_000);
+        expect(await chevron(page, "a198").count()).toBe(1);
+        expect(await page.evaluate(() => window.__expandTable.loads())).toBe(3);
+        expect(await made(page)).toBeLessThan(60);
+        expect(await page.evaluate(() => window.__expandTable.opened)).toEqual(["a3"]);
+        await scrollTo(page, 0);
+        expect(await detail(page)).toMatchObject({ count: 1, key: "a3", underRow: true, nextUnder: true });
+        // the row before the last one opens under it at the end of the last page
+        await scrollTo(page, 10_000_000);
+        const end = await tops(page, ["a198"]);
+        await chevron(page, "a198").click();
+        await settled(page);
+        expect(await tops(page, ["a198"])).toEqual(end);
+        expect(await detail(page)).toMatchObject({ count: 1, key: "a198", underRow: true, nextUnder: true });
+        await scrollTo(page, 10_000_000);
+        const shown = await page.evaluate(
+          ({ root, scroller }) => {
+            const view = document.querySelector(scroller)!.getBoundingClientRect();
+            const item = document.querySelector(`${root} .k2-row-detail`)!.closest("tr, .k2-row-detail-item")!.getBoundingClientRect();
+            return item.top >= view.top && item.bottom <= view.bottom + 1;
+          },
+          { root, scroller },
+        );
+        expect(shown).toBe(true);
+      });
     });
-  });
 
   /** The key of the focused chevron. */
   const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.expandKey);
@@ -428,4 +429,65 @@ for (const width of [1440, 390]) {
       expect(await page.evaluate(() => window.__expandTable.opened)).toEqual(["a4"]);
     });
   });
+
+  test(`expandable Table at ${width}: at the list end the focus of details that went goes to the row before`, async () => {
+    await withPage(width, {}, async (page) => {
+      await scrollTo(page, 10_000_000);
+      // the last row (a9999) has no details: when a9998 goes, its focus goes back to a9997
+      await chevron(page, "a9998").click();
+      await settled(page);
+      await page.locator(`${root} .k2-row-detail button`).focus();
+      await page.evaluate(() => window.__expandTable.remove("a9998"));
+      await settled(page);
+      expect(await detail(page)).toEqual({ count: 0 });
+      expect(await focused(page)).toBe("a9997");
+      await chevron(page, "a9997").click();
+      await settled(page);
+      await page.locator(`${root} .k2-row-detail button`).focus();
+      await page.evaluate(() => window.__expandTable.hide("a9997"));
+      await settled(page);
+      expect(await focused(page)).toBe("a9996");
+    });
+  });
 }
+
+// A table that is neither virtual nor paged, in a page the document scrolls: the room at the end follows the
+// document's scrolls, which the window hears, not the document's element.
+test("expandable Table in a page the document scrolls: details that close or shrink at the end leave every row where it was", async () => {
+  await withPage(1440, { plain: true }, async (page) => {
+    const rows = ["a43", "a44", "a45", "a46", "a47", "a48"];
+    const end = async () => {
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await settled(page);
+    };
+    const tops = () =>
+      page.evaluate(
+        (ids) =>
+          ids.map((id) => {
+            const row = document.querySelector(`tbody .k2-row-expand[data-expand-key="${id}"]`)?.closest("tr");
+            return row ? Math.round(row.getBoundingClientRect().top * 10) / 10 : null;
+          }),
+        rows,
+      );
+    await end();
+    await page.locator('tbody .k2-row-expand[data-expand-key="a48"]').click();
+    await settled(page);
+    await page.evaluate(() => window.__expandTable.places("a48", 9));
+    await settled(page);
+    await end();
+    let before = await tops();
+    await page.evaluate(() => window.__expandTable.places("a48", 2));
+    await settled(page);
+    expect(await tops()).toEqual(before);
+    await end();
+    before = await tops();
+    await page.locator('tbody .k2-row-expand[data-expand-key="a48"]').click();
+    await settled(page);
+    expect(await tops()).toEqual(before);
+    expect(await page.locator(".k2-row-detail").count()).toBe(0);
+    // the room goes as the document scrolls up
+    await page.evaluate(() => window.scrollBy(0, -1200));
+    await settled(page);
+    expect(await page.locator(".k2-table-room").count()).toBe(0);
+  });
+});
