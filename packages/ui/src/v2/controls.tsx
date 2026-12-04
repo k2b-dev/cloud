@@ -1374,7 +1374,8 @@ export type ColorInputProps = {
    * `true`: "no colour" is a choice of its own, the first of the swatches (an empty swatch with a slash), named and
    * reached by the arrows as the others. While `value` is empty or left out it is the chosen one; picking it calls
    * `onChange("")` and `onCommit("")`, and a form gets "" for the colour; a form's reset brings back the colour the
-   * picker began with, or none. With `swatches`.
+   * picker began with, or none. Beside the picker of an own colour, the code is empty and the picker's swatch shows the
+   * slash while there is no colour; a code typed in becomes the colour. With `swatches`.
    */
   none?: boolean;
   /**
@@ -1508,15 +1509,19 @@ export const ColorInput = (incoming: ColorInputProps) => {
     props.onChange?.(next);
     props.onCommit?.(next);
   };
-  // Without a colour, core holds BASE_COLOUR to edit from, so a typed BASE_COLOUR changes nothing in core: taking the
-  // typed colour here (before core reads it on Enter or leaving) makes it the colour all the same. Only typed text
-  // counts: the code shows BASE_COLOUR while there is none, and passing through the field picks nothing.
-  let typed = false;
-  const onCodeCommit = (event: Event) => {
-    const input = event.currentTarget;
-    if (!typed || !(input instanceof HTMLInputElement)) return;
-    typed = false;
-    if (none() && colorCode(input.value) === BASE_COLOUR) pick(BASE_COLOUR);
+  // A code typed while there is no colour: any CSS colour becomes the colour (BASE_COLOUR too, which core already holds
+  // and so would not take as a change); text that is no colour empties the field again. After Enter the focus stays in
+  // the code field core shows from then on.
+  const takeCode = (input: HTMLInputElement, stay: boolean) => {
+    // once taken the field leaves, and a browser may report that as leaving it: the colour is taken once
+    if (!none() || !input.value.trim()) return;
+    const next = colorCode(input.value);
+    if (!next) {
+      input.value = "";
+      return;
+    }
+    pick(next);
+    if (stay) queueMicrotask(() => document.getElementById(code)?.focus());
   };
   // a form's reset brings back the colour the picker began with (or none); core holds a value it is given and keeps it,
   // so the picker's own state takes it back here
@@ -1545,23 +1550,29 @@ export const ColorInput = (incoming: ColorInputProps) => {
         <span class="k2-color-head">
           {/* the colour as a swatch that opens the picker (area and hue) on a panel: a settings row stays one line */}
           <picker.Trigger class="k2-color-swatch" disabled={props.disabled} aria-label={t().pickColor} aria-describedby={code}>
-            <color.Swatch class="k2-color-fill" aria-hidden="true" />
+            {/* without a colour the swatch shows the slash of "no colour", never the colour core edits from */}
+            <color.Swatch class="k2-color-fill" data-none={none() ? "" : undefined} aria-hidden="true" />
           </picker.Trigger>
           <span class="k2-input" data-disabled={props.disabled ? "" : undefined}>
-            <color.Input
-              id={code}
-              aria-label={t().colorCode}
-              aria-describedby={field?.described}
-              onInput={() => {
-                typed = true;
-              }}
-              onKeyDown={(event: KeyboardEvent) => {
-                if (event.key === "Enter") onCodeCommit(event);
-                // Escape puts the code back
-                if (event.key === "Escape") typed = false;
-              }}
-              onFocusOut={onCodeCommit}
-            />
+            <Show when={none()} fallback={<color.Input id={code} aria-label={t().colorCode} aria-describedby={field?.described} />}>
+              {/* without a colour the code is empty; a colour typed in becomes the colour on Enter or leaving, as in
+                  core's code field, which takes over once there is a colour */}
+              <input
+                id={code}
+                type="text"
+                placeholder="#rrggbb"
+                autocomplete="off"
+                spellcheck={false}
+                aria-label={t().colorCode}
+                aria-describedby={field?.described}
+                disabled={props.disabled}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") takeCode(event.currentTarget, true);
+                  if (event.key === "Escape") event.currentTarget.value = "";
+                }}
+                onFocusOut={(event) => takeCode(event.currentTarget, false)}
+              />
+            </Show>
           </span>
         </span>
         <picker.Popup class="k2-pop k2-color-pop" data-k2-part="Popover" side="bottom" align="start" sideOffset={4} collisionPadding={8}>

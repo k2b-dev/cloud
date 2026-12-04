@@ -6778,8 +6778,9 @@
 .k2-ui .k2-color-preview > .k2-mk > .k2-icon {
   font-size: 18px;
 }
-/* "no colour" (ColorInput `none`): an empty swatch of the same size and shape, a slash from corner to corner */
-.k2-ui .k2-color-preset[data-none] {
+/* "no colour" (ColorInput `none`): an empty swatch of the same size and shape, a slash from corner to corner; the swatch
+   that opens the picker shows the same while there is no colour */
+.k2-ui :is(.k2-color-preset, .k2-color-fill)[data-none] {
   background: linear-gradient(
     to top right,
     transparent calc(50% - 0.75px),

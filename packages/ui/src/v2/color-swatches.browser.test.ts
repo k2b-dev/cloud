@@ -286,3 +286,41 @@ test("`none` in a disabled fieldset: the swatches are disabled with it, also whe
     expect(await sent()).toEqual(["#2563eb"]);
   });
 }, 20_000);
+
+test("`none` with the picker of an own colour: without a colour the code is empty and the swatch shows the slash", async () => {
+  await withPage(1440, async (page) => {
+    const head = page.locator(".k2-color").filter({ has: page.getByRole("button", { name: "Farbe wählen" }) });
+    const code = head.getByRole("textbox", { name: "Farbcode" });
+    const none = head.getByRole("listbox", { name: "Farbcode" }).getByRole("option", { name: "Keine Farbe" });
+    const fill = head.locator(".k2-color-fill");
+    const swatch = () =>
+      fill.evaluate((element) => ({
+        none: element.hasAttribute("data-none"),
+        image: getComputedStyle(element).backgroundImage.startsWith("linear-gradient"),
+        colour: getComputedStyle(element).backgroundColor,
+      }));
+    // no colour: an empty code with the format as its hint, and the slash, never black
+    expect(await code.inputValue()).toBe("");
+    expect(await code.getAttribute("placeholder")).toBe("#rrggbb");
+    expect(await swatch()).toEqual({ none: true, image: true, colour: "rgba(0, 0, 0, 0)" });
+    // a typed code becomes the colour: the code and the swatch show it, and the focus stays in the code
+    await code.fill("#0f766e");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await code.inputValue()).toBe("#0f766e");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Farbcode");
+    expect(await swatch()).toEqual({ none: false, image: false, colour: "rgb(15, 118, 110)" });
+    expect(await page.evaluate(() => window.__k2Background)).toEqual(["#0f766e"]);
+    // "Keine Farbe" again: empty code and the slash
+    await none.click();
+    await settled(page);
+    expect(await code.inputValue()).toBe("");
+    expect(await swatch()).toEqual({ none: true, image: true, colour: "rgba(0, 0, 0, 0)" });
+    // text that is no colour empties the field and picks nothing
+    await code.fill("keine");
+    await code.blur();
+    await settled(page);
+    expect(await code.inputValue()).toBe("");
+    expect(await page.evaluate(() => window.__k2Background?.at(-1))).toBe("");
+  });
+}, 20_000);
