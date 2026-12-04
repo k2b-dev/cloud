@@ -1,16 +1,19 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Bar, Nav, Pane, Section, Table, Tabs, Workspace } from "../src/v2";
+import { Bar, Nav, Pane, Reactions, Section, Table, Tabs, Workspace } from "../src/v2";
 
 // Where figures line up and where they read (figures-align.browser.test.ts): a sidebar whose count changes live beside
 // a dot, tabs and a section head with counts, and a table with a number, an article code and a date in text columns
-// beside a count and an amount at the end. `window.__k2SetCount(n)` sets the live count, as a new approval would.
+// beside a count and an amount at the end, and reactions. `window.__k2SetCount(n)`, `__k2SetTabCount(n)` and
+// `__k2SetReactionCount(n)` set the live counts of the sidebar, the tab "Offen" (as Mail's views) and a reaction.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2SetCount?: (count: number) => void;
+    __k2SetTabCount?: (count: number) => void;
+    __k2SetReactionCount?: (count: number) => void;
   }
 }
 
@@ -22,6 +25,10 @@ const rows: Return[] = [
 
 const [count, setCount] = createSignal(1);
 window.__k2SetCount = setCount;
+const [tabCount, setTabCount] = createSignal(1);
+window.__k2SetTabCount = setTabCount;
+const [reactionCount, setReactionCount] = createSignal(11);
+window.__k2SetReactionCount = setReactionCount;
 
 const root = document.getElementById("root");
 if (!root) throw new Error("figures-align: #root is missing");
@@ -54,7 +61,8 @@ render(
                   label="Ansichten"
                   items={[
                     { label: "Alle", count: 118, href: "#alle", current: true },
-                    { label: "Offen", count: 11, href: "#offen" },
+                    { label: "Offen", count: tabCount(), href: "#offen" },
+                    { label: "Geklärt", count: 10, href: "#geklaert" },
                   ]}
                 />
               }
@@ -74,6 +82,13 @@ render(
               ]}
             />
           </Section>
+          <Reactions
+            label="Reaktionen"
+            reactions={[
+              { key: "party", emoji: "🎉", count: reactionCount() },
+              { key: "eyes", emoji: "👀", count: 2 },
+            ]}
+          />
         </Pane>
       </Workspace>
     </LocaleProvider>

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Button } from "./button";
 import { Failed } from "./failed";
-import { Chip } from "./marks";
+import { Chip, digitsRoom } from "./marks";
 import { Popover } from "./popover";
 import { useReactionMessages } from "./reaction-messages";
 import { safeProps } from "./safe-props";
@@ -103,7 +103,8 @@ export type ReactionsProps = {
 
 /**
  * Reactions to a thing (a comment, a message): a chip per emoji with its count, pressed where the reader reacted, and a
- * "+" chip for a new one. The chips wrap in a narrow place; counts use tabular figures. A press toggles the
+ * "+" chip for a new one. The chips wrap in a narrow place; a count keeps the room of its number of figures, so
+ * a new count with as many figures keeps its chip's width. A press toggles the
  * reader's own reaction; the app adds or removes it and passes the new list.
  */
 export const Reactions = (incoming: ReactionsProps) => {
@@ -121,7 +122,9 @@ export const Reactions = (incoming: ReactionsProps) => {
     return (
       <Chip onClick={props.onToggle ? () => props.onToggle?.(key) : undefined} pressed={props.onToggle ? !!reaction()?.own : undefined}>
         <span class="k2-reaction-emoji">{reaction()?.emoji}</span>
-        <span class="k2-reaction-count">{reaction()?.count}</span>
+        <span class="k2-reaction-count" style={digitsRoom(reaction()?.count)}>
+          {reaction()?.count}
+        </span>
       </Chip>
     );
   };

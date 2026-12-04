@@ -819,7 +819,7 @@ one.
 
 In a row, keep one shared baseline per line and at most two type styles
 (font, size, weight); an accent is colour OR weight, never both. Codes such as `B-05-1` use the row
-font, in a table with tabular figures; units keep its size, only quiet. Quiet is an
+font with proportional figures, also in a table (only its end column is tabular); units keep its size, only quiet. Quiet is an
 `mono` belongs in a
 `Facts` value for sign-by-sign reading/copying. Names and codes are never
 cut mid-word: give their column room, wrap or drop a lesser column.

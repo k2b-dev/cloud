@@ -306,6 +306,7 @@
   --k2-avs-n: initial;
   --k2-avs-rest: initial;
   --k2-avs-w: initial;
+  --k2-digits: initial;
   --k2-heat-at: initial;
   --k2-canvas-h: initial;
   --k2-per-row: initial;
@@ -7053,10 +7054,11 @@
   text-overflow: ellipsis;
 }
 /* The count speaks in the entry's size, quiet and in proportional figures ("12", not "1 2"), never in its weight. It
-   stands at the end in the room of two figures, so a count that changes live (1 to 2, 9 to 10, 11 to 12) never moves
-   the dot beside it or the cut of the name. */
+   stands at the end in the room of its figures (`--k2-digits`, one ch each, as every Onest figure fits) and at least
+   of two, so a count that changes live (1 to 2, 9 to 10, 118 to 128) never moves the dot beside it or the cut of the
+   name. */
 .k2-ui .k2-ni-count {
-  min-width: 2ch;
+  min-width: max(2ch, calc(var(--k2-digits, 0) * 1ch));
   text-align: end;
   font: var(--k2-t-row);
   color: var(--k2-subtle);
@@ -7650,7 +7652,11 @@
   padding-top: 2px;
   white-space: nowrap;
 }
+/* a tab's count in the room of its figures (`--k2-digits`), centred: a count that changes live (Mail's views) keeps the
+   tab's width, so the tabs after it never move or fold into "More" */
 .k2-ui .k2-tab-count {
+  min-width: calc(var(--k2-digits, 0) * 1ch);
+  text-align: center;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
@@ -10907,8 +10913,8 @@
 
 /* Reactions: a chip per emoji with its count, closer than a word chip; the "+" is framed and round like them, one
    height for all; they wrap in a narrow place. Emoji and count stand 4 px apart. The count has proportional figures in
-   the room of at least one figure, so a count that changes live from 1 to 2 keeps its chip's width. The quick
-   choices stand in a grid of six. */
+   the room of its figures (`--k2-digits`), so a count that changes live from 1 to 2 or 11 to 12 keeps its chip's
+   width. The quick choices stand in a grid of six. */
 .k2-ui .k2-reactions {
   display: flex;
   flex-wrap: wrap;
@@ -10926,7 +10932,7 @@
 }
 .k2-ui .k2-reaction-count {
   display: inline-block;
-  min-width: 1ch;
+  min-width: calc(var(--k2-digits, 0) * 1ch);
   text-align: center;
 }
 .k2-ui .k2-reactions > .k2-chip[data-kind="control"] {

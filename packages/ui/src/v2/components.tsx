@@ -28,7 +28,7 @@ import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
-import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
+import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
 import type { NavFace } from "./nav-face";
@@ -257,7 +257,9 @@ const NavEnd = (props: { item: NavItem; hintId?: string }) => {
         </Show>
       </Show>
       <Show when={props.item.count !== undefined}>
-        <span class="k2-ni-count">{countIn(props.item.count ?? "", locale())}</span>
+        <span class="k2-ni-count" style={digitsRoom(countIn(props.item.count ?? "", locale()))}>
+          {countIn(props.item.count ?? "", locale())}
+        </span>
       </Show>
       <Show when={props.item.hint}>
         {(hint) => (
@@ -517,7 +519,9 @@ const TabFace = (props: { tab: Tab }) => {
       <Show when={props.tab.icon}>{(name) => <Icon name={name()} />}</Show>
       {props.tab.label}
       <Show when={props.tab.count !== undefined}>
-        <span class="k2-tab-count">{countIn(props.tab.count ?? "", locale())}</span>
+        <span class="k2-tab-count" style={digitsRoom(countIn(props.tab.count ?? "", locale()))}>
+          {countIn(props.tab.count ?? "", locale())}
+        </span>
       </Show>
       <Show when={props.tab.endIcon}>
         {(name) => (
