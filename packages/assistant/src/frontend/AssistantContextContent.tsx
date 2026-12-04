@@ -1,4 +1,5 @@
 import type { AiProjectFile } from "@k2b/cloud/ai";
+import { type CloudAiPresentedResource, CloudAiPresentedResourceSchema } from "@k2b/cloud/ai/browser";
 import { SAVE_FILES_ICON, type SaveFileSource, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import {
   type CapabilityCatalogClientResult,
@@ -211,13 +212,20 @@ export type ResolvedAssistantCloudResource = {
   name?: string;
   /** Its type is declared as a possible Code owner by its app. */
   canOwnCode?: boolean;
+  presentation?: CloudAiPresentedResource;
 };
 
 const ReaderViewTitleSchema = z.object({ view: z.object({ title: z.string().min(1) }) });
 
 type AssistantCloudResourceDependencies = {
-  listCatalog(input: { cursor?: string; limit?: number }): Promise<CapabilityCatalogClientResult>;
-  invoke(input: { appId: string; capabilityId: string; kind: "query"; input: { id: string } }): Promise<CapabilityClientResult<unknown>>;
+  listCatalog(input: { cursor?: string; limit?: number; signal?: AbortSignal }): Promise<CapabilityCatalogClientResult>;
+  invoke(input: {
+    appId: string;
+    capabilityId: string;
+    kind: "query";
+    input: { id: string };
+    signal?: AbortSignal;
+  }): Promise<CapabilityClientResult<unknown>>;
 };
 
 const assistantCloudResourceDependencies: AssistantCloudResourceDependencies = {
@@ -228,22 +236,37 @@ const assistantCloudResourceDependencies: AssistantCloudResourceDependencies = {
 export const resolveAssistantCloudResource = async (
   ref: CloudResourceRef,
   dependencies: AssistantCloudResourceDependencies = assistantCloudResourceDependencies,
+  signal?: AbortSignal,
 ): Promise<ResolvedAssistantCloudResource> => {
   const appId = cloudResourceRefAppId(ref);
   let cursor: string | undefined;
   do {
-    const catalog = await dependencies.listCatalog({ cursor, limit: 25 });
+    signal?.throwIfAborted();
+    const catalog = await dependencies.listCatalog({ cursor, limit: 25, ...(signal ? { signal } : {}) });
     if (!catalog.ok) throw new Error(catalog.error.message);
     const app = catalog.data.apps.find((candidate) => candidate.appId === appId);
     if (app) {
       const reader = resolveCapabilityResourceReader(app.manifest, ref);
       if (!reader) throw new Error(assistantBrowserText("This Cloud resource has no reader."));
-      const result = await dependencies.invoke({ appId, capabilityId: reader.localId, kind: "query", input: { id: ref.id } });
+      const result = await dependencies.invoke({
+        appId,
+        capabilityId: reader.localId,
+        kind: "query",
+        input: { id: ref.id },
+        ...(signal ? { signal } : {}),
+      });
       if (!result.ok) throw new Error(result.error.message);
       const localType = ref.type.slice(appId.length + 1);
       const resourceType = app.manifest.types.find((candidate) => candidate.localId === localType);
+      const own = result.data.refs?.find((entry) => entry.type === ref.type && entry.id === ref.id);
+      const presentation = CloudAiPresentedResourceSchema.safeParse({
+        ...own,
+        href: result.data.links?.find((link) => link.rel === "open")?.href,
+        frameHref: result.data.links?.find((link) => link.rel === "frame")?.href,
+      });
       return {
         ref,
+        ...(presentation.success ? { presentation: presentation.data } : {}),
         title: resourceType?.title ?? app.appName,
         icon: resourceType?.icon ?? app.appIcon,
         href: result.data.links?.find((link) => link.rel === "open")?.href,

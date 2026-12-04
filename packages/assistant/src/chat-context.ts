@@ -19,6 +19,8 @@ import {
   isAiViewPath,
   loadAiConversationFileOverview,
 } from "@k2b/cloud/ai";
+import { AI_RESOURCE_PRESENTATION_LIMIT, type CloudAiPresentedResource, readAiResourcePresentations } from "@k2b/cloud/ai/server";
+import type { RequestAuthority } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { i18n } from "@k2b/stdlib";
 import { aiWakeupWhen } from "./wakeup-when";
@@ -33,7 +35,7 @@ const SOURCE_PAGE = 100;
 /** Something the assistant delivered in this chat. */
 export type AssistantChatResult = {
   key: string;
-  kind: "file" | "visualization";
+  kind: "file" | "visualization" | "resource";
   title: string;
   /** The one-sentence description the assistant gave when delivering it. */
   description: string | null;
@@ -45,6 +47,8 @@ export type AssistantChatResult = {
   /** Chat position of the delivery, for `?message=`; null when its turn is gone. */
   messageSeq: number | null;
   file?: { path: string; mediaType: string; size: number };
+  /** Current provider-owned summary and route; refreshed with the viewer's authority on every snapshot. */
+  resource?: CloudAiPresentedResource;
   /**
    * A view file (chart, table, key figures …) the assistant delivered: lists name what it shows instead of a size, and
    * it opens drawn as in the chat. `view` stands for a view delivered before Cloud recorded what it shows.
@@ -242,6 +246,8 @@ export const loadAssistantChatContextSnapshot = async (
   options: {
     timeZone: string;
     locale?: string;
+    authority?: RequestAuthority;
+    signal?: AbortSignal;
     /** The chat, when the caller already read it with `ownerUserId` of this identity's user (the page's first view). */
     conversation?: AiConversation;
   },
@@ -275,6 +281,15 @@ export const loadAssistantChatContextSnapshot = async (
   ]);
   // An upload stays the person's file, also when the assistant hands it over with present.
   const uploads = new Set(overview.files.flatMap((file) => (file.origin === "user" ? [file.path] : [])));
+  const resourceRefs = delivered.sources.flatMap((source) => (source.ref ? [source.ref] : []));
+  const resources = options.authority
+    ? await readAiResourcePresentations({
+        refs: resourceRefs,
+        authority: options.authority,
+        locale: options.locale ?? "en",
+        signal: options.signal ?? new AbortController().signal,
+      })
+    : new Map<string, CloudAiPresentedResource>();
   const results = delivered.sources.flatMap((source): AssistantChatResult[] => {
     const base = {
       key: source.key,
@@ -284,6 +299,21 @@ export const loadAssistantChatContextSnapshot = async (
       callId: source.sourceCallId,
       messageSeq: source.sourceMessageSeq,
     };
+    if (source.ref) {
+      const resource = resources.get(JSON.stringify([source.ref.type, source.ref.id]));
+      return resource
+        ? [
+            {
+              ...base,
+              kind: "resource",
+              title: resource.title,
+              description: resource.preview ?? resource.context ?? null,
+              icon: resource.icon ?? "ti ti-link",
+              resource,
+            },
+          ]
+        : [];
+    }
     if (source.path) {
       // A result counts only while its file exists.
       if (source.size === null || source.mediaType === null || uploads.has(source.path)) return [];
@@ -321,7 +351,7 @@ export const loadAssistantChatContextSnapshot = async (
     now,
     timeZone: options.timeZone,
     results,
-    resultsTruncated: delivered.truncated,
+    resultsTruncated: delivered.truncated || resourceRefs.length > AI_RESOURCE_PRESENTATION_LIMIT,
     files: overview.files,
     fileCount: overview.fileCount,
     working: {

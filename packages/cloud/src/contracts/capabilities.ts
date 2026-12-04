@@ -207,7 +207,9 @@ export const LinkedCloudResourceReferenceSchema = CloudResourceReferenceSchema.e
 
 export const CapabilitySemanticLinkSchema = z
   .object({
-    rel: z.enum(["open", "edit", "status", "preview", "download"]).describe("Semantic relationship; clients decide how to present it."),
+    rel: z
+      .enum(["open", "edit", "status", "preview", "download", "frame"])
+      .describe("Semantic relationship; frame is a provider-owned PanelLayout route; clients decide how to present it."),
     href: z
       .string()
       .min(1)

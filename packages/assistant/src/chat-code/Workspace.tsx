@@ -36,6 +36,7 @@ import type { ChatSidebarJump } from "../frontend/AssistantChatSidebar";
 import { chatSidebarMessages } from "../frontend/chat-sidebar-messages";
 import { GENERIC_VIEW_ICON, viewKindMessages } from "../frontend/view-kind-messages";
 import { artifactMessages } from "./messages";
+import { ResourceTab } from "./ResourceTab";
 import { WebReaderTab } from "./WebReaderTab";
 import type { ChatWorkspaceController } from "./workspace-controller";
 import { workspaceMessages } from "./workspace-messages";
@@ -151,9 +152,15 @@ export function ChatWorkspace(props: {
   const state = props.controller.state;
   // The chat's whole list carries the name of the box it opens from.
   const title = (tab: WorkspaceTab) =>
-    tab.kind === "context" ? (tab.category === "files" ? chatSidebarMessages.resolve([locale()]).t.title : t()[tab.category]) : tab.title;
+    tab.kind === "context"
+      ? tab.category === "files"
+        ? chatSidebarMessages.resolve([locale()]).t.title
+        : t()[tab.category]
+      : tab.kind === "resource"
+        ? tab.title || w().resource
+        : tab.title;
   async function close(key = state().active) {
-    if (!key) return;
+    if (!key || !props.controller.canLeave(key)) return;
     if (props.controller.isDirty(key) && !(await prompts.confirm(t().unsavedMessage, { title: t().unsavedTitle, variant: "danger" })))
       return;
     props.controller.close(key);
@@ -342,6 +349,13 @@ export function ChatWorkspace(props: {
         onOpenSecrets={tab.conversationId === props.conversationId ? props.onOpenSecrets : undefined}
         onOpenWebPage={props.webReader ? (url, title) => props.controller.open(webTab(tab.conversationId, url, title)) : undefined}
         v2={props.contextV2}
+      />
+    ) : tab.kind === "resource" ? (
+      <ResourceTab
+        reference={tab.ref}
+        onTitle={(title) => props.controller.rename(key, title)}
+        onClose={() => props.controller.close(key)}
+        registerGuard={(guard) => props.controller.registerLeaveGuard(key, guard)}
       />
     ) : tab.kind === "view" ? (
       tab.render()

@@ -7,6 +7,10 @@ export const workspaceMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      resource: "Resource",
+      resourceUnavailable: "This resource is unavailable or you no longer have access.",
+      resourceOpen: "Open",
+      resourceRetry: "Try again",
       linkCopyFailedTitle: "Link not copied",
       fileDeleteFailedTitle: "File not deleted",
       backToChat: "To the chat",
@@ -44,6 +48,10 @@ export const workspaceMessages = i18n.define({
         })[category],
     },
     de: {
+      resource: "Ressource",
+      resourceUnavailable: "Diese Ressource ist nicht verfügbar oder du hast keinen Zugriff mehr.",
+      resourceOpen: "Öffnen",
+      resourceRetry: "Erneut versuchen",
       linkCopyFailedTitle: "Link nicht kopiert",
       fileDeleteFailedTitle: "Datei nicht gelöscht",
       backToChat: "Zum Chat",

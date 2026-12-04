@@ -19,6 +19,18 @@ The build and development preload scripts preserve every `color-mix()` value
 in application CSS, including multiple variable-based mixes in one rule.
 See [Mix semantic colors](/en/docs/frontend/styling-and-accessibility#mix-semantic-colors).
 
+## Present resources in Assistant
+
+Resource results add an optional provider revision and a `frame` semantic link
+to the capability contract. Deploy Core and Assistant with the matching Cloud
+package before enabling providers that return these new fields; older strict
+consumers may reject them. Deploy Mail's matching image to expose its authorized
+draft composer frame. This feature needs no new configuration, grant, database
+conversion or send endpoint. Existing `.eml` files remain previews; drafts keep
+their existing Mail identity, permissions and send/undo behavior. `PanelLayout`
+now passes the registered app accent to v1 provider pages too; v2 scope and inks
+remain opt-in. No application-owned accent wrapper is needed.
+
 ## Roll out account sources
 
 Deploy Core before applications built with the updated Cloud package. Core

@@ -486,6 +486,57 @@ suite("Mail per-call reviews with real grants and draft state", () => {
       }
     }, 30_000);
 
+  test("create, update and the reader return the same real draft reference, current revision and composer route", async () => {
+    const create = mailCapabilities.actions["draft.create"];
+    const created = unwrap(
+      await create.run(
+        create.input.parse({
+          senderIdentityId: identityShortId,
+          subject: "Assistant result",
+          body: "Editable in Mail",
+          to: [recipient],
+          cc: [{ address: "copy@internal.test" }],
+          bcc: [{ address: "hidden@internal.test" }],
+          attachments: [{ filename: "proof.txt", contentType: "text/plain", base64: Buffer.from("proof").toString("base64") }],
+        }),
+        { ...context(), idempotencyKey: "assistant-real-draft" },
+      ),
+    );
+    const ref = created.refs?.[0];
+    expect(ref).toMatchObject({ type: "mail.draft", id: created.data.id, revision: String(created.data.revision) });
+    expect(created.links).toContainEqual({ rel: "open", href: `/app/mail/${mailboxShortId}/compose/${created.data.id}` });
+    const read = mailCapabilities.queries["draft.read"];
+    const opened = unwrap(await read.run(read.input.parse({ id: created.data.id }), context()));
+    expect(opened.refs?.[0]).toMatchObject({ ...ref, preview: "Editable in Mail" });
+    expect(opened.data).toMatchObject({
+      to: [recipient],
+      cc: [{ address: "copy@internal.test" }],
+      bcc: [{ address: "hidden@internal.test" }],
+    });
+    expect(opened.data.attachments).toHaveLength(1);
+    expect(opened.data.senderIdentityId).toBe(identityShortId);
+    const update = mailCapabilities.actions["draft.update"];
+    const input = update.input.parse({
+      draftId: created.data.id,
+      expectedRevision: created.data.revision,
+      draft: {
+        senderIdentityId: identityShortId,
+        subject: "Edited in Mail",
+        body: opened.data.body,
+        to: opened.data.to,
+        cc: opened.data.cc,
+        bcc: opened.data.bcc,
+        format: opened.data.format,
+      },
+    });
+    // Transport inputs deliberately select editable fields; reader-only IDs and state are never a second draft.
+    const updated = unwrap(await update.run(input, { ...context(), idempotencyKey: "assistant-real-draft-update" }));
+    expect(updated.data.id).toBe(created.data.id);
+    expect(updated.refs?.[0]).toMatchObject({ type: "mail.draft", id: created.data.id, revision: String(updated.data.revision) });
+    expect(updated.data.revision).toBeGreaterThan(created.data.revision);
+    expect((await update.review({ ...input, draft: { ...input.draft, subject: "A competing edit" } }, context())).ok).toBe(false);
+  }, 30_000);
+
   test("unsaved create, patch and replacement reviews retain all content without mutating drafts", async () => {
     const counts = async () =>
       (await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM mail.drafts WHERE mailbox_id=${mailboxId}::uuid`)[0]!.count;

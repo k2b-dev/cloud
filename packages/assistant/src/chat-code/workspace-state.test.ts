@@ -1,5 +1,16 @@
 import { expect, test } from "bun:test";
-import { contextTab, fileTab, webTab, workspaceTabFromKey, workspaceTabId } from "./workspace-state";
+import { ChatWorkspaceTabSchema } from "../chat-workspace";
+import { contextTab, fileTab, resourceTab, webTab, workspaceTabFromKey, workspaceTabId } from "./workspace-state";
+
+test("resource tabs restore only identity, including the full generic resource ID budget", () => {
+  for (const id of ["one", "\u0000".repeat(512)]) {
+    const tab = resourceTab("chat-one", { type: "sketches.item", id }, "Private cached title");
+    expect(ChatWorkspaceTabSchema.safeParse({ id: workspaceTabId(tab.key), key: tab.key, title: "" }).success).toBe(true);
+    expect(workspaceTabFromKey(tab.key, "")).toMatchObject({ kind: "resource", ref: { type: "sketches.item", id } });
+    expect(tab.key).not.toContain("Private cached title");
+  }
+  expect(workspaceTabFromKey(JSON.stringify(["resource", "chat", "unnamespaced", "one"]), "")).toBeNull();
+});
 
 test("a tab has a stable Panes id, and stored keys open again, also the reading view and the context tab", () => {
   const web = webTab("chat-one", "https://paketdienst.example/versand/frankreich", "Versand nach Frankreich")!;

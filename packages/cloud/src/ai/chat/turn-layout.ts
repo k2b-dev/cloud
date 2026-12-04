@@ -93,6 +93,8 @@ const resultTarget = (block: ToolBlock): string | null => {
   if (["code_check", "code_test", "code_simulate"].includes(block.name) && typeof args.codeId === "string")
     return `${block.name}:${args.codeId}`;
   if (block.name === "present" && typeof args.path === "string") return `present:${args.path.trim()}`;
+  if (block.name === "present" && isRecord(args.ref) && typeof args.ref.type === "string" && typeof args.ref.id === "string")
+    return `present:resource:${JSON.stringify([args.ref.type, args.ref.id])}`;
   if (block.name === "code_present" && typeof args.title === "string") return `code_present:${args.title.trim().toLowerCase()}`;
   return null;
 };

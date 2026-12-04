@@ -10,6 +10,7 @@ export {
   CodeToolFailure,
   parseCodeToolInput,
 } from "./browser-code-contracts";
+export { type CloudAiPresentedResource, CloudAiPresentedResourceSchema } from "./presented-resource";
 export {
   AI_MESSAGE_QUEUE_LIMIT,
   type AiMessageOrigin,

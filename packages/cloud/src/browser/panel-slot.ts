@@ -52,8 +52,14 @@ export function installPanelSlot(): () => void {
   const grow = slot.querySelector<HTMLButtonElement>("[data-cloud-panel-grow]");
   let provider = panel.providers.find((item) => item.id === slot.dataset.provider) ?? panel.providers[0]!;
   let disposed = false;
+  const initialFrame = body.querySelector<HTMLIFrameElement>("[data-cloud-panel-frame]");
   const host = createPanelFrameHost({
     container: body,
+    initialFrame: initialFrame ? { element: initialFrame, provider: initialFrame.dataset.cloudPanelFrame ?? provider.id } : undefined,
+    decorateFrame: (frame, provider) => {
+      frame.className = "cloud-panel__frame";
+      frame.dataset.cloudPanelFrame = provider;
+    },
     locale: lang,
     onStateChange: (state) => {
       slot.dataset.state = state;

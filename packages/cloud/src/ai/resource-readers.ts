@@ -27,6 +27,9 @@ export type AiResourceReaderDependencies = {
 
 export type AiResourceReading = {
   app: CapabilityRegistryEntry;
+  /** The provider's authorized route, rather than the generic resource permalink. */
+  openHref?: string;
+  frameHref?: string;
   /** The reader's own reference, always with its title. */
   ref: z.output<typeof LinkedCloudResourceReferenceSchema> & { title: string };
 };
@@ -93,7 +96,12 @@ export const readAiResource = async (input: {
     const matched = answer.refs?.find((entry) => entry.type === ref.type && entry.id === ref.id);
     const own = matched ? LinkedCloudResourceReferenceSchema.parse(matched) : undefined;
     if (!own?.title?.trim()) return null;
-    return { app, ref: { ...own, title: own.title } };
+    return {
+      app,
+      ref: { ...own, title: own.title },
+      openHref: answer.links?.find((link) => link.rel === "open")?.href,
+      frameHref: answer.links?.find((link) => link.rel === "frame")?.href,
+    };
   } catch {
     return null;
   }
@@ -102,7 +110,7 @@ export const readAiResource = async (input: {
 /** At most this many references are named for one view; a table shows at most 100 rows. */
 export const AI_RESOURCE_NAME_LIMIT = 100;
 /** Readers run this many at a time, as the Code page reads its targets. */
-const READER_CONCURRENCY = 8;
+export const AI_RESOURCE_READER_CONCURRENCY = 8;
 const keyOf = (ref: CloudResourceRef) => JSON.stringify([ref.type, ref.id]);
 
 /**
@@ -124,9 +132,9 @@ export async function nameAiResources(input: {
   if (!unique.size) return named;
   const apps = await readableApps(input);
   const entries = [...unique];
-  for (let offset = 0; offset < entries.length; offset += READER_CONCURRENCY) {
+  for (let offset = 0; offset < entries.length; offset += AI_RESOURCE_READER_CONCURRENCY) {
     await Promise.all(
-      entries.slice(offset, offset + READER_CONCURRENCY).map(async ([key, ref]) => {
+      entries.slice(offset, offset + AI_RESOURCE_READER_CONCURRENCY).map(async ([key, ref]) => {
         const reading = await readAiResource({ ...input, ref, apps });
         if (reading?.ref.title) named.set(key, { title: reading.ref.title, ...(reading.ref.href ? { href: reading.ref.href } : {}) });
       }),

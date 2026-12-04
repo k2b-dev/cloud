@@ -206,9 +206,16 @@ const otherLinks = (links: readonly CapabilitySemanticLink[] | undefined, locale
   const t = aiChatMessages(locale);
   const label = (link: CapabilitySemanticLink) =>
     link.title ??
-    { open: t.openIn({ app }), edit: t.editIn({ app }), status: t.statusIn({ app }), preview: t.preview, download: t.download }[link.rel];
+    {
+      open: t.openIn({ app }),
+      frame: t.openIn({ app }),
+      edit: t.editIn({ app }),
+      status: t.statusIn({ app }),
+      preview: t.preview,
+      download: t.download,
+    }[link.rel];
   return (links ?? [])
-    .filter((link) => link.href !== readMore || (link.rel !== "open" && link.rel !== "preview"))
+    .filter((link) => link.rel !== "frame" && (link.href !== readMore || (link.rel !== "open" && link.rel !== "preview")))
     .map((link) => ({ href: link.href, label: label(link) }));
 };
 
