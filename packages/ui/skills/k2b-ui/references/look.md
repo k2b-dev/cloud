@@ -522,7 +522,10 @@ wrap on the phone; the mark keeps its size and the joining line.
 20 × 20 px, round (`--k2-r-round`), with a 1.5 px n300 edge on the surface.
 A 1 px n300 line joins it to the next circle, at 9 px from the top,
 starting 20 px from the left. Done: n500 fill and edge, a white 12 px
-tick. Now: a 2 px blue edge and an 8 px blue centre.
+tick. Now: a 2 px blue edge and an 8 px blue centre. Partial: n500 edge,
+its left half n500, its right half the surface. Ended: a 2 px n600 edge
+and an 8 px n600 square (1 px corners), its reason in words under it.
+A meta with `href` is a link with the link underline.
 
 The label uses `--k2-t-row`, with 8 px top margin in addition to the gap;
 future labels are subtle, done and now use normal ink, now in 600.
