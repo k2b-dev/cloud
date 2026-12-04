@@ -1,24 +1,28 @@
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { Avatar, Pane, RecordHead, Text, Workspace } from "../src/v2";
+import { Avatar, Button, Pane, RecordHead, Text, Workspace } from "../src/v2";
 
 // A record's head with five facts (src/v2/record-head-facts.browser.test.ts), as Mail's reader has them: where it
-// stands, who has it, what is linked, its tags, and who reads along, which comes and goes while the page is open
-// (`window.__reading`). Beside a list of 760 px, so the record is about as wide as Mail's reader at 1440 px (692 px)
-// and the fifth wraps. Who has it and who reads along show their faces, as in Mail.
+// stands, who has it, what is linked, its tags with "+", and who reads along. Beside a list of 760 px, so the record is
+// about as wide as Mail's reader at 1440 px (692 px) and the fifth wraps. While the page is open, the fifth fact comes
+// and goes (`window.__reading`), and the face of who has it comes and goes (`window.__face`).
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    /** Who reads along comes (true) or goes (false). */
+    /** The fifth fact comes (true) or goes (false). */
     __reading?: (reading: boolean) => void;
+    /** Who has it shows a face (true) or only a name (false). */
+    __face?: (face: boolean) => void;
   }
 }
 
 const root = document.getElementById("root");
 if (!root) throw new Error("record-head-facts: #root is missing");
 const [reading, setReading] = createSignal(true);
+const [face, setFace] = createSignal(true);
 window.__reading = setReading;
+window.__face = setFace;
 render(
   () => (
     <Workspace>
@@ -41,13 +45,23 @@ render(
                   label: "Zuständig",
                   value: (
                     <>
-                      <Avatar name="Mira Solberg" decorative />
+                      <Show when={face()}>
+                        <Avatar name="Mira Solberg" decorative />
+                      </Show>
                       Mira Solberg
                     </>
                   ),
                 },
                 { label: "Verknüpft", value: "Angebot 4471 prüfen" },
-                { label: "Tags", value: "Angebot" },
+                {
+                  label: "Tags",
+                  value: (
+                    <>
+                      Angebot
+                      <Button variant="ghost" icon="plus" label="Tag hinzufügen" />
+                    </>
+                  ),
+                },
                 ...(reading()
                   ? [
                       {

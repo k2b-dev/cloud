@@ -1580,9 +1580,12 @@ export type RecordHeadProps = {
   actions?: JSX.Element;
   /**
    * As a pane's `head`: the facts that sum the record up (usually up to four) under the name, each its label over its
-   * value, side by side without boxes or lines; more wrap to a second line, on the phone two by two. Every fact given
-   * shows; the rest of the record stands in the page's `Facts`. A head that scrolls away shows in its line the facts
-   * with a word or a number as far as they fit beside the name, whole, from the first.
+   * value, side by side without boxes or lines; more wrap to a second line, on the phone two by two. Every value stands
+   * on the face line (24 px, centred): a word, a face (`Avatar`) and a control share it, so a face that comes and goes
+   * moves nothing. Every fact given shows; the rest of the record stands in the page's `Facts`. A head that scrolls
+   * away shows in its line the facts with a word or a number as far as they fit beside the name, whole, from the first.
+   * A fact that comes and goes while the page is open (who reads along) stays, with a quiet "–", where its row would
+   * move the content.
    */
   facts?: readonly RecordFact[];
   /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */

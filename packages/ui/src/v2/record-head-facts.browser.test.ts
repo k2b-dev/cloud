@@ -9,7 +9,9 @@ import { measureV2Layout } from "./testing";
 
 // A record's head shows every fact it is given (test/v2-record-head-facts.client.tsx): five as Mail's reader has them
 // wrap to a second line on a wide screen and stand two by two with a third row on the phone. Before, the head cut
-// after four without a word, and Mail's "Liest mit" was gone. `RECORD_HEAD_SCREENSHOTS=<dir>` keeps light pictures.
+// after four without a word, and Mail's "Liest mit" was gone. Every value stands on the face line, so a face or a
+// control never changes a row's height. `RECORD_HEAD_SCREENSHOTS=<dir>` keeps light pictures (the fixture loads no
+// icon font, so the "+" of the tags shows no sign).
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
@@ -107,23 +109,56 @@ test("390 px: five facts stand two by two with a third row, all whole", async ()
   });
 });
 
-// Who reads along comes and goes while the page is open. Where the fifth fact wraps, its row comes and goes with it:
-// the head grows by that row and what follows moves. The test pins exactly that, so a change in it is seen.
+// A fact that wraps to a row of its own grows the head by exactly that row: its label (16 px), 3 px to its value, the
+// value's face line (24 px) and the rows' gap (12 px), 55 px, and what follows moves by as much. An app whose fact comes
+// and goes while the page is open keeps it in place (with a quiet value) where that row would move its content.
 for (const width of [1440, 390])
-  test(`${width} px: a fifth fact that comes and goes moves what follows by its row only`, async () => {
+  test(`${width} px: a fact that wraps and comes and goes moves what follows by its row of 55 px, no more`, async () => {
     await withPage(width, async (page) => {
       const five = await place(page);
       await page.evaluate(() => window.__reading?.(false));
       await settled(page);
       const four = await place(page);
       expect((await facts(page)).labels).toEqual(all.slice(0, 4));
-      const grown = five.head - four.head;
-      // the row it takes: its label over its value (the facts' row gap included)
-      expect(grown).toBeGreaterThan(0);
-      expect(five.content - four.content).toBe(grown);
-      console.info(`record-head-facts ${width}: a fifth fact grows the head by ${grown} px`);
+      expect(five.head - four.head).toBe(55);
+      expect(five.content - four.content).toBe(55);
       await page.evaluate(() => window.__reading?.(true));
       await settled(page);
       expect(await place(page)).toEqual(five);
+    });
+  });
+
+/** Each value's box by its row, and whether what stands in it (a face, a control) stays inside it. */
+const values = (page: Page) =>
+  page.evaluate(() => {
+    const head = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]')!;
+    const found = [...head.querySelectorAll<HTMLElement>(".k2-ohead-fact > dd")].map((value) => {
+      const box = value.getBoundingClientRect();
+      const inner = [...value.querySelectorAll(".k2-av, .k2-btn")].map((part) => part.getBoundingClientRect());
+      return {
+        top: Math.round(box.top),
+        bottom: Math.round(box.bottom),
+        held: inner.every((part) => part.top >= box.top - 0.5 && part.bottom <= box.bottom + 0.5),
+      };
+    });
+    return { head: Math.round(head.getBoundingClientRect().height), values: found };
+  });
+
+// Every value stands on the face line (24 px), its content centred: a word, a face and a control in one row share the
+// value's top and bottom, and the row keeps its height when its only face goes. Before, a word stood 2 px above a face
+// beside it, and a row whose face came and went moved by 4 px.
+for (const width of [1440, 390])
+  test(`${width} px: a word, a face and a control share one face line, and a face that goes moves nothing`, async () => {
+    await withPage(width, async (page) => {
+      const withFace = await values(page);
+      // the first row: four facts on a wide screen, two on the phone (Stand and Zuständig with its face)
+      const row = withFace.values.slice(0, width === 1440 ? 4 : 2);
+      expect(new Set(row.map((value) => value.top)).size).toBe(1);
+      expect(new Set(row.map((value) => value.bottom)).size).toBe(1);
+      expect(withFace.values.map((value) => value.bottom - value.top)).toEqual(withFace.values.map(() => 24));
+      expect(withFace.values.every((value) => value.held)).toBe(true);
+      await page.evaluate(() => window.__face?.(false));
+      await settled(page);
+      expect(await values(page)).toEqual(withFace);
     });
   });
