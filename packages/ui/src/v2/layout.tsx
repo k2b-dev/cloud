@@ -1256,7 +1256,6 @@ export const Bar = (props: BarProps) => {
   // the entries of the buttons that do not fit, and the menu of the end that holds them; none on the server's page
   const [folded, setFolded] = createSignal<readonly MenuItem[]>([]);
   const [host, setHost] = createSignal<HTMLElement>();
-  const [away, setAway] = createSignal(false);
   // the bar's own "…" takes another name where the end holds a menu of the same name that does not take the buttons
   const [twin, setTwin] = createSignal(false);
   let bar: HTMLDivElement | undefined;
@@ -1282,15 +1281,14 @@ export const Bar = (props: BarProps) => {
     headBlock?.tell(toolbar() === undefined ? undefined : start() === undefined ? "row" : headBlock.quiet() ? "line" : ""),
   );
   // the end is made inside the fold's context, so a menu "…" in it can offer itself to take the folded buttons
-  const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, away, entries: folded }}>{props.end}</BarFold.Provider>);
+  const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{props.end}</BarFold.Provider>);
   const hasEnd = createMemo(() => end() !== undefined);
   createEffect(() => {
     if (!bar || !hasEnd()) return;
     const own = t().moreActions;
-    const fold = watchFold(bar, (entries, menu, gone) => {
+    const fold = watchFold(bar, (entries, menu) => {
       setFolded(entries);
       setHost(menu);
-      setAway(gone);
       setTwin(
         !menu &&
           [...(bar?.querySelectorAll('.k2-bar-end [aria-haspopup="menu"][data-icon-only]') ?? [])].some(

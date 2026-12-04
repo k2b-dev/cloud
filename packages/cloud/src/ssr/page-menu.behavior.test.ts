@@ -10,12 +10,12 @@ beforeEach(() => {
 });
 /** The modules load once the document exists: the library binds to it when it loads. */
 const load = async () => {
-  const [{ createNavigation }, { pageMenuEntries, pageMenuItems }, { readPageMenu }] = await Promise.all([
+  const [{ createNavigation }, { pageMenuEntries }, { readPageMenu }] = await Promise.all([
     import("@k2b/ui"),
     import("./PageMenuButton"),
     import("./workspace-navigation"),
   ]);
-  return { createNavigation, pageMenuEntries, pageMenuItems, readPageMenu };
+  return { createNavigation, pageMenuEntries, readPageMenu };
 };
 afterEach(() => {
   delete window.__cloudWorkspaceNavigation;
@@ -75,100 +75,63 @@ test("once the island runs, an action of the menu runs in the page", async () =>
   expect(run).toHaveBeenCalledWith("page:1");
 });
 
-// A head whose deeds fold into its hosted "…" hands them to the bar: there they stand first, then a line, then the
-// page's own entries, in the order of the head's "…" on a wide screen.
-// Every kind of entry keeps its behaviour there: a deed, a tick, a link that opens in place, a submenu ("Später →
-// Morgen") and a choice.
-test("the deeds the head folded stand first, then a line, then the page's own entries", async () => {
-  const { createNavigation, pageMenuItems, readPageMenu } = await load();
-  const owner = snapshot({ label: "Rechnungen", items: [] });
-  const run = mock((_action: string) => undefined);
-  const remove = mock(() => undefined);
-  const pin = mock(() => undefined);
-  const later = mock(() => undefined);
-  const reply = mock((_value: string) => undefined);
-  const opened: string[] = [];
-  const state: NonNullable<Window["__cloudWorkspaceNavigation"]> = {
-    owner,
-    label: "Rechnungen",
-    navigation: createNavigation({ items: () => [] }),
-    menu: {
-      label: "Weitere Aktionen",
-      items: [{ id: "page:0", label: "Zu Rechnungen", href: "/app/grids/v2/werkstatt/rechnungen" }],
-      folded: [
-        { label: "Löschen", icon: "trash", danger: true, onClick: remove },
-        { label: "Angeheftet", checked: true, onClick: pin },
-        { label: "Kunde", href: "/app/grids/v2/werkstatt/kunden/7", onNavigate: (event) => void opened.push(event.href) },
-        { label: "Später", items: [{ label: "Morgen", onClick: later }] },
-        {
-          label: "Antwort an",
-          items: [
-            {
-              title: "",
-              choice: "all",
-              onChoose: reply,
-              items: [
-                { label: "Alle", value: "all" },
-                { label: "Absender", value: "one" },
-              ],
-            },
-          ],
-        },
-      ],
-      run,
-    },
-  };
-  window.__cloudWorkspaceNavigation = state;
-  const items = pageMenuItems(readPageMenu());
-  expect(
-    items.map((item) =>
-      "items" in item
-        ? {
-            section: item.sectionLabel,
-            rows: item.items.map((row) => [row.label, "choice" in row ? `${row.choice}:${row.checked}` : (row.href ?? row.variant ?? "")]),
-          }
-        : item.label,
-    ),
-  ).toEqual([
-    {
-      section: undefined,
-      rows: [
-        ["Löschen", "danger"],
-        ["Angeheftet", "checkbox:true"],
-        ["Kunde", "/app/grids/v2/werkstatt/kunden/7"],
-      ],
-    },
-    { section: "Später", rows: [["Morgen", ""]] },
-    {
-      section: "Antwort an",
-      rows: [
-        ["Alle", "radio:true"],
-        ["Absender", "radio:false"],
-      ],
-    },
-    { section: undefined, rows: [["Zu Rechnungen", "/app/grids/v2/werkstatt/rechnungen"]] },
+// A page whose head's "…" is `Menu hosted` opens that very menu from the bar's "…" (`PageMenu.open`), so every entry
+// keeps what it is (a submenu, a panel, an entry that cannot be chosen); only without one does the bar's own list open.
+test("the bar's button opens the page's hosted menu against itself, and its own list only where the page has none", async () => {
+  const [{ createNavigation }, { createComponent }, { render }, { default: PageMenuButton }] = await Promise.all([
+    import("@k2b/ui"),
+    import("solid-js"),
+    import("solid-js/web"),
+    import("./PageMenuButton"),
   ]);
-  const press = (section: number, row: number) => {
-    const part = items[section];
-    const entry = part && "items" in part ? part.items[row] : undefined;
-    if (entry && "action" in entry && entry.action) entry.action();
+  const owner = snapshot({ label: "Projekt Nord", items: [] });
+  const open = mock((_anchor: HTMLElement) => true);
+  window.__cloudWorkspaceNavigation = {
+    owner,
+    label: "Projekt Nord",
+    navigation: createNavigation({ items: () => [] }),
+    menu: { label: "Weitere Aktionen", items: [{ id: "page:1", label: "Archivieren", action: "page:1" }], open, run: () => {} },
   };
-  press(0, 0);
-  press(0, 1);
-  press(0, 2);
-  press(1, 0);
-  press(2, 1);
-  await Promise.resolve();
-  expect([remove.mock.calls.length, pin.mock.calls.length, later.mock.calls.length]).toEqual([1, 1, 1]);
-  // the link opened in place through its own onNavigate, not as a new page
-  expect(opened).toEqual(["/app/grids/v2/werkstatt/kunden/7"]);
-  expect(reply).toHaveBeenCalledWith("one");
-  expect(run).not.toHaveBeenCalled();
-  // nothing folded: the page's own entries alone, without a line
-  state.menu = {
-    label: "Weitere Aktionen",
-    items: [{ id: "page:0", label: "Zu Rechnungen", href: "/app/grids/v2/werkstatt/rechnungen" }],
-    run,
-  };
-  expect(pageMenuItems(readPageMenu()).map((item) => ("items" in item ? "section" : item.label))).toEqual(["Zu Rechnungen"]);
+  const dispose = render(() => createComponent(PageMenuButton, {}), dom.root);
+  try {
+    const button = dom.root.querySelector<HTMLButtonElement>("[data-k2-host-menu-button]");
+    expect(button).not.toBeNull();
+    button?.click();
+    await dom.settlePopupTimers();
+    expect(open).toHaveBeenCalledTimes(1);
+    // against the bar's own button
+    expect(open.mock.calls[0]?.[0]?.outerHTML).toBe(button?.outerHTML);
+    // the bar's own list stays closed
+    expect(button?.getAttribute("aria-expanded")).toBe("false");
+    // the page has no hosted "…" (`open` says so): the bar's own list opens
+    open.mockImplementation(() => false);
+    button?.click();
+    await dom.settlePopupTimers();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(button?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain("Archivieren");
+  } finally {
+    dispose();
+  }
+});
+
+// The bar opens the hosted "…" of the page's own island. An island inside it (a widget) is a page of its own: its
+// hosted "…" is not the page's, also when it stands first.
+test("the page's hosted menu is the one of its own island, not of an island nested in it", async () => {
+  const { islandMenu } = await import("./V2WorkspaceNavigation");
+  const page = document.createElement("solid-island");
+  const nested = document.createElement("solid-island");
+  const inNested = document.createElement("button");
+  const inPage = document.createElement("button");
+  nested.append(inNested);
+  page.append(nested, inPage);
+  document.body.append(page);
+  const loose = document.createElement("button");
+  document.body.append(loose);
+  const menus = [inNested, inPage, loose].map((trigger) => ({ trigger, open: () => {} }));
+  expect(islandMenu(menus, page)?.trigger).toBe(inPage);
+  expect(islandMenu(menus, nested)?.trigger).toBe(inNested);
+  expect(islandMenu(menus, document.body)?.trigger).toBe(loose);
+  expect(islandMenu(menus.slice(0, 1), page)).toBeUndefined();
+  expect(islandMenu(menus, undefined)).toBeUndefined();
 });

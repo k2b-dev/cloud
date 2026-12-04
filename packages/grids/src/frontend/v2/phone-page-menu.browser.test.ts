@@ -145,7 +145,7 @@ for (const page of pages)
 
 // A record whose name leaves no room for its deeds: they fold into the page's one "…" ("Weitere Aktionen") at every
 // width, first the deeds, then a line, then the page's own entries. On a wide screen that "…" stands in the head; on
-// the phone in the shell's bar (`hostedFold`), and the head draws no "…" of its own.
+// the phone in the shell's bar, which opens the head's own menu (`hostedMenus`), and the head draws no "…" of its own.
 for (const view of [wide, phone])
   test(`a record with a long name at ${view.width} px: one "…" holds its folded deeds and the page's entries`, async () => {
     const { context, tab, errors } = await openLong(view);
@@ -169,8 +169,10 @@ for (const view of [wide, phone])
         expect(shown.slice(0, 2)).toEqual(["Löschen", "Finalisieren"]);
         expect(shown).toHaveLength(3);
         expect(shown[2]).toStartWith("Zu ");
-        // the line between the deeds and the page's own entries
-        expect(await tab.locator(".k2b-dropdown__section[data-divided]").filter({ visible: true }).count()).toBe(1);
+        // the head's own menu, opened from the bar: the line between the deeds and the page's own entries is its own
+        const menu = tab.locator('[data-k2-part="Menu"]').filter({ visible: true });
+        expect(await menu.count()).toBe(1);
+        expect(await menu.getByRole("separator").count()).toBe(1);
         await shoot(tab, `phone-page-menu-record-long-${view.name}-open`);
         // a folded deed runs in the page from the bar: "Löschen" asks first, as its button does
         await tab.getByRole("menuitem", { name: "Löschen", exact: true }).click();

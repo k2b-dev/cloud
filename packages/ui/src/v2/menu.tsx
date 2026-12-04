@@ -185,8 +185,9 @@ export type MenuProps = TriggerProps & {
    * in a bar of its own on the phone (Cloud's phone bar, as `V2WorkspaceNavigation` `menu`): where the host says so
    * (`data-k2-host-menu` on the v2 scope), the head lets it go under 48rem, where such a bar shows, so the head's start
    * keeps the room. Elsewhere it stays, and takes the head's folded buttons as any "…" does. Where it has left, it
-   * still takes them, and the host lists them first in its own "…" (`hostedFold`): one "…" holds all at every width.
-   * A button that folds there while it has the focus hands it to the host's "…" (`data-k2-host-menu-button`).
+   * still takes them, and the host's "…" opens this very menu (`hostedMenus`): one "…" holds all at every width, with
+   * the same submenus, ticks, choices and panels. A button that folds there while it has the focus, or this "…" as it
+   * leaves with the focus, hands it to the host's "…" (`data-k2-host-menu-button`).
    */
   hosted?: boolean;
   /**
@@ -719,26 +720,19 @@ const MenuRoot = (incoming: MenuRootProps) => {
   // ("Weitere Aktionen", "Mehr zum Angebot"). A `Menu icon="filter" label="Filter"` is another thing and takes none.
   const fold = useContext(BarFold);
   // A hosted "…" offers itself too. Where it has left the head (the host's phone bar), it still takes the folded buttons
-  // (bar-fold.ts), and the host's "…" lists them (`hostedFold`), so the head draws no second "…".
+  // (bar-fold.ts), and the host's "…" opens it (`hostedMenus`), so the head draws no second "…".
   onMount(() => {
     if (fold && trigger && iconOnly() && props.icon === undefined) onCleanup(fold.offer(trigger));
   });
-  // a hosted "…" tells the host what it holds of the fold, for the host's bar where this one has left the head
-  if (untrack(() => props.hosted))
-    createEffect(() => {
-      const own = trigger;
-      if (!fold || !own) return;
-      // only while it has left the head: where it stands, it lists them itself
-      const folded = fold.host() === own && fold.away() ? fold.entries() : [];
-      setHostedFolds((all) => new Map(all).set(own, folded));
-      onCleanup(() =>
-        setHostedFolds((all) => {
-          const next = new Map(all);
-          next.delete(own);
-          return next;
-        }),
-      );
-    });
+  // a hosted "…" opens from the host's own "…" too; the focus goes back there as it closes, as to any button that opened it
+  onMount(() => {
+    const own = trigger;
+    if (!props.hosted || !own) return;
+    const entry: HostedMenu = { trigger: own, open: (anchor) => level.openAt(anchor) };
+    hosted.add(entry);
+    onCleanup(() => hosted.delete(entry));
+    onCleanup(handOnLeaving(own));
+  });
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
     const all: readonly MenuEntry[] = folded.length ? [...folded, "separator", ...props.items] : props.items;
@@ -888,23 +882,58 @@ const MenuRoot = (incoming: MenuRootProps) => {
 export type BarFoldHost = {
   offer: (trigger: HTMLElement) => () => void;
   host: Accessor<HTMLElement | undefined>;
-  /** The host is a hosted "…" that has left the head for the host's own bar (`Menu hosted`). */
-  away: Accessor<boolean>;
   entries: Accessor<readonly MenuItem[]>;
 };
 export const BarFold = createContext<BarFoldHost | undefined>();
 
-/** The deeds each hosted "…" holds of its head's fold while it has left the head (a record's head and its line each have one). */
-const [hostedFolds, setHostedFolds] = createSignal<ReadonlyMap<HTMLElement, readonly MenuItem[]>>(new Map());
+/** A `Menu hosted` as its host sees it (`hostedMenus`). */
+export type HostedMenu = {
+  /** The "…" in the page's head; under 48rem, where the host's bar shows, it has left the head. */
+  trigger: HTMLElement;
+  /**
+   * Opens the menu itself, with every entry as in the head (the head's folded buttons first, submenus, ticks, choices
+   * and panels), against the host's own "…", with the focus on its first entry; on the phone as a sheet. As it
+   * closes, the focus goes back to that "…".
+   */
+  open: (anchor: HTMLElement) => void;
+};
+const hosted = new Set<HostedMenu>();
 /**
- * The deeds a head inside `scope` folded into its `Menu hosted` while that "…" has left the head for the host's own
- * bar (Cloud's phone bar, which passes the page's island). The host lists them first, then a line, then the page's own
- * entries, as the head's "…" does where it stands: one "…" holds all at every width. Empty while nothing is folded or
- * the "…" stands in its head. The host marks its own "…" with `data-k2-host-menu-button`: a button that folds while it
- * has the focus hands the focus there.
+ * Every `Menu hosted` on the page within reach now (none in an inert part, such as a record's line while its head
+ * shows), for a host whose bar stands in for them on the phone (Cloud's phone bar). The host picks the one of its own
+ * page and opens it from its own "…", which it marks `data-k2-host-menu-button`: a button of the head that folds while
+ * it has the focus, or the hosted "…" itself as it leaves the head with the focus, hands the focus there.
  */
-export const hostedFold = (scope: Element): readonly MenuItem[] =>
-  [...hostedFolds()].find(([trigger, items]) => items.length > 0 && scope.contains(trigger))?.[1] ?? [];
+export const hostedMenus = (): readonly HostedMenu[] => [...hosted].filter((menu) => !menu.trigger.closest("[inert]"));
+
+/** The host's "…" that stands for a hosted one (`data-k2-host-menu-button`), where it shows. */
+const hostButton = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-k2-host-menu-button]")].find((button) => button.getClientRects().length > 0);
+
+/**
+ * A hosted "…" that has the focus as it leaves the head (the window narrows under 48rem) hands it to the host's "…".
+ * The browser drops the focus of a button that stops showing, now or with its next frame: both ways are caught.
+ */
+const handOnLeaving = (own: HTMLElement) => {
+  const gone = () => own.getClientRects().length === 0;
+  const hand = () => hostButton()?.focus();
+  const sizes = new ResizeObserver(() => {
+    if (gone() && document.activeElement === own) hand();
+  });
+  sizes.observe(own);
+  const lost = (event: FocusEvent) => {
+    if (event.relatedTarget !== null) return;
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (gone() && (!now || now === document.body)) hand();
+    });
+  };
+  own.addEventListener("focusout", lost);
+  return () => {
+    sizes.disconnect();
+    own.removeEventListener("focusout", lost);
+  };
+};
 
 /**
  * A tab that opens a menu of further views (internal to `Tabs`): it looks like a tab, with the chevron after its

@@ -23,8 +23,7 @@ export const InBarStart = createContext(false);
  * leads where the link leads), so the button's deed, address and state stay the one truth.
  */
 
-/** `away`: the host is a hosted "…" that has left the head for the host's own bar (`Menu hosted`). */
-export type FoldShow = (entries: MenuItem[], host: HTMLElement | undefined, away: boolean) => void;
+export type FoldShow = (entries: MenuItem[], host: HTMLElement | undefined) => void;
 
 /**
  * Where a row's parts stand: its start (one part or several, such as a record's sign, name and kinds) and its end,
@@ -202,8 +201,8 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // the end's last "…" menu, after which stand only parts that never fold (a closing ×, the primary, a menu of its
   // own), takes the folded buttons: nothing new stands beside it, and nothing after the ×
   const last = [...controls].reverse().find((control) => entry.hosts.has(control) || submenus.has(control) || !control.matches(neverFolds));
-  // A hosted "…" that has left the head for the host's bar (`Menu hosted`) takes them there: the host lists them in its
-  // "…", so the head draws no second one. It stands nowhere in the end, so it takes no room.
+  // A hosted "…" that has left the head for the host's bar (`Menu hosted`) takes them there: the host's "…" opens it
+  // (`hostedMenus`), so the head draws no second one. It stands nowhere in the end, so it takes no room.
   const away = [...entry.hosts].find(
     (offered) => offered.hasAttribute("data-hosted") && end.contains(offered) && offered.getClientRects().length === 0,
   );
@@ -328,12 +327,11 @@ const fold = (bars: Iterable<Watched>) => {
     const entries = next.filter(folds).map(entryOf);
     const shown = JSON.stringify([
       host ? 1 : 0,
-      away ? 1 : 0,
       entries.map(({ label, icon, disabled, checked, href }) => [label, icon, disabled, checked, href]),
     ]);
     if (shown !== entry.shown) {
       entry.shown = shown;
-      entry.show(entries, host, away);
+      entry.show(entries, host);
     }
     // the menu that holds the folded buttons says so, for a twin of a folded button to find it (pane-head-scroll.ts)
     for (const offered of entry.hosts) offered.toggleAttribute("data-k2-fold-host", offered === host);

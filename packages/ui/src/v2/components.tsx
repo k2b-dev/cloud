@@ -1693,7 +1693,6 @@ const RecordBlock = (props: RecordHeadProps) => {
 const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   const [folded, setFolded] = createSignal<readonly MenuItem[]>([]);
   const [host, setHost] = createSignal<HTMLElement>();
-  const [away, setAway] = createSignal(false);
   let row: HTMLElement | undefined;
   let watch: Fold | undefined;
   // menus that offered themselves before the row was watched (children mount first)
@@ -1708,7 +1707,7 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
   };
   onMount(() => {
     if (!row) return;
-    const fold = watchFold(row, (entries, menu, gone) => batch(() => (setFolded(entries), setHost(menu), setAway(gone))), parts);
+    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts);
     watch = fold;
     for (const trigger of waiting.keys()) waiting.set(trigger, fold.offer(trigger));
     onCleanup(() => {
@@ -1721,7 +1720,7 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
       row = element;
     },
     // the deeds, made once, inside the fold's context
-    deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, away, entries: folded }}>{deeds()}</BarFold.Provider>),
+    deeds: resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{deeds()}</BarFold.Provider>),
     // the row's own "…", where no menu of the deeds takes them
     more: () => (
       <Show when={folded().length > 0 && !host()}>

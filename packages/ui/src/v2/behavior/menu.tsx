@@ -63,6 +63,11 @@ export type MenuLevelParts = {
    * the first entry.
    */
   toggleQuietly: (event: Event) => void;
+  /**
+   * Opens the menu against another element than its button, with the focus on its first entry: for a host's button
+   * that stands in for a button that has left the page (`Menu hosted`).
+   */
+  openAt: (anchor: HTMLElement) => void;
 };
 
 /** The receivers of a menu's choices, by the name of their radio group; one for a menu and its submenus. */
@@ -175,6 +180,7 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
       // opened as by hovering: core's popup then places no focus of its own either (a touch would focus the menu)
       else handle.api.show({ focus: "none", event, by: "hover", reason: "trigger-press" });
     },
+    openAt: (anchor) => void handle.api.show({ anchor, by: "keyboard", reason: "imperative" }),
   };
 };
 

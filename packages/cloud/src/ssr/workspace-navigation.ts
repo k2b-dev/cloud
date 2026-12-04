@@ -1,5 +1,4 @@
 import { type AppWorkspaceSidebarSwitcherProps, createNavigation, type NavigationController, type NavigationItem } from "@k2b/ui";
-import type { MenuItem } from "@k2b/ui/v2";
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
 /** The page's menu "…" that the phone bar repeats: its entries as the shell's rows, and how to run an action. */
@@ -7,10 +6,10 @@ export type PageMenu = {
   label: string;
   items: readonly NavigationItem[];
   /**
-   * The deeds the page's head folded into its hosted "…" while that has left the head (`hostedFold` of `@k2b/ui/v2`),
-   * as the head's menu holds them: the bar lists them first. Only in the browser, never in the page's snapshot.
+   * Opens the page's own hosted "…" (`Menu hosted`, `hostedMenus` of `@k2b/ui/v2`) against the bar's button, with every
+   * entry as its head holds it; `false` where the page has none. Only in the browser, never in the page's snapshot.
    */
-  folded?: readonly MenuItem[];
+  open?: (anchor: HTMLElement) => boolean;
   run: (action: string) => void;
 };
 export type WorkspaceNavigationState = { navigation: NavigationController; label: string; owner: Element; menu?: PageMenu };
