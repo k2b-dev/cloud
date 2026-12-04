@@ -144,12 +144,14 @@ for (const scene of [
     page.setDefaultTimeout(2000);
     const errors = pageErrors(page);
     try {
-      // a Mac browser: what a detection in the browser would read
-      await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" }));
       await page.setContent(
         `<!doctype html><html lang="de"${scene.html}><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${scene.server()}</div></body></html>`,
       );
       await settled(page);
+      // a Mac browser, before the island's code runs: what a detection in the browser would read
+      // (an init script does not reach a document written with setContent)
+      await page.evaluate(() => Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }));
+      expect(await page.evaluate(() => navigator.platform)).toBe("MacIntel");
       const server = await everyCap(page);
       await page.addScriptTag({ content: bundle });
       await page.waitForFunction(() => window.__mounted === true);
