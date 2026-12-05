@@ -1,0 +1,97 @@
+import { useToast, VisuallyHidden } from "@k2b/ui/v2";
+import { For, Show } from "solid-js";
+import { codeOwnPath } from "../../../contracts/code-routes";
+import type { CodePageAutomation, CodePageReady } from "../data";
+import { opensPage, pagesReachable, routeTitle } from "../launch";
+import type { CodeProjectText } from "./CodeProject";
+import { copyText, Empty } from "./parts";
+
+/** The running version's routes, the root page first; a waiting version's new routes are not reachable yet. */
+export const codeRoutes = (state: CodePageReady): CodePageAutomation[] =>
+  [...(state.automations ?? [])]
+    .filter((automation) => automation.kind === "route" && automation.route && !automation.isNew)
+    .sort((a, b) => Number(b.pageLink?.isRoot ?? false) - Number(a.pageLink?.isRoot ?? false));
+
+/** Who a page or route is for, in the words of the v1 page. */
+const forWho = (automation: CodePageAutomation, text: CodeProjectText) => {
+  const v = text.v();
+  const route = automation.route!;
+  if (route.public) return v.forPublic;
+  if (!["GET", "ALL"].includes(route.method)) return v.forInput;
+  if (route.page === false) return v.forData;
+  return v.forMembers;
+};
+
+/** The routes as a table: title and path, who may call it, open and copy its URL. */
+export function CodeRouteTable(props: { state: CodePageReady; text: CodeProjectText; routes: CodePageAutomation[] }) {
+  const v = props.text.v;
+  const t = props.text.t;
+  const toast = useToast();
+  return (
+    <table class="cp-t">
+      <thead>
+        <tr>
+          <th scope="col">{v().pageColumn}</th>
+          <th scope="col">{v().forColumn}</th>
+          <th scope="col" class="cp-end">
+            <VisuallyHidden>{t().more}</VisuallyHidden>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <For each={props.routes}>
+          {(automation) => (
+            <tr>
+              <td>
+                <div class="cp-ttl">{routeTitle(automation, props.text)}</div>
+                <div class="cp-mono cp-muted">{automation.route!.path}</div>
+              </td>
+              <td>{forWho(automation, props.text)}</td>
+              <td class="cp-end">
+                <span class="cp-tacts">
+                  <Show when={opensPage(automation) && pagesReachable(props.state)}>
+                    <a class="cp-tact" href={automation.pageLink!.href}>
+                      <i class="ti ti-external-link" aria-hidden="true" />
+                      {v().open}
+                    </a>
+                  </Show>
+                  <button
+                    type="button"
+                    class="cp-tact"
+                    onClick={() =>
+                      void copyText(
+                        new URL(codeOwnPath(props.state.code.id, automation.route!.path), window.location.origin).href,
+                        toast,
+                        v(),
+                      )
+                    }
+                  >
+                    <i class="ti ti-copy" aria-hidden="true" />
+                    {v().copyAddress}
+                  </button>
+                </span>
+              </td>
+            </tr>
+          )}
+        </For>
+      </tbody>
+    </table>
+  );
+}
+
+/**
+ * The Routes tab: every route of the running version. P4 groups them (pages and downloads, forms and API, webhooks)
+ * with calls and failures from Core; until then it is the overview's table.
+ */
+export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProjectText }) {
+  const routes = () => codeRoutes(props.state);
+  return (
+    <Show when={routes().length > 0} fallback={<Empty icon="route" title={props.text.v().routesNone} text={null} />}>
+      <div class="cp-main">
+        <section class="cp-sec">
+          <CodeRouteTable state={props.state} text={props.text} routes={routes()} />
+        </section>
+      </div>
+    </Show>
+  );
+}

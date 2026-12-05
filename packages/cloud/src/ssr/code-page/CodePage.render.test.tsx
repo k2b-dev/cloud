@@ -146,9 +146,9 @@ describe("Code page: overview (Bild 19 to 21)", () => {
       "Läuft als Dienstkonto „Code von info@moebel-beispiel.de“. Ob sie ein Ziel wirklich erreicht, entscheidet, wer das Ziel verwaltet.",
     );
     expect(page).toContain("Sie hat keine eigene Seite und nimmt nichts von außen an.");
-    expect(page).not.toContain("Seiten und Adressen");
+    expect(page).not.toContain("Seiten und Routen");
     const pages = text("with-pages");
-    expect(pages).toContain("Seiten und Adressen");
+    expect(pages).toContain("Seiten und Routen");
     expect(pages).toContain("Rückruf bestätigen");
     expect(pages).toContain("öffentlich");
     expect(pages).toContain("api.buchhaltung-beispiel.de aufrufen Internet · bekommt das Secret „BUCHHALTUNG_TOKEN“");
@@ -227,7 +227,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     const words = renderedText(page, " ");
     expect(words).toContain(locale === "de" ? "Automationen pausiert" : "Automations paused");
     expect(words).toContain(locale === "de" ? "Automationen fortsetzen" : "Resume automations");
-    expect(words).toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+    expect(words).toContain(locale === "de" ? "Seiten und Routen bleiben erreichbar." : "Pages and routes remain reachable.");
     expect(words).toContain(locale === "de" ? "12. Nov. 2026" : "Nov 12, 2026");
     expect(page).toContain('href="/code/c_3mfa/rueckruf"');
     expect(words).not.toContain(
@@ -271,7 +271,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
               ? "Lea Muster paused the automations on"
               : "Automations have been paused since";
       expect(words).toContain(expected);
-      expect(words).toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+      expect(words).toContain(locale === "de" ? "Seiten und Routen bleiben erreichbar." : "Pages and routes remain reachable.");
       if (who !== "viewer") expect(words).not.toContain(locale === "de" ? "Du hast die Automationen" : "You paused the automations");
       if (who === "hidden") expect(words).not.toContain("Lea Muster");
     }
@@ -302,7 +302,7 @@ describe("Code page: runs (Bild 22)", () => {
           },
         }),
       );
-      expect(visibleText(markup)).toContain(locale === "de" ? "Keine Ausgabe" : "No output");
+      expect(visibleText(markup)).toContain(locale === "de" ? "Kein Log" : "No log");
       expect(markup).not.toContain('class="k2b-run-log__output-toggle"');
       expect(markup).not.toContain('class="k2b-run-log__output"');
       expect(markup).toContain('class="cloud-code__quiet cloud-code__run-empty"');
@@ -327,7 +327,7 @@ describe("Code page: runs (Bild 22)", () => {
         },
       }),
     );
-    expect(visibleText(markup)).not.toContain(locale === "de" ? "Keine Ausgabe" : "No output");
+    expect(visibleText(markup)).not.toContain(locale === "de" ? "Kein Log" : "No log");
     expect(markup).not.toContain("cloud-code__run-empty");
     expect(markup).not.toContain('class="k2b-run-log__output-toggle"');
     expect(markup).not.toContain('class="k2b-run-log__output"');
@@ -382,7 +382,7 @@ describe("Code page: runs (Bild 22)", () => {
       );
     Object.assign(detail.run, { state: "failed", outcome: "wall_clock_limit", endedAt: data.dates.now });
     const failed = visibleText(markup());
-    expect(failed).toContain("Laufzeitlimit erreicht");
+    expect(failed).toContain("Zeitlimit erreicht");
     expect(failed).not.toContain("wall_clock_limit");
     Object.assign(detail.run, { state: "skipped", outcome: "previous_schedule_running" });
     const skipped = visibleText(markup());
@@ -430,16 +430,16 @@ describe("Code page: runs (Bild 22)", () => {
           }),
         ),
       );
-    expect(render()).toContain("Laufzeitlimit erreicht · 2 Ausgabeeinträge konnten nicht aufbewahrt werden.");
+    expect(render()).toContain("Zeitlimit erreicht · 2 Log-Einträge konnten nicht aufbewahrt werden.");
     data.state.permission = "reader";
     const reader = render();
-    const causeAt = reader.indexOf("Laufzeitlimit erreicht");
+    const causeAt = reader.indexOf("Zeitlimit erreicht");
     expect(causeAt).toBeGreaterThan(-1);
-    expect(reader.indexOf("Nur wer diesen Code verwaltet, sieht seine Ausgabe.")).toBeGreaterThan(causeAt);
+    expect(reader.indexOf("Nur wer diesen Code verwaltet, sieht sein Log.")).toBeGreaterThan(causeAt);
     expect(reader).not.toContain("14 Positionen erkannt");
   });
   test.each([
-    ["wall_clock_limit", "Laufzeitlimit erreicht"],
+    ["wall_clock_limit", "Zeitlimit erreicht"],
     ["memory_limit", "Speicherlimit des Runners erreicht"],
     ["stalled", "Runner antwortet nicht mehr"],
     ["lease_lost", "Runner-Verbindung verloren. Prüfe die gespeicherten Aufrufe"],

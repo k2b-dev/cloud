@@ -159,3 +159,58 @@ test.skipIf(isServer)("a successful resume stays busy until full navigation leav
     dom.cleanup();
   }
 });
+
+test.skipIf(isServer)("the menu holds the platform's deeds, then the app's own under its heading", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, live } = modules!;
+  const data = codePageFixture("with-pages", "en");
+  const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+  const writeText = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  let processed = 0;
+  delegateEvents(["click"]);
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, {
+            data,
+            menu: {
+              title: "Mailbox info@",
+              items: [{ label: "Process existing mails …", icon: "mail-forward", onClick: () => processed++ }],
+            },
+          });
+        },
+      }),
+    dom.root,
+  );
+  try {
+    await tick();
+    const more = [...dom.document.querySelectorAll<HTMLElement>("button")].find(
+      (node) => node.getAttribute("aria-label") === "More actions",
+    );
+    if (!more) throw new Error("Missing menu button");
+    more.click();
+    await tick();
+    const entries = () => [...dom.document.querySelectorAll<HTMLElement>("[role=menuitem]")].map((node) => node.textContent?.trim() ?? "");
+    expect(entries()).toEqual(expect.arrayContaining(["Pause automations", "Copy pull command", "Copy link", "Process existing mails …"]));
+    expect(entries().some((entry) => entry.startsWith("Run an automation now"))).toBe(true);
+    // Versions and secrets are tabs (Files, Rights) now, not menu entries.
+    expect(entries()).not.toContain("Versions");
+    expect(entries()).not.toContain("Secrets");
+    expect(entries().indexOf("Process existing mails …")).toBeGreaterThan(entries().indexOf("Copy link"));
+    expect(dom.document.body.textContent).toContain("Mailbox info@");
+    const pull = [...dom.document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+      (node) => node.textContent?.trim() === "Copy pull command",
+    );
+    pull!.click();
+    await tick();
+    expect(writeText).toHaveBeenCalledWith(`cld code pull ${data.state.kind === "ready" ? data.state.code.id : ""}`);
+  } finally {
+    dispose();
+    follow.mockRestore();
+    writeText.mockRestore();
+    dom.cleanup();
+  }
+  expect(processed).toBe(0);
+});

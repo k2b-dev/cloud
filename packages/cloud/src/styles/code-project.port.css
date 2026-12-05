@@ -1,5 +1,7 @@
-/* MOCKUP PORT (30.11.): the Code project view (Gustav › Code › project, later Grids › Base › Code) from the approved
-   mockup cloud-dev/code-projekte v21 (`.rhead`, `.rfacts`, `.tabs`, `.sec`, `.t`, `.ctx`, `.kv`, `.cmd`, `.repo`,
+/* MOCKUP PORT (30.11., head 05.12.): the Code project view (Gustav › Code › project, Mail and Grids › Automationen)
+   from the approved mockup cloud-dev/code-projekte v21; its head (`.chead`, `.crow`, `.ctitle`, `.ctx`, `.cfacts`,
+   `.cnote`, `.tabs`, `.badge`) from cloud-dev/code-ueberall v4 (18 px name, 12.5 px context line, 36 px fact gap,
+   11 px under the tabs; phone: two facts, tabs that scroll and fade at the end). Body from code-projekte v21 (`.rhead`, `.rfacts`, `.tabs`, `.sec`, `.t`, `.ctx`, `.kv`, `.cmd`, `.repo`,
    `.tree`, `.fbar`, `.code`, `.rsplit`, `.lhead`, `.rrow`, `.rmsg`, `.dsec`, `.calls`, `.empty`, `.sugg`, `.tact`), ported
    nearly 1:1. Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's number: the 20 px name, the
    40 px fact gap, 22 px tab gap, the 240/320/400 px columns, 32 px rows, 52 px code gutter and 12.5 px code type.
@@ -70,13 +72,16 @@
 }
 .cp-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   min-width: 0;
 }
+.cp-title {
+  min-width: 0;
+}
 .cp-head h1 {
-  font-size: 20px;
-  line-height: 28px;
+  font-size: 18px;
+  line-height: 24px;
   font-weight: 600;
   color: var(--k2-n950);
   white-space: nowrap;
@@ -84,17 +89,30 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
+.cp-ctx {
+  margin-top: 1px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .cp-acts {
   margin-left: auto;
   display: flex;
+  align-items: center;
   gap: 8px;
   flex: none;
 }
 .cp-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 40px;
+  gap: 10px 36px;
   margin-top: 14px;
+}
+.cp-facts > div {
+  min-width: 0;
 }
 .cp-facts dt {
   font: var(--k2-t-meta);
@@ -102,6 +120,9 @@
 }
 .cp-facts dd {
   margin-top: 2px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--k2-n950);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -110,19 +131,61 @@
 .cp-facts dd[data-tone="bad"] {
   color: var(--k2-bad);
 }
+.cp-facts dd[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.cp-facts dd[data-tone="run"] {
+  color: var(--k2-blue-ink);
+}
+.cp-facts dd a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: 2px;
+}
+/* A waiting version beside the running one (mockup `.badge.warn`). */
+.cp-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+}
+/* One note under the facts (mockup `.cnote`): the sign carries the tone, the words stay readable. */
 .cp-problem {
   margin-top: 12px;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   flex-wrap: wrap;
-  color: var(--k2-warn-ink);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--k2-n800);
 }
-.cp-problem[data-tone="bad"] {
+.cp-problem > .ti {
+  font-size: 15px;
+  position: relative;
+  top: 2px;
+  flex: none;
+}
+.cp-problem[data-tone="warn"] > .ti {
+  color: var(--k2-warn);
+}
+.cp-problem[data-tone="bad"] > .ti {
   color: var(--k2-bad);
+}
+.cp-problem .cp-link {
+  margin-left: 4px;
 }
 .cp-tabs {
   display: flex;
+  align-items: flex-end;
   gap: 22px;
   margin-top: 14px;
   margin-bottom: -1px;
@@ -130,12 +193,15 @@
   scrollbar-width: none;
 }
 .cp-tabs a {
-  padding: 8px 0 10px;
+  padding: 0 0 11px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--k2-n600);
   font-weight: 500;
   white-space: nowrap;
   border-bottom: 2px solid transparent;
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
 }
 .cp-tabs a[aria-current="page"] {
@@ -164,6 +230,9 @@
 }
 .cp-state[data-tone="ok"]::before {
   background: var(--k2-ok-dot);
+}
+.cp-state[data-tone="run"]::before {
+  background: var(--k2-blue);
 }
 .cp-state[data-tone="warn"]::before {
   background: var(--k2-warn-dot);
@@ -1024,7 +1093,8 @@ a.cp-rrow:hover {
     padding: 14px 16px 0;
   }
   .cp-head h1 {
-    font-size: 18px;
+    font-size: 17px;
+    white-space: normal;
   }
   /* The head's buttons keep their sign; their words stay for assistive technology only. */
   .cp-acts .cp-lb {
@@ -1038,7 +1108,25 @@ a.cp-rrow:hover {
   .cp-facts {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px 16px;
+    gap: 10px 20px;
+    margin-top: 12px;
+  }
+  .cp-facts dd {
+    white-space: normal;
+  }
+  /* The phone keeps automations and failures; version and whose rights stay on wide panes. */
+  .cp-head .cp-wide {
+    display: none;
+  }
+  .cp-problem {
+    font-size: 12.5px;
+  }
+  .cp-tabs {
+    gap: 18px;
+    margin-left: -16px;
+    margin-right: -16px;
+    padding: 0 16px;
+    mask-image: linear-gradient(90deg, #000 85%, transparent);
   }
   .cp-cols {
     display: block;

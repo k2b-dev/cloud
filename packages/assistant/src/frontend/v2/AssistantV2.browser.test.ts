@@ -1838,7 +1838,7 @@ describe("Assistant on v2", () => {
         const address = tab === "overview" ? "/app/assistant/code/c_woche1" : `/app/assistant/code/c_woche1?tab=${tab}`;
         const { context, page, errors, unanswered } = await open(view, address, { open: false });
         try {
-          // Ported from mockup code-projekte v21 `#detail`, `#runs`, `#files`: the tinted head with four facts and the tabs.
+          // Ported from mockup code-projekte v21 `#detail`, `#runs`, `#files` (head from code-ueberall v4): the tinted head, its facts and the tabs.
           const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
           await pane.locator(".cp").waitFor();
           await settled(page);
@@ -1846,10 +1846,12 @@ describe("Assistant on v2", () => {
           const head = pane.locator(".cp-head");
           if (!(tab === "runs" && view === phone)) {
             await head.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
-            expect(await head.locator(".cp-facts dt").allTextContents()).toEqual(["Automationen", "Version", "Läuft als", "Letzter Lauf"]);
-            const tabs = head.getByRole("navigation", { name: "Ansichten des Codes" });
-            expect(await tabs.locator("a").allTextContents()).toEqual(["Übersicht", "Läufe", "Dateien"]);
-            expect(await tabs.locator('a[aria-current="page"]').textContent()).toBe(
+            // Mockup code-ueberall v4: the fourth fact (failures, 7 days) shows once its count is known.
+            expect((await head.locator(".cp-facts dt").allTextContents()).slice(0, 3)).toEqual(["Automationen", "Version", "Läuft als"]);
+            const tabs = head.getByRole("navigation", { name: "Bereiche des Codes" });
+            const label = (text: string | null) => (text ?? "").replace(/\s*\d+$/, "");
+            expect((await tabs.locator("a").allTextContents()).map(label)).toEqual(["Übersicht", "Läufe", "Routen", "Dateien", "Rechte"]);
+            expect(label(await tabs.locator('a[aria-current="page"]').textContent())).toBe(
               { overview: "Übersicht", runs: "Läufe", code: "Dateien" }[tab],
             );
             // Gustav's deed is plum in every app.
