@@ -752,7 +752,8 @@ changed label, count or action. Every entry, a head too, is an item of the list 
 A table ported from a mockup keeps its own `<table>` markup and puts `VirtualTableBody` where its `<tbody>` stood: the same
 engine, `items`, `rowKey`, `columns`, `estimate(item)` in px (drawn rows are measured), `restoreKey`, and `row={(item, index) => <tr>…</tr>}`
 (exactly one `<tr>`; a group head is an item of its own). The table needs `table-layout: fixed` with widths on its head cells and no
-vertical `border-spacing`. Loading more stays the app's: its "N more" row goes in a second `<tbody>`.
+vertical `border-spacing`. The "N more" row stays the app's, in a second `<tbody>`; with `paging` (as on `VirtualList`) the body loads near the end and,
+after a reload or Back, the pages up to the stored place, stopping on a failed page or ten empty ones.
 
 Table selection covers loaded rows only; selecting all loaded rows leaves a mixed header while another page exists.
 
@@ -780,9 +781,10 @@ SSR sends the first page; hydration keeps its visible elements. Four overscan ro
 one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Virtual `Row`
 titles stay on one line with “…”; their full text still names the row. Row indices and
 list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
-Reload/back save only offset and loaded count under `restoreKey` alone (no address), so derive it from what changes the
-rows (route, folder, filter), taken from the pages shown (each page carries its source), not from the request; a new key
-keeps the old look and restores its own. Pages are re-requested up to that count.
+Reload/back save only offset, loaded count and the top row's `rowKey` (keep it free of secrets) under `restoreKey` alone
+(no address), so derive it from what changes the rows (route, folder, filter), taken from the pages shown (each page
+carries its source), not from the request; a new key keeps the old look and restores its own. Pages are re-requested up
+to that count, then the list stands at that row again.
 A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
 search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
 [Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).

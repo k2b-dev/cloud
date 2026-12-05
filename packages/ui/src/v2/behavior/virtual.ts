@@ -123,7 +123,11 @@ const PLACES = "k2-virtual";
  * 50 entries.
  */
 const KEPT_PLACES = 50;
-type Place = { offset: number; count: number };
+/**
+ * A place: the offset, how many rows the list held, and the row at its top by key with how far into it (`at`). The
+ * offset alone lands elsewhere once rows above come back with other heights than their estimates; the row does not.
+ */
+type Place = { offset: number; count: number; row?: string | number; at?: number };
 const isPlace = (value: unknown): value is Place =>
   typeof value === "object" &&
   value !== null &&
@@ -137,7 +141,10 @@ const isPlace = (value: unknown): value is Place =>
   value.count >= 0;
 const placeOf = (key: string): Place | undefined => {
   const stored: unknown = JSON.parse(sessionStorage.getItem(`${PLACES}:${key}`) ?? "null");
-  return isPlace(stored) ? { offset: stored.offset, count: stored.count } : undefined;
+  if (!isPlace(stored)) return undefined;
+  const { row, at } = stored;
+  const anchored = (typeof row === "string" || typeof row === "number") && typeof at === "number" && Number.isFinite(at);
+  return anchored ? { offset: stored.offset, count: stored.count, row, at } : { offset: stored.offset, count: stored.count };
 };
 const keepPlace = (key: string, place: Place) => {
   sessionStorage.setItem(`${PLACES}:${key}`, JSON.stringify(place));
@@ -188,7 +195,9 @@ export const useVirtualRows = (options: {
     return active ? (options.key ? positions().get(active.key) : active.index) : undefined;
   });
   const [snapshot, setSnapshot] = createSignal<VirtualItem[]>([]);
-  const [restore, setRestore] = createSignal<{ offset: number; count: number }>();
+  const [restore, setRestore] = createSignal<Place>();
+  /** The frame in which a restored place is taken, once its rows are loaded. */
+  let finishing = 0;
   const enabled = () => options.enabled?.() !== false;
   /** Where each item starts in the list, by the very heights the engine lays it out with. */
   const starts = createMemo(() => {
@@ -397,8 +406,12 @@ export const useVirtualRows = (options: {
     const root = options.root();
     if (!scroller || !root || root.getClientRects().length === 0) return;
     setView({ top: Math.max(0, scroller.scrollTop - origin), height: scroller.clientHeight });
-    saved = { offset: scroller.scrollTop, count: options.count() };
     hold();
+    const top = held[0];
+    saved =
+      top && (typeof top.key === "string" || typeof top.key === "number")
+        ? { offset: scroller.scrollTop, count: options.count(), row: top.key, at: scroller.scrollTop - origin - top.start }
+        : { offset: scroller.scrollTop, count: options.count() };
     sync();
   };
   const schedule = () => {
@@ -547,6 +560,8 @@ export const useVirtualRows = (options: {
       document.addEventListener("focusin", focusIn);
       document.addEventListener("focusout", focusOut);
       onCleanup(() => {
+        cancelAnimationFrame(finishing);
+        finishing = 0;
         recycleVersion++;
         retainedFocus = undefined;
         retainedOffset = undefined;
@@ -646,16 +661,23 @@ export const useVirtualRows = (options: {
         }
       }
       if (options.count() < restoring.count && !failed && options.more?.()) untrack(() => batch(() => options.load?.()));
-      else {
-        const offset = Math.min(restoring.offset, origin + total());
-        setRestore(undefined);
-        if (scroller) scroller.scrollTop = offset;
-        untrack(() => {
+      // The last page's rows reach the engine in this update: its height counts them a frame later, so the place is
+      // taken then (taken now, the offset would end at the list's old end).
+      else if (!finishing)
+        finishing = requestAnimationFrame(() => {
+          finishing = 0;
+          if (restore() !== restoring) return;
+          const index = restoring.row === undefined ? undefined : positions().get(restoring.row);
+          const offset =
+            index === undefined || restoring.at === undefined
+              ? Math.min(restoring.offset, origin + total())
+              : origin + starts()[index]! + restoring.at;
+          setRestore(undefined);
+          if (scroller) scroller.scrollTop = offset;
           core?.refresh();
           read();
           retainedOffset = scroller?.scrollTop;
         });
-      }
     } else if (total() - view().top - view().height <= VIRTUAL_PREFETCH_PX && !failed && options.more?.())
       untrack(() => batch(() => options.load?.()));
   });
