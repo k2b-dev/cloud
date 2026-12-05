@@ -5,7 +5,7 @@ section: Accounts & sign-in
 order: 1085
 description: Pair a sign-in app with QR or a copy link, and remove a lost sign-in device or app device yourself or as an administrator.
 tags: [accounts, administration, authentication]
-updated: 2026-10-23
+updated: 2026-11-28
 ---
 
 # Pair and manage sign-in devices
@@ -20,7 +20,9 @@ Cloud lists two kinds of paired devices separately:
   [Pair the Cloud app for someone](#pair-the-cloud-app-for-someone) and
   [Remove an app device for someone](#remove-an-app-device-for-someone).
 
-Removing one kind never affects the other.
+Removing one kind never affects the other. The Cloud app is hidden and not
+maintained for now; while an installation does not run it, **App** and app
+pairing do not appear.
 
 Pair your authenticator with a Cloud account to approve sign-ins for that account.
 Sign in to Cloud using a working login method before pairing. If **Pair a device**
