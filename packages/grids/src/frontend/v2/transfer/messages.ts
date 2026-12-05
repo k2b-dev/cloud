@@ -23,7 +23,7 @@ export const transferMessages = i18n.define({
         if (tables?.count === 0) return "The file has no tables.";
         const where = tables === undefined ? "" : tables.count === 1 ? " in 1 table" : ` in ${tables.text} tables`;
         if (records.count === 0) return `The file has no records${where}.`;
-        if (records.count === 1) return `The record${where} can be read.`;
+        if (records.count === 1) return `1 record${where} can be read.`;
         return tables === undefined
           ? `All ${records.text} records and references can be read.`
           : `${records.text} records${where} can be read.`;
@@ -52,9 +52,9 @@ export const transferMessages = i18n.define({
       tooLarge: "The file is larger than a base may be.",
       sumMismatchReason: "A sum in the file does not match its list.",
       incomplete: "The uploaded file is incomplete. Choose it again.",
-      denied: "You lack the right for this import.",
+      denied: "You may not run this import.",
       unavailable: "Grids could not reach its storage. Try again.",
-      interrupted: "The import was interrupted. Grids continues where it stopped.",
+      interrupted: "The import was interrupted. Grids resumes it where it stopped.",
       rebuild: "Grids could not finish building the base from the file.",
       busy: "Two transfers of yours are running already. Try again once one is done.",
       importFailed: "The import could not be finished.",
@@ -89,7 +89,7 @@ export const transferMessages = i18n.define({
         if (tables?.count === 0) return "Die Datei hat keine Tabellen.";
         const where = tables === undefined ? "" : tables.count === 1 ? " in 1 Tabelle" : ` in ${tables.text} Tabellen`;
         if (records.count === 0) return `Die Datei hat keine Datensätze${where}.`;
-        if (records.count === 1) return `Der Datensatz${where} ist lesbar.`;
+        if (records.count === 1) return `1 Datensatz${where} ist lesbar.`;
         return tables === undefined
           ? `Alle ${records.text} Datensätze und Verweise sind lesbar.`
           : `${records.text} Datensätze${where} sind lesbar.`;
@@ -118,9 +118,9 @@ export const transferMessages = i18n.define({
       tooLarge: "Die Datei ist größer, als eine Base sein darf.",
       sumMismatchReason: "Eine Summe in der Datei passt nicht zu ihrer Liste.",
       incomplete: "Die hochgeladene Datei ist unvollständig. Wähle sie noch einmal.",
-      denied: "Dir fehlt das Recht für diesen Import.",
-      unavailable: "Grids erreichte seinen Speicher nicht. Versuche es noch einmal.",
-      interrupted: "Der Import wurde unterbrochen. Grids macht weiter, wo er stand.",
+      denied: "Du darfst diesen Import nicht ausführen.",
+      unavailable: "Grids hat seinen Speicher nicht erreicht. Versuche es noch einmal.",
+      interrupted: "Der Import wurde unterbrochen. Grids setzt ihn an derselben Stelle fort.",
       rebuild: "Grids konnte die Base aus der Datei nicht fertig aufbauen.",
       busy: "Es laufen schon zwei deiner Übertragungen. Versuche es, wenn eine fertig ist.",
       importFailed: "Der Import ließ sich nicht abschließen.",

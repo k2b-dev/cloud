@@ -514,10 +514,10 @@ describe("Grids v2 › a new base from a file", () => {
       ["sum_mismatch", "Eine Summe in der Datei passt nicht zu ihrer Liste.", false],
       ["upload_incomplete", "Die hochgeladene Datei ist unvollständig. Wähle sie noch einmal.", false],
       ["import_too_large", "Die Datei ist größer, als eine Base sein darf.", false],
-      ["access_revoked", "Dir fehlt das Recht für diesen Import.", false],
+      ["access_revoked", "Du darfst diesen Import nicht ausführen.", false],
       ["artifact_expired", "Grids hat die hochgeladene Datei nicht mehr.", false],
-      ["rsql_timeout", "Grids erreichte seinen Speicher nicht. Versuche es noch einmal.", true],
-      ["worker_stopped", "Der Import wurde unterbrochen. Grids macht weiter, wo er stand.", true],
+      ["rsql_timeout", "Grids hat seinen Speicher nicht erreicht. Versuche es noch einmal.", true],
+      ["worker_stopped", "Der Import wurde unterbrochen. Grids setzt ihn an derselben Stelle fort.", true],
       ["rebuild_timeout", "Grids konnte die Base aus der Datei nicht fertig aufbauen.", true],
       ["transfer_failed", "Der Import ließ sich nicht abschließen.", true],
     ] as const) {
@@ -756,7 +756,7 @@ describe("Grids v2 › a new base from a file", () => {
   test("a transfer that is gone or no longer the person's ends the import instead of a connection to try on", async () => {
     for (const [method, status, words] of [
       ["PUT", 404, "Grids hat die hochgeladene Datei nicht mehr."],
-      ["PUT", 403, "Dir fehlt das Recht für diesen Import."],
+      ["PUT", 403, "Du darfst diesen Import nicht ausführen."],
       ["GET", 404, "Grids hat die hochgeladene Datei nicht mehr."],
     ] as const) {
       const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
