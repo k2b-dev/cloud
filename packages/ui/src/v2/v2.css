@@ -1187,8 +1187,9 @@
 /* A toolbar or status row that stands under a pane's head in a row of its own (a status that does not join the head's
    block) draws no line: the head's line above it parts the head, and the rows or the column heads after it draw
    theirs. The same for a bar that stands first in the column right under the head. Only a bar of tabs keeps its line,
-   the one under its tabs. (Grids trash: "da ist wieder eine horizontale linie zu viel".) */
-.k2-ui [data-slot="head"] + [data-slot="status"] > :is(.k2-bar, .k2-fbar):not(:has(.k2-tabs)),
+   the one under its tabs. (Grids trash: "da ist wieder eine horizontale linie zu viel".) Its weight (0,7,0) outweighs the
+   phone list's closing line (0,6,0, below) without a further `:has()`. */
+.k2-ui .k2-slot[data-slot="head"] + .k2-slot[data-slot="status"] > :is(.k2-bar, .k2-fbar):not(:has(.k2-tabs)),
 .k2-ui [data-slot="head"] + .k2-scroll > .k2-bar:first-child:not(:has(.k2-tabs)) {
   border-bottom: 0;
 }
@@ -13488,9 +13489,10 @@
 }
 @container k2-pane (max-width: 479px) {
   /* The phone list has no column head, so the toolbar keeps the block's one closing line. A toolbar in a row of its own
-     under the head is no closing line of a block: the head's line stands above it, and it keeps none (see above). */
+     under the head keeps none: the rule for it above outweighs this one (no further `:has()` here, which would widen
+     what a change deep in the page restyles). */
   .k2-ui .k2-scroll:has(> .k2-table-scroll:where([data-phone])) > .k2-bar:where([data-status-row]),
-  .k2-ui .k2-slot:not([data-slot="head"] + *):has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-bar:last-child {
+  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-bar:last-child {
     border-bottom: var(--k2-hairline);
   }
 
