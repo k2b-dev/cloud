@@ -671,9 +671,11 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const wideTwins = new Set(
     [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'][data-wide-only]")].map((button) => said(button)),
   );
+  // The line a scrolled-away head leaves (`Pane headScrolls`) repeats the head's deeds: its copy is no action of its own.
+  const headLine = (button: Element) => !!button.closest(".k2-ohead-line");
   const phoneTwin = (button: Element) => !!button.closest('[data-slot="foot"][data-phone-only]') && wideTwins.has(said(button));
   const allPrimaries = [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'], .k2-fab")].filter(
-    (button) => !button.closest(floating) && !menuOfSplit(button) && (options.layout || !phoneTwin(button)),
+    (button) => !button.closest(floating) && !menuOfSplit(button) && !headLine(button) && (options.layout || !phoneTwin(button)),
   );
   const shownPrimaries = allPrimaries.filter((button) => (options.layout ? !hidden(button) : !button.classList.contains("k2-fab")));
   const bySurface = new Map<Element, Element[]>([[root, []]]);

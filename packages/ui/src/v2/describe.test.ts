@@ -224,6 +224,9 @@ describe("describeV2", () => {
     const foot = (label: string) =>
       `<div class="k2-slot" data-slot="foot" data-phone-only=""><div class="k2-bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button">Speichern</button><button class="k2-btn" data-k2-part="Button" data-variant="primary">${label}</button></div></div></div>`;
     expect(outline(head("Finalisieren") + foot("Finalisieren"))).not.toContain("primary buttons");
+    // the line a scrolled-away head leaves repeats its deeds: its copy is no second action
+    const line = `<div class="k2-ohead-line" inert=""><span class="k2-ohead-line-end k2-ohead-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary" data-wide-only="">Finalisieren</button></span></div>`;
+    expect(outline(line + head("Finalisieren") + foot("Finalisieren"))).not.toContain("primary buttons");
     // another action in the foot is a second primary
     expect(outline(head("Finalisieren") + foot("Senden"))).toContain('- 2 primary buttons ("Finalisieren", "Senden")');
   });
