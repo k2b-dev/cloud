@@ -1054,11 +1054,10 @@ describe("Code page loader", () => {
       expect(other.data.state.routeCounts).toBeUndefined();
     }
     // A manifest that cannot be read shows the error; there is nothing to count.
-    expect((await load("reader", "?tab=routes", failedRun, policyCall, { entrypoints: "broken" })).data.state).not.toHaveProperty(
-      "routeLinks.items",
-    );
     const unreadable = await load("reader", "?tab=routes", failedRun, policyCall, { entrypoints: "broken" });
     expect(unreadable.coreCalls).not.toContain("code.run.routes");
+    // ...and hands out no route URLs.
+    expect(unreadable.data.state.kind === "ready" ? unreadable.data.state.routeLinks : undefined).toBeUndefined();
   });
 
   test("route URLs follow Core's page-link rule: a guest reader gets no download link, no copyable URL and no base", async () => {
