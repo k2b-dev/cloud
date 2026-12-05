@@ -219,9 +219,9 @@ const statsFor = (items: readonly CodeOverviewItem[]): CodeListStatsMap =>
               ? days(0, 0, [], 0)
               : days(index + 1, 2 + (index % 3), failed ? [18, 29] : [], item.state === "paused" ? 7 : 30),
           failures: {
-            failed: failed ? 1 : 0,
+            failed: failed ? 2 : 0,
             latest: failed
-              ? { runId: failed.id, at: failed.createdAt, reason: item.extras?.failure ?? "Kein Zugriff auf Postfach Vertrieb" }
+              ? { runId: uuid(33, index + 1), at: failed.createdAt, reason: item.extras?.failure ?? "Kein Zugriff auf Postfach Vertrieb" }
               : null,
           },
         },
@@ -268,7 +268,7 @@ const PLACES: ManagedCodePage = {
   stats: {
     c_werk01: {
       days: days(6, 9, [15, 26, 29]),
-      failures: { failed: 2, latest: { runId: uuid(31, 1), at: local("10:24"), reason: "Mail hat das Senden abgelehnt" } },
+      failures: { failed: 3, latest: { runId: uuid(31, 1), at: local("10:24"), reason: "Mail hat das Senden abgelehnt" } },
     },
     c_kont01: {
       days: days(7, 12, [29]),
