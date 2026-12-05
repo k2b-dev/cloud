@@ -44,6 +44,8 @@ const rows = (markup: string) =>
     (match) => (match[1] !== undefined ? `# ${words(match[1])}` : words(match[2]!)),
   );
 const runs = (data: CodePageData) => (data.state.kind === "ready" ? (data.state.runs?.items ?? []) : []);
+/** The runs the server draws: those that fill the list's first view (`VIRTUAL_FIRST_VIEW_PX`); a spacer holds the rest. */
+const drawnRuns = (list: string[]) => list.filter((row) => !row.startsWith("#"));
 
 describe("the v2 runs tab (mockup v4)", () => {
   test("lists a month by day, Heute and Gestern first, each run as one 32 px row with its reason when it failed", () => {
@@ -54,8 +56,9 @@ describe("the v2 runs tab (mockup v4)", () => {
     expect(list[1]).toBe("08:00 Offene Angebote prüfen Zeitplan 4,2 s Ein Aufruf wurde abgelehnt.");
     expect(list.find((row) => row.startsWith("# Gestern"))).toMatch(/^# Gestern \d+$/);
     expect(list).toContain("08:00 Offene Angebote prüfen Zeitplan 1 min 0 s Zeitlimit erreicht");
-    // Every loaded run is in the server's markup, under the head of its day.
-    expect(list.filter((row) => !row.startsWith("#")).length).toBe(runs(data).length);
+    // The runs of the first view are in the server's markup, each under the head of its day; the window draws the rest.
+    expect(drawnRuns(list).length).toBeGreaterThan(20);
+    expect(drawnRuns(list).length).toBeLessThanOrEqual(runs(data).length);
     expect(list.filter((row) => row.startsWith("#")).every((row) => /^# \S+( \S+)? \d+$/.test(row))).toBe(true);
     // One link per row with the run's whole sentence; the chosen run is marked.
     const today = runs(data)[0]!;
@@ -110,14 +113,13 @@ describe("the v2 runs tab (mockup v4)", () => {
     const data = codeRunsFixture("huge");
     const markup = html(data);
     expect(runs(data)).toHaveLength(50);
-    expect(rows(markup).filter((row) => !row.startsWith("#"))).toHaveLength(50);
+    expect(drawnRuns(rows(markup)).length).toBeGreaterThan(20);
+    expect(drawnRuns(rows(markup)).length).toBeLessThan(50);
     expect(markup).toContain('aria-rowcount="-1"');
     expect(markup).toContain("Ältere Läufe laden");
-    // Without every run loaded the filter shows no numbers, and the oldest loaded day no number of its own.
+    // Without every run loaded the filter shows no numbers.
     expect(words(part(markup, 'class="cp-seg"', "</nav>"))).toBe("Alle Fehler");
-    const heads = rows(markup).filter((row) => row.startsWith("#"));
-    expect(heads[0]).toMatch(/^# Heute \d+$/);
-    expect(heads.at(-1)).toMatch(/^# \S+ \S+$/);
+    expect(rows(markup)[0]).toMatch(/^# Heute \d+$/);
   });
 
   test("a filter that matches none of the first page says so and keeps the way to older runs", () => {
@@ -217,7 +219,7 @@ describe("the v2 runs tab (mockup v4)", () => {
   test("worst case: long names and every failure kind keep one row per run", () => {
     const data = codeRunsFixture("worst");
     const list = rows(html(data));
-    expect(list.filter((row) => !row.startsWith("#"))).toHaveLength(runs(data).length);
+    expect(drawnRuns(list).length).toBeGreaterThan(10);
     expect(list.some((row) => row.includes("Runner-Verbindung verloren"))).toBe(true);
     expect(list.some((row) => row.includes("Offene Angebote prüfen, für jede Nachfrage"))).toBe(true);
   });
