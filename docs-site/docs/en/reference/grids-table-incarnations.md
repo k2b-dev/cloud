@@ -5,7 +5,7 @@ section: Reference
 order: 548
 description: Attribute table history to stable incarnations and inspect retention scopes.
 tags: [grids, sqlite, retention]
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 # Grids table incarnations
@@ -77,6 +77,44 @@ Opening also resumes a remaining identity, trash or file installation marker,
 even when another opener already committed the installed version. A crash
 after a stale opener re-established the write fence therefore recovers on
 the next open without replacing existing identities.
+
+## Inspect retained audit images
+
+`auditImageInventory(store, { after?, throughAuditId?, binding?, limit? })` in
+`engine/audit-images.ts` reads audit metadata from an already authorized
+store under the service's base lock. It returns image-presence flags, audit
+and record IDs, the event's timestamp and operation, and its table-incarnation
+UUID. An unassigned incarnation is `null`; the reader does not borrow the
+identity of a newer table with the same name. Entries are meaningful only
+together with the store object (the base identity and `tableId`); imported
+copies retain UUIDs, so destruction must never key on `tableId` alone.
+Image contents are not loaded. An image may contain a full record or only
+the fields recorded by a type-change migration.
+
+The first page captures `throughAuditId` and a `binding` for the store object,
+audit floor and latest migration version, read in the same statement. Pass
+both values and the returned exclusive `next` audit-ID cursor to subsequent
+pages. Any schema change, restore or regeneration invalidates the cursor;
+start again. An old cursor stays invalid even when the new generation's audit
+head has advanced past the old one. A mismatched binding, missing continuation
+binding or unavailable audit head is refused with `range`.
+
+Each page uses one store query, defaults to 100 events and permits at most
+1000, following the platform pagination cap. An empty page retains the
+captured head, binding and provenance.
+
+An entry's `successor` identifies the next event for that record in the same
+incarnation, within the captured head. It is `null` when no such event exists
+or the incarnation is unknown. Deletion, restoration and row-purge events
+remain in this sequence, including metadata-only entries. A terminal event
+of a removed table does not acquire a successor from a recreated table.
+
+`complete` is false for partial catalog provenance or an unattributed entry
+on the returned page. A true value establishes attribution for that page;
+it grants no destruction authority. The inventory does not check retention
+periods, holds or confirmation, erase images, or establish that a backup can
+be restored after erasure. Removing a draft from trash continues to preserve
+its audit images.
 
 ## Inspect a purge scope
 
