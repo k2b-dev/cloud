@@ -291,7 +291,7 @@ test("a v2 page with a page above it names that page as its way up in the phone 
     expect(await up.getAttribute("href")).toBe("/app/phone/projects");
     expect(await up.getAttribute("data-k2b-page-trail-link")).toBe("");
     expect(await up.innerText()).toBe("Projekte");
-    expect(await page.locator(".layout-header-title").isVisible()).toBe(false);
+    await page.locator(".layout-header-title").waitFor({ state: "hidden" });
     expect(await cardTop(page)).toBe(46);
     expect(await tabOrder(page, 3)).toEqual(["Back to Projekte", "Search", "Open apps"]);
   } finally {
@@ -303,7 +303,7 @@ test("an open detail's way back stands in the bar instead of the page's way up",
   const page = await open({ trail: "up" });
   try {
     expect(await barRow(page)).toEqual(["Posteingang at 8", "Search at 314", "Open apps at 350"]);
-    expect(await page.getByRole("link", { name: "Back to Projekte" }).isVisible()).toBe(false);
+    await page.getByRole("link", { name: "Back to Projekte" }).waitFor({ state: "hidden" });
   } finally {
     await page.close();
   }
@@ -318,7 +318,7 @@ test("a page without a page above it keeps the app's name; from 768 px the way u
   }
   const wide = await open({ open: false, trail: "up", width: 1024 });
   try {
-    expect(await wide.getByRole("link", { name: "Back to Projekte" }).isVisible()).toBe(false);
+    await wide.getByRole("link", { name: "Back to Projekte" }).waitFor({ state: "hidden" });
   } finally {
     await wide.close();
   }

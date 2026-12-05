@@ -52,15 +52,15 @@ describe("Datensatz", () => {
       try {
         const up = tab.locator(".layout-header").getByRole("link", { name: "Zurück zu Rechnungen" });
         if (view === phone) {
-          expect(await up.isVisible()).toBe(true);
+          await up.waitFor({ state: "visible" });
           expect(await up.innerText()).toBe("Rechnungen");
           expect(await up.getAttribute("href")).toBe(TABLE);
-          expect(await tab.locator(".layout-header-title-menu").isVisible()).toBe(false);
+          await tab.locator(".layout-header-title-menu").waitFor({ state: "hidden" });
           await shoot(tab, "record-up-light-390");
         } else {
-          expect(await up.isVisible()).toBe(false);
+          await up.waitFor({ state: "hidden" });
           // the shell's own row of the way up gives way to the workspace, as before
-          expect(await tab.locator(".layout-page-head").isVisible()).toBe(false);
+          await tab.locator(".layout-page-head").waitFor({ state: "hidden" });
           await shoot(tab, "record-up-light-1440");
         }
         expect(errors).toEqual([]);
