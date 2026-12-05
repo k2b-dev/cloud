@@ -332,7 +332,7 @@ export default function RulesScreen(props: RulesScreenProps) {
               tab="regeln"
               // the button keeps its place while a check is in the making (no layout shift), only pressable then
               actions={
-                <Button icon="plus" disabled={editing() !== undefined} onClick={startNew}>
+                <Button variant="primary" icon="plus" disabled={editing() !== undefined} onClick={startNew}>
                   {t().addRule}
                 </Button>
               }
