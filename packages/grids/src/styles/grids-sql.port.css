@@ -557,7 +557,6 @@
   padding: 6px 18px 0;
   margin-bottom: 8px;
 }
-/* the side's three tabs stand as close as in the mockup (18px), so they keep one row in the narrow side */
 .sq-find {
   margin: 0 12px 6px;
 }
@@ -801,12 +800,13 @@
 /* ── under 1180 px: a narrower side, and the assistant's button keeps only its sign (its name stays for a reader) ── */
 @media (max-width: 1180px) {
   .sq {
-    grid-template-columns: minmax(0, 1fr) 230px;
+    /* the mockup's 230 px, widened so the three tabs keep their row at the tabs' own spacing */
+    grid-template-columns: minmax(0, 1fr) 260px;
   }
   .sq-seg {
-    padding: 6px 14px 0;
+    padding: 6px 12px 0;
   }
-  /* the three tabs keep their row (mockup gap 14px), and a table's two names their room */
+  /* a table's two names keep their room */
   .sq-tree .tb {
     padding: 0 12px 0 8px;
   }

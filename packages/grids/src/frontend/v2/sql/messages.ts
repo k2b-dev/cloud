@@ -170,7 +170,7 @@ export const sqlMessages = i18n.define({
             ? `${rowsEn(rows)} · cut after 30 s`
             : `${rowsEn(rows)} · ${ms} ms`,
       runError: ({ line }: { line?: number }) => (line ? `Error in line ${line}` : "Error"),
-      saveFailed: "The query could not be saved. Try again.",
+      saveFailed: "The query could not be saved.",
       full: "You already keep 100 saved queries in this base.",
     },
     de: {
@@ -253,7 +253,7 @@ export const sqlMessages = i18n.define({
             ? `${rowsDe(rows)} · nach 30 s abgeschnitten`
             : `${rowsDe(rows)} · ${ms} ms`,
       runError: ({ line }: { line?: number }) => (line ? `Fehler in Zeile ${line}` : "Fehler"),
-      saveFailed: "Die Abfrage ließ sich nicht merken. Versuch es noch einmal.",
+      saveFailed: "Die Abfrage ließ sich nicht merken.",
       full: "Du hast in dieser Base schon 100 Abfragen gemerkt.",
     },
   },
