@@ -1935,12 +1935,14 @@ describe("Assistant on v2", () => {
           }
           if (tab === "routes") {
             // Mockup code-ueberall v4 `routes()`: one table, a group row per kind, the public webhook marked.
-            expect(await pane.locator(".cp-rt-grp").allTextContents()).toEqual([
+            expect(await pane.locator(".cp-routes-grp").allTextContents()).toEqual([
               "Seiten und Downloads3Öffnet man im Browser.",
               "Formulare und API2Rufen die Seiten des Codes auf.",
               "Webhooks1Rufen andere Dienste von außen auf.",
             ]);
-            expect(await pane.locator("tr:has([data-public]) .cp-rt-path").allTextContents()).toEqual(["/zahlung"]);
+            expect(await pane.locator("tr:has([data-public]) .cp-routes-path").allTextContents()).toEqual(["/zahlung"]);
+            // Nothing runs out sideways inside the page, which scrolls only down (a borrowed nowrap once clipped the lead at 390).
+            expect(await pane.locator(".cp").evaluate((root) => root.scrollWidth <= root.clientWidth)).toBe(true);
             const row = await pane.locator('tr[data-entrypoint="route:GET:/rechnung"] td').first().boundingBox();
             // 40 px rows as in v4 (the collapsed border may add its pixel).
             if (view !== phone) expect([40, 41]).toContain(Math.round(row!.height));

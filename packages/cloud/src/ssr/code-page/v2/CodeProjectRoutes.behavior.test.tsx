@@ -49,8 +49,8 @@ const mount = (data: CodePageData) => {
 };
 
 test.skipIf(isServer)("Copy URL on a public route copies its full address under the Code", async () => {
-  const writeText = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   const { dom, close } = mount(codePageFixture("routes", "de"));
+  const writeText = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   try {
     await tick();
     const copies = [...dom.document.querySelectorAll<HTMLButtonElement>('button[aria-label="URL kopieren"]')];

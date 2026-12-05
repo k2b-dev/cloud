@@ -408,25 +408,25 @@
 
 /* ── Routes tab (code-ueberall v4 `.rx`, `.tb`, `.grp`): lead, one table, a group row per kind of route.
    Mockup numbers kept: 12.5 px lead and mono, 36 px head and group rows, 40 px rows, 44 px method column. ── */
-.cp-rt {
+.cp-routes {
   padding-bottom: 22px;
 }
-.cp-rt-lead {
+.cp-routes-lead {
   font-size: 12.5px;
   color: var(--k2-n600);
 }
-.cp-rt-lead .cp-mono {
+.cp-routes-lead .cp-mono {
   font-size: 12.5px;
 }
-.cp-rt-trunc {
+.cp-routes-trunc {
   color: var(--k2-warn-ink);
 }
-.cp-rt-t {
+.cp-routes-t {
   margin-top: 10px;
   width: 100%;
   border-collapse: collapse;
 }
-.cp-rt-t thead th {
+.cp-routes-t thead th {
   height: 36px;
   font: var(--k2-t-meta);
   font-weight: 500;
@@ -436,20 +436,20 @@
   border-bottom: 1px solid var(--k2-line);
   white-space: nowrap;
 }
-.cp-rt-t td {
+.cp-routes-t td {
   height: 40px;
   padding: 0 12px 0 0;
   border-bottom: 1px solid var(--k2-line-subtle);
   white-space: nowrap;
   vertical-align: middle;
 }
-.cp-rt-t tbody tr:last-child td {
+.cp-routes-t tbody tr:last-child td {
   border-bottom-color: var(--k2-line);
 }
-.cp-rt-t tbody:last-child tr:last-child td {
+.cp-routes-t tbody:last-child tr:last-child td {
   border-bottom: 0;
 }
-.cp-rt-grp th {
+.cp-routes-grp th {
   height: 36px;
   padding: 0;
   text-align: left;
@@ -459,44 +459,44 @@
   border-bottom: 1px solid var(--k2-line-subtle);
   white-space: nowrap;
 }
-.cp-rt-c {
+.cp-routes-c {
   font-size: 12px;
   font-weight: 400;
   color: var(--k2-n500);
   margin-left: 6px;
 }
-.cp-rt-gd {
+.cp-routes-gd {
   font-weight: 400;
   color: var(--k2-n500);
   margin-left: 10px;
 }
-.cp-rt-t .cp-rt-w {
+.cp-routes-t .cp-routes-w {
   width: 100%;
 }
-.cp-rt-t .cp-rt-end {
+.cp-routes-t .cp-routes-end {
   text-align: right;
   padding-right: 0;
   padding-left: 20px;
 }
-.cp-rt-num {
+.cp-routes-num {
   font-variant-numeric: tabular-nums;
 }
-.cp-rt-num[data-bad] {
+.cp-routes-num[data-bad] {
   color: var(--k2-bad);
 }
-.cp-rt-meth {
+.cp-routes-meth {
   display: inline-block;
   width: 44px;
   font-family: var(--cp-mono);
   font-size: 12.5px;
   color: var(--k2-n500);
 }
-.cp-rt-path {
+.cp-routes-path {
   font-family: var(--cp-mono);
   font-size: 12.5px;
   color: var(--k2-n950);
 }
-.cp-rt-pwho {
+.cp-routes-pwho {
   display: none;
 }
 .cp-pub {
@@ -508,7 +508,7 @@
 .cp-pub .ti {
   font-size: 14px;
 }
-.cp-rt-act {
+.cp-routes-act {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -519,33 +519,33 @@
   padding: 0;
   cursor: pointer;
 }
-.cp-rt-act .ti {
+.cp-routes-act .ti {
   font-size: 15px;
 }
-.cp-rt-act:hover {
+.cp-routes-act:hover {
   color: var(--k2-n950);
 }
 @container cp (max-width: 640px) {
-  .cp-rt-hp {
+  .cp-routes-hp {
     display: none;
   }
-  .cp-rt-gd {
+  .cp-routes-gd {
     display: none;
   }
-  .cp-rt-t td {
+  .cp-routes-t td {
     white-space: normal;
   }
-  .cp-rt-t td.cp-rt-w {
+  .cp-routes-t td.cp-routes-w {
     padding-top: 9px;
     padding-bottom: 9px;
   }
-  .cp-rt-pwho {
+  .cp-routes-pwho {
     display: block;
     color: var(--k2-n600);
     font-size: 13px;
     margin-top: 3px;
   }
-  .cp-rt-lead {
+  .cp-routes-lead {
     margin-bottom: 10px;
   }
 }

@@ -157,8 +157,8 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
       </Match>
       <Match when={true}>
         <div class="cp-main">
-          <section class="cp-sec cp-rt">
-            <p class="cp-rt-lead">
+          <section class="cp-sec cp-routes">
+            <p class="cp-routes-lead">
               {/* The Code ID is shown to editors only, as on the overview. */}
               <Show when={props.state.permission === "editor"}>
                 {v().routesUnder} <span class="cp-mono">{codeOwnPath(props.state.code.id, "/").replace(/\/$/, "")}</span>.{" "}
@@ -169,7 +169,7 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                     {v().routesCounted}
                     <Show when={result().truncated}>
                       {" "}
-                      <span class="cp-rt-trunc" data-counts="truncated">
+                      <span class="cp-routes-trunc" data-counts="truncated">
                         {v().routesTruncated({ count: result().items.length })}
                       </span>
                     </Show>
@@ -177,25 +177,25 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                 )}
               </Show>
             </p>
-            <table class="cp-rt-t">
+            <table class="cp-routes-t">
               <thead>
                 <tr>
-                  <th scope="col" class="cp-rt-w">
+                  <th scope="col" class="cp-routes-w">
                     {v().routeColumn}
                   </th>
-                  <th scope="col" class="cp-rt-hp">
+                  <th scope="col" class="cp-routes-hp">
                     {v().whatColumn}
                   </th>
-                  <th scope="col" class="cp-rt-hp">
+                  <th scope="col" class="cp-routes-hp">
                     {v().forColumn}
                   </th>
-                  <th scope="col" class="cp-rt-end cp-rt-hp">
+                  <th scope="col" class="cp-routes-end cp-routes-hp">
                     {v().callsColumn}
                   </th>
-                  <th scope="col" class="cp-rt-end cp-rt-hp">
+                  <th scope="col" class="cp-routes-end cp-routes-hp">
                     {v().failedColumn}
                   </th>
-                  <th scope="col" class="cp-rt-end">
+                  <th scope="col" class="cp-routes-end">
                     <VisuallyHidden>{props.text.t().more}</VisuallyHidden>
                   </th>
                 </tr>
@@ -203,11 +203,11 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
               <For each={groups()}>
                 {(group) => (
                   <tbody data-group={group.id}>
-                    <tr class="cp-rt-grp">
+                    <tr class="cp-routes-grp">
                       <th scope="colgroup" colSpan={6}>
                         {v()[group.title]}
-                        <span class="cp-rt-c">{number(group.routes.length)}</span>
-                        <span class="cp-rt-gd">{v()[group.hint]}</span>
+                        <span class="cp-routes-c">{number(group.routes.length)}</span>
+                        <span class="cp-routes-gd">{v()[group.hint]}</span>
                       </th>
                     </tr>
                     <For each={group.routes}>
@@ -216,31 +216,36 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                         const kind = routeKind(automation);
                         return (
                           <tr data-entrypoint={automation.entrypoint}>
-                            <td class="cp-rt-w">
-                              <span class="cp-rt-meth">{automation.route!.method}</span>
-                              <span class="cp-rt-path">{automation.route!.path}</span>
-                              <span class="cp-rt-pwho">
+                            <td class="cp-routes-w">
+                              <span class="cp-routes-meth">{automation.route!.method}</span>
+                              <span class="cp-routes-path">{automation.route!.path}</span>
+                              <span class="cp-routes-pwho">
                                 <RouteAccess automation={automation} text={props.text} />
                               </span>
                             </td>
-                            <td class="cp-rt-hp">{what(automation)}</td>
-                            <td class="cp-rt-hp">
+                            <td class="cp-routes-hp">{what(automation)}</td>
+                            <td class="cp-routes-hp">
                               <RouteAccess automation={automation} text={props.text} />
                             </td>
-                            <td class="cp-rt-end cp-rt-hp cp-rt-num">{count() ? number(count()!.calls) : ""}</td>
-                            <td class="cp-rt-end cp-rt-hp cp-rt-num" data-bad={count()?.failed ? "" : undefined}>
+                            <td class="cp-routes-end cp-routes-hp cp-routes-num">{count() ? number(count()!.calls) : ""}</td>
+                            <td class="cp-routes-end cp-routes-hp cp-routes-num" data-bad={count()?.failed ? "" : undefined}>
                               {count() ? (count()!.failed ? number(count()!.failed) : "–") : ""}
                             </td>
-                            <td class="cp-rt-end">
+                            <td class="cp-routes-end">
                               <Switch>
                                 <Match when={kind === "page" && opensPage(automation) && pagesReachable(props.state)}>
-                                  <a class="cp-rt-act" href={automation.pageLink!.href} aria-label={v().open}>
+                                  <a class="cp-routes-act" href={automation.pageLink!.href} aria-label={v().open}>
                                     <i class="ti ti-arrow-up-right" aria-hidden="true" />
-                                    <span class="cp-rt-hp">{v().open}</span>
+                                    <span class="cp-routes-hp">{v().open}</span>
                                   </a>
                                 </Match>
                                 <Match when={kind === "download" && pagesReachable(props.state)}>
-                                  <a class="cp-rt-act" href={routeHref(props.state.code.id, automation)} download="" title={v().download}>
+                                  <a
+                                    class="cp-routes-act"
+                                    href={routeHref(props.state.code.id, automation)}
+                                    download=""
+                                    title={v().download}
+                                  >
                                     <i class="ti ti-download" aria-hidden="true" />
                                     <VisuallyHidden>{v().download}</VisuallyHidden>
                                   </a>
@@ -248,7 +253,7 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                                 <Match when={automation.route!.public}>
                                   <button
                                     type="button"
-                                    class="cp-rt-act"
+                                    class="cp-routes-act"
                                     title={v().copyAddress}
                                     aria-label={v().copyAddress}
                                     onClick={() => void copyText(url(automation), toast, v())}

@@ -40,14 +40,14 @@ const words = (markup: string) => renderedText(markup, " ").replace(/\s+/g, " ")
 const groups = (markup: string) =>
   [...markup.matchAll(/<tbody data-group="([^"]+)"[^>]*>(.*?)<\/tbody>/g)].map((group) => ({
     id: group[1],
-    head: words(group[2]!.match(/<tr class="cp-rt-grp"[^>]*>(.*?)<\/tr>/)![1]!),
+    head: words(group[2]!.match(/<tr class="cp-routes-grp"[^>]*>(.*?)<\/tr>/)![1]!),
     rows: [...group[2]!.matchAll(/<tr data-entrypoint="([^"]+)"[^>]*>(.*?)<\/tr>/g)].map((row) => ({
       entrypoint: row[1],
       cells: [...row[2]!.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((cell) => words(cell[1]!)),
       html: row[2]!,
     })),
   }));
-const lead = (markup: string) => words(markup.match(/<p class="cp-rt-lead"[^>]*>(.*?)<\/p>/)![1]!);
+const lead = (markup: string) => words(markup.match(/<p class="cp-routes-lead"[^>]*>(.*?)<\/p>/)![1]!);
 
 describe("Routes tab", () => {
   test("groups the routes as v4: pages and downloads, forms and API, webhooks, each with its number and hint", () => {
@@ -74,8 +74,8 @@ describe("Routes tab", () => {
     ]);
     expect(input!.rows[0]!.cells.slice(1, 5)).toEqual(["„Ausstellen“ auf der Seite", "alle Angemeldeten, ohne Gäste", "11", "–"]);
     expect(hooks!.rows[0]!.cells.slice(1, 5)).toEqual(["Zahlungseingang von der Bank", "alle, ohne Anmeldung", "17", "2"]);
-    expect(hooks!.rows[0]!.html).toMatch(/<td class="cp-rt-end cp-rt-hp cp-rt-num" data-bad[^>]*>2<\/td>/);
-    expect(words(markup.match(/<thead>(.*?)<\/thead>/)![1]!)).toBe("Methode und Pfad Was Zugriff Aufrufe Fehler Weitere Aktionen");
+    expect(hooks!.rows[0]!.html).toMatch(/<td class="cp-routes-end cp-routes-hp cp-routes-num" data-bad[^>]*>2<\/td>/);
+    expect(words(markup.match(/<thead>(.*?)<\/thead>/)![1]!)).toBe("Methode und Pfad Was Zugriff Aufrufe Fehler Weitere");
   });
 
   test("marks public routes, and only those", () => {
@@ -100,7 +100,7 @@ describe("Routes tab", () => {
   test("each route gets its deed: open a page, download a file, copy a public URL, nothing for private input", () => {
     const rows = groups(html(routes())).flatMap((group) => group.rows);
     const deed = (entrypoint: string) =>
-      rows.find((row) => row.entrypoint === entrypoint)!.html.match(/<td class="cp-rt-end">(.*?)<\/td>$/)![1]!;
+      rows.find((row) => row.entrypoint === entrypoint)!.html.match(/<td class="cp-routes-end">(.*?)<\/td>$/)![1]!;
     expect(deed("route:GET:/rechnung")).toContain('href="/code/c_3mfa/rechnung"');
     expect(deed("route:GET:/offen.csv")).toContain('href="/code/c_3mfa/offen.csv"');
     expect(words(deed("route:GET:/offen.csv"))).toBe("Herunterladen");
@@ -148,7 +148,7 @@ describe("Routes tab", () => {
     const markup = html(routes({ automations: null, routeCounts: undefined }));
     expect(words(markup)).toContain("Die Routen lassen sich gerade nicht laden.");
     expect(words(markup)).toContain("Erneut versuchen");
-    expect(markup).not.toContain("cp-rt-t");
+    expect(markup).not.toContain("cp-routes-t");
     expect(words(markup)).not.toContain("Dieser Code hat keine Routen.");
   });
 
