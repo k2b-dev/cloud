@@ -92,6 +92,8 @@ export const routeKind = (automation: CodePageAutomation): CodeRouteKind => {
   if (reads) return route.page === false ? "data" : "page";
   return "input";
 };
+/** A path in pieces that each end after a slash, so a long path may break there and nowhere else. */
+const pathParts = (path: string) => path.match(/[^/]*\/|[^/]+$/g) ?? [path];
 const GROUPS = [
   { id: "pages", kinds: ["page", "download"], title: "groupPages", hint: "groupPagesHint" },
   { id: "input", kinds: ["input", "data"], title: "groupInput", hint: "groupInputHint" },
@@ -218,7 +220,16 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                           <tr data-entrypoint={automation.entrypoint}>
                             <td class="cp-routes-w">
                               <span class="cp-routes-meth">{automation.route!.method}</span>
-                              <span class="cp-routes-path">{automation.route!.path}</span>
+                              <span class="cp-routes-path">
+                                <For each={pathParts(automation.route!.path)}>
+                                  {(part, index) => (
+                                    <>
+                                      {index() > 0 ? <wbr /> : null}
+                                      {part}
+                                    </>
+                                  )}
+                                </For>
+                              </span>
                               <span class="cp-routes-pwho">
                                 <RouteAccess automation={automation} text={props.text} />
                               </span>

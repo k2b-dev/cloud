@@ -472,6 +472,8 @@
 }
 .cp-routes-t .cp-routes-w {
   width: 100%;
+  /* A long path breaks after its slashes (`<wbr>`), never through the table's edge. */
+  white-space: normal;
 }
 .cp-routes-t .cp-routes-end {
   text-align: right;
@@ -525,6 +527,15 @@
 .cp-routes-act:hover {
   color: var(--k2-n950);
 }
+/* Narrower than the table's one-line width (v4 shows only 1440 and 390): what and access wrap, the path stays whole. */
+@container cp (max-width: 1040px) {
+  .cp-routes-t td {
+    white-space: normal;
+  }
+  .cp-routes-t .cp-routes-w {
+    width: auto;
+  }
+}
 @container cp (max-width: 640px) {
   .cp-routes-hp {
     display: none;
@@ -538,6 +549,9 @@
   .cp-routes-t td.cp-routes-w {
     padding-top: 9px;
     padding-bottom: 9px;
+  }
+  .cp-routes-path {
+    overflow-wrap: anywhere;
   }
   .cp-routes-pwho {
     display: block;
