@@ -19,6 +19,12 @@ export type ToastOptions = {
    * toast. A toast has one button: `retry` comes first, then `undo`, then this.
    */
   action?: { label: string; onClick: () => unknown; href?: never } | { label: string; href: string; onClick?: never };
+  /**
+   * With `retry` or `undo`: stays until it is closed (Escape, a swipe) or its button is pressed, instead of five
+   * seconds, for a deed that carries input the person would otherwise lose, such as a text whose dialog has closed.
+   * Without one of them it is ignored. It still goes with the page's Workspace or the caller that owns it.
+   */
+  keep?: boolean;
 };
 
 /** Shows a toast; returns its id. */
@@ -131,6 +137,8 @@ const showOf =
       id,
       title: message,
       type: options.status === "bad" ? "error" : options.status === "ok" ? "success" : "default",
+      // only a toast with Retry or Undo is kept: a report alone never stays on the page
+      ...(options.keep && (retry || undo) ? { duration: Number.POSITIVE_INFINITY } : {}),
       action: retry
         ? { label: t().retry, onAction: retry }
         : undo
@@ -151,9 +159,9 @@ export const Toasts = () => {
 };
 
 /**
- * The toast of the page: one sentence at the bottom for five seconds; hovering or focusing it pauses the time, a swipe
- * or Escape closes it. `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of its own. A toast reports
- * a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
+ * The toast of the page: one sentence at the bottom for five seconds (`keep`: until closed); hovering or focusing it
+ * pauses the time, a swipe or Escape closes it. `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of
+ * its own. A toast reports a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
  * `Notice`).
  *
  * It shows in the region of the page's `Workspace`. Without one, the caller owns a toaster of its own, and its

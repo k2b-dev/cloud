@@ -149,3 +149,55 @@ test("a toast's link is reached by keys and followed with Enter, and a toast wit
     await page.close();
   }
 });
+
+// `keep` holds a toast whose Retry or Undo carries input that would otherwise be lost (Spaces: a comment's text whose
+// dialog has closed). A report alone is never kept, keys reach and close a kept toast, and it goes with the page.
+for (const width of [1440, 390])
+  test(`at ${width} a kept toast with Retry stays past five seconds, F6 reaches it and Escape closes it without Retry; keep without Retry or Undo still goes`, async () => {
+    const page = await open(width);
+    try {
+      // the page's own clock, so the five seconds pass at once
+      await page.clock.install();
+      await page.evaluate(() => {
+        window.__k2Toast("Kommentar nicht gespeichert", {
+          status: "bad",
+          keep: true,
+          retry: () => {
+            window.__k2Deeds = [...(window.__k2Deeds ?? []), "retry"];
+          },
+        });
+        window.__k2Toast("Bericht gespeichert", { status: "ok", keep: true });
+      });
+      const kept = page.locator(".k2-toast", { hasText: "Kommentar nicht gespeichert" });
+      const report = page.locator(".k2-toast", { hasText: "Bericht gespeichert" });
+      await kept.waitFor();
+      await report.waitFor();
+      await page.clock.runFor(6_000);
+      await report.waitFor({ state: "detached" });
+      await page.clock.runFor(60_000);
+      expect(await kept.isVisible()).toBe(true);
+
+      // keys alone: F6 from the page reaches the kept toast, Escape closes it and runs nothing
+      await page.getByRole("button", { name: "Verschieben" }).focus();
+      await page.keyboard.press("F6");
+      await page.waitForFunction(() => document.activeElement?.closest(".k2-toast")?.textContent?.includes("Kommentar") === true);
+      await page.keyboard.press("Escape");
+      await gone(page);
+      expect(await page.evaluate(() => window.__k2Deeds ?? [])).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+for (const mode of ["workspace", "standalone"])
+  test(`a kept toast goes when the page does (${mode})`, async () => {
+    const page = await open(1440, mode);
+    try {
+      await page.evaluate(() => window.__k2Toast("Link nicht gespeichert", { status: "bad", keep: true, retry: () => {} }));
+      await page.locator(".k2-toast").waitFor();
+      await page.evaluate(() => window.__k2Leave?.());
+      await gone(page);
+    } finally {
+      await page.close();
+    }
+  });
