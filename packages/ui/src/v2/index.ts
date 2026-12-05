@@ -25,6 +25,8 @@ export {
   createCollectionSelection,
   type SelectionModifiers,
 } from "./behavior/collection-selection";
+// The page head's script that registers the popups' and drawers' custom properties before the first paint.
+export { popupPropertiesScript } from "./behavior/popup-properties";
 // The grip of a column a screen draws itself (a side panel in a Canvas): the seams' drag and keys, values in px.
 export { type GripOptions, useGrip } from "./behavior/resize";
 export type { VirtualOptions, VirtualPaging } from "./behavior/virtual";

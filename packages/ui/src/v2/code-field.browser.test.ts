@@ -465,6 +465,20 @@ test("a popup stands under the line of its place, at its column, in the top laye
   });
 });
 
+test("a host that gives every element a face keeps none inside the field: numbers, drawing, words and text field read in its mono face", async () => {
+  await withPage({ value: "SELECT a\nFROM t", mistake: "t" }, {}, async (page) => {
+    await page.addStyleTag({ content: "* { font-family: serif; }" });
+    await settled(page);
+    const faces = await page.evaluate(() =>
+      [".k2-codefield", ".k2-codefield-num", ".k2-codefield-text", ".k2-codefield-token", ".k2-codefield-input"].map(
+        // the first face of the list, without the quotes only Chromium writes
+        (part) => getComputedStyle(document.querySelector(part)!).fontFamily.split(",")[0]!.replaceAll('"', ""),
+      ),
+    );
+    expect(faces).toEqual(["Geist Mono", "Geist Mono", "Geist Mono", "Geist Mono", "Geist Mono"]);
+  });
+});
+
 test("a marked line's number is in the colour of an error; the field is named and described; on a page that reads from the right, code reads from the left", async () => {
   await withPage({ value: "SELECT a\nFROM t\nWHERE x", marked: 2, mistake: "t" }, { dir: "rtl" }, async (page) => {
     const look = await page.evaluate(() => {
