@@ -206,11 +206,13 @@ export default function MailboxCodeV2(props: {
         ]
       : []),
   ];
+  // Under the name: the mailbox and the address it receives at (v4 "Postfach Kontakt · kontakt@…").
+  const context = () => [v().place({ name: open().name }), props.mailbox.receivingAddress].filter(Boolean).join(" · ");
   // Offered to who may process existing mail here (an editor of a switched-on Code with the whole mailbox).
   const menu = (): CodeProjectMenu | undefined =>
     mailCodeCatchUpAvailable(props.code, props.mailbox)
       ? {
-          title: v().menuTitle({ name: open().name }),
+          title: v().place({ name: open().name }),
           items: [{ label: v().catchUpMenu, icon: "mail-forward", href: mailCodeCatchUpHref(codeHref()) }],
         }
       : undefined;
@@ -225,7 +227,7 @@ export default function MailboxCodeV2(props: {
         {/* On the phone the sidebar is out of sight: the way back to the mailbox stands above the Code's own head. */}
         <Pane label={title()} back={{ label: open().name, href: `/app/mail/${open().id}` }} ownHead scrollKey={`mail-code-${props.tab}`}>
           <Canvas label={title()} height="fill">
-            <CodeProject data={code()} tabs={tabs()} menu={menu()} />
+            <CodeProject data={code()} context={context()} tabs={tabs()} menu={menu()} />
           </Canvas>
         </Pane>
       </Workspace>

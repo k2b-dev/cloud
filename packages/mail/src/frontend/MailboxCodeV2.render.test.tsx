@@ -36,7 +36,7 @@ const text = (html: string) =>
 test("the shared head names the mailbox's Code and its place", () => {
   const html = render({ locale: "de", tab: "history" });
   expect(html).toMatch(/<h1[^>]*>Code von Kontakt<\/h1>/);
-  expect(html).toMatch(/class="cp-place"[^>]*>Postfach Kontakt</);
+  expect(html).toMatch(/class="cp-place"[^>]*>Postfach Kontakt · kontakt@druckerei\.example</);
   // the old Mail head is gone: one head, the shared one
   expect(html).not.toContain("mail-cp ohead");
   expect(html.match(/class="cp-head"/g)?.length).toBe(1);
@@ -157,7 +157,7 @@ test("the English page has its own words", () => {
   const words = text(render({ locale: "en", tab: "history" }));
   for (const label of [
     "Code of Kontakt",
-    "Mailbox Kontakt",
+    "Mailbox Kontakt · kontakt@druckerei.example",
     "Overview",
     "Rights",
     "Retired rules",

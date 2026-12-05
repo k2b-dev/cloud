@@ -6,7 +6,7 @@ export const mailCodeV2Messages = i18n.define({
   messages: {
     en: {
       title: ({ name }: { name: string }) => `Code of ${name}`,
-      menuTitle: ({ name }: { name: string }) => `Mailbox ${name}`,
+      place: ({ name }: { name: string }) => `Mailbox ${name}`,
       catchUpMenu: "Process existing mail …",
       tabCatchUp: "Process existing mail",
       tabHistory: "Retired rules",
@@ -21,7 +21,7 @@ export const mailCodeV2Messages = i18n.define({
     },
     de: {
       title: ({ name }: { name: string }) => `Code von ${name}`,
-      menuTitle: ({ name }: { name: string }) => `Postfach ${name}`,
+      place: ({ name }: { name: string }) => `Postfach ${name}`,
       catchUpMenu: "Bestehende Mails verarbeiten …",
       tabCatchUp: "Bestehende Mails verarbeiten",
       tabHistory: "Frühere Regeln",
