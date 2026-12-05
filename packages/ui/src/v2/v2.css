@@ -6564,7 +6564,7 @@
   color: var(--k2-ai);
 }
 .k2-ui .k2-codefield-token[data-kind="string"] {
-  color: var(--k2-ok);
+  color: var(--k2-data-cyan);
 }
 .k2-ui .k2-codefield-token[data-kind="number"] {
   color: var(--k2-warn-ink);
@@ -6575,10 +6575,44 @@
 .k2-ui .k2-codefield-token[data-kind="operator"] {
   color: var(--k2-text-2);
 }
+/* a table's name in green; a string stands apart from it in cyan */
+.k2-ui .k2-codefield-token[data-kind="table"] {
+  color: var(--k2-ok);
+}
 .k2-ui .k2-codefield-token[data-mistake] {
   text-decoration: underline wavy var(--k2-bad);
   text-decoration-skip-ink: none;
   text-underline-offset: 3px;
+}
+/* The field's foot (`foot`): a row inside the frame under a line, in the small type of the interface; of several parts
+   the last stands at the end, as "Zeile 3, Zeichen 14" after "Nur lesen". */
+.k2-ui .k2-codefield-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-top: var(--k2-hairline);
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-codefield-foot > :last-child:not(:first-child) {
+  margin-inline-start: auto;
+}
+/* The popup's choices are words of the code, in its mono face; an icon before one says its kind. Its foot (`popup.foot`)
+   stands under them past a line that reaches the popup's edges, and stays in view while the choices scroll. */
+.k2-ui .k2-codefield-options .k2-mi-label {
+  font-family: var(--k2-font-mono);
+}
+.k2-ui .k2-codefield-popfoot {
+  position: sticky;
+  bottom: -4px;
+  flex: none;
+  margin: 4px -4px -4px;
+  padding: 6px 12px 8px;
+  border-top: var(--k2-hairline);
+  background: var(--k2-surface);
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
 }
 /* on the phone the lines wrap, and the type is 16 px, as every field's there (a phone zooms into a smaller one) */
 @media not all and (min-width: 768px) {
