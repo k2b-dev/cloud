@@ -148,6 +148,41 @@ The `virtual-list` jobs in the Nightly workflow run the same scroll over 2,000 r
 
 <Props of="VirtualList VirtualOptions VirtualPaging" />
 
+### VirtualTableBody
+
+The body of an app's own `<table>` for unbounded rows: a table ported from a mockup keeps its markup, its columns and its stylesheet, and takes only the behaviour from the library. Put `VirtualTableBody` where the table's `<tbody>` stood. It uses the same engine as `VirtualList` and a `Table` with `virtual`. Pass the app's flattened rows as `items`, a stable `rowKey`, the number of `columns`, an `estimate` of each row's height in pixels and a `restoreKey` that names what the table shows. `row={(item, index) => <tr>…</tr>}` makes each row once for its key and returns exactly one `<tr>`. A group's head is an item of its own, so the app flattens heads and rows into `items`.
+
+After mounting, only the rows in view and four on either side stay in the page, plus a focused row however far it was scrolled away. A spacer row before and after them keeps the scroll height. The body marks each row with its place (`data-virtual-index`, `aria-rowindex` after `headRows` head rows, one by default). Set `aria-rowcount` on the table while not every row is loaded. Rows may differ in height: each drawn row is measured, and a row not drawn yet takes its estimate, scaled by how the drawn rows compare to theirs, so a phone layout with taller rows keeps a true scrollbar. A new width measures again. The server and the first client render draw every row of the server's page, so hydration keeps them.
+
+Loading more stays with the app. Put its "N more" row in a second `<tbody>` after this one, and append the next page to `items`. Reload and Back come back to the stored offset under `restoreKey`, as with `VirtualList`, but stop at the loaded rows, because the body loads nothing itself.
+
+```tsx
+<table class="records" aria-rowcount={more() ? -1 : rows().length + 1}>
+  <thead>…</thead>
+  <VirtualTableBody
+    items={rows()}
+    rowKey={(row) => row.id}
+    columns={columns().length}
+    estimate={() => 44}
+    restoreKey={`records:${shown()}`}
+    row={(row) => (
+      <tr>
+        <For each={columns()}>{(column) => <td>{column.cell(row())}</td>}</For>
+      </tr>
+    )}
+  />
+  <Show when={more()}>
+    <tbody>
+      <tr>
+        <td colSpan={columns().length}>{more()}</td>
+      </tr>
+    </tbody>
+  </Show>
+</table>
+```
+
+<Props of="VirtualTableBody" />
+
 ### Row
 
 One entry: one to three lines, a lead, a time, marks and one action; `current`, `unread` and `yours` mark it. `level` sets an entry 1 to 6 levels deep in a flat list, such as the headings of a note, without folding. With `treeLines` on the `List`, lines join each entry to the level above it, as a tree, and end at the last entry of each level. A symbol in the lead takes the data colour of what the row belongs to with `iconColor`, such as a date in its place's green, without the tile of a `mark`. A run or a job leads with the dot of its `state` (failed, waiting, done, running) instead of a tile, named for assistive technology. A task leads with its round `tick`: a click or Space ticks it off without opening the row, and a done task stays in its place, filled and struck through. The tick is not the square box of a selection; a row has one or the other.
