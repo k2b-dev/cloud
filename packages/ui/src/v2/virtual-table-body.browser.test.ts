@@ -129,11 +129,12 @@ for (const width of [1440, 390])
   });
 
 // Only the first view is measured when a reload comes back to its place: the rows after it stand at their estimates.
-// Records from the 40th on are drawn 88 px high against an estimate of 44, so the place lies beyond the end as
-// estimated; the list goes there once the rows on the way are measured, instead of stopping at that end.
+// Records from the 40th on are drawn 88 px high against an estimate of 44. At 1440 px the place lies beyond the end as
+// estimated; on the phone the rows drawn at the place change the estimates of the rows above it. Either way the list
+// stands at the stored offset once the rows on the way are measured, instead of at the estimated end or moved by them.
 for (const width of [1440, 390])
-  test(`${width}: a place beyond the estimated end of rows taller than their estimate is reached after a reload`, async () => {
-    const page = await open(width, `${appCss}.vt tr[data-late] td{height:88px}`, { offset: 6400, count: 101 });
+  test(`${width}: a stored place among rows taller than their estimate is reached after a reload`, async () => {
+    const page = await open(width, `${appCss}.vt tr[data-late] td{height:88px}`, { offset: 5200, count: 101 });
     const errors = pageErrors(page);
     try {
       await settled(page);
@@ -145,7 +146,7 @@ for (const width of [1440, 390])
           return box.bottom > view.top && box.top < view.bottom;
         }),
       }));
-      expect(place).toEqual({ top: 6400, drawn: true });
+      expect(place).toEqual({ top: 5200, drawn: true });
       expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
       expect(errors).toEqual([]);
     } finally {

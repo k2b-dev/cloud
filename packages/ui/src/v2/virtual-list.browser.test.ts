@@ -106,7 +106,8 @@ for (const mode of ["list", "table"] as const)
               };
             });
             expect(found.same).toBe(true);
-            expect(found.after).toEqual(found.before);
+            expect(found.before).toBeDefined();
+            expect(found.after).toEqual(found.before!);
             if (width === 1440) expect(found.before).toEqual({ top: mode === "table" ? 37 : 1, height: 40 });
           },
           width,

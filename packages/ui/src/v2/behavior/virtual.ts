@@ -653,13 +653,14 @@ export const useVirtualRows = (options: {
   });
   /**
    * Goes to the place of a restore whose rows are all loaded. Rows not drawn yet stand at their estimates, and after a
-   * reload only the first view is measured, so the place can lie beyond the end as estimated: the list goes as far as
-   * it can, the rows drawn there are measured, and in the next frame it goes again. The restore is over at the place,
-   * or at the end once the end no longer moves; each new frame needs an end that grew by rows measured.
+   * reload only the first view is measured, so the place can lie beyond the end as estimated, and the rows a step draws
+   * change the estimates of the rows above them. Each frame the list goes to the place, as far as the end as estimated
+   * lets it, and measures the rows it drew; the restore is over once the end stayed the same for two frames, and the
+   * offset is taken then. Each step that moves the end has measured rows, so the steps are bounded by the rows.
    */
   let settling: Place | undefined;
   let settleFrame = 0;
-  const settle = (place: Place, end?: number) => {
+  const settle = (place: Place, end?: number, calm = 0, step = 0) => {
     settleFrame = 0;
     if (restore() !== place) return;
     // out of sight the scroller shows other content; the restore goes on when the list shows again
@@ -667,9 +668,13 @@ export const useVirtualRows = (options: {
       settling = undefined;
       return;
     }
+    // the rows the last step drew, measured, in the end
+    options.measure?.();
+    core?.refresh();
     const now = origin + total();
-    const offset = Math.min(place.offset, now);
-    const further = offset < place.offset && (end === undefined || now > end);
+    const still = end !== undefined && Math.abs(now - end) < 0.5 ? calm + 1 : 0;
+    const further = still < 2 && step < options.count();
+    const offset = further ? Math.max(0, Math.min(place.offset, now - view().height)) : Math.min(place.offset, now);
     if (!further) {
       settling = undefined;
       setRestore(undefined);
@@ -678,9 +683,12 @@ export const useVirtualRows = (options: {
     core?.refresh();
     read();
     retainedOffset = scroller?.scrollTop;
-    if (further) settleFrame = requestAnimationFrame(() => settle(place, now));
+    if (further) settleFrame = requestAnimationFrame(() => settle(place, now, still, step + 1));
   };
-  onCleanup(() => cancelAnimationFrame(settleFrame));
+  // (a server render disposes too, and has no frames)
+  onCleanup(() => {
+    if (settleFrame) cancelAnimationFrame(settleFrame);
+  });
   createEffect(() => {
     if (!mounted() || !visible()) return;
     const failed = options.failed?.();
@@ -698,9 +706,11 @@ export const useVirtualRows = (options: {
       }
       if (options.count() < restoring.count && !failed && options.more?.()) untrack(() => batch(() => options.load?.()));
       else if (settling !== restoring) {
-        cancelAnimationFrame(settleFrame);
+        if (settleFrame) cancelAnimationFrame(settleFrame);
         settling = restoring;
-        untrack(() => settle(restoring));
+        // each step in a frame of its own: inside this effect the spacers of a new window are not drawn yet, and the
+        // browser would clamp the offset to the old height
+        settleFrame = requestAnimationFrame(() => settle(restoring));
       }
     } else if (total() - view().top - view().height <= VIRTUAL_PREFETCH_PX && !failed && options.more?.())
       untrack(() => batch(() => options.load?.()));
