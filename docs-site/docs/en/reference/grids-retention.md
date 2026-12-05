@@ -39,6 +39,10 @@ directs you back to the table and explains that configuration needs a computer.
 Audit history and finalised records remain preserved; this section sets no
 period for them.
 
+After a permission or revision refusal, the selector returns to the last
+confirmed period. Choose **Reload period** before trying again. An unconfirmed
+save keeps the attempted choice visible until you reload the stored period.
+
 The additive HTTP routes under `/api/grids/v2/bases/:id/retention` are:
 
 | Route | Permission | Result |
@@ -54,6 +58,8 @@ returns 400, insufficient permission 403, a missing or invisible base/table
 or identity verification 503. Retention routes return 404 for a base in trash.
 The screen offers common periods and preserves any other existing period;
 the API accepts the entire day range.
+The read result is a display snapshot and may become stale; writes recheck
+the current table identity and policy revision.
 
 A table has one minimum period of 1–36,500 days. There is no default. An
 absent policy or `minimumDays: null` means destruction must stay blocked.
