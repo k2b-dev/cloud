@@ -1,10 +1,12 @@
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, Chip, Inline, Pane, Popover, Text, Workspace } from "../src/v2";
+import { Button, Chip, Facts, Inline, Menu, Pane, Popover, Text, Workspace } from "../src/v2";
 
-// Ghost buttons with words that start a value (`flush`), as Cloud's people picker and Grids' record draw them: a value
-// column with a line of text, a picker whose "Hinzufügen" wraps to the next line under its chips, one that follows a
-// chip on the same line, and a "Datei hinzufügen" alone. The test measures where their words stand.
+// Ghost buttons with words that start a value (`flush`), as Cloud's people picker, Grids' record and Core's model
+// choice draw them: a value column with a line of text, a picker whose "Hinzufügen" wraps to the next line under its
+// chips, one that follows a chip on the same line, a "Datei hinzufügen" alone, a picker in a line inside a line (no
+// padding on either), a model menu as the value of `Facts`, the same right to left, and a button directly in the
+// pane's column. The test measures where their words stand.
 
 declare global {
   interface Window {
@@ -12,6 +14,8 @@ declare global {
   }
 }
 
+/** The search a picker opens, made inside the render for each picker. */
+const search = () => <Text>Suche</Text>;
 const root = document.getElementById("root");
 if (!root) throw new Error("ghost flush: #root is missing");
 render(
@@ -26,7 +30,7 @@ render(
               <Inline wrap>
                 <Chip remove={{ name: "Ada Lovelace entfernen", onClick: () => {} }}>Ada Lovelace</Chip>
                 <Chip remove={{ name: "Grace Hopper entfernen", onClick: () => {} }}>Grace Hopper</Chip>
-                <Popover title="Personen" variant="ghost" flush icon="plus" content={<Text>Suche</Text>}>
+                <Popover title="Personen" variant="ghost" flush icon="plus" content={search()}>
                   Hinzufügen
                 </Popover>
               </Inline>
@@ -34,7 +38,7 @@ render(
             <div id="beside">
               <Inline wrap>
                 <Chip>Ada</Chip>
-                <Popover title="Personen" variant="ghost" flush icon="plus" content={<Text>Suche</Text>}>
+                <Popover title="Personen" variant="ghost" flush icon="plus" content={search()}>
                   Hinzufügen
                 </Popover>
               </Inline>
@@ -44,13 +48,59 @@ render(
                 Datei hinzufügen
               </Button>
             </div>
-            <div id="rtl" dir="rtl" style={{ display: "grid", "justify-items": "start", gap: "12px" }}>
-              <Text>آنا برگ</Text>
-              <Button variant="ghost" flush icon="upload">
-                افزودن پرونده
-              </Button>
+            {/* a picker in a line inside a line, neither with padding: both let its surface and ring through */}
+            <div id="nested">
+              <Inline>
+                <Inline>
+                  <Popover title="Personen" variant="ghost" flush icon="plus" content={search()}>
+                    Hinzufügen
+                  </Popover>
+                </Inline>
+                <Button>Freigeben</Button>
+              </Inline>
+            </div>
+            {/* a model menu as a fact's value: a small button, with the same 7 px inset */}
+            <div id="facts">
+              <Facts
+                items={[
+                  { label: "Anbieter", value: "Mistral" },
+                  {
+                    label: "Modell",
+                    value: (
+                      <Menu label="Anderes Modell" variant="ghost" flush items={[{ label: "Mistral Large" }, { label: "Mistral Small" }]}>
+                        Mistral Medium
+                      </Menu>
+                    ),
+                  },
+                ]}
+              />
             </div>
           </div>
+          <div id="rtl" dir="rtl" style={{ width: "260px", display: "grid", gap: "12px", margin: "16px 24px" }}>
+            <Text>آنا برگ</Text>
+            <div id="rtl-alone">
+              <Inline wrap>
+                <Button variant="ghost" flush icon="upload">
+                  افزودن پرونده
+                </Button>
+              </Inline>
+            </div>
+            <div id="rtl-nested">
+              <Inline>
+                <Inline>
+                  <Popover title="افراد" variant="ghost" flush icon="plus" content={search()}>
+                    افزودن
+                  </Popover>
+                </Inline>
+                <Button>اشتراک</Button>
+              </Inline>
+            </div>
+          </div>
+          {/* directly in the pane's column: on its text edge, as the sentence above it */}
+          <Text>Noch keine Datei.</Text>
+          <Button variant="ghost" flush icon="upload">
+            Datei wählen
+          </Button>
         </Pane>
       </Workspace>
     </LocaleProvider>

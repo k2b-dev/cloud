@@ -6,12 +6,13 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-ghost-flush.client";
 
-// A ghost button with words that starts a value (`Button flush`, `Popover flush`) stands with its words on the text
-// edge of the value's column: "Hinzufügen" after a wrap under the picked chips and "Datei hinzufügen" alone begin
-// where the value's text begins (before, their box stood on the edge and their words 13 px inside it). The surface
-// reaches 8 px past the words on both sides; after a chip on the same line it covers nothing of the chip, and the line
-// does not cut it. Measured in test/v2-ghost-flush.client.tsx at 1440 and 390 px, in Chromium and WebKit, also right
-// to left.
+// A ghost button with words that starts a value (`Button flush`, `Popover flush`, `Menu flush`) stands with its words
+// on the text edge of the value's column: "Hinzufügen" after a wrap under the picked chips, "Datei hinzufügen" alone, a
+// picker in a line inside a line, a model menu as a fact's value (a small button) and a button directly in the pane's
+// column begin where the text beside them begins (before, their box stood on the edge and their words 13 px inside
+// it). The surface reaches 8 px past the words on both sides; after a chip on the same line it covers nothing of the
+// chip, and no box cuts the surface or its 3 px focus ring, also not the outer one of two lines. Measured in
+// test/v2-ghost-flush.client.tsx at 1440 and 390 px, in Chromium and WebKit, also right to left.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -26,7 +27,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-/** Where the words of each flush button stand against the text edge of its column, rounded to a tenth of a pixel. */
+/** Where the words of each flush button stand against the text edge beside them, rounded to a tenth of a pixel. */
 const measure = () => {
   const round = (value: number) => Math.round(value * 10) / 10;
   const textBox = (element: Element) => {
@@ -34,57 +35,85 @@ const measure = () => {
     range.selectNodeContents(element);
     return range.getClientRects()[0]!;
   };
-  const flush = (scope: string) => document.querySelector<HTMLElement>(`#${scope} .k2-btn[data-flush]`)!;
+  /** The boxes up to the page that cut the button's surface with its focus ring of 3 px, by a clip path or an overflow. */
+  const cuts = (button: HTMLElement) => {
+    const box = button.getBoundingClientRect();
+    const ring = { left: box.left - 3, right: box.right + 3, top: box.top - 3, bottom: box.bottom + 3 };
+    const found: string[] = [];
+    for (let parent = button.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+      const style = getComputedStyle(parent);
+      const outer = parent.getBoundingClientRect();
+      const name = parent.classList[0] ?? parent.id ?? parent.tagName.toLowerCase();
+      const inset = /^inset\(([^)]*)\)/.exec(style.clipPath)?.[1];
+      if (inset) {
+        const [top = 0, right = top, bottom = top, left = right] = [...inset.matchAll(/(-?[\d.]+)px/g)].map((match) => Number(match[1]));
+        if (ring.left < outer.left + left - 0.5) found.push(`left by ${name}`);
+        if (ring.right > outer.right - right + 0.5) found.push(`right by ${name}`);
+      }
+      if (style.overflowX !== "visible") {
+        if (ring.left < outer.left + parent.clientLeft - 0.5) found.push(`left by ${name}`);
+        if (ring.right > outer.left + parent.clientLeft + parent.clientWidth + 0.5) found.push(`right by ${name}`);
+      }
+    }
+    return found;
+  };
   const parts = (button: HTMLElement) => {
     const box = button.getBoundingClientRect();
     const first = button.firstElementChild!.getBoundingClientRect();
     const last = button.lastElementChild!.getBoundingClientRect();
-    // the surface takes the pointer where it reaches past the edge: no box cuts it there
-    const reached = document.elementFromPoint(box.left + 2, box.top + box.height / 2)?.closest(".k2-btn") === button;
-    const reachedEnd = document.elementFromPoint(box.right - 2, box.top + box.height / 2)?.closest(".k2-btn") === button;
-    return { box, first, last, reached, reachedEnd };
+    // the surface takes the pointer where it reaches past the edge, and no box cuts it or its ring
+    const middle = box.top + box.height / 2;
+    const reached =
+      document.elementFromPoint(box.left + 2, middle)?.closest(".k2-btn") === button &&
+      document.elementFromPoint(box.right - 2, middle)?.closest(".k2-btn") === button &&
+      cuts(button).length === 0;
+    return { box, first, last, reached };
   };
+  const flush = (scope: string) => parts(document.querySelector<HTMLElement>(`${scope} .k2-btn[data-flush]`)!);
+  /** Words, surface before and after them, and whether nothing cuts it, from the start side. */
+  const ltr = (button: ReturnType<typeof parts>, edge: number) => ({
+    words: round(button.first.left - edge),
+    before: round(button.first.left - button.box.left),
+    after: round(button.box.right - button.last.right),
+    reached: button.reached,
+  });
+  const rtl = (button: ReturnType<typeof parts>, edge: number) => ({
+    words: round(edge - button.first.right),
+    before: round(button.box.right - button.first.right),
+    after: round(button.last.left - button.box.left),
+    reached: button.reached,
+  });
   const edge = textBox(document.querySelector("#column > .k2-text")!).left;
-  const wrapped = parts(flush("wrapped"));
+  const wrapped = flush("#wrapped");
   const wrappedChip = document.querySelector("#wrapped .k2-chip")!.getBoundingClientRect();
-  const beside = parts(flush("beside"));
+  const beside = flush("#beside");
   const besideChip = document.querySelector("#beside .k2-chip")!.getBoundingClientRect();
-  const alone = parts(flush("alone"));
   const rtlEdge = textBox(document.querySelector("#rtl > .k2-text")!).right;
-  const rtl = parts(flush("rtl"));
+  const factsEdge = textBox(document.querySelector("#facts .k2-fact-value")!).left;
+  const columnEdge = textBox(document.querySelector(".k2-scroll > .k2-text")!).left;
   return {
-    wrapped: {
-      // it stands on the line under the chips
-      ownLine: wrapped.box.top >= wrappedChip.bottom,
-      words: round(wrapped.first.left - edge),
-      before: round(wrapped.first.left - wrapped.box.left),
-      after: round(wrapped.box.right - wrapped.last.right),
-      reached: wrapped.reached && wrapped.reachedEnd,
-    },
+    wrapped: { ownLine: wrapped.box.top >= wrappedChip.bottom, ...ltr(wrapped, edge) },
     beside: {
       sameLine: beside.box.top < besideChip.bottom,
       gap: round(beside.first.left - besideChip.right),
       covers: round(besideChip.right - beside.box.left),
-      reached: beside.reached && beside.reachedEnd,
+      reached: beside.reached,
     },
-    alone: {
-      words: round(alone.first.left - edge),
-      before: round(alone.first.left - alone.box.left),
-      after: round(alone.box.right - alone.last.right),
-      reached: alone.reached && alone.reachedEnd,
-    },
-    rtl: {
-      words: round(rtlEdge - rtl.first.right),
-      before: round(rtl.box.right - rtl.first.right),
-      reached: rtl.reached && rtl.reachedEnd,
-    },
+    alone: ltr(flush("#alone"), edge),
+    nested: ltr(flush("#nested"), edge),
+    facts: ltr(flush("#facts"), factsEdge),
+    column: ltr(parts(document.querySelector<HTMLElement>(".k2-scroll > .k2-btn[data-flush]")!), columnEdge),
+    rtlAlone: rtl(flush("#rtl-alone"), rtlEdge),
+    rtlNested: rtl(flush("#rtl-nested"), rtlEdge),
   };
 };
+
+const onEdge = { words: 0, before: 8, after: 8, reached: true };
 
 for (const width of [1440, 390])
   test(`${width} px: a ghost button that starts a value has its words on the text edge and its surface 8 px past them`, async () => {
     const phone = width < 768;
-    const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
+    const context = await browser.newContext({ viewport: { width, height: 1000 }, isMobile: phone, hasTouch: phone });
     const page = await context.newPage();
     page.setDefaultTimeout(2000);
     const errors = pageErrors(page);
@@ -96,10 +125,14 @@ for (const width of [1440, 390])
       await page.waitForFunction(() => window.__k2Mounted === true);
       await settled(page);
       expect(await page.evaluate(measure)).toEqual({
-        wrapped: { ownLine: true, words: 0, before: 8, after: 8, reached: true },
+        wrapped: { ownLine: true, ...onEdge },
         beside: { sameLine: true, gap: 8, covers: 0, reached: true },
-        alone: { words: 0, before: 8, after: 8, reached: true },
-        rtl: { words: 0, before: 8, reached: true },
+        alone: onEdge,
+        nested: onEdge,
+        facts: onEdge,
+        column: onEdge,
+        rtlAlone: onEdge,
+        rtlNested: onEdge,
       });
       expect(errors).toEqual([]);
     } finally {
