@@ -771,6 +771,53 @@ describe("Grids v2 retention foundations", () => {
     }
   });
 
+  retentionTest("the guard reads the periods of every incarnation page, one statement per page, up to a later page's", async () => {
+    const id = await fixture();
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const store = opened.data.store;
+    // pages of one incarnation, in the catalog's order: the disabled period stands on the last of the three
+    const order = (await tableLifetimes(store)).entries;
+    expect(order).toHaveLength(3);
+    const last = order.at(-1)!;
+    expect((await setPolicy(id, order[0]!.name, { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+    expect((await setPolicy(id, last.name, { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+    expect((await setPolicy(id, last.name, { revision: 1, minimumDays: null }, caller)).ok).toBe(true);
+    const { input, deletedAt } = await trashBase(id);
+    const target = {
+      kind: "base" as const,
+      baseId: id,
+      deletion: { deletionId: input.deletionId, deletedAt: new Date(deletedAt).toISOString(), deletedBy: `account:${anna.id}` },
+      contents: async () => ({
+        entries: [
+          {
+            object: id,
+            createdAt: null,
+            complete: true,
+            tables: (page?: { after?: string }) => tableLifetimes(store, { after: page?.after, limit: 1 }),
+          },
+        ],
+        next: null,
+      }),
+    };
+    const meter = await meterSql();
+    try {
+      await sql.begin(async (tx) => {
+        await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+        const statements = await meter.during(async () => {
+          expect(await retentionBasePurgeGuard(target, { tx, caller })).toMatchObject({
+            ok: false,
+            error: { code: "RETENTION_POLICY_REQUIRED", status: 409 },
+          });
+        });
+        // holds and whether a policy exists, then the periods of each page of one
+        expect(statements).toHaveLength(1 + order.length);
+      });
+    } finally {
+      await meter.close();
+    }
+  });
+
   retentionTest("a base without holds or periods is deleted at once, decided in one statement without an inventory", async () => {
     installRetentionGuards();
     try {

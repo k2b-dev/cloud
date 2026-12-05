@@ -193,8 +193,9 @@ selected copy is held. Unrelated copies in that batch wait too; cleanup
 does not skip past a held copy to later candidates. An unbound or unavailable
 guard refuses restore with `PURGE_GUARD_UNAVAILABLE` (503) and preserves backups.
 Hold-free cleanup keeps its existing behavior; retention deadlines for backups
-follow separately. No binding authorizes audit-image erasure; record
-retention keeps its separate binding.
+follow separately. Selective erasure of audit images is not supported:
+removing a record keeps its images, and only deleting a base permanently
+removes them, with the whole base. Record retention keeps its separate binding.
 
 Destructive schema changes also check backup capacity under that lock before
 creating a copy. The budget permits three full objects (active base, previous
