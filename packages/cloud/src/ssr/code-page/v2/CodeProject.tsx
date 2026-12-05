@@ -53,6 +53,8 @@ type CodeProjectProps = {
   tabs?: CodeProjectTab[];
   /** The app's own entries in "…", after the platform's. */
   menu?: CodeProjectMenu;
+  /** The line under the name, such as "Postfach Kontakt · kontakt@druckerei.example"; without it the owner's type and name. */
+  context?: string;
 };
 
 /**
@@ -71,7 +73,17 @@ export default function CodeProject(props: CodeProjectProps) {
   return (
     <Switch>
       <Match when={props.data.state.kind === "ready" && (props.data.state as CodePageReady)}>
-        {(state) => <Ready data={props.data} state={state()} text={all} footer={props.footer} tabs={props.tabs} menu={props.menu} />}
+        {(state) => (
+          <Ready
+            data={props.data}
+            state={state()}
+            text={all}
+            footer={props.footer}
+            tabs={props.tabs}
+            menu={props.menu}
+            context={props.context}
+          />
+        )}
       </Match>
       <Match when={props.data.state.kind === "no-access"}>
         <div class="cp">
@@ -98,6 +110,26 @@ export default function CodeProject(props: CodeProjectProps) {
   );
 }
 
+/** Every `CodePageTab`, also the old addresses; an app tab may take none of them (`load.ts` reads the same list). */
+const PLATFORM_TAB_IDS: readonly CodePageTab[] = ["overview", "runs", "routes", "code", "rights", "versions", "secrets"];
+
+/**
+ * An app's tabs as the page accepts them: each `id` a short slug that names no platform tab and no other app tab, each
+ * `href` a path on this Cloud (`/…`, never `//host` or a scheme). Anything else is the app's mistake and fails loudly.
+ */
+export const checkedTabs = (tabs: readonly CodeProjectTab[] | undefined): readonly CodeProjectTab[] => {
+  const seen = new Set<string>();
+  for (const tab of tabs ?? []) {
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(tab.id) || PLATFORM_TAB_IDS.some((id) => id === tab.id))
+      throw new Error(`CodeProject tabs: "${tab.id}" is not a free tab id (a slug that names no platform tab)`);
+    if (seen.has(tab.id)) throw new Error(`CodeProject tabs: "${tab.id}" is listed twice`);
+    if (!/^\/(?![/\\])/.test(tab.href))
+      throw new Error(`CodeProject tabs: the href of "${tab.id}" must be a path that starts with one "/"`);
+    seen.add(tab.id);
+  }
+  return tabs ?? [];
+};
+
 /** The platform tab a tab value opens: the old addresses of versions and secrets open Files and Rights. */
 export const shownCodeTab = (tab: CodePageTab): Exclude<CodePageTab, "versions" | "secrets"> =>
   tab === "versions" ? "code" : tab === "secrets" ? "rights" : tab;
@@ -109,6 +141,7 @@ function Ready(props: {
   footer?: JSX.Element;
   tabs?: CodeProjectTab[];
   menu?: CodeProjectMenu;
+  context?: string;
 }) {
   const t = props.text.t;
   const v = props.text.v;
@@ -138,6 +171,7 @@ function Ready(props: {
   const name = () => (personal(props.data) ? props.data.owner.title : t().accountName({ name: props.data.owner.title }));
   // Under the name: whose Code this is, or the place it belongs to ("Postfach Kontakt").
   const context = () => {
+    if (props.context) return props.context;
     if (personal(props.data)) {
       const other = props.data.owner.runsAs;
       return !other ? v().contextYours : other.name ? v().contextOf({ name: other.name }) : v().contextShared;
@@ -195,36 +229,54 @@ function Ready(props: {
     ];
   };
   // The platform's five tabs, then the app's own; Files and Rights are for the people who may change the Code.
-  const hostTab = () => props.tabs?.find((tab) => tab.id === props.data.hostTab) ?? null;
+  const hostTab = () => checkedTabs(props.tabs).find((tab) => tab.id === props.data.hostTab) ?? null;
+  // The tab that is marked; the layout follows what is shown (`versions` stands under Files but scrolls as a page).
   const current = () => hostTab()?.id ?? shownCodeTab(props.data.tab);
+  const layout = () => (hostTab() ? "host" : props.data.tab === "versions" ? "versions" : current());
   const tabs = () => [
     { id: "overview", label: v().tabOverview, href: props.data.href },
     { id: "runs", label: v().tabRuns, href: withQuery(props.data.href, { tab: "runs" }) },
-    // Always with its number, also 0.
-    { id: "routes", label: v().tabRoutes, count: codeRoutes(state()).length, href: withQuery(props.data.href, { tab: "routes" }) },
+    // Always with its number, also 0; without a readable manifest no number at all.
+    {
+      id: "routes",
+      label: v().tabRoutes,
+      count: state().automations === null ? undefined : codeRoutes(state()).length,
+      href: withQuery(props.data.href, { tab: "routes" }),
+    },
     // A reader who follows an old versions link sees where it opened.
     ...(editor() || props.data.tab === "versions"
       ? [{ id: "code", label: v().tabFiles, count: state().fileCount ?? undefined, href: withQuery(props.data.href, { tab: "code" }) }]
       : []),
     ...(editor() ? [{ id: "rights", label: v().tabRights, href: withQuery(props.data.href, { tab: "rights" }) }] : []),
-    ...(props.tabs ?? []).map((tab) => ({ id: tab.id, label: tab.label, count: tab.count, href: tab.href, host: true })),
+    ...checkedTabs(props.tabs).map((tab) => ({ id: tab.id, label: tab.label, count: tab.count, href: tab.href, host: true })),
   ];
   let tabBar: HTMLElement | undefined;
+  // The fade at the end says "more to the right"; it goes once the last tab is in view.
+  const [more, setMore] = createSignal(false);
+  const measureMore = () => {
+    if (tabBar) setMore(tabBar.scrollLeft + tabBar.clientWidth < tabBar.scrollWidth - 1);
+  };
   // On a narrow pane the tabs scroll sideways: the open one comes into view before the fade at the end, without
   // moving the page itself (no `scrollIntoView`).
   onMount(() => {
     const open = tabBar?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!tabBar || !open || tabBar.scrollWidth <= tabBar.clientWidth) return;
-    const end = open.offsetLeft - tabBar.offsetLeft + open.offsetWidth;
-    const visible = tabBar.clientWidth * 0.85;
-    if (end > tabBar.scrollLeft + visible) tabBar.scrollLeft = end - visible;
+    if (tabBar && open && tabBar.scrollWidth > tabBar.clientWidth) {
+      const end = open.offsetLeft - tabBar.offsetLeft + open.offsetWidth;
+      const visible = tabBar.clientWidth * 0.85;
+      if (end > tabBar.scrollLeft + visible) tabBar.scrollLeft = end - visible;
+    }
+    measureMore();
+    if (!tabBar || typeof ResizeObserver !== "function") return;
+    const resize = new ResizeObserver(measureMore);
+    resize.observe(tabBar);
+    onCleanup(() => resize.disconnect());
   });
   const activate = () => {
     const version = state().waiting;
     if (version) void openActivationDialog({ data: props.data, state: state(), version, text: props.text });
   };
   return (
-    <div class="cp" data-tab={current()} data-step={props.data.tab === "runs" && state().runSelected ? "run" : undefined}>
+    <div class="cp" data-tab={layout()} data-step={props.data.tab === "runs" && state().runSelected ? "run" : undefined}>
       <header class="cp-head">
         <div class="cp-top">
           <div class="cp-title">
@@ -258,7 +310,7 @@ function Ready(props: {
         </div>
         <Facts state={state()} data={props.data} text={props.text} live={live} />
         <Problem state={state()} data={props.data} text={props.text} onActivate={activate} />
-        <nav class="cp-tabs" aria-label={v().tabsLabel} ref={tabBar}>
+        <nav class="cp-tabs" aria-label={v().tabsLabel} ref={tabBar} data-more={more() ? "" : undefined} onScroll={measureMore}>
           {tabs().map((tab) => (
             <a href={tab.href} aria-current={current() === tab.id ? "page" : undefined}>
               {tab.label}
@@ -328,6 +380,16 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
     if (!other) return v().runsAsYou;
     return other.name ? v().runsAsPerson({ name: other.name }) : v().runsAsOwner;
   };
+  // The server's count plus the runs that failed while the page is open (the live list is bounded); newest first.
+  const failures = () => {
+    const known = props.state.failures;
+    if (!known) return null;
+    const before = new Map((props.state.runs?.items ?? []).map((run) => [run.id, run.state]));
+    const fresh = props.live.runs().filter((run) => run.state === "failed" && before.get(run.id) !== "failed");
+    const newest = fresh[0];
+    if (!newest) return known;
+    return { count: known.count + fresh.length, latest: { id: newest.id, createdAt: newest.createdAt } };
+  };
   // "heute 8:00", "gestern 8:00", "02.12. 8:00": as the mockup writes the newest failure.
   const when = (iso: string) => {
     const yesterday = props.text.day(new Date(Date.parse(props.data.dates.now) - 86_400_000).toISOString());
@@ -369,7 +431,7 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
         <dd>{runsAs()}</dd>
       </div>
       {/* waits for C1: Core counts the failures of every Code; until then only a known count shows. */}
-      <Show when={props.state.failures}>
+      <Show when={failures()}>
         {(failures) => (
           <div>
             <dt>{v().factFailures}</dt>

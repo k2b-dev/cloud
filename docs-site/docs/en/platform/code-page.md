@@ -225,9 +225,14 @@ tinted head with the name and the place it belongs to, its facts and the tabs
 **Overview**, **Runs**, **Routes**, **Files** and **Rights**. The facts name
 whether the automations run, the active version and one that waits, whose
 rights the Code runs with, and **Failures, 7 days** with a link to the newest
-failed run. The phone keeps the automations and the failures. **Routes** always
-shows its number, also 0; **Files** shows how many files the active version
-has. Files and Rights appear only for people who may change the Code. Put it in
+failed run. Until Core counts failures per Code, the page counts the failed
+runs it loaded when they reach back seven days, adds runs that fail while it
+is open, and leaves the fact out when it cannot know. The phone keeps the
+automations and the failures. **Routes** always shows its number, also 0; when
+the manifest cannot be read, it shows an error with **Try again** and no
+number. **Files** shows how many files the active version has and links to
+**Versions**, the history of every version. Files and Rights appear only for
+people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
 list, the chosen run, the tree and the file scroll in themselves.
 
@@ -256,16 +261,22 @@ export default function StoreCodeV2(props: { code: CodePageData; history: JSX.El
 `tabs` adds the application's own tabs, any number, after the five platform
 tabs in the order given. Each has an `id`, a `label`, an optional `count`, its
 `href` and its `content`. The `id` is a short slug (lower-case letters, digits
-and `-`, at most 32 characters) that names no platform tab; a tab is open when
-the address's `?tab=` equals its `id`, and `loadCodePage` reports that value as
-`hostTab`. `menu` adds the application's own entries to **…** under its
+and `-`, at most 32 characters) that names no platform tab, and the `href` is a
+path on the same Cloud that starts with one `/`. `CodeProject` throws for a
+platform id, an id listed twice or any other `href`. A tab is open when the
+address's `?tab=` equals its `id`, and `loadCodePage` reports that value as
+`hostTab`. An application that keeps older addresses for its tab working may
+set `hostTab` on the data it passes itself; Mail does this for `?history=1`
+and `?catchUp=1`. `menu` adds the application's own entries to **…** under its
 heading, after **Pause automations**, **Run an automation now …**, **Copy
-pull command** and **Copy link**.
+pull command** and **Copy link**. `context` replaces the line under the name,
+which otherwise names the owner's type and name, for example with
+`"Mailbox Contact · contact@print.example"`.
 
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
-keep working: `?tab=versions` (also with `&version=<id>`) opens **Files** with
-the versions, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
+keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
+shows the versions, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
 with the secrets. The v1 `CodePage` keeps its Versions and Secrets tabs and
 opens `?tab=routes` as the overview and `?tab=rights` as the secrets. The view
 keeps the deeds of `CodePage`: switching on a waiting version, running an
