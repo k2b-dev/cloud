@@ -711,6 +711,23 @@ test("a plain field that is wrong shows an edge of 1 px inside in the colour of 
   });
 });
 
+test("in forced colours, which drop every shadow, a plain field keeps both edges as outlines: wrong dashed, focus solid", async () => {
+  const options: Options = { beforeHydrate: (page) => page.emulateMedia({ forcedColors: "active" }) };
+  await withPage({ value: "", plain: true, field: true, wrong: true }, options, async (page) => {
+    const frame = page.locator(".k2-codefield");
+    const edge = () =>
+      frame.evaluate((element) => {
+        const style = getComputedStyle(element, "::after");
+        return { style: style.outlineStyle, width: style.outlineWidth, offset: style.outlineOffset };
+      });
+    expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)).toBe(true);
+    expect(await edge()).toEqual({ style: "dashed", width: "1px", offset: "-1px" });
+    await area(page).focus();
+    await settled(page);
+    expect(await edge()).toEqual({ style: "solid", width: "2px", offset: "-2px" });
+  });
+});
+
 test("a host that gives every element a face keeps none inside the field: numbers, drawing, words and text field read in its mono face", async () => {
   await withPage({ value: "SELECT a\nFROM t", mistake: "t" }, {}, async (page) => {
     await page.addStyleTag({ content: "* { font-family: serif; }" });
