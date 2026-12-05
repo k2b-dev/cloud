@@ -432,7 +432,8 @@ test("a popup stands under the line of its place, at its column, in the top laye
     const line = await page.locator(".k2-codefield-text").nth(1).boundingBox();
     expect(Math.abs(box.x - word.left)).toBeLessThanOrEqual(1);
     expect(Math.abs(box.y - (line!.y + 21 + 4))).toBeLessThanOrEqual(1);
-    const id = await popup.getAttribute("id");
+    const id = await popup.getByRole("listbox").getAttribute("id");
+    expect(id).toBeTruthy();
     expect(await area(page).getAttribute("aria-controls")).toBe(id);
     expect(await area(page).getAttribute("aria-activedescendant")).toBe("suggestion-0");
     const options = page.locator('[data-k2-part="CodeField.popup"] [role=option]');
@@ -464,6 +465,114 @@ test("a popup stands under the line of its place, at its column, in the top laye
     expect(box.y + box.height).toBeLessThanOrEqual(line.y - 3);
   });
 });
+
+test("the popup's list holds its options alone, each with its icon and its word in mono; the foot under them reaches the popup's edges and describes the list", async () => {
+  const value = "SELECT a\nFROM tabelle";
+  await withPage({ value }, {}, async (page) => {
+    await area(page).focus();
+    await page.evaluate((at) => window.__code.setPopupAt(at), value.indexOf("tabelle"));
+    await settled(page);
+    const popup = page.locator('[data-k2-part="CodeField.popup"]');
+    const list = popup.getByRole("listbox");
+    expect(await list.evaluate((element) => [...element.children].map((child) => child.getAttribute("role")))).toEqual([
+      "option",
+      "option",
+      "option",
+    ]);
+    expect(
+      await list.locator("[role=option] .k2-mi-lead .k2-icon").evaluateAll((all) => all.map((icon) => icon.getAttribute("data-name"))),
+    ).toEqual(["math-function", "math-function", "math-function"]);
+    const faces = await list
+      .locator("[role=option]")
+      .first()
+      .evaluate((option) => ({
+        label: getComputedStyle(option.querySelector(".k2-mi-label")!).fontFamily.split(",")[0]!.replaceAll('"', ""),
+        detail: getComputedStyle(option.querySelector(".k2-mi-meta")!).fontFamily.split(",")[0]!.replaceAll('"', ""),
+      }));
+    expect(faces.label).toBe("Geist Mono");
+    expect(faces.detail).not.toBe("Geist Mono");
+    const foot = popup.locator(".k2-codefield-popfoot");
+    expect(await foot.textContent()).toBe("Funktionen · ↵ einsetzen · Esc schließen");
+    expect(await list.getAttribute("aria-describedby")).toBe(await foot.getAttribute("id"));
+    const look = await foot.evaluate((element) => ({
+      size: getComputedStyle(element).fontSize,
+      face: getComputedStyle(element).fontFamily.split(",")[0]!.replaceAll('"', ""),
+      line: getComputedStyle(element).borderTopWidth,
+    }));
+    expect(look.size).toBe("12px");
+    expect(look.face).not.toBe("Geist Mono");
+    expect(look.line).toBe("1px");
+    // under the last option, from one edge of the popup to the other (inside its hairline), and its last line at the foot
+    const outer = (await popup.boundingBox())!;
+    const box = (await foot.boundingBox())!;
+    const last = (await list.locator("[role=option]").last().boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(last.y + last.height);
+    expect(Math.abs(box.x - (outer.x + 1))).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.x + box.width - (outer.x + outer.width - 1))).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.y + box.height - (outer.y + outer.height - 1))).toBeLessThanOrEqual(1);
+  });
+});
+
+/** The contrast of two computed colours (`rgb(…)`), as WCAG counts it. */
+const contrast = (one: string, two: string) => {
+  const luminance = (colour: string) => {
+    const [r, g, b] = (colour.match(/[\d.]+/g) ?? []).slice(0, 3).map((part) => {
+      const value = Number(part) / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const [light, dark] = [luminance(one), luminance(two)].sort((a, b) => b - a);
+  return (light! + 0.05) / (dark! + 0.05);
+};
+
+test("a table's name stands in its own colour, apart from a string's and the text's, and both keep 4.5:1 on the field, light and dark", async () => {
+  expect(render({ value: query }).html).toMatch(/<span[^>]*class="k2-codefield-token" data-kind="table"[^>]*>kunden<\/span>/);
+  for (const dark of [false, true])
+    await withPage({ value: query }, {}, async (page) => {
+      if (dark) await page.evaluate(() => document.body.classList.add("dark"));
+      await settled(page);
+      const look = await page.evaluate(() => {
+        const colour = (selector: string) => getComputedStyle(document.querySelector(selector)!).color;
+        return {
+          table: colour(".k2-codefield-token[data-kind='table']"),
+          string: colour(".k2-codefield-token[data-kind='string']"),
+          text: colour(".k2-codefield-text"),
+          ground: getComputedStyle(document.querySelector(".k2-codefield")!).backgroundColor,
+        };
+      });
+      expect(new Set([look.table, look.string, look.text]).size).toBe(3);
+      expect(contrast(look.table, look.ground)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(look.string, look.ground)).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
+for (const width of [1440, 390])
+  test(`at ${width} px the foot stands inside the frame under the lines, past a line, in the interface's small type; its last part at the end`, async () => {
+    const value = "SELECT a\nFROM t";
+    await withPage({ value, foot: true }, { width }, async (page) => {
+      await page.evaluate((end) => window.__code.handle()?.setSelection(end), value.length);
+      await settled(page);
+      const foot = page.locator(".k2-codefield-foot");
+      expect(await foot.locator("span").allTextContents()).toEqual(["Nur lesen", "Zeile 2, Zeichen 7"]);
+      const look = await foot.evaluate((element) => ({
+        size: getComputedStyle(element).fontSize,
+        face: getComputedStyle(element).fontFamily.split(",")[0]!.replaceAll('"', ""),
+        line: getComputedStyle(element).borderTopWidth,
+      }));
+      expect(look.size).toBe("12px");
+      expect(look.face).not.toBe("Geist Mono");
+      expect(look.line).toBe("1px");
+      const frame = (await page.locator(".k2-codefield").boundingBox())!;
+      const scroll = (await page.locator(".k2-codefield-scroll").boundingBox())!;
+      const box = (await foot.boundingBox())!;
+      expect(Math.abs(box.y - (scroll.y + scroll.height))).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.y + box.height - (frame.y + frame.height - 1))).toBeLessThanOrEqual(1);
+      const [first, last] = [(await foot.locator("span").first().boundingBox())!, (await foot.locator("span").last().boundingBox())!];
+      expect(Math.abs(first.x - (box.x + 12))).toBeLessThanOrEqual(1);
+      expect(Math.abs(last.x + last.width - (box.x + box.width - 12))).toBeLessThanOrEqual(1);
+    });
+  });
 
 test("a host that gives every element a face keeps none inside the field: numbers, drawing, words and text field read in its mono face", async () => {
   await withPage({ value: "SELECT a\nFROM t", mistake: "t" }, {}, async (page) => {

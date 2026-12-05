@@ -117,6 +117,10 @@ describe("Grids v2 SQL console", () => {
         );
         // the first face of each list, without the quotes only Chromium writes
         expect(faces.map((face) => face.split(",")[0]!.replaceAll('"', ""))).toEqual(["Geist Mono", "Geist Mono", "Geist Mono"]);
+        // the base's tables in their own colour; the field's foot, inside its frame, says it only reads and where the caret is
+        expect(await tab.locator('.sq-ed .k2-codefield-token[data-kind="table"]').allInnerTexts()).toEqual(["rechnungen", "kunden"]);
+        const foot = tab.locator(".sq-ed .k2-codefield .k2-codefield-foot");
+        expect(await foot.locator("span").allInnerTexts()).toEqual(["Nur lesen", "Zeile 1, Zeichen 1"]);
         expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
         expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
         expect(calls).toEqual([]);
@@ -208,6 +212,11 @@ describe("Grids v2 SQL console", () => {
       const list = tab.getByRole("listbox");
       await list.waitFor();
       expect(await list.getByRole("option").first().innerText()).toContain("brutto");
+      // each name with its field type's symbol, and under them whose fields they are and the keys
+      expect(await list.getByRole("option").first().locator(".k2-icon").getAttribute("data-name")).toBe("currency-euro");
+      const foot = tab.locator('[data-k2-part="CodeField.popup"] .k2-codefield-popfoot');
+      expect(await foot.innerText()).toBe("Felder von rechnungen · ↵ einsetzen · Esc schließen");
+      expect(await list.getAttribute("aria-describedby")).toBe(await foot.getAttribute("id"));
       await shoot(tab, "sql-complete-1440");
       await area.press("Enter");
       expect(await area.inputValue()).toEndWith("AND r.brutto");

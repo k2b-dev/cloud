@@ -14,6 +14,8 @@ export type CodeFixtureProps = {
   field?: boolean;
   /** The app writes each finished text back in capitals, as an app that normalizes what was typed. */
   upper?: boolean;
+  /** A foot inside the frame: "Nur lesen" and where the caret stands. */
+  foot?: boolean;
 };
 
 declare global {
@@ -37,6 +39,7 @@ declare global {
 
 type Piece = { text: string; kind?: CodeTokenProps["kind"] };
 const KEYWORDS = new Set(["SELECT", "FROM", "WHERE", "AND", "OR", "ORDER", "BY", "LIMIT", "JOIN", "ON", "AS", "GROUP"]);
+const TABLES = new Set(["kunden", "tabelle"]);
 
 /** The pieces of one line, and whether a block comment is still open at its end. */
 export const tokens = (line: string, open: boolean): { pieces: Piece[]; open: boolean } => {
@@ -76,11 +79,13 @@ export const tokens = (line: string, open: boolean): { pieces: Piece[]; open: bo
           ? "number"
           : KEYWORDS.has(text)
             ? "keyword"
-            : /^[A-Za-z_]/.test(text) && rest[text.length] === "("
-              ? "function"
-              : /^[=<>!+\-*/,;().]$/.test(text)
-                ? "operator"
-                : undefined;
+            : TABLES.has(text)
+              ? "table"
+              : /^[A-Za-z_]/.test(text) && rest[text.length] === "("
+                ? "function"
+                : /^[=<>!+\-*/,;().]$/.test(text)
+                  ? "operator"
+                  : undefined;
     push(text, kind);
     at += text.length;
   }
@@ -134,6 +139,14 @@ export const Fixture = (props: CodeFixtureProps) => {
           readOnly={props.readOnly}
           markedLine={props.marked}
           describedBy="code-error"
+          foot={
+            props.foot ? (
+              <>
+                <span>Nur lesen</span>
+                <span>{`Zeile ${caret()?.line ?? 1}, Zeichen ${caret()?.column ?? 1}`}</span>
+              </>
+            ) : undefined
+          }
           ref={(made) => {
             handle = made;
           }}
@@ -155,12 +168,18 @@ export const Fixture = (props: CodeFixtureProps) => {
               : {
                   at: popupAt()!,
                   active: `suggestion-${active()}`,
+                  foot: (
+                    <>
+                      <b>Funktionen</b> · ↵ einsetzen · Esc schließen
+                    </>
+                  ),
                   content: (
                     <For each={suggestions}>
                       {(word, index) => (
                         <CodeField.Option
                           id={`suggestion-${index()}`}
                           label={word}
+                          icon="math-function"
                           detail="Funktion"
                           active={index() === active()}
                           onChoose={() => {
