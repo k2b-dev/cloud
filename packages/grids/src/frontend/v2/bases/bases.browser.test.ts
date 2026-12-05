@@ -248,6 +248,12 @@ describe("Grids v2 › bases", () => {
       await dialog.getByRole("button", { name: "Anlegen" }).click();
       await dialog.getByText("Die Base hat sich inzwischen geändert.", { exact: false }).waitFor();
       expect(calls.map((call) => call.body)).toEqual([{ version: 12, name: "Lieferanten" }]);
+      // closed, the address no longer asks for the dialog: a reload shows the home without it
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      await tab.waitForURL(`${origin}${HOME}`);
+      await tab.reload();
+      await tab.getByRole("button", { name: /^Base wechseln/ }).waitFor();
+      expect(await dialog.count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

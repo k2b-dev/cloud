@@ -39,6 +39,14 @@ export default function BaseHome(props: BaseHomeProps) {
   const t = () => basesMessages.resolve([locale()]).t;
   const [creating, setCreating] = createSignal(props.create === true && base().permission === "admin");
   const manages = () => base().permission === "admin";
+  // the address asks for the dialog only while it is open: closed, a reload no longer opens it
+  const keepCreating = (open: boolean) => {
+    setCreating(open);
+    const url = new URL(location.href);
+    if (open || url.searchParams.get("new") !== "table") return;
+    url.searchParams.delete("new");
+    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  };
 
   const ask = () => {
     if (props.assistant) openPanel(props.assistant.provider);
@@ -123,7 +131,7 @@ export default function BaseHome(props: BaseHomeProps) {
           />
         </Canvas>
       </Pane>
-      <CreateTableDialog base={base()} open={creating()} onOpenChange={setCreating} />
+      <CreateTableDialog base={base()} open={creating()} onOpenChange={keepCreating} />
     </GridsV2Frame>
   );
 }
