@@ -325,7 +325,7 @@ export function SecretBindingDialog(props: DialogProps & { secret: CodePageSecre
         <ValueField t={t} value={value()} onInput={setValue} error={errors().value} hint={t.secretValueAgain} />
       </form>
       <Show when={changed() !== null && changed() !== old()}>
-        <ul class="cp-diff cp-mono" aria-label={t.secretChangeBinding}>
+        <ul class="cp-diff" aria-label={t.secretChangeBinding}>
           <li>
             <span class="cp-pm" data-kind="remove" aria-hidden="true">
               −
