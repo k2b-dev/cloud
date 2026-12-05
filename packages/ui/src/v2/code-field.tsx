@@ -84,6 +84,12 @@ export type CodeFieldProps = {
   line?: (text: string, index: number) => JSX.Element;
   /** The line (from 1, as `onCaret` counts) whose number stands in the colour of an error, such as a failed query's. */
   markedLine?: number;
+  /**
+   * The field is the area it stands in, without its own frame: no edge, corners or card, from one side of its place to
+   * the other, such as a console whose page is the editor. The place draws the lines around it. A focused field shows
+   * its edge inside, in the colour of focus; a wrong one, in the colour of an error.
+   */
+  plain?: boolean;
   /** The lines the field shows at least: 3 by default. */
   rows?: number;
   /** The lines it grows to with its text before it scrolls: 18 by default. */
@@ -401,6 +407,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
       data-k2-part="CodeField"
       data-invalid={field?.invalid ? "" : undefined}
       data-readonly={props.readOnly ? "" : undefined}
+      data-plain={props.plain ? "" : undefined}
       // code reads from left to right, also on a page that reads from the right
       dir="ltr"
       style={custom({

@@ -360,9 +360,9 @@ test("a record whose head scrolls away keeps its way back, with the head's deeds
 test("a page whose pane brings its own head puts its way back into the phone bar: one bar, the head right below", async () => {
   const page = await open({ code: true });
   try {
+    await page.locator(".layout-header-title").waitFor({ state: "hidden" });
     expect(await barRow(page)).toEqual(["Code at 8", "Search at 314", "Open apps at 350"]);
     expect(await cardTop(page)).toBe(0);
-    expect(await page.locator(".layout-header-title").isVisible()).toBe(false);
     expect(await page.getByRole("link", { name: "Code", exact: true }).count()).toBe(1);
     // The page's head starts right below the bar's row: no second row between them.
     const back = await page.locator('[data-k2-part="Back"]').boundingBox();
