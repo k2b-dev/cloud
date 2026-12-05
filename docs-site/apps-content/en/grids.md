@@ -46,6 +46,18 @@ to include the invented example records. Existing bases keep their data and
 configuration when a template changes. See [Grids v2 base templates](/en/docs/reference/grids-v2-templates)
 for the request and invoice model.
 
+### Query a Grids v2 base with SQL
+
+Open **SQL console** in a base's navigation to read its tables with SQL. The
+console only reads: anyone who can see the base can run a query, and no query
+changes data. Each table appears under its own name with its fields in
+display order. Trashed records are left out. A query runs for at most 30
+seconds and returns at most 1 MB; a larger result is cut and says so. Save a
+query under a name to run it again later. The console also keeps your last
+50 runs. Saved queries and runs are visible only to you. See
+[Grids v2 SQL console](/en/docs/reference/grids-v2-sql) for the request and
+the problem codes.
+
 Grids resources use six-character public IDs in URLs, API and CLI responses,
 relations, workflow results, and live updates. Database UUIDs stay internal.
 Cloud account/group identities and operational audit IDs use their own

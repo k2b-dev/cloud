@@ -4,6 +4,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { crowded, EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
+import { beyondConsole, sqlConsoleFixture } from "./_fixtures/sql";
 import { largeTrashFixture, TRASH_TABLE, trashFixture } from "./_fixtures/trash";
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
@@ -16,6 +17,7 @@ import RulesScreen, { type RulesScreenProps } from "./config/RulesScreen";
 import { v2Messages } from "./messages";
 import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
 import RecordScreen, { type RecordScreenProps } from "./record/RecordScreen";
+import SqlConsole from "./sql/SqlConsole";
 import TableScreen, { type TableScreenProps } from "./table/TableScreen";
 import TrashScreen from "./trash/TrashScreen";
 
@@ -34,6 +36,10 @@ const stored = found && params.has("viele") ? crowded(found) : found;
 const base = stored && params.get("as") === "read" ? { ...stored, permission: "read" as const } : stored;
 const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
 const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefined;
+// the console's data, read once as the server would send it
+const sqlData = params.has("jenseits")
+  ? beyondConsole()
+  : sqlConsoleFixture({ empty: params.has("empty"), open: !params.has("draft"), worst: params.has("worst") });
 // The table and record pages read a real engine in the test (_fixtures/werkstatt-engine.ts): it serves their props.
 const records =
   baseId === WERKSTATT.id && tableId !== undefined && tableId !== "einstellungen" && tableId !== "-" && area !== "konfiguration";
@@ -69,6 +75,8 @@ render(
           after={params.get("after") ?? undefined}
           timeZone={FIXTURE_TIME_ZONE}
         />
+      ) : base && tableId === "-" && area === "sql" ? (
+        <SqlConsole base={base} bases={SWITCHER} data={sqlData} />
       ) : view && rulesTab ? (
         <RulesScreen base={WERKSTATT} {...(view as Omit<RulesScreenProps, "base">)} />
       ) : view && area === undefined ? (
