@@ -2,86 +2,27 @@ import { documentNavigate, refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, NoticeCard, Placeholder, prompts, TextInput, toast, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
-import { z } from "zod";
 import { secretCheck as checkDestination, valueAllowed, writeSecret } from "../../browser/code-secrets";
-import { invokeCapabilityWithDataSchema } from "../../capabilities/client";
-import { CodeSecretBindingSchema, CodeSecretNameSchema } from "../../contracts/code-secrets";
+import { CodeSecretNameSchema } from "../../contracts/code-secrets";
 import { Failed } from "./CodeRuns";
 import type { CodePageData, CodePageReady, CodePageSecret } from "./data";
 import { type CodePageMessages, codePageMessages } from "./messages";
 import { Island, Quiet, Row, Status } from "./page-kit";
-
-/** The list shows this many secrets before "Show n more". */
-export const SECRET_ROWS = 6;
-
-/** Same-origin Core routes the CLI uses too; a check against a Runner may outlast an ordinary capability call. */
-const authoring = async <T extends z.ZodType>(
-  command: "secretCheck" | "resubmit",
-  body: unknown,
-  schema: T,
-): Promise<{ ok: true; data: z.output<T> } | { ok: false; status: number | null }> => {
-  try {
-    const response = await fetch(`/api/code/authoring/${command}`, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) return { ok: false, status: response.status };
-    const parsed = schema.safeParse(await response.json());
-    return parsed.success ? { ok: true, data: parsed.data } : { ok: false, status: null };
-  } catch {
-    return { ok: false, status: null };
-  }
-};
-const SubmittedSchema = z.object({ submission: z.object({ version: z.object({ number: z.number() }) }) });
-const DeletedSchema = z.object({ deleted: z.boolean() });
-
-const pageUrl = (data: CodePageData, params: Record<string, string>) =>
-  `${data.href}?${new URLSearchParams({ tab: "secrets", ...params }).toString()}`;
-
-/** Accepts a trailing slash and upper case in a host, since the stored form is exact. */
-const normalizedOrigin = (text: string) => {
-  try {
-    const url = new URL(text.trim());
-    return url.pathname === "/" && !url.search && !url.hash ? url.origin : text.trim();
-  } catch {
-    return text.trim();
-  }
-};
-type BindingDraft = { origin: string; path: string; header: string };
-type Binding = z.output<typeof CodeSecretBindingSchema>;
-type BindingErrors = Partial<Record<keyof BindingDraft, string>>;
-const parseBinding = (draft: BindingDraft) =>
-  CodeSecretBindingSchema.safeParse({
-    origin: normalizedOrigin(draft.origin),
-    pathPrefix: draft.path.trim(),
-    headers: draft.header
-      .split(",")
-      .map((name) => name.trim().toLowerCase())
-      .filter(Boolean),
-  });
-const bindingErrors = (draft: BindingDraft, t: CodePageMessages): BindingErrors => {
-  const parsed = parseBinding(draft);
-  if (parsed.success) return {};
-  const fields = new Set(parsed.error.issues.map((issue) => issue.path[0]));
-  return {
-    origin: fields.has("origin") ? t.secretOriginFormat : undefined,
-    path: fields.has("pathPrefix") ? t.secretPathInvalid : undefined,
-    header: fields.has("headers") ? t.secretHeaderInvalid : undefined,
-  };
-};
-
-const writeFailure = (status: number, t: CodePageMessages) =>
-  status === 409 ? t.secretNameTaken : status === 403 ? t.secretSetRefused : status >= 500 ? t.secretSetUnknown : t.secretSetFailed;
-
-/** A changed destination reaches a version only by submitting one; the outcome shows on the reloaded page. */
-const submitAndShow = async (data: CodePageData, state: CodePageReady, name: string) => {
-  const latest = state.secrets?.latest;
-  if (!latest) return documentNavigate(pageUrl(data, { secret: name, notice: "saved" }));
-  const submitted = await authoring("resubmit", { codeId: state.code.id, baseVersionId: latest.id }, SubmittedSchema);
-  documentNavigate(pageUrl(data, { secret: name, notice: submitted.ok ? "submitted" : "submit-failed" }));
-};
+import {
+  type Binding,
+  type BindingDraft,
+  type BindingErrors,
+  bindingErrors,
+  bindingLine,
+  deleteSecret,
+  secretPageUrl as pageUrl,
+  parseBinding,
+  resubmitLatest,
+  SECRET_ROWS,
+  secretAddress,
+  submitAndShow,
+  writeFailure,
+} from "./secret-writes";
 
 function ValueField(props: { t: CodePageMessages; value: string; onInput: (value: string) => void; error?: string; hint?: string }) {
   return (
@@ -157,7 +98,7 @@ function NewBindingNote(props: { t: CodePageMessages; state: CodePageReady }) {
   );
 }
 
-export function CreateDialog(props: { data: CodePageData; state: CodePageReady; t: CodePageMessages; close: () => void }) {
+function CreateDialog(props: { data: CodePageData; state: CodePageReady; t: CodePageMessages; close: () => void }) {
   const t = props.t;
   const [name, setName] = createSignal("");
   const [draft, setDraft] = createSignal<BindingDraft>({ origin: "", path: "/", header: "Authorization" });
@@ -334,10 +275,10 @@ function BindingEditor(props: {
   const [refused, setRefused] = createSignal<string | null>(null);
   const [failure, setFailure] = createSignal<string | null>(null);
   const parsed = createMemo(() => parseBinding(draft()));
-  const old = () => `${props.secret.origin}${props.secret.pathPrefix} · ${props.secret.headers.join(", ")}`;
+  const old = () => bindingLine(props.secret);
   const changed = () => {
     const binding = parsed();
-    return binding.success ? `${binding.data.origin}${binding.data.pathPrefix} · ${binding.data.headers.join(", ")}` : null;
+    return binding.success ? bindingLine(binding.data) : null;
   };
   const next = () => (props.state.secrets?.latest ? props.state.secrets.latest.number + 1 : null);
   // Cancelling during the address check stops the write.
@@ -423,7 +364,7 @@ function BindingEditor(props: {
 }
 
 /** One secret: where its value may go, whether one is stored, and what the person can do with it. */
-export type SecretRowProps = {
+type SecretRowProps = {
   data: CodePageData;
   state: CodePageReady;
   secret: CodePageSecret;
@@ -432,16 +373,9 @@ export type SecretRowProps = {
 };
 
 /** What a secret's row offers: its address in words, enter or replace its value, change its URL, delete it. */
-export function secretActions(props: SecretRowProps) {
+function secretActions(props: SecretRowProps) {
   const t = () => props.t;
-  const address = () => {
-    try {
-      const url = new URL(props.secret.origin);
-      return `${url.host}${props.secret.pathPrefix === "/" ? "" : props.secret.pathPrefix}`;
-    } catch {
-      return `${props.secret.origin}${props.secret.pathPrefix}`;
-    }
-  };
+  const address = () => secretAddress(props.secret);
   const askValue = () =>
     void prompts.dialog<void>(
       (close) => <ValueDialog data={props.data} state={props.state} secret={props.secret} t={t()} close={() => close()} />,
@@ -459,18 +393,7 @@ export function secretActions(props: SecretRowProps) {
     );
   const removal = mutation.create({
     mutation: async () => {
-      const result = await invokeCapabilityWithDataSchema(
-        {
-          appId: "core",
-          capabilityId: "code.secret.delete",
-          kind: "action",
-          target: { type: "core.code", id: props.state.code.id },
-          input: { name: props.secret.name, binding_revision: props.secret.binding_revision },
-          idempotencyKey: crypto.randomUUID(),
-        },
-        DeletedSchema,
-      );
-      if (!result.ok) {
+      if (!(await deleteSecret(props.state, props.secret))) {
         toast.error(t().secretDeleteFailed, { title: t().secretDeleteFailedTitle });
         return;
       }
@@ -553,18 +476,15 @@ function SecretRow(props: SecretRowProps) {
 }
 
 /** What just happened to a secret, from the URL, so a reload keeps it; "unclear" offers only "Check state". */
-export function SecretNotice(props: { data: CodePageData; state: CodePageReady; t: CodePageMessages; secret: CodePageSecret | null }) {
+function SecretNotice(props: { data: CodePageData; state: CodePageReady; t: CodePageMessages; secret: CodePageSecret | null }) {
   const t = () => props.t;
   const notice = () => props.state.secrets?.notice ?? null;
   const resubmit = mutation.create({
     mutation: async () => {
-      const latest = props.state.secrets?.latest;
-      if (!latest || !props.secret) return;
-      const submitted = await authoring("resubmit", { codeId: props.state.code.id, baseVersionId: latest.id }, SubmittedSchema);
-      if (!submitted.ok) {
-        toast.error(submitted.status === 409 ? t().secretSubmitConflict : t().secretSubmitFailed, {
-          title: t().secretSubmitFailedTitle,
-        });
+      if (!props.state.secrets?.latest || !props.secret) return;
+      const failure = await resubmitLatest(props.state);
+      if (failure) {
+        toast.error(failure === "conflict" ? t().secretSubmitConflict : t().secretSubmitFailed, { title: t().secretSubmitFailedTitle });
         return;
       }
       documentNavigate(pageUrl(props.data, { secret: props.secret.name, notice: "submitted" }));
