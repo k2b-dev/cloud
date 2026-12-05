@@ -58,6 +58,22 @@ const serve = async (tab: Page) => {
       });
     }
     if (path === "/runs") return route.fulfill({ json: sqlConsoleFixture().runs });
+    if (path === "/saved" && request.method() === "GET")
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: "9c7e1f20-3a4b-4c5d-8e6f-000000000098",
+              name: "Seite zwei",
+              sql: "SELECT 2",
+              rows: null,
+              updatedAt: "2026-11-30T08:00:00.000Z",
+            },
+          ],
+          total: 40,
+          next: null,
+        },
+      });
     if (path === "/saved" && request.method() === "POST")
       return route.fulfill({
         json: { id: "9c7e1f20-3a4b-4c5d-8e6f-000000000099", rows: null, ...body, updatedAt: "2026-11-30T09:42:00.000Z" },
@@ -230,6 +246,10 @@ describe("Grids v2 SQL console", () => {
             .getByText(/^Gemerkt/)
             .click();
           await shoot(tab, "sql-worst-saved-1440");
+          // a list longer than one page ends in "load more", which appends the next page
+          await tab.getByRole("button", { name: "Weitere laden" }).click();
+          await tab.getByText("Seite zwei").waitFor();
+          expect(await tab.getByRole("button", { name: "Weitere laden" }).count()).toBe(0);
         }
         expect(await axeViolations(tab)).toEqual([]);
         expect(errors).toEqual([]);

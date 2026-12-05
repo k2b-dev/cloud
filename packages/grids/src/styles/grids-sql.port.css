@@ -747,6 +747,10 @@
   margin: 0 auto;
   max-width: 240px;
 }
+/* a list longer than one page ends in its "load more" button, at the list's text edge */
+.sq-more {
+  padding: 8px 10px;
+}
 .sq-none {
   margin: 0;
   padding: 12px 18px;

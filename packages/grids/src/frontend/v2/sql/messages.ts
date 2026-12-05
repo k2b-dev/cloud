@@ -17,7 +17,9 @@ const problemEn = (p: SqlProblem): string => {
     case "one_statement":
       return "The console runs one query at a time.";
     case "internal":
-      return `“${name}” is not a table of the base. The console reads its tables, without trash and history.`;
+      return p.name
+        ? `“${name}” is not a table of the base. The console reads its tables, without trash and history.`
+        : "The query reads something that is not a table of the base. The console reads its tables, without trash and history.";
     case "unknown_table":
       return `There is no table “${name}”.`;
     case "unknown_column":
@@ -32,6 +34,8 @@ const problemEn = (p: SqlProblem): string => {
       return "One row alone is larger than 1 MB. Select fewer or shorter columns.";
     case "timeout":
       return "The query took longer than 30 s. Narrow it down with WHERE or LIMIT.";
+    case "too_complex":
+      return "The query is too complex to check. Split it up or write it more simply.";
     default:
       return p.detail ? `SQLite says: ${p.detail}` : "The query did not run.";
   }
@@ -48,7 +52,9 @@ const problemDe = (p: SqlProblem): string => {
     case "one_statement":
       return "Die Konsole führt eine Abfrage auf einmal aus.";
     case "internal":
-      return `„${name}“ ist keine Tabelle der Base. Die Konsole liest ihre Tabellen, ohne Papierkorb und Verlauf.`;
+      return p.name
+        ? `„${name}“ ist keine Tabelle der Base. Die Konsole liest ihre Tabellen, ohne Papierkorb und Verlauf.`
+        : "Die Abfrage liest etwas, das keine Tabelle der Base ist. Die Konsole liest ihre Tabellen, ohne Papierkorb und Verlauf.";
     case "unknown_table":
       return `Die Tabelle „${name}“ gibt es nicht.`;
     case "unknown_column":
@@ -63,6 +69,8 @@ const problemDe = (p: SqlProblem): string => {
       return "Schon eine Zeile ist größer als 1 MB. Wähle weniger oder kürzere Spalten.";
     case "timeout":
       return "Die Abfrage brauchte länger als 30 s. Schränke sie mit WHERE oder LIMIT ein.";
+    case "too_complex":
+      return "Die Abfrage ist zu verschachtelt, um sie zu prüfen. Teile sie auf oder schreib sie einfacher.";
     default:
       return p.detail ? `SQLite meldet: ${p.detail}` : "Die Abfrage lief nicht.";
   }
@@ -153,6 +161,8 @@ export const sqlMessages = i18n.define({
       historyTitle: "Your last 50 runs",
       historyText: "Only you see them. A click loads the query into the editor without running it.",
       historyEmpty: "No runs yet.",
+      loadMore: "Load more",
+      moreFailed: "The list could not be loaded. Try again.",
       runRows: ({ rows, ms, cut }: { rows: number; ms: number; cut: "bytes" | "time" | null }) =>
         cut === "bytes"
           ? `${rowsEn(rows)} · cut at 1 MB`
@@ -234,6 +244,8 @@ export const sqlMessages = i18n.define({
       historyTitle: "Deine letzten 50 Läufe",
       historyText: "Nur du siehst sie. Ein Klick lädt die Abfrage in den Editor, ohne sie auszuführen.",
       historyEmpty: "Noch keine Läufe.",
+      loadMore: "Weitere laden",
+      moreFailed: "Die Liste ließ sich nicht laden. Versuch es noch einmal.",
       runRows: ({ rows, ms, cut }: { rows: number; ms: number; cut: "bytes" | "time" | null }) =>
         cut === "bytes"
           ? `${rowsDe(rows)} · bei 1 MB abgeschnitten`

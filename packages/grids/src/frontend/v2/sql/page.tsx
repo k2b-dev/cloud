@@ -6,7 +6,7 @@ import type { BaseCaller } from "../../../v2/access";
 import { getBase, listBases, openEngine } from "../../../v2/bases";
 import { listRuns, listSaved } from "../../../v2/sql";
 import { v2Messages } from "../messages";
-import { firstText } from "./model";
+import { firstText, listOf, type SavedSql, type SqlRun } from "./model";
 import SqlConsole from "./SqlConsole.island";
 import { sqlTables } from "./tables";
 
@@ -28,10 +28,10 @@ export default ssr<AuthContext>(async (c) => {
   ]);
   if (!engine.ok) return ssr.error(c, engine.error.status);
   const tables = sqlTables(engine.data.schema.tables);
-  const savedList = saved.ok ? saved.data : [];
-  const runList = runs.ok ? runs.data : [];
+  const savedList = saved.ok ? saved.data : listOf<SavedSql>([]);
+  const runList = runs.ok ? runs.data : listOf<SqlRun>([]);
   const asked = z.string().uuid().safeParse(c.req.query("q"));
-  const open = asked.success ? savedList.find((item) => item.id === asked.data) : undefined;
+  const open = asked.success ? savedList.items.find((item) => item.id === asked.data) : undefined;
   const user = c.get("user");
   const assistant = user
     ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
@@ -49,7 +49,7 @@ export default ssr<AuthContext>(async (c) => {
           saved: savedList,
           runs: runList,
           open: open?.id ?? null,
-          text: firstText(tables, open, runList),
+          text: firstText(tables, open, runList.items),
           assistant: assistant ? { provider: assistant.id, label: assistant.label } : null,
           now: new Date().toISOString(),
           timeZone: getDateConfig(c).timeZone ?? "UTC",

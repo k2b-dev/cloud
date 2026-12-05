@@ -1,6 +1,6 @@
 import { hc } from "hono/client";
 import type v2BasesApi from "../../../api/v2-bases";
-import type { SavedSql, SqlOutcome, SqlRun } from "./model";
+import type { SavedSql, SqlList, SqlOutcome, SqlRun } from "./model";
 
 const client = hc<typeof v2BasesApi>("/api/grids/v2/bases");
 
@@ -27,10 +27,15 @@ export const sqlApi = {
     if (!response.ok) return failed(response);
     return (await response.json()) as SqlOutcome;
   },
-  runs: async (base: string): Promise<SqlRun[]> => {
-    const response = await client[":id"].sql.runs.$get({ param: { id: base } });
+  runs: async (base: string, after = 0): Promise<SqlList<SqlRun>> => {
+    const response = await client[":id"].sql.runs.$get({ param: { id: base }, query: { after: String(after) } });
     if (!response.ok) return failed(response);
-    return (await response.json()) as SqlRun[];
+    return (await response.json()) as SqlList<SqlRun>;
+  },
+  saved: async (base: string, after: number): Promise<SqlList<SavedSql>> => {
+    const response = await client[":id"].sql.saved.$get({ param: { id: base }, query: { after: String(after) } });
+    if (!response.ok) return failed(response);
+    return (await response.json()) as SqlList<SavedSql>;
   },
   save: async (base: string, input: { name: string; sql: string; rows?: number | null }): Promise<SavedSql> => {
     const response = await client[":id"].sql.saved.$post({ param: { id: base }, json: input });

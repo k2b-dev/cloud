@@ -85,8 +85,11 @@ export default function SqlConsole(props: SqlConsoleProps) {
   const yesterday = () => t().yesterday;
 
   const [text, setText] = createSignal(props.data.text);
-  const [saved, setSaved] = createSignal<SavedSql[]>(props.data.saved);
-  const [runs, setRuns] = createSignal<SqlRun[]>(props.data.runs);
+  const [saved, setSaved] = createSignal<SavedSql[]>(props.data.saved.items);
+  const [savedTotal, setSavedTotal] = createSignal(props.data.saved.total);
+  const [savedNext, setSavedNext] = createSignal(props.data.saved.next);
+  const [runs, setRuns] = createSignal<SqlRun[]>(props.data.runs.items);
+  const [runsNext, setRunsNext] = createSignal(props.data.runs.next);
   const [openId, setOpenId] = createSignal<string | null>(props.data.open);
   const [fresh, setFresh] = createSignal<string | null>(null);
   const [shown, setShown] = createSignal<Shown>(null);
@@ -141,7 +144,14 @@ export default function SqlConsole(props: SqlConsoleProps) {
     try {
       const outcome = await sqlApi.run(props.data.baseId, text(), controller.signal);
       setShown(outcome);
-      sqlApi.runs(props.data.baseId).then(setRuns, () => undefined);
+      sqlApi.runs(props.data.baseId).then(
+        (page) =>
+          batch(() => {
+            setRuns(page.items);
+            setRunsNext(page.next);
+          }),
+        () => undefined,
+      );
     } catch (error) {
       if (controller.signal.aborted) setShown(null);
       else
@@ -173,6 +183,7 @@ export default function SqlConsole(props: SqlConsoleProps) {
       const made = await sqlApi.save(props.data.baseId, { name: name().trim(), sql: text(), rows: rowsOfShown() });
       batch(() => {
         setSaved((all) => [made, ...all]);
+        setSavedTotal((n) => n + 1);
         setFresh(made.id);
         setNaming(false);
         setSide("saved");
@@ -202,14 +213,44 @@ export default function SqlConsole(props: SqlConsoleProps) {
       toast(t().saveFailed, { status: "bad" });
       return;
     }
-    setSaved((all) => all.filter((one) => one.id !== item.id));
+    batch(() => {
+      setSaved((all) => all.filter((one) => one.id !== item.id));
+      setSavedTotal((n) => n - 1);
+    });
     if (openId() === item.id) remember(null);
     toast(t().deleted({ name: item.name }), {
       undo: async () => {
         const back = await sqlApi.save(props.data.baseId, { name: item.name, sql: item.sql, rows: item.rows });
-        setSaved((all) => [back, ...all]);
+        batch(() => {
+          setSaved((all) => [back, ...all]);
+          setSavedTotal((n) => n + 1);
+        });
       },
     });
+  };
+
+  // a list comes in pages within a byte budget: the next page follows on request, without entries already shown
+  const more = async (which: "saved" | "runs") => {
+    const after = which === "saved" ? savedNext() : runsNext();
+    if (after === null) return;
+    try {
+      if (which === "saved") {
+        const page = await sqlApi.saved(props.data.baseId, after);
+        batch(() => {
+          setSaved((all) => [...all, ...page.items.filter((item) => !all.some((one) => one.id === item.id))]);
+          setSavedNext(page.next);
+          setSavedTotal(page.total);
+        });
+      } else {
+        const page = await sqlApi.runs(props.data.baseId, after);
+        batch(() => {
+          setRuns((all) => [...all, ...page.items.filter((item) => !all.some((one) => one.id === item.id))]);
+          setRunsNext(page.next);
+        });
+      }
+    } catch {
+      toast(t().moreFailed, { status: "bad" });
+    }
   };
 
   const load = (sql: string, id: string | null) => {
@@ -687,6 +728,13 @@ export default function SqlConsole(props: SqlConsoleProps) {
             </Show>
           )}
         </For>
+        <Show when={savedNext() !== null}>
+          <div class="sq-more">
+            <Button variant="ghost" icon="chevron-down" onClick={() => void more("saved")}>
+              {t().loadMore}
+            </Button>
+          </div>
+        </Show>
         <div class="sq-acc">
           <b>
             <Icon name="lock" />
@@ -713,6 +761,13 @@ export default function SqlConsole(props: SqlConsoleProps) {
             </button>
           )}
         </For>
+        <Show when={runsNext() !== null}>
+          <div class="sq-more">
+            <Button variant="ghost" icon="chevron-down" onClick={() => void more("runs")}>
+              {t().loadMore}
+            </Button>
+          </div>
+        </Show>
       </Show>
       <div class="sq-acc">
         <b>
@@ -788,7 +843,7 @@ export default function SqlConsole(props: SqlConsoleProps) {
                 label={t().sideTabs}
                 items={[
                   { label: t().tables, count: props.data.tables.length, current: side() === "tables", onClick: () => setSide("tables") },
-                  { label: t().saved, count: saved().length, current: side() === "saved", onClick: () => setSide("saved") },
+                  { label: t().saved, count: savedTotal(), current: side() === "saved", onClick: () => setSide("saved") },
                   { label: t().history, current: side() === "history", onClick: () => setSide("history") },
                 ]}
               />

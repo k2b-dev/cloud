@@ -1,4 +1,4 @@
-import type { SqlConsoleData, SqlFieldInfo, SqlOutcome, SqlTableInfo } from "../sql/model";
+import { listOf, type SqlConsoleData, type SqlFieldInfo, type SqlOutcome, type SqlTableInfo } from "../sql/model";
 import { FIXTURE_NOW, FIXTURE_TIME_ZONE, WERKSTATT_BASE } from "./bases";
 
 const stamps: SqlFieldInfo[] = ["created_at", "created_by", "updated_at", "updated_by", "revision"].map((name) => ({
@@ -125,8 +125,8 @@ export const sqlConsoleFixture = (options: { empty?: boolean; open?: boolean; wo
     baseId: WERKSTATT_BASE.id,
     baseName: WERKSTATT_BASE.name,
     tables: SQL_TABLES,
-    saved,
-    runs,
+    saved: listOf(saved),
+    runs: listOf(runs),
     open: options.open === false || options.empty ? null : SAVED_IDS[0]!,
     text: options.empty ? "SELECT * FROM rechnungen LIMIT 100" : OPEN_INVOICES,
     assistant: { provider: "assistant", label: "Gustav" },
@@ -235,24 +235,29 @@ const worstConsole = (): SqlConsoleData => ({
       fields: [{ name: `f_${LONG.toLowerCase()}`, kind: "text" as const }],
     })),
   ],
-  saved: [
-    {
-      id: "9c7e1f20-3a4b-4c5d-8e6f-000000000005",
-      name: `${LONG}${LONG}`.slice(0, 160),
-      sql: "-- worst\nSELECT * FROM rechnungen",
-      rows: 9_999_999,
-      updatedAt: "2025-01-02T08:00:00.000Z",
-    },
-    { id: "9c7e1f20-3a4b-4c5d-8e6f-000000000006", name: "Ü", sql: "SELECT 1", rows: 0, updatedAt: "2026-11-30T09:00:00.000Z" },
-  ],
-  runs: [
+  // more saved queries than one page holds: the list ends in "load more"
+  saved: {
+    total: 40,
+    next: 2,
+    items: [
+      {
+        id: "9c7e1f20-3a4b-4c5d-8e6f-000000000005",
+        name: `${LONG}${LONG}`.slice(0, 160),
+        sql: "-- worst\nSELECT * FROM rechnungen",
+        rows: 9_999_999,
+        updatedAt: "2025-01-02T08:00:00.000Z",
+      },
+      { id: "9c7e1f20-3a4b-4c5d-8e6f-000000000006", name: "Ü", sql: "SELECT 1", rows: 0, updatedAt: "2026-11-30T09:00:00.000Z" },
+    ],
+  },
+  runs: listOf([
     {
       id: "60",
       sql: `SELECT ${Array.from({ length: 120 }, (_, i) => `${LONG.toLowerCase()}_${i}`).join(", ")} FROM rechnungen`.slice(0, 2000),
       at: "2026-11-30T09:41:00.000Z",
       summary: { outcome: "rows" as const, rows: 9_999_999, ms: 29_999, bytes: 1_048_000, truncated: "bytes" as const },
     },
-  ],
+  ]),
   open: "9c7e1f20-3a4b-4c5d-8e6f-000000000005",
   text: "-- worst\nSELECT * FROM rechnungen",
 });

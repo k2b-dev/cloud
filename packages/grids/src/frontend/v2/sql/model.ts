@@ -1,5 +1,5 @@
 import type { Field } from "../../../engine/model";
-import type { SavedSql, SqlOutcome, SqlProblem, SqlRun } from "../../../v2/sql";
+import type { SavedSql, SqlList, SqlOutcome, SqlProblem, SqlRun } from "../../../v2/sql";
 
 /** What a column of a read view stores, for the console's list of tables: the field's kind and what it adds. */
 export type SqlFieldInfo = {
@@ -22,8 +22,9 @@ export type SqlConsoleData = {
   baseId: string;
   baseName: string;
   tables: SqlTableInfo[];
-  saved: SavedSql[];
-  runs: SqlRun[];
+  /** The first page of each list; the island reads further pages on request. */
+  saved: SqlList<SavedSql>;
+  runs: SqlList<SqlRun>;
   /** The saved query open now, from the address (`?q=`). */
   open: string | null;
   /** The text the editor starts with: the open saved query, else the last run, else the first table's first rows. */
@@ -35,7 +36,10 @@ export type SqlConsoleData = {
   timeZone: string;
 };
 
-export type { SavedSql, SqlOutcome, SqlProblem, SqlRun };
+export type { SavedSql, SqlList, SqlOutcome, SqlProblem, SqlRun };
+
+/** A list that fits one page. */
+export const listOf = <T>(items: T[]): SqlList<T> => ({ items, total: items.length, next: null });
 
 /** The first text for a base: the open saved query, the person's last run, or the first rows of its first table. */
 export const firstText = (tables: readonly SqlTableInfo[], saved: SavedSql | undefined, runs: readonly SqlRun[]): string =>
