@@ -231,6 +231,22 @@ describe("CodeProject head", () => {
   });
 });
 
+describe("route table", () => {
+  const copies = (markup: string) => (markup.match(/URL kopieren/g) ?? []).length;
+  test("Copy URL appears only for routes with a projected URL, on the overview and the routes tab", () => {
+    const state = ready().state as CodePageReady;
+    const routes = (state.automations ?? []).filter((item) => item.kind === "route" && item.route && !item.isNew);
+    expect(state.routeLinks?.items.length).toBe(routes.length);
+    for (const tab of ["overview", "routes"] as const) {
+      expect(copies(html({ data: ready({}, { tab }) }))).toBe(routes.length);
+      // Without projected URLs the routes still stand, with no copy and no route URL.
+      const none = html({ data: ready({ routeLinks: null }, { tab }) });
+      expect(copies(none)).toBe(0);
+      for (const route of routes) expect(words(none)).toContain(route.route!.path);
+    }
+  });
+});
+
 describe("recentFailures (waits for C1)", () => {
   const now = new Date("2026-12-05T10:00:00.000Z");
   const run = (id: string, state: string, daysAgo: number) => ({
