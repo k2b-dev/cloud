@@ -116,6 +116,17 @@ test("390: a note with a title says it above its sentence, in the middle, with i
         return Math.abs(box.left - column.left - (column.right - box.right)) <= 1;
       });
       expect(centred).toBe(true);
+      // the screen's sign is the app's mark: a tinted square in the app's colour, not the neutral round sign
+      const sign = await pane.locator(".k2-sign").evaluate((element) => {
+        const neutral = document.createElement("span");
+        neutral.className = "k2-sign";
+        element.parentElement!.append(neutral);
+        const style = getComputedStyle(element);
+        const grey = getComputedStyle(neutral).backgroundColor;
+        neutral.remove();
+        return { radius: style.borderRadius, tinted: style.backgroundColor !== grey, size: element.getBoundingClientRect().width };
+      });
+      expect(sign).toEqual({ radius: "10px", tinted: true, size: 40 });
       expect((await measureV2Layout(page)).problems).toEqual([]);
     },
     "note",

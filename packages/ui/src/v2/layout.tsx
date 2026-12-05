@@ -757,7 +757,7 @@ export type PaneProps = {
   center?: boolean;
   /**
    * A task for a wide screen only, such as setting up a table, which is done on a computer: on the phone the column
-   * shows this one sentence (`Empty` with a screen's sign) in place of its content, under its head and its way back.
+   * shows this one sentence (`Empty` with a screen's sign, the app's mark) in place of its content, under its head and its way back.
    * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
    * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way. With a
    * `title`, the sign, the title, the sentence and a way out (`action`, such as "Zur Tabelle") stand in the middle of
@@ -1065,7 +1065,7 @@ export const Pane = (incoming: PaneProps) => {
       <Show when={props.wideOnly}>
         {(note) => (
           <div class="k2-wide-note">
-            <Empty icon="device-desktop" {...wideNote(note())} />
+            <Empty icon="device-desktop" tone="app" {...wideNote(note())} />
           </div>
         )}
       </Show>

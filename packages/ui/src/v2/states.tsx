@@ -31,8 +31,10 @@ export type EmptyProps = EmptyCommon &
          * The sign in the colour of a state, for a place that holds nothing because something went wrong or waits and
          * the person cannot retry it here, such as a server's error page: `bad` for wrong, `warn` for waiting. Without
          * it the sign is neutral. Data that failed to load once and can be loaded again is `Failed`, with its retry.
+         * `app` draws the sign as the app's mark, a tinted square in the app's colour, for a place that holds the app's
+         * own word on what to do instead, such as a task the phone leaves to a computer (`Pane wideOnly`).
          */
-        tone?: "bad" | "warn";
+        tone?: "bad" | "warn" | "app";
         illustration?: never;
         /**
          * A few words above the sentence where the state fills a place on its own, such as a task the phone leaves to a
