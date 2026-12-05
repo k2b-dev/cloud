@@ -165,6 +165,13 @@ duty. See [Server country lookups](/en/docs/platform#look-up-a-country-on-the-se
 
 See [Server APIs](/en/docs/server) for the request path.
 
+`codeOverview` from `@k2b/cloud/server` reads managed resource Code, seven-day
+failure summaries and thirty-day run charts for an SSR overview. Its methods
+send root viewer credentials only to Core; owner checks remain in canonical
+resource readers. `CodeOverviewError` exposes status, code and retry delay so
+hosts can restart invalid cursors or retry unavailable reads. Inputs and results use `codeOverviewContracts` from
+`@k2b/cloud/contracts`. See [Code overview reads](/en/docs/platform/code-data-model#load-a-code-overview-during-ssr).
+
 The widget setting types `WidgetSettingField`, `WidgetSettingsDeclaration`,
 `WidgetSettingValue`, and `WidgetSettings`, and the limits
 `WIDGET_SETTINGS_MAX_FIELDS`, `WIDGET_SETTING_MAX_OPTIONS`,
@@ -825,6 +832,16 @@ recheck target management on the same transaction, as described in
 [Resource authorization](/en/docs/identity/authorization#retain-manager-authority-while-changing-a-grant).
 
 ## Code account handles
+
+`readCodeOwnerAccount(owner, context)`, `CodeOwnerAccountContext` and `CodeOwnerAccount` from
+`@k2b/cloud/server` resolve one resource's Code identity with live owner Manage
+from root person requests (SSR, API and CLI), never nested capability calls.
+`codeOwnerAccount`, `CodeOwnerAccountSchema` and the result type are also in
+`@k2b/cloud/contracts`. The target app resolves its own grants separately;
+see [resource Code account lookup](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account).
+`PendingAccessEntry` and `AccessDialogProps.pendingEntries` from both access
+dialog entries stage [proposed grants](/en/docs/identity/authorization#start-with-proposed-grants)
+until Save.
 
 `codeOwnerTitleChanged` from `@k2b/cloud` updates a declared owner's title in its
 rename transaction. `resolveDisplayNames` and `CodeAccountDisplayContext` from

@@ -387,10 +387,12 @@ missing root title as **Home page**, and otherwise display the path. At most
 (`CODE_LIST_MAX_ITEMS`). When `hasMore` is true, offer the owner's Code page
 for the remaining entries; do not loop through reads during SSR.
 
-Core checks the current owner through its canonical reader and the caller's
-Code permission. Owner administrators, explicit Code readers or editors, and
-Cloud administrators who may read the owner can receive links. Guests and
-callers without Code rights receive no links.
+Core checks the current owner through its canonical reader. Every member who
+may read the owner receives the links, with or without Code rights: the people
+of a base see the pages of its Code, which they may open as members of this
+Cloud. The links carry the title and path only; the Code, other routes,
+automations and runs stay hidden. Guests and callers who may not read the
+owner receive no links, also with an explicit Code share.
 Missing Code, a deleted or unreadable owner, an inactive or policy-paused Code,
 a revoked version or an invalid manifest returns an empty list. A manual
 automation pause keeps pages available. Discovery never runs page handlers:
@@ -398,7 +400,8 @@ their own access rules and checks on data read still apply when opening a
 page. A navigation link grants no access.
 
 Call this helper at most once per host request and reuse its answer. The
-number of pages adds no permission queries. API and CLI consumers call the
+number of pages adds no permission queries; Core reads one Code row with its
+manifest and asks the owner app once. API and CLI consumers call the
 same capability and service, for example:
 
 ```sh

@@ -11,6 +11,7 @@ import {
   codeAccountPresenter,
   getEffectivePermission,
   getEffectivePermissions,
+  type PermissionLevel,
   type RequestAuthority,
   userFromActor,
 } from "@k2b/cloud/server";
@@ -33,6 +34,8 @@ export type CodeContext = {
   reviewTurn?: { versionId: string; turnId: string };
   /** One read-model load may reuse its owner reader answer for the same target, never another identity or request. */
   ownerReaderAnswer?: { ref: { type: string; id: string }; title: string; admin: boolean; href?: string } | null;
+  /** One overview request shares its catalog lookup per provider; never retained across viewers or requests. */
+  ownerCatalogs?: Map<string, ReturnType<typeof getCapabilityCatalogApp>>;
 };
 export class CodeDataError extends Error {
   constructor(
@@ -104,7 +107,12 @@ export const readCodeOwner = async (owner: CodeOwner, context: CodeContext): Pro
   if (previous && previous.ref.type === owner.ref.type && previous.ref.id === owner.ref.id)
     return { title: previous.title, admin: previous.admin };
   const appId = cloudResourceRefAppId(owner.ref);
-  const catalog = await getCapabilityCatalogApp(appId, context.locale, context.authority);
+  let catalogRead = context.ownerCatalogs?.get(appId);
+  if (!catalogRead) {
+    catalogRead = getCapabilityCatalogApp(appId, context.locale, context.authority);
+    context.ownerCatalogs?.set(appId, catalogRead);
+  }
+  const catalog = await catalogRead;
   if (!catalog.ok) {
     if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(catalog.error.code)) return null;
     throw new CodeOwnerUnavailableError("Code owner provider unavailable");
@@ -119,6 +127,7 @@ export const readCodeOwner = async (owner: CodeOwner, context: CodeContext): Pro
           authority: context.authority,
           locale: context.locale,
           signal: context.signal,
+          requestId: context.requestId,
         });
   if (!result.ok) {
     if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(result.error.code)) return null;
@@ -165,7 +174,6 @@ export const codePermission = async (
   readOwner: typeof readCodeOwner = readCodeOwner,
 ): Promise<CodePermission | null> => {
   const user = codePerson(context);
-  const cloudAdmin = user.roles.includes("admin");
   if (code.owner.kind === "person" && code.owner.userId === user.id) return "editor";
   const entries = await db<{ access_id: string }[]>`SELECT access_id FROM code.shares WHERE code_id = ${code.id}`;
   const permission = await getEffectivePermission(
@@ -175,6 +183,20 @@ export const codePermission = async (
     },
     db,
   );
+  return codePermissionFromGrant(code, context, permission, ownerCheck, readOwner);
+};
+
+/** Batch reads supply a grant resolved by the platform principal predicate in their own grouped statement. */
+export const codePermissionFromGrant = async (
+  code: Code,
+  context: CodeContext,
+  permission: PermissionLevel,
+  ownerCheck: "read" | "edit" | "skip" = "read",
+  readOwner: typeof readCodeOwner = readCodeOwner,
+): Promise<CodePermission | null> => {
+  const user = codePerson(context);
+  const cloudAdmin = user.roles.includes("admin");
+  if (code.owner.kind === "person" && code.owner.userId === user.id) return "editor";
   if (permission === "write" || permission === "admin") return "editor";
   if (code.owner.kind !== "person" && ownerCheck !== "skip") {
     try {

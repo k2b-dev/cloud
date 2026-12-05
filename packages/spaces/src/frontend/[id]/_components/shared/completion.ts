@@ -1,4 +1,4 @@
-import { announce, toast } from "@k2b/ui";
+import { announce } from "@k2b/ui";
 import type { ShowToast } from "@k2b/ui/v2";
 import { apiClient } from "@/api/client";
 import type { SpaceItem } from "@/contracts";
@@ -68,7 +68,7 @@ export type UndoTracking = {
  * that showed it, because they are gone by design. Returns the toast's Undo, for a view that offers it elsewhere too,
  * such as unticking the row while it is still leaving; it dismisses the toast and runs once unless it failed.
  */
-export const confirmCompletion = (change: CompletionChange, t: Messages, tracking?: UndoTracking, notify?: ShowToast): (() => void) => {
+export const confirmCompletion = (change: CompletionChange, t: Messages, notify: ShowToast, tracking?: UndoTracking): (() => void) => {
   let used = false;
   let dismiss = () => {};
   const undo = () => {
@@ -79,31 +79,18 @@ export const confirmCompletion = (change: CompletionChange, t: Messages, trackin
     void restoreCompletion(change, t).then(
       async (restored) => {
         used = restored;
-        if (restored)
-          await invalidateSpacesData().catch(() => {
-            if (notify) notify(t.listRefreshFailed, { status: "bad" });
-            else toast.error(t.listRefreshFailed);
-          });
+        if (restored) await invalidateSpacesData().catch(() => notify(t.listRefreshFailed, { status: "bad" }));
         tracking?.undone(restored);
       },
       (error: Error) => {
         used = false;
-        if (notify) notify(error.message, { status: "bad" });
-        else toast.error(error.message);
+        notify(error.message, { status: "bad" });
         tracking?.undone(false);
       },
     );
   };
-  const message = change.previous.completedAt ? t.itemReopened : t.itemCompleted;
-  if (notify) {
-    const id = notify(message, { status: "ok", undo });
-    dismiss = () => notify.dismiss(id);
-  } else {
-    const notice = toast.success(change.previous.completedAt ? t.itemReopened : t.itemCompleted, {
-      action: { label: t.undo, variant: "ghost", onClick: undo },
-    });
-    dismiss = () => notice.dismiss();
-  }
+  const id = notify(change.previous.completedAt ? t.itemReopened : t.itemCompleted, { status: "ok", undo });
+  dismiss = () => notify.dismiss(id);
   return undo;
 };
 
@@ -115,7 +102,7 @@ export const confirmCompletion = (change: CompletionChange, t: Messages, trackin
  */
 export const showCompletion = async (
   change: CompletionChange & { completed: boolean },
-  view: { leaving: LeavingItems<SpaceItem>; isListed: (itemId: string) => boolean; refreshFailed: () => void; toast?: ShowToast },
+  view: { leaving: LeavingItems<SpaceItem>; isListed: (itemId: string) => boolean; refreshFailed: () => void; toast: ShowToast },
   t: Messages,
 ): Promise<void> => {
   const { previous, completed } = change;
@@ -137,23 +124,18 @@ export const showCompletion = async (
   }
   // Undo shows the item as it was while it runs. An item that has already gone comes back with the refresh after Undo.
   let shown = false;
-  const undo = confirmCompletion(
-    change,
-    t,
-    {
-      undoing: () => {
-        shown = leaving.held().has(id);
-        if (shown) leaving.hold(previous, Boolean(previous.completedAt));
-      },
-      undone: (restored) => {
-        if (restored) return leaving.release(id);
-        if (!shown) return;
-        leaving.hold(previous, completed);
-        leaving.leave(id);
-        leaving.offerUndo(id, undo);
-      },
+  const undo = confirmCompletion(change, t, view.toast, {
+    undoing: () => {
+      shown = leaving.held().has(id);
+      if (shown) leaving.hold(previous, Boolean(previous.completedAt));
     },
-    view.toast,
-  );
+    undone: (restored) => {
+      if (restored) return leaving.release(id);
+      if (!shown) return;
+      leaving.hold(previous, completed);
+      leaving.leave(id);
+      leaving.offerUndo(id, undo);
+    },
+  });
   if (refreshed) leaving.offerUndo(id, undo);
 };

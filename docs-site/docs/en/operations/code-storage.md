@@ -15,6 +15,15 @@ as `auth` so owner identities, service accounts, grants, versions and run
 references remain consistent. The additive migration does not rewrite
 Assistant chats, settings or workflow records.
 
+Core also adds `codes_managed_overview`, a partial index on resource Code IDs
+excluding deleting rows, for cursor-paged overviews. Run charts and failure
+counts use `runs_code_history(code_id, created_at DESC, id DESC)`. No counter
+backfill or new configuration is needed. Overview cursors use the existing
+`APP_SECRET` encryption and are bound to their viewer; changing that secret
+invalidates outstanding cursors as well as affecting encrypted settings.
+Canonical owner checks use the existing capability execution history, including
+refused reads; filtering the overview does not remove those audit records.
+
 Startup also adds nullable `code.calls.refusal_kind` and
 `code.runs.first_refused_call_ordinal`. Existing rows remain unclassified;
 there is no startup backfill or new configuration. New bridges commit a call's
