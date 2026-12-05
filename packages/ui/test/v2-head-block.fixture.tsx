@@ -1,3 +1,4 @@
+import { Show } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
 import { Bar, Button, FilterBar, HeadSearch, Input, List, Pane, Path, Row, StatusRow, Tabs, Text, Workspace } from "../src/v2";
 import { defineListQuery, field } from "../src/v2/list-query";
@@ -22,7 +23,13 @@ import { defineListQuery, field } from "../src/v2/list-query";
 // - `filtersQuiet`: a head with tabs and a full end (a count, an order, three kinds, settings, "+ Neu") above a FilterBar
 //   with nothing set: "+ Filter" stands in the head's own row on every width;
 // - `filtersSet`: the same with two filters set: the filters take a row of their own under the head on every width,
-//   and the head's tabs and end stay where `filtersQuiet` has them.
+//   and the head's tabs and end stay where `filtersQuiet` has them;
+// - `pairQuiet`: a pane without a head whose status holds a FilterBar with nothing set and a StatusRow: "+ Filter" ends
+//   the status row's row; `pairSet`: the same with two filters set, the statements in a row under it;
+// - `pairHeadQuiet` and `pairHeadSet`: the same pair under a pane head of one action ("Aufbewahrung"): "+ Filter" stands
+//   before it in the one row, the set statements in a row under it (#5792);
+// - `emptyStart`: a workspace head whose start holds nothing in sight, beside a lone ×: a head of actions only;
+// - `floatsOnly`: a workspace head whose one action is the floating button's twin: on the phone an empty row.
 export type Kind =
   | "path"
   | "filled"
@@ -36,7 +43,13 @@ export type Kind =
   | "rows"
   | "tabs"
   | "filtersQuiet"
-  | "filtersSet";
+  | "filtersSet"
+  | "pairQuiet"
+  | "pairSet"
+  | "pairHeadQuiet"
+  | "pairHeadSet"
+  | "emptyStart"
+  | "floatsOnly";
 
 const query = defineListQuery({
   key: "head-block.filters",
@@ -102,6 +115,13 @@ const Search = (props: { kind: Kind }) => (
 export const Fixture = (props: { kind: Kind }) => {
   const withPath = () => ["path", "filled", "withEnd", "nested", "floats", "longPath", "state"].includes(props.kind);
   const withFilters = () => props.kind === "filtersQuiet" || props.kind === "filtersSet";
+  /** A FilterBar and a StatusRow in one status: under no head, or under a head of one action. */
+  const pair = () =>
+    props.kind === "pairQuiet" || props.kind === "pairSet"
+      ? "plain"
+      : props.kind === "pairHeadQuiet" || props.kind === "pairHeadSet"
+        ? "head"
+        : undefined;
   const places = () =>
     props.kind === "longPath"
       ? [
@@ -116,11 +136,29 @@ export const Fixture = (props: { kind: Kind }) => {
       : [{ label: "Alle Ablagen", href: "#alle" }, { label: "Werkstatt" }];
   return (
     <LocaleProvider locale="de">
-      <Workspace head={props.kind === "workspace" ? <Bar end={<Search kind={props.kind} />} /> : undefined}>
+      <Workspace
+        head={
+          props.kind === "workspace" ? (
+            <Bar end={<Search kind={props.kind} />} />
+          ) : props.kind === "emptyStart" ? (
+            <Bar start={<Show when={false}>Graph</Show>} end={<Button icon="x" label="Schließen" />} />
+          ) : props.kind === "floatsOnly" ? (
+            <Bar
+              end={
+                <Button variant="primary" floats icon="plus">
+                  Neu
+                </Button>
+              }
+            />
+          ) : undefined
+        }
+      >
         <Pane
           label="Dateien"
           head={
-            props.kind === "rows" || props.kind === "workspace" ? undefined : (
+            props.kind === "rows" || props.kind === "workspace" || pair() === "plain" ? undefined : pair() === "head" ? (
+              <Bar end={<Button icon="history">Aufbewahrung</Button>} />
+            ) : (
               <Bar
                 start={
                   withPath() ? (
@@ -181,6 +219,11 @@ export const Fixture = (props: { kind: Kind }) => {
               <Bar start={<Text>3 Nachrichten · Wartet auf Antwort</Text>} />
             ) : withFilters() ? (
               <Filters set={props.kind === "filtersSet"} />
+            ) : pair() ? (
+              <>
+                <Filters set={props.kind === "pairSet" || props.kind === "pairHeadSet"} />
+                <StatusRow lead="3 Mails" loading={false} />
+              </>
             ) : (
               <Status />
             )

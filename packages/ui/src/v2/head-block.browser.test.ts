@@ -435,6 +435,77 @@ describe("a workspace head of actions only above a pane's toolbar", () => {
         expect(problems.filter((problem) => problem.startsWith("a head row carries only actions"))).toEqual([]);
       });
     });
+  // what counts is what shows (sol review of #5791): a start with nothing in sight, and a head whose one action floats
+  for (const width of [390, 1440])
+    test(`a start with nothing in sight beside a lone × is reported at ${width}px`, async () => {
+      await withPage(width, "emptyStart", true, async (page) => {
+        const problems = (await measureV2Layout(page, { root: "#root" })).problems;
+        expect(problems.filter((problem) => problem.startsWith('a head row carries only actions ("Schließen")'))).toHaveLength(1);
+      });
+    });
+  test("a head whose one action floats away leaves an empty row on the phone, which is reported", async () => {
+    await withPage(390, "floatsOnly", true, async (page) => {
+      const problems = (await measureV2Layout(page, { root: "#root" })).problems;
+      expect(problems.filter((problem) => problem.startsWith("an empty head row stands"))).toHaveLength(1);
+    });
+    await withPage(1440, "floatsOnly", true, async (page) => {
+      const problems = (await measureV2Layout(page, { root: "#root" })).problems;
+      expect(problems.filter((problem) => problem.startsWith('a head row carries only actions ("Neu")'))).toHaveLength(1);
+    });
+  });
+});
+
+// "+ Filter" in the title row until a filter is set (Valentin 28.11., 05.12.): a FilterBar with nothing set beside the
+// list's StatusRow ends that row, under no head and before a head's one action (#5792); once a filter is set its
+// statements take a row under it, and the status row and the head's action stay where they stood.
+describe("a FilterBar beside its StatusRow", () => {
+  const lead = ".k2-status-lead";
+  const add = ".k2-fbar";
+  const deed = '.k2-pane > [data-slot="head"] .k2-bar-end .k2-btn';
+  for (const [quiet, set, withHead] of [
+    ["pairQuiet", "pairSet", false],
+    ["pairHeadQuiet", "pairHeadSet", true],
+  ] as const)
+    for (const live of [false, true])
+      for (const width of [390, 1024, 1440])
+        test(`${withHead ? "under a head of one action" : "under no head"} at ${width}px: one row while nothing is set (${live ? "hydrated" : "server"})`, async () => {
+          let before: { lead: Box | null; deed: Box | null } | undefined;
+          await withPage(width, quiet, live, async (page) => {
+            const row = await boxOf(page, lead);
+            const filter = await boxOf(page, add);
+            // "+ Filter" stands in the status row's row, after its lead, before the head's action
+            expect(Math.abs(middle(filter) - middle(row))).toBeLessThan(4);
+            expect(filter!.x).toBeGreaterThan(row!.x + row!.width);
+            if (withHead) expect((await boxOf(page, deed))!.x).toBeGreaterThanOrEqual(filter!.x + filter!.width - 0.5);
+            // the count is the lead's, never said twice in the row
+            await page.locator(`${add} .k2-fbar-results`).waitFor({ state: "hidden" });
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+            expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+            before = { lead: row, deed: withHead ? await boxOf(page, deed) : null };
+          });
+          await withPage(width, set, live, async (page) => {
+            // the statements (on the phone their count) take a row under the status row, which stays where it stood, with
+            // the head's action
+            expect(middle(await boxOf(page, add)) - middle(await boxOf(page, lead))).toBeGreaterThan(30);
+            // where it stands; its words may take the room the quiet "+ Filter" took (a lead is cut with "…" where short)
+            const now = await boxOf(page, lead);
+            expect({ x: now?.x, y: now?.y }).toEqual({ x: before!.lead?.x, y: before!.lead?.y });
+            if (withHead) expect(await boxOf(page, deed)).toEqual(before!.deed);
+            expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+          });
+        });
+  test('"+ Filter" in a row of its own above the status row is reported', async () => {
+    await withPage(1440, "pairQuiet", true, async (page) => {
+      // the pair as it stood before: the status place without a box, its two bars one under the other
+      await page.evaluate(() =>
+        document.querySelector<HTMLElement>('.k2-slot[data-slot="status"]')!.style.setProperty("display", "contents", "important"),
+      );
+      const heads = (await measureV2Layout(page, { root: "#root" })).heads;
+      expect(heads).toEqual([
+        'a quiet FilterBar ("+ Filter", nothing set) stands in a row of its own above "3 Mails"; while nothing is set it ends that row',
+      ]);
+    });
+  });
 });
 
 describe("a row of one line keeps its height beside its deed", () => {

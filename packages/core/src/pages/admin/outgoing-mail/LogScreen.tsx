@@ -242,21 +242,23 @@ export default function LogScreen(props: LogScreenProps) {
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={record() ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-outgoing-mail-log"
+          // no head row of actions alone: the retention ends the log's title row, and while no filter is set "+ Filter"
+          // stands before it ("3 Mails … + Filter Aufbewahrung"); set filters take a row under it
+          head={
+            <Bar
+              end={
+                <Button icon="history" onClick={() => setRetentionOpen(true)}>
+                  {t().retention}
+                </Button>
+              }
+            />
+          }
           status={
             <>
               <FilterBar query={querySpec()} state={state()} onChange={change} />
               {/* k2b-ui gap: the hero band comes with DP; until then the log's size is the statement, the retention is
                   the Retention dialog's to tell */}
-              {/* no head row of actions alone: the retention ends the log's title row ("3 Mails … Aufbewahrung") */}
-              <StatusRow
-                lead={currentSource() ? t().mailCount({ count: page().total ?? page().items.length }) : "—"}
-                loading={loading()}
-                filters={
-                  <Button icon="history" onClick={() => setRetentionOpen(true)}>
-                    {t().retention}
-                  </Button>
-                }
-              />
+              <StatusRow lead={currentSource() ? t().mailCount({ count: page().total ?? page().items.length }) : "—"} loading={loading()} />
             </>
           }
         >
