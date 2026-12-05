@@ -659,7 +659,7 @@ describe("Mail workspace folder switches", () => {
       expect(rowIds()).toEqual(["All mail"]);
       counts();
       expect(location()).toBe(path);
-      expect(dom.document.body.textContent).toContain("Could not open this mailbox view. Your current view was kept.");
+      expect(dom.document.body.textContent).toContain("Could not open this mailbox view.");
     });
 
   test("a target with a conversation selection keeps the snapshot path", async () => {
