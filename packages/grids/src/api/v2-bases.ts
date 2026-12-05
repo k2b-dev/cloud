@@ -49,6 +49,7 @@ const BaseSchema = z.object({
       createdSince: z.number().optional(),
       recordName: z.string().optional(),
       unfinalised: z.object({ records: z.number(), since: z.string() }).optional(),
+      view: z.enum(["tiles", "calendar"]).optional(),
       changedAt: z.string().nullable(),
       changedBy: PersonSchema.nullable(),
     }),

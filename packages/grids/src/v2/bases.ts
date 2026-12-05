@@ -21,6 +21,7 @@ import { titleSql } from "../engine/page";
 import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
 import { type BaseStore, GridsDbError } from "../engine/store";
 import type { DeletionStamp } from "../engine/trash";
+import { displayOf } from "../frontend/v2/views/view-model";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { serviceMessagesFor } from "../service/messages";
 import {
@@ -76,6 +77,8 @@ export type V2TableSummary = {
   recordName?: string;
   /** In a table that finalises: its records not finalised yet and when the oldest of them was made; absent when none. */
   unfinalised?: { records: number; since: string };
+  /** How the table opens when its first view shows tiles or a calendar; absent for a table, as it opens most often. */
+  view?: "tiles" | "calendar";
   changedAt: string | null;
   changedBy: V2Person | null;
 };
@@ -92,6 +95,17 @@ export type V2Activity = {
 };
 
 const lit = (value: string) => `'${value.replace(/'/g, "''")}'`;
+
+/**
+ * How a table opens, as its page decides (frontend/v2/views/page.tsx): the kind of its first view; a calendar without
+ * a begin in the table's display opens as a table.
+ */
+const openingView = (t: Table, kind: unknown, display: unknown): Pick<V2TableSummary, "view"> => {
+  if (kind === "tiles") return { view: "tiles" };
+  if (kind !== "calendar") return {};
+  const stored = typeof display === "string" ? (JSON.parse(display) as unknown) : null;
+  return displayOf(t, stored).calendar.start ? { view: "calendar" } : {};
+};
 
 /** Entries of the base's activity on its home; the full history is the record's Verlauf (slice 7). */
 const ACTIVITY = 5;
@@ -318,12 +332,15 @@ async function baseHome(
     t.rules.finalise
       ? `(SELECT count(*) FROM ${q(t.name)} WHERE state = 'draft') AS drafts, (SELECT min(created_at) FROM ${q(t.name)} WHERE state = 'draft') AS draft_since`
       : "NULL AS drafts, NULL AS draft_since";
+  // how the table opens: its first view's kind, and its display, which a calendar needs for its begin
+  const opens = (t: Table) =>
+    `(SELECT kind FROM grids_views WHERE table_name = ${lit(t.name)} ORDER BY id LIMIT 1) AS view_kind, (SELECT value FROM grids_meta WHERE key = ${lit(`display:${t.name}`)}) AS display`;
   const rows = tables.length
     ? await base.store.query(
         tables
           .map(
             (t, i) =>
-              `SELECT ${i} AS i, (SELECT count(*) FROM ${q(t.name)}) AS records, ${created(t.name)} AS created, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by, ${drafts(t)}`,
+              `SELECT ${i} AS i, (SELECT count(*) FROM ${q(t.name)}) AS records, ${created(t.name)} AS created, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by, ${drafts(t)}, ${opens(t)}`,
           )
           .join(" UNION ALL "),
         // Stamps are UTC ISO strings (clock), so the bound is one too; an offset in `since` would compare wrongly as text.
@@ -361,6 +378,7 @@ async function baseHome(
         ...(Number(row?.drafts ?? 0) > 0 && typeof row?.draft_since === "string"
           ? { unfinalised: { records: Number(row.drafts), since: row.draft_since } }
           : {}),
+        ...openingView(t, row?.view_kind, row?.display),
         changedAt: (row?.changed as string | null | undefined) ?? null,
         changedBy: by ? named.get(by)! : null,
       };

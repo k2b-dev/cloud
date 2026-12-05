@@ -36,7 +36,7 @@ describe("Grids v2 › bases on the server", () => {
     expect(html).toContain(`href="/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen"`);
     for (const group of ["Annahme", "Abrechnung", "Lager und Planung"]) expect(html).toContain(`${group}<em>2</em>`);
     // what waits in the base, in the first HTML, with the way to the drafts
-    expect(html).toContain("3 Rechnungen sind noch nicht finalisiert, die ersten seit Fr., 27.11.<");
+    expect(html).toContain("3 Rechnungen sind noch nicht finalisiert, die älteste seit Fr., 27.11.<");
     expect(html).toContain(`href="/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen?state=draft"`);
     expect(html).toContain("Jonas · vor 12 Min.");
     expect(html).toContain("Code von Werkstatt");

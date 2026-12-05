@@ -85,12 +85,46 @@ describe("Grids v2 › bases", () => {
       ]);
       expect(await places.getByRole("link", { name: "Rechnungen" }).getAttribute("href")).toBe(`${HOME}/rechnungen`);
       // what waits: the drafts of a table that finalises, with the way to them
-      const waits = tab.getByText("3 Rechnungen sind noch nicht finalisiert, die ersten seit Fr., 27.11.");
+      const waits = tab.getByText("3 Rechnungen sind noch nicht finalisiert, die älteste seit Fr., 27.11.");
       await waits.waitFor({ state: "visible" });
-      expect(await tab.getByRole("link", { name: "Ansehen" }).getAttribute("href")).toBe(`${HOME}/rechnungen?state=draft`);
+      const look = tab.getByRole("link", { name: "Ansehen" });
+      expect(await look.getAttribute("href")).toBe(`${HOME}/rechnungen?state=draft`);
+      // "Ansehen" speaks in the line's own tone, without an underline until the pointer comes
+      expect(
+        await look.evaluate((link) => [
+          getComputedStyle(link).color === getComputedStyle(link.closest("li")!).color,
+          getComputedStyle(link).textDecorationLine,
+        ]),
+      ).toEqual([true, "none"]);
+      // each table bears the mark of the view it opens with, in the list and in the navigation
+      for (const [name, icon] of [
+        ["Ersatzteile", "layout-grid"],
+        ["Termine", "calendar"],
+        ["Rechnungen", "table"],
+      ] as const) {
+        expect(
+          await places
+            .locator("tr")
+            .filter({ has: tab.getByRole("link", { name, exact: true }) })
+            .locator(`.ti-${icon}`)
+            .count(),
+        ).toBe(1);
+        expect(
+          await tab
+            .getByRole("navigation")
+            .getByRole("link", { name: new RegExp(`^${name}`) })
+            .locator(`.ti-${icon}`)
+            .count(),
+        ).toBe(1);
+      }
+      // the base's trash stands at the foot of the navigation
+      expect(await tab.getByRole("navigation").getByRole("link", { name: "Papierkorb", exact: true }).getAttribute("href")).toBe(
+        `${HOME}/-/papierkorb`,
+      );
       // "Neu" in the head offers a new table, and a page or an automation with the assistant
       await tab.getByRole("button", { name: "Neu", exact: true }).click();
       await tab.getByRole("menuitem", { name: /Seite oder Automation mit Gustav/ }).waitFor({ state: "visible" });
+      await tab.getByText("Gustav schreibt den Code der Base. Er läuft als „Code von Werkstatt“.").waitFor({ state: "visible" });
       await shoot(tab, "bases-home-neu-light-1440");
       await tab.getByRole("menuitem", { name: "Tabelle" }).click();
       await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor();
@@ -98,6 +132,10 @@ describe("Grids v2 › bases", () => {
       await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor({ state: "detached" });
       await tab.getByRole("button", { name: "Mehr zu dieser Base" }).click();
       expect(await tab.getByRole("menuitem", { name: "Einstellungen" }).getAttribute("href")).toBe(SETTINGS);
+      // the base goes to the trash from its "…" too, after a question
+      await tab.getByRole("menuitem", { name: "In den Papierkorb" }).click();
+      await tab.getByRole("alertdialog", { name: "Werkstatt löschen?" }).waitFor({ state: "visible" });
+      await tab.keyboard.press("Escape");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

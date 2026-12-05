@@ -54,7 +54,7 @@ const pages = [
     name: "base home",
     shot: "base-home",
     label: "Mehr zu dieser Base",
-    entries: ["Einstellungen", "Zugriff", "Papierkorb"],
+    entries: ["Einstellungen", "Zugriff", "In den Papierkorb"],
     open: (view: View, configure?: Configure) =>
       openV2(view, `/app/grids/v2/${WERKSTATT_BASE.id}`, configure, undefined, { pageMenu: true }),
   },

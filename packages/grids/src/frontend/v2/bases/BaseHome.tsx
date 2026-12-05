@@ -1,9 +1,8 @@
 import { openPanel } from "@k2b/cloud/browser/panel";
-import { Canvas, type MenuEntry, Pane, useLocale } from "@k2b/ui/v2";
+import { Canvas, Dialog, type MenuEntry, Pane, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
-import { v2Paths } from "../paths";
-import { trashMessages } from "../trash/messages";
+import { GRIDS_V2_BASE, v2Paths } from "../paths";
 import { type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHomeDrawing from "./BaseHome.port";
 import CreateTableDialog from "./CreateTableDialog";
@@ -52,19 +51,36 @@ export default function BaseHome(props: BaseHomeProps) {
             icon: "sparkles",
             // the assistant's violet, as the mockup draws its entry
             color: "#7c3aed",
-            description: t().assistantHint({ name: props.assistant.label }),
+            description: t().assistantHint({ name: props.assistant.label, base: base().name }),
             onClick: ask,
           },
         ]
       : []),
   ];
-  // the base's "…": in its head on a wide screen, beside the search of the shell's bar on the phone
+  const toast = useToast();
+  // the base to the trash, as its settings do it; an administrator can restore it from there
+  const remove = async () => {
+    const yes = await Dialog.confirm({
+      title: t().deleteQuestion({ base: base().name }),
+      description: t().deleteDetail,
+      confirm: t().delete,
+    });
+    if (!yes) return;
+    try {
+      await basesApi.remove(base().id, { failed: t().deleteFailed, needsManage: t().needsManage });
+      location.assign(GRIDS_V2_BASE);
+    } catch (failure) {
+      toast(failure instanceof Error ? failure.message : t().deleteFailed, { status: "bad" });
+    }
+  };
+  // the base's "…": in its head on a wide screen, beside the search of the shell's bar on the phone; its trash stands
+  // at the foot of the navigation
   const baseMenu = () => ({
     label: t().moreActions,
     items: [
       { label: t().settings, icon: "settings", href: v2Paths.settings(base().id) },
       { label: t().access, icon: "lock-access", href: v2Paths.settings(base().id, "zugriff") },
-      { label: trashMessages.resolve([locale()]).t.trash, icon: "trash", href: v2Paths.trash(base().id) },
+      ...(manages() ? [{ label: t().toTrash, icon: "trash", danger: true, onClick: remove }] : []),
     ],
   });
   // an empty base has its own "Tabelle" in the middle, the page's one main action

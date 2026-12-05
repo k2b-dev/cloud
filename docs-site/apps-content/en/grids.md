@@ -472,6 +472,10 @@ oldest waits, with a link to the table filtered to its drafts (`?state=draft`).
 `GET /api/grids/v2/bases/:id` returns the same per table as
 `unfinalised: { "records": 3, "since": "<creation time of the oldest draft>" }`;
 a table without drafts, or one that does not finalise, has no `unfinalised`.
+The same response names the view a table opens with when it is not a table:
+`view: "tiles"` or `view: "calendar"`. A table opens with its first saved
+view; a calendar needs a date field to begin on, so without one the table
+opens as a table and has no `view`.
 
 For a table with a reversal rule, `POST …/records/:record/reversal` accepts
 `{ "revision": 1, "values": {} }` and requires Write. It creates a draft that

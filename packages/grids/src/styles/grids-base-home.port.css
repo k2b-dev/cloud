@@ -166,10 +166,13 @@
   margin-left: 4px;
   white-space: nowrap;
   font-weight: 500;
-  color: var(--k2-blue-ink);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--k2-blue-ink) 35%, transparent);
+  /* in the line's own tone, as the mockup draws it; the underline comes with the pointer */
+  color: inherit;
+  text-decoration: none;
   text-underline-offset: 3px;
+}
+.bh-lnk:hover {
+  text-decoration: underline;
 }
 .bh-narrow {
   display: none;

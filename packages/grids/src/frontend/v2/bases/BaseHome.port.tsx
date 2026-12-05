@@ -2,6 +2,7 @@ import { dates } from "@k2b/stdlib";
 import { Avatar, Button, Icon, Menu, type MenuEntry, type Person, useLocale } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { v2Paths } from "../paths";
+import { kindIcon } from "../views/view-kind";
 import type { BaseView } from "./api";
 import { tableGroups } from "./frame-base";
 import { BASE_COLORS } from "./identity";
@@ -177,7 +178,7 @@ export default function BaseHomeDrawing(props: BaseHomeDrawingProps) {
                         <tr>
                           <td class="bh-place">
                             <span class="bh-mark">
-                              <Icon name="table" />
+                              <Icon name={kindIcon[table.view ?? "table"]} />
                             </span>
                             <a class="bh-open" href={v2Paths.table(props.base.id, table.name)}>
                               {table.label}
