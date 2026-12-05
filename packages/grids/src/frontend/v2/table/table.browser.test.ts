@@ -746,26 +746,26 @@ describe("Tabelle", () => {
   }, 90_000);
 
   test("a reload reads more rows than one request may again, in requests one after the other, and keeps their number", async () => {
-    // 1,250 rows held: past the server's page of 100, at most 1,000 in one request, so two follow each other
+    // 2,400 rows held: past the server's page of 100, at most 1,000 in one request, so three follow each other
     const own = await werkstattEngine();
     const before = (await tablePage(own.engine, "kunden", { limit: 1 })).matching;
-    for (let n = before; n < 1300; n++) await own.engine.insert({ id: "account:anna" }, "kunden", { name: `Kunde ${n}` });
+    for (let n = before; n < 2500; n++) await own.engine.insert({ id: "account:anna" }, "kunden", { name: `Kunde ${n}` });
     const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden", wide, own.engine);
     try {
       await tab.waitForFunction(() => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === 100);
       await tab.evaluate(() => {
         const state = history.state as { gridsTable: { key: string; rows: number } };
-        history.replaceState({ ...state, gridsTable: { ...state.gridsTable, rows: 1250 } }, "");
+        history.replaceState({ ...state, gridsTable: { ...state.gridsTable, rows: 2400 } }, "");
       });
       const asked: Record<string, unknown>[] = [];
       tab.on("request", (request) => {
         if (request.method() === "POST" && request.url().endsWith("/query")) asked.push(request.postDataJSON());
       });
       await tab.reload();
-      await tab.waitForFunction(() => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === 1250);
-      expect(asked.map((body) => body.limit)).toEqual([1000, 150]);
-      expect(await held(tab)).toBe(1250);
-      expect(await tab.evaluate(() => (history.state as { gridsTable: { rows: number } }).gridsTable.rows)).toBe(1250);
+      await tab.waitForFunction(() => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === 2400);
+      expect(asked.map((body) => body.limit)).toEqual([1000, 1000, 300]);
+      expect(await held(tab)).toBe(2400);
+      expect(await tab.evaluate(() => (history.state as { gridsTable: { rows: number } }).gridsTable.rows)).toBe(2400);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
