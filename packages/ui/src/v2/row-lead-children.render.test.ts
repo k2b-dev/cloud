@@ -130,7 +130,7 @@ const unnamed = (children: readonly Child[], named: ReadonlySet<string>): Child[
 
 test("every :has() that asks whether a lead holds anything names the same parts", () => {
   const lists = cssLists().map((list) => [...list].sort().join(" "));
-  expect(lists.length).toBeGreaterThanOrEqual(18);
+  expect(lists.length).toBeGreaterThanOrEqual(11);
   expect(new Set(lists).size).toBe(1);
 });
 

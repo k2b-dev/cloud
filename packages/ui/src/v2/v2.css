@@ -2945,11 +2945,14 @@
   --k2-level-steps: 5;
 }
 /* A row's lead holds one of the parts Row puts there: a tick, a dot, a person, a mark, a symbol, a badge or the
-   selection box. Rules that ask whether a lead holds anything name each of them, one argument of the `:has()` per part,
-   never `> *`: WebKit keys an argument by its subject's class and asks `> *` again for every node any page inserts
-   (#5652). The lead itself stands in `:where()`, so each argument weighs what `> .k2-row-lead > *` weighed and no rule
-   of an app that won against these before loses now. row-lead-children.render.test.ts fails when Row puts a part there
-   that the list misses. */
+   selection box. Rules that ask whether a row's own lead holds anything name each of them, one argument of the `:has()`
+   per part, never `> *`: WebKit keys an argument by its subject's class and asks `> *` again for every node any page
+   inserts (#5652). The lead itself stands in `:where()`, so each argument weighs what `> .k2-row-lead > *` weighed and no
+   rule of an app that won against these before loses now. row-lead-children.render.test.ts fails when Row puts a part
+   there that the list misses.
+   A list that asks whether any of its rows has a lead keeps `> .k2-row > .k2-row-lead > *`: each row asks its list
+   again, and Chromium walks the rows of the list once per argument: seven parts with their island ways made a table of
+   100 rows (its phone list) 50 % slower to show in Chromium (#5670). */
 .k2-ui .k2-row-lead {
   grid-area: lead;
   align-self: center;
@@ -2959,11 +2962,11 @@
 }
 /* A row without a symbol, a person or a dot has no lead: its text starts on the text edge. In a list where another
    row has a lead, the empty lead keeps its place, so the text of all rows starts in one line (Mail). */
-.k2-ui .k2-row:not([data-digest]):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-row > :where(.k2-row-lead) > .k2-mark) > .k2-row) {
+.k2-ui .k2-row:not([data-digest]):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: "l1 time" "l2 end" "l3 marks";
 }
-.k2-ui .k2-row:not([data-digest]):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-row > :where(.k2-row-lead) > .k2-mark) > .k2-row) > .k2-row-lead {
+.k2-ui .k2-row:not([data-digest]):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) > .k2-row-lead {
   display: none;
 }
 /* One line beside a mark or a person: the sign stands in the middle of the line, so it gives the line no height of its
@@ -3511,7 +3514,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   grid-template-areas: "lead l1 time end" "lead l2 spare end" "lead l3 marks end";
 }
-.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-row > :where(.k2-row-lead) > .k2-mark) > .k2-row) {
+.k2-ui .k2-row[data-action]:is([data-lines="3"], [data-lines="2"][data-time]):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
   grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-areas: "l1 time end" "l2 spare end" "l3 marks end";
 }
@@ -3524,7 +3527,7 @@
 .k2-ui .k2-row[data-action][data-lines="2"][data-time] {
   grid-template-areas: "lead l1 time end" "lead l2 marks end";
 }
-.k2-ui .k2-row[data-action][data-lines="2"][data-time]:not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-row > :where(.k2-row-lead) > .k2-mark) > .k2-row) {
+.k2-ui .k2-row[data-action][data-lines="2"][data-time]:not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
   grid-template-areas: "l1 time end" "l2 marks end";
 }
 .k2-ui .k2-row[data-action][data-lines="2"][data-time] > .k2-row-marks {
@@ -12600,7 +12603,7 @@
   .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip) {
     grid-template-areas: "lead l1 time end" "lead l2 spare end" "lead l3 spare2 end" "lead marks marks marks";
   }
-  .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-row > :where(.k2-row-lead) > .k2-mark) > .k2-row) {
+  .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
     grid-template-areas: "l1 time end" "l2 spare end" "l3 spare2 end" "marks marks marks";
   }
   .k2-ui .k2-row[data-action][data-lines="3"]:has(> .k2-row-marks > .k2-chip) > .k2-row-l3 {
@@ -12619,7 +12622,7 @@
     grid-template-areas: "lead l1" "lead l2" "lead time";
     grid-template-columns: auto minmax(0, 1fr);
   }
-  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-row > :where(.k2-row-lead) > .k2-mark) > .k2-row) {
+  .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time])):not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
     grid-template-areas: "l1" "l2" "time";
     grid-template-columns: minmax(0, 1fr);
   }
@@ -12633,7 +12636,7 @@
     grid-template-areas: "lead l1 time" "lead l2 l2" "lead end end";
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
-  .k2-ui .k2-row[data-action][data-lines="1"][data-time][data-end]:not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > :where(.k2-row-lead) > .k2-tick, > .k2-row > :where(.k2-row-lead) > .k2-dot, > .k2-row > :where(.k2-row-lead) > .k2-av, > .k2-row > :where(.k2-row-lead) > .k2-mk, > .k2-row > :where(.k2-row-lead) > .k2-icon, > .k2-row > :where(.k2-row-lead) > .k2-row-badge, > .k2-row > :where(.k2-row-lead) > .k2-mark) > .k2-row) {
+  .k2-ui .k2-row[data-action][data-lines="1"][data-time][data-end]:not(:has(> :where(.k2-row-lead) > .k2-tick, > :where(.k2-row-lead) > .k2-dot, > :where(.k2-row-lead) > .k2-av, > :where(.k2-row-lead) > .k2-mk, > :where(.k2-row-lead) > .k2-icon, > :where(.k2-row-lead) > .k2-row-badge, > :where(.k2-row-lead) > .k2-mark)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) {
     grid-template-areas: "l1 time" "l2 l2" "end end";
     grid-template-columns: minmax(0, 1fr) auto;
   }
