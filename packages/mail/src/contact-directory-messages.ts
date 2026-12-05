@@ -8,7 +8,7 @@ export const contactDirectoryMessages = i18n.define({
       unreadableDetail:
         "The displayed values are fallbacks. Other applications may still read the stored values. Select only the settings you intend to replace, or ask the operator to restore access.",
       replaceStored: "Replace stored value",
-      recoveryFailed: "Saved settings could not be refreshed. Retry saving to refresh them; your draft is kept.",
+      recoveryFailed: "Saved settings could not be refreshed. Retry saving to refresh them.",
 
       title: "Contact directory",
       description:
@@ -63,8 +63,7 @@ export const contactDirectoryMessages = i18n.define({
       unreadableDetail:
         "Die angezeigten Werte sind Ersatzwerte. Andere Anwendungen können die gespeicherten Werte möglicherweise noch lesen. Wähle nur Einstellungen aus, die du ersetzen möchtest, oder bitte den Betreiber, den Zugriff wiederherzustellen.",
       replaceStored: "Gespeicherten Wert ersetzen",
-      recoveryFailed:
-        "Die gespeicherten Einstellungen konnten nicht neu geladen werden. Erneut speichern lädt sie neu; der Entwurf bleibt erhalten.",
+      recoveryFailed: "Die gespeicherten Einstellungen konnten nicht neu geladen werden. Erneut speichern lädt sie neu.",
 
       title: "Kontaktverzeichnis",
       description:

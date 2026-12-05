@@ -21,6 +21,7 @@ import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
+import { cursorOf, type PageCursor, type PageQuery } from "../engine/page";
 import { applySchema, currentBackup, retire } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { activeTableIdentity } from "../engine/table-lifetimes";
@@ -52,6 +53,11 @@ import { templateSummaries } from "./templates/summaries";
 import { installPurgeGuard, installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
 
 const baseTest = testFor("database", "valkey", "rsql");
+/**
+ * Postgres statements of one page of a table's records (`recordPage`), the first and each next one ("N weitere"): the
+ * base and the caller's access to it. The records themselves come from rsql.
+ */
+const NEXT_PAGE_STATEMENTS = 2;
 /** A base that never restored lives in generation 0, in the object named by its id. */
 const firstPlacement = (id: string) => async () => ({ generation: 0, object: id });
 const v2Router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
@@ -2091,6 +2097,71 @@ describe("Grids v2 base directory", () => {
     },
     120_000,
   );
+
+  baseTest("a table's next page continues after the last row it showed, within its group, and costs what the first costs", async () => {
+    const created = await createBase({ name: "Weitere Seiten" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    const version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+    must(
+      await changeFields(
+        id,
+        "kunden",
+        {
+          version,
+          fields: [
+            { id: "name", name: "Name", type: "text" },
+            { id: "stufe", name: "Stufe", type: "select", options: ["a", "b"] },
+          ],
+        },
+        anna.caller,
+      ),
+    );
+    for (let n = 0; n < 7; n++) must(await createRecord(id, "kunden", { name: `Kunde ${n}`, stufe: n % 2 ? "a" : "b" }, anna.caller));
+    // the table's "N weitere": grouped and ordered as the screen asks, three to a page, each after the last row before
+    const query: PageQuery = { sort: { field: "name", direction: "asc" }, group: "stufe", limit: 3 };
+    const read = async (after?: PageCursor) => must(await recordPage(id, "kunden", { ...query, ...(after ? { after } : {}) }, anna.caller));
+    const shown: string[] = [];
+    let page = await read();
+    shown.push(...page.rows.map((row) => String(row.name)));
+    // each page says whether records follow it, and the screen goes on while they do
+    const more = [page.more];
+    while (page.more) {
+      page = await read(cursorOf(query, page.rows.at(-1)!));
+      expect(page.matching).toBe(7);
+      shown.push(...page.rows.map((row) => String(row.name)));
+      more.push(page.more);
+    }
+    expect(shown).toEqual(["Kunde 1", "Kunde 3", "Kunde 5", "Kunde 0", "Kunde 2", "Kunde 4", "Kunde 6"]);
+    expect(more).toEqual([true, true, false]);
+    // a record shown on the first page is deleted before the next: six match, and six are shown after two pages, yet one
+    // follows them; counting the shown rows against the matching ones ended the list there
+    const opening = await read();
+    const gone = opening.rows.find((row) => row.name === "Kunde 3")!;
+    must(await deleteRecord(id, "kunden", String(gone.id), { revision: Number(gone.revision) }, anna.caller));
+    const second = await read(cursorOf(query, opening.rows.at(-1)!));
+    expect(second.rows.map((row) => row.name)).toEqual(["Kunde 0", "Kunde 2", "Kunde 4"]);
+    expect({ matching: second.matching, more: second.more }).toEqual({ matching: 6, more: true });
+    const third = await read(cursorOf(query, second.rows.at(-1)!));
+    expect({ rows: third.rows.map((row) => row.name), more: third.more }).toEqual({ rows: ["Kunde 6"], more: false });
+    // Postgres per page: the next page reads with the caller's rights as the first does, no statement more
+    const first = await read();
+    const meter = await meterSql();
+    try {
+      const statements = {
+        first: (await meter.during(() => read())).length,
+        next: (await meter.during(() => read(cursorOf(query, first.rows.at(-1)!)))).length,
+      };
+      expect(statements).toEqual({ first: NEXT_PAGE_STATEMENTS, next: NEXT_PAGE_STATEMENTS });
+    } finally {
+      await meter.close();
+    }
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+  });
 
   baseTest("records over the API: a read-only key queries, an empty record is made, a value of the wrong kind is a 400", async () => {
     const created = await createBase({ name: "Über die API" }, anna.caller);

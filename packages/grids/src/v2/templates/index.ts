@@ -5,6 +5,7 @@ import { GridsDbError } from "../../engine/store";
 import { dayOf } from "../../frontend/v2/calendar/calendar-model";
 import { dayStart, momentOf, shiftDay, weekOf } from "../../frontend/v2/views/week";
 import { receiptsTemplate } from "./belege";
+import { crmTemplate } from "./crm";
 import { inventoryTemplate } from "./inventar";
 import type { BaseTemplate } from "./model";
 import { projectsTemplate } from "./projekte";
@@ -22,9 +23,11 @@ export const baseTemplate = (id: string, locale: string): BaseTemplate | undefin
         ? receiptsTemplate(locale)
         : id === "inventar"
           ? inventoryTemplate(locale)
-          : id === "termine"
-            ? appointmentsTemplate(locale)
-            : undefined;
+          : id === "crm"
+            ? crmTemplate(locale)
+            : id === "termine"
+              ? appointmentsTemplate(locale)
+              : undefined;
 
 /** Ordinary engine writes enforce formulas, references, rules and creator audit stamps on the private base. */
 export async function installTemplate(
