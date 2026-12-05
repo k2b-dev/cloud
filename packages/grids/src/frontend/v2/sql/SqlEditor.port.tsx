@@ -1,7 +1,8 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { CodeField, type CodeFieldHandle, type CodeTokenProps } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { type SqlToken, tokenize } from "../../../v2/sql-text";
+import { nameOf, type SqlToken, tokenize } from "../../../v2/sql-text";
+import { FIELD_ICONS } from "../describe";
 import { aliasesOf, offsetOfCaret, offsetOfPlace, type SqlFieldInfo, type SqlTableInfo, wordAt } from "./model";
 
 /** Words SQLite reads as keywords that a console query uses; the rest of the words are names. */
@@ -13,17 +14,33 @@ const KEYWORDS = new Set(
   ).split(" "),
 );
 
-/** The kind of a token as the field colours it; a table's name keeps the text's colour, as the field has no kind for it. */
-const kindOf = (token: SqlToken, next: SqlToken | undefined): CodeTokenProps["kind"] => {
+/**
+ * The kind of a token as the field colours it: a name of one of the base's tables (`tables`, in lower case) in green,
+ * written plain or quoted (`"rechnungen"`); a quoted name is never a keyword.
+ */
+const kindOf = (token: SqlToken, next: SqlToken | undefined, tables: ReadonlySet<string>): CodeTokenProps["kind"] => {
   if (token.kind === "comment") return "comment";
   if (token.kind === "string" || token.kind === "blob") return "string";
   if (token.kind === "number") return "number";
-  if (token.kind !== "word") return undefined;
-  if (next?.text === "(") return "function";
-  return KEYWORDS.has(token.value.toLowerCase()) ? "keyword" : undefined;
+  const name = nameOf(token);
+  if (name === null) return undefined;
+  if (token.kind === "word") {
+    if (next?.text === "(") return "function";
+    if (KEYWORDS.has(name)) return "keyword";
+  }
+  return tables.has(name) ? "table" : undefined;
 };
 
-export type Completion = { label: string; detail: string };
+/** The symbol of a column in the names offered: its field type's, as the field list shows it, or that of a column every view has. */
+const iconOf = (field: SqlFieldInfo): string => {
+  const kind = field.kind;
+  if (kind === "id") return "key";
+  if (kind === "state") return "circle-dot";
+  if (kind === "stamp") return "clock";
+  return FIELD_ICONS[kind === "refsum" ? "sum" : kind];
+};
+
+export type Completion = { label: string; detail: string; icon: string };
 
 /** What the page can do with the editor: put a name where the caret stands, and the caret at an error's place. */
 export type SqlEditorHandle = {
@@ -44,23 +61,30 @@ export type SqlEditorProps = {
   place: (at: { line: number; column: number }) => string;
   typeOf: (field: SqlFieldInfo) => string;
   tableWord: string;
+  /** The foot of the names offered: "Felder von" before a table's name, or "Tabellen und Felder", then the keys. */
+  fieldsOf: string;
+  names: string;
+  namesKeys: string;
   onRun: () => void;
   ref?: (handle: SqlEditorHandle) => void;
 };
 
 /**
  * The console's editor (mockup cloud-dev/grids-v2-gesamt v3, sql.html `.sq-ed`): a `CodeField` of @k2b/ui that draws
- * the query with its words coloured, the place of an error underlined and its line's number marked, and under it where
- * the caret stands. Typing a name offers the tables and fields it may mean. ⌘↵ or Ctrl+↵ runs the query.
+ * the query with its words coloured (the base's tables in green), the place of an error underlined and its line's
+ * number marked, and in its foot where the caret stands. Typing a name offers the tables and fields it may mean, each
+ * with its symbol, and under them whose they are and the keys. ⌘↵ or Ctrl+↵ runs the query.
  */
 export default function SqlEditor(props: SqlEditorProps) {
   let field: CodeFieldHandle | undefined;
   const [caret, setCaret] = createSignal({ line: 1, column: 1 });
   // the caret as an offset in the text, where a name from the side goes in
   const [at, setAt] = createSignal(0);
-  const [choices, setChoices] = createSignal<{ start: number; items: Completion[] } | null>(null);
+  // the names offered, and the table whose fields they are after "alias."
+  const [choices, setChoices] = createSignal<{ start: number; items: Completion[]; table?: string } | null>(null);
   const [active, setActive] = createSignal(0);
   const tokens = createMemo(() => tokenize(props.text));
+  const tableNames = createMemo(() => new Set(props.tables.map((table) => table.name.toLowerCase())));
   // the token an error points at: the one that starts at its place
   const wrong = createMemo(() => {
     const p = props.problem;
@@ -73,10 +97,11 @@ export default function SqlEditor(props: SqlEditorProps) {
     const out: { text: string; kind: CodeTokenProps["kind"]; mistake: boolean }[][] = [[]];
     const all = tokens();
     const bad = wrong();
+    const tables = tableNames();
     let next: SqlToken | undefined;
     const kinds: CodeTokenProps["kind"][] = new Array(all.length);
     for (let i = all.length - 1; i >= 0; i--) {
-      kinds[i] = kindOf(all[i]!, next);
+      kinds[i] = kindOf(all[i]!, next, tables);
       if (all[i]!.kind !== "space") next = all[i];
     }
     all.forEach((token, i) =>
@@ -94,18 +119,19 @@ export default function SqlEditor(props: SqlEditorProps) {
     const lower = word.toLowerCase();
     const aliases = aliasesOf(text, props.tables);
     const items: Completion[] = [];
+    const of = qualifier ? aliases.get(qualifier) : undefined;
     if (qualifier) {
-      for (const f of aliases.get(qualifier)?.fields ?? [])
-        if (f.name.startsWith(lower)) items.push({ label: f.name, detail: props.typeOf(f) });
+      for (const f of of?.fields ?? [])
+        if (f.name.startsWith(lower)) items.push({ label: f.name, detail: props.typeOf(f), icon: iconOf(f) });
     } else {
       for (const table of props.tables)
-        if (table.name.startsWith(lower) && table.name !== lower) items.push({ label: table.name, detail: props.tableWord });
+        if (table.name.startsWith(lower) && table.name !== lower) items.push({ label: table.name, detail: props.tableWord, icon: "table" });
       for (const table of new Set(aliases.values()))
         for (const f of table.fields)
-          if (f.name.startsWith(lower) && f.name !== lower) items.push({ label: f.name, detail: props.typeOf(f) });
+          if (f.name.startsWith(lower) && f.name !== lower) items.push({ label: f.name, detail: props.typeOf(f), icon: iconOf(f) });
     }
     setActive(0);
-    setChoices(items.length ? { start, items: items.slice(0, 8) } : null);
+    setChoices(items.length ? { start, items: items.slice(0, 8), table: of?.name } : null);
   };
 
   const take = (item: Completion) => {
@@ -136,6 +162,12 @@ export default function SqlEditor(props: SqlEditorProps) {
         label={props.label}
         rows={3}
         markedLine={props.problem?.line}
+        foot={
+          <>
+            <span>{props.readOnly}</span>
+            <span>{props.place(caret())}</span>
+          </>
+        }
         ref={(handle) => {
           field = handle;
         }}
@@ -183,12 +215,25 @@ export default function SqlEditor(props: SqlEditorProps) {
             ? {
                 at: choices()!.start,
                 active: `sq-name-${active()}`,
+                foot: (
+                  <>
+                    <Show when={choices()?.table} fallback={props.names}>
+                      {(table) => (
+                        <>
+                          {props.fieldsOf} <b>{table()}</b>
+                        </>
+                      )}
+                    </Show>
+                    {` · ${props.namesKeys}`}
+                  </>
+                ),
                 content: (
                   <For each={choices()!.items}>
                     {(item, index) => (
                       <CodeField.Option
                         id={`sq-name-${index()}`}
                         label={item.label}
+                        icon={item.icon}
                         detail={item.detail}
                         active={index() === active()}
                         onChoose={() => take(item)}
@@ -217,11 +262,6 @@ export default function SqlEditor(props: SqlEditorProps) {
           );
         }}
       />
-      <div class="foot">
-        <span>{props.readOnly}</span>
-        <span class="sp" />
-        <span>{props.place(caret())}</span>
-      </div>
     </div>
   );
 }
