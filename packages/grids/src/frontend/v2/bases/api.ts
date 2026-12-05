@@ -52,6 +52,12 @@ export const basesApi = {
     if (!response.ok) throw failure(response, words);
     return response.json();
   },
+  /** Changes only the base's name; Manage. */
+  rename: async (id: string, name: string, words: FailureWords) => {
+    const response = await client[":id"].$patch({ param: { id }, json: { name } });
+    if (!response.ok) throw failure(response, words);
+    return response.json();
+  },
   remove: async (id: string, words: FailureWords) => {
     const response = await client[":id"].$delete({ param: { id } });
     if (!response.ok) throw failure(response, words);

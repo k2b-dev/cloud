@@ -1126,7 +1126,7 @@ export default function MailReplyBox(props: {
                 <footer class="mail-reply-box-foot mail-reply-box-note-foot" data-tone="danger" role="alert" data-mail-note-failed>
                   <i class="ti ti-alert-triangle" aria-hidden="true" />
                   <span class="mail-reply-box-failure">
-                    <strong>{t().noteNotSavedLead}</strong> {reason()} {t().noteTextStays}
+                    <strong>{t().noteNotSavedLead}</strong> {reason()}
                   </span>
                   <Button type="button" size="sm" data-mail-note-retry loading={noteSaving()} onClick={() => void saveNote()}>
                     {t().noteRetry}
