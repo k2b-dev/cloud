@@ -71,10 +71,11 @@ recorded as their actor. They can be edited or removed like other drafts.
 `projekte` creates Projects, Tasks and Dependencies. Tasks reference a project
 and have a status, optional start and due dates, and an assignee. A supplied due
 date cannot precede the start date. Dependencies link a predecessor task to a
-successor task; cycles are allowed and are not checked.
+successor task. A task cannot depend on itself; longer cycles are not checked.
 
-Tasks open as a board grouped by status, a calendar spanning start through due
-date, or a table. Moving a board card changes its status through ordinary record
+Tasks open as a board grouped by status, a calendar of due dates, or a table.
+Tasks with a due date appear in the calendar even without a start date.
+Moving a board card changes its status through ordinary record
 writes. The base has a violet folder sign. Optional examples contain one office
 move project, four tasks and three dependencies with fixed December 2026 dates.
 The template installs no Gantt page, Code or automation.

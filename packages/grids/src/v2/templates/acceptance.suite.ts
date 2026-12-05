@@ -1,10 +1,13 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { type Actor, GridsBase, importBase } from "../../engine/base";
 import { frozenClock } from "../../engine/engine.test-fixture";
-import { tablePage } from "../../engine/page";
+import { PAGE_MAX, tablePage } from "../../engine/page";
 import type { Host } from "../../engine/store";
 import { pageQueryOf } from "../../frontend/v2/table/query";
-import { canonical, displayIssue, listTable } from "../../frontend/v2/views/view-model";
+import { boardOf, COLUMN_CARDS } from "../../frontend/v2/views/board";
+import { canonical, displayIssue, displayOf, listTable } from "../../frontend/v2/views/view-model";
+import { entryOf } from "../../frontend/v2/views/view-records";
+import { weekOf, weekWindow } from "../../frontend/v2/views/week";
 import { baseTemplate, installTemplate } from ".";
 import type { TemplateId } from "./summaries";
 
@@ -47,10 +50,48 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
           }
           for (const view of template.views) {
             const table = template.schema.tables.find((t) => t.name === view.table)!;
-            const query = canonical(table, view.config.query);
-            expect(query.issues).toEqual([]);
+            const display = displayOf(table, template.displays.find((entry) => entry.table === view.table)?.value);
+            const saved = canonical(table, view.config.query);
+            expect(saved.issues).toEqual([]);
+            const listed = pageQueryOf(listTable(table), saved.state);
+            const records = (await tablePage(base, table.name, {})).rows;
+            const context = { baseId: "template", table, display, locale, titles: {}, people: {} };
             const queries = spyOn(base.store, "query");
-            await tablePage(base, table.name, pageQueryOf(listTable(table), query.state));
+            if (view.kind === "tiles" && listed.group) {
+              expect(table.fields.find((field) => field.name === listed.group)?.type).toBe("select");
+              const query = { ...listed, group: listed.group, perGroup: COLUMN_CARDS, limit: PAGE_MAX };
+              const page = await tablePage(base, table.name, query);
+              const board = boardOf(page, { ...context, titles: page.titles }, query, { without: (field) => field, year: 2026 });
+              expect(board.columns.reduce((count, column) => count + column.count, 0)).toBe(records.length);
+              for (const column of board.columns) {
+                const own = records.filter((row) => (row[query.group] ?? null) === column.key);
+                expect(column.count).toBe(own.length);
+                expect(column.cards).toHaveLength(Math.min(COLUMN_CARDS, own.length));
+                if (display.tiles.sum) expect(column.sum).toBe(own.reduce((sum, row) => sum + Number(row[display.tiles.sum!] ?? 0), 0));
+              }
+            } else if (view.kind === "calendar") {
+              const start = display.calendar.start!;
+              expect(table.fields.find((field) => field.name === start)?.type).toBe("date");
+              const first = records.find((row) => typeof row[start] === "string")?.[start];
+              const week = weekOf(typeof first === "string" ? first.slice(0, 10) : "2026-12-07");
+              const window = weekWindow(table, start, week, "UTC");
+              // Same window and sort as page.tsx; calendars have no grouping.
+              const page = await tablePage(base, table.name, {
+                ...listed,
+                group: undefined,
+                window,
+                sort: { field: start, direction: "asc" },
+                limit: 500,
+              });
+              const expected = records.filter(
+                (row) => typeof row[start] === "string" && row[start] >= window.from && row[start] < window.until,
+              );
+              expect(page.rows).toHaveLength(expected.length);
+              expect(page.rows.flatMap((row) => entryOf(row, { ...context, titles: page.titles }) ?? [])).toHaveLength(expected.length);
+            } else {
+              // Ungrouped tiles use page.tsx's 48-card page; tables keep their saved query.
+              await tablePage(base, table.name, view.kind === "tiles" ? { ...listed, group: undefined, limit: 48 } : listed);
+            }
             expect(queries).toHaveBeenCalledTimes(1);
             queries.mockRestore();
           }

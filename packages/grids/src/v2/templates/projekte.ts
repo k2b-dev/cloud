@@ -61,11 +61,14 @@ export function projectsTemplate(locale: string): BaseTemplate {
           label: t.dependencies,
           record: t.dependency,
           fields: [
-            { name: "name", label: t.name, type: "text", maxLength: 200 },
             { name: "vorgaenger", label: t.predecessor, type: "reference", table: "aufgaben", required: true },
             { name: "nachfolger", label: t.successor, type: "reference", table: "aufgaben", required: true },
           ],
-          rules: {},
+          rules: {
+            checks: [
+              { name: "nicht_selbst", when: { op: "ne", args: [{ ref: "vorgaenger" }, { ref: "nachfolger" }] }, message: t.dependencyRule },
+            ],
+          },
         },
       ],
     },
@@ -85,16 +88,7 @@ export function projectsTemplate(locale: string): BaseTemplate {
           title: "name",
           facts: ["projekt", "faellig", "zustaendig"],
           tiles: { picture: null, fields: ["projekt", "faellig", "zustaendig"], choice: "status", sum: null },
-          calendar: { start: "start", end: "faellig", color: "status" },
-        },
-      },
-      {
-        table: "abhaengigkeiten",
-        value: {
-          title: "name",
-          facts: ["vorgaenger", "nachfolger"],
-          tiles: { picture: null, fields: ["vorgaenger", "nachfolger"], choice: null, sum: null },
-          calendar: { start: null, end: null, color: null },
+          calendar: { start: "faellig", end: null, color: "status" },
         },
       },
     ],
@@ -124,7 +118,7 @@ export function projectsTemplate(locale: string): BaseTemplate {
       ...[0, 1, 2].map((i) => ({
         key: `dependency${i}`,
         table: "abhaengigkeiten",
-        values: { name: `${t.dependency} ${i + 1}`, vorgaenger: { record: `task${i}` }, nachfolger: { record: `task${i + 1}` } },
+        values: { vorgaenger: { record: `task${i}` }, nachfolger: { record: `task${i + 1}` } },
       })),
     ],
   };
