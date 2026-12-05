@@ -310,6 +310,16 @@ export const getMailboxAccess = async (
   db: SqlClient = sql,
 ): Promise<MailboxAccess | null> => accessFromGrants(context, await resolveMailboxGrants(context, mailboxId, false, db));
 
+/** Batch projection of getMailboxAccess's admin tier: assigned-only grants never manage a mailbox. */
+export const managedMailboxOwners = async (ids: string[], context: MailRequestContext) => {
+  if (!ids.length || capByCredentialScopes(context, "admin") !== "admin" || !(await isCurrentActorActive(context))) return [];
+  const rows = await sql<{ id: string; short_id: string; name: string }[]>`SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
+    WHERE m.short_id=ANY(${sql.array(ids, "text")}) AND m.deleted_at IS NULL AND EXISTS (
+      SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id=ma.access_id
+      WHERE ma.mailbox_id=m.id AND a.permission='admin' AND ${mailboxAccessPrincipalCondition(context.accessSubject)}) ORDER BY m.short_id`;
+  return rows.filter((row) => isResourceBoundToMailbox(context, row.id));
+};
+
 /** Current mailbox readers in either Mail scope, independent of credential scopes. */
 export const readableMailboxPrincipals = async (
   mailboxId: string,

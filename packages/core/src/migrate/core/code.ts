@@ -1,9 +1,21 @@
 import { sql } from "@k2b/cloud";
+import { logger } from "@k2b/cloud/services";
+import { buildConcurrentIndexesInBackground, type ConcurrentIndex } from "@k2b/cloud/services/concurrent-index";
 import { createIndexes } from "@k2b/cloud/services/migration-ddl";
 import { migrateCodeRsqlNamespaces } from "@k2b/cloud/services/rsql-migration";
 import type { SQL } from "bun";
 import { migrateCodeActivity } from "./code-activity";
 import { migrateUnusedCodeDatabases } from "./code-unused-databases";
+
+/**
+ * Each automation's newest result, one index step per automation whatever the history (`code.automation.list`). The
+ * list works without it; it is built next to live run writes, never inside the migration's transaction.
+ */
+export const CODE_RUN_LATEST_INDEX: ConcurrentIndex = {
+  name: "runs_entrypoint_latest",
+  table: "code.runs",
+  definition: "(code_id, entrypoint, created_at DESC) WHERE state NOT IN ('skipped', 'cancelled')",
+};
 
 /** Additive Core migration. Existing AI/Assistant and workflow data are untouched. */
 export const migrate = async (db: SQL = sql): Promise<void> => {
@@ -247,3 +259,11 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await migrateCodeActivity(tx);
   });
 };
+
+/**
+ * Starts the `code.runs` background index builds. Core calls it after its last startup migration, never from
+ * `migrate`: later steps (code-scheduling, code-live, code-activity, and another `migrate`) change `code.runs` with
+ * table locks, and a build running beside them deadlocks (it waits for their transactions, they wait for its lock).
+ */
+export const buildCodeRunIndexesInBackground = (db: SQL = sql) =>
+  buildConcurrentIndexesInBackground([CODE_RUN_LATEST_INDEX], { db, log: logger("core:code"), purpose: "newest run per automation" });

@@ -1,9 +1,8 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { mailboxCodeV2Props } from "./MailboxCodeV2.fixture";
-import MailboxCodeV2 from "./MailboxCodeV2.island";
+import MailboxCodeV2, { type MailCodeTab } from "./MailboxCodeV2.island";
 import type { MailCodeHistoryState } from "./MailCodeHistory.fixture";
-import type { MailCodeTab } from "./mail-code-head";
 
 // The mailbox's Code page on v2 from its address, with invented data: `?catchUp=1` and `?history=1` open those tabs,
 // `state` picks the history's state and `lang` the language. The test serves it inside Cloud's shell.

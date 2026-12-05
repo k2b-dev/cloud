@@ -23,6 +23,7 @@ import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
 import { v2Paths } from "../paths";
+import { createImportFlow, type ImportAsked } from "../transfer/ImportFlow";
 import { trashMessages } from "../trash/messages";
 import { type BaseLive, followBase } from "./base-live";
 
@@ -53,6 +54,8 @@ export type GridsV2FrameProps = {
    * it): it opens with the page, with its template.
    */
   newBase?: NewBaseAsked;
+  /** The address names an import (`?import=<id>`, from "Aus einer Datei" in "Neue Base"): its dialog opens with the page. */
+  importing?: ImportAsked;
   children: JSX.Element;
 };
 
@@ -127,6 +130,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
     { label: t().pages, icon: "code", href: `${v2Paths.base(props.base.id)}?new=page` },
   ];
   const [creating, setCreating] = createSignal(props.newBase !== undefined);
+  const imports = createImportFlow(props.importing);
   const others = (): readonly BaseLink[] => props.bases ?? [{ id: props.base.id, name: props.base.name }];
   const search = () => openGlobalSearch({ query: "", scope: { appId: "grids", label: t().app, icon: "ti ti-table" } });
   return (
@@ -204,7 +208,9 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         onOpenChange={setCreating}
         templates={templateSummaries(locale())}
         template={props.newBase?.template}
+        onFromFile={() => void imports.choose()}
       />
+      {imports.view()}
     </>
   );
 }

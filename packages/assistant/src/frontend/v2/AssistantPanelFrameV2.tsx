@@ -112,6 +112,8 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
               userId={w.props.userId}
               timeZone={w.props.timeZone}
               initial={w.codeRendered() ? w.props.code?.page : undefined}
+              managed={w.codeRendered() ? w.props.code?.managed : undefined}
+              stats={w.codeRendered() ? w.props.code?.stats : undefined}
             />
           </Match>
         </Switch>

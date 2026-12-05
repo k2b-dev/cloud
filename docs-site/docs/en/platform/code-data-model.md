@@ -195,7 +195,7 @@ const failures = await codeOverview.failures({ codeIds }, caller);
 
 `managed` fills a response with up to 50 admitted rows within 800 ms, reading
 at most two candidate batches of 50 after filtering for apps the person may use. Core returns a
-row only after the owner's canonical reader confirms Manage under this person.
+row only after the owner's canonical management read confirms Manage under this person.
 The result includes the Code title, owner reference and current owner title,
 state, pause reason, active version ID and latest run timestamp. Personal,
 application-owned and deleting Code are excluded. Explicit Code shares alone
@@ -207,6 +207,15 @@ cursor means there is more to read. At the budget or batch limit, the cursor
 continues after the last candidate resolved without a gap. It is encrypted and bound to
 the person. It preserves Code ID order, not a snapshot: changes to Code or
 permissions are rechecked, and restarting the list includes earlier insertions.
+Applications can bind `code.ownerRead` to a bounded management Query using
+`codeOwnerRead` from `@k2b/cloud/contracts`. Core groups candidates by application
+and calls that Query once per application and candidate batch, with at most
+`CODE_LIST_MAX_ITEMS` (50) exact owner references. The application returns only
+current managed references and their titles; missing and refused owners are both
+omitted. Grids bases and Mail mailboxes implement this projection. Applications
+without the binding keep their individual canonical readers. See
+[Implement a managed-owner batch](/en/docs/platform/code-lifecycle#implement-a-managed-owner-batch).
+
 Owner reads run with concurrency at most 8 and at most 2 per provider,
 share a provider catalog and resource answer within this request, and stop at
 the overview's 800 ms budget. Each provider has reserved concurrency so a slow
@@ -249,9 +258,13 @@ fits three complete renders. Invalid cursors do not spend
 that allowance. Overload returns 429 with a `Retry-After` that allows the counted
 attempts to expire before retrying. An unavailable limiter returns retryable 503
 with `Retry-After`.
-For 50 resource Codes without direct Code grants, those three reads perform
-50 + 50 + 50 owner checks. The managed read can check up to 100 candidates across
-two batches, raising the maximum for a rendered overview to 200 owner calls.
+For 50 resource Codes across three batch-enabled applications, without direct
+Code grants, those three reads perform 3 + 50 + 50 owner calls. Two full
+candidate batches raise that total to 6 + 50 + 50. Only `managed` uses the batch
+projection; statistics retain their ordinary Code-read permission checks.
+Providers without a batch binding still need up to 50 individual managed-owner
+calls per candidate batch, or up to 200 owner calls for a rendered overview
+with two full candidate batches.
 `CodeOverviewError` from `@k2b/cloud/server` exposes `status`, `code` and optional
 `retryAfterMs`: restart a managed list after a cursor `BAD_INPUT` (400), wait
 before retrying a 429, and offer retry for unavailable or timed-out reads
@@ -271,7 +284,7 @@ check current permissions in Core's Code service.
 | `core.code.version.read` | `codeId`, `versionId`, optional `content`, `offset`, `length` | Version metadata and optional text chunk |
 | `core.code.run.list` | `codeId`, optional `cursor`, `limit` (1–50) | Run metadata and `nextCursor` |
 | `core.code.run.read` | `codeId`, `runId`, optional numeric `cursor`, `content`, `offset`, `length` | Run metadata; editor-only `contents` |
-| `core.code.automation.list` | `codeId` | The running version's automations with `kind`, `cron`, optional one-time `at` and `timeZone`, `nextRunAt`, newest `lastRun` and `missingTargets`, plus every `removedTargets` entry |
+| `core.code.automation.list` | `codeId` | The running version's automations with `kind`, `cron`, optional one-time `at` and `timeZone`, `nextRunAt`, newest `lastRun` (with its `id` and, when it failed, the localized `reason` that `code.run.words` gives) and `missingTargets`, plus every `removedTargets` entry |
 | `core.code.run.count` | `since`, at most 7 days ago | `runs` and `failed` of the caller's own personal Code since then |
 | `core.code.run.days` | `codeId`, `timeZone`, optional `days` (1 to 30, default 30) | One entry per local day up to today, oldest first, with `succeeded` and `failed` (cancelled runs count as failed); the run chart of a Code page |
 | `core.code.run.failures` | `codeId`, optional `days` (1 to 7, default 7) | `failed` count and `latestFailure` in the window, or `null` when no run failed |
@@ -367,8 +380,13 @@ and chats, settings, files, Projects, memories, Skills and saved "always
 allow" answers are untouched.
 
 - **Code** (`/app/assistant?code=1`) lists the person's own
-  Code projects: one row per Code with its schedule, state, last run and pages.
-  The sidebar shows the entry only when `core.code.list` with the person as
+  Code projects: one row per Code with its schedule, state, last run, runs of
+  the last 30 days and pages. A second group, **Other Code you manage**, lists
+  Code of places the person manages (Core's `codeOverview.managed` read) with
+  the place's app mark and name, and each row opens that place's Code page. A
+  Code shows **Failed** with Core's reason when its newest run failed. When
+  some places do not answer, the group says so and offers to read again; the
+  person's own Code stays visible. The sidebar shows the entry only when `core.code.list` with the person as
   owner returns an item; when Core cannot answer, the entry stays so the list
   can show its error with a retry. Without Code, two example sentences start a
   chat with Gustav. Each Code opens as a project at
