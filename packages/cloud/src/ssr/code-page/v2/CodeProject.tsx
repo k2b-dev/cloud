@@ -699,12 +699,16 @@ function Problem(props: { state: CodePageReady; data: CodePageData; text: CodePr
       <Match when={accessMissing(props.state)}>
         <p class="cp-problem" data-tone="bad">
           <i class="ti ti-alert-triangle" aria-hidden="true" />
-          <span>{missing()}</span>
-          <Show when={editor()}>
-            <a class="cp-link" href={withQuery(props.data.href, { tab: "rights" })}>
-              {personal(props.data) ? r().missingSee : r().missingGive}
-            </a>
-          </Show>
+          {/* The link runs on in the sentence, so a narrow pane wraps words, not the parts (mockup `.cnote`). */}
+          <span>
+            {missing()}
+            <Show when={editor()}>
+              {" "}
+              <a class="cp-link" href={withQuery(props.data.href, { tab: "rights" })}>
+                {personal(props.data) ? r().missingSee : r().missingGive}
+              </a>
+            </Show>
+          </span>
         </p>
       </Match>
     </Switch>
