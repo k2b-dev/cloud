@@ -51,6 +51,7 @@ describe("Regeln", () => {
       const heading = tab.getByRole("heading", { level: 1 });
       const before = [await heading.boundingBox(), await add.boundingBox()];
       await add.click();
+      await tab.getByRole("menuitem", { name: "Prüfregel" }).click();
       await tab.getByRole("group", { name: "Regel anlegen" }).waitFor();
       await settled(tab);
       expect([await heading.boundingBox(), await add.boundingBox()]).toEqual(before);
@@ -197,6 +198,7 @@ describe("Regeln", () => {
     const { context, tab, errors } = await openV2(wide, RULES, (tab) => serveWerkstatt(tab, own.engine));
     try {
       await tab.getByRole("button", { name: "Regel", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Prüfregel" }).click();
       await tab.getByRole("textbox", { name: "Meldung" }).fill("Noch nicht fertig.");
       // here the tab's link loads the next page as a document: the browser asks first, and staying keeps the check
       // (inside Cloud a page swap asks with the dialog of protectUnsavedInput, which @k2b/ssr tests)

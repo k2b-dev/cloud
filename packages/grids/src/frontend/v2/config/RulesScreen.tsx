@@ -1,12 +1,14 @@
 import { protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
 import { Button, Canvas, Check, createDraft, Dialog, Input, Menu, Pane, Select, TagsInput, UnsavedBar, useLocale } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { TableRules } from "../../../engine/model";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
 import { v2Paths } from "../paths";
 import ConfigHead from "./ConfigHead";
+import KeyRuleSection, { type KeyEditing, type SaveAnswer } from "./KeyRuleSection.port";
+import { canOverlap, type KeyKind, newKeyDraft, RULES_PER_KIND, ruleNames, withoutKeyRule } from "./key-rules-model";
 import { rulesApi } from "./rules-api";
 import { rulesMessages } from "./rules-messages";
 import {
@@ -74,18 +76,23 @@ export default function RulesScreen(props: RulesScreenProps) {
   });
   const checks = () => rules().checks ?? [];
 
-  /** Saves the rules at the version the tab shows; the tab then shows what the base stored. */
-  /** `at`: the version `next` was built from; a change saved meanwhile makes the base refuse it (no rule comes back). */
-  const save = async (next: TableRules, at = version()) => {
+  /**
+   * Saves the rules at the version the tab shows; the tab then shows what the base stored. A refusal comes back with
+   * what the base said, for a rule's editor to place at its part. `at`: the version `next` was built from; a change
+   * saved meanwhile makes the base refuse it (no rule comes back).
+   */
+  const store = async (next: TableRules, at = version()): Promise<SaveAnswer> => {
     const saved = await rulesApi.save(props.base.id, props.config.id, at, next);
-    if (!saved.ok) {
-      setProblem(t()[saved.reason]);
-      return false;
-    }
+    if (!saved.ok) return saved;
     setProblem(undefined);
     setVersion(saved.version);
     setRules(saved.rules);
-    return true;
+    return { ok: true };
+  };
+  const save = async (next: TableRules, at = version()) => {
+    const saved = await store(next, at);
+    if (!saved.ok) setProblem(t()[saved.reason]);
+    return saved.ok;
   };
 
   // ── a check in the making: added or changed in place, with a dry run against the stored records
@@ -102,10 +109,10 @@ export default function RulesScreen(props: RulesScreenProps) {
     return open !== undefined && complete(open.draft.then) && (open.draft.when === undefined || complete(open.draft.when));
   };
   // the dry run follows the clauses (a message changes no record's answer)
-  const clauses = () => {
+  const clauses = createMemo(() => {
     const open = editing();
     return open && ready() ? JSON.stringify([open.draft.when, open.draft.then]) : undefined;
-  };
+  });
   createEffect(
     on(clauses, (key) => {
       setDryRun(undefined);
@@ -133,8 +140,10 @@ export default function RulesScreen(props: RulesScreenProps) {
   );
   const startNew = () => {
     setProblem(undefined);
+    setKeyEditing(undefined);
     setEditing({
-      name: freeRuleName(checks().map((check) => check.name)),
+      // checks, uniqueness and overlap rules share one set of names
+      name: freeRuleName(ruleNames(rules())),
       draft: { then: { field: ruleFields(fields())[0]?.id ?? "", op: "filled" }, message: "" },
       isNew: true,
     });
@@ -142,11 +151,43 @@ export default function RulesScreen(props: RulesScreenProps) {
   const startEdit = (name: string) => {
     const check = checks().find((entry) => entry.name === name);
     const shape = check && draftOf(check.when);
-    if (check && shape) setEditing({ name, draft: { ...shape, message: check.message }, isNew: false });
+    if (!check || !shape) return;
+    setKeyEditing(undefined);
+    setEditing({ name, draft: { ...shape, message: check.message }, isNew: false });
   };
-  // a check in the making is unsaved like the settings below: leaving the page or reloading it asks first
+  // ── a uniqueness or overlap rule in the making (KeyRuleSection); one rule of any kind is open at a time
+  const [keyEditing, setKeyEditing] = createSignal<KeyEditing>();
+  /** The rule in the making of one kind; a plain call, so an event reading the prop makes no memo. */
+  const keyEditingOf = (kind: KeyKind) => {
+    const open = keyEditing();
+    return open?.draft.kind === kind ? open : undefined;
+  };
+  const keyCount = (kind: KeyKind) => (kind === "unique" ? (rules().unique ?? []) : (rules().noOverlap ?? [])).length;
+  const startKey = (kind: KeyKind) => {
+    setProblem(undefined);
+    setEditing(undefined);
+    setKeyEditing({ draft: newKeyDraft(kind, freeRuleName(ruleNames(rules())), fields()) });
+  };
+  const removeKey = async (kind: KeyKind, name: string, message: string) => {
+    if (!(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove }))) return;
+    await save(withoutKeyRule(rules(), kind, name));
+  };
+  /** A kind the head offers: dimmed with the reason where the table cannot take one more. */
+  const kindEntry = (kind: KeyKind, label: string, hint: string, icon: string) => {
+    const full = keyCount(kind) >= RULES_PER_KIND;
+    const missing = kind === "noOverlap" && !canOverlap(fields());
+    return {
+      label,
+      icon,
+      description: full ? t().capReached({ count: number(RULES_PER_KIND) }) : missing ? t().overlapNeeds : hint,
+      disabled: full || missing,
+      onClick: () => startKey(kind),
+    };
+  };
+
+  // a rule in the making is unsaved like the settings below: leaving the page or reloading it asks first
   protectUnsavedInput({
-    dirty: () => editing() !== undefined,
+    dirty: () => editing() !== undefined || keyEditing() !== undefined,
     confirm: () => Dialog.confirm({ title: t().leaveRule, description: t().leaveRuleDetail, confirm: t().leave }),
   });
   const setDraft = (patch: Partial<RuleDraft>) => setEditing((open) => open && { ...open, draft: { ...open.draft, ...patch } });
@@ -225,7 +266,8 @@ export default function RulesScreen(props: RulesScreenProps) {
 
   const title = () => tv().configTitle({ table: props.config.name });
   const id = (part: string) => `gr-${props.config.id}-${part}`;
-  const busy = () => editing() !== undefined || draft.dirty();
+  const busy = () => editing() !== undefined || keyEditing() !== undefined || draft.dirty();
+  const ruleCount = () => checks().length + keyCount("unique") + keyCount("noOverlap");
 
   /** One clause: a field, how it compares, and a typed value or another field of the same kind. */
   const ClauseRow = (row: { label: string; clause: Clause; onChange: (clause: Clause) => void }) => {
@@ -328,13 +370,29 @@ export default function RulesScreen(props: RulesScreenProps) {
             <ConfigHead
               locale={locale()}
               base={props.base}
-              table={{ ...props.config, schemaVersion: version(), rules: checks().length, fields: props.config.fields.length }}
+              table={{ ...props.config, schemaVersion: version(), rules: ruleCount(), fields: props.config.fields.length }}
               tab="regeln"
-              // the button keeps its place while a check is in the making (no layout shift), only pressable then
+              // the button keeps its place while a rule is in the making (no layout shift), only pressable then; it
+              // offers the kinds of rule, each with what it does
               actions={
-                <Button icon="plus" disabled={editing() !== undefined} onClick={startNew}>
+                <Menu
+                  label={t().addRule}
+                  icon="plus"
+                  disabled={editing() !== undefined || keyEditing() !== undefined}
+                  items={[
+                    {
+                      label: t().addCheck,
+                      icon: "checkbox",
+                      description: checks().length >= RULES_PER_KIND ? t().capReached({ count: number(RULES_PER_KIND) }) : t().addCheckHint,
+                      disabled: checks().length >= RULES_PER_KIND,
+                      onClick: startNew,
+                    },
+                    kindEntry("unique", t().addUnique, t().addUniqueHint, "key"),
+                    kindEntry("noOverlap", t().addOverlap, t().addOverlapHint, "calendar-time"),
+                  ]}
+                >
                   {t().addRule}
-                </Button>
+                </Menu>
               }
             />
             <div class="gs-tset gr-tset">
@@ -481,6 +539,33 @@ export default function RulesScreen(props: RulesScreenProps) {
                     </Show>
                   </div>
                 </section>
+                {/* the rules that compare records with each other: a combination once, and periods that do not overlap */}
+                <For each={["unique", "noOverlap"] as const}>
+                  {(kind) => (
+                    <KeyRuleSection
+                      kind={kind}
+                      baseId={props.base.id}
+                      config={props.config}
+                      rules={rules()}
+                      version={version()}
+                      fields={fields()}
+                      words={words()}
+                      t={t()}
+                      locale={locale()}
+                      editing={keyEditingOf(kind)}
+                      setEditing={(next) => {
+                        // one rule of any kind is in the making at a time
+                        if (next) setEditing(undefined);
+                        setKeyEditing(next);
+                      }}
+                      save={(next) => store(next)}
+                      remove={(of, name, message) => void removeKey(of, name, message)}
+                      problem={(reason) => setProblem(reason ? t()[reason] : undefined)}
+                      ClauseRow={ClauseRow}
+                      id={id(kind)}
+                    />
+                  )}
+                </For>
                 <section class="gr-sec" aria-labelledby={id("finalise")}>
                   <div class="gr-shead">
                     <h2 id={id("finalise")}>{t().finalise}</h2>

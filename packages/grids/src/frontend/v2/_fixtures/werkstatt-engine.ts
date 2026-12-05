@@ -268,7 +268,7 @@ export async function rulesProps(engine: GridsBase, path: string) {
       ? { finalised: Number((await engine.store.query(`SELECT count(*) AS n FROM "${name}" WHERE state = 'final'`))[0]?.n ?? 0) }
       : {}),
     size: 3_400_000,
-    rules: t.rules.checks?.length ?? 0,
+    rules: (t.rules.checks?.length ?? 0) + (t.rules.unique?.length ?? 0) + (t.rules.noOverlap?.length ?? 0),
     fields: fieldsOfTable(engine.schema, t.name),
     versions: [],
     examples: {},
@@ -290,7 +290,14 @@ export async function rulesAnswer(engine: GridsBase, method: string, table: stri
       return { status: 200, json: { id: table, schemaVersion: engine.schema.version, rules: t.rules } };
     }
   } catch (error) {
-    if (error instanceof GridsDbError) return { status: 400, json: { code: error.code.toUpperCase(), message: error.message } };
+    // as `v2/tables.ts`: a schema the engine does not take is bad input in its words, what stored records break a conflict
+    if (error instanceof GridsDbError) {
+      if (error.code === "schema")
+        return { status: 400, json: { code: "BAD_INPUT", message: error.message.replace(/^invalid schema: /, "") } };
+      if (["blocked", "conversion", "schema_rows", "trash_schema", "unique", "schema_empty"].includes(error.code))
+        return { status: 409, json: { code: `SCHEMA_${error.code.toUpperCase()}`, message: error.message } };
+      return { status: 400, json: { code: error.code.toUpperCase(), message: error.message } };
+    }
     throw error;
   }
   return { status: 404, json: { message: "Not found" } };

@@ -170,6 +170,25 @@
   text-decoration: underline;
 }
 
+/* a quiet line under a part of a uniqueness or overlap rule, under its controls (past the editor's words): what to
+   know, or what the base said about that part */
+.gr-note {
+  margin: 4px 0 0 60px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--k2-n500);
+}
+.gr-note[data-bad] {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--k2-bad);
+}
+.gr-clause + .gr-note + .gr-clause,
+.gr-when-row + .gr-note + .gr-clause {
+  margin-top: 8px;
+}
+
 /* a save the base refused */
 .gr-problem {
   display: flex;
