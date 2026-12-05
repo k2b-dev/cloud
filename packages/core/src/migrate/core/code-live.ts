@@ -8,7 +8,10 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
   });
 };
 
-/** All run writers (admission, runner, retry and recovery) share the transactional live outbox. */
+/**
+ * All run writers (admission, runner, retry and recovery) share the transactional live outbox. A hint carries the run's
+ * state, its automation (`entrypoint`) and its creation time, never its content.
+ */
 export async function migrateCodeLive(tx: SQL): Promise<void> {
   await tx`CREATE OR REPLACE FUNCTION code.publish_run_live() RETURNS trigger LANGUAGE plpgsql AS $$
     DECLARE payload jsonb; run_key text;
@@ -17,12 +20,16 @@ export async function migrateCodeLive(tx: SQL): Promise<void> {
         jsonb_build_object('v',1,'k',NEW.code_id,'d',jsonb_build_object(
           'type','code.run','runId',NEW.id,
           'state',NEW.state,
-          'at',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))));
+          'at',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'entrypoint',NEW.entrypoint,
+          'createdAt',to_char(NEW.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))));
       run_key := 'code.run:' || NEW.code_id || ':' || NEW.id::text;
       payload := jsonb_build_object('v',1,'k',run_key,'d',jsonb_build_object(
         'type','code.run','runId',NEW.id,
         'state',NEW.state,
-        'at',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')));
+        'at',to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'entrypoint',NEW.entrypoint,
+        'createdAt',to_char(NEW.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')));
       PERFORM events.enqueue(gen_random_uuid(), 'core', 'live', run_key, payload);
       RETURN NULL;
     END $$`.simple();

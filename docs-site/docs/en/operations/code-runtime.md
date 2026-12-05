@@ -326,6 +326,19 @@ or parameter routes. Unknown checker page evidence retains the private
 literal GET/ALL fallback. Live run identity reads use the existing authorized
 metadata list in coalesced snapshots; live events remain payload-free.
 
+## Newest run per automation and run hints
+
+Core's Code migration adds the partial index `runs_entrypoint_latest` on
+`code.runs(code_id, entrypoint, created_at DESC)` for runs that are neither
+skipped nor cancelled. `code.automation.list` reads each automation's newest
+result through it, one index step per automation, whatever the run history.
+The index is built once at startup, like the other run indexes; on a large
+`code.runs` table that start takes longer.
+
+The run trigger's `code.run` hint now also carries the run's `entrypoint` and
+`createdAt`. Pages of the same release read both; hints already in the outbox
+without them stay valid. The run trigger is replaced when Core starts.
+
 ## Personal Code chat bindings
 
 Core's additive Code migration adds a nullable chat UUID and binding revision.

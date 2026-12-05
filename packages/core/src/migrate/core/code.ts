@@ -107,6 +107,9 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await tx`DROP TABLE IF EXISTS code.chat_deliveries`.simple();
     await tx`DROP TABLE IF EXISTS code.chat_runs`.simple();
     await tx`CREATE INDEX IF NOT EXISTS runs_code_history ON code.runs(code_id,created_at DESC,id DESC)`.simple();
+    // Each automation's newest result, one index step per automation whatever the history (code.automation.list).
+    await tx`CREATE INDEX IF NOT EXISTS runs_entrypoint_latest ON code.runs(code_id,entrypoint,created_at DESC)
+      WHERE state NOT IN ('skipped','cancelled')`.simple();
     await tx`CREATE INDEX IF NOT EXISTS runs_retention ON code.runs(ended_at,id) WHERE ended_at IS NOT NULL`.simple();
     await tx`ALTER TABLE code.runs
       ADD COLUMN IF NOT EXISTS ai_reference_cost NUMERIC NOT NULL DEFAULT 0 CHECK (ai_reference_cost>=0),

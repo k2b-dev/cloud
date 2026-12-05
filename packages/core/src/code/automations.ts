@@ -108,8 +108,13 @@ export async function listCodeAutomations(
       outcome: string | null;
     }[]
   >`
-    SELECT DISTINCT ON (entrypoint) id, entrypoint, state, created_at, ended_at, outcome FROM code.runs
-    WHERE code_id=${code.id} AND state NOT IN ('skipped','cancelled') ORDER BY entrypoint, created_at DESC`;
+    SELECT r.id, r.entrypoint, r.state, r.created_at, r.ended_at, r.outcome
+    FROM unnest(${sql.array([...new Set(manifest.data.entrypoints.map((entry) => entry.entrypoint))], "text")}::text[]) AS e(entrypoint)
+    CROSS JOIN LATERAL (
+      SELECT id, entrypoint, state, created_at, ended_at, outcome FROM code.runs
+      WHERE code_id=${code.id} AND entrypoint=e.entrypoint AND state NOT IN ('skipped','cancelled')
+      ORDER BY created_at DESC LIMIT 1
+    ) r`;
   const lastRun = new Map(runs.map((run) => [run.entrypoint, run]));
 
   const refused =
@@ -127,19 +132,28 @@ export async function listCodeAutomations(
   const nextRuns = new Map<string, string | null>();
   if (code.state === "active") {
     const scheduled = manifest.data.entrypoints.filter((entry) => entry.kind === "schedule").slice(0, NEXT_RUN_LIMIT);
+    // One-shot schedules that already ran, in one statement for all of them (DATA-13).
+    const oneShots = scheduled.flatMap((entry) => (entry.at ? [codeScheduleRequestKey(entry.entrypoint, new Date(entry.at))] : []));
+    const consumed = new Set(
+      oneShots.length
+        ? (
+            await sql<{ request_key: string }[]>`SELECT request_key FROM code.run_requests WHERE code_id=${code.id}
+              AND request_key=ANY(${sql.array(oneShots, "text")}::text[])`
+          ).map((row) => row.request_key)
+        : [],
+    );
     for (let start = 0; start < scheduled.length; start += NEXT_RUN_CONCURRENCY)
       await Promise.all(
         scheduled.slice(start, start + NEXT_RUN_CONCURRENCY).map(async (entry) => {
-          if (entry.at) {
-            const [consumed] = await sql`SELECT 1 FROM code.run_requests WHERE code_id=${code.id}
-              AND request_key=${codeScheduleRequestKey(entry.entrypoint, new Date(entry.at))}`;
+          if (entry.at)
             nextRuns.set(
               entry.entrypoint,
-              consumed || new Date(entry.at).getTime() <= Date.now() - CODE_SCHEDULE_TICK_RETENTION_MS
+              consumed.has(codeScheduleRequestKey(entry.entrypoint, new Date(entry.at))) ||
+                new Date(entry.at).getTime() <= Date.now() - CODE_SCHEDULE_TICK_RETENTION_MS
                 ? null
                 : new Date(entry.at).toISOString(),
             );
-          } else nextRuns.set(entry.entrypoint, await nextRun(code.id, entry.entrypoint).catch(() => null));
+          else nextRuns.set(entry.entrypoint, await nextRun(code.id, entry.entrypoint).catch(() => null));
         }),
       );
   }
