@@ -5,7 +5,6 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-behavior/virtual-table.demo";
-import { VIRTUAL_FIRST_VIEW_PX } from "./behavior/virtual";
 
 const v2Css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 // an app's own table, laid out fixed and without spacing between rows: its cells draw 44 px rows and 34 px group heads,
@@ -14,6 +13,8 @@ const appCss = `html,body{margin:0}.vt-scroll{height:600px;overflow:auto}.vt{bor
 .vt th,.vt td{height:44px;padding:0 8px;border-bottom:1px solid #ddd;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vt th:last-child{width:200px}.vt-group td{height:34px}@media (max-width:600px){.vt td{height:58px}.vt-group td{height:34px}}`;
 const RECORDS = 10_000;
+// the first view before the body knows its view (VIRTUAL_FIRST_VIEW_PX in behavior/virtual.ts)
+const FIRST_VIEW_PX = 1_600;
 // 600 px of view over rows of 44 px (58 on the phone): 14 rows, four on either side, a partial row, a group head and a
 // focused row kept outside the window
 const BOUND = 26;
@@ -57,10 +58,10 @@ const scrollTo = async (page: Page, top: number) => {
 
 test("the server draws the rows of a first view and one spacer for the rest of its page, without the window's marks", () => {
   // the page: the group head before the first thousand (34 px) and 100 records (44 px). The first view holds the rows
-  // that start within VIRTUAL_FIRST_VIEW_PX, and the client's first render draws the same (#4942: a page drew each of
+  // that start within FIRST_VIEW_PX, and the client's first render draws the same (#4942: a page drew each of
   // its 100 rows before it knew its view).
   const starts = [0, ...Array.from({ length: 100 }, (_, n) => 34 + 44 * n)];
-  const first = starts.filter((start) => start < VIRTUAL_FIRST_VIEW_PX).length;
+  const first = starts.filter((start) => start < FIRST_VIEW_PX).length;
   expect(first).toBeLessThan(101);
   const body = markup.slice(markup.indexOf('data-k2-part="VirtualTableBody"'));
   expect(body.slice(0, body.indexOf("</tbody>")).match(/<tr/g)?.length).toBe(first + 1);
