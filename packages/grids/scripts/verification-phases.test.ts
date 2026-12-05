@@ -34,7 +34,7 @@ test("a page route test with a database of its own and a real session runs in a 
     phase.files
       .filter((file) => {
         const source = readFileSync(file, "utf8");
-        return source.includes("fixtures/authorization-preload") && source.includes("useMigratedDatabase(");
+        return /^import "[./]*scripts\/fixtures\/authorization-preload";$/m.test(source) && /await useMigratedDatabase\(/.test(source);
       })
       .map((file) => ({ file, phase: phase.name, files: phase.files.length })),
   );
