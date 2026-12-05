@@ -1175,14 +1175,9 @@ a.cp-rrow:hover {
   min-height: 0;
   overflow: auto;
 }
-/* All versions (`?tab=versions`) under the files' bar: the bar stands, the versions scroll below it. */
+/* All versions (`?tab=versions`) under the files' bar; the page scrolls as a whole (`data-tab="versions"`). */
 .cp-versions {
   flex: 1;
-}
-.cp-versions > .cp-legacy {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
 }
 .cp-only-phone {
   display: none;
@@ -1355,6 +1350,9 @@ a.cp-rrow:hover {
     margin-left: -16px;
     margin-right: -16px;
     padding: 0 16px;
+  }
+  /* The fade says "more to the right" and goes once the last tab is in view. */
+  .cp-tabs[data-more] {
     mask-image: linear-gradient(90deg, #000 85%, transparent);
   }
   .cp-cols {

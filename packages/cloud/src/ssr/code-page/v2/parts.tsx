@@ -21,6 +21,8 @@ export function Empty(props: {
   text: string | null;
   tone?: "bad";
   retry?: { label: string; onClick: () => void };
+  /** A way on from here, such as the versions while Files shows none. */
+  link?: { label: string; href: string; icon: string };
 }) {
   return (
     <div class="cp-empty" data-tone={props.tone}>
@@ -35,6 +37,13 @@ export function Empty(props: {
         {(retry) => (
           <Button icon="refresh" onClick={() => retry().onClick()}>
             {retry().label}
+          </Button>
+        )}
+      </Show>
+      <Show when={props.link}>
+        {(link) => (
+          <Button icon={link().icon} href={link().href}>
+            {link().label}
           </Button>
         )}
       </Show>

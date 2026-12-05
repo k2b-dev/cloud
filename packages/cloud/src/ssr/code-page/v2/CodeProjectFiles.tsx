@@ -1,5 +1,5 @@
 import { highlight } from "@k2b/stdlib";
-import { Button, Menu, type MenuEntry, useToast } from "@k2b/ui/v2";
+import { Menu, type MenuEntry, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
 import { CodeVersions } from "../CodeVersions";
@@ -183,6 +183,8 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
     if (current.diff?.kind === "rows") for (const file of current.diff.files) listed.add(file.path);
     return [...listed];
   };
+  // Where Files shows no file (none running, or loading failed), the way to all versions stands under the message.
+  const versions = () => ({ label: v().versionsAll, href: withQuery(props.data.href, { tab: "versions" }), icon: "history" });
   return (
     <Show
       when={view() && view()!.state !== "error"}
@@ -193,23 +195,11 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
           title={v().filesFailed}
           text={v().filesFailedHint}
           retry={{ label: v().tryAgain, onClick: () => void retry() }}
+          link={versions()}
         />
       }
     >
-      <Show
-        when={ready()}
-        fallback={
-          // Without a running version the versions are what there is to see: a waiting one, its history.
-          <div class="cp-fileview cp-versions">
-            <div class="cp-fbar">
-              <Button variant="secondary" icon="history" href={withQuery(props.data.href, { tab: "versions" })}>
-                {v().versionsAll}
-              </Button>
-            </div>
-            <Empty icon="code" title={v().filesNone} text={null} />
-          </div>
-        }
-      >
+      <Show when={ready()} fallback={<Empty icon="code" title={v().filesNone} text={null} link={versions()} />}>
         {(current) => (
           <div class="cp-repo">
             <nav class="cp-tree" aria-label={v().filesLabel}>

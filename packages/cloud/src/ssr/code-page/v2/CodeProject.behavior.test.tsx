@@ -216,6 +216,50 @@ test.skipIf(isServer)("the menu holds the platform's deeds, then the app's own u
   expect(processed).toBe(0);
 });
 
+test.skipIf(isServer)("a run that fails while the page is open raises Failures, 7 days from none to one and links it", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, live } = modules!;
+  const base = codePageFixture("with-pages", "en");
+  if (base.state.kind !== "ready") throw new Error("Expected ready fixture");
+  const data = { ...base, state: { ...base.state, failures: { count: 0, latest: null } } };
+  let onRun: Parameters<typeof live.followCodeRuns>[1] = () => {};
+  const follow = spyOn(live, "followCodeRuns").mockImplementation((_codeId, callback) => {
+    onRun = callback;
+    return () => {};
+  });
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, { data });
+        },
+      }),
+    dom.root,
+  );
+  const fact = () =>
+    [...dom.root.querySelectorAll(".cp-facts > div")].find((node) => node.querySelector("dt")?.textContent === "Failures, 7 days");
+  try {
+    await tick();
+    expect(fact()?.querySelector("dd")?.textContent).toBe("none");
+    onRun({ runId: "r-live-1", state: "running", at: "2026-11-14T11:00:00.000Z" });
+    await tick();
+    expect(fact()?.querySelector("dd")?.textContent).toBe("none");
+    onRun({ runId: "r-live-1", state: "failed", at: "2026-11-14T11:00:00.000Z" });
+    await tick();
+    expect(fact()?.querySelector("dd")?.textContent).toMatch(/^1 · last today /);
+    expect(fact()?.querySelector("a")?.getAttribute("href")).toBe(`${data.href}?tab=runs&run=r-live-1`);
+    // The same failure again does not count twice.
+    onRun({ runId: "r-live-1", state: "failed", at: "2026-11-14T11:00:00.000Z" });
+    await tick();
+    expect(fact()?.querySelector("dd")?.textContent).toMatch(/^1 · /);
+  } finally {
+    dispose();
+    follow.mockRestore();
+    dom.cleanup();
+  }
+});
+
 test.skipIf(isServer)("the version switcher in Files leads to all versions, after the file choices", async () => {
   const dom = createDomTestHarness();
   const { CodeProject, LocaleProvider, live } = modules!;
