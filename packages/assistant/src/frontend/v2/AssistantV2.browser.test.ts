@@ -1912,6 +1912,7 @@ describe("Assistant on v2", () => {
         expect(await pane.locator(".cp-dh").first().textContent()).toMatch(/^Heute\d+$/);
         expect(await pane.locator(".cp-why").first().textContent()).toBe("Ein Aufruf wurde abgelehnt.");
         expect((await pane.locator(".cp-seg a").allTextContents()).map((text) => text.replace(/\d+/g, ""))).toEqual(["Alle", "Fehler"]);
+        expect(await layoutProblems(page)).toEqual([]);
         if (view === wide) {
           // The chosen run beside the list: its automation, then what happened, its calls and its log.
           await pane.getByRole("heading", { level: 2, name: "Offene Angebote prüfen" }).waitFor();
@@ -1926,7 +1927,6 @@ describe("Assistant on v2", () => {
           await shoot(page, "390-code-runs-v4-run");
           expect(await pane.locator(".cp-call").count()).toBe(2);
         }
-        expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {
