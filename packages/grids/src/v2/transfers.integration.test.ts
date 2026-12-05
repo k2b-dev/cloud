@@ -595,16 +595,24 @@ describe("Grids v2 transfers", () => {
     expect(await getTransfer(incomplete.id, caller)).toMatchObject({ ok: true, data: { status: "failed", error: "upload_incomplete" } });
     const unknown = await beginImport(bytes);
     const failRebuild = spyOn(rebuild, "rebuildTransferFile").mockRejectedValue(new GridsDbError("private diagnostic", "storage_private"));
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
     try {
       await runTransfer(unknown.id, 1, context());
       const result = await getTransfer(unknown.id, caller);
       expect(result).toMatchObject({ ok: true, data: { status: "failed", error: "transfer_failed" } });
       expect(JSON.stringify(result)).not.toContain("private");
+      expect(warning).toHaveBeenCalledWith("[grids:v2-transfers]", "Transfer failed; its visible result offers retry", {
+        id: unknown.id,
+        code: "transfer_failed",
+        cause: "storage_private",
+        error: "private diagnostic",
+      });
       await sql`UPDATE grids.v2_transfers SET error='Incomplete upload.' WHERE id=${unknown.id}::uuid`;
       expect(await getTransfer(unknown.id, caller)).toMatchObject({ ok: true, data: { error: "transfer_failed" } });
       await sql`UPDATE grids.v2_transfers SET error='source_deleted' WHERE id=${unknown.id}::uuid`;
       expect(await getTransfer(unknown.id, caller)).toMatchObject({ ok: true, data: { error: "source_deleted" } });
     } finally {
+      warning.mockRestore();
       failRebuild.mockRestore();
     }
   });

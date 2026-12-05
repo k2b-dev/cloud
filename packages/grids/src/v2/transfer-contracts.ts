@@ -41,6 +41,8 @@ export const TransferErrorCodeSchema = z.enum([
 ]);
 export type TransferErrorCode = z.infer<typeof TransferErrorCodeSchema>;
 export const transferErrorCode = (code: unknown): TransferErrorCode => {
+  if (code === "rsql_limit") return "too_large";
+  if (code === "fts_purge_disabled") return "fts_protection_unavailable";
   const parsed = TransferErrorCodeSchema.safeParse(code);
   return parsed.success ? parsed.data : "transfer_failed";
 };

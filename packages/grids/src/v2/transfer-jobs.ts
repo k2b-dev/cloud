@@ -111,7 +111,8 @@ export async function runTransfer(id: string, attempt: number, context: Context,
       if (!released.length) return;
       throw error;
     }
-    const code = transferErrorCode(error instanceof GridsDbError || error instanceof RsqlTransportError ? error.code : undefined);
+    const cause = error instanceof GridsDbError || error instanceof RsqlTransportError ? error.code : undefined;
+    const code = transferErrorCode(cause);
     const retryable = ["unavailable", "rsql_unavailable", "rsql_timeout"].includes(code);
     const interruptedRebuild = ["rebuild_timeout", "rebuild_killed"].includes(code);
     const details = error instanceof GridsDbError ? error.details : undefined;
@@ -141,6 +142,7 @@ export async function runTransfer(id: string, attempt: number, context: Context,
     log.warn("Transfer failed; its visible result offers retry", {
       id,
       code,
+      cause,
       error: error instanceof Error ? error.message : String(error),
       ...(error instanceof TransferRebuildError ? error.diagnostics : {}),
     });

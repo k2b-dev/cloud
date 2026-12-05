@@ -21,3 +21,11 @@ test("public errors are a finite code set and never an exception message", () =>
   for (const value of ["Incomplete upload.", "storage_private", "", undefined, new Error("private")])
     expect(transferErrorCode(value)).toBe("transfer_failed");
 });
+
+test("rsql_limit uses the public storage budget code", () => {
+  expect(transferErrorCode("rsql_limit")).toBe("too_large");
+});
+
+test("fts_purge_disabled uses the public protection code", () => {
+  expect(transferErrorCode("fts_purge_disabled")).toBe("fts_protection_unavailable");
+});
