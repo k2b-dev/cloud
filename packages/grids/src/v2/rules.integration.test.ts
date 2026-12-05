@@ -23,7 +23,7 @@ import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { createRecord, getRecord, updateRecord } from "./records";
 import { fieldsOfTable } from "./schema-map";
-import { changeRules, previewRules, tableRules } from "./tables";
+import { changeRules, previewRules, tableConfig, tableRules } from "./tables";
 import { installSchemaHoldGuard } from "./trash-contracts";
 
 const rulesTest = testFor("database", "nats", "valkey", "rsql");
@@ -128,6 +128,77 @@ describe("Grids v2 table rules", () => {
     }
     return made.id;
   };
+  const bookingFields = async (id: string) => {
+    const engine = must(await openEngine(id));
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      {
+        ...engine.schema,
+        tables: [
+          { name: "resources", label: "Resources", fields: [], rules: {} },
+          {
+            ...entries,
+            fields: [
+              ...entries.fields,
+              { name: "resource", type: "reference", table: "resources" },
+              { name: "start", type: "date", time: true },
+              { name: "end", type: "date", time: true },
+            ],
+          },
+        ],
+      },
+      { expectVersion: 2, backupName: "booking_fields" },
+    );
+    return Number(must(await createRecord(id, "resources", {}, manager)).record.id);
+  };
+  const noOverlap: TableRules = {
+    noOverlap: [
+      {
+        name: "resource_time",
+        reference: "resource",
+        start: "start",
+        end: "end",
+        when: { op: "empty", ref: "title" },
+        message: "Choose a free interval with the end after its start.",
+      },
+    ],
+  };
+
+  rulesTest("combined rules retain their count, overlap message and existing record write budget", async () => {
+    const id = await base(),
+      resource = await bookingFields(id);
+    const values = { resource, amount: 1, start: "2026-12-01T10:00:00Z", end: "2026-12-01T12:00:00Z" };
+    const first = must(await createRecord(id, "entries", values, writer)).record;
+    const meter = await meterSql();
+    try {
+      const before = await meter.during(async () => {
+        must(await createRecord(id, "entries", { ...values, start: "2026-12-01T13:00:00Z", end: "2026-12-01T14:00:00Z" }, writer));
+      });
+      expect(before).toHaveLength(1);
+      const combined: TableRules = {
+        ...positive,
+        ...noOverlap,
+        unique: [{ name: "title_amount", fields: ["title", "amount"], message: "Distinct title and amount." }],
+      };
+      must(await changeRules(id, "entries", { version: 3, rules: combined }, manager));
+      expect(must(await tableConfig(id, "entries", manager)).rules).toBe(3);
+      const after = await meter.during(async () => {
+        must(await createRecord(id, "entries", { ...values, start: "2026-12-01T14:00:00Z", end: "2026-12-01T15:00:00Z" }, writer));
+      });
+      expect(after).toEqual(before);
+      const refused = await createRecord(id, "entries", values, writer);
+      expect(refused.ok ? refused : refused.error).toMatchObject({
+        code: "OVERLAP",
+        status: 400,
+        message: noOverlap.noOverlap![0]!.message,
+        details: { rule: "resource_time", fields: ["resource", "start", "end"] },
+      });
+      expect(must(await getRecord(id, "entries", String(first.id), reader)).record).toEqual(first);
+    } finally {
+      await meter.close();
+    }
+  });
 
   rulesTest("Read reveals rules, only Manage can preview or save, and missing targets stay hidden", async () => {
     const id = await base();
@@ -504,6 +575,31 @@ describe("Grids v2 table rules", () => {
             });
             expect(refusedUnique.status).toBe(409);
             expect(await refusedUnique.json()).toMatchObject({ code: "SCHEMA_UNIQUE" });
+            const bookingBase = await base(),
+              resource = await bookingFields(bookingBase);
+            must(await grantBaseAccess({ baseId: bookingBase, principal: { type: "user", userId }, permission: "admin", caller: manager }));
+            const bookingCall = (method: string, suffix: string, body: unknown) =>
+              router.request(`/api/grids/v2/bases/${bookingBase}/tables/entries/${suffix}`, {
+                method,
+                headers: {
+                  ...(suffix === "rules/preview" ? readHeaders : writeHeaders),
+                  "content-type": "application/json",
+                  "x-forwarded-for": uniqueCallerAddress(),
+                },
+                body: JSON.stringify(body),
+              });
+            expect((await bookingCall("PUT", "rules", { version: 3, rules: noOverlap })).status).toBe(200);
+            const values = { resource, start: "2026-12-01T10:00:00Z", end: "2026-12-01T12:00:00Z" };
+            expect((await bookingCall("POST", "records", { values })).status).toBe(200);
+            const overlap = await bookingCall("POST", "records", { values });
+            expect(overlap.status).toBe(400);
+            expect(await overlap.json()).toMatchObject({
+              code: "OVERLAP",
+              message: noOverlap.noOverlap![0]!.message,
+              details: { rule: "resource_time", fields: ["resource", "start", "end"] },
+            });
+            expect((await bookingCall("POST", "records", { values: { ...values, title: "Cancelled" } })).status).toBe(200);
+            expect((await bookingCall("POST", "rules/preview", { version: 4, rules: noOverlap })).status).toBe(200);
             await writeKey("grids.v2_preview", false);
             await invalidateSettingsCache(["grids.v2_preview"]);
             try {

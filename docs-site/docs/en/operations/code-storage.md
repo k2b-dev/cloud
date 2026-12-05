@@ -29,6 +29,12 @@ same directory visibility as activation names. Missing or pruned audit records
 leave the name absent; policy pauses never inherit a previous person's name.
 Admission checks and live run events do not read the audit table.
 
+Code pages can read seven-day failure and route-call counts through the
+[Core Queries](/en/docs/platform/code-data-model#read-through-core-queries).
+Each count adds one aggregate statement after Code authorization, using the
+existing `runs_code_history(code_id, created_at DESC, id DESC)` index. No new
+migration, counter storage, configuration or per-run write is required.
+
 Source files and exact bundles live in Postgres with their immutable versions.
 They are not container files or runner caches. Configure their admission
 budgets through the `core.code.*` administrator settings documented in the

@@ -1,9 +1,21 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { createEffect, createMemo, createSignal, createUniqueId, Index, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  Index,
+  type JSX,
+  on,
+  onCleanup,
+  onMount,
+  children as resolveChildren,
+  Show,
+} from "solid-js";
 import { isServer } from "solid-js/web";
 import { type PlaceRect, placeBelow } from "./behavior/place";
 import { useField } from "./controls";
-import { custom } from "./marks";
+import { custom, Icon } from "./marks";
 import { safeProps } from "./safe-props";
 
 /** Where the caret stands, as a person reads it: the line and the character in it, both from 1. */
@@ -17,6 +29,12 @@ export type CodeFieldPopup = {
   content: JSX.Element;
   /** The `id` of the option the keys point at; assistive technology hears it while the focus stays in the field. */
   active?: string;
+  /**
+   * A line under the choices, in the small type: where they come from and the keys that take one, such as "Felder von
+   * rechnungen · ↵ einsetzen · Esc schließen". It describes the list and, while the popup is open, the text field
+   * (beside its own descriptions), where the focus stays.
+   */
+  foot?: JSX.Element;
 };
 
 /** What a `ref` of a `CodeField` can do. */
@@ -66,6 +84,12 @@ export type CodeFieldProps = {
   line?: (text: string, index: number) => JSX.Element;
   /** The line (from 1, as `onCaret` counts) whose number stands in the colour of an error, such as a failed query's. */
   markedLine?: number;
+  /**
+   * The field is the area it stands in, without its own frame: no edge, corners or card, from one side of its place to
+   * the other, such as a console whose page is the editor. The place draws the lines around it. A focused field shows
+   * its edge inside, in the colour of focus; a wrong one, in the colour of an error.
+   */
+  plain?: boolean;
   /** The lines the field shows at least: 3 by default. */
   rows?: number;
   /** The lines it grows to with its text before it scrolls: 18 by default. */
@@ -83,6 +107,11 @@ export type CodeFieldProps = {
   popup?: CodeFieldPopup;
   /** The `id` of a text that describes the field, such as the error of a query shown beside it. */
   describedBy?: string;
+  /**
+   * A row at the foot of the field, inside its frame under a line, in the small type of the interface: such as "Nur
+   * lesen" and where the caret stands. Its parts stand in a row; of several, the last stands at the end.
+   */
+  foot?: JSX.Element;
   /** The field's `focus`, `setSelection` and `replace`. */
   ref?: CodeFieldHandle | ((handle: CodeFieldHandle) => void);
 };
@@ -119,8 +148,8 @@ export const caretOf = (text: string, offset: number): CodeFieldCaret => {
  * start, drawn by the app (`line`) over a real text field that holds the caret, the selection and the keys. From
  * 768 px the lines do not wrap and the field scrolls sideways; on the phone they wrap, the field and its drawing alike,
  * and a number stands at the top of its wrapped line. It shows `rows` lines at least and grows to `maxRows`, then
- * scrolls, numbers and drawing together. A popup (`popup`) stands under a place in the text. `line` draws its words
- * with `CodeField.Token`.
+ * scrolls, numbers and drawing together. A popup (`popup`) stands under a place in the text, with a foot under its
+ * choices; a row at the field's foot (`foot`) stands inside its frame. `line` draws its words with `CodeField.Token`.
  */
 export const CodeField = /* @__PURE__ */ Object.assign((incoming: CodeFieldProps) => <CodeFieldFrame {...incoming} />, {
   /**
@@ -147,6 +176,13 @@ export const CodeField = /* @__PURE__ */ Object.assign((incoming: CodeFieldProps
       data-highlighted={props.active ? "" : undefined}
       onClick={() => props.onChoose?.()}
     >
+      <Show when={props.icon}>
+        {(name) => (
+          <span class="k2-mi-lead">
+            <Icon name={name()} />
+          </span>
+        )}
+      </Show>
       <span class="k2-mi-label">{props.label}</span>
       <Show when={props.detail}>{(detail) => <span class="k2-mi-meta">{detail()}</span>}</Show>
     </div>
@@ -158,6 +194,8 @@ export type CodeOptionProps = {
   id: string;
   /** What the choice puts into the text, or names. */
   label: string;
+  /** An icon before it for what kind of thing it is, such as a table or a field's type. */
+  icon?: string;
   /** A short word at the end of the row, such as the choice's kind. */
   detail?: string;
   /** Whether the keys stand on this choice. */
@@ -167,8 +205,11 @@ export type CodeOptionProps = {
 };
 
 export type CodeTokenProps = {
-  /** What the word is: its colour. Without it the word stands in the text's colour (a mistake alone). */
-  kind?: "keyword" | "function" | "string" | "number" | "comment" | "operator";
+  /**
+   * What the word is: its colour. `table` is the name of a table the code reads, or of another thing it names as a
+   * whole (a sheet in a formula). Without it the word stands in the text's colour (a mistake alone).
+   */
+  kind?: "keyword" | "function" | "string" | "number" | "comment" | "operator" | "table";
   /** A wavy line in the colour of an error under the word. */
   mistake?: boolean;
   /** The word's text, exactly as it stands in the line. */
@@ -177,6 +218,11 @@ export type CodeTokenProps = {
 
 const CodeFieldFrame = (incoming: CodeFieldProps) => {
   const props = safeProps(incoming);
+  // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
+  // would look for nodes the server never sent
+  const foot = resolveChildren(() => props.foot);
+  // the popup as the app made it, read once per change: each read of the prop makes its choices and its foot again
+  const popup = createMemo(() => props.popup);
   const field = useField();
   const popupId = createUniqueId();
   // the app's value with its line ends as the text field keeps them, the one text every offset counts in
@@ -351,7 +397,9 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
   const ref = props.ref;
   if (typeof ref === "function") ref(handle);
 
-  const described = () => [field?.described, props.describedBy].filter(Boolean).join(" ") || undefined;
+  // the popup's foot describes the field too: the focus stays in the text field, so that is where it is heard
+  const described = () =>
+    [field?.described, props.describedBy, popup()?.foot ? `${popupId}-foot` : undefined].filter(Boolean).join(" ") || undefined;
   const rows = () => Math.max(1, props.rows ?? 3);
   return (
     <div
@@ -359,6 +407,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
       data-k2-part="CodeField"
       data-invalid={field?.invalid ? "" : undefined}
       data-readonly={props.readOnly ? "" : undefined}
+      data-plain={props.plain ? "" : undefined}
       // code reads from left to right, also on a page that reads from the right
       dir="ltr"
       style={custom({
@@ -397,9 +446,9 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
             aria-describedby={described()}
             aria-invalid={field?.invalid ? "true" : undefined}
             aria-multiline="true"
-            aria-controls={props.popup ? popupId : undefined}
-            aria-autocomplete={props.popup ? "list" : undefined}
-            aria-activedescendant={props.popup?.active}
+            aria-controls={popup() ? popupId : undefined}
+            aria-autocomplete={popup() ? "list" : undefined}
+            aria-activedescendant={popup()?.active}
             readOnly={props.readOnly}
             rows={1}
             spellcheck={false}
@@ -429,14 +478,22 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
           </textarea>
         </div>
       </div>
-      <Show when={props.popup}>{(popup) => <CodePopup id={popupId} popup={popup()} at={() => caretBox(popup().at)} text={text} />}</Show>
+      <Show when={foot()}>
+        <div class="k2-codefield-foot">{foot()}</div>
+      </Show>
+      <Show when={popup()}>{(open) => <CodePopup id={popupId} popup={open()} at={() => caretBox(open().at)} text={text} />}</Show>
     </div>
   );
 };
 
-/** The popup under a place in the text: a listbox's surface in the top layer, placed and flipped as v2 popovers are. */
+/**
+ * The popup under a place in the text: a listbox's surface in the top layer, placed and flipped as v2 popovers are. The
+ * listbox holds the options alone; a foot stands under it, outside the list, and describes it.
+ */
 const CodePopup = (props: { id: string; popup: CodeFieldPopup; at: () => PlaceRect | undefined; text: () => string }) => {
   let element: HTMLDivElement | undefined;
+  // made once and read from here: reading the slot again would make it again
+  const foot = resolveChildren(() => props.popup.foot);
   onMount(() => {
     if (!element) return;
     element.showPopover?.();
@@ -445,19 +502,25 @@ const CodePopup = (props: { id: string; popup: CodeFieldPopup; at: () => PlaceRe
     onCleanup(() => placing.stop());
   });
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the surface only keeps a press from taking the focus; its listbox is the control
     <div
       ref={element}
-      id={props.id}
       popover="manual"
       class="k2-menu"
       data-listbox=""
       data-keep-focus=""
       data-k2-part="CodeField.popup"
-      role="listbox"
       // a press on an option keeps the focus in the field, where the keys and the caret are
       onMouseDown={(event) => event.preventDefault()}
     >
-      {props.popup.content}
+      <div id={props.id} class="k2-codefield-options" role="listbox" aria-describedby={foot() ? `${props.id}-foot` : undefined}>
+        {props.popup.content}
+      </div>
+      <Show when={foot()}>
+        <div id={`${props.id}-foot`} class="k2-codefield-popfoot">
+          {foot()}
+        </div>
+      </Show>
     </div>
   );
 };
