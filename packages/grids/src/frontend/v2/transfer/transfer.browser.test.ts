@@ -26,9 +26,9 @@ describe("export of a base", () => {
             await expect(tab.locator(dialog).getByText("werkstatt-2026-11-30.sqlite")).toBeTruthy();
             expect(await tab.locator(`${dialog} .gt-meta`).textContent()).toBe("24 MB");
             expect(await tab.locator(`${dialog} .gt-lead`).textContent()).toBe(
-              "Die Datei enthält alle 6 Tabellen mit Schema, Protokoll, Ansichten und Nummernkreisen. Rechte und Dateien sind nicht dabei.",
+              "Die Datei enthält alle 6 Tabellen mit Schema, Protokoll, Ansichten und Nummernkreisen, einschließlich Anhängen. Zugriffsrechte sind nicht dabei.",
             );
-            expect(await tab.getByRole("checkbox", { name: "Dateien als ZIP dazulegen (310 MB)" }).isChecked()).toBe(false);
+            expect(await tab.getByRole("checkbox").count()).toBe(0);
           }
           // nothing in the dialog runs past its edge, also a file name without a place to break
           const overflow = await tab.evaluate((selector) => {
@@ -46,13 +46,12 @@ describe("export of a base", () => {
         }
       }, 60_000);
 
-  test("downloads with or without the files as the choice says", async () => {
+  test("downloads one SQLite file including attachments", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/v2/export");
     try {
-      await tab.getByRole("checkbox", { name: /Dateien als ZIP/ }).check();
       await tab.getByRole("button", { name: "Herunterladen" }).click();
       await tab.waitForFunction(() => document.body.dataset.download !== undefined);
-      expect(JSON.parse((await tab.evaluate(() => document.body.dataset.download)) ?? "")).toEqual({ files: true });
+      expect(await tab.evaluate(() => document.body.dataset.download)).toBe("sqlite");
       expect(await tab.locator(dialog).count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
