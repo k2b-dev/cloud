@@ -10,4 +10,6 @@
   much as one screen.
 - **Guard:** The virtual engine draws only a first view (`VIRTUAL_FIRST_VIEW_PX`) and one spacer before it knows its
   view, pinned by the server markup test of `VirtualTableBody`; the webhook tester's huge-list test asserts that only
-  the rows in view are in the page, at 1440 and 390 px.
+  the rows in view are in the page, at 1440 and 390 px. `VirtualTableBody` scales rows not drawn yet by the drawn rows
+  of the same estimate, so its 10,000-row test still reaches the end in one jump on the phone with only a first view
+  measured.
