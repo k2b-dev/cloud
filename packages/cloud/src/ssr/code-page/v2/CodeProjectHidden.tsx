@@ -73,7 +73,7 @@ export function CodeProjectHiddenBody(props: { data: CodePageData; text: CodePro
                 {(page) => (
                   <tr>
                     <td class="cp-ttl">{pageTitle(page, props.text)}</td>
-                    <td class="cp-end cp-mono cp-path">{page.path}</td>
+                    <td class="cp-end cp-mono cp-path cp-hide-phone">{page.path}</td>
                     <td class="cp-end cp-open">
                       <a class="cp-tact" href={page.href}>
                         <i class="ti ti-arrow-up-right" aria-hidden="true" />

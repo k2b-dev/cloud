@@ -1465,9 +1465,6 @@ a.cp-rrow:hover {
   .cp-lock {
     padding: 20px 16px;
   }
-  .cp-hidden-pages .cp-path {
-    display: none;
-  }
   .cp-runs {
     display: flex;
     flex-direction: column;
