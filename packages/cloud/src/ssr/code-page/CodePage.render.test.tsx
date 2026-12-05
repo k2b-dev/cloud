@@ -35,6 +35,7 @@ const { catalogCache, describeOperations, describeTarget, loadCodePage, permissi
 const capabilityServer = await import("../../capabilities/server");
 const { loadCodeAttention } = await import("./attention");
 const { codePageNeedsAttention } = await import("./CodePage");
+const { linkedRoutes } = await import("./launch");
 const { LocaleProvider } = await import("@k2b/ui");
 
 const renderMarkup = (render: Parameters<typeof renderToString>[0]) => withoutComments(renderToString(render));
@@ -210,6 +211,33 @@ describe("Code page: overview (Bild 19 to 21)", () => {
       " ",
     );
     expect(active).toContain("Vorhandene E-Mails nachholen");
+  });
+
+  test("pages and addresses copy only the URLs the server hands out: a member copies, a guest sees no route URL", () => {
+    const render = (data: ReturnType<typeof codePageFixture>) =>
+      renderMarkup(() =>
+        createComponent(LocaleProvider, {
+          locale: "de",
+          get children() {
+            return createComponent(CodePage, { data });
+          },
+        }),
+      );
+    const member = codePageFixture("with-pages");
+    expect(visibleText(render(member))).toContain("URL kopieren");
+    // As the loader serves a guest with a Code grant: Core projects no page links, the server no route URLs.
+    const guest = codePageFixture("with-pages");
+    if (guest.state.kind !== "ready") throw new Error("Expected ready fixture");
+    guest.state = {
+      ...guest.state,
+      pages: { ...guest.state.pages!, homeUrl: null, pages: [] },
+      automations: guest.state.automations!.map(({ pageLink: _, ...item }) => item),
+      routeLinks: null,
+    };
+    const markup = render(guest);
+    expect(visibleText(markup)).toContain("Rückruf bestätigen");
+    expect(visibleText(markup)).not.toContain("URL kopieren");
+    expect(markup).not.toContain("/code/c_3mfa");
   });
 
   test.each(["de", "en"])("%s: manually paused pages stay open and the pause names automations", (locale) => {
@@ -937,7 +965,14 @@ describe("Code page loader", () => {
     cloudTimeZone?: string,
     roles: string[] = ["user"],
     /** Version words Core answers instead of the default, and other apps' answers by `app.capability`. */
-    overrides: { pages?: unknown; words?: (versionId: string) => unknown; apps?: Record<string, unknown>; spaces?: CatalogApp } = {},
+    overrides: {
+      pages?: unknown;
+      words?: (versionId: string) => unknown;
+      apps?: Record<string, unknown>;
+      spaces?: CatalogApp;
+      /** The person's profile; null: no person on the request. */
+      profile?: "user" | "guest" | null;
+    } = {},
   ) => {
     const appCalls: string[] = [];
     const coreCalls: string[] = [];
@@ -984,7 +1019,10 @@ describe("Code page loader", () => {
       settings: { app: { timezone: cloudTimeZone } },
       actor: { kind: "user", sessionKind: "web" },
       credentialKind: "session",
-      user: { id: "00000000-0000-4000-8000-0000000000a1", roles },
+      user:
+        overrides.profile === null
+          ? undefined
+          : { id: "00000000-0000-4000-8000-0000000000a1", roles, profile: overrides.profile ?? "user" },
       runtime: { apps: [] },
     };
     const c = {
@@ -1029,6 +1067,68 @@ describe("Code page loader", () => {
     if (stale.data.state.kind !== "ready") throw new Error("Expected ready page");
     expect(stale.data.state.pages).toBeNull();
     expect(stale.data.state.automations![0]!.pageLink).toBeUndefined();
+  });
+
+  test("overview route URLs come from one projection under the page-link selection, for each kind of viewer", async () => {
+    const checkedManifest = {
+      ...manifest,
+      entrypoints: [
+        { kind: "route", entrypoint: "home", route: { method: "GET", path: "/", public: false, page: true }, cron: null },
+        { kind: "route", entrypoint: "export", route: { method: "GET", path: "/export.csv", public: false, page: false }, cron: null },
+        { kind: "route", entrypoint: "send", route: { method: "POST", path: "/send", public: false }, cron: null },
+        // A valid route path that starts with the Code prefix's own word: a route of this Code, never another address.
+        { kind: "route", entrypoint: "import", route: { method: "POST", path: "/code/import", public: false }, cron: null },
+      ],
+    };
+    // Core's page projection as it answers each viewer: the private page for a member, nothing for anyone else.
+    const memberPages = {
+      versionId: V4,
+      homeUrl: "/code/c_3mfa/",
+      pages: [{ entrypoint: "home", title: null, path: "/", isRoot: true, href: "/code/c_3mfa/" }],
+    };
+    const noPages = { versionId: V4, homeUrl: null, pages: [] };
+    const member = await load("reader", "", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: memberPages });
+    if (member.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(member.data.state.routeLinks).toEqual({
+      base: "/code/c_3mfa",
+      items: [
+        { entrypoint: "home", href: "/code/c_3mfa/" },
+        { entrypoint: "export", href: "/code/c_3mfa/export.csv" },
+        { entrypoint: "send", href: "/code/c_3mfa/send" },
+        { entrypoint: "import", href: "/code/c_3mfa/code/import" },
+      ],
+    });
+    for (const profile of ["guest", null] as const)
+      for (const permission of ["reader", "editor"] as const) {
+        const other = await load(permission, "", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: noPages, profile });
+        if (other.data.state.kind !== "ready") throw new Error("Expected ready page");
+        expect(other.data.state.routeLinks).toBeNull();
+        // No route URL anywhere: not the base, not a page link, not the home page, not another route.
+        expect(JSON.stringify(other.data)).not.toContain("/code/c_3mfa");
+      }
+    // Other tabs keep Core's page links for the head, but get no overview copy-link projection.
+    const runs = await load("reader", "?tab=runs", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: memberPages });
+    if (runs.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(runs.data.state.pages).toEqual(memberPages);
+    expect(runs.data.state.routeLinks).toBeUndefined();
+    // The v2 routes tab shows the same route table, so it gets the same projection.
+    const routesTab = await load("reader", "?tab=routes", failedRun, policyCall, checkedManifest, undefined, ["user"], {
+      pages: memberPages,
+    });
+    if (routesTab.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(routesTab.data.state.routeLinks).toEqual(member.data.state.routeLinks);
+  });
+
+  test("a route whose URL cannot be built is listed without one and leaves the overview standing", () => {
+    const automation = {
+      entrypoint: "odd",
+      kind: "route" as const,
+      route: { method: "GET", path: "/../x", public: false },
+      cron: null,
+      isNew: false,
+      lastRun: null,
+    };
+    expect(linkedRoutes("c_3mfa", [automation])).toEqual([]);
   });
 
   // #77: Core's owner check spent its one child Query on the mailbox, so it could not read the Space and kept only
