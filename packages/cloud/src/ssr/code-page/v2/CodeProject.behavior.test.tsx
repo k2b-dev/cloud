@@ -159,3 +159,103 @@ test.skipIf(isServer)("a successful resume stays busy until full navigation leav
     dom.cleanup();
   }
 });
+
+test.skipIf(isServer)("the menu holds the platform's deeds, then the app's own under its heading", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, live } = modules!;
+  const data = codePageFixture("with-pages", "en");
+  const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+  const writeText = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  let processed = 0;
+  delegateEvents(["click"]);
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, {
+            data,
+            menu: {
+              title: "Mailbox info@",
+              items: [{ label: "Process existing mails …", icon: "mail-forward", onClick: () => processed++ }],
+            },
+          });
+        },
+      }),
+    dom.root,
+  );
+  try {
+    await tick();
+    const more = [...dom.document.querySelectorAll<HTMLElement>("button")].find(
+      (node) => node.getAttribute("aria-label") === "More actions",
+    );
+    if (!more) throw new Error("Missing menu button");
+    more.click();
+    await tick();
+    const entries = () => [...dom.document.querySelectorAll<HTMLElement>("[role=menuitem]")].map((node) => node.textContent?.trim() ?? "");
+    expect(entries()).toEqual(expect.arrayContaining(["Pause automations", "Copy pull command", "Copy link", "Process existing mails …"]));
+    expect(entries().some((entry) => entry.startsWith("Run an automation now"))).toBe(true);
+    // Versions and secrets are tabs (Files, Rights) now, not menu entries.
+    expect(entries()).not.toContain("Versions");
+    expect(entries()).not.toContain("Secrets");
+    expect(entries().indexOf("Process existing mails …")).toBeGreaterThan(entries().indexOf("Copy link"));
+    expect(dom.document.body.textContent).toContain("Mailbox info@");
+    const pull = [...dom.document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+      (node) => node.textContent?.trim() === "Copy pull command",
+    );
+    pull!.click();
+    await tick();
+    expect(writeText).toHaveBeenCalledWith(`cld code pull ${data.state.kind === "ready" ? data.state.code.id : ""}`);
+  } finally {
+    dispose();
+    await dom.settlePopupTimers();
+    follow.mockRestore();
+    writeText.mockRestore();
+    dom.cleanup();
+  }
+  expect(processed).toBe(0);
+});
+
+test.skipIf(isServer)("a run that fails while the page is open raises Failures, 7 days from none to one and links it", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, live } = modules!;
+  const base = codePageFixture("with-pages", "en");
+  if (base.state.kind !== "ready") throw new Error("Expected ready fixture");
+  const data = { ...base, state: { ...base.state, failures: { count: 0, latest: null } } };
+  let onRun: Parameters<typeof live.followCodeRuns>[1] = () => {};
+  const follow = spyOn(live, "followCodeRuns").mockImplementation((_codeId, callback) => {
+    onRun = callback;
+    return () => {};
+  });
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, { data });
+        },
+      }),
+    dom.root,
+  );
+  const fact = () =>
+    [...dom.root.querySelectorAll(".cp-facts > div")].find((node) => node.querySelector("dt")?.textContent === "Failures, 7 days");
+  try {
+    await tick();
+    expect(fact()?.querySelector("dd")?.textContent).toBe("none");
+    onRun({ runId: "r-live-1", state: "running", at: "2026-11-14T11:00:00.000Z" });
+    await tick();
+    expect(fact()?.querySelector("dd")?.textContent).toBe("none");
+    onRun({ runId: "r-live-1", state: "failed", at: "2026-11-14T11:00:00.000Z" });
+    await tick();
+    expect(fact()?.querySelector("dd")?.textContent).toMatch(/^1 · last today /);
+    expect(fact()?.querySelector("a")?.getAttribute("href")).toBe(`${data.href}?tab=runs&run=r-live-1`);
+    // The same failure again does not count twice.
+    onRun({ runId: "r-live-1", state: "failed", at: "2026-11-14T11:00:00.000Z" });
+    await tick();
+    expect(fact()?.querySelector("dd")?.textContent).toMatch(/^1 · /);
+  } finally {
+    dispose();
+    follow.mockRestore();
+    dom.cleanup();
+  }
+});
