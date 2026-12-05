@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 # Deployment requirements
@@ -628,6 +628,36 @@ portal, can no longer show Cloud pages in a frame; link to them instead. The
 same default applies to pages on app domains unless the app sets its own
 `frame-ancestors` directive. Pass both headers through the reverse proxy
 unchanged; do not remove or replace them.
+
+## Allow inline scripts in a Content Security Policy
+
+Cloud pages set no `script-src` or `style-src` policy. If the reverse proxy
+adds a Content Security Policy, keep `'unsafe-inline'` in `script-src` and in
+`style-src`. Do not put hashes or a nonce in `script-src`: with either, the
+browser ignores `'unsafe-inline'` and blocks the island loader, so no page
+becomes interactive. Cloud pages have no nonce; only the gateway's maintenance
+page uses one.
+
+Every Cloud page runs these inline scripts:
+
+| Script | Place | Purpose | Content |
+| --- | --- | --- | --- |
+| Font fallback | Head | Uses the fallback fonts when the Onest font loads too late. | Same on every page of a release |
+| Theme bootstrap | Head | Sets light or dark before the first paint and writes the `color-scheme` cookie. | Same on every page of a release |
+| Keyboard platform | Head | Marks Apple keyboards, so shortcuts show ⌘. | Same on every page of a release |
+| Popup properties | Head | Registers the custom properties of popups and drawers before the first paint. | Same on every page of a release |
+| Typed input | Start of the body | Records the fields a person types into before the islands start. | Same on every page of a release |
+| Island loader | End of the page, module script | Loads the code of the islands on the page. | Changes per page and per release |
+
+A hash list cannot allow the island loader, because its content names the
+release and the islands of each page. Script elements of type
+`application/json` hold page data; browsers do not run them, and a policy does
+not affect them. Pages also use `<style>` elements and `style` attributes,
+which `style-src` must allow.
+
+To check a policy, open a few Cloud pages, such as Mail and the settings. The
+browser console must show no Content Security Policy violation, and menus must
+open.
 
 ## Prepare the common infrastructure
 
