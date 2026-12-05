@@ -627,7 +627,8 @@ export async function saveSql(baseId: string, input: SavedInput, caller: BaseCal
   const issue = savedIssue(input);
   if (issue) return fail(err.badInput(issue));
   const [row] = await sql.begin(async (tx) => {
-    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`grids:v2-sql-saved:${baseId}:${owner.data}`}, 0))`;
+    // the key reads the base's id as Postgres writes it, so every spelling of one id takes the same lock
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('grids:v2-sql-saved:' || ${baseId}::uuid::text || ':' || ${owner.data}, 0))`;
     return tx<SavedRow[]>`
       INSERT INTO grids.v2_sql_saved (base_id, owner, name, sql, rows)
       SELECT ${baseId}::uuid, ${owner.data}, ${input.name.trim()}, ${input.sql}, ${input.rows ?? null}
