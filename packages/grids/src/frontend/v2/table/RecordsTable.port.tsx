@@ -1,4 +1,4 @@
-import { Avatar, Check, Chip, VirtualTableBody } from "@k2b/ui/v2";
+import { Avatar, Check, Chip, Tools, VirtualTableBody } from "@k2b/ui/v2";
 import { type Accessor, createMemo, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Field } from "../../../engine/model";
@@ -24,8 +24,10 @@ export type RecordsTableProps = {
   table: ViewTable;
   words: ValueWords;
   rows: Row[];
-  /** Names what the table shows (the table and its list state): it comes back to its place under it after a reload. */
+  /** Names what the table shows (its base, table and list state): it comes back to its place under it after a reload. */
   restoreKey: string;
+  /** While the rows the table held before a reload or Back are read again: it comes back to its place after them. */
+  loading?: boolean;
   /** The view's first page: which columns hold a value is read from it alone, so the columns stay as pages load. */
   sample: Row[];
   groups: PageGroup[];
@@ -404,6 +406,7 @@ export default function RecordsTable(props: RecordsTableProps) {
         // the port's rows: 44 px, a group's head 34 px; drawn rows are measured (58 px on the phone)
         estimate={(item) => ("group" in item ? 34 : 44)}
         restoreKey={props.restoreKey}
+        loading={props.loading}
         row={(item) => {
           const entry = item();
           if ("group" in entry) return GroupRow(() => (item() as GroupItem).group);
@@ -436,7 +439,9 @@ export default function RecordsTable(props: RecordsTableProps) {
                 </td>
               </Show>
               <td>
-                <span class="gv-acts">{props.actions(row(), title(row()))}</span>
+                <span class="gv-acts">
+                  <Tools>{props.actions(row(), title(row()))}</Tools>
+                </span>
               </td>
             </tr>
           );

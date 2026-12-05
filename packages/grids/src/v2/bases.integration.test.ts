@@ -2087,12 +2087,26 @@ describe("Grids v2 base directory", () => {
     const shown: string[] = [];
     let page = await read();
     shown.push(...page.rows.map((row) => String(row.name)));
-    while (page.rows.length === 3) {
+    // each page says whether records follow it, and the screen goes on while they do
+    const more = [page.more];
+    while (page.more) {
       page = await read(cursorOf(query, page.rows.at(-1)!));
       expect(page.matching).toBe(7);
       shown.push(...page.rows.map((row) => String(row.name)));
+      more.push(page.more);
     }
     expect(shown).toEqual(["Kunde 1", "Kunde 3", "Kunde 5", "Kunde 0", "Kunde 2", "Kunde 4", "Kunde 6"]);
+    expect(more).toEqual([true, true, false]);
+    // a record shown on the first page is deleted before the next: six match, and six are shown after two pages, yet one
+    // follows them; counting the shown rows against the matching ones ended the list there
+    const opening = await read();
+    const gone = opening.rows.find((row) => row.name === "Kunde 3")!;
+    must(await deleteRecord(id, "kunden", String(gone.id), { revision: Number(gone.revision) }, anna.caller));
+    const second = await read(cursorOf(query, opening.rows.at(-1)!));
+    expect(second.rows.map((row) => row.name)).toEqual(["Kunde 0", "Kunde 2", "Kunde 4"]);
+    expect({ matching: second.matching, more: second.more }).toEqual({ matching: 6, more: true });
+    const third = await read(cursorOf(query, second.rows.at(-1)!));
+    expect({ rows: third.rows.map((row) => row.name), more: third.more }).toEqual({ rows: ["Kunde 6"], more: false });
     // Postgres per page: the next page reads with the caller's rights as the first does, no statement more
     const first = await read();
     const meter = await meterSql();

@@ -156,7 +156,7 @@ After mounting, only the rows in view and four on either side stay in the page, 
 
 The table must lay out its columns fixed, with `table-layout: fixed` and widths on the head's cells (one column may take the rest), and must have no vertical `border-spacing`. The window holds only some rows: columns sized by their content would be sized by the rows in the window, from the server's whole page on the first render to a few rows after it, and would change as the view scrolls. Spacing between rows lies outside the measured heights. Development builds warn when the table does otherwise. A phone layout that draws the rows as blocks is not affected.
 
-Loading more stays with the app. Put its "N more" row in a second `<tbody>` after this one, and append the next page to `items`. Reload and Back come back to the stored offset under `restoreKey`, as with `VirtualList`, but stop at the loaded rows, because the body loads nothing itself.
+Loading more stays with the app. Put its "N more" row in a second `<tbody>` after this one, and append the next page to `items`. Reload and Back come back to the stored offset under `restoreKey`, as with `VirtualList`, but stop at the loaded rows, because the body loads nothing itself. To come back past the server's page, the app keeps how many rows it held (in the history entry, for example), reads them again after the server's page, and passes `loading` while it does: the body waits with the stored offset until they stand.
 
 ```tsx
 // .records { table-layout: fixed; border-spacing: 0 } and a width on each head cell but one

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
+import { tablePage } from "../../../engine/page";
 import { applySchema } from "../../../engine/schema-change";
 import { serveWerkstatt, werkstattEngine, werkstattSchema } from "../_fixtures/werkstatt-engine";
 import { BASE_COLORS, optionColor } from "../bases/identity";
@@ -68,6 +69,31 @@ const held = async (tab: Page) => {
     .locator("[data-virtual-index]")
     .evaluateAll((all) => Math.max(...all.map((row) => Number((row as HTMLElement).dataset.virtualIndex))) + 1);
 };
+/**
+ * Whether the column heads stand at the top of the pane's scroll (sticky), and the customers' names that end in "…" in
+ * the rows drawn: a name of the fixture fits its column at 1440 px and wider, as in the mockup.
+ */
+const heads = (tab: Page) =>
+  table(tab).evaluate((element) => {
+    const scroller = element.closest(".k2-scroll")!;
+    const head = element.querySelector("thead th")!;
+    return {
+      stuck: Math.round(head.getBoundingClientRect().top) === Math.round(scroller.getBoundingClientRect().top),
+      cut: [...element.querySelectorAll(".gv-cust-nm")]
+        .filter((name) => name.scrollWidth > name.clientWidth)
+        .map((name) => name.textContent),
+    };
+  });
+/** The pane's scroller: its offset, and the place of the first row whose top is in view. */
+const place = (tab: Page) =>
+  table(tab).evaluate((element) => {
+    const scroller = element.closest<HTMLElement>(".k2-scroll")!;
+    const top = scroller.getBoundingClientRect().top + 34;
+    const first = [...element.querySelectorAll<HTMLElement>("[data-virtual-index]")].find(
+      (row) => row.getBoundingClientRect().top >= top - 1,
+    );
+    return { offset: scroller.scrollTop, index: Number(first?.dataset.virtualIndex) };
+  });
 /** The WCAG contrast of each coloured chip's words to its ground in the table, as the browser paints both. */
 const chipContrasts = (tab: Page) =>
   table(tab)
@@ -621,12 +647,100 @@ describe("Tabelle", () => {
       expect(await rows(tab).count()).toBeLessThanOrEqual(WINDOW);
       // the end of the list: the rows of the second page and "14 weitere" after them
       expect(await held(tab)).toBe(202);
+      // scrolled to the end: the column heads hold at the pane's top, and no name of a customer ends in "…"
+      expect(await heads(tab)).toEqual({ stuck: true, cut: [] });
       await shoot(tab, "table-more-light-1440");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
+    // on a wider screen the customers' column takes the room the others leave
+    const { context: wider, tab: big, errors: bigErrors } = await open(ALLE, { ...wide, width: 1920, name: "1920" });
+    try {
+      expect(await heads(big)).toEqual({ stuck: true, cut: [] });
+      await shoot(big, "table-light-1920");
+      await big.getByRole("button", { name: "114 weitere" }).click();
+      await big.getByRole("button", { name: "14 weitere" }).waitFor();
+      expect(await held(big)).toBe(202);
+      expect(await heads(big)).toEqual({ stuck: true, cut: [] });
+      await shoot(big, "table-more-light-1920");
+      expect(bigErrors).toEqual([]);
+    } finally {
+      await wider.close();
+    }
   }, 60_000);
+
+  test("a record deleted between two pages ends the list only where no record follows", async () => {
+    // 201 customers: after the first page one of its rows is deleted, so after the second page as many rows are shown as
+    // still match, and one more follows them
+    const own = await werkstattEngine();
+    const before = (await tablePage(own.engine, "kunden", { limit: 1 })).matching;
+    for (let n = before; n < 201; n++) await own.engine.insert({ id: "account:anna" }, "kunden", { name: `Kunde ${n}` });
+    const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden", wide, own.engine);
+    try {
+      const href = await rows(tab).first().locator("a[href*='/kunden/']").first().getAttribute("href");
+      await own.engine.delete({ id: "account:anna" }, "kunden", Number(href!.split("/").at(-1)));
+      await tab.getByRole("button", { name: "101 weitere" }).click();
+      await tab.getByRole("button", { name: "1 weitere" }).click();
+      await tab.getByRole("button", { name: / weitere$/ }).waitFor({ state: "detached" });
+      // the deleted row stays shown until the table reads again; the last customer is reached
+      expect(await held(tab)).toBe(201);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("reload and Back after three pages read the rows again in one request and come back to the place", async () => {
+    const { context, tab, errors } = await open(ALLE);
+    try {
+      await tab.getByRole("button", { name: "114 weitere" }).click();
+      await tab.getByRole("button", { name: "14 weitere" }).click();
+      await tab.getByRole("button", { name: / weitere$/ }).waitFor({ state: "detached" });
+      // a place in the second page, far past the server's first
+      await table(tab).evaluate((element) => {
+        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 150 * 44;
+      });
+      await settled(tab);
+      const there = await place(tab);
+      expect(there.index).toBeGreaterThan(140);
+      // the place is kept under the base, the table and the list state, so another base's table of the same name has its own
+      expect(
+        await tab.evaluate(() => Object.keys(sessionStorage).some((key) => key.startsWith("k2-virtual:grids-table:werkstatt:rechnungen:"))),
+      ).toBe(true);
+      const asked: Record<string, unknown>[] = [];
+      tab.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/query")) asked.push(request.postDataJSON());
+      });
+      const comesBack = async () => {
+        await tab.waitForFunction(
+          () => document.querySelector("[data-virtual-index='200']") !== null || document.querySelector(".k2-scroll")!.scrollTop > 0,
+        );
+        await settled(tab);
+        // after the server's first page, the other 114 rows in one request after its last row
+        expect(asked).toHaveLength(1);
+        expect(asked[0]).toMatchObject({ limit: 114, after: { groupField: "state", group: "final" } });
+        expect(await place(tab)).toEqual(there);
+        expect(await tab.getByRole("button", { name: / weitere$/ }).count()).toBe(0);
+        expect(await held(tab)).toBe(216);
+      };
+      await tab.reload();
+      await comesBack();
+      // Back from a record: as after the reload
+      await table(tab).evaluate((element) => {
+        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 150 * 44;
+      });
+      await settled(tab);
+      expect(await place(tab)).toEqual(there);
+      asked.length = 0;
+      await tab.goto(`${new URL(tab.url()).origin}/app/grids/v2/werkstatt/rechnungen/1`);
+      await tab.goBack();
+      await comesBack();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
 
   test("1,200 more customers with worst-case names: each next page appends, and the page holds only the rows in view", async () => {
     const own = await werkstattEngine();

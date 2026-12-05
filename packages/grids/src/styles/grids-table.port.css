@@ -141,9 +141,10 @@
 .gv-tbl th[data-col="person"] {
   width: 168px;
 }
-/* edit, open and "…" under the pointer: the column keeps their room, so no row moves when they show */
+/* edit, open and "…" under the pointer at the small control size (Tools, 28 px, as the mockup's 26 px): the column keeps
+   their room (3 × 28 + 2 × 2 + 10 + 24 px of padding), so no row moves when they show */
 .gv-tbl th.gv-acts-h {
-  width: 148px;
+  width: 122px;
 }
 .gv-tbl td:not(.gv-sel, :last-child) {
   overflow: hidden;
