@@ -27,10 +27,36 @@ export const WERKSTATT_BASE: BaseView = {
   tables: [
     { name: "auftraege", label: "Aufträge", records: 128, createdSince: 14, changedAt: "2026-11-30T09:28:00.000Z", changedBy: JONAS },
     { name: "kunden", label: "Kunden", records: 342, createdSince: 5, changedAt: "2026-11-29T15:40:00.000Z", changedBy: SAMI },
-    { name: "rechnungen", label: "Rechnungen", records: 214, createdSince: 11, changedAt: "2026-11-30T08:09:00.000Z", changedBy: CODE },
+    {
+      name: "rechnungen",
+      label: "Rechnungen",
+      records: 214,
+      createdSince: 11,
+      recordName: "Rechnung",
+      // three invoices wait to be finalised, the oldest since Friday (mockup v3)
+      unfinalised: { records: 3, since: "2026-11-27T13:05:00.000Z" },
+      changedAt: "2026-11-30T08:09:00.000Z",
+      changedBy: CODE,
+    },
     { name: "zahlungen", label: "Zahlungen", records: 198, createdSince: 3, changedAt: "2026-11-30T06:00:00.000Z", changedBy: CODE },
-    { name: "ersatzteile", label: "Ersatzteile", records: 642, createdSince: 0, changedAt: "2026-11-29T15:31:00.000Z", changedBy: SAMI },
-    { name: "termine", label: "Termine", records: 56, createdSince: 0, changedAt: null, changedBy: null },
+    {
+      name: "ersatzteile",
+      label: "Ersatzteile",
+      records: 642,
+      createdSince: 0,
+      view: "tiles",
+      changedAt: "2026-11-29T15:31:00.000Z",
+      changedBy: SAMI,
+    },
+    {
+      name: "termine",
+      label: "Termine",
+      records: 56,
+      createdSince: 4,
+      view: "calendar",
+      changedAt: "2026-11-30T07:12:00.000Z",
+      changedBy: ANNA,
+    },
   ],
   groups: [
     { name: "Annahme", tables: ["auftraege", "kunden"] },
@@ -59,6 +85,25 @@ export const EMPTY_BASE: BaseView = {
   groups: [],
   activity: [],
 };
+
+/**
+ * A base with more than a screen holds: forty tables in no group, and its last changes with long titles, so its home
+ * must scroll to its last table and its last change at every width.
+ */
+export const crowded = (base: BaseView): BaseView => ({
+  ...base,
+  tables: Array.from({ length: 40 }, (_, i) => ({
+    ...base.tables[i % base.tables.length]!,
+    name: `tabelle_${i + 1}`,
+    label: `Tabelle ${i + 1}`,
+    unfinalised: undefined,
+  })),
+  groups: [],
+  activity: base.activity.map((change) => ({
+    ...change,
+    title: `${change.title ?? "Eintrag"}, ${"mit einem Titel, der über mehrere Zeilen läuft, ".repeat(3)}Ende`,
+  })),
+});
 
 export const SWITCHER: BaseLink[] = [
   { id: EMPTY_BASE.id, name: EMPTY_BASE.name, icon: EMPTY_BASE.icon, color: EMPTY_BASE.color },

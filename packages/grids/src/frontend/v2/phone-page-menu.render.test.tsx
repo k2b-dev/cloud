@@ -52,7 +52,7 @@ test("a base's home gives its head's \"…\" to the phone bar from the server's 
   );
   expect(state.pageMenu).toBe(true);
   expect(button(html, "Mehr zu dieser Base")).toContain("data-hosted");
-  expect(carried(html)).toEqual({ label: "Mehr zu dieser Base", items: ["Einstellungen", "Zugriff", "Papierkorb"] });
+  expect(carried(html)).toEqual({ label: "Mehr zu dieser Base", items: ["Einstellungen", "Zugriff", "In den Papierkorb"] });
 });
 
 test("a record gives its head's \"…\" to the phone bar from the server's first frame", async () => {
