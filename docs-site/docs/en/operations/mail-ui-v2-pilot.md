@@ -15,4 +15,6 @@ Mail runs on UI v2 for everyone. The administrator setting
 
 Mail removes the retired stored override during startup, before settings are
 loaded. This additive migration step is idempotent and preserves every other
-setting. No operator action is needed.
+setting. It runs in its own short transaction after Mail's metadata migration,
+so settings writes do not wait behind Mail's schema locks. No operator action
+is needed.
