@@ -151,7 +151,8 @@ suiteFor(
       expect(performance.now() - start).toBeLessThan(1100);
       expect(page.partial).toBe(true);
       expect(page.items.every((item) => item.owner.type !== "fixture1.item")).toBe(true);
-      expect(page.items.some((item) => item.owner.type === "fixture0.item")).toBe(true);
+      const fast = managed.slice(0, 50).filter((_id, index) => index % 3 !== 1 && index !== 2);
+      expect(page.items.map((item) => item.codeId)).toEqual(fast);
       expect(inFlight).toBe(0);
     } finally {
       slow = false;

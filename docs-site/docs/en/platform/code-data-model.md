@@ -203,7 +203,9 @@ Follow `nextCursor` until it is null, including after an empty page. The cursor
 is encrypted and bound to the person; it contains no readable hidden Code ID.
 There is no total or hidden-owner count. Owner reads run with concurrency 8,
 share a provider catalog and resource answer within this request, and stop at
-the overview's 800 ms budget. On a slow or unavailable provider, other admitted
+the overview's 800 ms budget. Each provider has reserved concurrency so a slow
+app cannot occupy every slot. Pages with more than eight providers divide the
+owner budget between provider waves. On a slow or unavailable provider, other admitted
 rows remain available and `partial` is true. Show a written notice beside the
 group and a retry that repeats the same page. Request cancellation still
 cancels the read; it is not returned as a partial success.

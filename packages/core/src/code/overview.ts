@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { CODE_LIST_MAX_ITEMS, CodeOverviewDaySchema, codeOverviewContracts } from "@k2b/cloud/contracts";
+import { CODE_LIST_MAX_ITEMS, CodeOverviewDaySchema, cloudResourceRefAppId, codeOverviewContracts } from "@k2b/cloud/contracts";
 import { buildAccessPrincipalCondition, type PermissionLevel } from "@k2b/cloud/server";
 import { decryptSecret, encryptSecret } from "@k2b/cloud/services";
 import { z } from "zod";
@@ -176,44 +176,82 @@ async function readManagedOverviewCandidates(
   let partial = false;
   const owners = new Map<string, ReturnType<typeof readCodeOwner>>();
   const ownerCatalogs: NonNullable<CodeContext["ownerCatalogs"]> = new Map();
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(ownerConcurrency, rows.length, CODE_LIST_MAX_ITEMS) }, async () => {
-      while (next < Math.min(rows.length, CODE_LIST_MAX_ITEMS)) {
-        context.signal?.throwIfAborted();
-        const row = rows[next++]!;
-        if (signal.aborted) {
-          partial = true;
-          continue;
-        }
-        const code = mapCode(row);
-        if (code.owner.kind !== "resource" || code.state === "deleting") continue;
-        const key = JSON.stringify(code.owner.ref);
-        try {
-          let answer = owners.get(key);
-          if (!answer) {
-            answer = readCodeOwner(code.owner, { ...context, signal, ownerCatalogs });
-            owners.set(key, answer);
-          }
-          const owner = await waitCodeRequest(answer, signal);
-          if (owner?.admin)
-            items.push({
-              codeId: code.id,
-              owner: code.owner.ref,
-              title: code.title,
-              ownerTitle: owner.title,
-              state: code.state,
-              pauseReason: code.pauseReason,
-              activeVersionId: code.activeVersionId,
-              lastRunAt: row.last_run_at?.toISOString() ?? null,
-            });
-        } catch {
-          context.signal?.throwIfAborted();
-          partial = true;
-        }
-      }
-    }),
+  type Provider = { rows: typeof rows; next: number; signal?: AbortSignal };
+  const byApp = new Map<string, Provider>();
+  for (const row of rows.slice(0, CODE_LIST_MAX_ITEMS)) {
+    const code = mapCode(row);
+    if (code.owner.kind !== "resource" || code.state === "deleting") continue;
+    const appId = cloudResourceRefAppId(code.owner.ref);
+    let provider = byApp.get(appId);
+    if (!provider) {
+      provider = { rows: [], next: 0 };
+      byApp.set(appId, provider);
+    }
+    provider.rows.push(row);
+  }
+  const providers = [...byApp.values()];
+  // Reserve lanes for every app in a wave. One slow provider must not occupy
+  // all eight slots and suppress later rows from otherwise healthy providers.
+  const waves = Math.max(1, Math.ceil(providers.length / ownerConcurrency));
+  const providerBudgetMs = overviewBudgetMs / waves;
+  const lanes = providers.flatMap((provider, index) =>
+    Array.from(
+      { length: waves > 1 ? 1 : Math.floor(ownerConcurrency / providers.length) + Number(index < ownerConcurrency % providers.length) },
+      () => provider,
+    ),
   );
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  let nextLane = 0;
+  try {
+    await Promise.all(
+      Array.from({ length: Math.min(ownerConcurrency, lanes.length) }, async () => {
+        while (nextLane < lanes.length) {
+          const provider = lanes[nextLane++]!;
+          if (!provider.signal) {
+            const controller = new AbortController();
+            provider.signal = AbortSignal.any([signal, controller.signal]);
+            timers.push(setTimeout(() => controller.abort(), providerBudgetMs));
+          }
+          const ownerSignal = provider.signal;
+          while (provider.next < provider.rows.length) {
+            context.signal?.throwIfAborted();
+            const row = provider.rows[provider.next++]!;
+            if (ownerSignal.aborted) {
+              partial = true;
+              continue;
+            }
+            const code = mapCode(row);
+            if (code.owner.kind !== "resource" || code.state === "deleting") continue;
+            const key = JSON.stringify(code.owner.ref);
+            try {
+              let answer = owners.get(key);
+              if (!answer) {
+                answer = readCodeOwner(code.owner, { ...context, signal: ownerSignal, ownerCatalogs });
+                owners.set(key, answer);
+              }
+              const owner = await waitCodeRequest(answer, ownerSignal);
+              if (owner?.admin)
+                items.push({
+                  codeId: code.id,
+                  owner: code.owner.ref,
+                  title: code.title,
+                  ownerTitle: owner.title,
+                  state: code.state,
+                  pauseReason: code.pauseReason,
+                  activeVersionId: code.activeVersionId,
+                  lastRunAt: row.last_run_at?.toISOString() ?? null,
+                });
+            } catch {
+              context.signal?.throwIfAborted();
+              partial = true;
+            }
+          }
+        }
+      }),
+    );
+  } finally {
+    for (const timer of timers) clearTimeout(timer);
+  }
   const nextCursor =
     rows.length > CODE_LIST_MAX_ITEMS
       ? await encryptSecret({ purpose: "code-overview", viewer: viewer.id, after: rows[CODE_LIST_MAX_ITEMS - 1]!.id })
