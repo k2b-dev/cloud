@@ -121,6 +121,11 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
           title: "Verwaltete Code-Orte lesen",
           doneTitle: "Verwaltete Code-Orte gelesen",
           description: "Aktuelle Namen genau benannter Code-Orte mit Verwaltungsrecht lesen.",
+          input: {
+            owners: "Genau benannte Code-Orte dieser Anwendung; höchstens 50.",
+            "owners[].type": "Qualifizierter Ressourcentyp des Code-Orts.",
+            "owners[].id": "Stabile öffentliche ID des Code-Orts.",
+          },
         },
         "message.event": {
           title: "Historischen Mail-Empfang auflösen",
