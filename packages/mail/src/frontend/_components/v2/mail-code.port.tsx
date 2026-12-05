@@ -43,6 +43,48 @@ const Face = (props: { name: string }) => {
 /** The body of Mail's tab in the shared Code view: the head's edge and the content's measure of 1040 px. */
 export const CodeBodyPort = (props: { children: JSX.Element }) => <div class="mail-cp cbody">{props.children}</div>;
 
+/**
+ * The retired rules above the history (code-ueberall v4, Mail's tab `mailRules()`): a quiet lead, then one row per rule
+ * with its name and when it last ran (the mockup's `.tb`); a count of the rest under it, or a quiet sentence for none.
+ */
+export const RulesPort = (props: {
+  label: string;
+  lead: string;
+  columns: { rule: string; until: string };
+  rows: { name: string; until: string }[];
+  more?: string | undefined;
+  none: string;
+}) => (
+  <section class="sec rules" aria-label={props.label}>
+    <p class="lead">{props.lead}</p>
+    <Show when={props.rows.length > 0} fallback={<p class="quiet">{props.none}</p>}>
+      <table class="tb">
+        <thead>
+          <tr>
+            <th scope="col" class="w">
+              {props.columns.rule}
+            </th>
+            <th scope="col" class="end">
+              {props.columns.until}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <For each={props.rows}>
+            {(row) => (
+              <tr>
+                <td class="w nm">{row.name}</td>
+                <td class="end until">{row.until}</td>
+              </tr>
+            )}
+          </For>
+        </tbody>
+      </table>
+    </Show>
+    <Show when={props.more}>{(more) => <p class="more">{more()}</p>}</Show>
+  </section>
+);
+
 /** The day's field with its quiet hint beside it (the mockup's `.daypick`); an error of the address stands under it. */
 export const DayPickPort = (props: { field: JSX.Element; hint: string; error?: string | undefined }) => (
   <div class="daypick">

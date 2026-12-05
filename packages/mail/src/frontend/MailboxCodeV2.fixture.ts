@@ -2,6 +2,7 @@ import type { CodePageData } from "@k2b/cloud/ssr/code-page";
 import { codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
 import type { MailFolderView } from "../service/messages";
+import type { RetiredRules } from "../service/retired-rules";
 import type { MailboxCodePageData } from "../service/workspace";
 import type { MailCodeTab } from "./MailboxCodeV2.island";
 import { type MailCodeHistoryState, mailCodeHistoryFixture } from "./MailCodeHistory.fixture";
@@ -57,6 +58,21 @@ export const mailboxCodeV2Sidebar: MailSidebarData = {
   focusNoticeOpen: false,
 };
 
+/** The mailbox's rules from before its Code (mockup v4 `mailRules()`): one never ran, one last ran a year before. */
+export const mailboxCodeV2Rules = (locale: "de" | "en"): RetiredRules => ({
+  items: [
+    { name: locale === "de" ? "Anfragen in Ordner Anfragen" : "Requests to folder Requests", lastRunAt: "2026-11-09T16:12:00.000Z" },
+    { name: locale === "de" ? "Lieferanten-Rechnungen ablegen" : "File supplier invoices", lastRunAt: "2026-11-09T15:40:00.000Z" },
+    {
+      name: locale === "de" ? "„Reklamation“ im Betreff markieren" : "Flag “complaint” in the subject",
+      lastRunAt: "2026-11-08T09:03:00.000Z",
+    },
+    { name: locale === "de" ? "Abwesenheitsnotiz Weihnachten" : "Christmas out-of-office", lastRunAt: "2025-12-30T08:00:00.000Z" },
+    { name: locale === "de" ? "Großkunden markieren (nie eingeschaltet)" : "Flag key accounts (never on)", lastRunAt: null },
+  ],
+  total: 5,
+});
+
 /** The page's loader names the Code after the mailbox (`owner.title`), as `loadCodePage` does for page.tsx. */
 const mailboxCode = (code: CodePageData): CodePageData => ({ ...code, owner: { ...code.owner, title: "Kontakt" } });
 
@@ -67,6 +83,8 @@ export const mailboxCodeV2Props = (options: {
   code?: Parameters<typeof codePageFixture>[0];
   history?: MailCodeHistoryState;
   catchUp?: MailCodeCatchUpFixtureState;
+  /** null: the person sees no list (assigned conversations only). */
+  rules?: RetiredRules | null;
 }) => ({
   mailbox: mailboxCodeV2Mailbox(options.locale),
   sidebar: mailboxCodeV2Sidebar,
@@ -76,4 +94,5 @@ export const mailboxCodeV2Props = (options: {
   tab: options.tab,
   history: options.tab === "history" ? mailCodeHistoryFixture(options.history ?? "tag") : undefined,
   catchUp: options.tab === "catchUp" ? mailCodeCatchUpFixture(options.catchUp ?? "auswahl", options.locale) : undefined,
+  rules: options.rules === undefined ? mailboxCodeV2Rules(options.locale) : options.rules,
 });

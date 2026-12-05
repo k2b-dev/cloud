@@ -2,15 +2,18 @@ import { beforeAll, expect, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
 import { accounts } from "@k2b/cloud/services";
 import { Hono } from "hono";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import historyRoutes from "../api/automation-log";
 import type { MailApiContext } from "../api/public-resource-boundary";
 import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
+import { requireMailboxAccess, withOneAccessRead } from "./access";
 import type { MailRequestContext } from "./auth";
 import { mergeConversations } from "./conversations";
 import { createMailRuleBrokerRetirement } from "./retired-rule-broker";
 import { readRetiredRuleRuns, readRetiredRunSteps } from "./retired-rule-runs";
+import { readRetiredRules } from "./retired-rules";
 import { retireMailRules } from "./rule-retirement-migrate";
 
 const suite = suiteFor("database", "nats");
@@ -163,6 +166,35 @@ suite("Mail rule retirement", () => {
     expect(await createMailRuleBrokerRetirement()()).toBeTrue();
     expect(await schedules.get({ id })).toBeNull();
     expect(await pump.get({ key })).toMatchObject({ status: "canceled", dispatched: 0 });
+  });
+
+  test("the Code page lists the retired rules with their last run in one statement; assigned-only readers get no list", async () => {
+    // names and last runs only, for every reader of the whole mailbox
+    for (const person of [reader, manager])
+      expect(await readRetiredRules(person, mailboxId)).toEqual({
+        ok: true,
+        data: { items: [{ name: "Frozen rule", lastRunAt: expect.stringMatching(/^2026-11-01 13:00:00/) }], total: 1 },
+      });
+    // assigned conversations only: the list would describe the mailbox beyond them
+    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,admin)
+      VALUES(${`retirement-assigned-${crypto.randomUUID()}`},'local','user',false) RETURNING id`;
+    const user = person && (await accounts.users.get({ id: person.id }));
+    if (!user) throw new Error("Missing assigned member");
+    const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${user.id}::uuid,'read') RETURNING id`;
+    await sql`INSERT INTO mail.mailbox_assigned_access(mailbox_id,access_id) VALUES(${mailboxId}::uuid,${grant!.id}::uuid)`;
+    const assigned: MailRequestContext = { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } };
+    expect(await readRetiredRules(assigned, mailboxId)).toEqual({ ok: true, data: null });
+    // the page reads the grants once (withOneAccessRead); the rules then cost exactly one statement
+    const page = withOneAccessRead(manager);
+    await requireMailboxAccess(page, mailboxId, "read");
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(() => readRetiredRules(page, mailboxId));
+      expect(statements).toHaveLength(1);
+      expect(statements[0]).toContain("FROM mail.workflow_profile");
+    } finally {
+      await meter.close();
+    }
   });
 
   test("retired runs and their steps follow the export permission: a read-only member is refused on every path", async () => {

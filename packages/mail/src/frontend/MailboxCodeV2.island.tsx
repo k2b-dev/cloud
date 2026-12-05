@@ -7,6 +7,7 @@ import { useLocale } from "@k2b/ui";
 import { Canvas, type MenuEntry, Nav, type NavGroup, Pane, Workspace } from "@k2b/ui/v2";
 import { createMemo } from "solid-js";
 import type { MailContactDirectory } from "../contact-directory-settings";
+import type { RetiredRules } from "../service/retired-rules";
 import type { MailboxCodePageData } from "../service/workspace";
 import { MailContactDirectoryProvider } from "./_components/mail-contact-directory-context";
 import { buildVisibleMailFolderTree, flattenMailFolderTree } from "./_components/mail-folder-tree";
@@ -14,7 +15,7 @@ import { createMailboxManagement } from "./_components/mail-mailbox-management";
 import { createMailboxPreferences } from "./_components/mail-mailbox-preferences";
 import { mailSidebarMessages } from "./_components/mail-sidebar-messages";
 import MailCodeHistoryV2 from "./_components/v2/MailCodeHistoryV2";
-import { CodeBodyPort } from "./_components/v2/mail-code.port";
+import { CodeBodyPort, RulesPort } from "./_components/v2/mail-code.port";
 import { mailV2Messages } from "./_components/v2/mail-v2-messages";
 import { mailV2NavFoot, mailV2NavItems } from "./_components/v2/mail-v2-nav";
 import type { MailCodeHistoryData } from "./MailCodeHistory";
@@ -33,7 +34,7 @@ const CATCH_UP_TAB = "catch-up";
 /**
  * The automations of one mailbox on UI v2 (mockup cloud-dev/code-ueberall v4, Mail): Mail's sidebar with
  * "Automationen" open under the mailbox's folders, and the shared Code view (`@k2b/cloud/ssr/code-project`) with Mail's
- * own tab "Frühere Regeln" and "Bestehende Mails verarbeiten …" in its "…". Both keep their addresses: `?history=1`
+ * own tab "Frühere Regeln" (the retired rules with their last run, then what they did per day) and "Bestehende Mails verarbeiten …" in its "…". Both keep their addresses: `?history=1`
  * opens the retired rules, `?catchUp=1` the step that processes existing mail as a tab while it is open; both are read
  * on the server, so reload and back return to them.
  */
@@ -46,6 +47,8 @@ export default function MailboxCodeV2(props: {
   tab: MailCodeTab;
   catchUp?: MailCodeCatchUpData;
   history?: MailCodeHistoryData;
+  /** The retired rules (`readRetiredRules`): their count on the tab, the table above the history; null for none shown. */
+  rules: RetiredRules | null;
 }) {
   const locale = useLocale();
   const v = createMemo(() => mailCodeV2Messages.resolve([locale()]).t);
@@ -147,15 +150,39 @@ export default function MailboxCodeV2(props: {
       hostTab: props.tab === "history" ? HISTORY_TAB : props.tab === "catchUp" ? CATCH_UP_TAB : null,
     }),
   );
+  // "Lief bis" as a short date in the Code's zone, with the year only when it is not this year's.
+  const until = (iso: string | null) => {
+    if (!iso) return v().neverRan;
+    const zone = props.code.dates.timeZone ?? "UTC";
+    const year = (at: string) => new Intl.DateTimeFormat("en", { year: "numeric", timeZone: zone }).format(new Date(at));
+    return new Intl.DateTimeFormat(locale(), {
+      day: "2-digit",
+      month: "2-digit",
+      ...(year(iso) === year(props.code.dates.now) ? {} : { year: "numeric" }),
+      timeZone: zone,
+    }).format(new Date(iso));
+  };
+  const rulesTable = (rules: RetiredRules) => (
+    <RulesPort
+      label={v().tabHistory}
+      lead={v().rulesLead}
+      columns={{ rule: v().ruleColumn, until: v().untilColumn }}
+      rows={rules.items.map((rule) => ({ name: rule.name, until: until(rule.lastRunAt) }))}
+      more={rules.total > rules.items.length ? v().rulesMore({ count: rules.total - rules.items.length }) : undefined}
+      none={v().rulesNone}
+    />
+  );
   const tabs = (): CodeProjectTab[] => [
     {
       id: HISTORY_TAB,
       label: v().tabHistory,
+      ...(props.rules ? { count: props.rules.total } : {}),
       href: `${codeHref()}?history=1`,
-      // read only while the tab is open: the server loads its data for `?history=1` alone
+      // read only while the tab is open: the server loads the day's history for `?history=1` alone
       get content() {
         return props.history ? (
           <CodeBodyPort>
+            {props.rules ? rulesTable(props.rules) : null}
             <MailCodeHistoryV2 data={props.history} />
           </CodeBodyPort>
         ) : null;

@@ -148,7 +148,9 @@ describe("the mailbox's automations on v2", () => {
           if (width === 390)
             expect(
               await tab.evaluate(() =>
-                Array.from(document.querySelectorAll<HTMLElement>(".mail-cp .hrow > *, .mail-cp .hrow .nm, .mail-cp .hsub"))
+                Array.from(
+                  document.querySelectorAll<HTMLElement>(".mail-cp .hrow > *, .mail-cp .hrow .nm, .mail-cp .hsub, .mail-cp .tb td"),
+                )
                   .filter((part) => part.scrollWidth > part.clientWidth + 1)
                   .map((part) => part.textContent),
               ),

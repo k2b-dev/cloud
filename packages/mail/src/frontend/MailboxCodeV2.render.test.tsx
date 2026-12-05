@@ -59,6 +59,35 @@ test("the platform's five tabs, then Mail's own; ?history=1 opens the retired ru
   expect(open?.[1]).toBe("/app/mail/Mb4kd2/code?history=1");
   expect(text(open?.[2] ?? "")).toBe("Frühere Regeln");
   expect(html).toContain('class="mail-cp cbody"');
+  // its count is the number of retired rules, on every tab
+  expect(tabs.at(-1)).toBe("Frühere Regeln 5");
+  expect(tabWords(render({ locale: "de", tab: "code" })).at(-1)).toBe("Frühere Regeln 5");
+});
+
+test("the retired rules stand above the day's history, each with when it last ran", () => {
+  const html = render({ locale: "de", tab: "history" });
+  const words = text(html);
+  expect(words).toContain("Die Mail-Regeln von vor dem Code. Sie laufen nicht mehr und stehen hier zum Nachlesen.");
+  expect(words).toContain("Regel Lief bis");
+  // a short date this year, the year for an older one, "nie" for a rule that never ran
+  expect(words).toContain("Anfragen in Ordner Anfragen 09.11.");
+  expect(words).toContain("Abwesenheitsnotiz Weihnachten 30.12.2025");
+  expect(words).toContain("Großkunden markieren (nie eingeschaltet) nie");
+  expect(words.indexOf("Lief bis")).toBeLessThan(words.search(/Was die Regeln am/));
+  expect(words).not.toContain("weitere");
+});
+
+test("more rules than shown are named as a count; none get a quiet sentence; assigned-only readers get neither", () => {
+  const rule = { name: "Regel", lastRunAt: null };
+  const many = text(render({ locale: "de", tab: "history", rules: { items: [rule], total: 51 } }));
+  expect(many).toContain("und 50 weitere");
+  const none = render({ locale: "de", tab: "history", rules: { items: [], total: 0 } });
+  expect(text(none)).toContain("Dieses Postfach hatte keine Regeln.");
+  expect(tabWords(none).at(-1)).toBe("Frühere Regeln 0");
+  const hidden = render({ locale: "de", tab: "history", rules: null });
+  expect(tabWords(hidden).at(-1)).toBe("Frühere Regeln");
+  expect(text(hidden)).not.toContain("Lief bis");
+  expect(text(hidden)).toMatch(/Was die Regeln am .* getan haben/);
 });
 
 test("the plain address opens the overview; Mail's tab waits there without its content", () => {
@@ -133,6 +162,7 @@ test("the English page has its own words", () => {
     "Rights",
     "Retired rules",
     "Automations",
+    "Last ran",
     "Days in UTC · read-only",
   ])
     expect(words).toContain(label);
