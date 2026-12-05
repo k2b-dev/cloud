@@ -1,10 +1,9 @@
 import { useToast, VisuallyHidden } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
-import { codeOwnPath } from "../../../contracts/code-routes";
 import { missingCodeChat } from "../CodeChatBinding";
 import type { CodeLive } from "../CodeLiveStrip";
 import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageReady, CodePageRun } from "../data";
-import { opensPage, pagesReachable, routeTitle, timing } from "../launch";
+import { opensPage, pagesReachable, routeHref, routeTitle, timing } from "../launch";
 import { personal, sentence, withQuery } from "../page-kit";
 import type { CodeProjectText } from "./CodeProject";
 import { copyText, RunRow } from "./parts";
@@ -113,20 +112,18 @@ export function CodeProjectOverview(props: {
                               {v().open}
                             </a>
                           </Show>
-                          <button
-                            type="button"
-                            class="cp-tact"
-                            onClick={() =>
-                              void copyText(
-                                new URL(codeOwnPath(props.state.code.id, automation.route!.path), window.location.origin).href,
-                                toast,
-                                v(),
-                              )
-                            }
-                          >
-                            <i class="ti ti-copy" aria-hidden="true" />
-                            {v().copyAddress}
-                          </button>
+                          <Show when={routeHref(props.state.code.id, automation)}>
+                            {(href) => (
+                              <button
+                                type="button"
+                                class="cp-tact"
+                                onClick={() => void copyText(new URL(href(), window.location.origin).href, toast, v())}
+                              >
+                                <i class="ti ti-copy" aria-hidden="true" />
+                                {v().copyAddress}
+                              </button>
+                            )}
+                          </Show>
                         </span>
                       </td>
                     </tr>

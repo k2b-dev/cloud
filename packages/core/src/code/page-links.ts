@@ -1,4 +1,4 @@
-import { type CodeCheckedVersionManifest, type CodePageLinks, CodeRouteSchema, matchCodeRoute, type User } from "@k2b/cloud/contracts";
+import { type CodeCheckedVersionManifest, type CodePageLinks, codeRouteHref, matchCodeRoute, type User } from "@k2b/cloud/contracts";
 
 import type { CodePermission } from "./contracts";
 
@@ -37,19 +37,16 @@ export function describeCodePages(
       route.page !== false &&
       (route.method === "GET" || route.method === "ALL") &&
       !route.path.includes(":") &&
-      // A page whose URL cannot be built is left out; it never takes the read down.
-      CodeRouteSchema.shape.path.safeParse(route.path).success &&
       entries.find((entry) => entry.kind === "route" && entry.route && matchCodeRoute(entry.route, "GET", route.path)) === candidate
     );
   });
-  const home = eligible.find(({ route }) => route!.path === "/") ?? eligible[0];
-  const pages = (home ? [home, ...eligible.filter((entry) => entry !== home)] : []).map(({ entrypoint, title, route }) => ({
-    entrypoint,
-    title: title ?? null,
-    path: route!.path,
-    isRoot: route!.path === "/",
-    // The checked path is relative to the Code (`/code/import` is a page of that name), so it is appended, never resolved.
-    href: `/code/${encodeURIComponent(codeId)}${route!.path}`,
-  }));
+  // The checked path is relative to the Code (`/code/import` is a page of that name). A page whose URL cannot be built
+  // is left out; it never takes the read down.
+  const linked = eligible.flatMap(({ entrypoint, title, route }) => {
+    const href = codeRouteHref(codeId, route!.path);
+    return href ? [{ entrypoint, title: title ?? null, path: route!.path, isRoot: route!.path === "/", href }] : [];
+  });
+  const home = linked.find((page) => page.isRoot) ?? linked[0];
+  const pages = home ? [home, ...linked.filter((page) => page !== home)] : [];
   return { versionId: version.id, homeUrl: pages[0]?.href ?? null, pages };
 }

@@ -1,4 +1,4 @@
-import { type CodePageLinks, codeOwnPath } from "../../contracts/code-routes";
+import { type CodePageLinks, codeRouteHref } from "../../contracts/code-routes";
 import type { CodePageAutomation, CodePageReady } from "./data";
 import type { PageText } from "./page-kit";
 import { describeCodeTiming } from "./schedule";
@@ -24,7 +24,8 @@ export const pageTitle = (page: CodePageLinks["pages"][number], text: Pick<PageT
 export const routeTitle = (automation: CodePageAutomation, text: Pick<PageText, "t">) =>
   automation.pageLink ? pageTitle(automation.pageLink, text) : (automation.title ?? automation.route!.path);
 
-export const routeHref = (codeId: string, automation: CodePageAutomation) => codeOwnPath(codeId, automation.route!.path);
+/** A route's URL under its Code (`/code/import` is a route of that name). Null when the path cannot be built. */
+export const routeHref = (codeId: string, automation: CodePageAutomation) => codeRouteHref(codeId, automation.route!.path);
 
 /** When an automation runs, in words: the read model's sentence, else the schedule, never its stable name. */
 export const timing = (automation: CodePageAutomation, text: PageText): string => {

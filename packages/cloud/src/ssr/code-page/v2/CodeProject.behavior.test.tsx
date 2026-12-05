@@ -159,3 +159,50 @@ test.skipIf(isServer)("a successful resume stays busy until full navigation leav
     dom.cleanup();
   }
 });
+
+test.skipIf(isServer)("“Copy address” copies a route under /code/ as a route of this Code; a path without a URL has no button", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, live } = modules!;
+  const base = codePageFixture("overview", "en");
+  if (base.state.kind !== "ready") throw new Error("Expected ready fixture");
+  const route = (entrypoint: string, method: string, path: string) => ({
+    entrypoint,
+    kind: "route" as const,
+    route: { method, path, public: true },
+    cron: null,
+    isNew: false,
+    lastRun: null,
+  });
+  const automations = [route("import", "POST", "/code/import"), route("odd", "POST", "/../x")];
+  const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+  delegateEvents(["click"]);
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, { data: { ...base, state: { ...base.state, automations } } });
+        },
+      }),
+    dom.root,
+  );
+  const written: string[] = [];
+  // The DOM harness brings its own navigator: the clipboard goes on after mounting.
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (value: string) => void written.push(value) },
+  });
+  try {
+    await tick();
+    const copies = [...dom.document.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Copy address");
+    expect(copies).toHaveLength(1);
+    copies[0]!.click();
+    await tick();
+    expect(written).toHaveLength(1);
+    expect(new URL(written[0]!).pathname).toBe(`/code/${base.state.code.id}/code/import`);
+  } finally {
+    dispose();
+    follow.mockRestore();
+    dom.cleanup();
+  }
+});

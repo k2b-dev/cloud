@@ -1,6 +1,6 @@
-### A Code's page links append the checked route path under the Code
+### A Code-relative route path is appended under its Code, never resolved like a page's link
 
-- **What happened:** Core's page selection (`describeCodePages`) built each link with `codeOwnPath`, which resolves a link a Code's own page writes. A page whose checked path starts with `/code/` was read as an address instead of a page of that Code, so the selection threw or returned the wrong URL.
-- **Root cause:** Two kinds of path shared one builder. A checked route path is always relative to its Code; a link inside a page may already carry the Code's prefix.
+- **What happened:** Core's page links, page reports and their notices, and Copy address on the Code page built a route's URL with `codeOwnPath`, which resolves a link that a Code's own page writes. A checked route path or a hosted path that starts with `/code/` was read as an address instead of a route of that Code: the page link and the copied address threw or named the wrong URL, and the page label refused the path.
+- **Root cause:** Two kinds of path shared one builder. A checked route path, and the path hosting matched, are always relative to their Code; a link inside a page may already carry the Code's prefix.
 - **Error class:** A helper for one kind of input reused for another whose grammar overlaps.
-- **Guard:** `describeCodePages` appends the checked route path under `/code/<id>` and leaves out a page whose path fails the route grammar, so the read never throws. `page-links.test.ts` covers `/code/import`, a path that repeats the Code's own prefix, an encoded Code ID and `/../x`.
+- **Guard:** `codeRouteHref` in `@k2b/cloud/contracts` is the one builder for Code-relative paths and returns null for a path it cannot build; `codeOwnPath` stays for addresses a page writes. Each caller has a test with `/code/import`, a path that repeats the Code's own prefix, and a path that cannot be built: `routes.test.ts`, `page-links.test.ts`, `page-provenance.test.ts`, `notifications.test.ts`, and both Code page behavior tests for Copy address.

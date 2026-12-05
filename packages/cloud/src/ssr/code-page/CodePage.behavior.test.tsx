@@ -186,6 +186,36 @@ test.skipIf(isServer)("“Copy handle” in the menu copies the service account'
   }
 });
 
+test.skipIf(isServer)("“Copy address” copies a route under /code/ as a route of this Code; a path without a URL has no button", async () => {
+  const base = codePageFixture("overview", "en");
+  if (base.state.kind !== "ready") throw new Error("Expected ready fixture");
+  const route = (entrypoint: string, method: string, path: string) => ({
+    entrypoint,
+    kind: "route" as const,
+    route: { method, path, public: true },
+    cron: null,
+    isNew: false,
+    lastRun: null,
+  });
+  const automations = [route("import", "POST", "/code/import"), route("odd", "POST", "/../x")];
+  const written: string[] = [];
+  const page = mount({ ...base, state: { ...base.state, automations } });
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (value: string) => void written.push(value) },
+  });
+  try {
+    const copies = [...page.dom.document.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Copy address");
+    expect(copies).toHaveLength(1);
+    copies[0]!.click();
+    await tick();
+    expect(written).toHaveLength(1);
+    expect(new URL(written[0]!).pathname).toBe(`/code/${base.state.code.id}/code/import`);
+  } finally {
+    page.dispose();
+  }
+});
+
 test.skipIf(isServer)(
   "a live run appears as a pulsing ring, settles in place when it ends, and its effect slides into the list",
   async () => {

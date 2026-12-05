@@ -443,22 +443,26 @@ function Pages(props: { state: CodePageReady; text: PageText }) {
                         {t().launchOpen}
                       </ButtonLink>
                     </Show>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(new URL(routeHref(props.state.code.id, automation), location.origin).href);
-                          toast.success(t().addressCopied);
-                        } catch {
-                          toast.error(t().addressCopyFailed, { title: t().addressCopyFailedTitle });
-                        }
-                      }}
-                    >
-                      <i class="ti ti-copy" aria-hidden="true" />
-                      {t().addressCopy}
-                    </Button>
+                    <Show when={routeHref(props.state.code.id, automation)}>
+                      {(href) => (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(new URL(href(), location.origin).href);
+                              toast.success(t().addressCopied);
+                            } catch {
+                              toast.error(t().addressCopyFailed, { title: t().addressCopyFailedTitle });
+                            }
+                          }}
+                        >
+                          <i class="ti ti-copy" aria-hidden="true" />
+                          {t().addressCopy}
+                        </Button>
+                      )}
+                    </Show>
                   </>
                 }
               />
