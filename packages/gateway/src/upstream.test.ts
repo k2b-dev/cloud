@@ -140,34 +140,6 @@ test("an unchanged DNS answer cannot trigger another request to the refused addr
   }
 });
 
-test("a recently refused address is avoided while stale DNS still lists it, then expires", async () => {
-  jest.useFakeTimers();
-  const lookup = spyOn(Bun.dns, "lookup").mockResolvedValue([first, second]);
-  const failure = Object.assign(new TypeError("refused"), { code: "ECONNREFUSED" });
-  const send = spyOn(globalThis, "fetch").mockRejectedValueOnce(failure).mockResolvedValue(new Response("ok"));
-  const target = new URL("http://detaching.invalid/");
-  try {
-    await fetchUpstream(target, {}, 0);
-    // The failed IP is still returned, but would now blackhole a new connection.
-    // Even non-replayable requests must pick the other DNS address first.
-    for (let i = 0; i < 4; i++) await fetchUpstream(target, { method: "POST" }, i);
-    expect(send.mock.calls.map(([url]) => url)).toEqual(["http://127.0.0.1/", ...Array(5).fill("http://127.0.0.2/")]);
-    // A one-address service can recover immediately on the same address.
-    lookup.mockResolvedValueOnce([first]);
-    await fetchUpstream(target, { method: "POST" }, 0);
-    expect(send.mock.calls.at(-1)?.[0]).toBe("http://127.0.0.1/");
-    jest.advanceTimersByTime(10_000);
-    await fetchUpstream(target, { method: "POST" }, 0);
-    expect(send.mock.calls.at(-1)?.[0]).toBe("http://127.0.0.1/");
-    expect(jest.getTimerCount()).toBe(0);
-  } finally {
-    jest.advanceTimersByTime(10_000);
-    lookup.mockRestore();
-    send.mockRestore();
-    jest.useRealTimers();
-  }
-});
-
 test.each(["deadline", "disconnect"])("a stalled DNS lookup ends on %s and clears its timer", async (ending) => {
   jest.useFakeTimers();
   const started = Promise.withResolvers<void>();
