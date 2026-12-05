@@ -742,7 +742,8 @@ describe("Datensatz", () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
     try {
-      expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Mia Lindqvist");
+      // a record without a number: its title and its first date (mockup cloud/grids-v2-gesamt v3)
+      expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Mia Lindqvist · 30.11.2026");
       await tab.getByRole("button", { name: "Kunde ändern" }).click();
       await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
       await tab.getByRole("option", { name: "Haus Bergmann" }).click();

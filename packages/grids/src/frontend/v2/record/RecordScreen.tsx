@@ -640,8 +640,26 @@ export default function RecordScreen(props: RecordScreenProps) {
     const value = sequence ? row()?.[sequence] : undefined;
     return final() && typeof value === "string" ? value : undefined;
   };
-  /** The record's name in its head: a finalised record's number, then its title (mockup 5B "RE-2026-00215 · Mia Lindqvist"). */
-  const heading = () => (numberOf() ? `${numberOf()} · ${title()}` : title());
+  /** When the record was made or finalised, in its head: "heute 09:58" today, "am 30.11.2026, 10:00" another day. */
+  const madeAt = (iso: string) => {
+    const at = new Date(iso);
+    const day = (moment: Date) => moment.toLocaleDateString("en-CA", { timeZone: props.timeZone });
+    return day(at) === day(new Date())
+      ? t().todayAt({ time: at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", timeZone: props.timeZone }) })
+      : t().onDay({ at: dateText(iso, locale(), true, props.timeZone) });
+  };
+  /** The stored record's first date, as its field shows it: it follows the title of a record without a number. */
+  const dated = () => {
+    const stored = row();
+    const entry = stored ? props.table.fields.find((candidate) => candidate.type === "date" && stored[candidate.name]) : undefined;
+    return stored && entry?.type === "date" ? dateText(stored[entry.name], words().locale, entry.time, words().timeZone) : undefined;
+  };
+  /**
+   * The record's name in its head: a finalised record's number, then its title (mockup 5B "RE-2026-00215 · Mia
+   * Lindqvist"); a record without a number, its title and its first date (mockup cloud/grids-v2-gesamt v3, "Mia
+   * Lindqvist · 30.11.2026").
+   */
+  const heading = () => (numberOf() ? `${numberOf()} · ${title()}` : [title(), dated()].filter(Boolean).join(" · "));
 
   /** Moves the focus to a field: its input, or the first control of its value (a reference, people, a list). */
   const focusField = (name: string) =>
@@ -1105,13 +1123,13 @@ export default function RecordScreen(props: RecordScreenProps) {
               final() && row()?.finalised_at && named()[String(row()!.finalised_by)]
                 ? t().finalisedBy({
                     record: props.table.recordName,
-                    at: dateText(row()!.finalised_at, locale(), true, props.timeZone),
+                    at: madeAt(String(row()!.finalised_at)),
                     by: by(row()!.finalised_by),
                   })
                 : row()
                   ? t().createdBy({
                       record: props.table.recordName,
-                      at: dateText(row()!.created_at, locale(), true, props.timeZone),
+                      at: madeAt(String(row()!.created_at)),
                       by: by(row()!.created_by),
                     })
                   : props.table.name

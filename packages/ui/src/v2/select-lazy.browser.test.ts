@@ -151,6 +151,33 @@ test("a click opens the list, and a choice reaches the caller", async () => {
   });
 });
 
+test("with multiple, the field is one line of the chosen words in the options' order, and the list stays open to pick several", async () => {
+  await withPage(async (page) => {
+    const sentAll = () => page.locator("#form").evaluate((form: HTMLFormElement) => new FormData(form).getAll("pflicht"));
+    expect(await trigger(page, "Pflicht").innerText()).toBe("USt, PDF");
+    expect(await sentAll()).toEqual(["pdf", "ust"]);
+    const before = await trigger(page, "Pflicht").boundingBox();
+    await trigger(page, "Pflicht").click();
+    await page.locator(listbox).waitFor();
+    expect(await page.locator(listbox).getAttribute("aria-multiselectable")).toBe("true");
+    await page.locator(`${listbox} [role="option"]`, { hasText: "Brutto" }).click();
+    await page.locator(`${listbox} [role="option"]`, { hasText: "PDF" }).click();
+    // the list stays open while a person picks; Escape closes it and the focus is back on the field
+    expect(await page.locator(listbox).isVisible()).toBe(true);
+    expect(await page.evaluate(() => window.__k2Picked)).toEqual([
+      ["pdf", "ust", "brutto"],
+      ["ust", "brutto"],
+    ]);
+    await page.keyboard.press("Escape");
+    await page.locator(listbox).waitFor({ state: "hidden" });
+    expect(await focusedOn(page, "Pflicht")).toBe(true);
+    expect(await trigger(page, "Pflicht").innerText()).toBe("USt, Brutto");
+    expect(await sentAll()).toEqual(["ust", "brutto"]);
+    // several words stay one line: the field keeps its height
+    expect((await trigger(page, "Pflicht").boundingBox())?.height).toBe(before?.height);
+  });
+});
+
 // (1) A late load takes no focus back from where the person went, and Escape lets the opening go.
 test("an opening that waits is let go by Tab and by Escape: the late behaviour takes neither the focus nor opens", async () => {
   const chunk = held();

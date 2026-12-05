@@ -3,19 +3,23 @@ import { render } from "solid-js/web";
 import { Field, Select } from "../src/v2";
 
 // Selects whose behaviour loads apart from the page: a required one in a form, one that keeps its own choice (and is
-// put back by the form's reset), and one whose caller holds the value. `__k2Chosen` holds what the last one reported.
+// put back by the form's reset), one with several values whose caller holds them, and one whose caller holds the value.
+// `__k2Chosen` holds what the last one reported, `__k2Picked` what the one with several values reported.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Chosen?: string[];
+    __k2Picked?: string[][];
   }
 }
 
 const root = document.getElementById("root");
 if (!root) throw new Error("select lazy: #root is missing");
 window.__k2Chosen = [];
+window.__k2Picked = [];
 const [status, setStatus] = createSignal("offen");
+const [checks, setChecks] = createSignal<string[]>(["pdf", "ust"]);
 render(
   () => (
     <div style={{ display: "grid", gap: "16px", padding: "24px", width: "320px" }}>
@@ -29,6 +33,22 @@ render(
             options={[
               { value: "rot", label: "Rot" },
               { value: "blau", label: "Blau" },
+            ]}
+          />
+        </Field>
+        <Field label="Pflicht" name="pflicht">
+          <Select
+            multiple
+            placeholder="Feld wählen"
+            value={checks()}
+            onChange={(next) => {
+              setChecks(next);
+              window.__k2Picked!.push(next);
+            }}
+            options={[
+              { value: "ust", label: "USt" },
+              { value: "brutto", label: "Brutto" },
+              { value: "pdf", label: "PDF" },
             ]}
           />
         </Field>

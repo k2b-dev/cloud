@@ -1,5 +1,5 @@
 import { protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
-import { Button, Canvas, Check, createDraft, Dialog, Input, Menu, Pane, Select, TagsInput, UnsavedBar, useLocale } from "@k2b/ui/v2";
+import { Button, Canvas, Check, createDraft, Dialog, Input, Menu, Pane, Select, UnsavedBar, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { TableRules } from "../../../engine/model";
 import GridsV2Frame from "../_frame/GridsV2Frame";
@@ -179,9 +179,7 @@ export default function RulesScreen(props: RulesScreenProps) {
         : [],
     );
   const canReverse = () => field("reverses_id")?.type === "reference" && rowColumns().length > 0;
-  const namesOf = (ids: readonly string[]) => ids.map((id) => field(id)?.name ?? id);
-  const idsOf = (names: readonly string[], from: readonly Field[]) =>
-    names.flatMap((name) => from.filter((entry) => entry.name === name).map((entry) => entry.id));
+  const choices = (from: readonly Field[]) => from.map((entry) => ({ value: entry.id, label: entry.name }));
   const setReversal = (negate: string[], invert?: string) => {
     const [list = "", column = ""] = (
       invert ?? (reversal() ? `${reversal()!.invert.list}:${reversal()!.invert.column}` : (rowColumns()[0]?.value ?? ""))
@@ -506,7 +504,11 @@ export default function RulesScreen(props: RulesScreenProps) {
                           <SetRow label={t().number} hint={finaliseFixed() ? t().numberStays : t().numberHint}>
                             <Select
                               label={t().number}
-                              options={sequences().map((entry) => ({ value: entry.id, label: entry.name }))}
+                              options={sequences().map((entry) => ({
+                                value: entry.id,
+                                label:
+                                  entry.type === "sequence" ? t().numberFormat({ name: entry.name, format: entry.format }) : entry.name,
+                              }))}
                               disabled={finaliseFixed()}
                               value={on().sequenceField}
                               onChange={(sequenceField) => draft.set("finalise", { ...on(), sequenceField })}
@@ -516,22 +518,24 @@ export default function RulesScreen(props: RulesScreenProps) {
                             </Show>
                           </SetRow>
                           <SetRow label={t().requires}>
-                            <TagsInput
+                            <Select
+                              multiple
                               label={t().requires}
-                              value={namesOf(on().requires ?? [])}
-                              suggestions={requirable().map((entry) => entry.name)}
+                              options={choices(requirable())}
+                              value={on().requires ?? []}
                               placeholder={t().pickField}
-                              onChange={(names) => draft.set("finalise", { ...on(), requires: idsOf(names, requirable()) })}
+                              onChange={(requires) => draft.set("finalise", { ...on(), requires })}
                             />
                           </SetRow>
                           <SetRow label={t().reversal} hint={canReverse() ? t().reversalHint : t().noReversalField}>
-                            <TagsInput
+                            <Select
+                              multiple
                               label={t().reversal}
-                              value={namesOf(reversal()?.negate ?? [])}
-                              suggestions={negatable().map((entry) => entry.name)}
+                              options={choices(negatable())}
+                              value={reversal()?.negate ?? []}
                               placeholder={t().pickField}
                               disabled={!canReverse()}
-                              onChange={(names) => setReversal(idsOf(names, negatable()))}
+                              onChange={(negate) => setReversal(negate)}
                             />
                           </SetRow>
                           <Show when={canReverse() && reversal()}>

@@ -78,6 +78,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - Many options, or options that come from data, such as customers.
 - Takes little room; `placeholder` says what to pick.
 - An option that cannot be chosen now is `disabled`; so is the whole select while it cannot be changed.
+- `multiple` for a set of options in a column of settings, such as the fields a finalised record needs: the field stays one line with the chosen words, and the list stays open while a person picks. Values that people type or order are `TagsInput`.
 - A long address, such as a sender, keeps its start and its domain and gives way in the middle; the whole address is its hint.
 
 ## Parts
@@ -120,7 +121,7 @@ Fields and choices in a `<fieldset disabled>` look disabled like fields that are
 
 ### Select
 
-One choice from many options, in a list that opens.
+One choice from many options, in a list that opens; with `multiple` several, shown as one line of words.
 
 <Props of="Select SelectOption" />
 

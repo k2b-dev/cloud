@@ -103,13 +103,14 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
-  test("a filter lives in the address; a box selects a row and the count says so; reset loads all again", async () => {
+  test("a filter lives in the address; a box selects a row and the count stays the table's, as in the mockup; reset loads all again", async () => {
     const { context, tab, errors } = await open(`${TABLE}?state=draft`);
     try {
       expect(await rows(tab).count()).toBe(3);
       expect(await words(tab.locator(".gv-count"))).toContain("3 von 214");
       await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check();
-      await tab.locator(".gv-count").filter({ hasText: "1 ausgewählt" }).waitFor({ state: "visible" });
+      await settled(tab);
+      expect(await words(tab.locator(".gv-count"))).toContain("3 von 214");
       // the selected row keeps open and "…" at its end, as the mockup draws it
       await tab.mouse.move(0, 0);
       await tab.getByRole("link", { name: "Öffnen: Mia Lindqvist" }).waitFor({ state: "visible" });
@@ -211,7 +212,7 @@ describe("Tabelle", () => {
           tab.setViewportSize({ width, height: 900 }),
           tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check(),
         ]);
-        await tab.locator(".gv-count").filter({ hasText: "1 ausgewählt" }).waitFor({ state: "visible" });
+        expect(await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).isChecked()).toBe(true);
         await settled(tab);
         expect(await tab.evaluate(() => window.__gridsResizeWrites)).toEqual([]);
         await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).uncheck();

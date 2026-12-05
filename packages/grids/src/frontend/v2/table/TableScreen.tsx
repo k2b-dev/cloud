@@ -216,21 +216,14 @@ export default function TableScreen(props: TableScreenProps) {
                   <span class="gv-tool">
                     <span class="gv-count">
                       <Show
-                        when={selected().size > 0}
+                        when={filtered()}
                         fallback={
-                          <Show
-                            when={filtered()}
-                            fallback={
-                              <>
-                                <b>{number(first().total)}</b> {props.table.name}
-                              </>
-                            }
-                          >
-                            <b>{number(first().matching)}</b> {t().ofTotal({ total: number(first().total) })}
-                          </Show>
+                          <>
+                            <b>{number(first().total)}</b> {props.table.name}
+                          </>
                         }
                       >
-                        <b>{number(selected().size)}</b> {t().selectedWord}
+                        <b>{number(first().matching)}</b> {t().ofTotal({ total: number(first().total) })}
                       </Show>
                     </span>
                     <span class="gv-tsep" aria-hidden="true" />
