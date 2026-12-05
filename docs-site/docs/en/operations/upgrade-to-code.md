@@ -5,7 +5,7 @@ section: Operations
 order: 1194
 description: Export, freeze, upgrade and rebuild when Studio, Mail rules, automatic replies and routines give way to Code.
 tags: [operations, upgrades, code, migrations]
-updated: 2026-11-17
+updated: 2026-12-05
 ---
 
 # Upgrade to Code (Gustav release)
@@ -248,9 +248,10 @@ new recovery point before trying the upgrade again.
 
 After the upgrade, history stays readable but nothing old runs again:
 
-- **Mail:** the mailbox menu shows **Retired rule history**: rule logs by UTC
-  day with their effects and decision chains, and a paged list of earlier
-  runs with source, receipt and step evidence. Undo and Redo are gone. The
+- **Mail:** the mailbox’s **Automations** page has the tab **Retired rules**:
+  the old rules with the date each last ran, rule logs by UTC day with their
+  effects and decision chains, and a paged list of earlier runs with source,
+  receipt and step evidence. Undo and Redo are gone. The
   existing 30-day log retention still applies.
 - **Routines:** delivered messages stay in their chats with a static
   background-run label. Definitions, occurrences and messages stay as an
@@ -331,7 +332,7 @@ or data must never run old rules or routines beside active Code.
 - `cld assistant tasks export --all --json` and
   `cld mail automation export --all --json` still return the frozen
   definitions; their `nextCursor` reaches `null`.
-- A mailbox shows **Retired rule history**; an earlier routine message shows
+- A mailbox’s **Automations** page shows **Retired rules**; an earlier routine message shows
   its static label; Studio pages and commands are gone.
 - Ordinary Mail works: send a test message from a test mailbox, add a tag,
   write a summary.
