@@ -1905,8 +1905,7 @@ describe("Assistant on v2", () => {
           await settled(page);
           await shoot(page, `${view.name}-code-${tab}`);
           const head = pane.locator(".cp-head");
-          // On the phone a chosen run or version is a second step without the head.
-          if (!((tab === "runs" || tab === "versions") && view === phone)) {
+          if (!(tab === "runs" && view === phone)) {
             await head.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
             // Mockup code-ueberall v4: the fourth fact (failures, 7 days) shows once its count is known.
             expect((await head.locator(".cp-facts dt").allTextContents()).slice(0, 3)).toEqual(["Automationen", "Version", "Läuft als"]);
