@@ -68,7 +68,8 @@
   width: 156px;
 }
 /* a column of numbers (13 px tabular digits, 7.8 px each, and 21 px of padding) or running numbers (12 px mono, 7.2 px,
-   its lock and padding 38 px) is as wide as the characters of its longest value on the first page, measured at 1440 px */
+   its lock and padding 41 px, WebKit's mono included) is as wide as the characters of its longest value on the first page,
+   measured at 1440 px */
 .gv-tbl th[data-col="number"][data-chars="6"] {
   width: 68px;
 }
@@ -97,42 +98,42 @@
   width: 131px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="8"] {
-  width: 96px;
+  width: 99px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="9"] {
-  width: 103px;
+  width: 106px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="10"] {
-  width: 110px;
+  width: 113px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="11"] {
-  width: 118px;
+  width: 121px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="12"] {
-  width: 125px;
+  width: 128px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="13"] {
-  width: 132px;
+  width: 135px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="14"] {
-  width: 139px;
+  width: 142px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="15"] {
-  width: 146px;
+  width: 149px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="16"] {
-  width: 154px;
+  width: 157px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="17"] {
-  width: 161px;
+  width: 164px;
 }
 .gv-tbl th[data-col="sequence"][data-chars="18"] {
-  width: 168px;
+  width: 171px;
 }
-/* a column of days (13 px, 6.6 px a character with its digits, and 21 px of padding): "So., 30.08." is 66 px of words,
-   "31.08.2025" 68 and "31.08.2026, 14:30" 108 */
+/* a column of days, 20 px of padding: a day of this year or another ("So., 30.08." 66 px of words, "31.08.2025" 68)
+   takes 90 px, a longer one 6.6 px a character and 21 px ("31.08.2026, 14:30" 108 px of words) */
 .gv-tbl th[data-col="date"][data-chars="11"] {
-  width: 94px;
+  width: 90px;
 }
 .gv-tbl th[data-col="date"][data-chars="12"] {
   width: 101px;
