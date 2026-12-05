@@ -560,6 +560,7 @@ export const CODE_PAGE_FIXTURE_STATES = [
   "personal-loading",
   "personal-error",
   "no-access",
+  "no-access-pages",
 ] as const;
 type NewState = (typeof CODE_PAGE_FIXTURE_STATES)[number];
 /** Earlier fixture names, kept so existing harnesses and the render check keep working. */
@@ -623,6 +624,27 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
       return { ...base, tab: "versions", state: { kind: "loading" } };
     case "no-access":
       return { ...base, canManageOwner: false, tab: "overview", state: { kind: "no-access" } };
+    case "no-access-pages":
+      return {
+        ...base,
+        canManageOwner: false,
+        tab: "overview",
+        state: {
+          kind: "no-access",
+          pages: {
+            pages: [
+              {
+                entrypoint: "route:rueckruf",
+                title: L("Rückruf bestätigen", "Confirm callback"),
+                path: "/rueckruf",
+                isRoot: false,
+                href: "/code/c_3mfa/rueckruf",
+              },
+            ],
+            hasMore: false,
+          },
+        },
+      };
     case "error":
     case "personal-error":
       return { ...base, tab: "overview", state: { kind: "error" } };

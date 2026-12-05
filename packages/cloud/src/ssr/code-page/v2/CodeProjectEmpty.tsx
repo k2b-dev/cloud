@@ -53,6 +53,14 @@ export function CodeProjectEmpty(props: {
     }
     openPanel(provider);
   };
+  const copy = async (line: string) => {
+    try {
+      await navigator.clipboard.writeText(line);
+      toast(e().commandCopied, { status: "ok" });
+    } catch {
+      toast(e().commandCopyFailed, { status: "bad" });
+    }
+  };
   return (
     <div class="cp" data-state="none">
       <header class="cp-head cp-head-alone">
@@ -95,10 +103,16 @@ export function CodeProjectEmpty(props: {
             </ul>
           )}
         </Show>
+        {/* k2b gap: `cld code init` takes no short owner reference yet, so the page shows the command's start and
+            copies all of it (title, owner type and ID) instead of printing a raw ID. */}
         <Show when={props.data.canManageOwner && command()}>
           {(line) => (
             <p class="cp-new-cli">
-              {e().writeYourself} <span class="cp-mono">{line()}</span> {e().writeYourselfEnd}
+              {e().writeYourself} <span class="cp-mono">cld code init …</span>
+              <span class="k2-ui cp-new-copy">
+                <Button variant="ghost" icon="copy" label={e().copyCommand} title={line()} onClick={() => void copy(line())} />
+              </span>{" "}
+              {e().writeYourselfEnd}
             </p>
           )}
         </Show>

@@ -107,7 +107,12 @@ describe("Grids v2 › Automationen", () => {
             const detail = event.detail;
             if (detail.action === "open") asked.push(detail.provider);
           });
-          Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true });
+          const copied: string[] = [];
+          (window as unknown as { copied: string[] }).copied = copied;
+          Object.defineProperty(navigator, "clipboard", {
+            value: { writeText: async (text: string) => void copied.push(text) },
+            configurable: true,
+          });
         });
       });
       try {
@@ -120,7 +125,13 @@ describe("Grids v2 › Automationen", () => {
         await suggestions.first().click();
         await tab.waitForFunction(() => (window as unknown as { asked: string[] }).asked.length === 1);
         expect(await tab.evaluate(() => (window as unknown as { asked: string[] }).asked)).toEqual(["assistant"]);
-        expect(await tab.getByText(`--owner-type grids.v2_base --owner-id ${WERKSTATT_BASE.id}`, { exact: false }).count()).toBe(1);
+        // the sentence shows the command's start, no raw ID; the copy button copies all of it
+        expect(await tab.getByText(WERKSTATT_BASE.id, { exact: false }).count()).toBe(0);
+        await tab.getByRole("button", { name: "Ganzen Befehl kopieren" }).click();
+        await tab.waitForFunction(() => (window as unknown as { copied: string[] }).copied.length === 2);
+        expect(await tab.evaluate(() => (window as unknown as { copied: string[] }).copied[1])).toBe(
+          `cld code init --title 'Code von Werkstatt' --owner-type grids.v2_base --owner-id ${WERKSTATT_BASE.id}`,
+        );
         expect(errors).toEqual([]);
       } finally {
         await context.close();

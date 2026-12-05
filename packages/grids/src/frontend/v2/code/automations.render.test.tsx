@@ -72,4 +72,23 @@ describe("Grids v2 › Automationen on the server", () => {
     expect(rights).toContain("Zugriff geben");
     expect(rights).not.toContain("Kennung kopieren");
   });
+
+  test("a member who may not see the Code: its head, the lock line and the pages Core lets them open", () => {
+    const html = render(() =>
+      createComponent(Automations, {
+        base: WERKSTATT_BASE,
+        bases: SWITCHER,
+        code: werkstattCode({ hidden: true }),
+        nav: werkstattBaseCode(),
+      }),
+    );
+    expect(html).toContain('data-state="hidden"');
+    expect(html).toContain("Code von Werkstatt");
+    expect(html).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
+    expect(html).toContain("Wer Werkstatt verwaltet, kann dir Bearbeiten geben.");
+    expect(html).toContain("Seiten, die du öffnen kannst");
+    expect(html).toContain("/rechnung");
+    expect(html).toContain("/mahnliste");
+    expect(html).not.toContain('class="cp-tabs"');
+  });
 });

@@ -1187,6 +1187,43 @@ a.cp-rrow:hover {
   color: var(--k2-blue-ink);
 }
 
+/* ── a Code the person may not see (code-ueberall v4 `noAccessPage`: `.lock`, then `.sx` with the pages) ── */
+.cp-lock {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 24px;
+  max-width: 720px;
+}
+.cp-lock-ic {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--k2-n100);
+  display: grid;
+  place-items: center;
+  color: var(--k2-n600);
+  font-size: 17px;
+  flex: none;
+}
+.cp-lock h2 {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-lock p {
+  margin-top: 4px;
+  color: var(--k2-n600);
+}
+.cp-hidden-pages {
+  border-top: 1px solid var(--k2-line);
+}
+.cp-hidden-pages .cp-open {
+  width: 1%;
+}
+
 /* ── before the owner has Code (code-ueberall v4 `emptyPage`: `.chead` alone, `.emptyx`, `.sugg`) ── */
 .cp-head-alone {
   padding-bottom: 18px;
@@ -1250,6 +1287,12 @@ a.cp-rrow:hover {
 .cp-new-cli .cp-mono {
   color: var(--k2-n800);
   overflow-wrap: anywhere;
+}
+/* The copy button stands in the sentence without making its line taller. */
+.cp-new-copy {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-block: -6px;
 }
 
 /* ── the list of all Code projects (Gustav › Code) ── */
@@ -1411,6 +1454,9 @@ a.cp-rrow:hover {
     padding: 40px 16px;
   }
   .cp-new {
+    padding: 20px 16px;
+  }
+  .cp-lock {
     padding: 20px 16px;
   }
   .cp-runs {

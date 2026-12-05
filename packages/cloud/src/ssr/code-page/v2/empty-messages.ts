@@ -15,6 +15,9 @@ export const codeProjectEmptyMessages = i18n.define({
       suggestionCopyFailed: "The suggestion could not be copied.",
       writeYourself: "Rather write it yourself?",
       writeYourselfEnd: "creates a folder with an example.",
+      copyCommand: "Copy the whole command",
+      commandCopied: "Command copied",
+      commandCopyFailed: "The command could not be copied.",
     },
     de: {
       title: ({ name }) => `Noch kein Code für ${name}.`,
@@ -25,6 +28,9 @@ export const codeProjectEmptyMessages = i18n.define({
       suggestionCopyFailed: "Der Vorschlag ließ sich nicht kopieren.",
       writeYourself: "Lieber selbst schreiben?",
       writeYourselfEnd: "legt einen Ordner mit Beispiel an.",
+      copyCommand: "Ganzen Befehl kopieren",
+      commandCopied: "Befehl kopiert",
+      commandCopyFailed: "Der Befehl ließ sich nicht kopieren.",
     },
   },
 });

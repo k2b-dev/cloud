@@ -326,9 +326,11 @@ two sentences what Code brings this kind of resource; its optional
 `suggestions` are requests in the application's words. The page adds the title
 ("No Code for Inventory yet."), the button that opens the editing panel and,
 for people who may manage the owner, the suggestions and the `cld code init`
-command that creates the Code with an example. A click on a suggestion copies
-it and opens the panel; the panel cannot yet receive the request itself.
-Without `empty` the page shows the title, the button and the command.
+command that creates the Code with an example. The sentence shows the start of
+the command; its copy button copies all of it, with the title, owner type and
+owner ID. A click on a suggestion copies it and opens the panel; the panel
+cannot yet receive the request itself. Without `empty` the page shows the
+title, the button and the command.
 
 ```tsx
 <CodeProject
@@ -336,6 +338,16 @@ Without `empty` the page shows the title, the button and the command.
   empty={{ text: "Code gives an inventory its own pages and automations.", suggestions: ["Warn me when stock runs low"] }}
 />
 ```
+
+When a person may not see a resource's Code, the page shows its head with the
+name, the place and the number of pages, the line "Only people who may edit
+the Code see it." with who can give them Edit, and the pages they can open with
+path and **Open**. `loadCodePage` reads these pages from
+`core.code.owner.pages`, the same links Core authorizes for the navigation, and
+nothing else of the Code; without an answer from Core the pages and their
+number stay out. Core does not tell this person whether the automations run,
+so the page does not say it. An application that keeps its own tabs shows the
+same lines in the overview.
 
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses

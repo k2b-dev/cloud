@@ -7,6 +7,7 @@ import { getCapabilityCatalogApp, invokeCapabilityWithDataSchema } from "../../c
 import type { CapabilityCaller } from "../../capabilities/server-invoke";
 import { nameCodeGrantTargets } from "../../code/read-model-targets";
 import { type CloudResourceRef, cloudResourceRefAppId, resolveCapabilityResourceReader } from "../../contracts/capabilities";
+import { codeOwnerPages } from "../../contracts/code-owner-pages";
 import {
   CodeActivityReadModelSchema,
   type CodeRunReadModel,
@@ -941,7 +942,13 @@ export const loadCodePage = async (c: Context, options: LoadCodePageOptions): Pr
     ).catch(() => null);
     if (!listed?.ok) return { ...base, state: { kind: "error" } };
     code = listed.data.data.items[0];
-    if (!code) return { ...base, state: { kind: options.canManageOwner ? "none" : "no-access" } };
+    if (!code && options.canManageOwner) return { ...base, state: { kind: "none" } };
+    if (!code) {
+      // Core lists no Code this person sees. The pages they may open are the owner's navigation links, which Core
+      // authorizes for them; nothing else of the Code is read.
+      const pages = await invoke(coreQuery("code.owner.pages", { owner: ownerRefForList }), codeOwnerPages.data).catch(() => null);
+      return { ...base, state: { kind: "no-access", pages: pages?.ok ? pages.data.data : null } };
+    }
   } else {
     // Personal Code is read by its ID; Core answers "not found" for Code the person may not see.
     const read = await invoke(coreQuery("code.read", { codeId: options.owner.codeId }), CodeReadSchema).catch(() => null);

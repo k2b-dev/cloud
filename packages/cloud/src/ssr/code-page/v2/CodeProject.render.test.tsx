@@ -188,7 +188,8 @@ describe("CodeProject head", () => {
         // The overview holds the Code's notice.
         const overview = html({ data: base, tabs: own, context });
         expect(openTab(overview)).toBe("Übersicht");
-        expect(overview).toContain('class="cp-empty"');
+        // A hidden resource Code shows its lock line instead (mockup v4 noAccessPage).
+        expect(overview).toContain(state === "no-access" ? 'class="cp-lock"' : 'class="cp-empty"');
         expect(overview).not.toContain("Regeln von früher");
         if (state === "error") expect(words(overview)).toContain("Erneut versuchen");
         // When the Code comes, the open tab and its place stay: same layout, same markup below the head.
@@ -242,13 +243,57 @@ describe("the app's words before the owner has Code (mockup v4 emptyPage)", () =
     expect(own).toContain("„Sortiere Rechnungen“");
     expect(own).toContain("„Antworte auf Anfragen“");
     expect(own).toContain("Mit Gustav anlegen");
-    expect(own).toContain("cld code init --title 'Code von info@moebel-beispiel.de' --owner-type mail.mailbox --owner-id Mb4kd2");
+    // The sentence names the command's start; its copy button holds all of it, so no raw ID stands in the text.
+    expect(own).toContain("Lieber selbst schreiben? cld code init … legt einen Ordner mit Beispiel an.");
+    expect(own).not.toContain("--owner-id");
+    const markup = html({ data: codePageFixture("empty"), empty });
+    expect(markup).toContain('aria-label="Ganzen Befehl kopieren"');
+    expect(markup).toContain("Code von info@moebel-beispiel.de");
+    expect(markup).toContain("--owner-type mail.mailbox --owner-id Mb4kd2");
     // who may not manage the owner reads the title and the sentence only
     const other = words(html({ data: { ...codePageFixture("empty"), canManageOwner: false }, empty }));
     expect(other).toContain("Mit Code bekommt das Postfach eigene Regeln.");
     expect(other).not.toContain("Sortiere Rechnungen");
     expect(other).not.toContain("cld code init");
     expect(other).not.toContain("Mit Gustav anlegen");
+  });
+});
+
+describe("a resource's Code the person may not see (mockup v4 noAccessPage)", () => {
+  test("the head, the lock line, who gives Edit and only the pages Core lets them open", () => {
+    const markup = html({ data: codePageFixture("no-access-pages"), context: "Postfach Kontakt" });
+    const seen = words(markup);
+    expect(markup).toContain('data-state="hidden"');
+    expect(markup).toContain("<h1");
+    expect(seen).toContain("Postfach Kontakt");
+    expect(seen).toContain("Seiten 1");
+    expect(seen).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
+    expect(seen).toContain("Wer info@moebel-beispiel.de verwaltet, kann dir Bearbeiten geben.");
+    expect(seen).toContain("Seiten, die du öffnen kannst 1");
+    expect(seen).toContain("Rückruf bestätigen /rueckruf Öffnen");
+    expect(markup).toContain('href="/code/c_3mfa/rueckruf"');
+    // Nothing else of the Code: no route of a page they may not open, no tabs, no automations, no Gustav.
+    const ready = words(html({ data: codePageFixture("with-pages") }));
+    expect(ready).toContain("/kontakt");
+    expect(seen).not.toContain("/kontakt");
+    expect(seen).not.toContain("Kontaktformular");
+    expect(seen).not.toContain("Automationen");
+    expect(markup).not.toContain('class="cp-tabs"');
+    expect(markup).not.toContain("cp-ai");
+  });
+
+  test("without an answer from Core about the pages, the head and the lock line stand alone", () => {
+    const markup = html({ data: codePageFixture("no-access") });
+    expect(words(markup)).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
+    expect(markup).not.toContain('class="cp-facts"');
+    expect(markup).not.toContain("cp-hidden-pages");
+  });
+
+  test("personal Code someone may not see keeps its notice", () => {
+    const base = codePageFixture("personal");
+    const markup = html({ data: { ...base, state: { kind: "no-access" } } });
+    expect(markup).not.toContain('data-state="hidden"');
+    expect(markup).toContain('class="cp-empty"');
   });
 });
 

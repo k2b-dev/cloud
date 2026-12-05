@@ -45,6 +45,15 @@ const refusedAtWerkstatt = (state: CodePageReady): CodePageReady => ({
   account: WERKSTATT_CODE_ACCOUNT,
 });
 
+/** The pages of Werkstatt's Code that Core lets a member open (mockup "Rechnung ausstellen", "Mahnliste"). */
+const WERKSTATT_PAGES = {
+  pages: [
+    { entrypoint: "route:rechnung", title: "Rechnung ausstellen", path: "/rechnung", isRoot: false, href: "/code/c_w7f3a9/rechnung" },
+    { entrypoint: "route:mahnliste", title: "Mahnliste", path: "/mahnliste", isRoot: false, href: "/code/c_w7f3a9/mahnliste" },
+  ],
+  hasMore: false,
+};
+
 /**
  * The Code of the base "Werkstatt" as `loadCodePage` reads it: the platform's fixture (its automations and runs) owned by
  * the base, at the base's address. `empty` is a base without Code; `hidden` a member who may not see it; `reader` one
@@ -60,6 +69,7 @@ export const werkstattCode = (
     href: v2Paths.automations(WERKSTATT_BASE.id),
     canManageOwner: !state.reader && !state.hidden,
   };
+  if (owned.state.kind === "no-access") return { ...owned, state: { kind: "no-access", pages: WERKSTATT_PAGES } };
   if (owned.state.kind !== "ready") return owned;
   const tab = state.tab;
   const opened = tab === "runs" || tab === "routes" || tab === "code" || tab === "rights" ? tab : "overview";

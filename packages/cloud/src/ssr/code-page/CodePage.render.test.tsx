@@ -1390,6 +1390,44 @@ test("the real Code page loader retains the handle before the first run", async 
   }
 });
 
+test("a resource Code the person may not see reads only the pages Core lets them open", async () => {
+  const unavailable = { ok: false as const, error: { code: "UNAVAILABLE", message: "Not needed", status: 503 as const } };
+  const pages = {
+    pages: [{ entrypoint: "route:rueckruf", title: "Rückruf bestätigen", path: "/rueckruf", isRoot: false, href: "/code/c_3mfa/rueckruf" }],
+    hasMore: false,
+  };
+  const catalog = spyOn(capabilityProvider, "getCapabilityCatalogApp").mockResolvedValue({ ok: true, data: null });
+  const origin = spyOn(coreLocation, "coreOrigin").mockResolvedValue("http://core.test");
+  const network = spyOn(globalThis, "fetch").mockRejectedValue(new Error("No app calls in fixture"));
+  const asked: { capability: string; input: unknown }[] = [];
+  let pagesAnswer = true;
+  const invoke = spyOn(capabilityProvider, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema) => {
+    asked.push({ capability: invocation.capabilityId, input: invocation.input });
+    if (invocation.capabilityId === "code.list")
+      return { ok: true, data: capabilityResultSchema(schema).parse({ data: { items: [], nextCursor: null } }) };
+    if (invocation.capabilityId === "code.owner.pages" && pagesAnswer)
+      return { ok: true, data: capabilityResultSchema(schema).parse({ data: pages }) };
+    return unavailable;
+  });
+  const owner = { ref: { type: "demo.item", id: "fixture" }, title: "Fixture" };
+  try {
+    const routes = new Hono().get("/code", async (c) => c.json(await loadCodePage(c, { owner, href: "/code", canManageOwner: false })));
+    const page = await (await routes.request("http://example.test/code")).json();
+    expect(page.state).toEqual({ kind: "no-access", pages });
+    expect(asked.map((call) => call.capability).filter((id) => id.startsWith("code."))).toEqual(["code.list", "code.owner.pages"]);
+    expect(asked.find((call) => call.capability === "code.owner.pages")?.input).toEqual({ owner: owner.ref });
+    // Without an answer about the pages, the page leaves them out instead of failing.
+    pagesAnswer = false;
+    const without = await (await routes.request("http://example.test/code")).json();
+    expect(without.state).toEqual({ kind: "no-access", pages: null });
+  } finally {
+    invoke.mockRestore();
+    catalog.mockRestore();
+    origin.mockRestore();
+    network.mockRestore();
+  }
+});
+
 test("a legacy version entry shows the reconfirmation hint", () => {
   const fixture = codePageFixture("overview");
   if (fixture.state.kind !== "ready") throw new Error("Expected ready fixture");
