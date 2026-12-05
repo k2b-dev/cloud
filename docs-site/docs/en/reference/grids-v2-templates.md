@@ -79,7 +79,8 @@ Only one loan with an empty return date may exist per item, regardless of its
 planned dates. Entering a return date releases the item for another open loan.
 
 The saved views are item tiles configured for photos, an item table and a loan
-calendar. The base gets an amber archive sign. Optional examples contain three
+calendar. Loan entries are named by their number; the item appears beneath it.
+The base gets an amber archive sign. Optional examples contain three
 items, two movements and three loans with fixed December 2026 dates, including
 one returned loan. Example photos and people are left empty. No borrower or
 counter Code page, automation or extra access grant is installed.
