@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
+import { icons } from "@k2b/cloud/shared";
+import { GridsBase } from "../../engine/base";
+import { frozenClock } from "../../engine/engine.test-fixture";
 import { MemoryHost } from "../../engine/memory-store";
-import { baseTemplate } from ".";
-import { templateSummaries } from "./summaries";
+import { baseTemplate, installTemplate } from ".";
+import { receiptsTemplate } from "./belege";
+import { AVAILABLE_TEMPLATE_IDS, templateSummaries } from "./summaries";
 import { templatesSuite } from "./templates.suite";
 
 templatesSuite(new MemoryHost());
@@ -15,16 +19,58 @@ test("the template picker bundles for browsers without the installation engine o
   expect(templateSummaries("de-AT")[0]?.title).toBe("Rechnungen");
   expect(templateSummaries("en")[0]?.title).toBe("Invoices");
   expect(templateSummaries("fr")[0]?.title).toBe("Invoices");
-  expect(templateSummaries("de").map((s) => s.id)).toEqual(["rechnungen"]);
-  for (const locale of ["de", "en"]) {
-    const summary = templateSummaries(locale)[0]!;
-    const template = baseTemplate(summary.id, locale)!;
-    expect(summary.tables).toEqual(template.schema.tables.map((t) => t.label));
-    expect(summary.views).toEqual(template.views.map(({ name, kind }) => ({ name, kind })));
-    expect(summary.examples).toEqual(
-      template.schema.tables.map((t) => ({ table: t.label, count: template.examples.filter((r) => r.table === t.name).length })),
-    );
-    expect(summary.examples.every((t) => t.count <= 100)).toBe(true);
+  expect(templateSummaries("de").map((s) => s.id)).toEqual([...AVAILABLE_TEMPLATE_IDS]);
+  for (const locale of ["de", "en"])
+    for (const summary of templateSummaries(locale)) {
+      const template = baseTemplate(summary.id, locale)!;
+      expect(summary.tables).toEqual(template.schema.tables.map((t) => t.label));
+      expect(summary.views).toEqual(template.views.map(({ name, kind }) => ({ name, kind })));
+      expect(summary.examples).toEqual(
+        template.schema.tables.map((t) => ({ table: t.label, count: template.examples.filter((r) => r.table === t.name).length })),
+      );
+      expect(summary.examples.every((t) => t.count <= 100)).toBe(true);
+      expect(summary.sign).toEqual(template.sign);
+      expect(icons.ICON_OPTIONS.some((option) => option.id === `ti ti-${summary.sign.icon}`)).toBe(true);
+      const ruleCount = template.schema.tables.reduce(
+        (count, table) =>
+          count +
+          table.fields.filter((field) => field.type === "text" && field.unique).length +
+          Object.entries(table.rules).reduce(
+            (total, [key, value]) =>
+              total +
+              (["checks", "unique", "noOverlap"].includes(key) && Array.isArray(value)
+                ? value.length
+                : key === "finalise" || key === "reversal"
+                  ? 1
+                  : 0),
+            0,
+          ),
+        0,
+      );
+      expect(summary.rules).toHaveLength(ruleCount);
+      for (const table of template.schema.tables)
+        for (const check of table.rules.checks ?? []) expect(summary.rules).toContain(check.message);
+    }
+  expect(baseTemplate("unknown-template", "de")).toBeUndefined();
+});
+
+test("example attachments are optional and cannot be assigned to an ordinary field", async () => {
+  const host = new MemoryHost();
+  const actor = { id: "account:template-creator" };
+  const template = baseTemplate("rechnungen", "en")!;
+  template.exampleFiles = receiptsTemplate("en").exampleFiles;
+  template.examples = template.examples.map((row) =>
+    row.table === "rechnungen" ? { ...row, values: { ...row.values, pdf: { file: "receipt" } } } : row,
+  );
+  for (const examples of [false, true]) {
+    const base = await GridsBase.create(host, `attachments_${examples}`, template.schema, frozenClock());
+    await installTemplate(base, actor, template, examples);
+    expect(await base.store.query("SELECT count(*) AS n FROM grids_files")).toEqual([{ n: examples ? 1 : 0 }]);
+    if (examples) expect((await base.get("rechnungen", 1))?.pdf).toMatch(/^file:[a-f0-9]{64}:example-receipt\.pdf$/);
   }
-  expect(baseTemplate("inventar", "de")).toBeUndefined();
+  const bad = await GridsBase.create(host, "attachments_bad_field", template.schema, frozenClock());
+  template.examples = template.examples.map((row) =>
+    row.table === "rechnungen" ? { ...row, values: { ...row.values, bestellnummer: { file: "receipt" } } } : row,
+  );
+  await expect(installTemplate(bad, actor, template, true)).rejects.toMatchObject({ code: "schema" });
 });

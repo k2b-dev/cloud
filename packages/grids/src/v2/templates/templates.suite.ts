@@ -4,8 +4,10 @@ import { frozenClock } from "../../engine/engine.test-fixture";
 import { tablePage } from "../../engine/page";
 import type { Host } from "../../engine/store";
 import { baseTemplate, installTemplate } from ".";
+import { receiptsSuite } from "./belege.suite";
 
 export function templatesSuite(host: Host) {
+  receiptsSuite(host);
   describe(`base templates on ${host.kind}`, () => {
     const actor = { id: "account:template-creator" };
     let serial = 0;
