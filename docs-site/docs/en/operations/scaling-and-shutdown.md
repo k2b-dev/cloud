@@ -29,6 +29,13 @@ make one fresh lookup and one attempt at a different address. POST, PATCH,
 streamed uploads, peer resets, timeouts and HTTP error responses are not
 retried. Existing request deadlines cover both attempts.
 
+For ten seconds after a refused or unreachable connect, subsequent requests
+prefer another address when DNS supplies one. This covers the brief interval
+when Docker DNS still lists a stopped container while its network detaches.
+A service with only one returned address can reconnect there immediately.
+A connection that stalls before any refusal, or work already accepted by a
+stopping replica, can still fail; this is not a zero-loss termination guarantee.
+
 Publish only ready replicas in service DNS and remove retiring addresses
 before stopping them. Drain accepted work before termination: a request that
 already reached a stopping process or a response stream can still fail.
