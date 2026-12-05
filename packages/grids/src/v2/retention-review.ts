@@ -35,12 +35,14 @@ const Cursor = z
   .strict();
 const encode = (value: z.infer<typeof Cursor>) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
+/**
+ * One page of the review, the base's generation it was read at, and how many expired drafts stand from this page on (all of
+ * them on the first page) and how many of those a hold keeps: counted in the same read, for the count a screen names.
+ */
+export type ExpiredPage = RetentionPage<ExpiredRecord> & { generation: number; remaining: number; held: number };
+
 /** Expiry is a review list, not authorization. Held drafts remain visible; only the purge guard can allow removal. */
-export async function listExpiredRecords(
-  baseId: string,
-  input: RetentionPageInput,
-  caller: BaseCaller,
-): Promise<Result<RetentionPage<ExpiredRecord> & { generation: number }>> {
+export async function listExpiredRecords(baseId: string, input: RetentionPageInput, caller: BaseCaller): Promise<Result<ExpiredPage>> {
   const parsed = RetentionPageInputSchema.safeParse(input);
   if (!parsed.success) return fail(err.badInput("Invalid retention page."));
   if (!z.uuid().safeParse(baseId).success || (await basePermission(baseId, caller)) === "none") return fail(err.notFound("Base"));
@@ -94,7 +96,7 @@ export async function listExpiredRecords(
         json_extract(value,'$.tableId') AS table_id, json_extract(value,'$.cutoff') AS cutoff,
         json_extract(value,'$.days') AS days, json_extract(value,'$.held') AS held FROM json_each(?))
       SELECT d.table_name,t.id AS table_id,d.row_id,d.revision,d.deletion_id,d.deleted_at,p.days,p.held,
-        ${title} AS title
+        ${title} AS title,COUNT(*) OVER () AS remaining,SUM(CASE WHEN p.held THEN 1 ELSE 0 END) OVER () AS held_left
       FROM grids_trash d JOIN grids_table_lifetimes t ON t.name=d.table_name AND t.last_audit_id IS NULL
       JOIN policies p ON p.table_id=t.id WHERE d.deleted_at<=p.cutoff
         AND (d.table_name,d.row_id)>(?,?) ORDER BY d.table_name,d.row_id LIMIT ?`,
@@ -123,6 +125,8 @@ export async function listExpiredRecords(
     const last = entries.at(-1);
     return ok({
       generation: directory.generation,
+      remaining: Number(rows[0]?.remaining ?? 0),
+      held: Number(rows[0]?.held_left ?? 0),
       entries,
       next:
         rows.length > parsed.data.limit && last

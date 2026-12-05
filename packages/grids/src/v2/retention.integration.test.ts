@@ -762,7 +762,13 @@ describe("Grids v2 retention foundations", () => {
     return record;
   };
 
-  const ReviewPage = z.object({ generation: z.number(), entries: z.array(ExpiredRecordSchema), next: z.string().nullable() });
+  const ReviewPage = z.object({
+    generation: z.number(),
+    entries: z.array(ExpiredRecordSchema),
+    next: z.string().nullable(),
+    remaining: z.number(),
+    held: z.number(),
+  });
   const selection = (page: { generation: number; entries: ExpiredRecord[] }) => ({
     generation: page.generation,
     items: page.entries.map(({ table, tableId, recordId, revision, deletionId }) => ({ table, tableId, recordId, revision, deletionId })),
@@ -928,12 +934,15 @@ describe("Grids v2 retention foundations", () => {
           },
         ]);
         expect(a.next).not.toBeNull();
+        // counted in the same read: both expired drafts from here on, both kept by the hold on the base
+        expect({ remaining: a.remaining, held: a.held }).toEqual({ remaining: 2, held: 2 });
         // A later clock cannot pull a newly expired entry into the middle of this traversal.
         setSystemTime(new Date("2026-12-03T12:00:00Z"));
         const b = ReviewPage.parse(await (await request(`${path}?limit=1&after=${a.next}`)).json());
         // a draft without words takes its table's word and its id, as in the trash
         expect(b.entries).toMatchObject([{ table: "other", recordId: "1", held: true, title: "other 1" }]);
         expect(b.next).toBeNull();
+        expect({ remaining: b.remaining, held: b.held }).toEqual({ remaining: 1, held: 1 });
         expect((await request(`${path}?after=invalid`)).status).toBe(400);
         const other = await fixture();
         expect((await request(`/${other}/retention/records?after=${a.next}`)).status).toBe(400);

@@ -71,7 +71,13 @@ const v2RetentionApi = new Hono<AuthContext>()
     "/records",
     info(
       "Review expired draft records across a base (Read); held drafts remain visible",
-      z.object({ generation: z.number().int().nonnegative(), entries: z.array(ExpiredRecordSchema), next: z.string().nullable() }),
+      z.object({
+        generation: z.number().int().nonnegative(),
+        entries: z.array(ExpiredRecordSchema),
+        next: z.string().nullable(),
+        remaining: z.number().int().nonnegative().describe("Expired drafts from this page on; all of them on the first page"),
+        held: z.number().int().nonnegative().describe("How many of the remaining drafts a hold keeps"),
+      }),
     ),
     v("param", Id),
     v("query", Page),

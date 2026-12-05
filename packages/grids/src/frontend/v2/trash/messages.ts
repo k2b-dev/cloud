@@ -49,6 +49,43 @@ export const trashMessages = i18n.define({
       purged: ({ name }: { name: string }) => `“${name}” was permanently deleted.`,
       open: "Open",
       overview: "Back to Grids",
+      // the drafts past their table's period, to review and destroy (cloud-dev/grids-frist-pruefen v1)
+      expired: "Period reached",
+      expiredHint:
+        "These drafts have stayed in the trash longer than their table's period requires. Only what you choose is destroyed; history entries and backups remain.",
+      expiredHintRead:
+        "These drafts have stayed in the trash longer than their table's period requires. Those who manage the base can destroy them.",
+      expiredCount: ({ records, held, rest }: { records: number; held: number; rest: boolean }) =>
+        `${rest ? "Still " : ""}${records} ${records === 1 ? "draft" : "drafts"}${held ? ` · ${held} held` : ""}`,
+      expiredLine: ({ table, deleted, eligible }: { table: string; deleted: string; eligible: string }) =>
+        `${table} · deleted ${deleted} · period reached ${eligible}`,
+      expiredGone: ({ table }: { table: string }) => `${table} · destroyed`,
+      selectFirst: ({ count }: { count: number }) => `Select the first ${count}`,
+      atMost: ({ count }: { count: number }) => `At most ${count} at a time`,
+      heldUnavailable: "A hold keeps this draft.",
+      destroy: "Destroy",
+      destroyQuestion: ({ count }: { count: number }) => (count === 1 ? "Destroy 1 draft?" : `Destroy ${count} drafts?`),
+      destroyDetail:
+        "They can no longer be restored afterwards. Their history entries and the base's backups remain. A draft that a hold now keeps or that has changed stays in the trash.",
+      heldChip: "Held",
+      outHeld: "Held",
+      outHeldMore: "stays",
+      outChanged: "Changed",
+      outChangedMore: "review again",
+      outStopped: "Stopped",
+      outRefused: "Not destroyed",
+      outcome: ({ done, refused, stopped }: { done: number; refused: number; stopped: number }) =>
+        [done && `${done} destroyed`, refused && `${refused} not destroyed`, stopped && `${stopped} stopped`].filter(Boolean).join(", "),
+      outcomeRefused: "Held and changed drafts stay in the trash.",
+      outcomeStopped: "Storage did not take the stopped ones; try them again.",
+      reloadList: "Reload list",
+      retryStopped: ({ count }: { count: number }) => `Try ${count} again`,
+      expiredEmptyTitle: "No draft has reached its period",
+      expiredEmpty: "Deleted drafts appear here once their table's retention period has passed. Periods are set in each table's rules.",
+      toRetention: "To retention",
+      expiredFailed: "The review could not be loaded. Try again.",
+      destroyFailed: "The result could not be confirmed. Reload the list.",
+      reviewChanged: "The base has changed. Reload the list and review again.",
     },
     de: {
       trash: "Papierkorb",
@@ -97,6 +134,45 @@ export const trashMessages = i18n.define({
       purged: ({ name }: { name: string }) => `„${name}“ wurde endgültig gelöscht.`,
       open: "Öffnen",
       overview: "Zurück zu Grids",
+      expired: "Frist erreicht",
+      expiredHint:
+        "Diese Entwürfe liegen länger im Papierkorb, als die Frist ihrer Tabelle verlangt. Vernichtet wird nur, was du auswählst; Einträge im Verlauf und Sicherungen bleiben.",
+      expiredHintRead:
+        "Diese Entwürfe liegen länger im Papierkorb, als die Frist ihrer Tabelle verlangt. Vernichten kann, wer die Base verwaltet.",
+      expiredCount: ({ records, held, rest }: { records: number; held: number; rest: boolean }) =>
+        `${rest ? "Noch " : ""}${records} ${records === 1 ? "Entwurf" : "Entwürfe"}${held ? ` · ${held} gesperrt` : ""}`,
+      expiredLine: ({ table, deleted, eligible }: { table: string; deleted: string; eligible: string }) =>
+        `${table} · gelöscht am ${deleted} · Frist seit ${eligible}`,
+      expiredGone: ({ table }: { table: string }) => `${table} · vernichtet`,
+      selectFirst: ({ count }: { count: number }) => `Erste ${count} auswählen`,
+      atMost: ({ count }: { count: number }) => `Höchstens ${count} auf einmal`,
+      heldUnavailable: "Eine Sperre hält diesen Entwurf.",
+      destroy: "Vernichten",
+      destroyQuestion: ({ count }: { count: number }) => (count === 1 ? "1 Entwurf vernichten?" : `${count} Entwürfe vernichten?`),
+      destroyDetail:
+        "Danach lassen sie sich nicht mehr wiederherstellen. Ihre Einträge im Verlauf und die Sicherungen der Base bleiben. Gilt inzwischen eine Sperre oder hat sich ein Entwurf geändert, bleibt er im Papierkorb.",
+      heldChip: "Gesperrt",
+      outHeld: "Gesperrt",
+      outHeldMore: "bleibt",
+      outChanged: "Geändert",
+      outChangedMore: "neu prüfen",
+      outStopped: "Abgebrochen",
+      outRefused: "Nicht vernichtet",
+      outcome: ({ done, refused, stopped }: { done: number; refused: number; stopped: number }) =>
+        [done && `${done} vernichtet`, refused && `${refused} nicht vernichtet`, stopped && `${stopped} abgebrochen`]
+          .filter(Boolean)
+          .join(", "),
+      outcomeRefused: "Gesperrte und geänderte Entwürfe bleiben im Papierkorb.",
+      outcomeStopped: "Die abgebrochenen hat der Speicher nicht angenommen; versuche sie erneut.",
+      reloadList: "Liste neu laden",
+      retryStopped: ({ count }: { count: number }) => `${count} erneut versuchen`,
+      expiredEmptyTitle: "Kein Entwurf hat seine Frist erreicht",
+      expiredEmpty:
+        "Gelöschte Entwürfe erscheinen hier, sobald die Aufbewahrungsfrist ihrer Tabelle abgelaufen ist. Fristen stehen in den Regeln jeder Tabelle.",
+      toRetention: "Zur Aufbewahrung",
+      expiredFailed: "Die Prüfliste ließ sich nicht laden. Versuche es erneut.",
+      destroyFailed: "Das Ergebnis ließ sich nicht bestätigen. Lade die Liste neu.",
+      reviewChanged: "Die Base hat sich geändert. Lade die Liste neu und prüfe erneut.",
     },
   },
 });

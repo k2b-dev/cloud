@@ -6,6 +6,7 @@ import { gridsLive } from "../../../service/live";
 import { type BaseCaller, listBaseAccess } from "../../../v2/access";
 import { baseStorage, getBase, listBases } from "../../../v2/bases";
 import { retentionSummary } from "../../../v2/retention";
+import { listExpiredRecords } from "../../../v2/retention-review";
 import { BASE_SETTINGS_TABS, v2Paths } from "../paths";
 import BaseHome from "./BaseHome.island";
 import BaseSettings from "./BaseSettings.island";
@@ -16,7 +17,7 @@ import { basesMessages } from "./messages";
 const SWITCHER_LIMIT = 1000;
 
 /** The bases of the switcher, by name; a failed read leaves the open base alone in it. */
-const switcherOf = async (caller: BaseCaller) => {
+export const switcherOf = async (caller: BaseCaller) => {
   const listed = await listBases(caller, { limit: SWITCHER_LIMIT });
   return listed.ok
     ? listed.data.map(({ id, name, icon, color }) => ({ id, name, icon, color })).sort((a, b) => a.name.localeCompare(b.name))
@@ -90,11 +91,13 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
   const base = await getBase(c.req.param("baseId") ?? "", caller);
   if (!base.ok) return ssr.error(c, base.error.status);
   const general = tab === "allgemein";
-  const [entries, bases, storage, retention] = await Promise.all([
+  const [entries, bases, storage, retention, expired] = await Promise.all([
     listBaseAccess(base.data.id),
     switcherOf(caller),
     general ? baseStorage(base.data.id) : null,
     general ? retentionSummary(base.data, caller) : null,
+    // the count of the review's first page, from the same read (one entry)
+    general ? listExpiredRecords(base.data.id, { limit: 1 }, caller) : null,
   ]);
   const { t } = basesMessages.resolve([getLocale(c)]);
   return () => (
@@ -107,6 +110,7 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
         entries={entries}
         storage={storage}
         retention={retention}
+        expired={expired?.ok ? { records: expired.data.remaining, held: expired.data.held } : null}
         now={new Date().toISOString()}
         timeZone={getDateConfig(c).timeZone ?? "UTC"}
       />

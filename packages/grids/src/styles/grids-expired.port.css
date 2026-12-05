@@ -1,0 +1,7 @@
+/* The review of drafts past their period (cloud-dev/grids-frist-pruefen v1). On the phone an outcome's chip keeps its
+   word alone ("Gesperrt", "Geändert"), so the row's title keeps its one line; its whole words stay the box's reason. */
+@media (max-width: 767px) {
+  .gx-chip-more {
+    display: none;
+  }
+}

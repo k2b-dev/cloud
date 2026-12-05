@@ -5,7 +5,7 @@ import { Canvas, createDraft, Dialog, Notice, Pane, UnsavedBar, useLocale, useTo
 import { createSignal, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
-import { type BaseSettingsTab, GRIDS_V2_BASE } from "../paths";
+import { type BaseSettingsTab, GRIDS_V2_BASE, v2Paths } from "../paths";
 import { type BaseLevel, type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHead from "./BaseHead";
 import BaseSettingsDrawing, { type BaseIdentity } from "./BaseSettings.port";
@@ -24,6 +24,8 @@ export type BaseSettingsProps = {
   storage: { used: number; limit: number | null } | null;
   /** What the base keeps and what holds it; `null` when it cannot be read, and on the tab Zugriff. */
   retention: RetentionSummary | null;
+  /** The drafts past their table's period and how many a hold keeps; `null` when they cannot be counted, and on the tab Zugriff. */
+  expired: { records: number; held: number } | null;
   /** The moment the server rendered and the viewer's time zone, for the day a hold was set. */
   now: string;
   timeZone: string;
@@ -155,6 +157,8 @@ export default function BaseSettings(props: BaseSettingsProps) {
               onChange={change}
               storage={props.storage}
               retention={retention()}
+              expired={props.expired}
+              reviewHref={v2Paths.expired(stored().id)}
               now={props.now}
               timeZone={props.timeZone}
               entries={entries()}

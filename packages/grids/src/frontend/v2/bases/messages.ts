@@ -130,6 +130,11 @@ export const basesMessages = i18n.define({
       holdAllTables: "all tables",
       holdSince: ({ date, by }: { date: string; by: string }) => (by ? `since ${date} by ${by}` : `since ${date}`),
       moreHolds: "More holds apply.",
+      expiredRow: "Period reached",
+      expiredValue: ({ records, held }: { records: number; held: number }) =>
+        `${records} ${records === 1 ? "draft" : "drafts"}${held ? ` · ${held} of them held` : ""}`,
+      noExpired: "No draft",
+      review: "Review and destroy",
       // setting and releasing a hold
       setHold: "Set hold",
       holdReason: "Reason",
@@ -282,6 +287,11 @@ export const basesMessages = i18n.define({
       holdAllTables: "alle Tabellen",
       holdSince: ({ date, by }: { date: string; by: string }) => (by ? `seit ${date} von ${by}` : `seit ${date}`),
       moreHolds: "Weitere Sperren gelten.",
+      expiredRow: "Frist erreicht",
+      expiredValue: ({ records, held }: { records: number; held: number }) =>
+        `${records} ${records === 1 ? "Entwurf" : "Entwürfe"}${held ? ` · ${held} davon gesperrt` : ""}`,
+      noExpired: "Kein Entwurf",
+      review: "Prüfen und vernichten",
       setHold: "Sperre setzen",
       holdReason: "Grund",
       holdReasonHint: "Er ist der Name der Sperre, etwa „Betriebsprüfung 2026“.",

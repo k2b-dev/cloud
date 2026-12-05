@@ -23,6 +23,10 @@ export type BaseSettingsDrawingProps = {
   /** What the base holds and its own budget; `null` while it cannot be read. */
   storage: { used: number; limit: number | null } | null;
   retention: RetentionSummary | null;
+  /** The drafts past their table's period and how many a hold keeps; `null` while they cannot be counted. */
+  expired: { records: number; held: number } | null;
+  /** Where they are reviewed: the trash's tab "Frist erreicht". */
+  reviewHref: string;
   /** The moment the server rendered and the viewer's time zone: a hold set this year says its day without the year. */
   now: string;
   timeZone: string;
@@ -220,6 +224,19 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
                   </Show>
                 </span>,
                 t().holdsLead,
+              )}
+              {row(
+                t().expiredRow,
+                <Show when={props.expired} fallback={t().retentionUnknown}>
+                  {(expired) => (
+                    <span class="bs-with">
+                      <span>{expired().records ? t().expiredValue(expired()) : t().noExpired}</span>
+                      <Show when={props.manages && expired().records}>
+                        <Button href={props.reviewHref}>{t().review}</Button>
+                      </Show>
+                    </span>
+                  )}
+                </Show>,
               )}
             </>
           )}

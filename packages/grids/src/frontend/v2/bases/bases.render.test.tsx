@@ -9,7 +9,13 @@ const { default: FirstStart } = await import("./FirstStart.island.tsx");
 const { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE, WERKSTATT_RETENTION, WERKSTATT_STORAGE } =
   await import("../_fixtures/bases");
 const home = { bases: SWITCHER, members: 4, now: FIXTURE_NOW, timeZone: FIXTURE_TIME_ZONE };
-const settings = { storage: WERKSTATT_STORAGE, retention: WERKSTATT_RETENTION, now: FIXTURE_NOW, timeZone: FIXTURE_TIME_ZONE };
+const settings = {
+  storage: WERKSTATT_STORAGE,
+  retention: WERKSTATT_RETENTION,
+  expired: { records: 10, held: 2 },
+  now: FIXTURE_NOW,
+  timeZone: FIXTURE_TIME_ZONE,
+};
 const { LocaleProvider } = await import("@k2b/ui");
 
 // The base pages as the server renders them: the first HTML holds the head, the tables or the settings' fields, with

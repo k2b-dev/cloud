@@ -1,0 +1,228 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { WERKSTATT_BASE } from "../_fixtures/bases";
+import { expiredFixture } from "../_fixtures/expired";
+import {
+  axeViolations,
+  buildV2Browser,
+  expectClean,
+  openV2,
+  origin,
+  phone,
+  shoot,
+  startV2Browser,
+  stopV2Browser,
+  v2BuildMs,
+  wide,
+} from "../v2.browser-fixture";
+
+// The trash's tab "Frist erreicht" (mockup cloud-dev/grids-frist-pruefen v1) in a real browser inside the Cloud shell:
+// the drafts of Werkstatt past their period, chosen up to 20 and destroyed after a question, with each row's outcome.
+// The test stands in for /api/grids/v2/bases/:id/retention and checks what the screen sends.
+
+beforeAll(buildV2Browser, v2BuildMs);
+beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
+afterAll(stopV2Browser);
+
+const REVIEW = `/app/grids/v2/${WERKSTATT_BASE.id}/-/papierkorb/frist`;
+const SETTINGS = `/app/grids/v2/${WERKSTATT_BASE.id}/einstellungen`;
+const DESTROY = `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/destroy`;
+
+type Sent = { generation: number; items: { table: string; tableId: string; recordId: string; revision: number; deletionId: string }[] };
+type Result = { ok: true } | { ok: false; error: { code: string; message: string; status: number } };
+
+/** Answers the destroy route with one result per item, by record id, and records what was sent. */
+const destroyRoute = async (tab: Page, results: (recordId: string, round: number) => Result) => {
+  const sent: Sent[] = [];
+  await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+    const request = route.request();
+    if (new URL(request.url()).pathname !== DESTROY) return route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "" } });
+    const body = request.postDataJSON() as Sent;
+    sent.push(body);
+    return route.fulfill({ json: { entries: body.items.map((item) => ({ ...item, result: results(item.recordId, sent.length) })) } });
+  });
+  return sent;
+};
+const refused = (code: string, status: number): Result => ({ ok: false, error: { code, message: code, status } });
+/** Chooses a draft as a person does: the box shows under the pointer, over the row's mark. */
+const pick = async (tab: Page, title: string) => {
+  await tab.getByText(title, { exact: true }).hover();
+  await tab.getByRole("checkbox", { name: title }).click();
+};
+
+describe("Grids v2 › Frist erreicht", () => {
+  test("keeps the v2 rules and axe at 1440 and 390 px, reader and empty review included", async () => {
+    for (const [width, size] of [
+      [wide, "1440"],
+      [phone, "390"],
+    ] as const) {
+      for (const query of ["", "?as=read", "?empty"]) {
+        const { context, tab, errors } = await openV2(width, `${REVIEW}${query}`);
+        try {
+          await settled(tab);
+          await expectClean(tab);
+          expect(await axeViolations(tab)).toEqual([]);
+          await shoot(tab, `frist-${query === "?as=read" ? "06-lesen" : query === "?empty" ? "05-leer" : "01-liste"}-${size}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  }, 120_000);
+
+  test("the trash names the tab between its drafts and its deleted bases, with the review's count", async () => {
+    const { context, tab, errors } = await openV2(wide, REVIEW);
+    try {
+      const tabs = tab.getByRole("navigation", { name: "Papierkorb", exact: true });
+      const words = await tabs.getByRole("link").allInnerTexts();
+      expect(words.map((word) => word.replace(/\s+/g, " ").trim())).toEqual(["Entwürfe", "Frist erreicht 10", "Gelöschte Bases"]);
+      expect(await tab.getByText("10 Entwürfe · 2 gesperrt").count()).toBe(1);
+      // a held draft stands in the list, but its box says why it cannot be chosen
+      const held = tab.getByRole("checkbox", { name: "Seilerei Hagen" });
+      expect(await held.getAttribute("aria-disabled")).toBe("true");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("chosen drafts are destroyed after the question; each row says what became of it, and the stopped ones go again", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, REVIEW);
+      try {
+        const page = expiredFixture();
+        const id = (title: string) => page.entries.find((entry) => entry.title === title)!.recordId;
+        const sent = await destroyRoute(tab, (recordId, round) =>
+          round === 2 || recordId === id("Angebot · Küche Lindqvist") || recordId === id("Entwurf · Haus Bergmann")
+            ? { ok: true }
+            : recordId === id("Nachtrag · Campus-Café Nord")
+              ? refused("PURGE_HELD", 409)
+              : recordId === id("Montage Regalwand")
+                ? refused("RECORD_CHANGED", 409)
+                : refused("PURGE_GUARD_UNAVAILABLE", 503),
+        );
+        if (view === wide) {
+          for (const title of ["Angebot · Küche Lindqvist", "Entwurf · Haus Bergmann", "Nachtrag · Campus-Café Nord", "Montage Regalwand"])
+            await pick(tab, title);
+          await pick(tab, "Auftrag 1042");
+          await pick(tab, "Wartung · Kühlhaus Auental");
+        } else {
+          // a touch screen shows the boxes once a choice is under way: all at once, then two let go
+          await tab.getByRole("checkbox", { name: "Erste 8 auswählen" }).click();
+          await tab.getByRole("checkbox", { name: "Material · Druckerei Falk" }).click();
+          await tab.getByRole("checkbox", { name: "Holzregal · Bauhof Nordtal" }).click();
+        }
+        const bar = tab.getByRole("toolbar", { name: "Auswahl" });
+        await bar.getByText("6 ausgewählt").waitFor();
+        await tab.mouse.move(0, 0);
+        await shoot(tab, `frist-02-auswahl-${view.name}`);
+        await bar.getByRole("button", { name: "Vernichten" }).click();
+        const question = tab.getByRole("alertdialog", { name: "6 Entwürfe vernichten?" });
+        await question.getByRole("button", { name: "Abbrechen" }).click();
+        await question.waitFor({ state: "detached" });
+        expect(sent).toEqual([]);
+        await bar.getByRole("button", { name: "Vernichten" }).click();
+        await question.getByRole("button", { name: "Vernichten" }).click();
+        const notice = tab.getByText("2 vernichtet, 2 nicht vernichtet, 2 abgebrochen");
+        await notice.waitFor();
+        expect(sent).toHaveLength(1);
+        expect(sent[0]!.generation).toBe(4);
+        expect(sent[0]!.items.map((item) => item.recordId).sort()).toEqual(
+          [
+            "Angebot · Küche Lindqvist",
+            "Entwurf · Haus Bergmann",
+            "Nachtrag · Campus-Café Nord",
+            "Montage Regalwand",
+            "Auftrag 1042",
+            "Wartung · Kühlhaus Auental",
+          ]
+            .map(id)
+            .sort(),
+        );
+        expect(sent[0]!.items[0]).toEqual({
+          table: page.entries[0]!.table,
+          tableId: page.entries[0]!.tableId,
+          recordId: page.entries[0]!.recordId,
+          revision: 1,
+          deletionId: page.entries[0]!.deletionId,
+        });
+        const list = tab.locator('[data-k2-part="List"][aria-label="Frist erreicht"]');
+        // destroyed: struck through, its line says so; refused and stopped: a chip each
+        expect(await list.locator("s").allInnerTexts()).toEqual(["Angebot · Küche Lindqvist", "Entwurf · Haus Bergmann"]);
+        await list.getByText("Rechnungen · vernichtet").first().waitFor();
+        // the chips are v2 Chips; the same words name why their boxes wait
+        const chips = list.locator('[data-k2-part="Chip"]');
+        expect((await chips.allInnerTexts()).map((text) => text.trim())).toEqual([
+          // the phone keeps the word alone, so the title keeps its line
+          view === wide ? "Gesperrt · bleibt" : "Gesperrt",
+          view === wide ? "Geändert · neu prüfen" : "Geändert",
+          "Abgebrochen",
+          "Gesperrt",
+          "Gesperrt",
+          "Abgebrochen",
+        ]);
+        await bar.waitFor({ state: "hidden" });
+        await tab.mouse.move(0, 0);
+        await shoot(tab, `frist-04-ergebnis-${view.name}`);
+        await expectClean(tab);
+
+        // the stopped ones go again with the same review, without a second question
+        await tab.getByRole("button", { name: "2 erneut versuchen" }).click();
+        await tab.getByText("4 vernichtet, 2 nicht vernichtet").waitFor();
+        expect(sent).toHaveLength(2);
+        expect(sent[1]!.generation).toBe(4);
+        expect(sent[1]!.items.map((item) => item.recordId).sort()).toEqual([id("Auftrag 1042"), id("Wartung · Kühlhaus Auental")].sort());
+        expect(await tab.getByRole("button", { name: /erneut versuchen/ }).count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("at most 20 at a time: the first 20 are chosen at once, and the next box says why it waits", async () => {
+    const { context, tab, errors } = await openV2(wide, `${REVIEW}?viele`);
+    try {
+      await tab.getByRole("checkbox", { name: "Erste 20 auswählen" }).click();
+      await tab.getByRole("toolbar", { name: "Auswahl" }).getByText("20 ausgewählt").waitFor();
+      const next = tab.getByRole("checkbox", { name: "Entwurf 21" });
+      expect(await next.getAttribute("aria-disabled")).toBe("true");
+      // a page further on keeps the base's review: the next page's address
+      expect(await tab.getByRole("link", { name: "Nächste Seite" }).getAttribute("href")).toBe(`${REVIEW}?after=bmV4dA`);
+      expect(await tab.getByText("64 Entwürfe").count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a reader sees the drafts without boxes or a way to destroy them", async () => {
+    const { context, tab, errors } = await openV2(wide, `${REVIEW}?as=read`);
+    try {
+      await tab.getByText("Angebot · Küche Lindqvist").waitFor();
+      expect(await tab.getByRole("checkbox").count()).toBe(0);
+      expect(await tab.getByRole("button", { name: "Vernichten" }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the settings name the drafts past their period and lead to the review; a reader reads the count only", async () => {
+    for (const as of ["", "?as=read"]) {
+      const { context, tab, errors } = await openV2(wide, `${SETTINGS}${as}`);
+      try {
+        const row = tab.locator(".bs-row").filter({ hasText: "Frist erreicht" });
+        await row.getByText("10 Entwürfe · 2 davon gesperrt").waitFor();
+        const review = row.getByRole("link", { name: "Prüfen und vernichten" });
+        if (as) expect(await review.count()).toBe(0);
+        else expect(await review.getAttribute("href")).toBe(REVIEW);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+});
