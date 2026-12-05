@@ -83,6 +83,11 @@ export type TextProps = {
    * of something else.
    */
   title?: string;
+  /**
+   * A symbol before the words, in the quiet tone and 6 px from them, such as the kind of a table or view in a list of
+   * names: the symbol and its words are one thing, which a wrapping line never parts.
+   */
+  icon?: string;
   /** The words. */
   children: JSX.Element;
 };
@@ -107,7 +112,9 @@ export const Text = (props: TextProps) => (
     data-type={props.type}
     data-tone={props.tone}
     data-mono={props.mono ? "" : undefined}
+    data-icon={props.icon ? "" : undefined}
   >
+    <Show when={props.icon}>{(icon) => <Icon name={icon()} tone="subtle" />}</Show>
     {props.children}
   </Dynamic>
 );
@@ -205,14 +212,19 @@ export type InlineProps = {
    * in a column: for things that can be more than a line holds, such as picked chips and the button that adds one.
    */
   wrap?: boolean;
+  /**
+   * Things that are each a symbol with its words (`Text icon`), such as the tables a template makes: 14 px between
+   * them, so each pair reads as one beside the 6 px inside it. Lines that wrap stay 8 px apart.
+   */
+  loose?: boolean;
 };
 
 /**
- * One line of things with the one fixed gap of 8 px. In a column it carries the text edge itself. In a column narrower
+ * One line of things with the one fixed gap of 8 px (14 px `loose`). In a column it carries the text edge itself. In a column narrower
  * than 480 px it wraps onto more lines instead of cutting a thing; in a bar it flows together with the bar's end.
  */
 export const Inline = (props: InlineProps) => (
-  <div class="k2-inline" data-k2-part="Inline" data-wrap={props.wrap ? "" : undefined}>
+  <div class="k2-inline" data-k2-part="Inline" data-wrap={props.wrap ? "" : undefined} data-loose={props.loose ? "" : undefined}>
     {props.children}
   </div>
 );
@@ -271,6 +283,11 @@ export type FactsProps = {
    */
   fixedLabels?: boolean;
   /**
+   * A hairline between the rows (never under the last) and 40 px a row, for facts that each hold a list, such as what
+   * a template makes: its tables, its views and its rules. Not with `inline`.
+   */
+  lines?: boolean;
+  /**
    * The sum of the items, such as the gross amount under net and VAT: the last row, strong, under a line. Every value is
    * an amount then and stands at the end of one column, its digits under each other; the block is as wide as they need.
    * Not with `inline`.
@@ -307,6 +324,7 @@ export const Facts = (props: FactsProps) => {
       data-k2-part={part}
       data-inline={props.inline ? "" : undefined}
       data-fixed={props.fixedLabels && !props.inline ? "" : undefined}
+      data-lines={props.lines && !props.inline ? "" : undefined}
       data-total={total() ? "" : undefined}
       aria-busy={props.loading ? "true" : undefined}
     >
