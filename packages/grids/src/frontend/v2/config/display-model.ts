@@ -19,7 +19,10 @@ export const TILE_FIELDS = 3;
 /** How many facts a record's head shows beside its name. */
 export const HEAD_FACTS = 3;
 
-/** The fields a setting may choose: a title is a text, a picture a file, a colour a choice, a begin or end a date. */
+/**
+ * The fields a setting may choose: a title is a text, a running number or a reference, a picture a file, a colour a
+ * choice, a begin or end a date.
+ */
 export const fieldsOfType = (fields: readonly Field[], ...types: FieldType[]) => fields.filter((field) => types.includes(field.type));
 
 /** The fields a tile or a head may show: everything a person can read in one line (no lists, no files). */

@@ -6,7 +6,16 @@ export type Statement = { sql: string; params?: (string | number | null)[]; mode
 export type Result = { changes?: number; lastInsertRowid?: number; data?: Record<string, unknown>[] };
 
 /** Stable schema identifiers; `row` is a one-based list position, `bytes` a required maintenance budget. */
-export type GridsErrorDetails = { rule?: string; field?: string; fields?: string[]; row?: number; bytes?: number };
+export type GridsErrorDetails = {
+  rule?: string;
+  field?: string;
+  fields?: string[];
+  row?: number;
+  bytes?: number;
+  record?: string;
+  list?: string;
+  records?: number;
+};
 
 /** A refused write. `code` is stable: a Grids rule ("locked", "number_changed", …) or a constraint class. */
 export class GridsDbError extends Error {
