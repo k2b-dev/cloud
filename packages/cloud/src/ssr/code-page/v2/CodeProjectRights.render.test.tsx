@@ -66,9 +66,10 @@ const group = (markup: string, title: string) => {
   const start = markup.indexOf(`<h3 class="cp-gtitle">${title}</h3>`);
   if (start < 0) return null;
   const list = markup.slice(start, markup.indexOf("</ul>", start));
-  return [...list.matchAll(/<li class="cp-grant"[^>]*>(.*?)<\/li>/g)].map((match) =>
-    [...match[1]!.matchAll(/<span class="cp-[wo]"[^>]*>(.*?)<\/span>/g)].map((part) => words(part[1]!).trim()).join(" | ") +
-    (match[1]!.includes("Zugriff fehlt") ? " | Zugriff fehlt" : ""),
+  return [...list.matchAll(/<li class="cp-grant"[^>]*>(.*?)<\/li>/g)].map(
+    (match) =>
+      [...match[1]!.matchAll(/<span class="cp-[wo]"[^>]*>(.*?)<\/span>/g)].map((part) => words(part[1]!).trim()).join(" | ") +
+      (match[1]!.includes("Zugriff fehlt") ? " | Zugriff fehlt" : ""),
   );
 };
 const rightsTab = (markup: string) => /<a href="[^"]*\?tab=rights"[^>]*>(.*?)<\/a>/.exec(markup)?.[1] ?? "";
@@ -114,7 +115,9 @@ describe("CodeProject rights tab", () => {
     expect(words(row)).not.toContain("Kennung kopieren");
     // Without the account (Core gave none, or it is disabled) the handle stays the way.
     for (const missing of [null, { ...account, status: "disabled" as const }]) {
-      const fallback = /<li class="cp-grant" data-refused="">(.*?)<\/li>/.exec(html({ data: rights("refused", { account: missing }), access }))?.[1];
+      const fallback = /<li class="cp-grant" data-refused="">(.*?)<\/li>/.exec(
+        html({ data: rights("refused", { account: missing }), access }),
+      )?.[1];
       expect(words(fallback ?? "")).toContain("Kennung kopieren");
     }
   });

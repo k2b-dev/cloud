@@ -857,7 +857,11 @@ describe("Code page loader", () => {
   const codeAccount = {
     principal: { type: "service_account" as const, serviceAccountId: "30000000-0000-4000-8000-000000000001" },
     status: "active" as const,
-    display: { displayName: "Code von info@", serviceAccountKind: "code" as const, serviceAccountDescription: "Dienstkonto eines Postfachs" },
+    display: {
+      displayName: "Code von info@",
+      serviceAccountKind: "code" as const,
+      serviceAccountDescription: "Dienstkonto eines Postfachs",
+    },
   };
   /** Core as the page reads it; every other app answers with an error, so any call to one would show. */
   /** A policy refusal before the target refusal, as Core lists calls one per read. */
@@ -1212,7 +1216,14 @@ describe("Code page loader", () => {
     for (const query of ["", "?tab=runs", "?tab=routes", "?tab=code"])
       expect(lookups((await load("editor", query, failedRun, policyCall, manifest, "Pacific/Auckland")).coreCalls)).toBe(0);
     expect(lookups((await load("reader", "?tab=rights", failedRun, policyCall, manifest, "Pacific/Auckland")).coreCalls)).toBe(0);
-    const succeeded = await load("editor", "?tab=rights", { ...failedRun, state: "succeeded", outcome: "succeeded" }, policyCall, manifest, "Pacific/Auckland");
+    const succeeded = await load(
+      "editor",
+      "?tab=rights",
+      { ...failedRun, state: "succeeded", outcome: "succeeded" },
+      policyCall,
+      manifest,
+      "Pacific/Auckland",
+    );
     expect(lookups(succeeded.coreCalls)).toBe(0);
     if (succeeded.data.state.kind !== "ready") throw new Error("Expected a ready page");
     expect(succeeded.data.state).not.toHaveProperty("account");

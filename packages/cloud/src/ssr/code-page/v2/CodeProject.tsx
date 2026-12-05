@@ -258,7 +258,14 @@ function Ready(props: {
       ? [{ id: "code", label: v().tabFiles, count: state().fileCount ?? undefined, href: withQuery(props.data.href, { tab: "code" }) }]
       : []),
     ...(editor() ? [{ id: "rights", label: v().tabRights, href: withQuery(props.data.href, { tab: "rights" }), dot: rightsDot() }] : []),
-    ...checkedTabs(props.tabs).map((tab) => ({ id: tab.id, label: tab.label, count: tab.count, href: tab.href, host: true, dot: undefined })),
+    ...checkedTabs(props.tabs).map((tab) => ({
+      id: tab.id,
+      label: tab.label,
+      count: tab.count,
+      href: tab.href,
+      host: true,
+      dot: undefined,
+    })),
   ];
   let tabBar: HTMLElement | undefined;
   // The fade at the end says "more to the right"; it goes once the last tab is in view.
@@ -301,7 +308,8 @@ function Ready(props: {
               </Button>
             </Show>
             <Show when={editor() && pendingApproval()}>
-              <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
+              {/* Secondary beside Gustav's plum deed: one primary per page (v4 drew both as primary). */}
+              <Button icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
                 <span class="cp-lb">{v().reviewApproval}</span>
               </Button>
             </Show>

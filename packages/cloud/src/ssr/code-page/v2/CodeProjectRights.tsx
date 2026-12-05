@@ -88,7 +88,8 @@ export function CodeProjectRights(props: {
     if (!current) return null;
     return (rights() ?? []).some((right) => right.refused) ? null : current;
   };
-  const pages = () => codeRoutes(props.state).filter((route) => route.route?.page !== false && ["GET", "ALL"].includes(route.route!.method));
+  const pages = () =>
+    codeRoutes(props.state).filter((route) => route.route?.page !== false && ["GET", "ALL"].includes(route.route!.method));
   const publicRoutes = () => codeRoutes(props.state).filter((route) => route.route?.public);
   const when = (iso: string) => `${props.text.today(iso) ? v().chartToday : props.text.day(iso)} ${props.text.time(iso)}`;
   return (
