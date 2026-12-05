@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page, Route } from "playwright";
-import { browserName, launchHookMs } from "../../../../../ui/test/browser";
+import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
 import { TRANSFER_CHUNK_BYTES, type Transfer } from "../../../v2/transfer-contracts";
 import { EMPTY_BASE, FIXTURE_NOW, WERKSTATT_BASE } from "../_fixtures/bases";
 import {
@@ -152,16 +152,19 @@ const recordParts = async (tab: Page) => {
 const partsSent = (tab: Page) =>
   tab.evaluate(() => (window as unknown as { __k2Parts: { url: string; size: number; first: number; last: number }[] }).__k2Parts);
 
-/** Picks `name` of `bytes` in the file picker that `open` brings up. */
-const pick = async (tab: Page, open: () => Promise<void>, file: { name?: string; bytes?: number } = {}) => {
+/** Picks a file in the file picker that `open` brings up: `FILE` with the bytes of `fileBytes` unless told else. */
+const pick = async (tab: Page, open: () => Promise<void>, file: { name?: string; buffer?: Buffer } = {}) => {
   const chooser = tab.waitForEvent("filechooser");
   await open();
   await (await chooser).setFiles({
     name: file.name ?? FILE,
     mimeType: "application/vnd.sqlite3",
-    buffer: fileBytes(file.bytes ?? SIZE),
+    buffer: file.buffer ?? fileBytes(SIZE),
   });
 };
+
+/** Where the name field stands on the screen. */
+const fieldTop = async (box: ReturnType<Page["getByRole"]>) => (await box.getByRole("textbox", { name: "Name" }).boundingBox())?.y;
 
 const fromCard = (tab: Page) => () => tab.getByRole("button", { name: "Aus einer Datei" }).click();
 
@@ -241,12 +244,20 @@ describe("Grids v2 › a new base from a file", () => {
         // the address names the import, so a reload finds it
         expect(new URL(tab.url()).searchParams.get("import")).toBe(ID);
         await box.getByRole("textbox", { name: "Name" }).fill("Werkstatt Süd");
+        // the field the person types in stays where it is while the checks arrive (the phone's sheet grows up)
+        await settled(tab);
+        const typing = await fieldTop(box);
         release();
         await steps.first().getByText("Die Datei ist hochgeladen.").waitFor();
         await box.getByText("Alle Datensätze und Verweise sind lesbar.").waitFor();
+        await settled(tab);
+        expect(await fieldTop(box)).toBe(typing);
         await shoot(tab, `import-checking-light-${view.name}`);
         await box.getByText("Grids baut die Suche auf.").waitFor();
         expect(await box.getByRole("button", { name: "Base öffnen" }).isDisabled()).toBe(false);
+        expect(await box.getByRole("textbox", { name: "Name" }).evaluate((field) => field === document.activeElement)).toBe(true);
+        await settled(tab);
+        expect(await fieldTop(box)).toBe(typing);
         await shoot(tab, `import-ready-light-${view.name}`);
         await expectClean(tab);
         expect(await axeViolations(tab, dialog)).toEqual([]);
@@ -369,8 +380,8 @@ describe("Grids v2 › a new base from a file", () => {
       await pick(tab, fromCard(tab));
       const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
       await box.getByRole("status").getByText("Die Verbindung brach ab.", { exact: false }).waitFor();
-      // three parts make the file: no run sends more
-      expect(calls.filter((call) => call.method === "PUT").length).toBe(3);
+      // a run sends each part once: an answer that does not count the first part stops it there
+      expect(calls.filter((call) => call.method === "PUT").map((call) => call.path)).toEqual([`/${ID}/chunks/0`]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -427,7 +438,7 @@ describe("Grids v2 › a new base from a file", () => {
     for (const [code, words, again] of [
       ["foreign_triggers", "Jemand hat die Datei außerhalb von Grids verändert.", false],
       ["import", "Grids kann die Datei nicht als Base lesen.", false],
-      ["rsql_limit", "Der Import ließ sich nicht abschließen.", true],
+      ["transfer_failed", "Der Import ließ sich nicht abschließen.", true],
     ] as const) {
       const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
       try {
@@ -465,28 +476,52 @@ describe("Grids v2 › a new base from a file", () => {
     }
   }, 60_000);
 
-  test("after a reload the upload waits for its file: another file is refused, the same one goes on where it stopped", async () => {
+  test("after a reload the upload waits for its file: another or a changed one is refused, the same one goes on where it stopped", async () => {
     const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
     try {
-      const calls = await transfers(tab, { start: transferOf({ bytes: TRANSFER_CHUNK_BYTES, nextPart: 1 }), steps: [READY] });
+      // the second part never arrives: the reload stops the upload after the first
+      let dropped = false;
+      const calls = await transfers(tab, {
+        steps: [READY],
+        hook: async (call, route) => {
+          if (call.method !== "PUT" || !call.path.endsWith("/chunks/1") || dropped) return false;
+          dropped = true;
+          await route.abort("connectionreset");
+          return true;
+        },
+      });
       await recordParts(tab);
-      await tab.goto(`${origin}/app/grids/v2?import=${ID}&name=Werkstatt%20S%C3%BCd`);
+      await pick(tab, fromCard(tab));
       const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await box.getByRole("status").getByText("Die Verbindung brach ab.", { exact: false }).waitFor();
+      await box.getByRole("textbox", { name: "Name" }).fill("Werkstatt Süd");
+      await tab.waitForURL((url) => url.searchParams.get("name") === "Werkstatt Süd");
+      expect(new URL(tab.url()).searchParams.get("file")).toMatch(/^[0-9a-f]{32}$/);
+      await tab.reload();
       await box.getByRole("status").getByText(`Wähle „${FILE}“ noch einmal, damit Grids weiter hochlädt.`).waitFor();
       await shoot(tab, "import-refile-light-1440");
       expect(await box.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt Süd");
       await box.locator(".gt-checks li").first().getByText("Grids lädt die Datei hoch (1,05 MB von 2,62 MB).").waitFor();
+      const refused = `Das ist nicht „${FILE}“. Wähle diese Datei.`;
       await pick(tab, () => box.getByRole("button", { name: "Datei wählen" }).click(), { name: "andere.sqlite" });
-      await box.getByRole("status").getByText(`Das ist nicht „${FILE}“. Wähle diese Datei.`).waitFor();
+      await box.getByRole("status").getByText(refused).waitFor();
+      // the same name and size with other bytes is another file: none of it goes up after the first part
+      await pick(tab, () => box.getByRole("button", { name: "Datei wählen" }).click(), { buffer: Buffer.alloc(SIZE, 9) });
+      await box.getByRole("status").getByText(refused).waitFor();
       await pick(tab, () => box.getByRole("button", { name: "Datei wählen" }).click());
       await box.getByRole("button", { name: "Base öffnen" }).and(tab.locator(":enabled")).waitFor();
-      expect(calls.filter((call) => call.method === "PUT").map((call) => call.path)).toEqual([`/${ID}/chunks/1`, `/${ID}/chunks/2`]);
+      expect(calls.filter((call) => call.method === "PUT").map((call) => call.path)).toEqual([
+        `/${ID}/chunks/0`,
+        `/${ID}/chunks/1`,
+        `/${ID}/chunks/1`,
+        `/${ID}/chunks/2`,
+      ]);
       // the same file goes on with its own second and third part, not the first again
       expect((await partsSent(tab)).map(({ size, first, last }) => [size, first, last])).toEqual([
         [TRANSFER_CHUNK_BYTES, 2, 2],
         [TRANSFER_CHUNK_BYTES / 2, 3, 3],
       ]);
-      expect(calls.filter((call) => call.method === "POST" && call.path === "").length).toBe(0);
+      expect(calls.filter((call) => call.method === "POST" && call.path === "").length).toBe(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -513,4 +548,145 @@ describe("Grids v2 › a new base from a file", () => {
       }
     }
   }, 30_000);
+
+  test("closing while the start waits for its answer stops the transfer the server accepted", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const calls = await transfers(tab, {
+        hook: async (call) => {
+          if (call.method === "POST" && call.path === "") await held;
+          return false;
+        },
+      });
+      await pick(tab, fromCard(tab));
+      const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await box.waitFor();
+      await box.getByRole("button", { name: "Abbrechen" }).click();
+      // the dialog waits for the start's answer, then stops what it started
+      await box.getByRole("button", { name: "Abbrechen" }).and(tab.locator(":disabled")).waitFor();
+      release();
+      await box.waitFor({ state: "hidden" });
+      expect(calls.filter((call) => call.path === `/${ID}/cancel`).length).toBe(1);
+      expect(calls.filter((call) => call.method === "PUT").length).toBe(0);
+      expect(new URL(tab.url()).searchParams.get("import")).toBeNull();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a retry runs once at a time, and closing while it waits stops the job it started again", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const calls = await transfers(tab, {
+        steps: [{ status: "failed", error: "transfer_failed", checks: [{ code: "is-base", state: "failed" }] }],
+        hook: async (call) => {
+          if (call.path.endsWith("/retry")) await held;
+          return false;
+        },
+      });
+      await pick(tab, fromCard(tab));
+      const box = tab.getByRole("dialog", { name: "Import abgebrochen" });
+      const retry = box.getByRole("button", { name: "Erneut versuchen" });
+      await retry.click();
+      // while the retry waits, neither it nor another file can start a second one
+      await box.getByRole("button", { name: "Andere Datei" }).and(tab.locator(":disabled")).waitFor();
+      expect(await retry.getAttribute("aria-busy")).toBe("true");
+      await retry.click({ force: true });
+      await box.getByRole("button", { name: "Schließen" }).first().click();
+      release();
+      await box.waitFor({ state: "hidden" });
+      expect(calls.filter((call) => call.path.endsWith("/retry")).length).toBe(1);
+      expect(calls.filter((call) => call.path.endsWith("/cancel")).length).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a cancel the server refuses reads the import: one that ended closes, one that runs keeps the dialog and is followed", async () => {
+    for (const ended of [true, false]) {
+      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+      try {
+        let refused = false;
+        const calls = await transfers(tab, {
+          steps: [RUNNING, CHECKED, CHECKED, CHECKED, CHECKED, CHECKED, CHECKED, CHECKED],
+          hook: async (call, route) => {
+            if (call.path.endsWith("/cancel") && !refused) {
+              refused = true;
+              await route.fulfill({ status: 409, json: { error: "Conflict" } });
+              return true;
+            }
+            // the job failed before the cancel came
+            if (ended && refused && call.method === "GET") {
+              await route.fulfill({
+                status: 200,
+                json: transferOf({ status: "failed", error: "transfer_failed", bytes: SIZE, nextPart: 3 }),
+              });
+              return true;
+            }
+            return false;
+          },
+        });
+        await pick(tab, fromCard(tab));
+        const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+        await box.getByText("Alle Datensätze und Verweise sind lesbar.").waitFor();
+        await box.getByRole("button", { name: "Abbrechen" }).click();
+        if (ended) await box.waitFor({ state: "hidden" });
+        else {
+          await box.getByRole("status").getByText("Grids konnte den Import nicht abbrechen. Versuche es noch einmal.").waitFor();
+          // the dialog reads the job on, then a second Abbrechen stops it
+          const reads = () => calls.filter((call) => call.method === "GET").length;
+          const before = reads();
+          for (let waited = 0; reads() <= before + 1 && waited < 5_000; waited += 100)
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          expect(reads()).toBeGreaterThan(before + 1);
+          await box.getByRole("button", { name: "Abbrechen" }).click();
+          await box.waitFor({ state: "hidden" });
+          expect(calls.filter((call) => call.path.endsWith("/cancel")).length).toBe(2);
+        }
+        expect(new URL(tab.url()).searchParams.get("import")).toBeNull();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a transfer that is gone or no longer the person's ends the import instead of a connection to try on", async () => {
+    for (const [method, status, words] of [
+      ["PUT", 404, "Grids hat die hochgeladene Datei nicht mehr."],
+      ["PUT", 403, "Der Import ließ sich nicht abschließen."],
+      ["GET", 404, "Grids hat die hochgeladene Datei nicht mehr."],
+    ] as const) {
+      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+      try {
+        await transfers(tab, {
+          steps: [RUNNING, CHECKED],
+          hook: async (call, route) => {
+            if (call.method !== method || (method === "PUT" && !call.path.endsWith("/chunks/1"))) return false;
+            await route.fulfill({ status, json: { error: "server words that never show" } });
+            return true;
+          },
+        });
+        await pick(tab, fromCard(tab));
+        const box = tab.getByRole("dialog", { name: "Import abgebrochen" });
+        await box.getByText(words).waitFor();
+        expect(await box.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+        expect(await box.getByText("Die Verbindung brach ab.", { exact: false }).count()).toBe(0);
+        await box.getByRole("button", { name: "Andere Datei" }).waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
 });

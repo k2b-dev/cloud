@@ -24,7 +24,12 @@ export type ImportDialogProps = {
   status?: JSX.Element;
   /** Something runs that must answer before the dialog closes (stopping the import, naming the base). */
   busy?: boolean;
+  /** A start or a retry waits for its answer: "Erneut versuchen" and the choice of a file wait with it. */
+  pending?: boolean;
 };
+
+/** The checks of the import job in the order it reports them. */
+const JOB_CHECKS = ["is-base", "readable", "sums", "search"] as const;
 
 type Words = ReturnType<typeof transferMessages.resolve>["t"];
 
@@ -98,6 +103,15 @@ export default function ImportDialog(props: ImportDialogProps) {
   const status = () =>
     props.status ?? (paused() ? <Text tone={props.job.reason === "refile" ? undefined : "bad"}>{reason()}</Text> : undefined);
   const close = () => props.onOpenChange(false);
+  // while the import runs, the checks still to come hold their rows, hidden, so nothing moves as they arrive: on the
+  // phone's sheet, which grows up, the name field would jump
+  const later = () =>
+    failed()
+      ? []
+      : JOB_CHECKS.filter((code) => !props.job.checks.some((check) => check.code === code)).map((code) => ({
+          code,
+          state: "running" as const,
+        }));
   return (
     <Dialog
       title={failed() ? t().importFailedTitle : t().importTitle}
@@ -126,12 +140,12 @@ export default function ImportDialog(props: ImportDialogProps) {
                 <Show
                   when={props.job.reason === "connection"}
                   fallback={
-                    <Button variant="primary" disabled={props.busy} onClick={() => props.onOtherFile()}>
+                    <Button variant="primary" disabled={props.busy || props.pending} onClick={() => props.onOtherFile()}>
                       {t().chooseFile}
                     </Button>
                   }
                 >
-                  <Button variant="primary" disabled={props.busy} onClick={() => props.onRetry?.()}>
+                  <Button variant="primary" disabled={props.busy} busy={props.pending} onClick={() => props.onRetry?.()}>
                     {t().retry}
                   </Button>
                 </Show>
@@ -139,7 +153,9 @@ export default function ImportDialog(props: ImportDialogProps) {
             </>
           }
         >
-          <Button onClick={() => props.onOtherFile()}>{t().otherFile}</Button>
+          <Button disabled={props.busy || props.pending} onClick={() => props.onOtherFile()}>
+            {t().otherFile}
+          </Button>
           <Show
             when={retryable(props.job.reason) && props.onRetry}
             fallback={
@@ -148,7 +164,7 @@ export default function ImportDialog(props: ImportDialogProps) {
               </Button>
             }
           >
-            <Button variant="primary" onClick={() => props.onRetry?.()}>
+            <Button variant="primary" disabled={props.busy} busy={props.pending} onClick={() => props.onRetry?.()}>
               {t().retry}
             </Button>
           </Show>
@@ -178,6 +194,20 @@ export default function ImportDialog(props: ImportDialogProps) {
               )}
             </For>
           </ul>
+          <Show when={later().length > 0}>
+            <ul class="gt-checks gt-later" aria-hidden="true">
+              <For each={later()}>
+                {(check) => (
+                  <li>
+                    <span class="gt-check">
+                      <Icon name={stateIcon.running} />
+                    </span>
+                    <span class="gt-check-text">{checkText(check, t(), number, size)}</span>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
           <Show when={!failed()}>
             <p class="gt-tiny">{t().youManage}</p>
           </Show>

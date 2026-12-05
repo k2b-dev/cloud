@@ -20,8 +20,9 @@ export type TransferFile = { name: string; bytes: number };
 /**
  * Why an import stopped or waits, as a stable code: a failed import created nothing (`changed-outside`: a check found
  * the file changed outside Grids; `not-a-base`; `gone`: the uploaded file is no longer kept; `too-large`: larger than
- * a base may be; `busy`: the person's transfers are full; `failed`: anything else). A paused upload waits for the
- * connection (`connection`) or for its file again after a reload (`refile`, `wrong-file`).
+ * a base may be; `busy`: the person's transfers are full; `denied`: the person may not start or change this transfer;
+ * `failed`: anything else). A paused upload waits for the connection (`connection`) or for its file again after a
+ * reload (`refile`; `wrong-file`: another name, size or content).
  */
 export type ImportReason =
   | "changed-outside"
@@ -29,6 +30,7 @@ export type ImportReason =
   | "gone"
   | "too-large"
   | "busy"
+  | "denied"
   | "failed"
   | "connection"
   | "refile"

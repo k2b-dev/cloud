@@ -10,8 +10,11 @@ import { importApi, TransferCallFailed } from "./import-api";
 import { transferMessages } from "./messages";
 import type { ImportCheck, ImportJob, ImportReason } from "./transfer-model";
 
-/** What the address asks for (`?import=<id>&name=…`), read by the server page: the import and a name typed for it. */
-export type ImportAsked = { transfer: Transfer; name?: string };
+/**
+ * What the address asks for (`?import=<id>&name=…&file=…`), read by the server page: the import, a name typed for it,
+ * and the fingerprint of the file it began with.
+ */
+export type ImportAsked = { transfer: Transfer; name?: string; file?: string };
 
 /** The files the file picker offers: an exported base is a SQLite file. */
 export const IMPORT_ACCEPT = ".sqlite,.sqlite3,.db,application/vnd.sqlite3,application/x-sqlite3";
@@ -38,15 +41,28 @@ const failureOf = (code: string | null): ImportReason => {
   return "failed";
 };
 
-/** A check as the job reports it, as the dialog says it; the numbers come with the contract's extension. */
-const checkOf = (check: Transfer["checks"][number]): ImportCheck => {
-  switch (check.code) {
-    case "foreign-triggers":
-      return { code: "foreign-triggers", state: "failed" };
-    default:
-      return { code: check.code, state: check.state };
-  }
+/** How much of the file each of its three samples reads for its fingerprint. */
+const SAMPLE_BYTES = 64 * 1024;
+
+/**
+ * A file's fingerprint from bounded reads: a hash of its size and its first, middle and last 64 KiB. After a reload
+ * the upload goes on only with a file of the same fingerprint, so a file changed under the same name and size is
+ * not appended to the parts of the one before it.
+ */
+const fingerprint = async (file: Blob) => {
+  const from = [0, Math.max(0, Math.floor(file.size / 2) - SAMPLE_BYTES / 2), Math.max(0, file.size - SAMPLE_BYTES)];
+  const samples = await Promise.all(from.map((start) => file.slice(start, start + SAMPLE_BYTES).arrayBuffer()));
+  const digest = await crypto.subtle.digest("SHA-256", await new Blob([String(file.size), ...samples]).arrayBuffer());
+  return [...new Uint8Array(digest).slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 };
+
+const statusOf = (error: unknown) => (error instanceof TransferCallFailed ? error.status : 0);
+
+/**
+ * A transfer this person can no longer reach ends the import: it is gone (404) or no longer theirs to change (403).
+ * Anything else, no answer or a server failure, may work again.
+ */
+const unreachable = (status: number): ImportReason | undefined => (status === 404 ? "gone" : status === 403 ? "denied" : undefined);
 
 const live = (transfer: Transfer | undefined) =>
   transfer !== undefined && (transfer.status === "uploading" || transfer.status === "queued" || transfer.status === "running");
@@ -71,10 +87,30 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
   const [stop, setStop] = createSignal<ImportReason | undefined>(asked?.transfer.status === "uploading" ? "refile" : undefined);
   // the name the import began with: the file's suggestion, so a reload knows it again
   let begun = asked ? suggestedName(asked.transfer.fileName, t()) : "";
+  // the fingerprint of the file the import began with, so the address keeps it for a reload
+  let print = asked?.file;
   const [name, setName] = createSignal(asked?.name ?? begun);
   const [nameError, setNameError] = createSignal<string>();
   const [said, setSaid] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
+  // a start or a retry that waits for its answer: closing waits for it to stop what the server accepted, and the
+  // actions that would contradict it wait too
+  const [pending, setPending] = createSignal(false);
+  let answer: Promise<Transfer | undefined> | undefined;
+  const settle = (call: Promise<Transfer>) => {
+    const settled = call.then(
+      (accepted) => accepted,
+      () => undefined,
+    );
+    answer = settled;
+    setPending(true);
+    void settled.then(() => {
+      if (answer !== settled) return;
+      answer = undefined;
+      setPending(false);
+    });
+    return call;
+  };
   let key = crypto.randomUUID();
   // each upload or reading of progress belongs to one run; a new file, a retry or closing ends the run before
   let run = 0;
@@ -94,10 +130,23 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
       try {
         const read = await importApi.read(current.id);
         if (mine === run) setTransfer(read);
-      } catch {
-        if (mine === run) setStop("connection");
+      } catch (error) {
+        if (mine === run) setStop(unreachable(statusOf(error)) ?? "connection");
         return;
       }
+    }
+  };
+
+  // what the server holds after a call it refused as out of turn (409): an upload goes on from there, a job is followed
+  const reconcile = async (mine: number, id: string) => {
+    try {
+      const read = await importApi.read(id);
+      if (mine !== run) return;
+      setTransfer(read);
+      if (read.status === "uploading") setStop(file() ? "connection" : "refile");
+      else void watch(mine);
+    } catch (error) {
+      if (mine === run) setStop(unreachable(statusOf(error)) ?? "connection");
     }
   };
 
@@ -111,18 +160,20 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
     try {
       let current = transfer();
       if (current) current = await importApi.read(current.id);
-      else if (sending) current = await importApi.start(key, begun, { name: sending.name, bytes: sending.size });
+      else if (sending) current = await settle(importApi.start(key, begun, { name: sending.name, bytes: sending.size }));
       else return;
+      // closed meanwhile: closing takes the started transfer from the answer and stops it
       if (mine !== run) return;
       setTransfer(current);
-      // a run sends each part of the file at most once; a server that does not count what it got stops the upload
-      let parts = sending ? Math.ceil(sending.size / TRANSFER_CHUNK_BYTES) : 0;
       while (current.status === "uploading" && sending && current.bytes < (current.expectedBytes ?? sending.size)) {
-        const from = current.nextPart * TRANSFER_CHUNK_BYTES;
-        if (parts-- <= 0 || from >= sending.size) throw new TransferCallFailed(0);
-        current = await importApi.chunk(current.id, current.nextPart, sending.slice(from, from + TRANSFER_CHUNK_BYTES), signal);
+        const part = current.nextPart;
+        const from = part * TRANSFER_CHUNK_BYTES;
+        if (from >= sending.size) throw new TransferCallFailed(0);
+        current = await importApi.chunk(current.id, part, sending.slice(from, from + TRANSFER_CHUNK_BYTES), signal);
         if (mine !== run) return;
         setTransfer(current);
+        // each part goes up once in a run: an answer that does not count it past this part stops the upload
+        if (current.status === "uploading" && current.nextPart <= part) throw new TransferCallFailed(0);
       }
       if (current.status === "uploading" && sending) {
         current = await importApi.finish(current.id);
@@ -132,17 +183,22 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
       void watch(mine);
     } catch (error) {
       if (mine !== run || aborted(error)) return;
-      const status = error instanceof TransferCallFailed ? error.status : 0;
-      // nothing started yet: the server said why, or the start may work again; else the upload waits to go on
-      if (!transfer()) setStop(status === 413 ? "too-large" : status === 429 ? "busy" : "failed");
-      else setStop("connection");
+      const status = statusOf(error);
+      const current = transfer();
+      // nothing started yet: the server said why, or the start may work again
+      if (!current) return void setStop(status === 413 ? "too-large" : status === 429 ? "busy" : status === 403 ? "denied" : "failed");
+      // the transfer moved on without this run (stopped, expired, uploaded meanwhile): follow what the server holds
+      if (status === 409) return void reconcile(mine, current.id);
+      // a transfer out of reach ends the import; anything else lets the upload wait to go on
+      setStop(unreachable(status) ?? "connection");
     }
   };
 
-  const begin = (picked: File) => {
+  const begin = (picked: File, printed: string | undefined) => {
     end();
     key = crypto.randomUUID();
     begun = suggestedName(picked.name, t());
+    print = printed;
     setFile(picked);
     setTransfer(undefined);
     setStop(undefined);
@@ -161,18 +217,22 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
       // the person closed the picker
       return;
     }
+    // a file that cannot be read has no fingerprint: it starts, but no upload of another file goes on with it
+    const printed = await fingerprint(picked).catch(() => undefined);
     const waiting = transfer();
-    // after a reload the upload waits for its file: the same name and size go on where it stopped
+    // after a reload the upload waits for its file: the same name, size and content go on where it stopped
     if (open() && waiting?.status === "uploading" && !file()) {
-      if (picked.name !== waiting.fileName || picked.size !== waiting.expectedBytes) return void setStop("wrong-file");
+      if (picked.name !== waiting.fileName || picked.size !== waiting.expectedBytes || !printed || printed !== print)
+        return void setStop("wrong-file");
       setFile(picked);
       setStop(undefined);
       return void send();
     }
-    begin(picked);
+    begin(picked, printed);
   };
 
   const retry = async () => {
+    if (pending()) return;
     const current = transfer();
     setSaid(undefined);
     setStop(undefined);
@@ -181,32 +241,59 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
     end();
     const mine = run;
     try {
-      const again = await importApi.retry(current.id);
+      const again = await settle(importApi.retry(current.id));
       if (mine !== run) return;
       setTransfer(again);
       void watch(mine);
-    } catch {
-      if (mine === run) setSaid(t().retryFailed);
+    } catch (error) {
+      if (mine !== run) return;
+      const status = statusOf(error);
+      if (status === 409) return void reconcile(mine, current.id);
+      const lost = unreachable(status);
+      if (lost) setStop(lost);
+      else setSaid(t().retryFailed);
     }
   };
 
+  /**
+   * Stops what runs: a start or retry that waits is answered first, so the transfer the server accepted is stopped
+   * too. A cancel that fails reads what the server holds: an import that ended meanwhile, or that this person can no
+   * longer reach, counts as stopped; one that became ready shows that; one that still runs keeps the dialog, says so,
+   * and is followed again.
+   */
   const close = async () => {
-    const current = transfer();
-    if (live(current) && current) {
-      end();
-      setBusy(true);
-      setSaid(undefined);
+    end();
+    setBusy(true);
+    setSaid(undefined);
+    const accepted = await answer;
+    if (accepted) setTransfer(accepted);
+    const current = accepted ?? transfer();
+    if (current && live(current)) {
+      let now: Transfer | undefined;
+      let reachable = true;
       try {
-        await importApi.cancel(current.id);
+        now = await importApi.cancel(current.id);
       } catch {
-        // the import may still run: the dialog stays, says so, and closing tries again
+        // the job may have ended before the cancel (409), or its answer was lost
+        try {
+          now = await importApi.read(current.id);
+        } catch (error) {
+          reachable = !unreachable(statusOf(error));
+        }
+      }
+      if (now) setTransfer(now);
+      if (reachable && (!now || live(now) || now.status === "ready")) {
         setBusy(false);
+        if (!now) return void setSaid(t().cancelFailed);
+        setStop(undefined);
+        if (now.status === "ready") return;
         setSaid(t().cancelFailed);
+        if (now.status === "uploading") setStop(file() ? "connection" : "refile");
+        else void watch(run);
         return;
       }
-      setBusy(false);
     }
-    end();
+    setBusy(false);
     setOpen(false);
   };
 
@@ -237,6 +324,8 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
       else url.searchParams.delete("import");
       if (shown && id && typed !== begun) url.searchParams.set("name", typed);
       else url.searchParams.delete("name");
+      if (shown && id && print) url.searchParams.set("file", print);
+      else url.searchParams.delete("file");
       const next = `${url.pathname}${url.search}${url.hash}`;
       if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, "", next);
     }),
@@ -283,7 +372,8 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
     return {
       file: info,
       status,
-      checks: [upload, ...(current?.checks ?? []).map(checkOf)],
+      // the job reports its checks as the dialog says them, with their numbers
+      checks: [upload, ...(current?.checks ?? [])],
       reason: status === "running" || status === "ready" ? undefined : failure,
     };
   };
@@ -306,6 +396,7 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
           onRetry={() => void retry()}
           status={said() ? <Text tone="bad">{said()}</Text> : undefined}
           busy={busy()}
+          pending={pending()}
         />
       )}
     </Show>

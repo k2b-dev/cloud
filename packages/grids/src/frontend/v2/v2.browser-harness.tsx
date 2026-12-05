@@ -72,7 +72,7 @@ const view =
 const transfer: Transfer | undefined = query.import
   ? await fetch(`/api/grids/v2/transfers/${query.import}`).then((response) => (response.ok ? response.json() : undefined))
   : undefined;
-const importing = transfer && { transfer, name: query.name };
+const importing = transfer && { transfer, name: query.name, file: query.file };
 
 performance.mark("grids-render-start");
 render(

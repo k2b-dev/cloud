@@ -16,11 +16,17 @@ import { newBaseAsked } from "./CreateBaseDialog";
 import FirstStart from "./FirstStart.island";
 import { basesMessages } from "./messages";
 
-/** The import the address names (`?import=<id>&name=…`), so a reload shows its dialog again; any other id shows none. */
-const importAsked = async (query: { import?: string; name?: string }, caller: BaseCaller): Promise<ImportAsked | undefined> => {
+/**
+ * The import the address names (`?import=<id>&name=…&file=…`), so a reload shows its dialog again; any other id shows
+ * none.
+ */
+const importAsked = async (
+  query: { import?: string; name?: string; file?: string },
+  caller: BaseCaller,
+): Promise<ImportAsked | undefined> => {
   if (!query.import) return undefined;
   const transfer = await getTransfer(query.import, caller);
-  return transfer.ok && transfer.data.kind === "import" ? { transfer: transfer.data, name: query.name } : undefined;
+  return transfer.ok && transfer.data.kind === "import" ? { transfer: transfer.data, name: query.name, file: query.file } : undefined;
 };
 
 /** The switcher lists at most this many bases: the API's own page cap. */
@@ -35,8 +41,9 @@ export const switcherOf = async (caller: BaseCaller) => {
 };
 
 /**
- * `/app/grids/v2`: Grids has no overview of bases (decided 29.11.). With a base it opens the one changed last; without
- * one it shows the first start, which makes the first base.
+ * `/app/grids/v2`: Grids has no overview of bases (decided 29.11.). With a base it opens the one changed last, and
+ * what the address asks for (a new base, an open import) goes along, since a base's home offers both; without one it
+ * shows the first start, which makes the first base.
  */
 export const entryPage = ssr<AuthContext>(async (c) => {
   const listed = await listBases({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, { limit: SWITCHER_LIMIT });
@@ -45,7 +52,7 @@ export const entryPage = ssr<AuthContext>(async (c) => {
     (best, base) => (!best || base.updatedAt > best.updatedAt ? base : best),
     undefined,
   );
-  if (last) return c.redirect(v2Paths.base(last.id), 302);
+  if (last) return c.redirect(`${v2Paths.base(last.id)}${new URL(c.req.url).search}`, 302);
   const templates = templateSummaries(getLocale(c));
   const importing = await importAsked(c.req.query(), { actor: c.get("actor"), accessSubject: c.get("accessSubject") });
   return () => (
