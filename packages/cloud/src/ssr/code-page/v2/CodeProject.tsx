@@ -10,18 +10,21 @@ import { openActivationDialog, switchOnReady } from "../CodeActivation";
 import { missingCodeChat } from "../CodeChatBinding";
 import { runItems } from "../CodeLaunch";
 import { createCodeLive } from "../CodeLiveStrip";
-import { CodeSecretsTab } from "../CodeSecrets";
-import { CodeVersions } from "../CodeVersions";
 import { followCodeRuns } from "../code-live";
 import type { CodeChatBinding, CodePageData, CodePageReady, CodePageTab } from "../data";
 import { type PageText, personal, usePageText, withQuery } from "../page-kit";
 import { createRunAction } from "../run-action";
+import { codeTargetName } from "../targets";
 import { CodeProjectFiles } from "./CodeProjectFiles";
 import { CodeProjectOverview, chooseChat } from "./CodeProjectOverview";
+import { type CodeProjectAccess, CodeProjectRights } from "./CodeProjectRights";
 import { CodeProjectRoutes, codeRoutes } from "./CodeProjectRoutes";
 import { CodeProjectRuns } from "./CodeProjectRuns";
 import { type CodeProjectMessages, codeProjectMessages } from "./messages";
-import { copyText, Empty, relativeDay } from "./parts";
+import { copyText, dayTime, Empty } from "./parts";
+import { codeRightsMessages } from "./rights-messages";
+
+export type { CodeProjectAccess, CodeProjectAccessRequest } from "./CodeProjectRights";
 
 /** Pause and resume return only the new state; the page loads again to show it. */
 const ChangedSchema = z.object({ state: z.string() });
@@ -55,6 +58,8 @@ type CodeProjectProps = {
   menu?: CodeProjectMenu;
   /** The line under the name, such as "Postfach Kontakt · kontakt@druckerei.example"; without it the owner's type and name. */
   context?: string;
+  /** "Give access" on the Rights tab for the app's own resources: it opens their access dialog with the Code account. */
+  access?: CodeProjectAccess;
 };
 
 /**
@@ -82,6 +87,7 @@ export default function CodeProject(props: CodeProjectProps) {
             tabs={props.tabs}
             menu={props.menu}
             context={props.context}
+            access={props.access}
           />
         )}
       </Match>
@@ -160,7 +166,8 @@ function WithoutCode(props: {
   );
 }
 
-type FrameTab = { id: string; label: string; count?: number; href: string };
+/** `dot`: a sign after the label that something there needs someone (Rights: an approval waits, access is missing). */
+type FrameTab = { id: string; label: string; count?: number; href: string; dot?: "warn" | "bad" };
 
 /** The name in the head: personal Code carries its own title (the server reads it as the owner's title), a place's Code its account. */
 const headName = (data: CodePageData, text: CodeProjectText) =>
@@ -234,6 +241,7 @@ function Frame(props: {
               <Show when={tab.count !== undefined}>
                 <span class="cp-c">{tab.count}</span>
               </Show>
+              <Show when={tab.dot}>{(tone) => <span class="cp-dot" data-tone={tone()} aria-hidden="true" />}</Show>
             </a>
           ))}
         </nav>
@@ -296,6 +304,7 @@ function Ready(props: {
   tabs?: CodeProjectTab[];
   menu?: CodeProjectMenu;
   context?: string;
+  access?: CodeProjectAccess;
 }) {
   const t = props.text.t;
   const v = props.text.v;
@@ -310,7 +319,13 @@ function Ready(props: {
     const stop = followCodeRuns(
       state().code.id,
       (event) => {
-        live.feed.run({ id: event.runId, state: event.state, createdAt: event.at });
+        // A run the page did not load is placed by its automation and creation time (older events lack both).
+        live.feed.run({
+          id: event.runId,
+          state: event.state,
+          createdAt: event.createdAt ?? event.at,
+          ...(event.entrypoint ? { entrypoint: event.entrypoint } : {}),
+        });
         // The open run ended: its calls and output are read again with the page.
         if (props.state.run?.run.id === event.runId && ["succeeded", "failed", "cancelled", "skipped"].includes(event.state))
           void refreshCurrentPath();
@@ -323,6 +338,14 @@ function Ready(props: {
   });
   const paused = () => code().state === "paused";
   const pendingApproval = () => state().waiting?.status === "pending";
+  /** A version the viewer can switch on; Rights then offers "Switch on version n" as its own blue primary. */
+  const readyToSwitch = () => Boolean(state().waiting && switchOnReady(state()));
+  // "Review approval" on every tab while a version waits (v4), except beside Rights' own switch: one blue primary.
+  const reviewInHead = () =>
+    editor() && (pendingApproval() || (readyToSwitch() && !(current() === "rights" && props.data.activation.allowed)));
+  // The dot on Rights: an approval waits (warn) or a run was refused at a target (bad), as the owner's navigation says.
+  const rightsDot = (): "warn" | "bad" | undefined =>
+    pendingApproval() || readyToSwitch() ? "warn" : accessMissing(state()) ? "bad" : undefined;
   const changePaused = mutation.create({
     mutation: async (pause: boolean, { abortSignal }) => {
       const result = await invokeCapabilityWithDataSchema(
@@ -390,8 +413,15 @@ function Ready(props: {
     ...(editor() || props.data.tab === "versions"
       ? [{ id: "code", label: v().tabFiles, count: state().fileCount ?? undefined, href: withQuery(props.data.href, { tab: "code" }) }]
       : []),
-    ...(editor() ? [{ id: "rights", label: v().tabRights, href: withQuery(props.data.href, { tab: "rights" }) }] : []),
-    ...checkedTabs(props.tabs).map((tab) => ({ id: tab.id, label: tab.label, count: tab.count, href: tab.href, host: true })),
+    ...(editor() ? [{ id: "rights", label: v().tabRights, href: withQuery(props.data.href, { tab: "rights" }), dot: rightsDot() }] : []),
+    ...checkedTabs(props.tabs).map((tab) => ({
+      id: tab.id,
+      label: tab.label,
+      count: tab.count,
+      href: tab.href,
+      host: true,
+      dot: undefined,
+    })),
   ];
   const activate = () => {
     const version = state().waiting;
@@ -419,10 +449,13 @@ function Ready(props: {
               <span class="cp-lb">{t().resume}</span>
             </Button>
           </Show>
-          <Show when={editor() && pendingApproval()}>
-            <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "versions" })}>
-              <span class="cp-lb">{v().reviewApproval}</span>
-            </Button>
+          <Show when={reviewInHead()}>
+            {/* The page's blue primary beside Gustav's plum deed, which is a role of its own (v4); blue also in the assistant. */}
+            <span class="k2-ui cp-ai" data-k2b-primary="blue">
+              <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
+                <span class="cp-lb">{v().reviewApproval}</span>
+              </Button>
+            </span>
           </Show>
           <Show when={editor() && props.data.editor}>
             {(panel) => (
@@ -449,20 +482,18 @@ function Ready(props: {
         <Match when={props.data.tab === "routes"}>
           <CodeProjectRoutes state={state()} text={props.text} />
         </Match>
-        <Match when={props.data.tab === "code"}>
-          <CodeProjectFiles data={props.data} state={state()} text={props.text} />
+        {/* All versions live in the switcher of Files; the old address `?tab=versions` opens them there. */}
+        <Match when={props.data.tab === "code" || props.data.tab === "versions"}>
+          <CodeProjectFiles
+            data={props.data}
+            state={state()}
+            text={props.text}
+            versions={props.data.tab === "versions"}
+            onActivate={activate}
+          />
         </Match>
-        {/* waits for P3: versions move into the switcher of Files; the address keeps opening them. */}
-        <Match when={props.data.tab === "versions"}>
-          <div class="cp-legacy">
-            <CodeVersions data={props.data} state={state()} text={props.text} onActivate={activate} />
-          </div>
-        </Match>
-        {/* waits for P5: Rights also show what the Code runs as and may do, approvals and who sees it. */}
         <Match when={props.data.tab === "rights" || props.data.tab === "secrets"}>
-          <div class="cp-legacy">
-            <CodeSecretsTab data={props.data} state={state()} />
-          </div>
+          <CodeProjectRights data={props.data} state={state()} text={props.text} access={props.access} onActivate={activate} />
         </Match>
       </Switch>
     </Frame>
@@ -508,11 +539,7 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
     return { count: known.count + fresh.length, latest: { id: newest.id, createdAt: newest.createdAt } };
   };
   // "heute 8:00", "gestern 8:00", "02.12. 8:00": as the mockup writes the newest failure.
-  const when = (iso: string) => {
-    const near = relativeDay(iso, props.data.dates.now, props.data.dates.timeZone ?? "UTC");
-    const day = near === "today" ? v().chartToday : near === "yesterday" ? v().yesterday : props.text.day(iso);
-    return `${day} ${props.text.time(iso)}`;
-  };
+  const when = (iso: string) => dayTime(iso, props.data.dates, props.text);
   return (
     <dl class="cp-facts">
       <div>
@@ -641,10 +668,46 @@ const pausedSentence = (state: CodePageReady, text: CodeProjectText): string => 
   return code.pausedAt ? text.v().pausedOn({ date: text.day(code.pausedAt) }) : text.v().pausedNow;
 };
 
-/** The one thing that needs someone, right in the head: a pause, a missing chat, or a version that waits. */
+/**
+ * A run was refused at a target: Core's attention answer (the same as the owner's navigation, on every tab) or the
+ * newest run's refusal the page loaded.
+ */
+const accessMissing = (state: CodePageReady): boolean =>
+  Boolean(state.attentionReasons?.includes("access_missing") || state.refusal?.kind === "target_refused");
+
+/**
+ * The one thing that needs someone, right in the head: a pause, a missing chat, a version that waits, or missing
+ * access, which leads to Rights.
+ */
 function Problem(props: { state: CodePageReady; data: CodePageData; text: CodeProjectText; onActivate: () => void }) {
   const v = props.text.v;
+  const locale = useLocale();
+  const r = createMemo(() => codeRightsMessages.resolve([locale()]).t);
   const waiting = () => props.state.proposal ?? props.state.waiting;
+  const editor = () => props.state.permission === "editor";
+  // The refused target and when that run started, where the page loaded them; else the general sentence.
+  const refused = () => {
+    const call = props.state.refusal?.kind === "target_refused" ? props.state.refusal.call : null;
+    if (!call?.target) return null;
+    const run = props.state.runs?.items.find((item) => item.id === props.state.refusal?.runId);
+    const at = run?.startedAt ?? run?.createdAt;
+    return {
+      target: codeTargetName(call.target, props.data.owner.title),
+      when: at ? { today: props.text.today(at), day: props.text.day(at), time: props.text.time(at) } : null,
+    };
+  };
+  const missing = () => {
+    const known = refused();
+    const account = props.text.t().accountName({ name: props.data.owner.title });
+    if (known) {
+      if (!personal(props.data)) return r().missingAccountAt({ name: account, ...known });
+      return props.data.owner.runsAs
+        ? r().missingOtherAt({ name: props.data.owner.runsAs.name ?? null, ...known })
+        : r().missingYouAt(known);
+    }
+    if (!personal(props.data)) return r().missingAccount({ name: account });
+    return props.data.owner.runsAs ? r().missingOther : r().missingYou;
+  };
   return (
     <Switch>
       <Match when={props.state.code.state === "paused"}>
@@ -670,8 +733,9 @@ function Problem(props: { state: CodePageReady; data: CodePageData; text: CodePr
             <Show
               when={switchOnReady(props.state) && props.data.activation.allowed && props.state.waiting}
               fallback={
-                <a class="cp-link" href={withQuery(props.data.href, { tab: "versions" })}>
-                  {v().seeVersions}
+                // The approval stands in Rights; other waiting versions in the version history.
+                <a class="cp-link" href={withQuery(props.data.href, { tab: version().status === "pending" ? "rights" : "versions" })}>
+                  {version().status === "pending" ? r().reviewApproval : v().seeVersions}
                 </a>
               }
             >
@@ -681,6 +745,21 @@ function Problem(props: { state: CodePageReady; data: CodePageData; text: CodePr
             </Show>
           </p>
         )}
+      </Match>
+      <Match when={accessMissing(props.state)}>
+        <p class="cp-problem" data-tone="bad">
+          <i class="ti ti-alert-triangle" aria-hidden="true" />
+          {/* The link runs on in the sentence, so a narrow pane wraps words, not the parts (mockup `.cnote`). */}
+          <span>
+            {missing()}
+            <Show when={editor()}>
+              {" "}
+              <a class="cp-link" href={withQuery(props.data.href, { tab: "rights" })}>
+                {personal(props.data) ? r().missingSee : r().missingGive}
+              </a>
+            </Show>
+          </span>
+        </p>
       </Match>
     </Switch>
   );

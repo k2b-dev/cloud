@@ -45,8 +45,8 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
   columns: number;
   /**
    * The height in px of the item's row before it was drawn. A drawn row is measured, and a row not drawn yet takes its
-   * estimate scaled by how the drawn rows of the same estimate compare to theirs (by all drawn rows while none of its
-   * estimate is drawn), so a phone layout with taller rows and shorter heads keeps its scrollbar and its places.
+   * estimate scaled by how the drawn rows of the same estimate compare to it, so a phone layout with taller rows keeps
+   * its scrollbar.
    */
   estimate: (item: T) => number;
   /** Rows of the table's head before the body, so `aria-rowindex` counts from the table's first row (1 by default). */
@@ -58,6 +58,11 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
    * own "N more" row with the retry after this body.
    */
   paging?: VirtualPaging;
+  /**
+   * While true, the app reads rows again that the list held before a reload or Back (in one request, after the server's
+   * page): the body waits with the place stored under `restoreKey`, and comes back to its offset once they stand.
+   */
+  loading?: boolean;
 };
 
 /**
@@ -65,7 +70,8 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
  * `VirtualList`: only the rows in and near the view are in the page, with a spacer row before and after them. The app
  * keeps its markup, its columns and its stylesheet; the body owns which rows exist, their places, the kept focus and the
  * place a reload or Back comes back to (`restoreKey`). With `paging` it loads the next page near the end and the pages
- * up to a stored place; the control for more stays the app's: "N more" in a row of a second `<tbody>` after this one. Set `aria-rowcount` on the table when not every row is loaded.
+ * up to a stored place; the control for more stays the app's: "N more" in a row of a second `<tbody>` after this one.
+ * Set `aria-rowcount` on the table when not every row is loaded.
  *
  * The table lays out its columns fixed (`table-layout: fixed`, widths on the head's cells) and has no vertical
  * `border-spacing`: the window holds only some rows, so columns sized by their content would change as it scrolls, and
@@ -102,31 +108,31 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
   let measuredWidth: number | undefined;
   const [version, setVersion] = createSignal(0);
   /**
-   * How the drawn rows compare to their estimates: the scale for a row not drawn yet. Rows of one estimate (a kind of
-   * row) share theirs, since kinds grow apart at another width (on a phone a run's row may grow while a group's head
-   * shrinks); an estimate none of whose rows is drawn takes the scale of all drawn rows.
+   * How the drawn rows compare to their estimates: the scale for a row not drawn yet, from the drawn rows of its own
+   * estimate, else from all drawn rows. Rows and group heads grow apart on the phone (58 px rows estimated at 44, heads
+   * of 34 that stay near it); one scale for both missed a list's end by rows after a first view of few rows (#4942).
    */
   const scale = createMemo(() => {
     version();
-    let drawn = 0;
-    let estimated = 0;
-    const kinds = new Map<number, { drawn: number; estimated: number }>();
+    const byEstimate = new Map<number, { drawn: number; estimated: number }>();
+    const all = { drawn: 0, estimated: 0 };
     const { keys, rows } = entries();
     keys.forEach((key, index) => {
       const height = measured.get(key);
       if (height === undefined) return;
       const estimate = props.estimate(rows[index]!);
-      drawn += height;
-      estimated += estimate;
-      const kind = kinds.get(estimate) ?? { drawn: 0, estimated: 0 };
-      kind.drawn += height;
-      kind.estimated += estimate;
-      kinds.set(estimate, kind);
+      const same = byEstimate.get(estimate) ?? { drawn: 0, estimated: 0 };
+      for (const sum of [same, all]) {
+        sum.drawn += height;
+        sum.estimated += estimate;
+      }
+      byEstimate.set(estimate, same);
     });
-    const all = drawn && estimated ? drawn / estimated : 1;
+    const ratio = (sum: { drawn: number; estimated: number }) => (sum.drawn && sum.estimated ? sum.drawn / sum.estimated : undefined);
+    const overall = ratio(all) ?? 1;
     return (estimate: number) => {
-      const kind = kinds.get(estimate);
-      return kind?.estimated ? kind.drawn / kind.estimated : all;
+      const same = byEstimate.get(estimate);
+      return (same && ratio(same)) ?? overall;
     };
   });
   const measure = () => {
@@ -161,7 +167,7 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     restoreKey: () => props.restoreKey,
     more: () => props.paging?.hasMore() ?? false,
     failed: () => paging.failed(),
-    loading: () => paging.waiting() || (props.paging?.loadingMore() ?? false),
+    loading: () => props.loading === true || paging.waiting() || (props.paging?.loadingMore() ?? false),
     load: () => void paging.load(),
     measure,
   });
@@ -222,7 +228,8 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     }
   };
   return (
-    <tbody ref={root} data-k2-part="VirtualTableBody" onKeyDown={tab}>
+    // its role said: an app's phone layout of blocks (`display: block`) takes a table's own roles from it in WebKit
+    <tbody ref={root} role="rowgroup" data-k2-part="VirtualTableBody" onKeyDown={tab}>
       <For each={shown()}>
         {(key) => {
           // a row that left the data keeps its last place and object until it goes

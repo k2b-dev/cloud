@@ -545,8 +545,8 @@ function RunDetail(props: {
           <div class="cp-hacts">
             <Show when={failedRun(run()) && props.state.permission === "editor" && props.data.editor}>
               {(panel) => (
-                // Secondary: plum is the colour of `variant="primary"`, and the head's "Mit Gustav bearbeiten" is the page's one.
-                <Button icon="sparkles" onClick={() => openPanel(panel().provider)}>
+                // the assistant's deed (mockup `btn ai`): plum, beside the head's "Edit with Gustav", the page's one primary action
+                <Button variant="ai" icon="sparkles" onClick={() => openPanel(panel().provider)}>
                   {v().clarifyWith({ name: panel().label })}
                 </Button>
               )}

@@ -111,7 +111,10 @@ only for a non-public GET or ALL route without named path segments whose
 checker metadata allows a page. The root route `/` is the home page and reads
 **Home page** when it has no title; otherwise the first eligible route in
 manifest order is the home page. Data routes and routes that only accept
-input offer Copy URL. Core's server-only `describeCodePages(codeId,
+input offer Copy URL. Route URLs come from one server projection with the
+page (`routeLinks`) that follows the page-link selection `canDescribeCodePages`
+from `@k2b/cloud/contracts`; the browser does not build them. A route whose URL
+cannot be built is listed without Copy URL. Core's server-only `describeCodePages(codeId,
 { id: versionId, manifest })` in `packages/core/src/code/page-links.ts`
 is the single selection for the Code page and version handoffs. It returns
 `{ versionId, homeUrl, pages: [{ entrypoint, title, path, isRoot, href }] }`;
@@ -230,8 +233,11 @@ runs it loaded when they reach back seven days, adds runs that fail while it
 is open, and leaves the fact out when it cannot know. The phone keeps the
 automations and the failures. **Routes** always shows its number, also 0; when
 the manifest cannot be read, it shows an error with **Try again** and no
-number. **Files** shows how many files the active version has and links to
-**Versions**, the history of every version. Files and Rights appear only for
+number. **Overview** shows the description, the pages the Code opens, each
+automation with its last and next run, the last runs, and on the side whom the
+Code runs as, its quota and, for editors, the pull command. **Files** shows how
+many files the active version has; its version switcher ends with **All
+versions**, the history of every version. Files and Rights appear only for
 people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
 list, the chosen run, the tree and the file scroll in themselves.
@@ -277,6 +283,55 @@ shows the name, the context line and the `menu` entries only, the bar shows
 **Overview** with the Code's notice and the application's tabs, and an open
 application tab keeps its content and its place.
 
+**Rights** shows, in this order: a version that waits for a decision, flat in
+its section, with a sentence, what it changes against the running one and, in
+one row, **Switch on version n** and **See changes** (a version that waits for
+an administrator says so instead of offering the switch); whose rights the Code
+runs with (the service account and its handle, or the person and the Code ID); what the active
+version may do, grouped into **Read** and **Change**; who sees and edits the
+Code, who opens its pages and its public routes; and the secrets. The head
+leads to it: **Review approval**, the page's primary on every tab while a version
+waits (on Rights only when Rights offers no switch of its own), and the note of
+a version that waits for an administrator open **Rights**, and its tab carries
+a dot while a version waits (amber) or a run was refused at a target (red). That refusal also shows as a
+note in the head on every tab, naming the target and the failed run when the
+page loaded them, with a link to **Rights**. There the refused right says
+**Access missing** and offers one way on: **Give access** when the application
+handles that target's access, else **Who manages it** to the target's page,
+else **Copy handle** for a resource's Code, else **See run**. Secrets stand as
+flat rows with **Replace** and **Add secret** under them.
+
+An application offers **Give access** for its own resources with `access`:
+
+```tsx
+import { openAccessDialog } from "@k2b/cloud/access/v2";
+import type { CodeProjectAccess } from "@k2b/cloud/ssr/code-project";
+
+const access: CodeProjectAccess = {
+  types: ["store.shelf"],
+  open: ({ target, account }) =>
+    openAccessDialog({
+      resourceName: "Shelf",
+      target,
+      pendingEntries: [{ ...account, permission: "write" }],
+      loadEntries: (signal) => loadShelfAccess(target.id, signal),
+      grantAccess: grantShelfAccess,
+      updateAccess: updateShelfAccess,
+      revokeAccess: revokeShelfAccess,
+    }),
+};
+```
+
+Pass it as `<CodeProject access={access} … />`. `open` receives the refused
+`target`, the refused `operation` and the Code `account` (principal and display)
+and chooses the level the operation needs. The dialog shows the account as an
+unsaved change; only **Save** grants it, and the page loads again after a save.
+On the rights tab `loadCodePage` reads that account with
+[`readCodeOwnerAccount`](../identity/code-service-account-handles.md) at most
+once, only for a person who manages the owner and only after a target refusal;
+without it, for a disabled account or for a type the application does not
+list, the right offers the next way on.
+
 Load the data for `CodeProject` with `ui: "v2"` in the options of
 `loadCodePage`. **Runs** then lists the runs by day in pages of 50, Core's
 largest page, and loads the next page as the end of the list comes near; only
@@ -292,7 +347,7 @@ with a way back.
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
-shows the versions, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
+shows all versions under the files' switcher, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
 with the secrets. The v1 `CodePage` keeps its Versions and Secrets tabs and
 opens `?tab=routes` as the overview and `?tab=rights` as the secrets. The view
 keeps the deeds of `CodePage`: switching on a waiting version, running an
@@ -384,8 +439,11 @@ The result is `{ pages, hasMore }`. Each page has `title` (nullable), `path`,
 home first, followed by eligible member pages in manifest order. Localize a
 missing root title as **Home page**, and otherwise display the path. At most
 50 pages are returned, sharing Code's existing list-page limit
-(`CODE_LIST_MAX_ITEMS`). When `hasMore` is true, offer the owner's Code page
-for the remaining entries; do not loop through reads during SSR.
+(`CODE_LIST_MAX_ITEMS`). When `hasMore` is true, show the pages you received
+and say that there are more. Offer the owner's Code page for the remaining
+entries only to people who can read the Code, such as those who manage the
+owner; a member without Code rights cannot read that page. Do not loop
+through reads during SSR.
 
 Core checks the current owner through its canonical reader. Every member who
 may read the owner receives the links, with or without Code rights: the people
@@ -510,8 +568,9 @@ application:
 import { followCodeRuns } from "@k2b/cloud/ssr/code-live";
 
 const stop = followCodeRuns(codeId, (event) => {
-  // Animate the run or invalidate its authorized snapshot.
-  animateRun(event.runId, event.state, event.at);
+  // Animate the run or invalidate its authorized snapshot. `entrypoint` and
+  // `createdAt` place a run the page did not load.
+  animateRun(event.runId, event.state, event.at, event.entrypoint, event.createdAt);
 }, async () => {
   await reloadRunSnapshot();
 });

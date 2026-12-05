@@ -459,7 +459,7 @@ const codeProjectOf = (url: URL) => {
         ...(url.searchParams.get("pick") === "failed" ? { run: "failed" as const } : {}),
         ...(url.searchParams.get("filter") === "failed" ? { filter: "failed" as const } : {}),
       })
-    : codePageFixture(chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : "personal"));
+    : codePageFixture(chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : tab === "versions" ? "versions" : "personal"));
   const personal = codePageFixture("personal");
   // As the server says it: a run named in the address is the phone's second step.
   // The head's file count and failures of seven days, as the loader reads them (mockup code-ueberall v4).
@@ -489,9 +489,20 @@ const codeProjectOf = (url: URL) => {
           runSelected: url.searchParams.has("run"),
           fileCount: 4,
           failures: { count: failed?.length ?? 0, latest: failed?.[0] ? { id: failed[0].id, createdAt: failed[0].createdAt } : null },
+          // Rights names what the Code may do with the registry's words, and lists its secrets (none here).
+          ...(tab === "rights"
+            ? {
+                operationLabels: {
+                  "mail.conversation.tag": { title: "Unterhaltungen markieren", app: "Mail", kind: "action" as const },
+                  "mail.conversation.assign": { title: "Unterhaltungen zuweisen", app: "Mail", kind: "action" as const },
+                  "spaces.task.create": { title: "Aufgabe erstellen", app: "Spaces", kind: "action" as const },
+                },
+                secrets: data.state.secrets ?? { items: [], more: false, selected: null, notice: null, latest: null },
+              }
+            : {}),
         }
       : data.state;
-  return { ...data, owner: personal.owner, href: url.pathname, state };
+  return { ...data, ...(tab === "rights" ? { tab: "rights" as const } : {}), owner: personal.owner, href: url.pathname, state };
 };
 
 const propsOf = (scene: Scene, url: URL) => {
@@ -597,7 +608,9 @@ const propsOf = (scene: Scene, url: URL) => {
         ? {
             has: true,
             open: true,
-            page: myAppsFixture(scene.apps ?? (state === "worst" ? "schlimm" : state === "empty" ? "leer" : "normal")).initial,
+            ...(({ initial, managed, stats }) => ({ page: initial, managed, stats }))(
+              myAppsFixture(scene.apps ?? (state === "worst" ? "schlimm" : state === "empty" ? "leer" : "normal")),
+            ),
           }
         : url.pathname.startsWith("/app/assistant/code/")
           ? { has: true, open: true, detail: codeProjectOf(url) }
@@ -938,6 +951,10 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       "/api/apps/badges": { total: 0, apps: {} },
     };
     if (url.pathname in quiet) return route.fulfill({ json: quiet[url.pathname] });
+    // Gustav › Code opened in the browser: Code of places the person manages, and runs of the own Code it lists.
+    if (url.pathname === "/api/assistant/code-list/managed") return route.fulfill({ json: myAppsFixture("normal").managed });
+    if (url.pathname === "/api/assistant/code-list/stats" && method === "POST")
+      return route.fulfill({ json: myAppsFixture("normal").stats });
     // A chat file's content, for a row of the side panel unfolded under Now: the mail draft Gustav wrote.
     if (method === "GET" && /^\/api\/ai\/conversations\/\w+\/files\/content$/.test(url.pathname))
       return route.fulfill({ contentType: "text/plain; charset=utf-8", body: FIXTURE_DRAFT_TEXT });
@@ -1803,12 +1820,12 @@ describe("Assistant on v2", () => {
     test(`${view.name}: Code lists the person's Code projects with state, last run and pages, each opening its project`, async () => {
       const { context, page, errors, unanswered, created } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW });
       try {
-        // Ported from mockup code-projekte v21 `#list`: the count and "Mit Gustav anlegen" in one bar, then the table.
+        // Ported from mockup code-ueberall v4 `gustavList`: the count and "Mit Gustav anlegen" in one bar, then one table.
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
         await pane.locator('a[href^="/app/assistant/code/c_"]:visible').first().waitFor();
         await settled(page);
         await shoot(page, `${view.name}-code-list`);
-        expect((await pane.locator(".cp-stmt").textContent())?.trim()).toBe("4 Code-Projekte");
+        expect((await pane.locator(".cp-stmt").textContent())?.trim()).toBe("Code 7");
         // One row per Code, in the server's order, each a link to its project (the phone's rows of two lines too).
         const rows = await pane.evaluate((root) =>
           [...root.querySelectorAll<HTMLAnchorElement>('a[href^="/app/assistant/code/c_"]')]
@@ -1820,12 +1837,29 @@ describe("Assistant on v2", () => {
         for (const [index, title] of titles.entries()) expect(rows[index]).toContain(title);
         // State in words: a dot alone when all is well, colour only for what needs the person.
         expect(await pane.locator('.cp-state[data-tone="bad"]:visible').count()).toBeGreaterThan(0);
+        // v4: Code of places the person manages is its own group, each row opening its place's Code page where it has one.
+        expect(await pane.locator(".cp-grp:visible").allTextContents()).toEqual(["Dein Code 4", "Weiterer Code, den du verwaltest 3"]);
+        expect(
+          await pane.locator('a.cp-ttl[href$="/code"]:visible').evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
+        ).toEqual(["/app/grids/b_werk01/code", "/app/mail/mb_kont1/code"]);
+        await pane.locator(".cp-ttl:visible", { hasText: "Code von Messe Frühjahr" }).waitFor();
         if (view === phone) {
           // On the phone the shell's bar holds the one search; "Mit Gustav anlegen" is the list's one main action.
           expect(await page.locator(".k2-fab:visible").count()).toBe(0);
           expect(await visibleSearchControls(page)).toHaveLength(1);
+          // The phone keeps the first cell: no runs of 30 days, state and last run under the name.
+          expect(await pane.locator(".cp-spark:visible").count()).toBe(0);
         } else {
-          expect(await pane.locator("th:visible").allTextContents()).toEqual(["Projekt", "Zustand", "Letzter Lauf", "Seiten"]);
+          expect(await pane.locator("th:visible").allTextContents()).toEqual([
+            "Info",
+            "Zustand",
+            "Letzter Lauf",
+            "Läufe, 30 Tage",
+            "Seiten",
+          ]);
+          // Runs of 30 days per Code, named for a screen reader; a place's failure says why beside its state.
+          expect(await pane.locator(".cp-spark:visible").count()).toBeGreaterThan(0);
+          await pane.locator(".cp-why:visible", { hasText: "Mail hat das Senden abgelehnt" }).waitFor();
         }
         expect(await layoutProblems(page)).toEqual([]);
         // HEAD RULE: no head row; "Mit Gustav anlegen" stands in the list's own bar, in Gustav's plum.
@@ -2218,9 +2252,10 @@ describe("Assistant on v2", () => {
     }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
-    for (const tab of ["overview", "runs", "code"] as const)
+    for (const tab of ["overview", "runs", "code", "versions"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
-        const address = tab === "overview" ? "/app/assistant/code/c_woche1" : `/app/assistant/code/c_woche1?tab=${tab}`;
+        // The overview shows a Code with a page, two automations and a database, so pages, last runs and quota all stand.
+        const address = tab === "overview" ? "/app/assistant/code/c_woche1?state=with-pages" : `/app/assistant/code/c_woche1?tab=${tab}`;
         const { context, page, errors, unanswered } = await open(view, address, { open: false });
         try {
           // Ported from mockup code-projekte v21 `#detail`, `#runs`, `#files` (head from code-ueberall v4): the tinted head, its facts and the tabs.
@@ -2245,7 +2280,7 @@ describe("Assistant on v2", () => {
             const label = (text: string | null) => (text ?? "").replace(/\s*\d+$/, "");
             expect((await tabs.locator("a").allTextContents()).map(label)).toEqual(["Übersicht", "Läufe", "Routen", "Dateien", "Rechte"]);
             expect(label(await tabs.locator('a[aria-current="page"]').textContent())).toBe(
-              { overview: "Übersicht", runs: "Läufe", code: "Dateien" }[tab],
+              { overview: "Übersicht", runs: "Läufe", code: "Dateien", versions: "Dateien" }[tab],
             );
             // Gustav's deed is plum in every app.
             const edit = head.getByRole("button", { name: "Mit Gustav bearbeiten" });
@@ -2254,6 +2289,52 @@ describe("Assistant on v2", () => {
           if (tab === "overview") {
             await pane.getByRole("heading", { level: 2, name: /Letzte Läufe/ }).waitFor();
             expect(await pane.locator(".cp-cmd").textContent()).toContain("cld code pull");
+            // Each last run's day and time stand whole in their column, apart from its name (no "07:00Zeitplan").
+            const crowded = await pane.locator(".cp-orr").evaluateAll((rows) =>
+              rows.flatMap((row) => {
+                const time = row.querySelector<HTMLElement>(".cp-ot")!;
+                const name = row.querySelector<HTMLElement>(".cp-on")!;
+                const gap = name.getBoundingClientRect().left - time.getBoundingClientRect().right;
+                return time.scrollWidth > time.clientWidth || gap < 8 ? [`${time.textContent}|${name.textContent}`] : [];
+              }),
+            );
+            expect(crowded).toEqual([]);
+            // "Alle … ›" ends on the section's content edge, as the mockup's `.more` does (no style of another part on it).
+            const offEdge = await pane.locator(".cp-sec h2 .cp-all").evaluateAll((links) =>
+              links.flatMap((link) => {
+                const section = link.closest<HTMLElement>(".cp-sec")!;
+                const edge = section.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(section).paddingRight);
+                return Math.abs(link.getBoundingClientRect().right - edge) > 1 ? [link.textContent ?? ""] : [];
+              }),
+            );
+            expect(offEdge).toEqual([]);
+            // ... and on the baseline of its section's title, also where the description's source needs a line of its own.
+            const offBaseline = await pane.locator(".cp-sec h2 .cp-all").evaluateAll((links) =>
+              links.flatMap((link) => {
+                // An empty inline block sits with its bottom on the baseline of the line it stands in.
+                const probe = () => Object.assign(document.createElement("span"), { style: "display:inline-block;width:0;height:0" });
+                const title = link.closest("h2")!.insertBefore(probe(), link.closest("h2")!.firstChild);
+                const own = link.appendChild(probe());
+                const apart = Math.abs(title.getBoundingClientRect().top - own.getBoundingClientRect().top);
+                title.remove();
+                own.remove();
+                return apart > 1 ? [`${link.textContent}: ${apart}px`] : [];
+              }),
+            );
+            expect(offBaseline).toEqual([]);
+            // The tables stay in the main column: inside their section, and never under the side column beside it.
+            const overflowing = await pane.locator(".cp-main .cp-tb").evaluateAll((tables) =>
+              tables.flatMap((table) => {
+                const section = table.closest<HTMLElement>(".cp-sec")!;
+                const box = table.getBoundingClientRect();
+                const edge = section.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(section).paddingRight);
+                // The side column stands beside the main one on wider panes and below it on the phone.
+                const side = table.closest(".cp-cols")?.querySelector<HTMLElement>(".cp-ctx")?.getBoundingClientRect();
+                const beside = side !== undefined && side.left >= section.getBoundingClientRect().right - 1;
+                return box.right > edge + 1 || (beside && box.right > side.left) ? [section.querySelector("h2")?.textContent ?? ""] : [];
+              }),
+            );
+            expect(overflowing).toEqual([]);
           }
           if (tab === "runs") {
             // The list and the chosen run each scroll in themselves; the page itself does not scroll.
@@ -2270,7 +2351,63 @@ describe("Assistant on v2", () => {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();
             expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
           }
+          if (tab === "versions") {
+            // All versions live under the files' bar, its switcher named after them.
+            await pane.locator(".cp-versions .cp-fbar").getByText("Alle Versionen").waitFor();
+            await pane.locator(".cp-versions .cloud-code__md").waitFor();
+          }
           expect(await layoutProblems(page)).toEqual([]);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+  for (const view of [phone, wide])
+    for (const state of ["refused", "approval", "waiting"] as const)
+      test(`${view.name}: Rights shows what the Code runs as and may do, ${state === "refused" ? "a refused right" : state === "approval" ? "the approval" : "a version to switch on"}, who sees it and secrets`, async () => {
+        const { context, page, errors, unanswered } = await open(view, `/app/assistant/code/c_woche1?tab=rights&state=${state}`, {
+          open: false,
+        });
+        try {
+          // Ported from mockup code-ueberall v4 `rights()`: titled sections, rights grouped, the state on the right.
+          const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+          await pane.locator(".cp-rx").waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-code-rights-${state}`);
+          const titles = await pane.locator(".cp-sx h2").allTextContents();
+          expect(titles).toEqual([
+            ...(state === "refused" ? [] : ["Freigabe"]),
+            "Läuft als",
+            "Was der Code darf",
+            "Wer den Code sieht",
+            "Secrets",
+          ]);
+          const rights = pane.getByRole("navigation", { name: "Bereiche des Codes" }).locator('a[href$="?tab=rights"]');
+          expect(await rights.locator(".cp-dot").getAttribute("data-tone")).toBe(state === "refused" ? "bad" : "warn");
+          if (state === "refused") expect(await pane.locator('.cp-grant[data-refused=""]').textContent()).toContain("Zugriff fehlt");
+          // The head's "Freigabe ansehen" is the page's blue primary beside Gustav's plum deed, also in the assistant.
+          if (state === "approval") {
+            const fill = (name: string) =>
+              pane
+                .getByRole("link", { name })
+                .or(pane.getByRole("button", { name }))
+                .first()
+                .evaluate((node) => getComputedStyle(node).backgroundColor);
+            expect(await fill("Freigabe ansehen")).not.toBe(await fill("Mit Gustav bearbeiten"));
+          }
+          if (state === "waiting")
+            expect(await pane.locator(".cp-deeds > *").allTextContents()).toEqual(["Version 5 einschalten", "Änderungen ansehen"]);
+          expect(await layoutProblems(page)).toEqual([]);
+          // Outside Rights the head offers "Freigabe ansehen" as the page's one blue primary (v4), on Overview too.
+          if (state === "waiting") {
+            await page.goto(new URL("/app/assistant/code/c_woche1?state=waiting", page.url()).href);
+            await pane.locator(".cp-tabs").waitFor();
+            await settled(page);
+            expect(await pane.locator('a[href$="?tab=rights"][data-variant="primary"]').count()).toBe(1);
+            expect(await layoutProblems(page)).toEqual([]);
+          }
           expect(errors).toEqual([]);
           expect(unanswered).toEqual([]);
         } finally {

@@ -24,6 +24,14 @@ per-item outcomes. Base Manage can set and release holds and remove reviewed
 drafts; Read can list them. These routes require the v2 preview switch.
 They do not change copy retention or enable destruction of copies.
 
+Base managers can now set or clear each table's draft-trash period under
+**Rules → Retention** on a computer, or through
+`PUT /api/grids/v2/bases/:id/retention/tables/:table/policy`.
+Read the current table identity and policy revision with the matching GET
+before writing. The period is 1–36,500 days from draft deletion; clearing it
+blocks removal rather than allowing immediate removal. This setting does not
+schedule deletion or apply a period to audit history or finalised records.
+
 The v2 base sidebar opens **Trash** for deleted drafts. **Deleted bases**
 opens base recovery and remains reachable from the empty Grids start page.
 Restore requires Write for drafts and Manage for bases; removal from trash
@@ -108,6 +116,17 @@ active base or matching-table Hold. A missing or disabled policy returns
 `RETENTION_POLICY_REQUIRED` (409). A period that has not ended returns
 `RETENTION_PENDING` (409), and a Hold returns `PURGE_HELD` (409).
 Expiry never schedules removal.
+
+Permanently deleting a trashed base removes every table, backup and generation,
+so the same runtime guard checks the whole base under its lock. Any active Hold,
+on the base or on one of its tables, returns `PURGE_HELD` (409). Each table
+incarnation that the base or one of its backups still holds and that has a
+retention period must have reached it since the base was deleted; otherwise
+`RETENTION_PENDING` (409). A disabled period returns `RETENTION_POLICY_REQUIRED`
+(409). A table without a policy does not hold the base back. A guard that cannot
+read the inventory returns `PURGE_GUARD_UNAVAILABLE` (503). Retention services
+return 404 for a trashed base, so changing a period or a Hold needs a restore
+first.
 
 The runtime backup guard checks holds for restoration and cleanup while the
 base lock is held, including cleanup without a request caller. An unbound

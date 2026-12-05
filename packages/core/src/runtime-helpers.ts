@@ -22,7 +22,7 @@ import { createCodeReviewNotificationOutbox } from "./code/review-notifications"
 import { startCodeScheduling } from "./code/scheduling-runtime";
 import { startCodeVersionApprovals } from "./code/versions";
 import { migrate as migrateAppEvents } from "./migrate/core/app-events";
-import { migrate as migrateCode } from "./migrate/core/code";
+import { buildCodeRunIndexesInBackground, migrate as migrateCode } from "./migrate/core/code";
 import { migrate as migrateCodeActivation } from "./migrate/core/code-activation";
 import { migrate as migrateCodeChatDrafts } from "./migrate/core/code-chat-drafts";
 import { migrate as migrateCodeJobs } from "./migrate/core/code-jobs";
@@ -207,6 +207,8 @@ export const runCoreSetup = async (): Promise<void> => {
     console.log(`[setup] core:${step.name}`);
     await step.run();
   }
+  // After every step that changes code.runs: a build beside their table locks deadlocks. Startup never waits for it.
+  void buildCodeRunIndexesInBackground();
 };
 
 let codeReviewChats: ReturnType<typeof createCodeReviewChatOutboxes> = [];
