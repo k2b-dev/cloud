@@ -157,6 +157,55 @@ describe("CodeProject head", () => {
     expect(words(html({ data: shared }))).toContain("Code von Ana Roth");
   });
 
+  describe("without a Code, the app's tabs stay", () => {
+    const own = [
+      { id: "history", label: "Frühere Regeln", count: 4, href: "/app/mail/Mb4kd2/code?tab=history", content: "Regeln von früher" },
+      { id: "notes", label: "Notizen", href: "/app/mail/Mb4kd2/code?tab=notes", content: "Notizen der App" },
+    ];
+    const context = "Postfach Kontakt · kontakt@druckerei.example";
+    const menu = {
+      title: "Postfach Kontakt",
+      items: [{ label: "Bestehende Mails verarbeiten …", icon: "mail-forward", onClick: () => {} }],
+    };
+    /** Everything after the head: where the open tab's content stands. */
+    const body = (markup: string) => markup.slice(markup.indexOf("</header>")).replace(/ data-hk="[^"]*"/g, "");
+    for (const state of ["empty", "no-access", "error", "loading"] as const) {
+      test(`${state}: the head names the place, the bar shows Overview and the app's tabs, an open app tab shows its content`, () => {
+        const base = codePageFixture(state);
+        const open = html({ data: { ...base, hostTab: "history" }, tabs: own, context, menu });
+        expect(tabs(open).map((tab) => tab.label)).toEqual(["Übersicht", "Frühere Regeln 4", "Notizen"]);
+        expect(openTab(open)).toBe("Frühere Regeln 4");
+        expect(open).toContain('data-tab="host"');
+        expect(open).toContain("Regeln von früher");
+        expect(open).not.toContain('class="cp-empty"');
+        // The name and the app's line; no facts, no Gustav button, the menu holds only the app's entries.
+        expect(open).toContain('<p class="cp-place">Postfach Kontakt · kontakt@druckerei.example</p>');
+        expect(open).toContain("<h1");
+        expect(open).not.toContain('class="cp-facts"');
+        expect(open).not.toContain("cp-ai");
+        expect(open).toContain('aria-label="Weitere Aktionen"');
+        expect(html({ data: { ...base, hostTab: "history" }, tabs: own })).not.toContain('aria-label="Weitere Aktionen"');
+        // The overview holds the Code's notice.
+        const overview = html({ data: base, tabs: own, context });
+        expect(openTab(overview)).toBe("Übersicht");
+        expect(overview).toContain('class="cp-empty"');
+        expect(overview).not.toContain("Regeln von früher");
+        if (state === "error") expect(words(overview)).toContain("Erneut versuchen");
+        // When the Code comes, the open tab and its place stay: same layout, same markup below the head.
+        const ready = html({ data: { ...codePageFixture("with-pages"), hostTab: "history" }, tabs: own, context, menu });
+        expect(openTab(ready)).toBe("Frühere Regeln 4");
+        expect(ready).toContain('data-tab="host"');
+        expect(body(open)).toBe(body(ready));
+      });
+    }
+
+    test("without app tabs the notice stands alone, as before", () => {
+      const markup = html({ data: codePageFixture("error") });
+      expect(markup).not.toContain("<header");
+      expect(words(markup)).toContain("Erneut versuchen");
+    });
+  });
+
   test("an app's own context line replaces the owner's type and name under the title", () => {
     const own = html({ data: ready(), context: "Postfach Kontakt · kontakt@druckerei.example" });
     expect(own).toContain('<p class="cp-place">Postfach Kontakt · kontakt@druckerei.example</p>');
