@@ -13,6 +13,7 @@ export * from "./capabilities";
 export * from "./capability-compatibility";
 export * from "./code-call";
 export * from "./code-internet";
+export * from "./code-overview";
 export * from "./code-owner";
 export { CODE_LIST_MAX_ITEMS, type CodeOwnerPages, codeOwnerPages } from "./code-owner-pages";
 export * from "./code-read-model";

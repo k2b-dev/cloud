@@ -169,6 +169,67 @@ An unused binding supplies no chat notice or waiting item.
 
 ## Read through Core Queries
 
+### Load a Code overview during SSR
+
+Use `codeOverview` from `@k2b/cloud/server` for a person's overview. Pass the
+top-level request's `cookie`, `authorization`, `locale`, `requestId` and `signal`.
+The helper sends those credentials only to Core. Use it from any application;
+it has no knowledge of built-in applications.
+
+```ts
+import { codeOverview, getLocale } from "@k2b/cloud/server";
+
+const caller = {
+  cookie: c.req.header("cookie"),
+  authorization: c.req.header("authorization"),
+  locale: getLocale(c),
+  requestId: c.req.header("x-request-id"),
+  signal: c.req.raw.signal,
+};
+const managed = await codeOverview.managed({}, caller);
+const codeIds = managed.items.map((item) => item.codeId);
+const days = await codeOverview.days({ codeIds, timeZone: "Europe/Berlin" }, caller);
+const failures = await codeOverview.failures({ codeIds }, caller);
+```
+
+`managed` checks at most 50 resource-Code candidates per page. Core returns a
+row only after the owner's canonical reader confirms Manage under this person.
+The result includes the Code title, owner reference and current owner title,
+state, pause reason, active version ID and latest run timestamp. Personal,
+application-owned and deleting Code are excluded. Explicit Code shares alone
+do not make an owner managed. Missing and refused owners both produce no row.
+
+Follow `nextCursor` until it is null, including after an empty page. The cursor
+is encrypted and bound to the person; it contains no readable hidden Code ID.
+There is no total or hidden-owner count. Owner reads run with concurrency 8,
+share a provider catalog and resource answer within this request, and stop at
+the overview's 800 ms budget. On a slow or unavailable provider, other admitted
+rows remain available and `partial` is true. Show a written notice beside the
+group and a retry that repeats the same page. Request cancellation still
+cancels the read; it is not returned as a partial success.
+
+`days` and `failures` accept up to 50 Code IDs, using the same read permissions
+as an ordinary Code read. They also work for personal and explicitly shared
+Code. Every requested Code must be readable; otherwise the whole read fails.
+Their owner permission checks use the same request-local caches, concurrency
+limit and 800 ms budget. An unavailable owner fails the read so the host can
+show an error and retry, rather than returning incomplete run statistics.
+`days` returns 30 local calendar days through today for every Code, oldest first,
+including zero days. Succeeded runs and failed or cancelled runs have separate
+counts; unfinished and skipped runs count as neither. `failures` counts failed
+or cancelled runs in the last seven rolling days and returns the newest
+failure's run ID, timestamp, outcome and localized reason, or null without one.
+It shares the single-Code page's failure query and reason projection.
+
+These are read-only POST routes at `/api/code/overview/managed`, `/days` and
+`/failures`. Use the helper with a root viewer credential, not an invocation
+or child-Query callback. Core's existing root invocation path checks every
+owner with a target-bound invocation; owner apps never receive a person's
+cookie or reusable token. The one-child limit inside a capability invocation
+is unchanged. Failed HTTP reads reject and require visible retry feedback.
+
+### Read individual Code data
+
 Use these capabilities through the standard capability client. They all
 check current permissions in Core's Code service.
 
