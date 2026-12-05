@@ -24,6 +24,14 @@ per-item outcomes. Base Manage can set and release holds and remove reviewed
 drafts; Read can list them. These routes require the v2 preview switch.
 They do not change copy retention or enable destruction of copies.
 
+Base managers can now set or clear each table's draft-trash period under
+**Rules → Retention** on a computer, or through
+`PUT /api/grids/v2/bases/:id/retention/tables/:table/policy`.
+Read the current table identity and policy revision with the matching GET
+before writing. The period is 1–36,500 days from draft deletion; clearing it
+blocks removal rather than allowing immediate removal. This setting does not
+schedule deletion or apply a period to audit history or finalised records.
+
 The v2 base sidebar opens **Trash** for deleted drafts. **Deleted bases**
 opens base recovery and remains reachable from the empty Grids start page.
 Restore requires Write for drafts and Manage for bases; removal from trash

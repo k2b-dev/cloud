@@ -686,6 +686,231 @@ a.cp-sbtn {
   border-radius: 4px;
 }
 
+/* ── overview (code-ueberall v4 `overview()`, `.ov`, `.sx`, `.tb`, `.inl .rr`, `.kv`, `.cmd`): sections of 20/24/22
+   with the section line between them, heads of 14/20 with a quiet count and "Alle … ›" at their end, rows without
+   boxes (column head 36, row 40, two-line row 9/9, last row without line), last runs one baseline in 32 px, the side
+   column 300 px (260 px on a pane narrower than 880 px, the mockup's 1180 px window less rail and sidebar). Mockup
+   values without a token: 12.5 px for paths, "Alle … ›", hints and failure sentences; the 104 px time column (96 px on
+   the phone, not the mockup's 84: a run older than yesterday writes its date, "09.11. 07:00"). ── */
+.cp-ov .cp-sec {
+  padding: 20px 24px 22px;
+  border-bottom: 0;
+  border-top: 1px solid var(--k2-line);
+}
+.cp-ov .cp-main > .cp-sec:first-child,
+.cp-ov .cp-ctx > .cp-sec:first-child {
+  border-top: 0;
+}
+.cp-ov .cp-ctx {
+  width: 300px;
+}
+.cp-ov .cp-ctx .cp-sec {
+  padding: 20px 24px 22px;
+}
+.cp-ov .cp-sec h2 {
+  margin: 0;
+  row-gap: 2px;
+}
+/* The description's source stands in the head while there is room and gives way before "Alle Dateien ›" does. */
+.cp-ov .cp-sec h2 .cp-src {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-ov .cp-sec h2 .cp-c {
+  font-size: 13px;
+}
+.cp-ov .cp-sec p {
+  margin-top: 8px;
+}
+.cp-all {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  color: var(--k2-n600);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cp-all:hover {
+  color: var(--k2-n950);
+}
+.cp-ov .cp-prose {
+  max-width: 72ch;
+}
+.cp-tb {
+  margin-top: 10px;
+  width: 100%;
+  border-collapse: collapse;
+}
+.cp-tb th {
+  height: 36px;
+  padding: 0 12px 0 0;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-n500);
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.cp-tb td {
+  height: 40px;
+  padding: 0 12px 0 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.cp-tb tr:last-child td {
+  border-bottom: 0;
+}
+.cp-tb tr[data-two] td {
+  height: auto;
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+.cp-tb .cp-end {
+  text-align: right;
+  padding-right: 0;
+  padding-left: 20px;
+}
+.cp-tb .cp-w {
+  width: 100%;
+}
+.cp-tb .cp-nm {
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.cp-tb .cp-sub {
+  margin-top: 2px;
+  color: var(--k2-bad);
+  font-size: 12.5px;
+  white-space: normal;
+}
+.cp-tb .cp-path {
+  font-family: var(--cp-mono);
+  font-size: 12.5px;
+  color: var(--k2-n950);
+}
+.cp-rowact {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--k2-n600);
+  font-weight: 500;
+}
+.cp-rowact .ti {
+  font-size: 15px;
+}
+.cp-rowact:hover {
+  color: var(--k2-n950);
+}
+.cp-inl {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--k2-line);
+}
+.cp-orr {
+  display: grid;
+  grid-template-columns: 10px 104px minmax(0, 1fr) auto 46px;
+  align-items: baseline;
+  column-gap: 12px;
+  min-height: 32px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+}
+.cp-inl > li:last-child > .cp-orr {
+  border-bottom: 0;
+}
+.cp-orr > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-orr .cp-dot {
+  align-self: center;
+}
+.cp-ot {
+  color: var(--k2-n600);
+  font-variant-numeric: tabular-nums;
+}
+.cp-on {
+  color: var(--k2-n950);
+}
+.cp-og {
+  color: var(--k2-n500);
+}
+.cp-od {
+  text-align: right;
+  color: var(--k2-n600);
+  font-variant-numeric: tabular-nums;
+}
+.cp-ow {
+  grid-column: 3 / -1;
+  margin-top: 2px;
+  color: var(--k2-bad);
+  font-size: 12.5px;
+  white-space: normal;
+}
+.cp-ov .cp-kv {
+  margin-top: 10px;
+}
+.cp-ov .cp-prog {
+  margin-right: 0;
+}
+.cp-ov .cp-cmd {
+  margin-top: 10px;
+  font-size: 12.5px;
+  background: none;
+}
+.cp-ov .cp-hint {
+  margin-top: 8px;
+  color: var(--k2-n500);
+  font-size: 12.5px;
+}
+@container cp (max-width: 880px) {
+  .cp-ov .cp-ctx {
+    width: 260px;
+  }
+  /* The head keeps title and "Alle … ›" on one line; the description's source takes a full line under it. */
+  .cp-ov .cp-sec h2 {
+    flex-wrap: wrap;
+  }
+  .cp-ov .cp-sec h2 .cp-src {
+    order: 1;
+    flex-basis: 100%;
+    white-space: normal;
+  }
+  /* Beside the side column the tables keep name, state and deed; path, access, trigger and next run step aside. */
+  .cp-tb .cp-hp {
+    display: none;
+  }
+  .cp-tb td {
+    white-space: normal;
+  }
+  .cp-og {
+    display: none;
+  }
+  .cp-orr {
+    grid-template-columns: 10px 104px minmax(0, 1fr) 46px;
+  }
+}
+@container cp (max-width: 640px) {
+  .cp-ov .cp-ctx {
+    width: auto;
+  }
+  .cp-ov .cp-sec,
+  .cp-ov .cp-ctx .cp-sec {
+    padding: 18px 16px;
+  }
+  .cp-orr {
+    grid-template-columns: 10px 96px minmax(0, 1fr) 40px;
+  }
+}
+
 /* ── runs: the chart (mockup `.chartsec`, v18 broad bars): a bar fills its column but for 3 px, a hairline baseline,
    0 and the maximum only, colour only for failures (#8a8a94 ≈ the mix of n400 and n500; failure is the bad dot) ── */
 .cp-chartsec {
@@ -898,7 +1123,8 @@ a.cp-sbtn {
 }
 .cp-rrow {
   display: grid;
-  grid-template-columns: 8px 84px 1fr auto 48px;
+  /* 96 px holds a run's day and time whole ("14.11. 13:45"); at 84 px it ran into the trigger. */
+  grid-template-columns: 8px 96px 1fr auto 48px;
   gap: 10px;
   align-items: center;
   height: 32px;
@@ -929,6 +1155,8 @@ a.cp-rrow:hover {
 }
 .cp-rt {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--k2-text);
 }
 .cp-rg {
@@ -1143,6 +1371,10 @@ a.cp-rrow:hover {
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+/* All versions (`?tab=versions`) under the files' bar; the page scrolls as a whole (`data-tab="versions"`). */
+.cp-versions {
+  flex: 1;
 }
 .cp-only-phone {
   display: none;
@@ -1379,7 +1611,7 @@ a.cp-rrow:hover {
     display: none;
   }
   .cp-rrow {
-    grid-template-columns: 8px 76px 1fr auto 40px;
+    grid-template-columns: 8px 96px 1fr auto 40px;
     height: 36px;
     padding: 0 16px;
   }

@@ -249,9 +249,20 @@ export const AutomationListSchema = z.object({
       title: z.string().optional(),
       nextRunAt: z.string().nullable(),
       nextRunState: z.enum(["planned", "none", "unavailable"]).optional(),
+      lastRun: z
+        .object({
+          id: z.string(),
+          state: z.enum(["queued", "running", "succeeded", "failed"]),
+          createdAt: z.string(),
+          endedAt: z.string().nullable(),
+          reason: z.string().nullable(),
+        })
+        .nullable(),
     }),
   ),
 });
+/** Core's newest run of one automation that did something, with why it failed when it did. */
+export type CodePageLatestRun = NonNullable<z.infer<typeof AutomationListSchema>["items"][number]["lastRun"]>;
 /** Metadata only: Core has no operation that returns a secret's value. */
 export { SecretListSchema, SecretSetSchema } from "../../code/secret-metadata";
 
@@ -347,6 +358,11 @@ export type CodePageAutomation = {
   /** Only the waiting version has it. */
   isNew: boolean;
   lastRun: CodePageRun | null;
+  /**
+   * Core's newest run of this automation, also when it is older than the runs the page loaded; "unavailable" when Core
+   * could not say. A new automation of the waiting version has none.
+   */
+  latestRun?: CodePageLatestRun | null | "unavailable";
   /** When the scheduler runs it next; absent when it does not or Core cannot say. */
   nextRunAt?: string | null;
   /** When it runs, in words from the version's read model, such as "every 15 minutes" or an event as a sentence. */

@@ -286,3 +286,25 @@ test("1440 px, a field further down and a window that shrinks in steps: the fiel
     }
   });
 }, 20_000);
+
+// A status a screen gives in its tone (a `Text`, such as a failed save) wraps as plain words do: it is never cut.
+for (const width of [1440, 390])
+  test(`${width} px: a long status in a Text wraps on its own line and stays whole`, async () => {
+    await withPage(width, 800, async (page) => {
+      await page.evaluate((text) => window.__k2SetToned!(text), long);
+      await settled(page);
+      const words = await page.evaluate(() => {
+        const text = document.querySelector<HTMLElement>('[role="dialog"] [role="status"] > .k2-text')!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return {
+          cut: text.scrollWidth > text.clientWidth + 0.5,
+          lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
+        };
+      });
+      expect(words.cut).toBe(false);
+      expect(words.lines).toBeGreaterThan(1);
+      const wrapped = await read(page);
+      expect(wrapped).toMatchObject({ text: long, start: 0, beside: false, above: true, buttonsEnd: 0 });
+    });
+  }, 20_000);
