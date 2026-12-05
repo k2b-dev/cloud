@@ -145,11 +145,11 @@ const option = (call: ts.CallExpression, name: string): ts.Expression | null => 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /**
- * The names that hold v2's toast in this file, whatever they are called: a binding of `useToast()`, or a parameter or
- * variable typed `ShowToast` (a helper that takes the page's toast), both imported from `@k2b/ui/v2`, or from `./toast`
- * in v2 itself (a part of v2 that reports a failed deed).
+ * The declarations that hold v2's toast in this file, whatever they are called: a binding of `useToast()`, or a
+ * parameter or variable typed `ShowToast` (a helper that takes the page's toast), both imported from `@k2b/ui/v2`, or
+ * from `./toast` in v2 itself (a part of v2 that reports a failed deed).
  */
-const v2Toasts = (sourceFile: ts.SourceFile, file: string): Set<string> => {
+const v2Toasts = (sourceFile: ts.SourceFile, file: string): Set<ts.Node> => {
   const from = file.startsWith("packages/ui/src/v2/") ? ["@k2b/ui/v2", "./toast"] : ["@k2b/ui/v2"];
   const imported = new Set<string>();
   for (const statement of sourceFile.statements) {
@@ -162,20 +162,53 @@ const v2Toasts = (sourceFile: ts.SourceFile, file: string): Set<string> => {
       if (name === "useToast" || name === "ShowToast") imported.add(element.name.text);
     }
   }
-  const names = new Set<string>();
-  if (imported.size === 0) return names;
+  const declarations = new Set<ts.Node>();
+  if (imported.size === 0) return declarations;
   const visit = (node: ts.Node): void => {
     if ((ts.isVariableDeclaration(node) || ts.isParameter(node)) && ts.isIdentifier(node.name)) {
       const init = node.initializer;
       const fromHook = !!init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && imported.has(init.expression.text);
       const typed =
         !!node.type && ts.isTypeReferenceNode(node.type) && ts.isIdentifier(node.type.typeName) && imported.has(node.type.typeName.text);
-      if (fromHook || typed) names.add(node.name.text);
+      if (fromHook || typed) declarations.add(node);
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return names;
+  return declarations;
+};
+
+/**
+ * The declaration a name stands for where it is used: the nearest parameter, variable, function or import of that name
+ * in the scopes around it, so v1's imported `toast` stays v1 beside a `toast: ShowToast` parameter of another function.
+ */
+const declarationOf = (name: ts.Identifier): ts.Node | undefined => {
+  const text = name.text;
+  for (let scope: ts.Node | undefined = name.parent; scope; scope = scope.parent) {
+    if (ts.isFunctionLike(scope)) {
+      const parameter = scope.parameters.find((candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === text);
+      if (parameter) return parameter;
+    }
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isModuleBlock(scope) && !ts.isCaseClause(scope) && !ts.isDefaultClause(scope))
+      continue;
+    for (const statement of scope.statements) {
+      if (ts.isVariableStatement(statement)) {
+        const found = statement.declarationList.declarations.find(
+          (candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === text,
+        );
+        if (found) return found;
+      } else if (ts.isFunctionDeclaration(statement) && statement.name?.text === text) return statement;
+      else if (ts.isImportDeclaration(statement)) {
+        const bindings = statement.importClause?.namedBindings;
+        if (statement.importClause?.name?.text === text) return statement.importClause;
+        if (bindings && ts.isNamedImports(bindings)) {
+          const found = bindings.elements.find((element) => element.name.text === text);
+          if (found) return found;
+        }
+      }
+    }
+  }
+  return undefined;
 };
 
 export const checkToastCopySource = (file: string, source: string, catalogs: Catalogs): ToastCopyFinding[] => {
@@ -206,7 +239,9 @@ export const checkToastCopySource = (file: string, source: string, catalogs: Cat
       message,
     });
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && v2.has(node.expression.text)) {
+    const callee = ts.isCallExpression(node) && ts.isIdentifier(node.expression) ? node.expression : undefined;
+    const declaration = callee && v2.size > 0 ? declarationOf(callee) : undefined;
+    if (ts.isCallExpression(node) && declaration && v2.has(declaration)) {
       // v2: the message is the title; one sentence
       const message = node.arguments[0];
       const long = message ? resolveText(message, lookup).find((text) => text.kind === "text" && sentences(text.value) > 1) : undefined;

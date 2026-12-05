@@ -101,6 +101,13 @@ const Example = () => {
   expect(kinds(bound)).toEqual(["v2-sentences"]);
   // a ShowToast of somewhere else is no v2 toast
   expect(kinds(`import type { ShowToast } from "./toast";\nconst f = (show: ShowToast) => show("Saved. Twice.");`)).toEqual([]);
+  // the name counts where it is used: v1's imported toast stays v1 beside another function's ShowToast parameter of
+  // the same name, and that parameter is v2 inside its own function
+  const both = `import { toast } from "@k2b/ui";
+import type { ShowToast } from "@k2b/ui/v2";
+export const report = (toast: ShowToast) => toast("Saved. The list could not be refreshed.");
+export const legacy = () => toast("The pairing could not be cancelled. Choose Pair a device again.");`;
+  expect(kinds(both)).toEqual(["v2-sentences", "untitled"]);
 });
 
 test("v2's own parts use v2's toast through ./toast", () => {
