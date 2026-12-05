@@ -7,7 +7,7 @@
    heads, 12.5 px reasons and log hints, 58 px call offsets and the 92 px log time column. The list is a table of one
    column (`VirtualTableBody` keeps only the rows in view); each run is one link over its row. Medium panes (container
    ≤ 864 px, the mockup's 1180 px screen less its shell) drop the trigger; the phone (container ≤ 640 px) shows the
-   list alone and the chosen run as its own screen with a way back. It reads tokens only and never names a v2 class.
+   list alone and the chosen run as its own screen; its way back is the host pane's (`codeProjectPane`), in the shell's bar. It reads tokens only and never names a v2 class.
    Scope: `.cp`. */
 
 .cp-runs {
@@ -340,9 +340,6 @@
   padding: 18px 24px;
   border-top: 1px solid var(--k2-line);
 }
-.cp-back {
-  display: none;
-}
 
 /* medium panes: the list keeps its room, the trigger steps aside */
 @container cp (max-width: 864px) and (min-width: 641px) {
@@ -422,14 +419,5 @@
   .cp[data-step="run"] .cp-rdet {
     display: block;
     flex: 1;
-  }
-  .cp[data-step="run"] .cp-back {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 44px;
-    padding: 0 16px;
-    font-weight: 500;
-    border-bottom: 1px solid var(--k2-line);
   }
 }

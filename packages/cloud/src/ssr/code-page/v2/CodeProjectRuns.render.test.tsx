@@ -13,7 +13,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { registerSsrTestPlugin } = await import("../../../../../ui/test/ssr-test-plugin");
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
-const { default: CodeProject } = await import("./CodeProject");
+const { default: CodeProject, codeProjectPane } = await import("./CodeProject");
 const { LocaleProvider } = await import("@k2b/ui");
 
 const html = (data: CodePageData) =>
@@ -141,7 +141,21 @@ describe("the v2 runs tab (mockup v4)", () => {
   test("a run opened by link is the phone's second screen, with the way back to the runs", () => {
     const markup = html(codeRunsFixture("usual", { run: "failed", step: true }));
     expect(markup).toMatch(/<div class="cp" data-tab="runs" data-step="run"/);
-    expect(markup).toContain(`<a class="cp-back" href="${RUNS_HREF}?tab=runs">`);
+    // The way back is the host pane's (`codeProjectPane`), which the shell shows in its bar; the view draws none.
+    expect(markup).not.toContain("cp-back");
+    const code = { label: "Code", href: "/app/assistant?code=1" };
+    expect(codeProjectPane(codeRunsFixture("usual", { run: "failed", step: true }), code, "de")).toEqual({
+      detail: true,
+      back: { label: "Läufe", href: `${RUNS_HREF}?tab=runs` },
+    });
+    expect(
+      codeProjectPane(codeRunsFixture("usual", { step: true, filter: "failed", automation: "offeneAngebotePruefen" }), code, "en"),
+    ).toEqual({
+      detail: true,
+      back: { label: "Runs", href: `${RUNS_HREF}?tab=runs&filter=failed&automation=offeneAngebotePruefen` },
+    });
+    // The list, and a run chosen on a wide screen without opening it by its address, keep the host's way back.
+    expect(codeProjectPane(codeRunsFixture("usual"), code, "de")).toEqual({ back: code });
   });
 
   test("worst case: long names and every failure kind keep one row per run", () => {

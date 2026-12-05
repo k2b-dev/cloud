@@ -265,10 +265,6 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
               </div>
             </div>
             <div class="cp-rdet">
-              <a class="cp-back" href={query({})}>
-                <i class="ti ti-chevron-left" aria-hidden="true" />
-                {v().backToRuns}
-              </a>
               <Show
                 when={props.state.run}
                 fallback={

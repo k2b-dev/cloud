@@ -1867,9 +1867,9 @@ describe("Assistant on v2", () => {
       await shoot(page, "390-code-run");
       await pane.locator(".cp-head").waitFor({ state: "hidden" });
       await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
-      // The run's own screen: its automation as the heading, the way back above it.
+      // The run's own screen: its automation as the heading; its one way back, to the runs, in the shell's bar.
       await pane.locator(".cp-rdet h2").waitFor();
-      await pane.locator(".cp-back").getByText("Läufe").waitFor();
+      await page.locator('[data-k2-part="Back"]').getByText("Läufe").waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -1926,7 +1926,44 @@ describe("Assistant on v2", () => {
           await settled(page);
           await shoot(page, "390-code-runs-v4-run");
           expect(await pane.locator(".cp-call").count()).toBe(2);
+          // One way back, "‹ Läufe", where the bar's title was (v4): no "‹ Code" row above it, no row of the view's own.
+          const back = page.locator('[data-k2-part="Back"]');
+          expect(await back.count()).toBe(1);
+          expect((await back.textContent())?.trim()).toBe("Läufe");
+          expect(await back.getByRole("link").getAttribute("href")).toBe("/app/assistant/code/c_woche1?tab=runs");
+          const bar = await page.locator(".layout-header").boundingBox();
+          const way = await back.boundingBox();
+          expect(bar !== null && way !== null && Math.abs(way.y - bar.y) <= 1).toBe(true);
+          await page.locator(".layout-header-title").waitFor({ state: "hidden" });
+          // The run's screen is a page of its own (a detail): Gustav's plum deed for a failed run stands in it.
+          expect(await layoutProblems(page)).toEqual([]);
         }
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [narrow, wide])
+    test(`${view.name}: a run opened by its address stands beside the list, and the sidebar and pane keep their places`, async () => {
+      const address = "/app/assistant/code/c_woche1?tab=runs&runs=usual&pick=failed";
+      const { context, page, errors, unanswered } = await open(view, address, { open: false, now: RUNS_NOW });
+      try {
+        const pane = runsPane(page);
+        await pane.locator(".cp-rr").first().waitFor();
+        await settled(page);
+        const boxes = () =>
+          Promise.all([page.locator('[data-k2-part="Nav"]').boundingBox(), pane.boundingBox(), pane.locator(".cp-rlist").boundingBox()]);
+        const before = await boxes();
+        await page.goto(`${ORIGIN}${address}&run=today`);
+        await page.waitForSelector('body[data-ready="true"]');
+        await pane.locator(".cp-rr").first().waitFor();
+        await settled(page);
+        expect(await boxes()).toEqual(before);
+        await pane.getByRole("heading", { level: 2, name: "Offene Angebote prüfen" }).waitFor();
+        await pane.locator(".cp-head").waitFor();
+        expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {
@@ -1942,7 +1979,7 @@ describe("Assistant on v2", () => {
       await page.waitForURL(/[?&]run=/);
       await pane.locator(".cp-rdet h2").waitFor();
       await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
-      await pane.locator(".cp-back").click();
+      await page.locator('[data-k2-part="Back"]').click();
       await page.waitForURL((url) => !url.searchParams.has("run"));
       await pane.locator(".cp-rr").first().waitFor();
       expect(errors).toEqual([]);
