@@ -325,7 +325,13 @@ const v2TablesApi = new Hono<AuthContext>()
       const { id, table } = c.req.valid("param");
       return respond(
         c,
-        await previewRules(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+        await previewRules(
+          id,
+          table,
+          c.req.valid("json"),
+          { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
+          c.req.raw.signal,
+        ),
       );
     },
   )

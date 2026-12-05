@@ -408,29 +408,35 @@ const violationSql = (t: Table, draft = false) => {
   return either(bad);
 };
 
-/** What the change would do, from the stored records, without changing anything. */
-export async function previewSchema(base: GridsBase, requested: BaseSchema): Promise<SchemaPreview> {
+/**
+ * What the change would do, from the stored records, without changing anything. `signal`: the caller is gone (a
+ * browser that moved on); no further statement runs and the preview rejects.
+ */
+export async function previewSchema(base: GridsBase, requested: BaseSchema, signal?: AbortSignal): Promise<SchemaPreview> {
+  const ask = (sql: string, params?: Statement["params"]) => {
+    signal?.throwIfAborted();
+    return read(base, sql, params);
+  };
   const plan = planSchemaChange(base.schema, requested);
   const blocked: SchemaPreview["blocked"] = [];
   const trashed: SchemaPreview["trashed"] = [];
   for (const step of plan.steps)
     if (step.kind === "remove_table") {
-      const [row] = await read(base, "SELECT count(*) AS n FROM grids_trash WHERE table_name = ?", [step.table]);
+      const [row] = await ask("SELECT count(*) AS n FROM grids_trash WHERE table_name = ?", [step.table]);
       if (Number(row!.n)) trashed.push({ table: step.table, records: Number(row!.n) });
     }
   for (const { touch, sql } of finalisedTouches(base.schema, plan)) {
-    const [row] = await read(base, `SELECT ${sql} AS n`);
+    const [row] = await ask(`SELECT ${sql} AS n`);
     if ((row!.n as number) > 0) blocked.push({ ...touch, finalised: row!.n as number });
   }
   const conversions: SchemaPreview["conversions"] = [];
   for (const retype of plan.retypes) {
     const col = q(retype.field);
     const conv = conversion(retype.field, retype.to);
-    const [stats] = await read(
-      base,
+    const [stats] = await ask(
       `SELECT count(*) AS rows, sum(${col} IS NULL OR trim(${col}) = '') AS empty, sum(NOT ${conv.ok}) AS failed FROM ${q(retype.table)}`,
     );
-    const failing = (await read(base, `SELECT id, ${col} AS value FROM ${q(retype.table)} WHERE NOT ${conv.ok} ORDER BY id LIMIT 20`)) as {
+    const failing = (await ask(`SELECT id, ${col} AS value FROM ${q(retype.table)} WHERE NOT ${conv.ok} ORDER BY id LIMIT 20`)) as {
       id: number;
       value: unknown;
     }[];
@@ -456,7 +462,7 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
       const refs = rule.when ? conditionRefs(rule.when) : [];
       if ([...rule.fields, ...refs].some((name) => !old.fields.some((f) => f.name === name) && !(name === "state" && old.rules.finalise)))
         continue;
-      const [row] = await read(base, uniqueRuleDuplicates(t, rule));
+      const [row] = await ask(uniqueRuleDuplicates(t, rule));
       if (Number(row!.n) > 0)
         duplicates.push({
           table: t.name,
@@ -467,25 +473,22 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
         });
     }
     const bad = violationSql(checkableNow(old, t), !old.rules.finalise);
-    const ids = (await read(base, `SELECT r.id FROM ${q(t.name)} r WHERE ${bad} ORDER BY r.id LIMIT 20`)).map((row) => row.id as number);
+    const ids = (await ask(`SELECT r.id FROM ${q(t.name)} r WHERE ${bad} ORDER BY r.id LIMIT 20`)).map((row) => row.id as number);
     if (ids.length) {
-      const [count] = await read(base, `SELECT count(*) AS n FROM ${q(t.name)} r WHERE ${bad}`);
+      const [count] = await ask(`SELECT count(*) AS n FROM ${q(t.name)} r WHERE ${bad}`);
       violations.push({ table: t.name, rows: count!.n as number, ids });
     }
     for (const f of t.fields) {
       const prev = old.fields.find((x) => x.name === f.name);
       if (!prev && f.required && stored(t, f) && !computed(t, f)) {
-        const [count] = await read(base, `SELECT count(*) AS n FROM ${q(t.name)}`);
+        const [count] = await ask(`SELECT count(*) AS n FROM ${q(t.name)}`);
         if ((count!.n as number) > 0) {
-          const sample = (await read(base, `SELECT id FROM ${q(t.name)} ORDER BY id LIMIT 20`)).map((row) => row.id as number);
+          const sample = (await ask(`SELECT id FROM ${q(t.name)} ORDER BY id LIMIT 20`)).map((row) => row.id as number);
           violations.push({ table: t.name, rows: count!.n as number, ids: sample });
         }
       }
       if (f.type === "text" && f.unique && prev?.type === "text" && !prev.unique) {
-        const [row] = await read(
-          base,
-          `SELECT count(*) - count(DISTINCT ${q(f.name)}) AS n FROM ${q(t.name)} WHERE ${q(f.name)} IS NOT NULL`,
-        );
+        const [row] = await ask(`SELECT count(*) - count(DISTINCT ${q(f.name)}) AS n FROM ${q(t.name)} WHERE ${q(f.name)} IS NOT NULL`);
         if ((row!.n as number) > 0) duplicates.push({ table: t.name, field: f.name, values: row!.n as number });
       }
     }
