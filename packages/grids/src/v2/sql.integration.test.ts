@@ -181,7 +181,7 @@ describe("Grids v2 SQL console", () => {
     expect(kept.length).toBe(RUNS_KEPT);
     expect(kept[0]?.sql).toBe(`SELECT ${RUNS_KEPT + 1} AS n`);
     const [stored] = await sql<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM grids.v2_sql_runs WHERE base_id = ${id}::uuid AND owner = ${ben.user.id}`;
+      SELECT count(*)::int AS n FROM grids.v2_sql_runs WHERE base_id = ${id}::uuid AND owner = ${`account:${ben.user.id}`}`;
     expect(stored?.n).toBe(RUNS_KEPT);
   });
 
@@ -224,7 +224,7 @@ describe("Grids v2 SQL console", () => {
     expect((await as(carla.caller).request(`/${id}/sql/saved`)).status).toBe(404);
   });
 
-  baseTest("DATA-13: a run costs the base's directory row, its Read and the kept run; each list its right and one read", async () => {
+  baseTest("DATA-13: a run costs the base's directory row and the kept run; each list its right and one read", async () => {
     const id = await workshop();
     must(await runSql(id, "SELECT 1", ben.caller));
     const meter = await meterSql();
@@ -232,7 +232,7 @@ describe("Grids v2 SQL console", () => {
       const run = await meter.during(async () => must(await runSql(id, "SELECT name FROM teile", ben.caller)));
       const runs = await meter.during(async () => must(await listRuns(id, ben.caller)));
       const saved = await meter.during(async () => must(await listSaved(id, ben.caller)));
-      expect({ run: run.length, runs: runs.length, saved: saved.length }).toEqual({ run: 3, runs: 3, saved: 3 });
+      expect({ run: run.length, runs: runs.length, saved: saved.length }).toEqual({ run: 2, runs: 3, saved: 3 });
     } finally {
       await meter.close();
     }

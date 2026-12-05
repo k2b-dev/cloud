@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { sql } from "@k2b/cloud";
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
@@ -37,6 +38,16 @@ const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 
 // --- read views ------------------------------------------------------------------------------------------------------
 
+const FINALISE_COLUMNS = ["state", "finalised_at", "finalised_by"];
+
+/** The columns of a table's read view, in order. */
+const readViewColumns = (t: Table): string[] => [
+  "id",
+  ...t.fields.map((f) => f.name),
+  ...(t.rules.finalise ? FINALISE_COLUMNS : []),
+  ...systemColumns.filter((c) => c !== "id"),
+];
+
 /**
  * A table as the console reads it: the record id, every field in the table's order (a reference sum from its side
  * table, a read-time formula worked out), the finalise columns, then the stamps. The physical table stays reachable
@@ -52,7 +63,7 @@ export function readViewSql(t: Table): string {
         ? `${formulaSql(f, t.fields as (Field | ListField)[], col)} AS ${q(f.name)}`
         : `r.${q(f.name)}`,
   );
-  const finalise = t.rules.finalise ? ["r.state", "r.finalised_at", "r.finalised_by"] : [];
+  const finalise = t.rules.finalise ? FINALISE_COLUMNS.map((c) => `r.${c}`) : [];
   const stamps = systemColumns.filter((c) => c !== "id").map((c) => `r.${c}`);
   const join = refsums.size ? ` LEFT JOIN main.${q(`grids_sums_${t.name}`)} s ON s.id = r.id` : "";
   return `SELECT r.id, ${[...fields, ...finalise, ...stamps].join(", ")} FROM main.${q(t.name)} r${join}`;
@@ -114,7 +125,13 @@ export type SqlRows = {
 export type SqlFailed = { outcome: "error"; problem: SqlProblem; ms: number };
 export type SqlOutcome = SqlRows | SqlFailed;
 
-type Prepared = { statement: (limit: number, offset: number) => string; tables: Table[]; tokens: SqlToken[] };
+type Prepared = {
+  statement: (limit: number, offset: number) => string;
+  /** The query with its own WITH clause but without the read views: what `diagnose` prepares against their columns. */
+  local: string;
+  tables: Table[];
+  tokens: SqlToken[];
+};
 /** A prepared statement, or why the text is refused: a refusal is part of the outcome, not a service error. */
 type Prepare = { ok: true; data: Prepared } | { ok: false; error: SqlProblem };
 const refuse = (error: SqlProblem): Prepare => ({ ok: false, error });
@@ -203,7 +220,27 @@ export function prepareSql(tables: readonly Table[], text: string): Prepare {
   const prefix = views.length || theirs ? `WITH RECURSIVE ${[...views, ...(theirs ? [theirs] : [])].join(", ")} ` : "";
   const statement = (limit: number, offset: number) => `${prefix}SELECT * FROM (${main}) LIMIT ${limit} OFFSET ${offset}`;
   if (bytesOf(statement(PAGE, 0)) + 32 > STATEMENT_MAX_BYTES) return refuse({ code: "too_long" });
-  return { ok: true, data: { statement, tables: used, tokens: meaning } };
+  const local = `${theirs ? `WITH RECURSIVE ${theirs} ` : ""}SELECT * FROM (${main})`;
+  return { ok: true, data: { statement, local, tables: used, tokens: meaning } };
+}
+
+/**
+ * What SQLite says about a query rsql refused. rsql answers every statement SQLite cannot run with one generic message
+ * and keeps SQLite's own diagnostic back, so the console prepares the query once more, here, against empty tables with
+ * the read views' columns in memory: SQLite then names the unknown table, the unknown column or the syntax error. Only
+ * on that error path; `null` when the query prepares here too.
+ */
+export function diagnose(prepared: Pick<Prepared, "local">, tables: readonly Table[]): string | null {
+  const db = new Database(":memory:");
+  try {
+    for (const t of tables) db.run(`CREATE TABLE ${q(t.name)} (${[...new Set(readViewColumns(t))].map(q).join(", ")})`);
+    db.prepare(prepared.local).finalize();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : null;
+  } finally {
+    db.close();
+  }
 }
 
 /** SQLite's message as a problem with its place in the text the person wrote. */
@@ -337,7 +374,11 @@ export async function runSql(baseId: string, text: string, caller: BaseCaller): 
         else if (error.code === "too_large") problem = { code: "row_too_large" };
         else if (error.code === "timeout") problem = { code: "timeout" };
         else if (error.code === "unavailable") return fail(err.unavailable("The base cannot be read right now. Try again."));
-        else problem = problemOf(error.message, text, prepared.data, base.schema.tables);
+        else {
+          problem = problemOf(error.message, text, prepared.data, base.schema.tables);
+          const said = problem.code === "sql" ? diagnose(prepared.data, base.schema.tables) : null;
+          if (said) problem = problemOf(said, text, prepared.data, base.schema.tables);
+        }
         break;
       }
       // SQLite names the columns of the wrapping subquery apart (`name`, `name:1`), so every column has its own key

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { GridsBase } from "../engine/base";
 import { anna, frozenClock, invoicesSchema, sampleLines } from "../engine/engine.test-fixture";
 import { MemoryHost } from "../engine/memory-store";
-import { closest, prepareSql, problemOf } from "./sql";
+import { closest, diagnose, prepareSql, problemOf } from "./sql";
 import { positionOf, tokenize } from "./sql-text";
 
 const host = new MemoryHost();
@@ -23,14 +23,19 @@ const fresh = async () => {
   return { base, invoices };
 };
 
-/** The rows the console's statement returns for `text`, or the problem it is refused with. */
+/**
+ * The rows the console's statement returns for `text`, or the problem it is refused with. rsql keeps SQLite's message
+ * back ("invalid SQL statement or parameters"), so the problem comes from `diagnose`, as in `runSql`, never from the
+ * message of the store in memory.
+ */
 const run = async (base: GridsBase, text: string, limit = 2_000, offset = 0) => {
   const prepared = prepareSql(base.schema.tables, text);
   if (!prepared.ok) return { problem: prepared.error };
   try {
     return { rows: await base.store.query(prepared.data.statement(limit, offset)) };
   } catch (error) {
-    return { problem: problemOf((error as Error).message, text, prepared.data, base.schema.tables) };
+    const said = diagnose(prepared.data, base.schema.tables) ?? `invalid_request: ${(error as Error).message}`;
+    return { problem: problemOf(said, text, prepared.data, base.schema.tables) };
   }
 };
 
