@@ -45,3 +45,56 @@ export const echoGroups = (page: Page) =>
     }
     return found;
   });
+
+/**
+ * Never cut (maintainer, 05.12.): a pane's status row is its list's title row, so its words are read whole. Returns the
+ * words of each part in sight that ends with "…" because its words are wider than its room. Controls fold by their own
+ * rule and do not count.
+ */
+export const cutStatusWords = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('main [data-k2-part="StatusRow"] *')]
+      .filter(
+        (node) =>
+          node instanceof HTMLElement &&
+          !node.closest("button, a") &&
+          node.getClientRects().length > 0 &&
+          getComputedStyle(node).textOverflow === "ellipsis" &&
+          node.scrollWidth > node.clientWidth + 1,
+      )
+      .map((node) => node.textContent?.replace(/\s+/g, " ").trim() ?? ""),
+  );
+
+/**
+ * The last part draws no line (maintainer, 05.12.): a line parts one thing from the next, so the last section, row or
+ * bar of a pane draws none below it. Each pane's scroll area (its tallest part that scrolls) is followed down the chain
+ * of last parts in sight; a part placed out of the flow or a dialog does not count. Returns each part on that chain that
+ * draws a bottom border at the end of the content, as its part name and first words.
+ */
+export const trailingLines = (page: Page) =>
+  page.evaluate(() => {
+    const words = (node: Element) => node.textContent?.replace(/\s+/g, " ").trim().slice(0, 40) ?? "";
+    const inSight = (node: Element) =>
+      node.tagName !== "DIALOG" && node.getClientRects().length > 0 && !["absolute", "fixed"].includes(getComputedStyle(node).position);
+    const found: string[] = [];
+    for (const pane of document.querySelectorAll('main [data-k2-part="Pane"]')) {
+      if (pane.getClientRects().length === 0) continue;
+      const scroll = [...pane.querySelectorAll("*")]
+        .filter((node) => /auto|scroll/.test(getComputedStyle(node).overflowY))
+        .sort((a, b) => b.clientHeight - a.clientHeight)[0];
+      let node = scroll ? [...scroll.children].findLast(inSight) : undefined;
+      const end = node?.getBoundingClientRect().bottom ?? 0;
+      while (node) {
+        const style = getComputedStyle(node);
+        const drawn =
+          Number.parseFloat(style.borderBottomWidth) > 0 &&
+          style.borderBottomStyle !== "none" &&
+          style.borderBottomColor !== "transparent" &&
+          !/,\s*0\)$/.test(style.borderBottomColor);
+        if (drawn && Math.abs(node.getBoundingClientRect().bottom - end) <= 1)
+          found.push(`${node.getAttribute("data-k2-part") ?? node.tagName.toLowerCase()}: ${words(node)}`);
+        node = [...node.children].findLast(inSight);
+      }
+    }
+    return found;
+  });
