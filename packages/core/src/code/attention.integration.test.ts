@@ -12,6 +12,7 @@ import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
+import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
 import { migrate as migrateVersions } from "../migrate/core/code-versions";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
@@ -88,6 +89,7 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     await migrateSettings();
     await migrateAudit();
     await migrateCode();
+    await migrateScheduling();
     await migratePolicy();
     await migrateApprovals();
     await migrateVersions();
@@ -230,6 +232,73 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
       items: [],
       removedTargets: [],
     });
+  });
+
+  test("lists automations with their newest result in a fixed number of statements, whatever their count", async () => {
+    const codeWith = async (box: string, count: number) => {
+      managed.add(box);
+      const entrypoints = Array.from({ length: count }, (_, index) => ({
+        kind: index % 3 === 2 ? ("manual" as const) : ("schedule" as const),
+        entrypoint: `auto${index}`,
+        cron: index % 3 === 0 ? "*/15 * * * *" : null,
+        ...(index % 3 === 1 ? { at: "2026-11-20T08:00:00.000Z" } : {}),
+        file: "code.ts",
+        line: 1,
+      }));
+      const manifest = {
+        version: 1,
+        entry: "code.ts",
+        policyRows: [],
+        ai: false,
+        permissions: [],
+        hashes: { source: "a".repeat(64), sdk: "b".repeat(64), bundle: "c".repeat(64) },
+        entrypoints,
+      };
+      const code = await createCode(
+        { owner: { kind: "resource", ref: { type: "mail.mailbox", id: box } }, title: `Code ${box}` },
+        ctx(ids.manager),
+      );
+      const version = await createCodeVersion(
+        { codeId: code.id, sourceFiles: { "code.ts": "export {};" }, bundle: "export {};", manifest, baseVersionId: null },
+        ctx(ids.manager),
+      );
+      await sql`UPDATE code.codes SET state='active',active_version_id=${version.id}::uuid WHERE id=${code.id}`;
+      for (const entry of entrypoints)
+        for (const state of ["failed", "succeeded", "skipped"]) {
+          const runId = await insertCodeRun({
+            codeId: code.id,
+            versionId: version.id,
+            trigger: "schedule",
+            entrypoint: entry.entrypoint,
+            input: null,
+          });
+          await sql`UPDATE code.runs SET state=${state},ended_at=now() WHERE id=${runId}::uuid`;
+        }
+      return { code };
+    };
+    const nextRun = async () => "2026-11-02T06:00:00.000Z";
+    const few = await codeWith("box-few", 3);
+    const many = await codeWith("box-many", 12);
+    // Warm what is cached per process (settings), so the windows hold only the list's own statements.
+    await listCodeAutomations({ codeId: few.code.id }, ctx(ids.manager), nextRun);
+    // Each automation's newest result: the succeeded run after the failed one; a skipped tick after it is none.
+    const listed = await listCodeAutomations({ codeId: many.code.id }, ctx(ids.manager), nextRun);
+    expect(listed.items).toHaveLength(12);
+    expect(listed.items.every((item) => item.lastRun?.state === "succeeded")).toBe(true);
+    const meter = await meterSql();
+    try {
+      const counts: number[] = [];
+      for (const { code } of [few, many]) {
+        const read = await meter.during(() => readCode(code.id, ctx(ids.manager)));
+        const statements = await meter.during(() => listCodeAutomations({ codeId: code.id }, ctx(ids.manager), nextRun));
+        counts.push(statements.length - read.length);
+      }
+      // Reading the running version, the newest run per automation, the refused targets of failed ones (editors), and
+      // which one-shot schedules already ran: one statement each beyond reading the Code, for 3 automations as for 12.
+      expect(counts).toEqual([4, 4]);
+    } finally {
+      await meter.close();
+    }
   });
 
   test("lists only Code the caller administers that is paused or failed, naming access a target removed", async () => {

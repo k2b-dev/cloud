@@ -8,14 +8,15 @@ import { codePageFixture } from "../code-page.fixture";
 const load = async () => {
   const dom = createDomTestHarness();
   try {
-    const [{ default: CodeProject }, { LocaleProvider }, client, live, nav] = await Promise.all([
+    const [{ default: CodeProject }, { LocaleProvider }, client, live, nav, socket] = await Promise.all([
       import("./CodeProject"),
       import("@k2b/ui"),
       import("../../../capabilities/client"),
       import("../code-live"),
       import("@k2b/ssr/nav"),
+      import("../../../browser/live"),
     ]);
-    return { CodeProject, LocaleProvider, client, live, nav };
+    return { CodeProject, LocaleProvider, client, live, nav, socket };
   } finally {
     dom.cleanup();
   }
@@ -356,6 +357,82 @@ test.skipIf(isServer)(
       dispose();
       invoke.mockRestore();
       follow.mockRestore();
+      dom.cleanup();
+    }
+  },
+);
+
+test.skipIf(isServer)(
+  "a scheduled run the page did not load updates its automation, and keeps its result when 30 runs of another follow",
+  async () => {
+    const dom = createDomTestHarness();
+    const { CodeProject, LocaleProvider, socket } = modules!;
+    const data = codePageFixture("overview", "en");
+    if (data.state.kind !== "ready") throw new Error("Expected ready fixture");
+    // The real follower and its parser run; only the socket is replaced, so events arrive as Core's outbox writes them.
+    let handlers: { parse: (data: unknown) => unknown; apply: (events: { data: unknown; cursor: string }[]) => Promise<void> } | null =
+      null;
+    const connection = spyOn(socket, "liveConnection").mockImplementation(() => ({
+      subscribe: (_channel, _scope, given) => {
+        handlers = given as typeof handlers;
+        return { close: () => {} };
+      },
+    }));
+    const send = async (event: Record<string, unknown>, cursor: number) => {
+      await handlers!.apply([{ data: handlers!.parse({ type: "code.run", ...event }), cursor: String(cursor) }]);
+      await tick();
+    };
+    const dispose = render(
+      () =>
+        createComponent(LocaleProvider, {
+          locale: "en",
+          get children() {
+            return createComponent(CodeProject, { data });
+          },
+        }),
+      dom.root,
+    );
+    const weekly = () =>
+      [...dom.root.querySelectorAll<HTMLElement>(".cp-ov tbody tr")].find((row) => row.textContent?.includes("Sends the weekly overview"));
+    const weeklyRun = "00000000-0000-4000-8000-0000000000aa";
+    try {
+      await tick();
+      expect(handlers).not.toBeNull();
+      expect(weekly()?.textContent).toContain("none yet");
+      await send(
+        {
+          runId: weeklyRun,
+          state: "running",
+          at: "2026-11-14T11:00:00.000Z",
+          entrypoint: "wochenbericht",
+          createdAt: "2026-11-14T11:00:00.000Z",
+        },
+        1,
+      );
+      expect(weekly()?.textContent?.toLowerCase()).toContain("running");
+      // 11:00 UTC is 12:00 on the page's clock (Europe/Berlin).
+      await send(
+        {
+          runId: weeklyRun,
+          state: "failed",
+          at: "2026-11-14T11:00:04.000Z",
+          entrypoint: "wochenbericht",
+          createdAt: "2026-11-14T11:00:00.000Z",
+        },
+        2,
+      );
+      expect(weekly()?.textContent).toMatch(/Failed, today 12:00/);
+      expect(weekly()?.textContent).not.toContain("none yet");
+      // 30 runs of the frequent automation push the weekly run out of the bounded run window; its row keeps the result.
+      for (let index = 0; index < 30; index++) {
+        const id = `00000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`;
+        const at = new Date(Date.parse("2026-11-14T11:01:00.000Z") + index * 60_000).toISOString();
+        await send({ runId: id, state: "succeeded", at, entrypoint: "lieferungenEintragen", createdAt: at }, 3 + index);
+      }
+      expect(weekly()?.textContent).toMatch(/Failed, today 12:00/);
+    } finally {
+      dispose();
+      connection.mockRestore();
       dom.cleanup();
     }
   },

@@ -59,17 +59,11 @@ export function CodeProjectOverview(props: {
   const latest = (automation: CodePageAutomation): CodePageLatestRun | null | "unavailable" => {
     // Null: it never ran; undefined: nobody asked Core.
     const known = automation.latestRun === undefined ? "unavailable" : automation.latestRun;
-    // Only what happened since the page loaded: the live list starts with the loaded runs, which Core's answer covers.
+    // Only what happened since the page loaded: a loaded run the stream repeats unchanged is in Core's answer already.
     const loaded = new Map((props.state.runs?.items ?? []).map((run) => [run.id, run.state]));
-    const live = props.live
-      .runs()
-      .find(
-        (run) =>
-          run.entrypoint === automation.entrypoint &&
-          run.state !== "skipped" &&
-          run.state !== "cancelled" &&
-          loaded.get(run.id) !== run.state,
-      );
+    // Kept per automation apart from the bounded run window, so runs of other automations cannot push it out.
+    const reported = props.live.latest().get(automation.entrypoint);
+    const live = reported && loaded.get(reported.id) !== reported.state ? reported : undefined;
     const answer = known === "unavailable" ? null : known;
     if (!live || (answer && Date.parse(live.createdAt) < Date.parse(answer.createdAt))) return known;
     const ended = answer?.id === live.id ? answer : null;

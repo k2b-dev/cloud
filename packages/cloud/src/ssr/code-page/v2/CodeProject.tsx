@@ -288,7 +288,13 @@ function Ready(props: {
     const stop = followCodeRuns(
       state().code.id,
       (event) => {
-        live.feed.run({ id: event.runId, state: event.state, createdAt: event.at });
+        // A run the page did not load is placed by its automation and creation time (older events lack both).
+        live.feed.run({
+          id: event.runId,
+          state: event.state,
+          createdAt: event.createdAt ?? event.at,
+          ...(event.entrypoint ? { entrypoint: event.entrypoint } : {}),
+        });
         // The open run ended: its calls and output are read again with the page.
         if (props.state.run?.run.id === event.runId && ["succeeded", "failed", "cancelled", "skipped"].includes(event.state))
           void refreshCurrentPath();

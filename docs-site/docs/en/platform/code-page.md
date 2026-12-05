@@ -498,8 +498,9 @@ application:
 import { followCodeRuns } from "@k2b/cloud/ssr/code-live";
 
 const stop = followCodeRuns(codeId, (event) => {
-  // Animate the run or invalidate its authorized snapshot.
-  animateRun(event.runId, event.state, event.at);
+  // Animate the run or invalidate its authorized snapshot. `entrypoint` and
+  // `createdAt` place a run the page did not load.
+  animateRun(event.runId, event.state, event.at, event.entrypoint, event.createdAt);
 }, async () => {
   await reloadRunSnapshot();
 });
