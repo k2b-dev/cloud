@@ -4826,7 +4826,7 @@ export const defineMailShellTests = (part: MailShellPart, screenshots: string | 
           await page.keyboard.press("Control+Enter");
           await page.locator("[data-mail-reply-box='mail'] [data-mail-send-again]").waitFor();
           await eventually(async () => (await toasts(page)).length, 1, "one failure toast");
-          expect(await toasts(page)).toEqual([["Not sent", "The mail server does not answer. Your text stays in the draft."]]);
+          expect(await toasts(page)).toEqual([["Not sent", "The mail server does not answer."]]);
           // The box stays with its text, the bar stays where it was, and the reason stands once: in the toast.
           expect(await page.locator("[data-mail-reply-box='mail'] .cm-content").textContent()).toContain("Ready to go.");
           expect(Math.abs((await footTop()) - before)).toBeLessThanOrEqual(1);
