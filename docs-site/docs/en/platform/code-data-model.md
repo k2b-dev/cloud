@@ -195,7 +195,7 @@ const failures = await codeOverview.failures({ codeIds }, caller);
 
 `managed` fills a response with up to 50 admitted rows within 800 ms, reading
 at most two candidate batches of 50 after filtering for apps the person may use. Core returns a
-row only after the owner's canonical reader confirms Manage under this person.
+row only after the owner's canonical management read confirms Manage under this person.
 The result includes the Code title, owner reference and current owner title,
 state, pause reason, active version ID and latest run timestamp. Personal,
 application-owned and deleting Code are excluded. Explicit Code shares alone
@@ -207,6 +207,15 @@ cursor means there is more to read. At the budget or batch limit, the cursor
 continues after the last candidate resolved without a gap. It is encrypted and bound to
 the person. It preserves Code ID order, not a snapshot: changes to Code or
 permissions are rechecked, and restarting the list includes earlier insertions.
+Applications can bind `code.ownerRead` to a bounded management Query using
+`codeOwnerRead` from `@k2b/cloud/contracts`. Core groups candidates by application
+and calls that Query once per application and candidate batch, with at most
+`CODE_LIST_MAX_ITEMS` (50) exact owner references. The application returns only
+current managed references and their titles; missing and refused owners are both
+omitted. Grids bases and Mail mailboxes implement this projection. Applications
+without the binding keep their individual canonical readers. See
+[Implement a managed-owner batch](/en/docs/platform/code-lifecycle#implement-a-managed-owner-batch).
+
 Owner reads run with concurrency at most 8 and at most 2 per provider,
 share a provider catalog and resource answer within this request, and stop at
 the overview's 800 ms budget. Each provider has reserved concurrency so a slow
@@ -249,9 +258,13 @@ fits three complete renders. Invalid cursors do not spend
 that allowance. Overload returns 429 with a `Retry-After` that allows the counted
 attempts to expire before retrying. An unavailable limiter returns retryable 503
 with `Retry-After`.
-For 50 resource Codes without direct Code grants, those three reads perform
-50 + 50 + 50 owner checks. The managed read can check up to 100 candidates across
-two batches, raising the maximum for a rendered overview to 200 owner calls.
+For 50 resource Codes across three batch-enabled applications, without direct
+Code grants, those three reads perform 3 + 50 + 50 owner calls. Two full
+candidate batches raise that total to 6 + 50 + 50. Only `managed` uses the batch
+projection; statistics retain their ordinary Code-read permission checks.
+Providers without a batch binding still need up to 50 individual managed-owner
+calls per candidate batch, or up to 200 owner calls for a rendered overview
+with two full candidate batches.
 `CodeOverviewError` from `@k2b/cloud/server` exposes `status`, `code` and optional
 `retryAfterMs`: restart a managed list after a cursor `BAD_INPUT` (400), wait
 before retrying a 429, and offer retry for unavailable or timed-out reads

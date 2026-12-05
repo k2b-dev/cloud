@@ -12,6 +12,7 @@ import {
   createIdentityPublicRoutes,
   prepareIdentitySigner,
 } from "@k2b/cloud/services/identity";
+import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { Hono } from "hono";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
@@ -183,6 +184,50 @@ suiteFor(
       await expect(listManagedOverviewCode({ cursor: page!.nextCursor! }, context(other))).rejects.toThrow("cursor");
     } finally {
       await meter.close();
+    }
+  });
+
+  test("one batch per app admits only managed references and a stalled batch preserves every healthy row", async () => {
+    let stall = false;
+    const calls = new Map<string, number>();
+    const batches = spyOn(access, "readCodeOwners").mockImplementation(async (refs, ctx) => {
+      const app = refs[0]!.type;
+      calls.set(app, (calls.get(app) ?? 0) + 1);
+      expect(refs.length).toBeLessThanOrEqual(50);
+      expect(refs.every((ref) => ref.type === app)).toBe(true);
+      expect(ctx.authority).toEqual(context().authority);
+      if (stall && app === "fixture1.item") {
+        const signal = ctx.signal!;
+        await new Promise<never>((_resolve, reject) => {
+          signal.throwIfAborted();
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      }
+      return new Map(
+        refs
+          .filter((ref) => !["private-1", "private-2"].includes(ref.id))
+          .map((ref) => [JSON.stringify(ref), { title: `Owner ${ref.id}`, admin: true }]),
+      );
+    });
+    try {
+      owner.mockClear();
+      const page = await listManagedOverviewCode({}, context());
+      expect(page.items).toHaveLength(50);
+      expect(page.partial).toBe(false);
+      expect(JSON.stringify(page)).not.toContain('private-1"');
+      expect(JSON.stringify(page)).not.toContain('private-2"');
+      expect([...calls.values()].every((count) => count <= 2)).toBe(true);
+      expect(owner).not.toHaveBeenCalled();
+      calls.clear();
+      stall = true;
+      const partial = await listManagedOverviewCode({}, context());
+      expect(partial.partial).toBe(true);
+      expect(partial.items.map((item) => item.codeId)).toEqual(managed.filter((_id, index) => index % 3 !== 1 && index !== 2).sort());
+      expect(calls.get("fixture1.item")).toBe(1);
+      expect([...calls.values()].every((count) => count <= 2)).toBe(true);
+      expect(owner).not.toHaveBeenCalled();
+    } finally {
+      batches.mockRestore();
     }
   });
 
@@ -582,179 +627,219 @@ suiteFor(
     }
   });
 
-  test("fifty canonical root calls retain the person and target audience through real issuance, HTTP and audit", async () => {
-    owner.mockRestore();
-    // Identity keys use the database clock. Dated chart fixtures above stay frozen;
-    // this transport benchmark has no time-dependent expected data.
-    setSystemTime();
-    const originalJwks = process.env.CLOUD_IDENTITY_JWKS_ORIGIN;
-    const servers: ReturnType<typeof Bun.serve>[] = [];
-    const identity = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: createIdentityPublicRoutes().fetch });
-    process.env.CLOUD_IDENTITY_JWKS_ORIGIN = identity.url.origin;
-    // Cancelled HTTP can still reach the receiver; count only the signed page request.
-    const calls = new Map<string, number>();
-    let refused: "FORBIDDEN" | "NOT_FOUND" | undefined;
-    let boundary = false;
-    try {
-      await migrateCloudCapabilities();
-      await prepareIdentitySigner("invocation");
-      for (let i = 0; i < 3; i++) {
-        const appId = `fixture${i}`;
-        const { manifest } = codeOwnerCatalogFixture(appId, "item");
-        const provider = new Hono<AuthContext>().post(
-          "/api/_internal/capabilities/v1/queries/item.read",
-          requireInvocation(() => ({
-            targetAppId: appId,
-            operation: "capability.query:item.read",
-            schemaHash: manifest.queries[0]!.schemaHash,
-          })),
-          async (c) => {
-            const requestId = c.get("actor").delegation?.requestId;
-            expect(requestId).toBeString();
-            if (requestId) calls.set(requestId, (calls.get(requestId) ?? 0) + 1);
-            expect(c.get("actor")).toMatchObject({ kind: "user", user: { id: manager } });
-            expect(c.get("accessSubject")).toEqual(context().authority.accessSubject);
-            expect(c.get("actor").delegation?.parentInvocationId).toBeUndefined();
-            expect(c.req.header("cookie")).toBeUndefined();
-            expect(c.req.header("authorization")).not.toContain("session_token");
-            const body = await c.req.json<{ input: { id: string } }>();
-            if (boundary && body.input.id.startsWith("boundary-") && Number(body.input.id.slice(9)) <= 100)
-              return c.json({ code: "NOT_FOUND", message: "Resource not found" }, 404);
-            if (refused && body.input.id === "private-1")
-              return c.json({ code: refused, message: "Resource not found" }, refused === "FORBIDDEN" ? 403 : 404);
-            return c.json({ data: { view: { title: "Fixture place", permission: "admin" } } });
-          },
-        );
-        const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: provider.fetch });
-        servers.push(server);
-        await appRegistry().upsert({
-          key: `apps/${appId}`,
-          value: {
-            id: appId,
-            name: "Fixture",
-            icon: "ti ti-box",
-            description: "Owner fixture",
-            routes: [],
-            baseUrl: server.url.origin,
-            access: { kind: "signedIn" },
-            capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
-          },
-        });
-        await capabilityRegistry().upsert({ key: `capabilities/${appId}`, value: { appId, manifest } });
-      }
-      // Warm registry, signer and verifier caches exactly as a running Core has them.
-      expect(await access.readCodeOwner({ kind: "resource", ref: { type: "fixture0.item", id: "private-0" } }, context())).toMatchObject({
-        admin: true,
-      });
-      const meter = await meterSql();
+  for (const batch of [false, true])
+    test(`canonical ${batch ? "batch" : "individual"} root calls retain the person and target audience through real issuance, HTTP and audit`, async () => {
+      const expectedCalls = batch ? 3 : 50;
+      owner.mockRestore();
+      // Identity keys use the database clock. Dated chart fixtures above stay frozen;
+      // this transport benchmark has no time-dependent expected data.
+      setSystemTime();
+      const originalJwks = process.env.CLOUD_IDENTITY_JWKS_ORIGIN;
+      const servers: ReturnType<typeof Bun.serve>[] = [];
+      const identity = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: createIdentityPublicRoutes().fetch });
+      process.env.CLOUD_IDENTITY_JWKS_ORIGIN = identity.url.origin;
+      invalidateIdentityRuntimeConfig();
+      // Cancelled HTTP can still reach the receiver; count only the signed page request.
+      const calls = new Map<string, number>();
+      let refused: "FORBIDDEN" | "NOT_FOUND" | undefined;
+      let invalidProjection: "foreign" | "duplicate" | undefined;
+      let boundary = false;
       try {
-        const statements = await meter.during(async () => {
-          const page = await listManagedOverviewCode({}, { ...context(), requestId: "overview-meter" });
-          expect(page.partial).toBe(false);
-          expect(page.items).toHaveLength(50);
-          expect(calls.get("overview-meter")).toBe(50);
-        });
-        expect(statements.filter((statement) => statement.startsWith("SELECT c.*,"))).toHaveLength(1);
-        // Includes BEGIN/COMMIT and statement_timeout: 1 candidate read,
-        // 50 × 10 Core issuance/history statements, 50 × 2 receiver rechecks.
-        expect(statements).toHaveLength(601);
-        console.info(
-          "overview complete root boundary SQL",
-          statements.length,
-          JSON.stringify(Object.fromEntries([...new Set(statements)].map((s) => [s, statements.filter((x) => x === s).length]))),
-        );
-      } finally {
-        await meter.close();
-      }
-      refused = "FORBIDDEN";
-      const denied = await listManagedOverviewCode({}, context());
-      refused = "NOT_FOUND";
-      const missing = await listManagedOverviewCode({}, context());
-      expect(denied.items).toHaveLength(50);
-      expect(missing.items).toEqual(denied.items);
-      expect(denied.partial).toBe(false);
-      expect(missing.partial).toBe(false);
-      expect(!!denied.nextCursor).toBe(!!missing.nextCursor);
-      for (const page of [denied, missing]) {
-        expect(Object.keys(page).sort()).toEqual(["items", "nextCursor", "partial"]);
-        expect(JSON.stringify(page)).not.toContain('private-1"');
-        expect(JSON.stringify(page)).not.toContain('Secret 1"');
-      }
-      await sql`UPDATE code.codes SET state='deleting' WHERE id=ANY(${sql.array(managed, "text")})`;
-      try {
-        await sql`INSERT INTO auth.service_accounts(name,kind,title,handle)
+        await migrateCloudCapabilities();
+        await prepareIdentitySigner("invocation");
+        for (let i = 0; i < 3; i++) {
+          const appId = `fixture${i}`;
+          const { manifest } = codeOwnerCatalogFixture(appId, "item", batch);
+          const query = manifest.queries.find((query) => query.localId === (batch ? "owner.read" : "item.read"))!;
+          const provider = new Hono<AuthContext>().post(
+            `/api/_internal/capabilities/v1/queries/${query.localId}`,
+            requireInvocation(() => ({
+              targetAppId: appId,
+              operation: `capability.query:${query.localId}`,
+              schemaHash: query.schemaHash,
+            })),
+            async (c) => {
+              const requestId = c.get("actor").delegation?.requestId;
+              expect(requestId).toBeString();
+              if (requestId) calls.set(requestId, (calls.get(requestId) ?? 0) + 1);
+              expect(c.get("actor")).toMatchObject({ kind: "user", user: { id: manager } });
+              expect(c.get("accessSubject")).toEqual(context().authority.accessSubject);
+              expect(c.get("actor").delegation?.parentInvocationId).toBeUndefined();
+              expect(c.req.header("cookie")).toBeUndefined();
+              expect(c.req.header("authorization")).not.toContain("session_token");
+              const body = await c.req.json<{ input: { id: string; owners: { type: string; id: string }[] } }>();
+              if (batch) {
+                const items = body.input.owners
+                  .filter(
+                    (ref) =>
+                      !(boundary && ref.id.startsWith("boundary-") && Number(ref.id.slice(9)) <= 100) &&
+                      !(refused && ref.id === "private-1"),
+                  )
+                  .map((ref) => ({ ref, title: "Fixture place" }));
+                if (invalidProjection === "foreign") items.push({ ref: { type: "fixture0.item", id: "unrequested" }, title: "Hidden" });
+                if (invalidProjection === "duplicate" && items[0]) items.push(items[0]);
+                return c.json({
+                  data: { items },
+                });
+              }
+              if (boundary && body.input.id.startsWith("boundary-") && Number(body.input.id.slice(9)) <= 100)
+                return c.json({ code: "NOT_FOUND", message: "Resource not found" }, 404);
+              if (refused && body.input.id === "private-1")
+                return c.json({ code: refused, message: "Resource not found" }, refused === "FORBIDDEN" ? 403 : 404);
+              return c.json({ data: { view: { title: "Fixture place", permission: "admin" } } });
+            },
+          );
+          const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: provider.fetch });
+          servers.push(server);
+          await appRegistry().upsert({
+            key: `apps/${appId}`,
+            value: {
+              id: appId,
+              name: "Fixture",
+              icon: "ti ti-box",
+              description: "Owner fixture",
+              routes: [],
+              baseUrl: server.url.origin,
+              access: { kind: "signedIn" },
+              capabilities: { protocolVersion: 2, manifestHash: manifest.manifestHash },
+            },
+          });
+          await capabilityRegistry().upsert({ key: `capabilities/${appId}`, value: { appId, manifest } });
+        }
+        // Warm registry, signer and verifier caches exactly as a running Core has them.
+        if (batch)
+          expect(
+            (await access.readCodeOwners([{ type: "fixture0.item", id: "private-0" }], { ...context(), requestId: "batch-warm" }))?.size,
+          ).toBe(1);
+        if (!batch)
+          expect(
+            await access.readCodeOwner({ kind: "resource", ref: { type: "fixture0.item", id: "private-0" } }, context()),
+          ).toMatchObject({ admin: true });
+        const meter = await meterSql();
+        try {
+          const statements = await meter.during(async () => {
+            const page = await listManagedOverviewCode({}, { ...context(), requestId: "overview-meter" });
+            expect(page.partial).toBe(false);
+            expect(page.items).toHaveLength(50);
+            expect(calls.get("overview-meter")).toBe(expectedCalls);
+          });
+          expect(statements.filter((statement) => statement.startsWith("SELECT c.*,"))).toHaveLength(1);
+          // Includes BEGIN/COMMIT and statement_timeout: 1 candidate read,
+          // (batch: 3, legacy: 50) × 10 Core issuance/history and × 2 receiver rechecks.
+          expect(statements).toHaveLength(batch ? 37 : 601);
+          console.info(
+            "overview complete root boundary SQL",
+            statements.length,
+            JSON.stringify(Object.fromEntries([...new Set(statements)].map((s) => [s, statements.filter((x) => x === s).length]))),
+          );
+        } finally {
+          await meter.close();
+        }
+        refused = "FORBIDDEN";
+        const denied = await listManagedOverviewCode({}, context());
+        refused = "NOT_FOUND";
+        const missing = await listManagedOverviewCode({}, context());
+        expect(denied.items).toHaveLength(50);
+        expect(missing.items).toEqual(denied.items);
+        expect(denied.partial).toBe(false);
+        expect(missing.partial).toBe(false);
+        expect(!!denied.nextCursor).toBe(!!missing.nextCursor);
+        for (const page of [denied, missing]) {
+          expect(Object.keys(page).sort()).toEqual(["items", "nextCursor", "partial"]);
+          expect(JSON.stringify(page)).not.toContain('private-1"');
+          expect(JSON.stringify(page)).not.toContain('Secret 1"');
+        }
+        if (batch) {
+          for (const invalid of ["foreign", "duplicate"] as const) {
+            invalidProjection = invalid;
+            await expect(access.readCodeOwners([{ type: "fixture0.item", id: "private-0" }], context())).rejects.toThrow(
+              "Invalid Code owner projection",
+            );
+          }
+          invalidProjection = undefined;
+          await expect(
+            access.readCodeOwners([{ type: "fixture0.item", id: "private-0" }], {
+              ...context(),
+              authority: { ...context().authority, credentialKind: "invocation" },
+            }),
+          ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        }
+        await sql`UPDATE code.codes SET state='deleting' WHERE id=ANY(${sql.array(managed, "text")})`;
+        try {
+          await sql`INSERT INTO auth.service_accounts(name,kind,title,handle)
           SELECT 'code:fixture'||(g%3)||'.item:boundary-'||g,'code','Fixture','code-'||lpad((20000+g)::text,10,'0') FROM generate_series(1,101) g`;
-        await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id)
+          await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id)
           SELECT 'c_b'||lpad(g::text,5,'0'),'resource','fixture'||(g%3)||'.item','boundary-'||g,'Boundary',sa.id
           FROM generate_series(1,101) g JOIN auth.service_accounts sa ON sa.name='code:fixture'||(g%3)||'.item:boundary-'||g`;
-        boundary = true;
-        const worst = await meterSql();
-        let nextCursor: string | null = null;
-        try {
-          const statements = await worst.during(async () => {
-            const page = await listManagedOverviewCode({}, { ...context(), requestId: "overview-worst" });
-            expect(page.items).toEqual([]);
-            expect(page.partial).toBe(false);
-            expect(page.nextCursor).toBeString();
-            nextCursor = page.nextCursor;
-          });
-          expect(calls.get("overview-worst")).toBe(100);
-          expect(statements.filter((statement) => statement.startsWith("SELECT c.*,"))).toHaveLength(2);
-          // Worst page: 2 candidate batches + 100 × 10 Core broker/history
-          // + 100 × 2 fixture-owner revalidation, including transaction control.
-          expect(statements).toHaveLength(1202);
-          console.info("overview bounded worst page SQL", statements.length, "owner calls", calls.get("overview-worst"));
+          boundary = true;
+          const worst = await meterSql();
+          let nextCursor: string | null = null;
+          try {
+            const statements = await worst.during(async () => {
+              const page = await listManagedOverviewCode({}, { ...context(), requestId: "overview-worst" });
+              expect(page.items).toEqual([]);
+              expect(page.partial).toBe(false);
+              expect(page.nextCursor).toBeString();
+              nextCursor = page.nextCursor;
+            });
+            expect(calls.get("overview-worst")).toBe(expectedCalls * 2);
+            expect(statements.filter((statement) => statement.startsWith("SELECT c.*,"))).toHaveLength(2);
+            // Worst page: 2 candidate queries + (batch: 6, legacy: 100) × 10
+            // Core broker/history + × 2 fixture-owner revalidation, including transaction control.
+            expect(statements).toHaveLength(batch ? 74 : 1202);
+            console.info("overview bounded worst page SQL", statements.length, "owner calls", calls.get("overview-worst"));
+          } finally {
+            await worst.close();
+          }
+          const last = await listManagedOverviewCode({ cursor: nextCursor! }, context());
+          expect(last.items.map((item) => item.codeId)).toEqual(["c_b00101"]);
+          expect(last.nextCursor).toBeNull();
         } finally {
-          await worst.close();
+          boundary = false;
+          await sql`DELETE FROM code.codes WHERE id LIKE 'c_b%'`;
+          await sql`DELETE FROM auth.service_accounts WHERE name LIKE 'code:fixture%.item:boundary-%'`;
+          await sql`UPDATE code.codes SET state='draft' WHERE id=ANY(${sql.array(managed, "text")})`;
         }
-        const last = await listManagedOverviewCode({ cursor: nextCursor! }, context());
-        expect(last.items.map((item) => item.codeId)).toEqual(["c_b00101"]);
-        expect(last.nextCursor).toBeNull();
+        // Measure last: aborted samples may finish receiver audit work after their response.
+        refused = undefined;
+        const samples: number[] = [];
+        let incompleteSamples = 0;
+        for (let i = 0; i < 20; i++) {
+          const requestId = `overview-sample-${i}`;
+          const start = performance.now();
+          const page = await listManagedOverviewCode({}, { ...context(), requestId });
+          const elapsed = performance.now() - start;
+          expect(elapsed).toBeLessThan(1100);
+          if (page.partial || page.items.length < 50) {
+            incompleteSamples++;
+            continue;
+          }
+          samples.push(elapsed);
+          expect(page.items).toHaveLength(50);
+          expect(calls.get(requestId)).toBe(expectedCalls);
+        }
+        expect(samples.length).toBeGreaterThan(0);
+        samples.sort((a, b) => a - b);
+        console.info(
+          "overview VM complete root issuance, receiver verification and HTTP fixture",
+          JSON.stringify({
+            p50: samples[Math.ceil(samples.length * 0.5) - 1],
+            p95: samples[Math.ceil(samples.length * 0.95) - 1],
+            completeSamples: samples.length,
+            incompleteSamples,
+            ownerCalls: expectedCalls,
+            apps: 3,
+          }),
+        );
       } finally {
-        boundary = false;
-        await sql`DELETE FROM code.codes WHERE id LIKE 'c_b%'`;
-        await sql`DELETE FROM auth.service_accounts WHERE name LIKE 'code:fixture%.item:boundary-%'`;
-        await sql`UPDATE code.codes SET state='draft' WHERE id=ANY(${sql.array(managed, "text")})`;
+        for (const server of servers) await server.stop(true);
+        await identity.stop(true);
+        if (originalJwks === undefined) delete process.env.CLOUD_IDENTITY_JWKS_ORIGIN;
+        else process.env.CLOUD_IDENTITY_JWKS_ORIGIN = originalJwks;
+        invalidateIdentityRuntimeConfig();
+        clearIdentityKeyCachesForTest();
+        clearInvocationVerifierCachesForTest();
+        setSystemTime(fixed);
       }
-      // Measure last: aborted samples may finish receiver audit work after their response.
-      refused = undefined;
-      const samples: number[] = [];
-      let incompleteSamples = 0;
-      for (let i = 0; i < 20; i++) {
-        const requestId = `overview-sample-${i}`;
-        const start = performance.now();
-        const page = await listManagedOverviewCode({}, { ...context(), requestId });
-        const elapsed = performance.now() - start;
-        expect(elapsed).toBeLessThan(1100);
-        if (page.partial || page.items.length < 50) {
-          incompleteSamples++;
-          continue;
-        }
-        samples.push(elapsed);
-        expect(page.items).toHaveLength(50);
-        expect(calls.get(requestId)).toBe(50);
-      }
-      expect(samples.length).toBeGreaterThan(0);
-      samples.sort((a, b) => a - b);
-      console.info(
-        "overview VM complete root issuance, receiver verification and HTTP fixture",
-        JSON.stringify({
-          p50: samples[Math.ceil(samples.length * 0.5) - 1],
-          p95: samples[Math.ceil(samples.length * 0.95) - 1],
-          completeSamples: samples.length,
-          incompleteSamples,
-          ownerCalls: 50,
-          apps: 3,
-        }),
-      );
-    } finally {
-      for (const server of servers) await server.stop(true);
-      await identity.stop(true);
-      if (originalJwks === undefined) delete process.env.CLOUD_IDENTITY_JWKS_ORIGIN;
-      else process.env.CLOUD_IDENTITY_JWKS_ORIGIN = originalJwks;
-      clearIdentityKeyCachesForTest();
-      clearInvocationVerifierCachesForTest();
-      setSystemTime(fixed);
-    }
-  }, 30_000);
+    }, 30_000);
 });

@@ -7,6 +7,7 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
   },
   // What a finished Query did, named in the chat's step list; each German translation gives its own `doneTitle`.
   doneTitles: {
+    "code.owner.read": "Read managed Code owners",
     "mailbox.browse": "Chose a mailbox",
     search: "Searched mail",
     "mailbox.list": "Listed mailboxes",
@@ -116,6 +117,11 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        "code.owner.read": {
+          title: "Verwaltete Code-Orte lesen",
+          doneTitle: "Verwaltete Code-Orte gelesen",
+          description: "Aktuelle Namen genau benannter Code-Orte mit Verwaltungsrecht lesen.",
+        },
         "message.event": {
           title: "Historischen Mail-Empfang auflösen",
           doneTitle: "Mail-Empfang aufgelöst",
