@@ -3,8 +3,9 @@ import { render } from "solid-js/web";
 import { Button, Dialog, Field, Input, Pane, Text, Workspace } from "../src/v2";
 
 // A dialog a person works in (dialog-keep.browser.test.ts): "Mehr zeigen" shows a part under the name, as a choice
-// shows what it makes; `__k2Load` adds words before anyone pressed or typed, as content that loads. "Speichern" makes
-// the dialog busy until `__k2Finish` answers: a failure is said in the foot, a success closes it.
+// shows what it makes, and "Weniger zeigen" takes it away again; a name longer than 12 signs shows a hint under it.
+// `__k2Load` adds words before anyone pressed or typed, as content that loads. "Speichern" makes the dialog busy
+// until `__k2Finish` answers: a failure is said in the foot, a success closes it.
 
 declare global {
   interface Window {
@@ -20,6 +21,7 @@ const [more, setMore] = createSignal(false);
 const [loaded, setLoaded] = createSignal(false);
 const [busy, setBusy] = createSignal(false);
 const [failed, setFailed] = createSignal(false);
+const [name, setName] = createSignal("Werkstatt");
 window.__k2Closes = 0;
 window.__k2Load = () => setLoaded(true);
 window.__k2Finish = (ok) => {
@@ -67,9 +69,12 @@ render(
           <Text>Eine Base hält Tabellen. Alle, denen du Zugriff gibst, sehen sie.</Text>
         </Show>
         <Field name="name" label="Name">
-          <Input value="Werkstatt" />
+          <Input value={name()} onInput={setName} />
         </Field>
-        <Button onClick={() => setMore(true)}>Mehr zeigen</Button>
+        <Show when={name().length > 12}>
+          <Text>Ein langer Name steht im Umschalter gekürzt; die Base heißt trotzdem ganz so.</Text>
+        </Show>
+        <Button onClick={() => setMore(!more())}>{more() ? "Weniger zeigen" : "Mehr zeigen"}</Button>
         <Show when={more()}>
           <Text>Kunden, Rechnungen und Zahlungen.</Text>
           <Text>Alle Rechnungen, Fälligkeiten.</Text>

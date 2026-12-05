@@ -1822,7 +1822,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   sections (all chats of a project). Below 768 px a sheet from the bottom
   that a swipe down closes, `wide` or not; its foot is the phone's foot, as a
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
-  others leave (a foot with a `status` keeps its words beside the buttons).
+  others leave; a `status` stands on a line of its own above them, short or
+  long, so its coming or going leaves every button its size and place.
   Fields that Enter should send may stand in one `<form>` directly in the
   dialog: it lays them out as the dialog does, with the same gap and edge.
   `stage` is a whole task in columns, such as choosing files (places, a

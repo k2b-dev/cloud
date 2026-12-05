@@ -10334,12 +10334,20 @@
    fit beside them in one line takes a line of its own above them, as wide as the foot, and wraps there; the buttons keep
    their place at the end of the line under it. A foot whose status fits keeps the height of a head: its room above and
    below is what the head leaves around a button. */
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status) {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status:not([data-empty])) {
   flex-wrap: wrap;
   row-gap: 8px;
   height: auto;
   min-height: var(--k2-h-head);
   padding-block: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+}
+/* without words the status is an unseen live region that takes no room, so its first words are announced */
+.k2-ui .k2-dialog-status[data-empty] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .k2-ui .k2-dialog-status {
   flex: 1 0 auto;
@@ -10390,20 +10398,27 @@
   padding-top: 16px;
 }
 /* The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking
-   the room the others leave. A foot with a status line keeps its words beside the buttons, and a docked UnsavedBar
-   keeps its own line. */
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) {
+   the room the others leave. A status stands on a line of its own above them, short or long, so its coming or going
+   (a failed save) leaves every button its size and place; the sheet stands on the window's bottom, so the foot grows
+   up. A docked UnsavedBar keeps its own line. */
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status:not([data-empty]))) {
   height: 64px;
   padding-block: 8px;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status:not([data-empty])) {
+  padding-block: 8px;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-dialog-status:not([data-empty]) {
+  flex-basis: 100%;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) {
   flex: 1;
   min-width: 0;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn {
   height: 48px;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:not(:has(> .k2-dialog-status)) > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:last-child {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:last-child {
   flex: 1 1 auto;
   min-width: 0;
 }

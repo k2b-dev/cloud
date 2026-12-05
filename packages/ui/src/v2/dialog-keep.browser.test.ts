@@ -24,8 +24,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const withPage = async (run: (page: Page) => Promise<void>, width = 1440, height = 900) => {
+  const page = await browser.newPage({ viewport: { width, height } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
@@ -43,12 +43,16 @@ const withPage = async (run: (page: Page) => Promise<void>) => {
   }
 };
 
-/** The dialog's top and height, and the top and left of its name field and its buttons, in whole pixels. */
+/** The dialog's top and height, the top and left of its name field, and the place and size of its buttons. */
 const places = (page: Page) =>
   page.evaluate(() => {
     const at = (element: Element | null) => {
       const box = element?.getBoundingClientRect();
       return box ? `${Math.round(box.left)} ${Math.round(box.top)}` : "";
+    };
+    const size = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return [box.left, box.top, box.width, box.height].map(Math.round).join(" ");
     };
     const dialog = document.querySelector(".k2-dialog")!;
     const buttons = [...dialog.querySelectorAll('[data-slot="foot"] .k2-btn')];
@@ -56,7 +60,7 @@ const places = (page: Page) =>
       top: Math.round(dialog.getBoundingClientRect().top),
       height: Math.round(dialog.getBoundingClientRect().height),
       name: at(dialog.querySelector("input")),
-      buttons: buttons.map(at),
+      buttons: buttons.map(size),
     };
   });
 
@@ -82,9 +86,71 @@ test("a part a press shows keeps the dialog's top and the name where it stood; t
   });
 });
 
+test("keys typed in it count as working in it: a hint under the name keeps the dialog's top", async () => {
+  await withPage(async (page) => {
+    const before = await places(page);
+    // the name has the focus from the opening on; typing is the first deed in the dialog
+    await page.keyboard.press("End");
+    await page.keyboard.type("-Nord-Lager");
+    await page.getByText("Ein langer Name steht im Umschalter gekürzt", { exact: false }).waitFor();
+    await settled(page);
+    const after = await places(page);
+    expect(after.height).toBeGreaterThan(before.height);
+    expect(after.top).toBe(before.top);
+    expect(after.name).toBe(before.name);
+  });
+});
+
+test("content that shrinks again keeps the dialog's top as well", async () => {
+  await withPage(async (page) => {
+    const before = await places(page);
+    await page.getByRole("button", { name: "Mehr zeigen" }).click();
+    await page.getByText("Brutto ist Netto plus USt.").waitFor();
+    await page.getByRole("button", { name: "Weniger zeigen" }).click();
+    await page.getByText("Brutto ist Netto plus USt.").waitFor({ state: "detached" });
+    await settled(page);
+    const after = await places(page);
+    expect(after.height).toBe(before.height);
+    expect(after.top).toBe(before.top);
+  });
+});
+
+test("a dialog that grows taller than the window stays inside it and its content scrolls", async () => {
+  await withPage(
+    async (page) => {
+      const before = await places(page);
+      await page.getByRole("button", { name: "Mehr zeigen" }).click();
+      await page.getByText("Brutto ist Netto plus USt.").waitFor();
+      await settled(page);
+      const after = await page.evaluate(() => {
+        const dialog = document.querySelector(".k2-dialog")!;
+        const body = dialog.querySelector(".k2-dialog-body")!;
+        const box = dialog.getBoundingClientRect();
+        return {
+          top: Math.round(box.top),
+          bottom: Math.round(box.bottom),
+          scrolls: body.scrollHeight > body.clientHeight,
+          more: dialog.getAttribute("data-more"),
+        };
+      });
+      // it moved up only as far as it had to, and stands whole in the window
+      expect(after.top).toBeLessThanOrEqual(before.top);
+      expect(after.top).toBeGreaterThanOrEqual(32);
+      expect(after.bottom).toBeLessThanOrEqual(360 - 32);
+      expect(after.scrolls).toBe(true);
+      expect(after.more).toBe("below");
+    },
+    1440,
+    360,
+  );
+});
+
 test("a busy dialog stays open on Escape, its close button and a press outside; a failure in its foot moves nothing", async () => {
   await withPage(async (page) => {
     const dialog = page.getByRole("dialog", { name: "Neue Base" });
+    // the live region stands, empty, before anything is said in it, so its first words are announced
+    expect(await dialog.getByRole("status").count()).toBe(1);
+    expect(await dialog.getByRole("status").textContent()).toBe("");
     const before = await places(page);
     await dialog.getByRole("button", { name: "Speichern" }).click();
     expect(await dialog.getAttribute("aria-busy")).toBe("true");
@@ -105,6 +171,72 @@ test("a busy dialog stays open on Escape, its close button and a press outside; 
     await dialog.waitFor({ state: "hidden" });
     expect(await page.evaluate(() => window.__k2Closes)).toBe(1);
   });
+});
+
+test("390 px: a failure said in the sheet's foot stands above the buttons, which keep their 48 px, size and place", async () => {
+  await withPage(async (page) => {
+    const dialog = page.getByRole("dialog", { name: "Neue Base" });
+    const before = await places(page);
+    expect(before.buttons.map((box) => box.split(" ")[3])).toEqual(["48", "48"]);
+    await dialog.getByRole("button", { name: "Speichern" }).click();
+    await page.evaluate(() => window.__k2Finish?.(false));
+    const status = dialog.getByRole("status");
+    await status.getByText("Die Base ließ sich nicht anlegen.").waitFor();
+    await settled(page);
+    const after = await places(page);
+    expect(after.buttons).toEqual(before.buttons);
+    expect(after.name).toBe(before.name);
+    // its own line, above the buttons
+    const statusBox = await status.boundingBox();
+    expect((statusBox?.y ?? 0) + (statusBox?.height ?? 0)).toBeLessThanOrEqual(Number(after.buttons[0]?.split(" ")[1]));
+    // the retry takes the words away again: the buttons still keep their size and place
+    await dialog.getByRole("button", { name: "Speichern" }).click();
+    await status.getByText("Die Base ließ sich nicht anlegen.").waitFor({ state: "detached" });
+    await settled(page);
+    expect((await places(page)).buttons).toEqual(before.buttons);
+    await page.evaluate(() => window.__k2Finish?.(true));
+  }, 390);
+});
+
+test("a busy dialog keeps the focus inside: Tab goes round its controls and skips the ones that wait", async () => {
+  await withPage(async (page) => {
+    const dialog = page.getByRole("dialog", { name: "Neue Base" });
+    await dialog.getByRole("button", { name: "Speichern" }).click();
+    const seen = new Set<string>();
+    for (let step = 0; step < 6; step++) {
+      await page.keyboard.press("Tab");
+      const where = await page.evaluate(() => {
+        const focused = document.activeElement;
+        return {
+          inside: !!focused && !!document.querySelector(".k2-dialog")?.contains(focused),
+          label: focused?.textContent?.trim() || focused?.getAttribute("aria-label") || focused?.tagName || "",
+        };
+      });
+      expect(where.inside).toBe(true);
+      seen.add(where.label);
+    }
+    expect(seen.has("Abbrechen")).toBe(false);
+    await page.evaluate(() => window.__k2Finish?.(true));
+  });
+});
+
+test("390 px: a swipe down does not close a busy sheet", async () => {
+  await withPage(async (page) => {
+    const dialog = page.getByRole("dialog", { name: "Neue Base" });
+    await dialog.getByRole("button", { name: "Speichern" }).click();
+    await settled(page);
+    const head = (await page.locator('.k2-dialog > [data-slot="head"] > .k2-bar').boundingBox())!;
+    const x = head.x + 40;
+    const y = head.y + head.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 500, { steps: 12 });
+    await page.mouse.up();
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Closes)).toBe(0);
+    await dialog.waitFor({ state: "visible" });
+    await page.evaluate(() => window.__k2Finish?.(true));
+  }, 390);
 });
 
 test("a busy dialog that succeeds closes by its action's answer", async () => {

@@ -174,7 +174,7 @@ const DialogRoot = (incoming: DialogProps) => {
     const bar = element.firstElementChild instanceof HTMLElement ? element.firstElementChild : element;
     // the dialog itself: read when it is measured, as this ref runs before the foot stands in it
     const dialogOf = () => element.parentElement;
-    const words = () => bar.querySelector(".k2-dialog-status")?.textContent ?? null;
+    const words = () => bar.querySelector(".k2-dialog-status")?.textContent || null;
     // the dialog, the foot, the content and the status's words while no status change is kept, as layout heights
     // (`offsetHeight`): an opening dialog's scale does not change them
     let rest: { dialog: number; foot: number; body: number; words: string | null } | undefined;
@@ -378,12 +378,11 @@ const DialogRoot = (incoming: DialogProps) => {
 const DialogStatus = (props: { children: JSX.Element }) => {
   const status = resolveChildren(() => props.children);
   return (
-    // rendered also when empty, so the first change of its words is announced
-    <Show when={status() !== undefined}>
-      <div class="k2-bar-start k2-dialog-status" role="status">
-        {status()}
-      </div>
-    </Show>
+    // the live region stands from the dialog's opening on, empty and unseen without words, so a screen reader already
+    // follows it when its first words come (a failed save) and announces them; only its words change
+    <div class="k2-bar-start k2-dialog-status" role="status" data-empty={status() === undefined ? "" : undefined}>
+      {status()}
+    </div>
   );
 };
 

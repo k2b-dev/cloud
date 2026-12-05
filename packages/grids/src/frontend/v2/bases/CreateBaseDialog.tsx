@@ -1,5 +1,6 @@
 import { Button, Check, Choice, Dialog, Facts, Field, Inline, Input, Text, useLocale, usePhone } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, Show } from "solid-js";
+import { BASE_CREATE_MS } from "../../../v2/create-budget";
 import { AVAILABLE_TEMPLATE_IDS, type TemplateSummary } from "../../../v2/templates/summaries";
 import { v2Paths } from "../paths";
 import { basesApi } from "./api";
@@ -59,6 +60,9 @@ export default function CreateBaseDialog(props: {
   const [error, setError] = createSignal<string>();
   const [failed, setFailed] = createSignal<string>();
   const [saving, setSaving] = createSignal(false);
+  // the server did not answer within its own budget: until Grids knows whether the base came, there is no "Anlegen"
+  const [slow, setSlow] = createSignal(false);
+  const [unsure, setUnsure] = createSignal<{ name: string; since: number }>();
   // a card of the first start opens the dialog with its template
   createEffect(
     on(
@@ -67,6 +71,7 @@ export default function CreateBaseDialog(props: {
         if (!open) return;
         setChosen(template ?? BLANK);
         setFailed(undefined);
+        setUnsure(undefined);
       },
     ),
   );
@@ -79,7 +84,8 @@ export default function CreateBaseDialog(props: {
   const counted = (entry: TemplateSummary) =>
     new Intl.ListFormat(locale(), { type: "conjunction" }).format(entry.examples.map(({ table, count }) => `${count} ${table}`));
   const create = async () => {
-    if (saving()) return;
+    // while it is open whether the last create made the base, only a look decides (also for Enter in the name)
+    if (saving() || unsure()) return;
     if (!name().trim()) return setError(t().nameMissing);
     const picked = template();
     // the server offers only templates it has; one it does not have fails as the server would answer it (400)
@@ -88,17 +94,52 @@ export default function CreateBaseDialog(props: {
     setSaving(true);
     setError(undefined);
     setFailed(undefined);
+    const since = Date.now();
+    // the server holds a create at most this long (its installation deadline and the answer); past it, the answer
+    // will not come, and the base either stands or was never made
+    const late = new AbortController();
+    const limit = setTimeout(() => late.abort(), BASE_CREATE_MS);
     try {
       const base = await basesApi.create(
         name().trim(),
         { failed: t().createFailed, needsManage: t().createFailed },
         offered ? { template: offered, examples: examples() } : undefined,
+        { signal: late.signal },
       );
       location.assign(v2Paths.base(base.id));
     } catch (failure) {
+      if (late.signal.aborted) return look({ name: name().trim(), since });
       setFailed(failure instanceof Error ? failure.message : t().createFailed);
       setSaving(false);
+    } finally {
+      clearTimeout(limit);
     }
+  };
+  // Looks through the bases, a page of the API's 1000 after the other, for one of this name that changed since the
+  // create began (with the server's budget as room for the clocks): it opens it. None: the create may start again.
+  // The look fails: the dialog offers only to look again, never a second create that could make a second base.
+  const look = async (asked: { name: string; since: number }) => {
+    setUnsure(undefined);
+    setFailed(undefined);
+    setSlow(true);
+    setSaving(true);
+    const words = { failed: t().createFailed, needsManage: t().createFailed };
+    try {
+      let after: string | undefined;
+      while (true) {
+        const page = await basesApi.list(words, after);
+        const made = page.find((base) => base.name === asked.name && Date.parse(base.updatedAt) >= asked.since - BASE_CREATE_MS);
+        if (made) return location.assign(v2Paths.base(made.id));
+        if (page.length < 1000) break;
+        after = page.at(-1)?.id;
+      }
+      setFailed(t().createNotMade);
+    } catch {
+      setUnsure(asked);
+      setFailed(t().createUnknown);
+    }
+    setSlow(false);
+    setSaving(false);
   };
   return (
     <Dialog
@@ -108,16 +149,27 @@ export default function CreateBaseDialog(props: {
       open={props.open}
       onOpenChange={props.onOpenChange}
       busy={saving()}
-      status={failed() ? <Text tone="bad">{failed()}</Text> : undefined}
+      status={slow() ? <Text>{t().createSlow}</Text> : failed() ? <Text tone="bad">{failed()}</Text> : undefined}
       wide
       foot={
         <>
           <Button disabled={saving()} onClick={() => props.onOpenChange(false)}>
             {t().cancel}
           </Button>
-          <Button variant="primary" busy={saving()} onClick={() => void create()}>
-            {t().create}
-          </Button>
+          <Show
+            when={unsure()}
+            fallback={
+              <Button variant="primary" busy={saving()} onClick={() => void create()}>
+                {t().create}
+              </Button>
+            }
+          >
+            {(asked) => (
+              <Button variant="primary" busy={saving()} onClick={() => void look(asked())}>
+                {t().lookAgain}
+              </Button>
+            )}
+          </Show>
         </>
       }
     >
