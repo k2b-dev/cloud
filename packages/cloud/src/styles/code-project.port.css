@@ -1289,6 +1289,9 @@ a.cp-rrow:hover {
     margin-left: -16px;
     margin-right: -16px;
     padding: 0 16px;
+  }
+  /* The fade says "more to the right" and goes once the last tab is in view. */
+  .cp-tabs[data-more] {
     mask-image: linear-gradient(90deg, #000 85%, transparent);
   }
   .cp-cols {

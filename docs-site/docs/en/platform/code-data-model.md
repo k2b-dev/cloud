@@ -256,8 +256,8 @@ allow" answers are untouched.
   owner returns an item; when Core cannot answer, the entry stays so the list
   can show its error with a retry. Without Code, two example sentences start a
   chat with Gustav. Each Code opens as a project at
-  `/app/assistant/code/<codeId>` with the tabs Overview, Runs and Files
-  (`CodeProject` from `@k2b/cloud/ssr/code-project`).
+  `/app/assistant/code/<codeId>` with the tabs Overview, Runs, Routes, Files
+  and Rights (`CodeProject` from `@k2b/cloud/ssr/code-project`).
 - **Code of …** sits at the top of the Gustav panel when the page's place
   owns Code the person may read. It has one row per automation with its status,
   including **Access missing** and which target removed it. Only the automation

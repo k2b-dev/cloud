@@ -1,5 +1,6 @@
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { useToast, VisuallyHidden } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { For, Match, Show, Switch } from "solid-js";
 import { codeOwnPath } from "../../../contracts/code-routes";
 import type { CodePageAutomation, CodePageReady } from "../data";
 import { opensPage, pagesReachable, routeTitle } from "../launch";
@@ -84,14 +85,30 @@ export function CodeRouteTable(props: { state: CodePageReady; text: CodeProjectT
  * with calls and failures from Core; until then it is the overview's table.
  */
 export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProjectText }) {
+  const v = props.text.v;
   const routes = () => codeRoutes(props.state);
   return (
-    <Show when={routes().length > 0} fallback={<Empty icon="route" title={props.text.v().routesNone} text={null} />}>
-      <div class="cp-main">
-        <section class="cp-sec">
-          <CodeRouteTable state={props.state} text={props.text} routes={routes()} />
-        </section>
-      </div>
-    </Show>
+    <Switch>
+      {/* The manifest could not be read: not loaded, never "no routes". */}
+      <Match when={props.state.automations === null}>
+        <Empty
+          icon="alert-triangle"
+          tone="bad"
+          title={v().routesFailed}
+          text={v().filesFailedHint}
+          retry={{ label: v().tryAgain, onClick: () => void refreshCurrentPath() }}
+        />
+      </Match>
+      <Match when={routes().length === 0}>
+        <Empty icon="route" title={v().routesNone} text={null} />
+      </Match>
+      <Match when={true}>
+        <div class="cp-main">
+          <section class="cp-sec">
+            <CodeRouteTable state={props.state} text={props.text} routes={routes()} />
+          </section>
+        </div>
+      </Match>
+    </Switch>
   );
 }
