@@ -2,9 +2,9 @@ import { Button } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
 import type { CodeVersionReadModel } from "../../../contracts/code-read-model";
-import { CodeVersionApproval } from "../CodeVersionApproval";
+import { switchOnReady } from "../CodeActivation";
 import { type CodePageData, type CodePageReady, type CodePageVersion, coreQuery, VersionListSchema } from "../data";
-import { versionStatus, withQuery } from "../page-kit";
+import { personal, versionStatus, withQuery } from "../page-kit";
 import type { CodeProjectText } from "./CodeProject";
 import { Empty } from "./parts";
 
@@ -156,7 +156,7 @@ function VersionDetail(props: {
 }) {
   const t = props.text.t;
   const status = () => versionStatus(props.version, props.state.active, t());
-  /** A version that waits for a decision or for switching on shows the shared approval frame. */
+  /** A version that waits for a decision or for switching on says so under its head and offers the deed. */
   const approval = () => {
     const version = props.version;
     if (version.active) return false;
@@ -181,21 +181,11 @@ function VersionDetail(props: {
             })}
           </span>
         </p>
+        <Show when={approval()}>
+          <VersionApproval data={props.data} state={props.state} version={props.version} text={props.text} onActivate={props.onActivate} />
+        </Show>
       </section>
-      <Show when={approval()} fallback={<Changes words={props.words} text={props.text} />}>
-        {/* The shared approval frame (as in chat and the admin review) holds what changes and the decision. */}
-        <section class="cp-dsec">
-          <CodeVersionApproval
-            data={props.data}
-            state={props.state}
-            version={props.version}
-            words={props.words}
-            text={props.text}
-            onActivate={props.onActivate}
-            onPage
-          />
-        </section>
-      </Show>
+      <Changes words={props.words} text={props.text} />
       <Show when={props.words.description.text}>
         {(story) => (
           <section class="cp-dsec">
@@ -213,6 +203,83 @@ function VersionDetail(props: {
         <Examples words={props.words} text={props.text} />
       </Show>
     </>
+  );
+}
+
+/**
+ * The decision about a waiting version, flat under its head: one sentence and, when it is ready, the page's blue
+ * primary "Switch on version n". What it changes stands in its own section below.
+ *
+ * Interim slot: once P5 (`feat/code-page-v2-rights`) lands, its flat `Approval` from `CodeProjectRights.tsx` moves to
+ * one shared v2 part that Rights and this view both render (here without "See changes", which would point here).
+ */
+function VersionApproval(props: {
+  data: CodePageData;
+  state: CodePageReady;
+  version: CodePageVersion;
+  text: CodeProjectText;
+  onActivate: () => void;
+}) {
+  const t = props.text.t;
+  const running = () => props.state.active?.number ?? null;
+  const number = () => props.version.number;
+  const status = () => props.version.status;
+  const decided = () => status() === "changes_requested" || status() === "rejected";
+  const decidedBy = () => props.version.decidedBy?.name ?? null;
+  const canSwitchOn = () =>
+    status() !== "pending" && !decided() && switchOnReady(props.state) && props.state.waiting?.id === props.version.id;
+  const phone = () => !props.data.activation.allowed && props.data.activation.reason === "phone";
+  const sentence = () =>
+    (status() === "pending"
+      ? [t().approvalWaiting({ version: number() }), t().approvalAdminNext, t().approvalKeep({ running: running() })]
+      : status() === "changes_requested"
+        ? [
+            t().approvalChanges({ version: number() }),
+            t().approvalReviewed({ name: decidedBy() }),
+            t().approvalKeepNow({ running: running() }),
+          ]
+        : status() === "rejected"
+          ? [
+              t().approvalRejected({ version: number() }),
+              t().approvalRejectedBy({ name: decidedBy() }),
+              t().approvalKeepNow({ running: running() }),
+            ]
+          : [
+              personal(props.data)
+                ? `${t().askBefore}${t().versionLine({ version: number() })}${t().askAfter}`
+                : `${t().askBefore}${t().versionLine({ version: number() })}${t().askMiddle}${props.data.owner.title}${t().askAfter}`,
+              t().approvalKeep({ running: running() }),
+            ]
+    )
+      .filter(Boolean)
+      .join(" ");
+  return (
+    <div class="cp-vapp">
+      <p>{sentence()}</p>
+      <Show when={decided() && props.version.decisionComment}>
+        {(comment) => (
+          <p>
+            <span class="cp-muted">
+              {status() === "changes_requested" ? t().messageFrom({ name: decidedBy() }) : t().reasonFrom({ name: decidedBy() })}:{" "}
+            </span>
+            {comment()}
+          </p>
+        )}
+      </Show>
+      <Show when={canSwitchOn() && props.data.activation.allowed}>
+        {/* Blue as every page's primary; Gustav's deed stays plum. */}
+        <div class="cp-deeds">
+          <span class="k2-ui cp-ai" data-k2b-primary="blue">
+            <Button variant="primary" icon="player-play" onClick={() => props.onActivate()}>
+              {t().switchOnVersion({ version: number() })}
+            </Button>
+          </span>
+        </div>
+      </Show>
+      <Show when={canSwitchOn() && phone()}>
+        <p class="cp-muted">{t().phoneShort}</p>
+      </Show>
+    </div>
   );
 }
 

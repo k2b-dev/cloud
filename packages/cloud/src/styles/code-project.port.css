@@ -1072,6 +1072,21 @@ a.cp-rrow:hover {
   font-weight: 500;
   color: var(--k2-n800);
 }
+/* A waiting version's decision under its head (as P5's flat approval): the sentence, then the deeds in one row
+   (mockup: gap 8, 14 above). */
+.cp-vapp {
+  margin-top: 12px;
+  color: var(--k2-n800);
+}
+.cp-vapp p + p {
+  margin-top: 6px;
+}
+.cp-deeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
 .cp-did {
   margin-top: 6px;
   padding-left: 18px;

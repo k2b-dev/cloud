@@ -2005,6 +2005,8 @@ describe("Assistant on v2", () => {
             await pane.locator("#cp-version-title").waitFor();
             expect(await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1)).toBe(true);
             expect(await pane.locator(".cp-vers .cloud-code__island").count()).toBe(0);
+            // No approval box in the versions view: a waiting version decides flat under its head.
+            expect(await pane.locator(".cp-vers .cloud-approval-slot").count()).toBe(0);
           }
           expect(await layoutProblems(page)).toEqual([]);
           expect(errors).toEqual([]);

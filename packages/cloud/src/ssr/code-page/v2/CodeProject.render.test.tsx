@@ -403,23 +403,37 @@ describe("Files: all versions in the switcher", () => {
     expect(markup).not.toContain("cloud-code__md");
   });
 
-  test("a waiting version shows the shared approval frame, Gustav's words and the examples, and is the phone's second step", () => {
+  test("a waiting version says so under its head with the blue switch-on, and what changes stands as its own section", () => {
     const markup = html({ data: codePageFixture("versions") });
     const part = versionsPart(markup);
     expect(markup).toContain('data-step="version"');
     expect(part).toMatch(/<a class="cp-vrow"[^>]*aria-current="true"[^>]*>.*?Version 5/);
     expect(part).toContain('<h3 id="cp-version-title">Version 5</h3>');
-    expect(part).toContain("cloud-approval-slot");
+    // Flat as P5's approval: a sentence and the page's blue primary, no approval box and no plum.
+    expect(part).not.toContain("cloud-approval-slot");
+    expect(part).not.toContain('data-k2b-primary="plum"');
+    expect(part).toMatch(/<div class="cp-vapp"><p>Version 5 [^<]*einschalten\? Bis dahin bleibt Version 4 eingeschaltet\./);
+    expect(part).toMatch(/data-k2b-primary="blue"><button[^>]*>.*?Version 5 einschalten/);
+    expect(words(part)).toContain("Was sich an Zugriffen und Auslösern geändert hat");
+    expect(part).toMatch(/<li data-kind="(add|remove)"><span class="cp-sign" aria-hidden="true">[+−]<\/span>/);
     expect(words(part)).toContain("Was Gustav geändert hat");
     expect(words(part)).toContain("Beispiele");
     expect(part).not.toContain("cloud-code__island");
+  });
+
+  test("a version an administrator sent back says why and offers no switch-on, and still lists what changes", () => {
+    const part = versionsPart(html({ data: codePageFixture("versions-changes") }));
+    expect(part).toContain('<div class="cp-vapp">');
+    expect(words(part)).toContain("braucht noch Änderungen");
+    expect(part).not.toContain("einschalten</");
+    expect(words(part)).toContain("Was sich an Zugriffen und Auslösern geändert hat");
   });
 
   test("a version that does not wait says what changed as signed rows, the unchanged rest folded into one line", () => {
     const markup = html({ data: codePageFixture("versions-active") });
     const part = versionsPart(markup);
     expect(part).toContain('<h3 id="cp-version-title">Version 4</h3>');
-    expect(part).not.toContain("cloud-approval-slot");
+    expect(part).not.toContain("cp-vapp");
     expect(words(part)).toContain("Was sich an Zugriffen und Auslösern geändert hat");
     expect(part).toContain('class="cp-chg"');
     expect(part).toMatch(/<li data-kind="(add|remove)"><span class="cp-sign" aria-hidden="true">[+−]<\/span>/);
