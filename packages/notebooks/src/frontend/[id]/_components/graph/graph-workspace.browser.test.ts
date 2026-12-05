@@ -125,11 +125,12 @@ for (const width of [1440, 390]) {
 }
 
 // break-ui: the worst notebook (1,000 notes, 200-character, unbreakable, one-letter, empty, emoji, Japanese, Arabic and
-// Vietnamese titles) in its displays, the same titles as a list of 100, one link, notes without links, and no notes
+// Vietnamese titles) in its displays, as a list and without links, one link, notes without links, and no notes
 const samples = [
   ["worst", "/app/notebooks/wrst01?mode=graph"],
   ["worst timeline", "/app/notebooks/wrst01?mode=graph&display=timeline"],
-  ["worst list", "/app/notebooks/wrst02?mode=graph&list=1"],
+  ["worst list", "/app/notebooks/wrst01?mode=graph&list=1"],
+  ["worst no links", "/app/notebooks/wrst02?mode=graph"],
   ["one link", "/app/notebooks/one001?mode=graph"],
   ["one link list", "/app/notebooks/one001?mode=graph&list=1"],
   ["no links", "/app/notebooks/free01?mode=graph"],
@@ -151,21 +152,47 @@ for (const [sample, path] of samples)
         await page.close();
       }
     }, 60_000);
-test("break-ui worst list: all 1,000 notes have a row, down to the last", async () => {
-  const page = await open("/app/notebooks/wrst01?mode=graph&list=1");
+for (const width of [390, 1440])
+  test(`break-ui worst list at ${width}: 1,000 notes draw the rows in view, and scrolling reaches the last`, async () => {
+    const page = await open("/app/notebooks/wrst01?mode=graph&list=1", width);
+    try {
+      const rows = page.locator(width === 390 ? ".k2-table-phone .k2-virtual-item" : '[data-k2-part="Table"] tbody tr[data-virtual-index]');
+      const visible = () => rows.evaluateAll((all) => all.filter((row) => row.getClientRects().length > 0).length);
+      await page.waitForFunction(() => document.querySelectorAll("[data-virtual-index]").length < 100);
+      expect(await visible()).toBeGreaterThan(5);
+      expect(await visible()).toBeLessThanOrEqual(40);
+      if (width === 1440) expect(await page.getByRole("table").getAttribute("aria-rowcount")).toBe("1001");
+      // the order is the areas': the last area's last note
+      // a table scrolls in its own box, its phone form in the pane
+      await page.locator(width === 390 ? '[data-k2-part="Pane"] .k2-scroll' : '[data-k2-part="Table"]').evaluate((port) => {
+        port.scrollTop = port.scrollHeight;
+      });
+      await rows.filter({ hasText: "Archiv 110", visible: true }).first().waitFor();
+      expect(await visible()).toBeLessThanOrEqual(40);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+test("break-ui worst no links: Enter in the search reaches a note whose row is not drawn", async () => {
+  const page = await open("/app/notebooks/wrst02?mode=graph");
   try {
-    const rows = await page.evaluate(() => {
-      const list = [...document.querySelectorAll<HTMLElement>('[data-k2-part="Table"] tbody tr')];
-      return {
-        count: list.length,
-        ids: new Set(list.map((row) => row.querySelector("a")?.getAttribute("href"))).size,
-        last: list.at(-1)?.textContent,
-      };
-    });
-    expect(rows.count).toBe(1000);
-    expect(rows.ids).toBe(1000);
-    // the order is the areas': the last area's last note
-    expect(rows.last).toContain("Archiv 110");
+    await page.locator('[data-k2-part="VirtualList"]').waitFor();
+    await page.waitForFunction(() => document.querySelectorAll("[data-virtual-index]").length < 100);
+    const rows = page.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]');
+    expect(await rows.count()).toBeGreaterThan(5);
+    expect(await rows.filter({ hasText: "Archiv 110" }).count()).toBe(0);
+    await page.getByRole("searchbox", { name: "Find a note in the graph" }).fill("Archiv 110");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement?.closest('[data-k2-part="Row"]')?.textContent?.includes("Archiv 110"));
+    // the row stands whole in the pane
+    const [row, port] = await page.evaluate(() =>
+      [document.activeElement!.closest('[data-k2-part="Row"]')!, document.querySelector('[data-k2-part="Pane"] .k2-scroll')!].map(
+        (element) => element.getBoundingClientRect().toJSON() as DOMRect,
+      ),
+    );
+    expect(row!.top).toBeGreaterThanOrEqual(port!.top);
+    expect(row!.bottom).toBeLessThanOrEqual(port!.bottom);
   } finally {
     await page.close();
   }
@@ -221,7 +248,8 @@ test("As list shows the notes as a table whose rows open the note, and Back retu
     expect(param(page, "list")).toBe("1");
     const rows = page.locator('[data-k2-part="Table"] tbody tr');
     await rows.first().waitFor();
-    expect(await rows.count()).toBe(49);
+    // the table draws the rows in view and says how many there are, with its head
+    expect(await page.getByRole("table").getAttribute("aria-rowcount")).toBe("50");
     await rows.first().locator("a").first().click();
     await page.locator("#note-page").waitFor();
     await page.goBack();
@@ -258,7 +286,7 @@ test("notes without links list themselves with the way back, and an empty notebo
     await page.getByText("6 notes, not linked yet").waitFor();
     // without links there is nothing to filter or zoom
     expect(await page.getByRole("button", { name: "Zoom in" }).count()).toBe(0);
-    expect(await page.locator('[data-k2-part="Section"] [data-k2-part="Row"]').count()).toBeGreaterThan(0);
+    expect(await page.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]').count()).toBeGreaterThan(0);
     // the way back is the head's ×
     await page.getByRole("link", { name: "Close graph" }).waitFor();
     await page.goto(new URL("/app/notebooks/none01?mode=graph", server.url).href);
