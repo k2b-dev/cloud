@@ -107,7 +107,13 @@ export default function BaseSettings(props: BaseSettingsProps) {
           : {
               cursor: props.liveCursor,
               schemaChanges: true,
-              refresh: async (signal) => {
+              refresh: async (signal, reason) => {
+                // What the base holds and keeps is read by the server only (storage from rsql, retention by table): after
+                // a restore or a schema change Allgemein takes a fresh page, unless a change of its own waits unsaved.
+                if (props.tab === "allgemein" && (reason === "restore" || reason === "schema") && !draft.dirty()) {
+                  location.reload();
+                  return;
+                }
                 const next = await basesApi.read(stored().id, words(), { signal });
                 const nextIdentity = { name: next.name, icon: next.icon, color: next.color };
                 draft.saved(nextIdentity, draft.stored());
