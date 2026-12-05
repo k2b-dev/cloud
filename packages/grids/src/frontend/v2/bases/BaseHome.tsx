@@ -50,6 +50,8 @@ export default function BaseHome(props: BaseHomeProps) {
           {
             label: t().withAssistant({ name: props.assistant.label }),
             icon: "sparkles",
+            // the assistant's violet, as the mockup draws its entry
+            color: "#7c3aed",
             description: t().assistantHint({ name: props.assistant.label }),
             onClick: ask,
           },
