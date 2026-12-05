@@ -798,8 +798,9 @@ describe("Gustav", () => {
         expect((await list.locator(".cp-stmt").textContent())?.trim()).toBe("Code 4");
         // Explanations stand in the empty state only.
         expect(await list.getByText("Dein Code läuft als du, mit deinen Rechten und nicht mehr.").count()).toBe(0);
-        // The schedule is the second line of the name, at every width.
-        await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
+        // The second line of the name: its schedule, on the phone its state and last run (v4 keeps the first cell there).
+        if (view === phone) await list.locator(".cp-ph:visible", { hasText: "Aktiv" }).first().waitFor();
+        else await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
         // The failed run and the pause are the states that need the person; the rest say "Aktiv".
         await until(async () => (await appRows(h.page)).length === 4);
         const rows = await appRows(h.page);
