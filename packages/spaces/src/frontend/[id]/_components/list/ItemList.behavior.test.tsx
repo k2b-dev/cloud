@@ -128,8 +128,11 @@ const mount = async (
     );
   window.addEventListener(SPACES_DATA_INVALIDATED_EVENT, refresh);
   const { default: ItemList } = await import("./ItemList.port");
+  const { useToast } = await import("@k2b/ui/v2");
   const disposeRender = render(() => {
     leaving = createLeavingItems<SpaceItem>();
+    // the pane's toast, as ItemsPane gives it
+    const toast = useToast();
     return (
       <ItemList
         items={items()}
@@ -143,6 +146,7 @@ const mount = async (
         canWrite
         currentUserId={USER}
         leaving={leaving}
+        toast={toast}
       />
     );
   }, dom.root);
