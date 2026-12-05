@@ -103,6 +103,13 @@
   display: grid;
   gap: 4px;
 }
+/* a hold and the way to release it, for those who manage the base */
+.bs-hold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
 
 /* the base's sign: the current one in its colour, the others grey; the chosen one ringed */
 .bs-icons,

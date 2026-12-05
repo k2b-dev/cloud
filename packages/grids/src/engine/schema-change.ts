@@ -13,12 +13,14 @@ import {
   tableIndexes,
   tableTriggers,
 } from "./ddl";
-import { formulaSql } from "./formula";
+import { conditionRefs, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
+import { overlapInvalidIds } from "./no-overlap";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { checkSchemaStatements, checkSchemaTransaction, either, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
+import { uniqueRuleDuplicates } from "./unique-rules";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -55,8 +57,8 @@ export type SchemaPreview = {
   }[];
   /** Records that would break the new rules (required, options, length, minimum, table rules). */
   violations: { table: string; rows: number; ids: number[] }[];
-  /** Fields that become unique while values repeat. */
-  duplicates: { table: string; field: string; values: number }[];
+  /** Fields or compound keys that become unique while values repeat. */
+  duplicates: { table: string; field?: string; values: number; rule?: string; fields?: string[] }[];
 };
 
 type Plan = {
@@ -203,7 +205,13 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         checkTypeChangeCapacity(old, columns);
         if (prev.type !== "text" || (f.type !== "integer" && f.type !== "decimal"))
           throw new GridsDbError(`changing ${fname} from ${prev.type} to ${f.type} is not available yet`, "schema");
-        if (prev.unique) throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
+        if (
+          prev.unique ||
+          old.rules.unique?.some((rule) => rule.fields.includes(fname) || (rule.when && conditionRefs(rule.when).includes(fname)))
+        )
+          throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
+        if (old.rules.noOverlap?.some((rule) => rule.when && conditionRefs(rule.when).includes(fname)))
+          throw new GridsDbError(`${fname} is used by an overlap condition; disable the rule before changing its type`, "schema");
         steps.push({ kind: "change_type", table: name, field: fname });
         structural.add(name);
         touches.push({ table: name, field: fname });
@@ -355,12 +363,23 @@ const finalisedTouches = (current: BaseSchema, plan: Plan) =>
     .filter((x) => x !== null);
 
 /** Rules of the new table that the stored rows can already be checked against (fields that exist with that type). */
+function changedOverlap(current: Table, next: Table): NonNullable<Table["rules"]["noOverlap"]> {
+  return (next.rules.noOverlap ?? []).filter(
+    (rule) =>
+      !current.rules.noOverlap?.some((before) => sameShape(before, rule)) ||
+      [rule.start, rule.end].some((name) => {
+        const before = current.fields.find((field) => field.name === name),
+          after = next.fields.find((field) => field.name === name);
+        return before?.type === "date" && after?.type === "date" && !!before.time !== !!after.time;
+      }),
+  );
+}
 function checkableNow(current: Table, next: Table): Table {
   const was = fieldsOf(current);
   const fields = next.fields.filter((f) => was.get(f.name)?.type === f.type && stored(current, was.get(f.name)!));
   const names = new Set(fields.map((f) => f.name));
   const checks = (next.rules.checks ?? []).filter((c) =>
-    [...JSON.stringify(c.when).matchAll(/"ref":"([^"]+)"/g)].every((m) => names.has(m[1]!)),
+    conditionRefs(c.when).every((name) => names.has(name) || (name === "state" && !!next.rules.finalise)),
   );
   const finalise =
     next.rules.finalise && names.has(next.rules.finalise.sequenceField)
@@ -369,12 +388,19 @@ function checkableNow(current: Table, next: Table): Table {
   const rev = next.rules.reversal;
   const reversal =
     rev && names.has("reverses_id") && names.has(rev.invert.list) && rev.negate.every((name) => names.has(name)) ? rev : undefined;
-  return { ...next, fields, rules: { checks, finalise, reversal } };
+  const noOverlap = changedOverlap(current, next).filter((rule) =>
+    [rule.reference, rule.start, rule.end, ...(rule.when ? conditionRefs(rule.when) : [])].every(
+      (name) => names.has(name) || (name === "state" && !!current.rules.finalise),
+    ),
+  );
+  return { ...next, fields, rules: { checks, finalise, reversal, noOverlap } };
 }
 const violationSql = (t: Table, draft = false) => {
   // Before the first finalisation rule, state and finalisation stamps have no physical columns yet.
   const checkable = draft ? { ...t, rules: { ...t.rules, finalise: undefined } } : t;
   const bad = rowRules(checkable, "r", draft ? "draft" : undefined).map((rule) => rule.bad);
+  const overlaps = (t.rules.noOverlap ?? []).map((rule) => overlapInvalidIds(t, rule));
+  for (const sql of overlaps) bad.push(`r.id IN (${sql})`);
   if (draft && t.rules.finalise) bad.push(`r.${q(t.rules.finalise.sequenceField)} IS NOT NULL`);
   const required = draft ? [] : (t.rules.finalise?.requires ?? []);
   if (required.length) bad.push(`r.state = 'final' AND ${either(required.map((name) => `r.${q(name)} IS NULL`))}`);
@@ -424,6 +450,22 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
   const duplicates: SchemaPreview["duplicates"] = [];
   for (const t of plan.recheck) {
     const old = base.schema.tables.find((x) => x.name === t.name)!;
+    for (const rule of t.rules.unique ?? []) {
+      if (old.rules.unique?.some((before) => sameShape(before, rule))) continue;
+      // Newly added/converted fields are checked by the index in the schema transaction.
+      const refs = rule.when ? conditionRefs(rule.when) : [];
+      if ([...rule.fields, ...refs].some((name) => !old.fields.some((f) => f.name === name) && !(name === "state" && old.rules.finalise)))
+        continue;
+      const [row] = await read(base, uniqueRuleDuplicates(t, rule));
+      if (Number(row!.n) > 0)
+        duplicates.push({
+          table: t.name,
+          ...(rule.fields.length === 1 ? { field: rule.fields[0]! } : {}),
+          fields: rule.fields,
+          rule: rule.name,
+          values: Number(row!.n),
+        });
+    }
     const bad = violationSql(checkableNow(old, t), !old.rules.finalise);
     const ids = (await read(base, `SELECT r.id FROM ${q(t.name)} r WHERE ${bad} ORDER BY r.id LIMIT 20`)).map((row) => row.id as number);
     if (ids.length) {
@@ -468,7 +510,7 @@ export function assertSchemaPreview(preview: SchemaPreview, opts: { clearFailing
   if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
     throw new GridsDbError("values cannot be converted", "conversion");
   if (preview.violations.length) throw new GridsDbError("records would break the new rules", "schema_rows");
-  if (preview.duplicates.length) throw new GridsDbError("values repeat in a field that becomes unique", "unique");
+  if (preview.duplicates.length) throw new GridsDbError("values repeat in a field or combination of fields that becomes unique", "unique");
 }
 
 /**
@@ -511,7 +553,13 @@ export async function applySchema(
   const failed = opts.clearFailing
     ? "0"
     : sumSql(plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`));
-  const rows = sumSql(plan.recheck.map((t) => `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(t)})`));
+  const rows = sumSql(
+    plan.recheck.map((t) => {
+      const old = base.schema.tables.find((before) => before.name === t.name)!;
+      const checked = { ...t, rules: { ...t.rules, noOverlap: changedOverlap(old, t) } };
+      return `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(checked)})`;
+    }),
+  );
   const report = (backup: string | null) => JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
   // Memory uses the requested name; rsql prefixes source + '__'; platform prefixes source + ':backup:'.
   // Reserve the longest spelling before copying, so a request-budget refusal creates no backup.

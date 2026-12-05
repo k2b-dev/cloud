@@ -1365,10 +1365,14 @@ screens. Compact buttons keep 28 px.
   does, so undo takes it back). In a `Field` it takes its `name` and
   `required`.
   `line(text, index)` draws each line, its words in `CodeField.Token`
-  (`kind`, `mistake` for a wavy line); a drawing keeps every letter's width.
-  `popup: { at, content, active }` stands under the line of `at`, at its
-  column, and holds `CodeField.Option`s (`id`, `label`, `detail`, `active`,
-  `onChoose`); the focus stays in the field. `onKeyDown` sees every key
+  (`kind`: `keyword`, `function`, `string`, `number`, `comment`,
+  `operator`, `table` for a table's name in green; `mistake` for a wavy
+  line); a drawing keeps every letter's width. `foot` is a row inside the
+  frame under the lines (its last part at the end), such as "Nur lesen" and
+  the caret's place. `popup: { at, content, active, foot }` stands under the
+  line of `at`, at its column, and holds `CodeField.Option`s (`id`, `label`,
+  `icon`, `detail`, `active`, `onChoose`); `foot` is a line under the
+  choices that describes the list. The focus stays in the field. `onKeyDown` sees every key
   first (not while an IME composes): `preventDefault` keeps it from the
   field. Tab types `tabInserts` (two spaces); Escape, then Tab leaves. No
   wrap on a desktop; below 768 px the lines wrap, a number at the top of
