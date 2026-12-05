@@ -50,6 +50,10 @@ export const STORAGE_FIXTURE_IDS = {
 } as const;
 
 const tested = "2026-11-10T08:42:00.000Z";
+/** The moment the synthetic server renders, so "vor 6 Min." never depends on the day the test runs. */
+export const FIXTURE_NOW = "2026-11-10T12:06:00.000Z";
+/** The apps' names as the runtime knows them; usage reads their IDs from the bucket. */
+const APP_NAMES: Record<string, string> = { kiosk: "Kiosk", rechnungen: "Rechnungen", venue: "Venue" };
 const bucket = (patch: Partial<AdminStorageBucket> & Pick<AdminStorageBucket, "id" | "name" | "bucket">): AdminStorageBucket => ({
   isDefault: false,
   access: "own",
@@ -90,6 +94,7 @@ const furtherBuckets = (): AdminStorageBucket[] => [
     access: "inherit",
     hasCredentials: false,
     bucket: "cloud-medien",
+    check: { state: "untested", step: null, checkedAt: null },
   }),
   bucket({
     id: StorageBucketIdSchema.parse(STORAGE_FIXTURE_IDS.customer),
@@ -358,9 +363,17 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
         : requested === "new"
           ? { kind: "new" }
           : found
-            ? { kind: "bucket", bucket: found }
+            ? { kind: "bucket", bucket: found, edit: c.req.query("edit") === "1" }
             : { kind: "unknown" };
-    const props = { nav: adminNavFixture("/admin/storage"), items, selection, defaultEntries: defaultEntries(), timeZone: "Europe/Berlin" };
+    const props = {
+      nav: adminNavFixture("/admin/storage"),
+      items,
+      selection,
+      defaultEntries: defaultEntries(),
+      appNames: APP_NAMES,
+      timeZone: "Europe/Berlin",
+      now: FIXTURE_NOW,
+    };
     const body = renderToString(() =>
       createComponent(AdminLayout, {
         c,

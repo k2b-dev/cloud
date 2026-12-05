@@ -17,6 +17,7 @@ import {
   Bar,
   Button,
   Canvas,
+  type Column,
   Facts,
   Menu,
   type MenuEntry,
@@ -30,8 +31,7 @@ import {
   Text,
   useLocale,
 } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
-import { StateDot } from "../_area/StateWord";
+import { createSignal, For, type JSX, Show } from "solid-js";
 import { aiAreaHref } from "./area";
 import type { AiClassesData } from "./catalog-data";
 import { type AiAdminConflict, aiAdminApi, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
@@ -100,6 +100,61 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
   };
   const rows = () => [...AI_MODEL_CLASSES, ...TOOLS];
   const open = () => data().slot;
+  /** Calls and cost of a class in 14 days; tools record no class, and a read that failed shows "–". */
+  const classUsage = (slot: AiModelSlot) => {
+    const usage = data().classUsage;
+    if (!isAiModelClass(slot) || !usage) return null;
+    return usage.find((entry) => entry.class === slot) ?? { class: slot, calls: 0, cost: 0 };
+  };
+  const money = (value: number) =>
+    new Intl.NumberFormat(locale(), {
+      ...(data().unit.length === 3 ? { style: "currency", currency: data().unit } : {}),
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value) + (data().unit.length === 3 ? "" : ` ${data().unit}`);
+  const cost = (slot: AiModelSlot) => {
+    const value = classUsage(slot)?.cost;
+    return value === null || value === undefined ? "–" : money(value);
+  };
+  /** Input and output price per million tokens, the unit once at the end: "0,04 / 0,15 €". */
+  const price = (slot: AiModelSlot) => {
+    const found = find(assigned(slot));
+    const pricing = found ? (found.variant.pricing ?? found.model.pricing) : null;
+    if (!pricing) return "–";
+    const plain = new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(pricing.inputPerMillion);
+    return `${plain} / ${money(pricing.outputPerMillion)}`;
+  };
+  /** One value: the model with its provider quiet (a provider problem in red), a missing class in orange with its way out. */
+  const modelCell = (slot: AiModelSlot, desktop: boolean): JSX.Element => {
+    const found = find(assigned(slot));
+    if (found) {
+      const problem = issue(slot);
+      return (
+        <>
+          {/* slot for #4208/#4223 (DP): the model's mark (its picture, or its kind's symbol in its provider's colour) before the name */}
+          {aiVariantName(found.model, found.variant, data().variants)}
+          {problem ? (
+            <Text tone="bad">{` · ${found.provider.label} · ${problem}`}</Text>
+          ) : (
+            <Text muted>{` · ${found.provider.label}`}</Text>
+          )}
+        </>
+      );
+    }
+    // a tool that is off is a quiet value; a class without a model is missing (maintainer, 05.12.)
+    if (!isAiModelClass(slot)) return <Text muted>{t().off}</Text>;
+    return (
+      <>
+        <Text tone={standIn(slot) ? "warn" : "bad"}>{emptyText(slot)}</Text>
+        <Show when={desktop}>
+          {" "}
+          <Button variant="text" icon="plus" href={aiAreaHref({ sec: "classes", slot })}>
+            {t().chooseOther}
+          </Button>
+        </Show>
+      </>
+    );
+  };
 
   return (
     <AdminWorkspace
@@ -149,59 +204,50 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
                 : { key: "cloud", head: () => <Text weight="strong">{t().slots_cloud}</Text> }
             }
             open={(slot) => ({ href: aiAreaHref({ sec: "classes", slot }) })}
-            phone={(slot) => {
-              const found = find(assigned(slot));
-              return {
-                // slot for #4208/#4223 (DP): the slot's mark in AI_COLOR leads the phone row
-                lines: [
-                  aiSlotLabel(t(), slot),
-                  found ? `${aiVariantName(found.model, found.variant, data().variants)} · ${found.provider.label}` : emptyText(slot),
-                ],
-              };
-            }}
+            phone={(slot) => ({
+              // slot for #4208/#4223 (DP): the slot's mark in AI_COLOR leads the phone row
+              lines: [aiSlotLabel(t(), slot), modelCell(slot, false)],
+              time: classUsage(slot) ? cost(slot) : undefined,
+            })}
             columns={[
               {
                 title: t().colSlot,
-                width: { min: 150, default: 180 },
+                width: { min: 150, default: 170 },
                 // slot for #4208/#4223 (DP): Column mark, the slot's symbol in AI_COLOR (fast bolt, balanced scale, thorough microscope, maximum rocket, vision photo, audio microphone, liveAudio microphone-2, decision route)
                 cell: (slot) => aiSlotLabel(t(), slot),
               },
+              // "Model · Provider" is one value: the provider quiet, a provider problem in red, a missing class in orange
+              { title: t().modelLabel, rest: true, width: { min: 320, default: 340 }, cell: (slot) => modelCell(slot, true) },
+              ...((open()
+                ? []
+                : [
+                    {
+                      title: t().colEffort,
+                      width: { min: 90, default: 100 },
+                      cell: (slot: AiModelSlot) => {
+                        const effort = find(assigned(slot))?.variant.reasoningEffort;
+                        return effort ? effortLabel(t(), effort) : "–";
+                      },
+                    },
+                    {
+                      title: t().colPriceTokens,
+                      align: "end" as const,
+                      width: { min: 140, default: 160 },
+                      cell: (slot: AiModelSlot) => price(slot),
+                    },
+                    {
+                      title: t().colCalls14,
+                      align: "end" as const,
+                      width: { min: 110, default: 130 },
+                      cell: (slot: AiModelSlot) => classUsage(slot)?.calls.toLocaleString(locale()) ?? "–",
+                    },
+                  ]) satisfies Column<AiModelSlot>[]),
               {
-                title: t().modelLabel,
-                width: { min: 180, default: 240 },
-                cell: (slot) => {
-                  const found = find(assigned(slot));
-                  return found ? (
-                    // slot for #4208/#4223 (DP): the model's mark (its picture, or its kind's symbol in its provider's colour) before the name
-                    <Text>{aiVariantName(found.model, found.variant, data().variants)}</Text>
-                  ) : !isAiModelClass(slot) ? (
-                    // a tool that is off is a quiet value; a class without a model is missing (maintainer, 05.12.)
-                    <Text muted>{t().off}</Text>
-                  ) : (
-                    <>
-                      <Text tone={standIn(slot) ? "warn" : "bad"}>{t().clsMissing}</Text>
-                      <Show when={standIn(slot)}>
-                        {(next) => <Text muted>{` · ${t().clsMissingUses({ p: aiSlotLabel(t(), next()) })}`}</Text>}
-                      </Show>
-                    </>
-                  );
-                },
-              },
-              {
-                title: t().colProvider,
+                title: t().colCost14,
+                align: "end",
                 drop: true,
-                cell: (slot) => {
-                  const found = find(assigned(slot));
-                  if (!found) return "";
-                  const problem = issue(slot);
-                  return problem ? (
-                    <Text tone="bad" weight="medium">
-                      <StateDot /> {`${found.provider.label} · ${problem}`}
-                    </Text>
-                  ) : (
-                    found.provider.label
-                  );
-                },
+                width: { min: 110, default: 120 },
+                cell: cost,
               },
             ]}
           />

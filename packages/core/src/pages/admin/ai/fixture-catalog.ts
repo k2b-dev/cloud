@@ -138,6 +138,17 @@ export const classesFixture = (input: AiFixtureInput): AiClassesData => {
         }
       : null,
     detailFailed: input.state === "detailfail",
+    // the 14 days of every class, also of an empty one: people asked for it and a stand-in answered
+    classUsage:
+      input.state === "empty"
+        ? []
+        : [
+            { class: "fast", calls: 3412, cost: 1.92 },
+            { class: "balanced", calls: 12_880, cost: 18.4 },
+            { class: "thorough", calls: 1204, cost: 9.75 },
+            { class: "maximum", calls: 86, cost: 0.71 },
+          ],
+    unit: "EUR",
   };
 };
 
