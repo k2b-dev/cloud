@@ -504,8 +504,8 @@ export type CodePageReady = {
    */
   routeCounts?: CodePageRouteCounts | null;
   /**
-   * Only on the routes tab: the route URLs this viewer may be given (downloads and public routes; pages use their
-   * `pageLink`) and the routes' base. Null when the page-link selection
+   * Only on the overview and the routes tab: the route URLs this viewer may be given, one per route of the running
+   * version (pages also open through their `pageLink`), and the routes' base. Null when the page-link selection
    * (`canDescribeCodePages`) gives this viewer no route URLs.
    */
   routeLinks?: { base: string; items: { entrypoint: string; href: string }[] } | null;

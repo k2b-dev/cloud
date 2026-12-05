@@ -1,7 +1,6 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { useToast, VisuallyHidden } from "@k2b/ui/v2";
 import { For, Match, Show, Switch } from "solid-js";
-import { codeOwnPath } from "../../../contracts/code-routes";
 import type { CodePageAutomation, CodePageReady } from "../data";
 import { opensPage, pagesReachable, routeKind, routeTitle } from "../launch";
 import type { CodeProjectText } from "./CodeProject";
@@ -28,6 +27,8 @@ export function CodeRouteTable(props: { state: CodePageReady; text: CodeProjectT
   const v = props.text.v;
   const t = props.text.t;
   const toast = useToast();
+  // Route URLs come only from the server's projection (`routeLinks`); the browser does not build them.
+  const links = () => new Map((props.state.routeLinks?.items ?? []).map((item) => [item.entrypoint, item.href]));
   return (
     <table class="cp-t">
       <thead>
@@ -56,20 +57,18 @@ export function CodeRouteTable(props: { state: CodePageReady; text: CodeProjectT
                       {v().open}
                     </a>
                   </Show>
-                  <button
-                    type="button"
-                    class="cp-tact"
-                    onClick={() =>
-                      void copyText(
-                        new URL(codeOwnPath(props.state.code.id, automation.route!.path), window.location.origin).href,
-                        toast,
-                        v(),
-                      )
-                    }
-                  >
-                    <i class="ti ti-copy" aria-hidden="true" />
-                    {v().copyAddress}
-                  </button>
+                  <Show when={links().get(automation.entrypoint)}>
+                    {(href) => (
+                      <button
+                        type="button"
+                        class="cp-tact"
+                        onClick={() => void copyText(new URL(href(), window.location.origin).href, toast, v())}
+                      >
+                        <i class="ti ti-copy" aria-hidden="true" />
+                        {v().copyAddress}
+                      </button>
+                    )}
+                  </Show>
                 </span>
               </td>
             </tr>

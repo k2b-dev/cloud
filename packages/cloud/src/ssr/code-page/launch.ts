@@ -8,13 +8,12 @@ export const opensPage = (automation: CodePageAutomation): boolean => !automatio
 export const launchPages = (state: CodePageReady) => state.pages?.pages ?? [];
 
 /**
- * The route URLs the server may hand this viewer on the routes tab: downloads and public routes of the running version.
- * Pages open through Core's own page links. The caller checks `canDescribeCodePages` first.
+ * The route URLs the server may hand this viewer: one per route of the running version. Pages open through Core's own
+ * page links. The caller checks `canDescribeCodePages` first; the browser never builds a route URL itself.
  */
 export const linkedRoutes = (codeId: string, automations: CodePageAutomation[]) =>
   automations
     .filter((automation) => automation.kind === "route" && automation.route && !automation.isNew)
-    .filter((automation) => routeKind(automation) === "download" || automation.route!.public)
     .flatMap((automation) => {
       const href = routeHref(codeId, automation);
       // A route whose URL cannot be built is listed without one; it never takes the page down.

@@ -871,7 +871,7 @@ const loadReady = async (
     routeCounts: tab === "routes" && automations ? routeCounts : undefined,
     // Route URLs come from this one projection, under Core's page-link selection (`canDescribeCodePages`).
     routeLinks:
-      tab === "routes" && automations
+      (tab === "overview" || tab === "routes") && automations
         ? canDescribeCodePages({
             codeId: code.id,
             person: user ? { id: user.id, profile: user.profile } : null,

@@ -213,6 +213,33 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     expect(active).toContain("Vorhandene E-Mails nachholen");
   });
 
+  test("pages and addresses copy only the URLs the server hands out: a member copies, a guest sees no route URL", () => {
+    const render = (data: ReturnType<typeof codePageFixture>) =>
+      renderMarkup(() =>
+        createComponent(LocaleProvider, {
+          locale: "de",
+          get children() {
+            return createComponent(CodePage, { data });
+          },
+        }),
+      );
+    const member = codePageFixture("with-pages");
+    expect(visibleText(render(member))).toContain("URL kopieren");
+    // As the loader serves a guest with a Code grant: Core projects no page links, the server no route URLs.
+    const guest = codePageFixture("with-pages");
+    if (guest.state.kind !== "ready") throw new Error("Expected ready fixture");
+    guest.state = {
+      ...guest.state,
+      pages: { ...guest.state.pages!, homeUrl: null, pages: [] },
+      automations: guest.state.automations!.map(({ pageLink: _, ...item }) => item),
+      routeLinks: null,
+    };
+    const markup = render(guest);
+    expect(visibleText(markup)).toContain("Rückruf bestätigen");
+    expect(visibleText(markup)).not.toContain("URL kopieren");
+    expect(markup).not.toContain("/code/c_3mfa");
+  });
+
   test.each(["de", "en"])("%s: manually paused pages stay open and the pause names automations", (locale) => {
     const data = codePageFixture("with-pages", locale);
     if (data.state.kind !== "ready") throw new Error("Expected ready fixture");
@@ -1065,58 +1092,61 @@ describe("Code page loader", () => {
     expect(unreadable.data.state.kind === "ready" ? unreadable.data.state.routeLinks : undefined).toBeUndefined();
   });
 
-  test("routes-tab URLs come from one projection under the page-link selection, for each kind of viewer", async () => {
+  test("overview route URLs come from one projection under the page-link selection, for each kind of viewer", async () => {
     const checkedManifest = {
       ...manifest,
       entrypoints: [
         { kind: "route", entrypoint: "home", route: { method: "GET", path: "/", public: false, page: true }, cron: null },
         { kind: "route", entrypoint: "export", route: { method: "GET", path: "/export.csv", public: false, page: false }, cron: null },
-        { kind: "route", entrypoint: "hook", route: { method: "POST", path: "/hook", public: true }, cron: null },
         { kind: "route", entrypoint: "send", route: { method: "POST", path: "/send", public: false }, cron: null },
-        // A checked path under `/code/` is a route of this Code, not another address; it must not take the page down.
-        { kind: "route", entrypoint: "import", route: { method: "POST", path: "/code/import", public: true }, cron: null },
+        // A valid route path that starts with the Code prefix's own word: a route of this Code, never another address.
+        { kind: "route", entrypoint: "import", route: { method: "POST", path: "/code/import", public: false }, cron: null },
       ],
     };
-    // Core's page projection as it answers each viewer: the private page for a member, nothing outside the selection.
+    // Core's page projection as it answers each viewer: the private page for a member, nothing for anyone else.
     const memberPages = {
       versionId: V4,
       homeUrl: "/code/c_3mfa/",
       pages: [{ entrypoint: "home", title: null, path: "/", isRoot: true, href: "/code/c_3mfa/" }],
     };
     const noPages = { versionId: V4, homeUrl: null, pages: [] };
-    const member = await load("reader", "?tab=routes", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: memberPages });
+    const member = await load("reader", "", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: memberPages });
     if (member.data.state.kind !== "ready") throw new Error("Expected ready page");
     expect(member.data.state.routeLinks).toEqual({
       base: "/code/c_3mfa",
       items: [
+        { entrypoint: "home", href: "/code/c_3mfa/" },
         { entrypoint: "export", href: "/code/c_3mfa/export.csv" },
-        { entrypoint: "hook", href: "/code/c_3mfa/hook" },
+        { entrypoint: "send", href: "/code/c_3mfa/send" },
         { entrypoint: "import", href: "/code/c_3mfa/code/import" },
       ],
     });
-    expect(member.data.state.automations!.find((item) => item.entrypoint === "home")?.pageLink?.href).toBe("/code/c_3mfa/");
     for (const profile of ["guest", null] as const)
       for (const permission of ["reader", "editor"] as const) {
-        const other = await load(permission, "?tab=routes", failedRun, policyCall, checkedManifest, undefined, ["user"], {
-          pages: noPages,
-          profile,
-        });
+        const other = await load(permission, "", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: noPages, profile });
         if (other.data.state.kind !== "ready") throw new Error("Expected ready page");
         expect(other.data.state.routeLinks).toBeNull();
         // No route URL anywhere: not the base, not a page link, not the home page, not another route.
         expect(JSON.stringify(other.data)).not.toContain("/code/c_3mfa");
       }
-    // Other tabs carry no route URLs at all.
-    const overview = await load("reader", "", failedRun, policyCall, checkedManifest);
-    if (overview.data.state.kind !== "ready") throw new Error("Expected ready page");
-    expect(overview.data.state.routeLinks).toBeUndefined();
+    // Other tabs keep Core's page links for the head, but get no overview copy-link projection.
+    const runs = await load("reader", "?tab=runs", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: memberPages });
+    if (runs.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(runs.data.state.pages).toEqual(memberPages);
+    expect(runs.data.state.routeLinks).toBeUndefined();
+    // The v2 routes tab shows the same route table, so it gets the same projection.
+    const routesTab = await load("reader", "?tab=routes", failedRun, policyCall, checkedManifest, undefined, ["user"], {
+      pages: memberPages,
+    });
+    if (routesTab.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(routesTab.data.state.routeLinks).toEqual(member.data.state.routeLinks);
   });
 
-  test("a route whose URL cannot be built is listed without one and leaves the routes tab standing", () => {
+  test("a route whose URL cannot be built is listed without one and leaves the overview standing", () => {
     const automation = {
       entrypoint: "odd",
       kind: "route" as const,
-      route: { method: "POST", path: "/../x", public: true },
+      route: { method: "GET", path: "/../x", public: false },
       cron: null,
       isNew: false,
       lastRun: null,

@@ -20,7 +20,8 @@ import type { BaseCaller } from "./access";
 import { createBase, deleteBase, getTrashedBase, openEngine } from "./bases";
 import { PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getTrashedRecord, listTrashedRecords } from "./records";
-import { installPurgeGuard } from "./trash-contracts";
+import { installRetentionGuards } from "./retention-guard";
+import { installPurgeGuard, installRecordPurgeGuard, installSchemaHoldGuard } from "./trash-contracts";
 import { trashBasesPage, trashBasesScreenPage, trashRecordsPage } from "./trash-views";
 
 const routeTest = testFor("database", "valkey", "rsql");
@@ -278,11 +279,17 @@ describe("Grids v2 trash HTTP", () => {
     must(await deleteBase(item.base, caller));
     expect((await request("admin", `${path}?deletionId=${deleted.deletion.deletionId}`, "DELETE")).status).toBe(409);
     const fresh = must(await getTrashedBase(item.base, caller));
-    installPurgeGuard(async () => ok());
-    const purged = await request("admin", `${path}?deletionId=${fresh.deletion.deletionId}`, "DELETE");
-    expect(purged.status).toBe(200);
-    expect((await request("read", path)).status).toBe(404);
-    installPurgeGuard();
+    // the guards the process binds at start: a base without holds or periods goes at once
+    installRetentionGuards();
+    try {
+      const purged = await request("admin", `${path}?deletionId=${fresh.deletion.deletionId}`, "DELETE");
+      expect(purged.status).toBe(200);
+      expect((await request("read", path)).status).toBe(404);
+    } finally {
+      installSchemaHoldGuard();
+      installPurgeGuard();
+      installRecordPurgeGuard();
+    }
   });
 
   routeTest("SSR trash data is one bounded authorized read with a fixed SQL budget", async () => {
