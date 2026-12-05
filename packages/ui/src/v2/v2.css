@@ -63,6 +63,8 @@
   --k2-ai-tint: #fcf3f8;
   /* the fill of the assistant's own primary action (white words on it, 7.7:1, in both themes) */
   --k2-ai-fill: #8e1b6f;
+  /* that fill when its toggle is on (Button variant "ai" pressed): darker, white words on it 12.9:1, in both themes */
+  --k2-ai-fill-pressed: #5c1148;
   /* the primary action: blue, or the main colour of an app that has its own (appearance.primary, below) */
   --k2-primary: var(--k2-blue);
   --k2-primary-ink: var(--k2-white);
@@ -196,6 +198,7 @@
     --k2-ai: #f0abdc;
     --k2-ai-tint: #3a0f2e;
     --k2-ai-fill: #8e1b6f;
+    --k2-ai-fill-pressed: #5c1148;
     --k2-note: #3f3a0c;
     --k2-note-tint: #2a2709;
     --k2-note-ink: #fde68a;
@@ -6049,8 +6052,9 @@
   opacity: 0.5;
 }
 /* A toggle that is on (`pressed`, such as a favourite): its symbol and words in the one colour of pressed, the frame
-   and the size as they are, so nothing moves when it turns on. The primary action is no toggle. */
-.k2-ui .k2-btn[aria-pressed="true"]:not([data-variant="primary"]) {
+   and the size as they are, so nothing moves when it turns on. The primary action is no toggle; a filled deed of the
+   assistant that is on darkens its fill instead (below), so its white words stay readable. */
+.k2-ui .k2-btn[aria-pressed="true"]:not([data-variant="primary"], [data-variant="ai"]) {
   color: var(--k2-pressed);
 }
 /* Busy: the sign turns over the label, which keeps its place unseen, so the button keeps its width; the button keeps
@@ -6099,6 +6103,19 @@
   background: var(--k2-bad);
   border-color: var(--k2-bad);
   color: var(--k2-surface);
+}
+/* A deed the assistant does with the person (`Button variant="ai"`, "Mit Gustav klären"): filled in the assistant's
+   plum, in light and dark, with white words and sign. It is no primary action: it stands beside the page's one primary,
+   and the layout check does not count it as a second. */
+.k2-ui .k2-btn[data-variant="ai"] {
+  background: var(--k2-ai-fill);
+  border-color: var(--k2-ai-fill);
+  color: var(--k2-white);
+}
+/* on (`pressed`): a darker plum under the same white words and sign, the frame and size as they are */
+.k2-ui .k2-btn[data-variant="ai"][aria-pressed="true"] {
+  background: var(--k2-ai-fill-pressed);
+  border-color: var(--k2-ai-fill-pressed);
 }
 /* An app whose main colour is the assistant's (appearance.primary "ai", which the platform puts on the page as
    data-k2b-primary): its primary action is plum, never blue. One token; no app brings CSS of its own. */
@@ -11439,15 +11456,15 @@
       --k2-bar-hover: color-mix(in srgb, var(--k2-bar-bg) 82%, #000000);
     }
   }
-  :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"]) {
+  :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"]) {
     border-color: transparent;
     background: transparent;
     color: var(--k2-bar-ink);
   }
-  :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"]) > .k2-icon {
+  :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"]) > .k2-icon {
     color: var(--k2-bar-quiet);
   }
-  :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], :disabled):hover {
+  :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"], :disabled):hover {
     background: var(--k2-bar-hover);
   }
   :scope .k2-btn.k2-btn.k2-btn[data-variant="primary"] {
