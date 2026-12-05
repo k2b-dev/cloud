@@ -83,7 +83,7 @@ describe("Datensatz", () => {
           expect(await foot.evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
           expect(await foot.getByRole("button", { name: "Finalisieren" }).count()).toBe(1);
           expect(await foot.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
-        } else expect(await foot.isVisible()).toBe(false);
+        } else await foot.waitFor({ state: "hidden" });
         await expectClean(tab);
         expect(errors).toEqual([]);
       } finally {

@@ -163,7 +163,7 @@ test("with multiple, the field is one line of the chosen words in the options' o
     await page.locator(`${listbox} [role="option"]`, { hasText: "Brutto" }).click();
     await page.locator(`${listbox} [role="option"]`, { hasText: "PDF" }).click();
     // the list stays open while a person picks; Escape closes it and the focus is back on the field
-    expect(await page.locator(listbox).isVisible()).toBe(true);
+    await page.locator(listbox).waitFor({ state: "visible" });
     expect(await page.evaluate(() => window.__k2Several)).toEqual([
       ["pdf", "ust", "brutto"],
       ["ust", "brutto"],

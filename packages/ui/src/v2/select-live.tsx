@@ -5,9 +5,10 @@
  */
 import { createRenderEffect, createSignal, onMount, Show } from "solid-js";
 import { type ChoiceItem, useSelect } from "./behavior/select";
-import { type FieldIds, SelectEntries, type SelectProps, selectedWords, selectValues } from "./controls";
+import type { FieldIds, SelectProps } from "./controls";
 import { Ends } from "./ends";
 import { Icon } from "./marks";
+import { SelectEntries, selectedWords, selectValues } from "./select-values";
 
 /** Takes the place of the page's trigger when someone opened it: with its focus, if it had it, and open. */
 export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus: boolean }) => {
