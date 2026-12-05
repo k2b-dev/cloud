@@ -806,6 +806,8 @@ describe("Grids v2 › bases", () => {
         expect((await cards.allInnerTexts()).map((text) => text.split("\n")[0])).toEqual([
           "Leere Base",
           ...templatesFixture.map((template) => template.title),
+          // the way from an exported file stands last (mockup v5)
+          "Aus einer Datei",
         ]);
         await shoot(tab, `bases-start-templates-light-${view.name}`);
         await tab.getByRole("button", { name: "Inventar" }).click();

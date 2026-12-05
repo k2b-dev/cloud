@@ -52,6 +52,7 @@ export const importReadyFixture = (): ImportJob => ({
 export const importFailedFixture = (variant: TransferVariant = "plain"): ImportJob => ({
   file: { name: "werkstatt-alt.sqlite", bytes: 19_000_000 },
   status: "failed",
+  reason: "changed-outside",
   checks: [
     { code: "is-base", state: "done" },
     variant === "worst"

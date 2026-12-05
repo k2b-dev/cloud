@@ -56,6 +56,12 @@ export type DialogProps = {
    */
   status?: JSX.Element;
   /**
+   * A quiet way to another task at the start of the foot, such as a text button "Aus einer Datei" beside the buttons
+   * of "Neue Base". While the status has words, they take its place; the buttons stay where they are. The phone's
+   * sheet leaves it out, its foot holds only the buttons: the screen offers that task another way there.
+   */
+  footStart?: JSX.Element;
+  /**
    * The dialog's main action runs, such as a base being made: until it answers, nothing closes the dialog (Escape,
    * the close button, a press outside, a swipe), so its result, a new page or an error, has a place to show. The
    * screen keeps its own Cancel disabled as long.
@@ -362,11 +368,22 @@ const DialogRoot = (incoming: DialogProps) => {
       </div>
       <div class="k2-slot" data-slot="foot" ref={keepBox}>
         <div class="k2-bar">
+          <DialogAside>{props.footStart}</DialogAside>
           <DialogStatus>{props.status}</DialogStatus>
           <div class="k2-bar-end">{props.foot}</div>
         </div>
       </div>
     </dialog.Popup>
+  );
+};
+
+/** The way to another task at the start of the foot, made once inside the open dialog as its status is. */
+const DialogAside = (props: { children: JSX.Element }) => {
+  const aside = resolveChildren(() => props.children);
+  return (
+    <Show when={aside()}>
+      <div class="k2-bar-start k2-dialog-aside">{aside()}</div>
+    </Show>
   );
 };
 

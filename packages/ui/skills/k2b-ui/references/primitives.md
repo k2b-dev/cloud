@@ -1896,7 +1896,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `busy` while the main action runs (a base being made): nothing closes the
   dialog, the close button included, so the result (a new page or an error)
   has a place; keep the screen's Cancel disabled as long. Say a failed
-  action in `status` (`Text tone="bad"`): it moves nothing.
+  action in `status` (`Text tone="bad"`): it moves nothing, and a long one
+  wraps as plain words do.
+  `footStart` is a quiet way to another task at the start of the foot, such
+  as a text button "Aus einer Datei" beside the buttons of "Neue Base";
+  while the status has words they take its place. The phone's sheet leaves
+  it out, so offer that task another way there.
   From the first press or key in it, a dialog keeps its top: content that
   grows (the part a choice shows) does not centre it again, it grows down.
   A dialog about one thing (a base to export, a field to change) carries
