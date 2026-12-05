@@ -104,6 +104,7 @@ for (const theme of ["light", "dark"] as const)
         // from the value, Tab reaches the eye, which shows its focus; Space shows the value
         await page.locator('input[name="value"]').focus();
         await page.keyboard.press("Tab");
+        await settled(page);
         const ring = await page.evaluate(() => {
           const eye = document.activeElement as HTMLElement;
           return {
@@ -141,7 +142,7 @@ for (const theme of ["light", "dark"] as const)
       });
     }, 30_000);
 
-test("in forced colours the eye shows its sign and its focus", async () => {
+test("in forced colours the eye shows its sign, and its focus as an outline in the system's colour", async () => {
   await withPage({ forcedColors: true }, async (page) => {
     expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)).toBe(true);
     const look = () =>
@@ -160,7 +161,8 @@ test("in forced colours the eye shows its sign and its focus", async () => {
     await page.locator('input[name="value"]').focus();
     await page.keyboard.press("Tab");
     await settled(page);
-    const focused = await look();
-    expect({ outline: focused.outline, edge: focused.edge }).not.toEqual({ outline: resting.outline, edge: resting.edge });
+    // the ring's shadow is gone in forced colours; the system's focus colour draws the outline instead
+    expect(resting.outline).toStartWith("none");
+    expect((await look()).outline).toBe("solid 2px");
   });
 }, 30_000);

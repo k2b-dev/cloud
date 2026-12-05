@@ -6047,6 +6047,13 @@
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
   border-color: var(--k2-blue);
 }
+/* forced colours drop the ring's shadow, and a ghost's edge may stay unseen: the system's focus colour draws it */
+@media (forced-colors: active) {
+  .k2-ui .k2-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}
 .k2-ui .k2-btn:disabled,
 .k2-ui .k2-btn[aria-disabled="true"]:not([aria-busy]) {
   opacity: 0.5;

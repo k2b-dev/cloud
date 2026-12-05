@@ -39,6 +39,7 @@ import { Avatar, Chip, custom, Icon, Mark, type MarkProps } from "./marks";
 import { PageLayer } from "./page-layer";
 import { type DataColor, dataColorOf } from "./palette";
 import { useDataColorNames } from "./palette-names";
+import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
 import { useSettingMessages } from "./setting-messages";
 import { textEdge } from "./tokens";
@@ -540,7 +541,7 @@ export const Input = (incoming: InputProps) => {
   const head = props.type === "search" ? useContext(HeadSearchContext)?.(props, () => end()) : undefined;
   // the end is made once, here (reading the prop twice would make its JSX twice)
   const end = resolveChildren(() => props.end);
-  const t = useControlMessages();
+  const t = useRevealMessages();
   // a password's eye: the value shows as text while it is pressed
   const reveal = () => props.reveal === true && props.type === "password" && !props.multiline;
   const [shown, setShown] = createSignal(false);
