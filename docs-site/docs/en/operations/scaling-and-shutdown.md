@@ -46,7 +46,11 @@ a nine-second cache outage before the fix. With DNS refresh alone, an instrument
 three-switch series measured 1/0/1 failed probes, each at the two-second client
 deadline, while other probes continued succeeding. Both failures started after
 container termination but before Docker stop completed; that interval measured
-203/301/265 ms. The short address preference covers this observed sequence of refusals before
+203/301/265 ms. With the address preference, a repeated three-switch series had zero failed
+probes in all runs (1,391 total probes), with maximum post-stop response times
+of 46/32/56 ms and request distribution of 26/24, 24/26 and 24/26.
+
+The short address preference covers this observed sequence of refusals before
 a stalled connect. A first connection that stalls without an earlier refusal
 can still fail; the gateway does not replay a timeout with unknown delivery.
 
