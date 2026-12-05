@@ -753,6 +753,40 @@ always keeps a manager. A failed call stops the
 save; changes already saved stay saved, and the dialog keeps exactly the open
 ones with **Try again**. Closing with open changes asks before discarding them.
 
+#### Start with proposed grants
+
+Pass optional `pendingEntries` to open the dialog with proposed grants already
+shown as unsaved changes. Each `PendingAccessEntry` contains `principal`,
+`permission`, optional `scope`, and server-supplied `display` metadata.
+The type is exported from both `@k2b/cloud/access/ui` and
+`@k2b/cloud/access/v2`. For example, after the server resolves a resource's
+[Code account](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account):
+
+```ts
+import type { PendingAccessEntry } from "@k2b/cloud/access/v2";
+import type { CodeOwnerAccount } from "@k2b/cloud/contracts";
+
+export function proposeCodeEdit(account: CodeOwnerAccount | null): PendingAccessEntry[] {
+  return account?.status === "active"
+    ? [{ principal: account.principal, permission: "write", display: account.display }]
+    : [];
+}
+```
+
+Keep `initialEntries` or `loadEntries` for the **stored** grants. Proposals
+are seeded after the baseline loads, including a failed load's retry. Equal
+principals and scopes merge; adequate stored grants are never lowered, and
+other scopes stay unchanged. A weaker grant or a stored denial becomes a
+visible pending change. Read-only dialogs ignore proposals, as do proposals
+outside `allowedLevels`; Code accounts still cannot receive Manage.
+
+No callback runs when the dialog opens. The person can edit or discard the
+proposal, and **Save** is the only write. A partial failure keeps exactly the
+unsaved changes for retry. Removing or discarding a proposal does not add it
+back while editing. All callbacks still require live server authorization.
+
+#### Dialog layout and behavior
+
 On a page built with `@k2b/ui/v2` (its layout has `ui: "v2"`), import
 `openAccessDialog` from `@k2b/cloud/access/v2` instead. It takes the same props,
 keeps the same draft, rules, questions, and saving order, and opens a v2
