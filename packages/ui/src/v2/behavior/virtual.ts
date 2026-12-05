@@ -108,6 +108,11 @@ export const VIRTUAL_PREFETCH_PX = 600;
  * almost every screen, so the first picture is full. A spacer stands for the rest; once mounted, the window takes over.
  */
 export const VIRTUAL_FIRST_VIEW_PX = 1_600;
+/**
+ * What a person does to scroll a list's scroller (the wheel, a touch, a key, a grip of its scrollbar): a restore under
+ * way gives way to it. A scroll event alone does not tell a person from the engine's own writes.
+ */
+const TAKE_OVER = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
 // The status-height failure owns its compact control and touch target; loading reserves three real rows.
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
@@ -479,11 +484,13 @@ export const useVirtualRows = (options: {
         disconnect?.();
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
+        for (const type of TAKE_OVER) target?.removeEventListener(type, takeOver);
         scroller = next;
         target = next === document.documentElement ? window : next;
         disconnect = core?.connect(next);
         target.addEventListener("scroll", onScroll, { passive: true });
         target.addEventListener("scrollend", save);
+        for (const type of TAKE_OVER) target.addEventListener(type, takeOver, { passive: true });
       };
       const place = () => {
         const shown = root.getClientRects().length > 0;
@@ -581,6 +588,7 @@ export const useVirtualRows = (options: {
         stop?.();
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
+        for (const type of TAKE_OVER) target?.removeEventListener(type, takeOver);
         window.removeEventListener("pagehide", save);
         window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
@@ -656,11 +664,20 @@ export const useVirtualRows = (options: {
    * reload only the first view is measured, so the place can lie beyond the end as estimated, and the rows a step draws
    * change the estimates of the rows above them. Each frame the list goes to the place, as far as the end as estimated
    * lets it, and measures the rows it drew; the restore is over once the end stayed the same for two frames, and the
-   * offset is taken then. Each step that moves the end has measured rows, so the steps are bounded by the rows.
+   * offset is taken then. Each step that moves the end has measured rows, so the steps are bounded by the rows the list
+   * had when the restore began. A person who scrolls meanwhile takes over (`takeOver`): the restore is over where they
+   * are; the engine's own scroll writes are no such sign.
    */
   let settling: Place | undefined;
   let settleFrame = 0;
-  const settle = (place: Place, end?: number, calm = 0, step = 0) => {
+  const takeOver = () => {
+    if (!settling) return;
+    if (settleFrame) cancelAnimationFrame(settleFrame);
+    settleFrame = 0;
+    settling = undefined;
+    setRestore(undefined);
+  };
+  const settle = (place: Place, end?: number, calm = 0, left = untrack(options.count)) => {
     settleFrame = 0;
     if (restore() !== place) return;
     // out of sight the scroller shows other content; the restore goes on when the list shows again
@@ -673,7 +690,7 @@ export const useVirtualRows = (options: {
     core?.refresh();
     const now = origin + total();
     const still = end !== undefined && Math.abs(now - end) < 0.5 ? calm + 1 : 0;
-    const further = still < 2 && step < options.count();
+    const further = still < 2 && left > 0;
     const offset = further ? Math.max(0, Math.min(place.offset, now - view().height)) : Math.min(place.offset, now);
     if (!further) {
       settling = undefined;
@@ -683,7 +700,7 @@ export const useVirtualRows = (options: {
     core?.refresh();
     read();
     retainedOffset = scroller?.scrollTop;
-    if (further) settleFrame = requestAnimationFrame(() => settle(place, now, still, step + 1));
+    if (further) settleFrame = requestAnimationFrame(() => settle(place, now, still, left - 1));
   };
   // (a server render disposes too, and has no frames)
   onCleanup(() => {
@@ -729,6 +746,7 @@ export const useVirtualRows = (options: {
       snapshot().find((item) => item.index === index)?.size ??
       (index === options.count() ? (options.endHeight?.() ?? 0) : options.height(index)),
     scrollToIndex: (index: number) => {
+      takeOver();
       core?.scrollToIndex(index);
       read();
     },

@@ -33,7 +33,12 @@ afterAll(async () => {
  * place stored under the demo's `restoreKey` before it mounts, as a reload finds it; the page has an origin of its own
  * for session storage.
  */
-const open = async (width: number, css = appCss, place?: { offset: number; count: number }) => {
+const open = async (
+  width: number,
+  css = appCss,
+  place?: { offset: number; count: number },
+  beforeMount?: (page: Page) => Promise<void>,
+) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const warnings: string[] = [];
@@ -49,6 +54,7 @@ const open = async (width: number, css = appCss, place?: { offset: number; count
       sessionStorage.setItem("k2-virtual", JSON.stringify(["virtual-table-demo"]));
     }, place);
   await settled(page);
+  await beforeMount?.(page);
   const widths = await headWidths(page);
   await page.addScriptTag({ content: client });
   await page.waitForFunction(() => window.__mounted === true);
@@ -147,6 +153,37 @@ for (const width of [1440, 390])
         }),
       }));
       expect(place).toEqual({ top: 5200, drawn: true });
+      expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+// A person who scrolls while the list goes to its stored place takes over: the restore is over where they are, and its
+// next frame does not write the place again. Here the wheel turns right after the list's first step, which leaves the
+// place still ahead.
+for (const width of [1440, 390])
+  test(`${width}: a person who scrolls while a stored place is restored stays where they scrolled to`, async () => {
+    const page = await open(width, `${appCss}.vt tr[data-late] td{height:88px}`, { offset: 5200, count: 101 }, (page) =>
+      page.evaluate(() => {
+        // on the document: the island draws its scroller anew when it mounts
+        const turn = (event: Event) => {
+          const element = event.target;
+          if (!(element instanceof HTMLElement) || !element.matches(".vt-scroll") || element.scrollTop < 1000) return;
+          document.removeEventListener("scroll", turn, true);
+          element.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 }));
+          element.scrollTop = 900;
+        };
+        document.addEventListener("scroll", turn, true);
+      }),
+    );
+    const errors = pageErrors(page);
+    try {
+      await settled(page);
+      // the rows in view stay in place as the rows around them are measured, which may move the offset by a part of a row
+      const top = await page.locator(".vt-scroll").evaluate((element) => element.scrollTop);
+      expect(Math.abs(top - 900)).toBeLessThan(44);
       expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
       expect(errors).toEqual([]);
     } finally {
