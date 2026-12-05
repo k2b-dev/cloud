@@ -54,7 +54,11 @@ test("subprocess cancellation leaves the main thread responsive and a later rebu
       for (const suffix of ["", "-journal", "-wal", "-shm"]) expect(await Bun.file(path + suffix).exists()).toBe(false);
     await withTransferFiles(async ({ input, output }) => {
       await Bun.write(input, fixture());
-      expect(await rebuildTransferFile(input, output, 1024 ** 2, new AbortController().signal)).toEqual({ records: 1, searchRecords: 0 });
+      expect(await rebuildTransferFile(input, output, 1024 ** 2, new AbortController().signal)).toEqual({
+        tables: 1,
+        records: 1,
+        searchRecords: 0,
+      });
       expect((await stat(output)).mode & 0o777).toBe(0o600);
       const rebuilt = new Database(output, { readonly: true });
       try {
@@ -80,7 +84,11 @@ test("the production subprocess bundle rebuilds without the source tree", async 
   try {
     await withTransferFiles(async ({ input, output }) => {
       await Bun.write(input, fixture());
-      expect(await rebuildTransferFile(input, output, 1024 ** 2, AbortSignal.timeout(10_000))).toEqual({ records: 1, searchRecords: 0 });
+      expect(await rebuildTransferFile(input, output, 1024 ** 2, AbortSignal.timeout(10_000))).toEqual({
+        tables: 1,
+        records: 1,
+        searchRecords: 0,
+      });
       const rebuilt = new Database(output, { readonly: true });
       try {
         expect(rebuilt.query("SELECT count(*) AS n FROM entry").get()).toEqual({ n: 1 });

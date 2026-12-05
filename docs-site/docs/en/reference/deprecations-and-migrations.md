@@ -5,10 +5,21 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-02
+updated: 2026-12-05
 ---
 
 # Deprecations and migrations
+
+## Code page tabs: Versions and Secrets move into Files and Rights
+
+The UI v2 Code page (`CodeProject`) shows the tabs Overview, Runs, Routes,
+Files and Rights, and applications may add their own after them. The older
+addresses stay valid: `?tab=versions` opens Files with the versions and
+`?tab=secrets` opens Rights with the secrets, so saved links, notifications and
+bookmarks keep working. `CodePageTab` keeps both values. The v1 `CodePage`
+keeps its tabs and opens `?tab=routes` and `?tab=rights` as its overview and
+secrets. Nothing needs migrating. See
+[Show Code as a project on UI v2](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2).
 
 ## Assistant storage distinguishes person and account owners
 

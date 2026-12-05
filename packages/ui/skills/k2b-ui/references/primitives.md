@@ -1380,7 +1380,10 @@ screens. Compact buttons keep 28 px.
   `operator`, `table` for a table's name in green; `mistake` for a wavy
   line); a drawing keeps every letter's width. `foot` is a row inside the
   frame under the lines (its last part at the end), such as "Nur lesen" and
-  the caret's place. `popup: { at, content, active, foot }` stands under the
+  the caret's place. `plain` drops the frame (edge, corners, outer ring) so
+  the field fills its place edge to edge and the place draws the lines;
+  focus is then a 2 px edge inside, a wrong field a 1 px edge inside in
+  the colour of an error. `popup: { at, content, active, foot }` stands under the
   line of `at`, at its column, and holds `CodeField.Option`s (`id`, `label`,
   `icon`, `detail`, `active`, `onChoose`); `foot` is a line under the
   choices that describes the list. The focus stays in the field. `onKeyDown` sees every key

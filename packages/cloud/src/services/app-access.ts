@@ -126,11 +126,12 @@ const reportResourceFailure = (appId: string) => {
  * Pass the reserved transaction as `db` when checking access inside a guarded operation.
  * A supplied `signal` replaces the overall default budget; the caller must bound it.
  * Discovery still gives every app its own short probe limit.
+ * `onUnavailable` reports undecided apps without granting access to them.
  */
 export const usableAppIds = async (
   authority: RequestAuthority | null,
   apps: readonly AccessApp[],
-  options: { db?: SQL; signal?: AbortSignal } = {},
+  options: { db?: SQL; signal?: AbortSignal; onUnavailable?: (appId: string) => void } = {},
 ): Promise<Set<string>> => {
   const db = options.db ?? sql;
   // Code enters only through a verified, current version mandate. Human app-entry
@@ -161,6 +162,7 @@ export const usableAppIds = async (
       } else if (!options.signal?.aborted) {
         // No authority, credential, resource IDs or upstream errors in this log.
         reportResourceFailure(app.id);
+        options.onUnavailable?.(app.id);
       }
     }
   }
@@ -190,6 +192,7 @@ export const usableAppIds = async (
     for (const app of configurable) if (evaluateAppAccess(authority, app, byApp.get(app.id))) allowed.add(app.id);
   } catch {
     reportFailure();
+    if (!options.signal?.aborted) for (const app of configurable) options.onUnavailable?.(app.id);
   }
   return allowed;
 };
