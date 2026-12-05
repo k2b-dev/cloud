@@ -2,11 +2,13 @@ import { protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
 import { Button, Canvas, Check, createDraft, Dialog, Input, Menu, Pane, Select, TagsInput, UnsavedBar, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { TableRules } from "../../../engine/model";
+import type { TableRetention } from "../../../v2/retention-contracts";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
 import { v2Paths } from "../paths";
 import ConfigHead from "./ConfigHead";
+import RetentionSection from "./RetentionSection.port";
 import { rulesApi } from "./rules-api";
 import { rulesMessages } from "./rules-messages";
 import {
@@ -32,6 +34,8 @@ export type RulesScreenProps = {
   rules: TableRules;
   /** The number the next finalised record takes; null where the table does not finalise or the viewer may not write. */
   nextNumber: string | null;
+  retention: TableRetention | null;
+  editable: boolean;
   liveCursor?: string;
 };
 
@@ -225,7 +229,8 @@ export default function RulesScreen(props: RulesScreenProps) {
 
   const title = () => tv().configTitle({ table: props.config.name });
   const id = (part: string) => `gr-${props.config.id}-${part}`;
-  const busy = () => editing() !== undefined || draft.dirty();
+  const [retentionBusy, setRetentionBusy] = createSignal(false);
+  const busy = () => editing() !== undefined || draft.dirty() || retentionBusy();
 
   /** One clause: a field, how it compares, and a typed value or another field of the same kind. */
   const ClauseRow = (row: { label: string; clause: Clause; onChange: (clause: Clause) => void }) => {
@@ -565,6 +570,13 @@ export default function RulesScreen(props: RulesScreenProps) {
                     </Show>
                   </div>
                 </section>
+                <RetentionSection
+                  base={props.base.id}
+                  table={props.config.id}
+                  initial={props.retention}
+                  editable={props.editable}
+                  onBusy={setRetentionBusy}
+                />
               </div>
             </div>
           </div>

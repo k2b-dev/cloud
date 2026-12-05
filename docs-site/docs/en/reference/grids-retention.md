@@ -12,8 +12,8 @@ updated: 2026-12-05
 
 Grids v2 stores table retention policies and preservation holds separately
 from a base's SQLite file. Shared services manage these policies and holds;
-HTTP routes expose holds, review of expired drafts and their explicit removal.
-The base settings controls follow separately. Production guards protect
+HTTP routes expose table periods, holds, review of expired drafts and their explicit removal.
+The table's Rules tab has a Retention section for its trash period. Production guards protect
 destructive schema changes, backup restore and cleanup, and removal of
 drafts from trash. Removal of a draft preserves its historical audit images.
 
@@ -28,6 +28,32 @@ historical provenance never permits destruction; see
 [Table incarnations](grids-table-incarnations.md).
 
 ## Store one period per table
+
+Open the table's **Rules → Retention** section on a computer. **Trash** sets
+the minimum time deleted drafts stay in trash. **No period** keeps them there
+without an expiry. The selector saves each change; it shows **Saved** only
+after the server confirms it. If saving cannot be confirmed, **Reload period**
+reads the stored setting before another change is allowed. Read grants show
+the setting; changing it requires Manage on the base. On a phone, the page
+directs you back to the table and explains that configuration needs a computer.
+Audit history and finalised records remain preserved; this section sets no
+period for them.
+
+The additive HTTP routes under `/api/grids/v2/bases/:id/retention` are:
+
+| Route | Permission | Result |
+| --- | --- | --- |
+| `GET /tables/:table/policy` | Read | `{ tableId, schemaVersion, policy }`; `policy` is null before the first policy |
+| `PUT /tables/:table/policy` | Base Manage | The saved policy, or null when an absent policy is left cleared |
+
+PUT accepts `{ tableId, revision, minimumDays }`. Read the current UUID and
+revision first; use revision `0` before the first policy. Set `minimumDays`
+to an integer from 1 to 36,500, or `null` to clear the period. Invalid input
+returns 400, insufficient permission 403, a missing or invisible base/table
+404, a stale policy revision or replaced table 409, and unavailable storage
+or identity verification 503. Retention routes return 404 for a base in trash.
+The screen offers common periods and preserves any other existing period;
+the API accepts the entire day range.
 
 A table has one minimum period of 1–36,500 days. There is no default. An
 absent policy or `minimumDays: null` means destruction must stay blocked.
