@@ -2,8 +2,8 @@ import { pwaDrafts } from "@k2b/cloud/browser/pwa-drafts";
 import { Button, NoticeCard, TextInput, toast, useLocale } from "@k2b/ui";
 import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { createRetryToasts } from "../frontend/lib/feedback";
 import { overviewMessages } from "../frontend/overview-messages";
+import { createRetryToasts } from "./feedback";
 import { myTasksMessages } from "./messages";
 import type { PwaTask } from "./task";
 

@@ -18,6 +18,7 @@ import { canDescribeCodePages, codeOwnPath } from "../../contracts/code-routes";
 import { cloudResourcePageHref } from "../../contracts/resource-pages";
 import { sql } from "../../runtime/clients";
 import { auth, getDateConfig, getLocale, isAppSessionActor } from "../../server";
+import { readCodeOwnerAccount } from "../../server/code-owner-account";
 import { CORE_SETTINGS } from "../../services/settings/core-settings";
 import { type CodePeopleViewer, codePersonName, secretSetter, visiblePersonIds } from "../../shared/code-people";
 import { visiblePanelProviders } from "../app-navigation";
@@ -33,6 +34,7 @@ import {
   type CodePageDiff,
   type CodePageEvent,
   type CodePageInvoke,
+  type CodePageLatestRun,
   type CodePagePerson,
   type CodePageReady,
   type CodePageRefusal,
@@ -268,7 +270,8 @@ export const describeOperations = async (
           : undefined;
       // Hints carry no input/result. Templates requiring values use the same localized title with a state word.
       const done = past && !/[{}]/.test(past) ? past : `${entry.title} · ${locale.startsWith("de") ? "erledigt" : "done"}`;
-      return [operation, { title: entry.title, app: app.data.appName ?? null, running: `${entry.title} …`, done }] as const;
+      const kind = app.data.manifest.queries.some((candidate) => candidate.localId === localId) ? "query" : "action";
+      return [operation, { title: entry.title, app: app.data.appName ?? null, running: `${entry.title} …`, done, kind }] as const;
     }),
   );
   return Object.fromEntries(entries.filter((entry) => entry !== null));
@@ -367,7 +370,7 @@ const loadReady = async (
     invoke(coreQuery("code.run.list", { codeId: code.id, limit: RUN_STRIP }), RunListSchema),
     // The same answer the owner's navigation gets, so its dot and this page agree.
     invoke(coreQuery("code.attention", { owner: codeOwner }), AttentionSchema).catch(() => null),
-    // Only the next run comes from here; without it the row simply does not name one.
+    // The next and the newest run of each automation; without it the rows name neither.
     invoke(coreQuery("code.automation.list", { codeId: code.id }), AutomationListSchema).catch(() => null),
     // Personal Code writes to one chat; the page names it and lets its owner choose another one.
     codeOwner.kind === "person"
@@ -413,8 +416,10 @@ const loadReady = async (
       : null;
   // The newest run that ended; "skipped" and "cancelled" are not a run's result.
   const lastRun = runs?.find((run) => run.state === "succeeded" || run.state === "failed") ?? null;
-  // Only a failed run with a recorded target refusal raises the notice; editors read that one call once at Core.
-  const lastRefused = tab === "overview" && lastRun?.state === "failed" && lastRun.firstRefusedCallOrdinal ? lastRun : null;
+  // Only a failed run with a recorded target refusal raises the notice; editors read that one call once at Core. The
+  // rights tab marks the refused right with it.
+  const lastRefused =
+    (tab === "overview" || tab === "rights") && lastRun?.state === "failed" && lastRun.firstRefusedCallOrdinal ? lastRun : null;
   // The page shows versions in words; the source difference stays in the code tab and in `cld code diff`.
   const [runCalls, olderActive, olderSelected, lastRead] = await Promise.all([
     selectedRunId ? loadCodeRunCallsForDetail(invoke, code.id, selectedRunId, getLocale(c)) : Promise.resolve(null),
@@ -547,6 +552,12 @@ const loadReady = async (
   const nextRunStates = new Map(
     automationResult?.ok ? automationResult.data.data.items.map((item) => [item.entrypoint, item.nextRunState]) : [],
   );
+  // Each automation's newest run as Core counts it, not only among the runs this page loaded (a frequent automation
+  // fills those, a weekly one would read as "none yet").
+  const latestRuns = new Map(automationResult?.ok ? automationResult.data.data.items.map((item) => [item.entrypoint, item.lastRun]) : []);
+  // Null: it never ran. An automation Core did not list (or no answer at all) is not known.
+  const latestRunOf = (entrypoint: string): CodePageLatestRun | null | "unavailable" =>
+    latestRuns.has(entrypoint) ? (latestRuns.get(entrypoint) ?? null) : "unavailable";
   const lastRunOf = (entrypoint: string) =>
     runs?.find((run) => run.entrypoint === entrypoint && run.state !== "skipped" && run.state !== "cancelled") ?? null;
   const defaultTimeZone = c.get("settings")?.app?.timezone ?? CORE_SETTINGS["app.timezone"].default;
@@ -578,6 +589,7 @@ const loadReady = async (
       ...(entry.at === undefined ? {} : { at: entry.at, timeZone: entry.timeZone ?? defaultTimeZone }),
       isNew: isNew(entry.entrypoint),
       lastRun: lastRunOf(entry.entrypoint),
+      latestRun: isNew(entry.entrypoint) ? null : latestRunOf(entry.entrypoint),
       nextRunAt: isNew(entry.entrypoint) ? null : (nextRuns.get(entry.entrypoint) ?? null),
       nextRunState: isNew(entry.entrypoint)
         ? "none"
@@ -688,6 +700,12 @@ const loadReady = async (
     ? { version: selectedVersion, comparison: null, staleComparison: false, internet: null, files: [], permissions: [] }
     : null;
   const secrets = (tab === "secrets" || tab === "rights") && code.permission === "editor" ? await loadSecrets() : null;
+  // "Give access" on the rights tab proposes the Code account in the refused target's access dialog. At most one Core
+  // lookup per page: only a person who manages the owner, only for a target refusal; a failure offers the handle.
+  const account =
+    tab === "rights" && code.permission === "editor" && options.canManageOwner && ownerRef && refusal?.call?.target
+      ? await readCodeOwnerAccount(ownerRef, callerOf(c)).catch(() => null)
+      : undefined;
 
   // The Code in words: Core's read models carry every sentence the page shows about versions, runs and effects.
   const proposalReceipt =
@@ -874,6 +892,7 @@ const loadReady = async (
         : undefined,
     fileCount: activeManifest?.fileCount ?? null,
     failures: recentFailures(runs, Boolean(runsResult.ok && runsResult.data.data.nextCursor), new Date()),
+    ...(account === undefined ? {} : { account }),
     recentReaders,
     ...(chatBinding === undefined ? {} : { chatBinding }),
   };
