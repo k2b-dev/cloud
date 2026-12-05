@@ -2,6 +2,7 @@ import { aiConversations, isCloudAiFirecrawlConfigured, isConversationResourceCu
 import {
   type AuthContext,
   auth,
+  CodeOverviewError,
   err,
   fail,
   getLocale,
@@ -13,6 +14,7 @@ import {
   setRequestTimeout,
   v,
 } from "@k2b/cloud/server";
+import { getLocalizedRuntimeContext } from "@k2b/cloud/ssr/runtime";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -20,6 +22,7 @@ import { chatCodeApi } from "../chat-code/api";
 import { loadAssistantChatContextSnapshot, loadAssistantChatSources } from "../chat-context";
 import { SaveChatWorkspaceSchema } from "../chat-workspace";
 import { loadAssistantChatWorkspace, saveAssistantChatWorkspace } from "../chat-workspace-service";
+import { loadCodeStats, loadManagedCodePage } from "../code-list";
 import { catalogPerApp } from "../code-place";
 import { loadAssistantProjectContextSnapshot } from "../project-context";
 import { loadAssistantSidebarSnapshot, openQuestionsCaller, placeAppsFromCatalog } from "../sidebar";
@@ -54,6 +57,28 @@ const app = new Hono<AuthContext>()
   .use("*", auth.requireRole("authenticated"))
   .use("*", auth.requireUser())
   .route("/chat-code", chatCodeApi)
+  // Gustav › Code on v2: further pages of Code the person manages, and the stats of a further page of their own Code.
+  .get("/code-list/managed", v("query", z.object({ cursor: z.string().min(1).max(2_048).optional() })), async (c) => {
+    try {
+      const page = await loadManagedCodePage(
+        openQuestionsCaller(c),
+        catalogPerApp(getLocale(c), auth.getAuthority(c)),
+        getLocalizedRuntimeContext(c).apps,
+        getTimeZone(c),
+        c.req.valid("query").cursor,
+      );
+      return respond(c, ok(page));
+    } catch (error) {
+      // Core's overview names a bad cursor and its rate limit; anything else is "not now", and the list offers to retry.
+      if (error instanceof CodeOverviewError && error.status === 400) return respond(c, fail(err.badInput("Invalid cursor")));
+      if (error instanceof CodeOverviewError && error.status === 429) return respond(c, fail(err.tooManyRequests()));
+      return respond(c, fail(err.unavailable("Code you manage could not be loaded. Try again.")));
+    }
+  })
+  // A read sent as POST for its list of ids: a read-only credential may send it.
+  .post("/code-list/stats", auth.readOnly, v("json", z.object({ codeIds: z.array(z.string().min(1).max(64)).min(1).max(50) })), async (c) =>
+    respond(c, ok(await loadCodeStats(openQuestionsCaller(c), c.req.valid("json").codeIds, getTimeZone(c)))),
+  )
   .get("/workspace/sidebar", async (c) => {
     const user = actorUser(c);
     if (!user) return respond(c, fail(err.forbidden("Assistant requires a user-backed actor")));

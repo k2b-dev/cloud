@@ -624,13 +624,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           }}
         </For>
       </div>
-      <div class="sq-acc">
-        <b>
-          <Icon name="eye" />
-          {t().readOnlyTitle}
-        </b>
-        {t().readOnlyText({ base: props.data.baseName, tables: props.data.tables.length })}
-      </div>
     </div>
   );
 
@@ -646,7 +639,8 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     { label: t().delete, icon: "trash", danger: true, onClick: () => void forget(item) },
   ];
 
-  const savedPane = () => (
+  /** In the phone's sheet the sheet's own line says "only for you", so the list does not say it again at its end. */
+  const savedPane = (sheet: boolean) => (
     <div class="sq-hist">
       <Show
         when={saved().length > 0}
@@ -710,12 +704,14 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             </Button>
           </div>
         </Show>
-        <div class="sq-acc">
-          <b>
-            <Icon name="lock" />
-            {t().savedOnlyYou}
-          </b>
-        </div>
+        {sheet ? null : (
+          <div class="sq-acc">
+            <b>
+              <Icon name="lock" />
+              {t().savedOnlyYou}
+            </b>
+          </div>
+        )}
       </Show>
     </div>
   );
@@ -754,7 +750,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     </div>
   );
 
-  const pane = (which: Side) => (which === "tables" ? tablesPane() : which === "saved" ? savedPane() : historyPane());
+  const pane = (which: Side, sheet = false) => (which === "tables" ? tablesPane() : which === "saved" ? savedPane(sheet) : historyPane());
   const sideTitle = (which: Side) => (which === "tables" ? t().tables : which === "saved" ? t().saved : t().history);
 
   return (
@@ -809,7 +805,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         foot={null}
       >
         <div class="sq-sheet">
-          <Show when={props.phoneSide}>{(which) => pane(which())}</Show>
+          <Show when={props.phoneSide}>{(which) => pane(which(), true)}</Show>
         </div>
       </Dialog>
       <Dialog

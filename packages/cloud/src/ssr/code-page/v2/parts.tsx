@@ -89,7 +89,7 @@ export const runDuration = (run: Pick<CodePageRun, "startedAt" | "endedAt">, loc
 /** "29.11. 8:00": a run's day and time, short, as every row writes it. */
 export const runWhen = (iso: string, text: CodeProjectText) => `${text.day(iso)} ${text.time(iso)}`;
 
-/** One run as a 32 px row: the same row in the list, in the overview's last runs and nowhere bigger. */
+/** One run as a 32 px row in the Runs list (the overview's last runs have rows of their own, `.cp-orr`). */
 export function RunRow(props: { run: CodePageRun; href: string; current?: boolean; text: CodeProjectText }) {
   const v = props.text.v;
   const word = () => runWord(props.run.state, v());
@@ -115,3 +115,11 @@ export function RunRow(props: { run: CodePageRun; href: string; current?: boolea
     </a>
   );
 }
+
+/** "heute 8:00", "gestern 8:00", "02.12. 8:00": a moment as the mockup writes the newest failure and each last run. */
+export const dayTime = (iso: string, now: string, text: CodeProjectText) => {
+  const v = text.v();
+  const yesterday = text.day(new Date(Date.parse(now) - 86_400_000).toISOString());
+  const day = text.today(iso) ? v.chartToday : text.day(iso) === yesterday ? v.yesterday : text.day(iso);
+  return `${day} ${text.time(iso)}`;
+};

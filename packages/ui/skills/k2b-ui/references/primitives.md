@@ -756,7 +756,8 @@ changed label, count or action. Every entry, a head too, is an item of the list 
 A table ported from a mockup keeps its own `<table>` markup and puts `VirtualTableBody` where its `<tbody>` stood: the same
 engine, `items`, `rowKey`, `columns`, `estimate(item)` in px (drawn rows are measured), `restoreKey`, and `row={(item, index) => <tr>…</tr>}`
 (exactly one `<tr>`; a group head is an item of its own). The table needs `table-layout: fixed` with widths on its head cells and no
-vertical `border-spacing`. Loading more stays the app's: its "N more" row goes in a second `<tbody>`.
+vertical `border-spacing`. Loading more stays the app's: its "N more" row goes in a second `<tbody>`. To come back past the server's
+page after a reload or Back, the app reads the rows it held again and passes `loading` meanwhile; the body then restores its offset.
 
 Table selection covers loaded rows only; selecting all loaded rows leaves a mixed header while another page exists.
 
@@ -797,14 +798,15 @@ with the quiet line, the column head with the clear one). A column: `title`, `ce
 returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
 with `select`; text top-aligned, the checkbox centred), `align: "end"` for
 numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
-never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (one text column may take 3
-lines; no two-line maximum prop), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
+never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (a text column
+breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
 page itself if it needs one. The last column takes the rest, unless one
 column has `rest` (the name, so a quiet "Geändert" after it keeps its
-width at the end); then every other column keeps its width, the rest
+width at the end) or, without one, a column has `wrap` (the first such
+column takes the rest, so its text needs few lines); then every other column keeps its width, the rest
 column's own `width` is its least, and a place narrower than all widths
 together scrolls sideways instead of squeezing a column. Chips,
 `Progress`, text buttons are fine in cells. `open(row) => { href } | {
@@ -1163,7 +1165,9 @@ tags can wrap. From 768 px, fields keep 36 px and 13 px text, also on touch
 screens. Compact buttons keep 28 px.
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
-  `text` (quiet, in heads and at row ends); `icon`, `avatar` (an
+  `text` (quiet, in heads and at row ends), `ai` (filled plum, a deed the
+  assistant does with the person, such as "Mit Gustav klären"; no primary,
+  so it may stand beside the page's one); `icon`, `avatar` (an
   `<Avatar {...person} decorative />`, such as the one a thread is assigned
   to; the face comes with `Avatar`, so a page without one loads none of
   it), `href` (+ `onNavigate`, or
@@ -1270,6 +1274,11 @@ screens. Compact buttons keep 28 px.
   `amount` is the one amount of a dialog (a payment's sum): 24 px figures
   at the end of a field of 48 px at every width, the unit (`end="€"`)
   quiet in 18 px; once per dialog, other amounts keep `align="end"`.
+  `mono` sets a code value (a key, a token, a secret's name) in the
+  monospace font. `type="password"` with `reveal` adds an eye at the end
+  that shows the value as text and hides it (one name, `aria-pressed`;
+  no spell check, autocorrect or capitals while shown); each field starts
+  hidden. Add `mono` when the secret is code.
   A search the server answers takes `name` and `send={{ action, params,
   onSearch }}`: the field is its own GET form, so Enter loads `action`
   with the text and `params` (the rest of the address) also without
@@ -1897,7 +1906,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `busy` while the main action runs (a base being made): nothing closes the
   dialog, the close button included, so the result (a new page or an error)
   has a place; keep the screen's Cancel disabled as long. Say a failed
-  action in `status` (`Text tone="bad"`): it moves nothing.
+  action in `status` (`Text tone="bad"`): it moves nothing, and a long one
+  wraps as plain words do.
+  `footStart` is a quiet way to another task at the start of the foot, such
+  as a text button "Aus einer Datei" beside the buttons of "Neue Base";
+  while the status has words they take its place. The phone's sheet leaves
+  it out, so offer that task another way there.
   From the first press or key in it, a dialog keeps its top: content that
   grows (the part a choice shows) does not centre it again, it grows down.
   A dialog about one thing (a base to export, a field to change) carries

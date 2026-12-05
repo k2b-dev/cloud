@@ -198,7 +198,7 @@ place: [primitives](references/primitives.md).
    weight). An accent is colour OR weight, never both; codes use the row
    font, numbers in a column tabular, units the same size, only quiet; icons centre on
    the text. Names: free width first, then `drop` a secondary column, then wrap between words: two lines are the aim, a longer name wraps and is never cut.
-   `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap gap](references/look.md#4-rows-keep-one-height)).
+   `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap](references/look.md#4-rows-keep-one-height)).
 8. **Round is what you press; square is what structures.** Buttons, chips,
    inputs and tiles are round; panes, bands, sections, groups are square.
 9. **Lines and air give the rhythm, in two steps.** The clear line
@@ -209,8 +209,8 @@ place: [primitives](references/primitives.md).
    List group heads stay 43 px high (the normal one-line `ListGroup` box), table group heads keep their own measure; only quiet text-link actions, no button or hint inside.
    Detail sub-heads: 16 px above, 4 below. Hero padding is the primitive's (`Band` 12/12, `Figures` 16/16), as are the [section sizes](references/look.md#9-dense-not-busy). A list's head and its status row are one block with one line under it.
 
-One primary action per page: the filled `Button variant="primary"` in the
-head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with
+One primary action per page: the filled `Button variant="primary"` in the head, mirrored as `Workspace primary` so the
+phone shows it. An assistant's deed ("Mit Gustav klären") is `Button variant="ai"`, filled plum, no primary: it may stand beside it. Settings that change stored values save with
 `UnsavedBar` (a `createDraft`; it shows only while something changed). A form that makes something new has "Save" as
 the one primary in its pane's `foot`: a bar at its end, and with `footFixed` fixed at the bottom on the phone, where
 `Workspace primary` then does not float. An open dialog or sheet has its own one primary path: alternatives that change the form use `Choice` at the top; others a quiet footer `Menu`. Never tabs inside a dialog ([details](references/primitives.md#overlays-dialog-menu-popover-toast)).

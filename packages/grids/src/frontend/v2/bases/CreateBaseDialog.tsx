@@ -3,6 +3,7 @@ import { createEffect, createSignal, For, on, Show } from "solid-js";
 import { BASE_CREATE_MS, BASE_CREATE_WAIT_MS } from "../../../v2/create-budget";
 import { AVAILABLE_TEMPLATE_IDS, type TemplateSummary } from "../../../v2/templates/summaries";
 import { v2Paths } from "../paths";
+import { transferMessages } from "../transfer/messages";
 import { basesApi } from "./api";
 import { baseColor } from "./identity";
 import { basesMessages } from "./messages";
@@ -48,6 +49,8 @@ export default function CreateBaseDialog(props: {
   onOpenChange: (open: boolean) => void;
   templates: readonly TemplateSummary[];
   template?: string;
+  /** "Aus einer Datei" at the start of the foot: closes this dialog and starts a new base from a file. */
+  onFromFile?: () => void;
 }) {
   const locale = useLocale();
   const phone = usePhone();
@@ -153,6 +156,21 @@ export default function CreateBaseDialog(props: {
       busy={saving()}
       status={slow() ? <Text>{t().createSlow}</Text> : failed() ? <Text tone="bad">{failed()}</Text> : undefined}
       wide
+      footStart={
+        props.onFromFile && (
+          <Button
+            variant="text"
+            icon="file-import"
+            disabled={saving()}
+            onClick={() => {
+              props.onOpenChange(false);
+              props.onFromFile?.();
+            }}
+          >
+            {transferMessages.resolve([locale()]).t.fromFile}
+          </Button>
+        )
+      }
       foot={
         <>
           <Button disabled={saving()} onClick={() => props.onOpenChange(false)}>

@@ -2,6 +2,7 @@ import { protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
 import { Button, Canvas, Check, createDraft, Dialog, Field as FieldOf, Input, Menu, Pane, Select, UnsavedBar, useLocale } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { TableRules } from "../../../engine/model";
+import type { TableRetention } from "../../../v2/retention-contracts";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
@@ -18,6 +19,7 @@ import {
   ruleNames,
   withoutKeyRule,
 } from "./key-rules-model";
+import RetentionSection from "./RetentionSection.port";
 import { rulesApi } from "./rules-api";
 import { type Counted, rulesMessages } from "./rules-messages";
 import {
@@ -45,6 +47,8 @@ export type RulesScreenProps = {
   rules: TableRules;
   /** The number the next finalised record takes; null where the table does not finalise or the viewer may not write. */
   nextNumber: string | null;
+  retention: TableRetention | null;
+  editable: boolean;
   liveCursor?: string;
 };
 
@@ -300,9 +304,10 @@ export default function RulesScreen(props: RulesScreenProps) {
 
   const title = () => tv().configTitle({ table: props.config.name });
   const id = (part: string) => `gr-${props.config.id}-${part}`;
+  const [retentionBusy, setRetentionBusy] = createSignal(false);
   /** A rule of any kind is in the making: no other one opens until it is saved or cancelled. */
   const locked = () => editing() !== undefined || keyEditing() !== undefined || saving();
-  const busy = () => locked() || draft.dirty();
+  const busy = () => locked() || draft.dirty() || retentionBusy();
   /** The head's "Regel", where a new rule was started: the focus goes back there once the rule is saved or cancelled. */
   const focusAdd = () => document.getElementById(id("add"))?.querySelector<HTMLElement>("button")?.focus();
   const ruleCount = () => checks().length + keyCount("unique") + keyCount("noOverlap");
@@ -744,6 +749,13 @@ export default function RulesScreen(props: RulesScreenProps) {
                     </Show>
                   </div>
                 </section>
+                <RetentionSection
+                  base={props.base.id}
+                  table={props.config.id}
+                  initial={props.retention}
+                  editable={props.editable}
+                  onBusy={setRetentionBusy}
+                />
               </div>
             </div>
           </div>
