@@ -1,5 +1,6 @@
 import { codePageFixture } from "./code-page.fixture";
 import type { CodePageAutomation, CodePageData } from "./data";
+import { linkedRoutes } from "./launch";
 
 export const HEAD_STATES = [
   "page",
@@ -188,6 +189,10 @@ export function headActionFixture(name: HeadState, locale = "de"): CodePageData 
     state.automations = null;
     state.pages = null;
   }
+  // The route URLs for these routes, as the loader projects them for a signed-in member.
+  state.routeLinks = state.automations
+    ? { base: `/code/${state.code.id}`, items: linkedRoutes(state.code.id, state.automations) }
+    : undefined;
   if (name === "loading") return { ...data, state: { kind: "loading" } };
   return data;
 }

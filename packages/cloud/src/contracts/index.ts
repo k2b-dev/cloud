@@ -21,8 +21,10 @@ export * from "./code-read-model";
 export {
   type CodePageLinks,
   CodePageLinksSchema,
+  type CodePageViewer,
   type CodeRoute,
   CodeRouteSchema,
+  canDescribeCodePages,
   codeOwnPath,
   codeRouteHref,
   matchCodeRoute,

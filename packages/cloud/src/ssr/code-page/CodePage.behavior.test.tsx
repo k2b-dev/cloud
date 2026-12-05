@@ -7,6 +7,7 @@ import { capabilityResultSchema } from "../../contracts/capabilities";
 import type { CodeLiveFeed } from "./CodeLiveStrip";
 import { codePageFixture } from "./code-page.fixture";
 import { headActionFixture } from "./head-action.fixture";
+import { linkedRoutes } from "./launch";
 
 const load = async () => {
   const dom = createDomTestHarness();
@@ -199,7 +200,8 @@ test.skipIf(isServer)("“Copy URL” copies a route under /code/ as a route of 
   });
   const automations = [route("import", "POST", "/code/import"), route("odd", "POST", "/../x")];
   const written: string[] = [];
-  const page = mount({ ...base, state: { ...base.state, automations } });
+  const routeLinks = { base: `/code/${base.state.code.id}`, items: linkedRoutes(base.state.code.id, automations) };
+  const page = mount({ ...base, state: { ...base.state, automations, routeLinks } });
   Object.defineProperty(globalThis.navigator, "clipboard", {
     configurable: true,
     value: { writeText: async (value: string) => void written.push(value) },

@@ -2,7 +2,7 @@ import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { useToast, VisuallyHidden } from "@k2b/ui/v2";
 import { For, Match, Show, Switch } from "solid-js";
 import type { CodePageAutomation, CodePageReady } from "../data";
-import { opensPage, pagesReachable, routeHref, routeTitle } from "../launch";
+import { opensPage, pagesReachable, routeTitle } from "../launch";
 import type { CodeProjectText } from "./CodeProject";
 import { copyText, Empty } from "./parts";
 
@@ -27,6 +27,8 @@ export function CodeRouteTable(props: { state: CodePageReady; text: CodeProjectT
   const v = props.text.v;
   const t = props.text.t;
   const toast = useToast();
+  // Route URLs come only from the server's projection (`routeLinks`); the browser does not build them.
+  const links = () => new Map((props.state.routeLinks?.items ?? []).map((item) => [item.entrypoint, item.href]));
   return (
     <table class="cp-t">
       <thead>
@@ -55,7 +57,7 @@ export function CodeRouteTable(props: { state: CodePageReady; text: CodeProjectT
                       {v().open}
                     </a>
                   </Show>
-                  <Show when={routeHref(props.state.code.id, automation)}>
+                  <Show when={links().get(automation.entrypoint)}>
                     {(href) => (
                       <button
                         type="button"

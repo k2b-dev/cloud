@@ -8,7 +8,7 @@ import { RunNow } from "./CodeLaunch";
 import { type CodeLive, CodeLiveStrip, EffectRows } from "./CodeLiveStrip";
 import { CodeVersionApproval } from "./CodeVersionApproval";
 import type { CodePageAutomation, CodePageData, CodePageReady } from "./data";
-import { opensPage, pagesReachable, routeHref, routeTitle, timing } from "./launch";
+import { opensPage, pagesReachable, routeTitle, timing } from "./launch";
 import { Island, iconClass, ModelMark, type PageText, personal, Row, runStatus, Status, sentence, splitRow, withQuery } from "./page-kit";
 import type { CodeRunAction } from "./run-action";
 
@@ -405,6 +405,8 @@ function MayDo(props: { data: CodePageData; state: CodePageReady; text: PageText
 /** Pages and addresses only when the automation has some (Mockup PAGES). */
 function Pages(props: { state: CodePageReady; text: PageText }) {
   const t = props.text.t;
+  // Only the URLs the server projected for this viewer (Core's page-link rule); the browser never builds one itself.
+  const links = () => new Map((props.state.routeLinks?.items ?? []).map((item) => [item.entrypoint, item.href]));
   const routes = () =>
     [...(props.state.automations ?? [])]
       .filter((automation) => automation.kind === "route" && automation.route)
@@ -443,7 +445,7 @@ function Pages(props: { state: CodePageReady; text: PageText }) {
                         {t().launchOpen}
                       </ButtonLink>
                     </Show>
-                    <Show when={routeHref(props.state.code.id, automation)}>
+                    <Show when={links().get(automation.entrypoint)}>
                       {(href) => (
                         <Button
                           type="button"

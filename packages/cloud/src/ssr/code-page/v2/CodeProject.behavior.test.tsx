@@ -4,6 +4,7 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../ui/test/dom";
 import { capabilityResultSchema } from "../../../contracts/capabilities";
 import { codePageFixture } from "../code-page.fixture";
+import { linkedRoutes } from "../launch";
 
 const load = async () => {
   const dom = createDomTestHarness();
@@ -274,6 +275,7 @@ test.skipIf(isServer)("“Copy URL” copies a route under /code/ as a route of 
     lastRun: null,
   });
   const automations = [route("import", "POST", "/code/import"), route("odd", "POST", "/../x")];
+  const routeLinks = { base: `/code/${base.state.code.id}`, items: linkedRoutes(base.state.code.id, automations) };
   const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
   delegateEvents(["click"]);
   const dispose = render(
@@ -281,7 +283,7 @@ test.skipIf(isServer)("“Copy URL” copies a route under /code/ as a route of 
       createComponent(LocaleProvider, {
         locale: "en",
         get children() {
-          return createComponent(CodeProject, { data: { ...base, state: { ...base.state, automations } } });
+          return createComponent(CodeProject, { data: { ...base, state: { ...base.state, automations, routeLinks } } });
         },
       }),
     dom.root,

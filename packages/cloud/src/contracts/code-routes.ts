@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UserProfile } from "./shared";
 
 /** Literal, segment-based route grammar shared by checker, Core and SDK. Declaration order wins. */
 export const CodeRouteSchema = z
@@ -96,3 +97,21 @@ export const CodePageLinksSchema = z
   })
   .strict();
 export type CodePageLinks = z.infer<typeof CodePageLinksSchema>;
+
+/** A current Code read's person and permission, including batched reads without a synthetic session. */
+export type CodePageViewer = {
+  codeId: string;
+  person: { id: string; profile: UserProfile } | null;
+  permission: "editor" | "reader" | null;
+};
+/**
+ * Who may be given a Code's route URLs: page links, download links and copyable URLs alike. The page-link selection:
+ * a signed-in person with a user profile and the needed permission on this Code. Core's page projection and the
+ * Code page share this rule; background recipient selection uses it with "editor".
+ */
+export const canDescribeCodePages = (
+  viewer: CodePageViewer | null | undefined,
+  minimumPermission: "editor" | "reader" = "reader",
+): boolean =>
+  viewer?.person?.profile === "user" &&
+  (viewer.permission === "editor" || (minimumPermission === "reader" && viewer.permission === "reader"));

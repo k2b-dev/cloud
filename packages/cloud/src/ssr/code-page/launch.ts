@@ -7,6 +7,19 @@ import { describeCodeTiming } from "./schedule";
 export const opensPage = (automation: CodePageAutomation): boolean => !automation.isNew && !!automation.pageLink;
 export const launchPages = (state: CodePageReady) => state.pages?.pages ?? [];
 
+/**
+ * The route URLs the server may hand this viewer: one per route of the running version. Pages open through Core's own
+ * page links. The caller checks `canDescribeCodePages` first; the browser never builds a route URL itself.
+ */
+export const linkedRoutes = (codeId: string, automations: CodePageAutomation[]) =>
+  automations
+    .filter((automation) => automation.kind === "route" && automation.route && !automation.isNew)
+    .flatMap((automation) => {
+      const href = routeHref(codeId, automation);
+      // A route whose URL cannot be built is listed without one; it never takes the page down.
+      return href ? [{ entrypoint: automation.entrypoint, href }] : [];
+    });
+
 /** Route availability is independent of a manual automation pause. Revocation always closes pages. */
 export const pagesReachable = (state: CodePageReady): boolean =>
   !!state.active &&
@@ -24,8 +37,11 @@ export const pageTitle = (page: CodePageLinks["pages"][number], text: Pick<PageT
 export const routeTitle = (automation: CodePageAutomation, text: Pick<PageText, "t">) =>
   automation.pageLink ? pageTitle(automation.pageLink, text) : (automation.title ?? automation.route!.path);
 
-/** A route's URL under its Code (`/code/import` is a route of that name). Null when the path cannot be built. */
-export const routeHref = (codeId: string, automation: CodePageAutomation) => codeRouteHref(codeId, automation.route!.path);
+/**
+ * A route's URL under its Code. The checked path is always relative to the Code (`/code/import` is a route of that
+ * name, not another address), so it is appended, never resolved. Null when the path cannot be built.
+ */
+export const routeHref = (codeId: string, automation: CodePageAutomation): string | null => codeRouteHref(codeId, automation.route!.path);
 
 /** When an automation runs, in words: the read model's sentence, else the schedule, never its stable name. */
 export const timing = (automation: CodePageAutomation, text: PageText): string => {
