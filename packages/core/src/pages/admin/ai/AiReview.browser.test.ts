@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { echoGroups } from "../head-rule.test-fixture";
 import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
 import { aiFixtureCatalog } from "./AiArea.fixture-data";
 
@@ -93,6 +94,7 @@ test("classes, providers and budgets keep the v2 rules at every width, with no l
     "sec=classes",
     "sec=classes&slot=fast",
     "sec=classes&state=empty",
+    "sec=classes&state=unassigned",
     "sec=providers",
     "sec=providers&p=cortecs",
     "sec=providers&p=cortecs&m=gpt-oss-120b",
@@ -111,11 +113,23 @@ test("classes, providers and budgets keep the v2 rules at every width, with no l
       // The v1 person picker, emoji picker and the people's model card stand in for missing v2 parts (k2b-ui gaps).
       const problems = (await measureV2Layout(page, { root: "main.k2-ui", skip: ".k2b-field, [data-ai-model-card]" })).problems;
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
+      expect({ path, width, echoes: await echoGroups(page) }).toEqual({ path, width, echoes: [] });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
   expect(errors).toEqual([]);
 }, 300_000);
+
+test("a class without a model says Missing at its row; no line above the list repeats what the rows show", async () => {
+  await goto("sec=classes&state=unassigned");
+  const table = await main().getByRole("table").first().innerText();
+  // Maximum is empty and people get Thorough instead; a tool that is off stays a quiet "Off"
+  expect(table).toContain("Missing · uses Thorough");
+  expect(await main().innerText()).not.toMatch(/of 4 classes|Off:/);
+  await goto("sec=providers");
+  expect(await main().innerText()).not.toMatch(/providers connected/);
+  expect(errors).toEqual([]);
+});
 
 // k2b-ui gap: virtual Table (MW, #4211); until it lands a list that can grow shows its first 100 rows and a search.
 test("a provider with 1,000 models is ready at once with its first 100, a search in the address, and every model reachable", async () => {
