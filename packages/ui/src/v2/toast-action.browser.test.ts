@@ -175,7 +175,7 @@ for (const width of [1440, 390])
       await page.clock.runFor(6_000);
       await report.waitFor({ state: "detached" });
       await page.clock.runFor(60_000);
-      expect(await kept.isVisible()).toBe(true);
+      await kept.waitFor({ state: "visible" });
 
       // keys alone: F6 from the page reaches the kept toast, Escape closes it and runs nothing
       await page.getByRole("button", { name: "Verschieben" }).focus();
