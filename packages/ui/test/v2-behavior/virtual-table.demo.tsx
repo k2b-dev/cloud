@@ -47,7 +47,8 @@ export const Demo = () => {
                 <td colSpan={2}>{item().group}</td>
               </tr>
             ) : (
-              <tr>
+              // records from the 40th on carry a mark, so a test can draw them taller than their estimate
+              <tr data-late={item().n >= 40 ? "" : undefined}>
                 {/* before the link a control out of the Tab sequence, after it one in an inert part: Tab passes both */}
                 <td>
                   <button type="button" tabindex="-1">

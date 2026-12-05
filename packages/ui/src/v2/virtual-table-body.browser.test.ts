@@ -28,17 +28,26 @@ afterAll(async () => {
   await browser?.close();
 });
 
-/** The page as the server drew it, then mounted; `widths` are its head cells' widths in the server's page. */
-const open = async (width: number, css = appCss) => {
+/**
+ * The page as the server drew it, then mounted; `widths` are its head cells' widths in the server's page. `place` is a
+ * place stored under the demo's `restoreKey` before it mounts, as a reload finds it; the page has an origin of its own
+ * for session storage.
+ */
+const open = async (width: number, css = appCss, place?: { offset: number; count: number }) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const warnings: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "warning" && message.text().startsWith("VirtualTableBody:")) warnings.push(message.text());
   });
-  await page.setContent(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${v2Css}${css}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
-  );
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${v2Css}${css}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`;
+  await page.route("http://virtual-table.test/", (route) => route.fulfill({ contentType: "text/html", body: html }));
+  await page.goto("http://virtual-table.test/");
+  if (place)
+    await page.evaluate((stored) => {
+      sessionStorage.setItem("k2-virtual:virtual-table-demo", JSON.stringify(stored));
+      sessionStorage.setItem("k2-virtual", JSON.stringify(["virtual-table-demo"]));
+    }, place);
   await settled(page);
   const widths = await headWidths(page);
   await page.addScriptTag({ content: client });
@@ -114,6 +123,31 @@ for (const width of [1440, 390])
       await page.getByRole("button", { name: "More", exact: true }).waitFor();
       expect(errors).toEqual([]);
       expect(page.warnings).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+// Only the first view is measured when a reload comes back to its place: the rows after it stand at their estimates.
+// Records from the 40th on are drawn 88 px high against an estimate of 44, so the place lies beyond the end as
+// estimated; the list goes there once the rows on the way are measured, instead of stopping at that end.
+for (const width of [1440, 390])
+  test(`${width}: a place beyond the estimated end of rows taller than their estimate is reached after a reload`, async () => {
+    const page = await open(width, `${appCss}.vt tr[data-late] td{height:88px}`, { offset: 6400, count: 101 });
+    const errors = pageErrors(page);
+    try {
+      await settled(page);
+      const place = await page.locator(".vt-scroll").evaluate((element) => ({
+        top: element.scrollTop,
+        drawn: [...element.querySelectorAll<HTMLElement>("tr[data-virtual-key]")].some((row) => {
+          const box = row.getBoundingClientRect();
+          const view = element.getBoundingClientRect();
+          return box.bottom > view.top && box.top < view.bottom;
+        }),
+      }));
+      expect(place).toEqual({ top: 6400, drawn: true });
+      expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
+      expect(errors).toEqual([]);
     } finally {
       await page.close();
     }
