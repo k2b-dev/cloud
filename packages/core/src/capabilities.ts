@@ -72,7 +72,7 @@ import { codeReadModelQueries } from "./code/read-model/capabilities";
 import { readCodeReview } from "./code/review";
 import { CodeReviewInputSchema, CodeReviewSchema } from "./code/review-contracts";
 import { codeReviewEvents, readableCodePrincipals } from "./code/review-events";
-import { codeRunCountContracts, countCodeEntrypointRuns, countCodeRunFailures } from "./code/run-counts";
+import { codeRunCountContracts, countCodeRouteRuns, countCodeRunFailures } from "./code/run-counts";
 import { startCodeRun } from "./code/scheduling";
 import { codeSchedulingContracts } from "./code/scheduling-contracts";
 import { codeSecretContracts } from "./code/secret-contracts";
@@ -872,13 +872,13 @@ export const aiCapabilities = defineCapabilities({
       code: false,
       run: (input, context) => runCodeQuery(context, (ctx) => countCodeRunFailures(input, ctx)),
     },
-    "code.run.entrypoints": {
+    "code.run.routes": {
       title: "Count a Code's route calls",
       description: "Count HTTP route calls and failures over at most 7 rolling days for the running version, or newest before activation.",
-      ...codeRunCountContracts.entrypoints,
+      ...codeRunCountContracts.routes,
       openWorld: false,
       code: false,
-      run: (input, context) => runCodeQuery(context, (ctx) => countCodeEntrypointRuns(input, ctx)),
+      run: (input, context) => runCodeQuery(context, (ctx) => countCodeRouteRuns(input, ctx)),
     },
     "code.run.days": {
       title: "Count a Code's runs per day",

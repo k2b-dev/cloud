@@ -392,7 +392,7 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           description: "Zählt fehlgeschlagene und abgebrochene Läufe der letzten höchstens 7 Tage mit dem neuesten Fehler im Zeitraum.",
           input: { codeId: "Code-ID.", days: "Zurückliegende Tage mit jeweils 24 Stunden, höchstens 7." },
         },
-        "code.run.entrypoints": {
+        "code.run.routes": {
           title: "Routen-Aufrufe eines Codes zählen",
           description:
             "Zählt HTTP-Aufrufe und Fehler der letzten höchstens 7 Tage je Route der laufenden Version, vor Aktivierung der neuesten Version.",

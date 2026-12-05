@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
+import { CAPABILITY_MAX_RESULT_BYTES } from "@k2b/cloud/contracts";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../capabilities";
@@ -11,7 +12,15 @@ import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import type { CodeContext } from "./access";
 import type { Code, CodeRun } from "./contracts";
-import { codeRunCountContracts, countCodeEntrypointRuns, countCodeRunFailures, queryCodeRunFailures } from "./run-counts";
+import {
+  CODE_ROUTE_COUNT_ITEMS,
+  codeRouteRunCountsQuery,
+  codeRunCountContracts,
+  codeRunFailuresQuery,
+  countCodeRouteRuns,
+  countCodeRunFailures,
+  queryCodeRunFailures,
+} from "./run-counts";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { addCodeShare, createCode, createCodeVersion, readCode } from "./store";
 
@@ -112,7 +121,7 @@ databaseSuite()("Code failure and route counts", () => {
       return definition.default;
     });
     code = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Route counts" }, ctx());
-    // Duplicate names cannot multiply counts; the result is bounded by the manifest, not by historical run names.
+    // Duplicate names cannot multiply counts; historical run names cannot introduce routes.
     versionId = (await version(code.id, [route("page"), route("page"), route("unused"), { kind: "manual", entrypoint: "daily" }])).id;
     await addCodeShare(code.id, { type: "user", userId: ids.reader }, "reader", ctx());
     await run("failed", "2026-10-24T11:59:59.999Z"); // Outside the seven-day window.
@@ -160,11 +169,12 @@ databaseSuite()("Code failure and route counts", () => {
         { entrypoint: "page", calls: 8, failed: 3 },
         { entrypoint: "unused", calls: 0, failed: 0 },
       ],
+      truncated: false,
     };
-    const result = await aiCapabilities.queries["code.run.entrypoints"].run({ codeId: code.id, days: 7 }, queryContext(ctx(ids.reader)));
+    const result = await aiCapabilities.queries["code.run.routes"].run({ codeId: code.id, days: 7 }, queryContext(ctx(ids.reader)));
     expect(result).toMatchObject({ ok: true, data: { data: expected } });
-    expect(codeRunCountContracts.entrypoints.data.parse(await countCodeEntrypointRuns({ codeId: code.id }, ctx()))).toEqual(expected);
-    expect((await countCodeEntrypointRuns({ codeId: code.id, days: 1 }, ctx())).items[0]).toEqual({
+    expect(codeRunCountContracts.routes.data.parse(await countCodeRouteRuns({ codeId: code.id }, ctx()))).toEqual(expected);
+    expect((await countCodeRouteRuns({ codeId: code.id, days: 1 }, ctx())).items[0]).toEqual({
       entrypoint: "page",
       calls: 5,
       failed: 1,
@@ -175,9 +185,9 @@ databaseSuite()("Code failure and route counts", () => {
     const proposal = await version(code.id, [route("proposal")], versionId);
     await sql`UPDATE code.codes SET active_version_id=${versionId}::uuid,state='paused' WHERE id=${code.id}`;
     try {
-      expect((await countCodeEntrypointRuns({ codeId: code.id }, ctx())).items.map((item) => item.entrypoint)).toEqual(["page", "unused"]);
+      expect((await countCodeRouteRuns({ codeId: code.id }, ctx())).items.map((item) => item.entrypoint)).toEqual(["page", "unused"]);
       await sql`UPDATE code.codes SET active_version_id=NULL,state='draft' WHERE id=${code.id}`;
-      expect((await countCodeEntrypointRuns({ codeId: code.id }, ctx())).items).toEqual([{ entrypoint: "proposal", calls: 0, failed: 0 }]);
+      expect((await countCodeRouteRuns({ codeId: code.id }, ctx())).items).toEqual([{ entrypoint: "proposal", calls: 0, failed: 0 }]);
     } finally {
       // Other tests keep using the original fixture; versions are immutable.
       await sql`UPDATE code.codes SET active_version_id=${versionId}::uuid,state='active' WHERE id=${code.id}`;
@@ -188,16 +198,59 @@ databaseSuite()("Code failure and route counts", () => {
   test("returns empty counts without versions or runs, and tolerates a legacy manifest without entrypoints", async () => {
     const empty = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Empty" }, ctx());
     expect(await countCodeRunFailures({ codeId: empty.id }, ctx())).toEqual({ failed: 0, latestFailure: null });
-    expect(await countCodeEntrypointRuns({ codeId: empty.id }, ctx())).toEqual({ items: [] });
+    expect(await countCodeRouteRuns({ codeId: empty.id }, ctx())).toEqual({ items: [], truncated: false });
     await createCodeVersion(
       { codeId: empty.id, sourceFiles: { "code.ts": "export {};" }, bundle: "export {};", manifest: {}, baseVersionId: null },
       ctx(),
     );
-    expect(await countCodeEntrypointRuns({ codeId: empty.id }, ctx())).toEqual({ items: [] });
+    expect(await countCodeRouteRuns({ codeId: empty.id }, ctx())).toEqual({ items: [], truncated: false });
+  });
+
+  test.each([CODE_ROUTE_COUNT_ITEMS, CODE_ROUTE_COUNT_ITEMS + 1])(
+    "bounds a %i-route manifest at the item cap without overflowing the capability result",
+    async (length) => {
+      const many = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Many routes" }, ctx());
+      const routes = Array.from({ length }, (_, i) => {
+        const path = `/${i.toString().padStart(199, "0")}`;
+        return { kind: "route" as const, entrypoint: `route:DELETE:${path}`, route: { method: "DELETE", path, public: false } };
+      });
+      await version(many.id, routes);
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          const result = await aiCapabilities.queries["code.run.routes"].run({ codeId: many.id, days: 7 }, queryContext(ctx()));
+          const expected = {
+            items: routes.slice(0, CODE_ROUTE_COUNT_ITEMS).map(({ entrypoint }) => ({ entrypoint, calls: 0, failed: 0 })),
+            truncated: length > CODE_ROUTE_COUNT_ITEMS,
+          };
+          expect(result).toEqual({ ok: true, data: { data: expected } });
+          expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(CAPABILITY_MAX_RESULT_BYTES);
+          // Check the derivation with the largest canonical route names and two maximum PostgreSQL int counts.
+          const maximum = {
+            ...expected,
+            items: expected.items.map((item) => ({ ...item, calls: 2147483647, failed: 2147483647 })),
+          };
+          expect(Buffer.byteLength(JSON.stringify({ ok: true, data: { data: maximum } }))).toBeLessThanOrEqual(CAPABILITY_MAX_RESULT_BYTES);
+          expect(codeRunCountContracts.routes.data.parse(expected)).toEqual(expected);
+        });
+        expect(statements).toHaveLength(3);
+      } finally {
+        await meter.close();
+      }
+    },
+  );
+
+  test("also bounds serialized bytes for legacy names longer than checker-produced route names", async () => {
+    const legacy = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Long legacy route" }, ctx());
+    // JSON escaping makes this single name exceed 256 KiB; the manifest itself still fits its 4 MiB limit.
+    await version(legacy.id, [route("\u0001".repeat(50000))]);
+    const result = await aiCapabilities.queries["code.run.routes"].run({ codeId: legacy.id, days: 7 }, queryContext(ctx()));
+    expect(result).toEqual({ ok: true, data: { data: { items: [], truncated: true } } });
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(CAPABILITY_MAX_RESULT_BYTES);
   });
 
   test("reuses Code authorization and the exact access subject, with bounded windows", async () => {
-    for (const count of [countCodeRunFailures, countCodeEntrypointRuns]) {
+    for (const count of [countCodeRunFailures, countCodeRouteRuns]) {
       await expect(count({ codeId: code.id }, ctx(ids.stranger))).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(count({ codeId: "c_missing" }, ctx())).rejects.toMatchObject({ code: "NOT_FOUND" });
       await expect(count({ codeId: code.id, days: 8 }, ctx())).rejects.toThrow();
@@ -223,7 +276,7 @@ databaseSuite()("Code failure and route counts", () => {
         const base = await meter.during(() => readCode(code.id, context));
         expect(base).toHaveLength(budget);
         for (const days of [1, 7])
-          for (const count of [countCodeRunFailures, countCodeEntrypointRuns]) {
+          for (const count of [countCodeRunFailures, countCodeRouteRuns]) {
             const statements = await meter.during(() => count({ codeId: code.id, days }, context));
             expect(statements.length).toBe(base.length + 1);
           }
@@ -261,6 +314,7 @@ databaseSuite()("Code failure and route counts", () => {
           expect(await queryCodeRunFailures([], 7, "en")).toEqual({ items: [] });
         }),
       ).toHaveLength(0);
+      // The bound applies to raw input length: 51 entries are rejected even if the last repeats an authorized ID.
       await expect(queryCodeRunFailures([code.id, ...emptyIds, code.id], 7, "en")).rejects.toThrow();
       await expect(queryCodeRunFailures([code.id], 8, "en")).rejects.toThrow();
     } finally {
@@ -276,13 +330,8 @@ databaseSuite()("Code failure and route counts", () => {
       FROM generate_series(1,20000) g`;
     await sql`ANALYZE code.runs`;
     const since = new Date(fixed.getTime() - 7 * 86_400_000);
-    const failures =
-      await sql`EXPLAIN (FORMAT JSON) SELECT DISTINCT ON (code_id) code_id,count(*) OVER (PARTITION BY code_id)::int AS failed,id,created_at,outcome FROM code.runs
-      WHERE code_id=ANY(${sql.array([code.id], "text")}) AND created_at>=${since} AND created_at<=${fixed} AND state IN ('failed','cancelled')
-      ORDER BY code_id,created_at DESC,id DESC`;
-    const routes =
-      await sql`EXPLAIN (FORMAT JSON) SELECT entrypoint,count(*)::int AS calls,count(*) FILTER (WHERE state IN ('failed','cancelled'))::int AS failed
-      FROM code.runs WHERE code_id=${code.id} AND created_at>=${since} AND created_at<=${fixed} AND trigger='path' GROUP BY entrypoint`;
+    const failures = await sql`EXPLAIN (FORMAT JSON) ${codeRunFailuresQuery([code.id], since, fixed)}`;
+    const routes = await sql`EXPLAIN (FORMAT JSON) ${codeRouteRunCountsQuery(code.id, versionId, since, fixed)}`;
     for (const [name, plan] of [
       ["failures", failures],
       ["route aggregate", routes],
