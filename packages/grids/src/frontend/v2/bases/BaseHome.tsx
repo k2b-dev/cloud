@@ -44,17 +44,16 @@ export default function BaseHome(props: BaseHomeProps) {
   const create = (): MenuEntry[] => [
     { label: t().table, icon: "table", onClick: () => setCreating(true) },
     ...(props.assistant
-      ? [
-          "separator" as const,
+      ? ([
+          "separator",
           {
             label: t().withAssistant({ name: props.assistant.label }),
             icon: "sparkles",
-            // the assistant's violet, as the mockup draws its entry
-            color: "#7c3aed",
+            accent: "violet",
             description: t().assistantHint({ name: props.assistant.label, base: base().name }),
             onClick: ask,
           },
-        ]
+        ] satisfies MenuEntry[])
       : []),
   ];
   const toast = useToast();
