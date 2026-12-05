@@ -10,11 +10,21 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2SetStatus?: (status: string) => void;
+    __k2SetToned?: (status: string) => void;
   }
 }
 
 const [status, setStatus] = createSignal("Restbetrag 0,00 €");
-window.__k2SetStatus = setStatus;
+// `__k2SetToned`: the status as a failure in its tone, a `Text` as a screen says it
+const [toned, setToned] = createSignal(false);
+window.__k2SetStatus = (text) => {
+  setToned(false);
+  setStatus(text);
+};
+window.__k2SetToned = (text) => {
+  setToned(true);
+  setStatus(text);
+};
 
 const root = document.getElementById("root");
 if (!root) throw new Error("dialog-status: #root is missing");
@@ -28,7 +38,7 @@ render(
         title="Zahlung erfassen"
         open
         onOpenChange={() => undefined}
-        status={status()}
+        status={toned() ? <Text tone="bad">{status()}</Text> : status()}
         foot={
           <>
             <Button>Abbrechen</Button>

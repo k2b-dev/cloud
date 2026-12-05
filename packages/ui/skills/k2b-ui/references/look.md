@@ -238,8 +238,8 @@ The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
-`Table wrap` stops at three lines: name that gap when a port's names need
-more.
+`Table wrap` does this: it breaks between words, never cuts, and the row
+grows with the name.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
@@ -300,8 +300,8 @@ blank measured placeholders over its reserved layout.
 
 `Loading` supplies blank rows (`rows` or `groups`, `lines`) with the slots of
 the rows that will come (`lead`, `action`, `time`, `marks`, `end`);
-`Table loading` keeps its column head (`loading={{ rows, lines }}`) and its
-group heads, and `Facts loading` keeps its labels.
+`Table loading` keeps its column head (`loading={{ rows, lines }}`) and the
+place of its group heads as blank bars, and `Facts loading` keeps its labels.
 `Facts loading` and `Cells.Cell loading` hold existing values unseen, retaining
 wrapping; keep previous values supplied when a replacement needs placeholders.
 For a quiet refetch leave these `loading` props off.
