@@ -290,40 +290,76 @@ test("replace types as a key does: the app hears the new text, the caret stands 
   });
 });
 
-test("while an input method composes, the drawing follows, the app hears `composing`, and a value it sets waits for the end", async () => {
-  // an app that writes each finished text back in capitals: it never touches a character that is still composed
-  await withPage({ value: "select ", upper: true }, {}, async (page) => {
-    await area(page).focus();
-    await page.evaluate(() => window.__code.handle()!.setSelection(7));
-    const compose = (data: string, end: boolean) =>
-      area(page).evaluate(
-        (field: HTMLTextAreaElement, [data, end]) => {
-          if (field.selectionStart === 7 && field.value.length === 7)
-            field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
-          field.setRangeText(data, 7, field.value.length, "end");
-          field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertCompositionText", data, isComposing: true }));
-          if (end) field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data }));
-        },
-        [data, end] as const,
-      );
-    await compose("a", false);
+// Chromium sends a composition's last input before its end, WebKit after it; the app hears the finished text once.
+for (const order of ["input before end", "end before input"] as const)
+  test(`while an input method composes (${order}), the drawing follows, the app hears \`composing\`, the finished text once, and a value it sets waits for the end`, async () => {
+    // an app that writes each finished text back in capitals: it never touches a character that is still composed
+    await withPage({ value: "select ", upper: true }, {}, async (page) => {
+      await area(page).focus();
+      await page.evaluate(() => window.__code.handle()!.setSelection(7));
+      const compose = (data: string, end: false | typeof order) =>
+        area(page).evaluate(
+          (field: HTMLTextAreaElement, [data, end]) => {
+            const type = (composing: boolean) => {
+              field.setRangeText(data, 7, field.value.length, "end");
+              field.dispatchEvent(
+                new InputEvent("input", { bubbles: true, inputType: "insertCompositionText", data, isComposing: composing }),
+              );
+            };
+            if (field.value.length === 7) field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+            if (end === "end before input") {
+              field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data }));
+              type(false);
+            } else {
+              type(true);
+              if (end) field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data }));
+            }
+          },
+          [data, end] as const,
+        );
+      const start = await page.evaluate(() => window.__code.inputs.length);
+      await compose("a", false);
+      await settled(page);
+      expect(await page.evaluate(() => window.__code.inputs.at(-1))).toEqual(["select a", 8, true]);
+      expect(await page.locator(".k2-codefield-text").first().textContent()).toBe("select a");
+      // a value the app sets meanwhile leaves the composition alone
+      await page.evaluate(() => window.__code.setValue("select x"));
+      await settled(page);
+      expect(await area(page).inputValue()).toBe("select a");
+      expect(await page.locator(".k2-codefield-text").first().textContent()).toBe("select a");
+      await compose("ab", order);
+      // the finished character is the app's again: its capitals reach the field
+      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>(".k2-codefield-input")?.value === "SELECT AB");
+      await settled(page);
+      expect(await page.locator(".k2-codefield-text").first().textContent()).toBe("SELECT AB");
+      const heard = await page.evaluate((start) => window.__code.inputs.slice(start), start);
+      expect(heard.filter(([, , composing]) => !composing)).toEqual([["select ab", 9, false]]);
+      expect(heard.at(-1)).toEqual(["select ab", 9, false]);
+    });
+  });
+
+test("replace does nothing on a field that is read only: no text, no focus, no selection, nothing heard", async () => {
+  await withPage({ value: "SELECT 1", readOnly: true }, {}, async (page) => {
+    const before = await selection(page);
+    await page.evaluate(() => window.__code.handle()!.replace(0, 6, "UPDATE"));
     await settled(page);
-    expect(await page.evaluate(() => window.__code.inputs.at(-1))).toEqual(["select a", 8, true]);
-    expect(await page.locator(".k2-codefield-text").first().textContent()).toBe("select a");
-    // a value the app sets meanwhile leaves the composition alone
-    await page.evaluate(() => window.__code.setValue("select x"));
+    expect(await area(page).inputValue()).toBe("SELECT 1");
+    expect(await page.evaluate(() => [window.__code.inputs.length, document.activeElement === document.body])).toEqual([0, true]);
+    expect(await selection(page)).toEqual(before);
+  });
+});
+
+test('replace counts "\\r\\n" as "\\n", also where the browser cannot type: the caret stands after the text', async () => {
+  await withPage({ value: "ab" }, {}, async (page) => {
+    // the way without execCommand: setRangeText and an input event
+    await page.evaluate(() => {
+      document.execCommand = () => false;
+      window.__code.handle()!.replace(1, 1, "X\r\nY");
+    });
     await settled(page);
-    expect(await area(page).inputValue()).toBe("select a");
-    expect(await page.locator(".k2-codefield-text").first().textContent()).toBe("select a");
-    await compose("ab", true);
-    await settled(page);
-    expect(await page.evaluate(() => window.__code.inputs.slice(-2))).toEqual([
-      ["select ab", 9, true],
-      ["select ab", 9, false],
-    ]);
-    // the finished character is the app's again: its capitals reach the field
-    expect(await area(page).inputValue()).toBe("SELECT AB");
-    expect(await page.locator(".k2-codefield-text").first().textContent()).toBe("SELECT AB");
+    expect(await area(page).inputValue()).toBe("aX\nYb");
+    expect(await selection(page)).toEqual([4, 4]);
+    expect(await page.evaluate(() => window.__code.inputs.at(-1))).toEqual(["aX\nYb", 4, false]);
   });
 });
 

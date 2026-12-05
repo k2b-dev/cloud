@@ -27,7 +27,8 @@ export type CodeFieldHandle = {
   setSelection: (start: number, end?: number) => void;
   /**
    * Puts `text` in place of `from` to `to` (string offsets) as if it were typed, such as a chosen completion: the caret
-   * stands after it, `onInput` follows, and the browser's undo takes it back.
+   * stands after it, `onInput` follows, and the browser's undo takes it back. A "\r\n" in it counts as "\n". On a field
+   * that is read only it does nothing.
    */
   replace: (from: number, to: number, text: string) => void;
 };
@@ -189,12 +190,15 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
 
   // While an input method composes a character, the field's text is the browser's: a value the app sets then waits.
   let composing = false;
+  // A composition has ended, and its last input may still come (WebKit sends it after the end, Chromium before): the
+  // timer finishes it if none comes.
+  let ending = 0;
   let waiting = false;
   // what the app heard last, so it hears each change once
   let told = "";
   // A value the app sets (it differs from what was typed) goes into the field; the selection stays where it fits.
   const take = (next: string) => {
-    if (composing) {
+    if (composing || ending) {
       waiting = true;
       return;
     }
@@ -220,6 +224,23 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
     }
     caretMoved();
   };
+  // The finished character goes to the app once, then a value it set meanwhile comes in (unless its answer replaced it).
+  const finish = () => {
+    clearTimeout(ending);
+    ending = 0;
+    tell();
+    if (waiting) {
+      waiting = false;
+      take(value());
+    }
+  };
+  const input = () => {
+    if (ending) finish();
+    else tell();
+  };
+  onCleanup(() => {
+    if (ending) clearTimeout(ending);
+  });
 
   /** The place of the caret's end (where the selection grows or the caret stands). */
   const caretAt = () => (area ? (area.selectionDirection === "backward" ? area.selectionStart : area.selectionEnd) : 0);
@@ -290,8 +311,10 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
   });
 
   /** Types `inserted` over the selection, as a key would: the browser's undo takes it back. */
-  const type = (inserted: string) => {
+  const type = (typed: string) => {
     if (!area) return;
+    // the field holds "\n" alone, so the caret after the text counts in the same text
+    const inserted = lineFeeds(typed);
     if (document.execCommand("insertText", false, inserted)) return;
     area.setRangeText(inserted, area.selectionStart, area.selectionEnd, "end");
     area.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: inserted }));
@@ -317,7 +340,8 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
       caretMoved();
     },
     replace: (from, to, inserted) => {
-      if (!area) return;
+      // a field that is read only changes for no one, and its focus and selection stay
+      if (!area || props.readOnly) return;
       // the browser types only into the field that has the focus
       if (document.activeElement !== area) area.focus({ preventScroll: true });
       area.setSelectionRange(from, to);
@@ -383,18 +407,15 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
             autocomplete="off"
             autocorrect="off"
             translate="no"
-            onInput={tell}
+            onInput={input}
             onCompositionStart={() => {
+              if (ending) finish();
               composing = true;
             }}
             onCompositionEnd={() => {
               composing = false;
-              tell();
-              // a value the app set meanwhile, unless its answer to the finished character replaced it already
-              if (waiting) {
-                waiting = false;
-                take(value());
-              }
+              // its last input finishes it where one follows; otherwise the end of this task does
+              ending = window.setTimeout(finish, 0);
             }}
             onKeyDown={keyDown}
             onFocus={caretMoved}
