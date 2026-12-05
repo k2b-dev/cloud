@@ -85,7 +85,8 @@ export const codeProjectMessages = i18n.define({
       runsAsYouText: "Your Code runs as you, with your rights and no more.",
       runsAsPersonText: ({ name }: { name: string }) => `This Code runs as ${name}, with their rights and no more.`,
       runsAsOwnerText: "This Code runs as the person it belongs to, with their rights and no more.",
-      runsAsAccountText: ({ name }: { name: string }) => `The Code runs as its own service account “${name}”. It may only do what is shared with it.`,
+      runsAsAccountText: ({ name }: { name: string }) =>
+        `The Code runs as its own service account “${name}”. It may only do what is shared with it.`,
       handle: "Handle",
       codeId: "Code ID",
       chat: "Chat",
@@ -232,7 +233,8 @@ export const codeProjectMessages = i18n.define({
       runsAsYouText: "Dein Code läuft als du, mit deinen Rechten und nicht mehr.",
       runsAsPersonText: ({ name }: { name: string }) => `Dieser Code läuft als ${name}, mit deren Rechten und nicht mehr.`,
       runsAsOwnerText: "Dieser Code läuft als die Person, der er gehört, mit deren Rechten und nicht mehr.",
-      runsAsAccountText: ({ name }: { name: string }) => `Der Code läuft als eigenes Dienstkonto „${name}“. Es darf nur, was man mit ihm teilt.`,
+      runsAsAccountText: ({ name }: { name: string }) =>
+        `Der Code läuft als eigenes Dienstkonto „${name}“. Es darf nur, was man mit ihm teilt.`,
       handle: "Kennung",
       codeId: "Code-ID",
       chat: "Chat",

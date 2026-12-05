@@ -448,7 +448,9 @@ type AiConversationLike = ReturnType<typeof fixtureConversations>[number];
 const codeProjectOf = (url: URL) => {
   const tab = url.searchParams.get("tab");
   const chosen = url.searchParams.get("state") as CodePageFixtureState | null;
-  const data = codePageFixture(chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : "personal"));
+  const data = codePageFixture(
+    chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : tab === "versions" ? "versions" : "personal"),
+  );
   const personal = codePageFixture("personal");
   // As the server says it: a run named in the address is the phone's second step.
   // The head's file count and failures of seven days, as the loader reads them (mockup code-ueberall v4).

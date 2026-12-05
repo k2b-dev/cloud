@@ -188,11 +188,7 @@ export function CodeProjectOverview(props: {
                           </Show>
                         </td>
                         <td class="cp-hp cp-end">
-                          {props.state.code.state === "paused" ? (
-                            <span class="cp-muted">{v().automationsPaused}</span>
-                          ) : (
-                            next(automation)
-                          )}
+                          {props.state.code.state === "paused" ? <span class="cp-muted">{v().automationsPaused}</span> : next(automation)}
                         </td>
                       </tr>
                     );
