@@ -6417,6 +6417,140 @@
 .k2-ui .k2-input > .k2-icon:last-child:not(:first-child) {
   margin-left: auto;
 }
+/* CodeField: code or a formula in the mono type, every line 21 px. The edge, the ring and an error's edge are those of
+   an Input; the field fills the width of its place and is `rows` lines high at least (3), up to `maxRows` (18), then
+   its box scrolls: the numbers, the app's drawing and the text field in one grid, so they move together. Each line is a
+   row of the grid: its number at the top of it, its drawing beside, also when it wraps. The text field lies over the
+   drawing's column, as large as the text, in the same type, width and wrapping; its letters are clear, so the drawing
+   shows through, and its caret and selection stand on it. From 768 px a line does not wrap, and the box scrolls
+   sideways under the numbers, which stay. */
+.k2-ui .k2-codefield {
+  --k2-codefield-rows: 3;
+  --k2-codefield-max: 18;
+  --k2-codefield-digits: 2;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  font: 400 13px/21px var(--k2-font-mono);
+  overflow: hidden;
+}
+.k2-ui .k2-codefield:focus-within {
+  border-color: var(--k2-blue);
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+.k2-ui .k2-codefield[data-invalid]:not(:focus-within) {
+  border-color: var(--k2-bad);
+}
+.k2-ui .k2-codefield-scroll {
+  box-sizing: border-box;
+  min-height: calc(var(--k2-codefield-rows) * 21px + 16px);
+  max-height: calc(var(--k2-codefield-max) * 21px + 16px);
+  overflow: auto;
+  padding-block: 8px;
+}
+.k2-ui .k2-codefield-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content minmax(max-content, 1fr);
+  width: max-content;
+  min-width: 100%;
+}
+.k2-ui .k2-codefield-num {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  min-width: calc(var(--k2-codefield-digits) * 1ch + 24px);
+  padding-inline: 12px;
+  background: var(--k2-surface);
+  color: var(--k2-subtle);
+  text-align: end;
+  user-select: none;
+}
+.k2-ui .k2-codefield-num[data-marked] {
+  color: var(--k2-bad);
+  font-weight: 600;
+}
+/* a line's drawing and the text field share the type, the tab and the wrapping, so each letter lies on its own */
+.k2-ui :is(.k2-codefield-text, .k2-codefield-input, .k2-codefield-measure) {
+  box-sizing: border-box;
+  min-height: 21px;
+  padding-inline-end: 12px;
+  font: inherit;
+  letter-spacing: 0;
+  white-space: pre;
+  overflow-wrap: normal;
+  tab-size: 4;
+}
+.k2-ui .k2-codefield-input {
+  position: absolute;
+  grid-column: 2;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  border: 0;
+  padding-block: 0;
+  padding-inline-start: 0;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--k2-text);
+}
+/* a copy of a line's text, laid into its cell for a moment to measure a place in it */
+.k2-ui .k2-codefield-measure {
+  position: absolute;
+  inset: 0 0 auto;
+  visibility: hidden;
+}
+.k2-ui .k2-codefield-text {
+  position: relative;
+}
+/* A word's kind is its colour only (never its weight or slant, which would move the letters off the text field's). A
+   mistake's wavy line stands in the line's own 21 px, under the letters. */
+.k2-ui .k2-codefield-token[data-kind="keyword"] {
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-codefield-token[data-kind="function"] {
+  color: var(--k2-ai);
+}
+.k2-ui .k2-codefield-token[data-kind="string"] {
+  color: var(--k2-ok);
+}
+.k2-ui .k2-codefield-token[data-kind="number"] {
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-codefield-token[data-kind="comment"] {
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-codefield-token[data-kind="operator"] {
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-codefield-token[data-mistake] {
+  text-decoration: underline wavy var(--k2-bad);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+/* on the phone the lines wrap, and the type is 16 px, as every field's there (a phone zooms into a smaller one) */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-codefield {
+    font-size: 16px;
+  }
+  .k2-ui .k2-codefield-grid {
+    grid-template-columns: max-content minmax(0, 1fr);
+    width: 100%;
+  }
+  .k2-ui :is(.k2-codefield-text, .k2-codefield-input, .k2-codefield-measure) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
 .k2-ui .k2-input-value {
   flex: 1;
   min-width: 0;

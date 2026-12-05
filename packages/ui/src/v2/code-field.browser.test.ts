@@ -1,0 +1,339 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-code-field.client";
+import type { CodeFixtureProps } from "../../test/v2-code-field.fixture";
+
+// A `CodeField` (test/v2-code-field.fixture.tsx): a query drawn by the app over a real text field. The server sends the
+// value as the field's text, the browser brings it to life; the drawing's letters lie on the field's own, also where a
+// line wraps on the phone; the box scrolls numbers and drawing together; the keys go to the app first; a popup stands
+// under a place in the text. Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss = "html, body { margin: 0; } #root { width: 100%; }";
+
+let browser: Browser;
+let client: string;
+let render: (props: CodeFixtureProps) => { html: string; script: string };
+beforeAll(async () => {
+  const server = resolve(mkdtempSync(resolve(tmpdir(), "k2-code-field-")), "_ssr/server.js");
+  await Bun.write(server, await bundleV2Entry("v2-code-field.server.tsx", "ssr"));
+  ({ render } = await import(server));
+  [client, browser] = await Promise.all([bundleV2Entry("v2-code-field.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+type Options = { width?: number; height?: number; dir?: "ltr" | "rtl" };
+const withPage = async (props: CodeFixtureProps, options: Options, run: (page: Page) => Promise<void>) => {
+  const { width = 1440, height = 900, dir = "ltr" } = options;
+  const page = await browser.newPage({ viewport: { width, height } });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    const server = render(props);
+    await page.setContent(
+      `<!doctype html><html lang="de" dir="${dir}"><head><meta charset="utf-8">${server.script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${server.html}</div></body></html>`,
+    );
+    await page.evaluate((props) => {
+      window.__k2CodeProps = props;
+    }, props);
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Hydrated === true);
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+const area = (page: Page) => page.locator(".k2-codefield-input");
+const selection = (page: Page) => area(page).evaluate((field: HTMLTextAreaElement) => [field.selectionStart, field.selectionEnd]);
+/** The box of one character of a drawn line (`index` in UTF-16 units), in the window. */
+const letter = (page: Page, line: number, index: number) =>
+  page.evaluate(
+    ([line, index]) => {
+      const cell = document.querySelectorAll(".k2-codefield-text")[line]!;
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      let left = index;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const length = node.textContent?.length ?? 0;
+        if (left < length) {
+          const range = document.createRange();
+          range.setStart(node, left);
+          range.setEnd(node, left + 1);
+          const box = range.getClientRects()[0] ?? range.getBoundingClientRect();
+          return { left: box.left, top: box.top, width: box.width, height: box.height };
+        }
+        left -= length;
+      }
+      throw new Error(`no letter ${index} in line ${line}`);
+    },
+    [line, index] as const,
+  );
+/** Each line's number and drawing: their tops and heights, rounded. */
+const rows = (page: Page) =>
+  page.evaluate(() => {
+    const numbers = [...document.querySelectorAll<HTMLElement>(".k2-codefield-num")];
+    const texts = [...document.querySelectorAll<HTMLElement>(".k2-codefield-text")];
+    return numbers.map((number, index) => {
+      const a = number.getBoundingClientRect();
+      const b = texts[index]!.getBoundingClientRect();
+      return { number: Number(number.textContent), numberTop: Math.round(a.top), textTop: Math.round(b.top), height: Math.round(b.height) };
+    });
+  });
+
+const query = "SELECT name, COUNT(*) AS anzahl\n\tFROM kunden\n/* ein Kommentar\n   über zwei Zeilen */\nWHERE ort = 'Köln' -- 😀 x";
+
+test("server markup: the value is the text field's text; each line has its number and its drawing, hidden from assistive technology", () => {
+  const { html } = render({ value: query });
+  expect(html).toMatch(/<textarea[^>]*>\nSELECT name, COUNT\(\*\) AS anzahl\n\tFROM kunden\n/);
+  const numbers = [...html.matchAll(/class="k2-codefield-num"[^>]*>(?:<!--[^>]*-->)*(\d+)/g)].map((match) => match[1]);
+  expect(numbers).toEqual(["1", "2", "3", "4", "5"]);
+  expect(html).toMatch(/class="k2-codefield-num"[^>]*aria-hidden="true"/);
+  expect(html).toMatch(/class="k2-codefield-text" aria-hidden="true"/);
+  expect(html).toMatch(/<span[^>]*class="k2-codefield-token" data-kind="keyword"[^>]*>SELECT<\/span>/);
+  // the block comment's second line is drawn as a comment as well
+  expect(html).toMatch(/<span[^>]*class="k2-codefield-token" data-kind="comment"[^>]*> {3}über zwei Zeilen \*\/<\/span>/);
+  expect(html).toMatch(/<textarea[^>]*aria-label="Abfrage"[^>]*aria-describedby="code-error"/);
+});
+
+test("hydration keeps the server's lines, and the text field holds the value", async () => {
+  await withPage({ value: query }, {}, async (page) => {
+    expect(await area(page).inputValue()).toBe(query);
+    expect((await rows(page)).map((row) => row.number)).toEqual([1, 2, 3, 4, 5]);
+    expect(await page.locator(".k2-codefield-token[data-kind='string']").textContent()).toBe("'Köln'");
+  });
+});
+
+for (const width of [1440, 390])
+  test(`at ${width} px the drawing's letters lie on the text field's: a press on a drawn letter puts the caret before it`, async () => {
+    const long = `SELECT ${Array.from({ length: 12 }, (_, index) => `spalte_${index}`).join(", ")} FROM t`;
+    const value = `${query}\n${long}`;
+    await withPage({ value }, { width }, async (page) => {
+      const lineStart = (line: number) => value.split("\n").slice(0, line).join("\n").length + (line > 0 ? 1 : 0);
+      // a plain letter, one after a tab, one after an emoji, and one far along the long line (on its second row at 390)
+      const places: [number, number][] = [
+        [0, 7],
+        [1, 2],
+        [4, value.split("\n")[4]!.indexOf("x")],
+        [5, long.indexOf("spalte_9")],
+      ];
+      for (const [line, index] of places) {
+        const box = await letter(page, line, index);
+        await page.mouse.click(box.left + box.width * 0.2, box.top + box.height / 2);
+        expect(await selection(page)).toEqual([lineStart(line) + index, lineStart(line) + index]);
+      }
+      await settled(page);
+      const drawn = await rows(page);
+      // a number stands at the top of its line, also of a wrapped one
+      for (const row of drawn) expect(row.numberTop).toBe(row.textTop);
+      if (width === 390) {
+        expect(drawn[5]!.height).toBeGreaterThanOrEqual(42);
+        expect(drawn[5]!.height % 21).toBe(0);
+      } else expect(drawn.map((row) => row.height)).toEqual(drawn.map(() => 21));
+    });
+  });
+
+test("three lines high at least, grows to 18, then scrolls numbers and drawing together; the numbers stay when it scrolls sideways", async () => {
+  const lines = (count: number) => Array.from({ length: count }, (_, index) => `SELECT ${index + 1}`).join("\n");
+  const height = (page: Page) => page.locator(".k2-codefield-scroll").evaluate((element) => element.getBoundingClientRect().height);
+  await withPage({ value: "SELECT 1" }, {}, async (page) => {
+    expect(await height(page)).toBe(3 * 21 + 16);
+    await page.evaluate((value) => window.__code.setValue(value), lines(10));
+    await settled(page);
+    expect(await height(page)).toBe(10 * 21 + 16);
+    await page.evaluate((value) => window.__code.setValue(value), `${lines(40)}\n${"x".repeat(400)}`);
+    await settled(page);
+    expect(await height(page)).toBe(18 * 21 + 16);
+    const moved = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>(".k2-codefield-scroll")!;
+      const at = () => ({
+        number: document.querySelectorAll(".k2-codefield-num")[20]!.getBoundingClientRect(),
+        text: document.querySelectorAll(".k2-codefield-text")[20]!.getBoundingClientRect(),
+        field: document.querySelector(".k2-codefield-input")!.getBoundingClientRect(),
+      });
+      const before = at();
+      scroller.scrollTop = 210;
+      scroller.scrollLeft = 300;
+      const after = at();
+      return {
+        down: [before.number.top - after.number.top, before.text.top - after.text.top, before.field.top - after.field.top],
+        side: [before.number.left - after.number.left, before.text.left - after.text.left, before.field.left - after.field.left],
+      };
+    });
+    expect(moved.down).toEqual([210, 210, 210]);
+    expect(moved.side).toEqual([0, 300, 300]);
+    // typing at the end keeps the caret in view
+    await page.locator(".k2-codefield-scroll").evaluate((element) => {
+      element.scrollTop = 0;
+      element.scrollLeft = 0;
+    });
+    await page.evaluate(() => {
+      window.__code.handle()!.focus();
+      window.__code.handle()!.setSelection(window.__code.value().length);
+    });
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("y");
+    await settled(page);
+    const view = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>(".k2-codefield-scroll")!.getBoundingClientRect();
+      const texts = document.querySelectorAll(".k2-codefield-text");
+      const last = texts[texts.length - 1]!.getBoundingClientRect();
+      return { last: last.bottom, bottom: scroller.bottom, number: texts.length };
+    });
+    expect(view.number).toBe(42);
+    expect(view.last).toBeLessThanOrEqual(view.bottom);
+  });
+});
+
+test("the caret's line and character go to the app; an emoji is one character", async () => {
+  await withPage({ value: query }, {}, async (page) => {
+    const end = query.length;
+    await page.evaluate((end) => {
+      window.__code.handle()!.focus();
+      window.__code.handle()!.setSelection(end);
+    }, end);
+    await page.waitForFunction(() => window.__code.caret()?.line === 5);
+    // "WHERE ort = 'Köln' -- 😀 x": 25 characters, the caret after the last
+    expect(await page.evaluate(() => window.__code.caret())).toEqual({ line: 5, column: 26 });
+    await page.keyboard.press("Home");
+    await page.waitForFunction(() => window.__code.caret()?.column === 1);
+    expect(await page.evaluate(() => window.__code.caret())).toEqual({ line: 5, column: 1 });
+  });
+});
+
+test("Tab types two spaces; after Escape, Tab leaves the field; a field that is read only types nothing", async () => {
+  await withPage({ value: "SELECT 1" }, {}, async (page) => {
+    await area(page).focus();
+    await page.evaluate(() => window.__code.handle()!.setSelection(0));
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => window.__code.value())).toBe("  SELECT 1");
+    expect(await page.evaluate(() => window.__code.inputs.at(-1))).toEqual(["  SELECT 1", 2]);
+    expect(await page.evaluate(() => document.activeElement?.className)).toBe("k2-codefield-input");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Danach");
+    expect(await page.evaluate(() => window.__code.value())).toBe("  SELECT 1");
+  });
+  await withPage({ value: "SELECT 1", readOnly: true }, {}, async (page) => {
+    await area(page).focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("x");
+    expect(await area(page).inputValue()).toBe("SELECT 1");
+  });
+});
+
+test("the app sees every key first: with its popup open ↓ and Escape are its own; a key that composes (IME) never reaches it", async () => {
+  await withPage({ value: "SELECT a\nFROM t" }, {}, async (page) => {
+    await area(page).focus();
+    await page.evaluate(() => {
+      window.__code.handle()!.setSelection(15);
+      window.__code.setPopupAt(15);
+    });
+    await settled(page);
+    await page.keyboard.press("ArrowDown");
+    expect(await selection(page)).toEqual([15, 15]);
+    expect(await area(page).getAttribute("aria-activedescendant")).toBe("suggestion-1");
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await page.locator('[data-k2-part="CodeField.popup"]').count()).toBe(0);
+    const seen = await page.evaluate(() => window.__code.keys.length);
+    // a key during a composition, by both of its signs, types nothing and reaches no one
+    await area(page).evaluate((field) => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", isComposing: true, bubbles: true, cancelable: true }));
+      const process = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+      Object.defineProperty(process, "keyCode", { get: () => 229 });
+      field.dispatchEvent(process);
+    });
+    expect(await page.evaluate(() => window.__code.keys.length)).toBe(seen);
+    expect(await area(page).inputValue()).toBe("SELECT a\nFROM t");
+  });
+});
+
+test("a value the app sets keeps the selection where it fits", async () => {
+  await withPage({ value: "SELECT name FROM t" }, {}, async (page) => {
+    await area(page).focus();
+    await page.evaluate(() => window.__code.handle()!.setSelection(7, 11));
+    await page.evaluate(() => window.__code.setValue("SELECT name FROM t LIMIT 5"));
+    await settled(page);
+    expect(await selection(page)).toEqual([7, 11]);
+    expect(await page.locator(".k2-codefield-text").first().textContent()).toBe("SELECT name FROM t LIMIT 5");
+    await page.evaluate(() => window.__code.setValue("SEL"));
+    await settled(page);
+    expect(await selection(page)).toEqual([3, 3]);
+  });
+});
+
+test("a popup stands under the line of its place, at its column, in the top layer; a press on it keeps the focus in the field", async () => {
+  const value = "SELECT a\nFROM tabelle\nWHERE x";
+  const at = value.indexOf("tabelle");
+  await withPage({ value }, {}, async (page) => {
+    await area(page).focus();
+    await page.evaluate((at) => window.__code.setPopupAt(at), at);
+    await settled(page);
+    const popup = page.locator('[data-k2-part="CodeField.popup"]');
+    expect(await popup.evaluate((element) => element.matches(":popover-open"))).toBe(true);
+    const box = (await popup.boundingBox())!;
+    const word = await letter(page, 1, "FROM ".length);
+    const line = await page.locator(".k2-codefield-text").nth(1).boundingBox();
+    expect(Math.abs(box.x - word.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.y - (line!.y + 21 + 4))).toBeLessThanOrEqual(1);
+    const id = await popup.getAttribute("id");
+    expect(await area(page).getAttribute("aria-controls")).toBe(id);
+    expect(await area(page).getAttribute("aria-activedescendant")).toBe("suggestion-0");
+    const options = page.locator('[data-k2-part="CodeField.popup"] [role=option]');
+    expect(
+      await options.evaluateAll((all) =>
+        all.map((option) => [option.getAttribute("aria-selected"), option.hasAttribute("data-highlighted")]),
+      ),
+    ).toEqual([
+      ["true", true],
+      ["false", false],
+      ["false", false],
+    ]);
+    // a click on a choice is the app's (onChoose): here it puts the word in at the place, and the caret after it
+    await page.locator("#suggestion-2").click();
+    expect(await page.evaluate(() => document.activeElement?.className)).toBe("k2-codefield-input");
+    await settled(page);
+    expect(await page.evaluate(() => window.__code.value())).toBe(`SELECT a\nFROM CONCATtabelle\nWHERE x`);
+    expect(await area(page).evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(at + "CONCAT".length);
+    expect(await page.locator('[data-k2-part="CodeField.popup"]').count()).toBe(0);
+  });
+  // at the window's end it stands above the line
+  const tall = Array.from({ length: 10 }, (_, index) => `SELECT ${index}`).join("\n");
+  await withPage({ value: tall }, { height: 300 }, async (page) => {
+    await area(page).focus();
+    await page.evaluate((at) => window.__code.setPopupAt(at), tall.length);
+    await settled(page);
+    const box = (await page.locator('[data-k2-part="CodeField.popup"]').boundingBox())!;
+    const line = (await page.locator(".k2-codefield-text").nth(9).boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(line.y - 3);
+  });
+});
+
+test("a marked line's number is in the colour of an error; the field is named and described; on a page that reads from the right, code reads from the left", async () => {
+  await withPage({ value: "SELECT a\nFROM t\nWHERE x", marked: 2, mistake: "t" }, { dir: "rtl" }, async (page) => {
+    const look = await page.evaluate(() => {
+      const numbers = [...document.querySelectorAll<HTMLElement>(".k2-codefield-num")];
+      const text = document.querySelector(".k2-codefield-text")!.getBoundingClientRect();
+      return {
+        marked: numbers.map((number) => number.hasAttribute("data-marked")),
+        colours: numbers.map((number) => getComputedStyle(number).color),
+        numbersFirst: numbers[0]!.getBoundingClientRect().right <= text.left,
+        mistake: getComputedStyle(document.querySelector(".k2-codefield-token[data-mistake]")!).textDecorationStyle,
+      };
+    });
+    expect(look.marked).toEqual([false, true, false]);
+    expect(look.colours[1]).not.toBe(look.colours[0]);
+    expect(look.numbersFirst).toBe(true);
+    expect(look.mistake).toBe("wavy");
+    expect(await page.getByRole("textbox", { name: "Abfrage" }).getAttribute("aria-describedby")).toBe("code-error");
+  });
+});

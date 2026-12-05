@@ -164,6 +164,20 @@ A one-time or pairing code, one box per character; a phone offers a code from a 
 
 <Props of="CodeInput" />
 
+### CodeField
+
+Code or a query to write, in mono with a number at the start of each line. The field never knows the language: the app draws each line with `line`, its words in `CodeField.Token` by kind, and a wavy line under a mistake. A drawing changes colours only, so every letter stays over the field's own. `markedLine` puts a line's number in the colour of wrong; the error itself is the `Field`'s.
+
+The field shows `rows` lines and grows to `maxRows`, then scrolls, numbers and text together. On a desktop a long line scrolls sideways; on the phone (below 768 px) it wraps, and its number stays at the top. Code reads from the left also on a page that reads from the right.
+
+`onKeyDown` sees every key before the field (not while an input method composes a character); `preventDefault` keeps the key from the field. Tab types two spaces (`tabInserts`); Escape, then Tab leaves the field, so the keys never trap a person in it. `onCaret` says the caret's line and character, both from 1, an emoji counted as one.
+
+A `popup` stands under the line of its place `at`, at its column, also in a wrapped line, and flips above where the window ends. It holds `CodeField.Option`s; the focus stays in the field, so the app walks them in `onKeyDown` and names the one the keys stand on in `popup.active`. Switch to `Suggestions` and type in the field, or to `Worst` for long lines, many lines, emoji and words that read from the right.
+
+<Example recipe="code-field" height="520" default="Query" />
+
+<Props of="CodeField CodeField.Token CodeField.Option CodeFieldPopup CodeFieldHandle CodeFieldCaret" />
+
 ### DateInput
 
 A day, typed as the person reads it ("24.11.2026", also "heute" or "+3"), or picked from the calendar its symbol opens. The form gets the date key; text that is no date marks the field and keeps the form from sending.
