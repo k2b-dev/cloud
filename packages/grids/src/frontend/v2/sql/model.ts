@@ -1,4 +1,5 @@
 import type { Field } from "../../../engine/model";
+import { csvTextNeedsProtection } from "../../../service/export-csv";
 import type { SavedSql, SqlList, SqlOutcome, SqlProblem, SqlRun } from "../../../v2/sql";
 
 /** What a column of a read view stores, for the console's list of tables: the field's kind and what it adds. */
@@ -50,14 +51,14 @@ export const ROWS_SHOWN = 1_000;
 
 /**
  * A value as the CSV writes it: text quoted when it needs to be, JSON for anything else that is not a number. A text a
- * spreadsheet would read as a formula (it starts with `=`, `+`, `-`, `@`, a tab or a carriage return) gets a `'` first;
- * a number stays as it is, so `-5` stays a number.
+ * spreadsheet would read as a formula gets a `'` first, by the rule of Grids' other CSV exports; a number stays as it
+ * is, so `-5` stays a number.
  */
 const csvValue = (value: unknown): string => {
   if (value === null || value === undefined) return "";
   if (typeof value === "number" || typeof value === "bigint") return String(value);
   const raw = typeof value === "string" ? value : JSON.stringify(value);
-  const text = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const text = csvTextNeedsProtection(raw) ? `'${raw}` : raw;
   return /[",\n\r;]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 

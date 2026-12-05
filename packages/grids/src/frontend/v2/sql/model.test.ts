@@ -7,13 +7,13 @@ describe("csvOf", () => {
       [{ name: "=name" }, { name: "plain" }],
       [
         ["=SUM(A1:A2)", "+1", "-2", "@cmd", "\tlead", "\rlead", "ok"],
-        ['=HYPERLINK("x")', "a;b"],
+        ['=HYPERLINK("x")', "a;b", "  =1+1", "a=b"],
       ],
     );
     const [head, first, second] = csv.split("\r\n");
     expect(head).toBe("'=name,plain");
     expect(first).toBe("'=SUM(A1:A2),'+1,'-2,'@cmd,'\tlead,\"'\rlead\",ok");
-    expect(second).toBe('"\'=HYPERLINK(""x"")","a;b"');
+    expect(second).toBe('"\'=HYPERLINK(""x"")","a;b",\'  =1+1,a=b');
   });
 
   test("a number stays a number, also a negative one; NULL is empty and JSON stays JSON", () => {
