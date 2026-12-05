@@ -25,7 +25,10 @@ describe("Grids SQL console initial HTML", () => {
     expect(html).toContain("rechnungen");
     expect(html).toContain("Laufende Nummer");
     expect(html).toContain("Noch nichts ausgeführt");
-    expect(html).toContain("Nur lesen");
+    // the editor is the console's area, without a frame or a foot of its own; the head carries "Ausführen" and its menu
+    expect(html).toContain("data-plain");
+    expect(html).not.toContain("k2-codefield-foot");
+    expect(html).toContain('data-k2-part="SplitButton"');
     expect(html).not.toContain('data-k2-part="Loading"');
     expect(html).not.toContain("k2-skeleton");
   });
