@@ -1,7 +1,8 @@
 // Recipe: a category picker. A `List` the keyboard walks holds the categories in levels: one stop of the Tab key, the
 // arrows move the choice, → and ← open and close a level. The chosen category shows beside it, with the picker's one
 // deed. The open levels and the choice are the app's: here signals, in an app the address, so reload and back show them.
-import { Bar, Button, createCollectionSelection, Facts, List, Pane, Row, Section, Text, Workspace } from "@k2b/ui/v2";
+// The column's status row names the keys at its end; a touch screen does not show them.
+import { Bar, Button, createCollectionSelection, Facts, List, menuKeys, Pane, Row, Section, StatusRow, Text, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 
 type Category = { value: string; name: string; level: 1 | 2 | 3; parent?: string; articles: number; branch?: boolean };
@@ -51,7 +52,20 @@ export default function CategoryPicker(props: Props) {
       head={<Bar start={<Text type="body">Kategorie wählen</Text>} />}
     >
       <Pane.Split>
-        <Pane label="Kategorien" width={{ min: 280, default: 340 }}>
+        <Pane
+          label="Kategorien"
+          width={{ min: 280, default: 340 }}
+          status={
+            <StatusRow
+              lead={`${categories.length} Kategorien`}
+              // only keys the list really has: the arrows choose, → and ← open and close a level
+              shortcuts={[
+                { keys: [menuKeys("arrowup"), menuKeys("arrowdown")], label: "Wählen" },
+                { keys: [menuKeys("arrowright"), menuKeys("arrowleft")], label: "Auf- und zuklappen" },
+              ]}
+            />
+          }
+        >
           <List
             label="Kategorien"
             selection={chosen}

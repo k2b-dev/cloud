@@ -212,6 +212,179 @@ test(`the head's own "…" with the focus hands it to the deed it held in the li
   );
 }, 30_000);
 
+// A host's bar holds the head's hosted "…" on the phone (Cloud's phone bar; here the page marks `data-k2-host-menu`
+// and stands in with a button of its own, which opens the hosted menu from `hostedMenus`).
+const hostedPage = async (run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:48px 0 0;display:flex}.ti{display:inline-block;width:1em;height:1em}</style></head><body class="k2-ui" data-k2-host-menu><button data-k2-host-menu-button aria-label="Bar">…</button><input id="suche" aria-label="Suche"><div id="root"></div></body></html>`,
+    );
+    await page.evaluate((name) => {
+      window.__foldName = name;
+      window.__foldHosted = true;
+    }, middle);
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await page.waitForFunction(() => document.querySelector(".k2-ohead-top[data-k2-fitted]") !== null);
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+/** Narrows the window in steps from `from` until `done` holds of the head's row, and says the width it stopped at. */
+const narrow = async (page: Page, from: number, until: number, done: (top: Awaited<ReturnType<typeof row>>) => boolean) => {
+  let width = from;
+  await page.setViewportSize({ width, height: 800 });
+  await settled(page);
+  while (width > until && !done(await row(page, ".k2-ohead-top"))) {
+    width -= 10;
+    await page.setViewportSize({ width, height: 800 });
+    await settled(page);
+  }
+  return width;
+};
+
+/** The open menu's entries as they stand (the last menu open: a submenu or a panel takes its parent's place on the phone). */
+const opened = (page: Page) =>
+  page.evaluate(() => {
+    const menus = [...document.querySelectorAll<HTMLElement>('[role="menu"]')].filter((menu) => menu.getClientRects().length > 0);
+    const menu = menus.at(-1);
+    return {
+      open: menus.length > 0,
+      entries: [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])].map((entry) => ({
+        name: (entry.textContent ?? "").trim(),
+        disabled: entry.getAttribute("aria-disabled") === "true",
+      })),
+      text: (menu?.textContent ?? "").trim(),
+      focusIn: !!menu?.contains(document.activeElement),
+    };
+  });
+
+const focusName = (page: Page) =>
+  page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName);
+
+/** Escape until no menu is open (a submenu or a panel leads back first). */
+const closeAll = async (page: Page) => {
+  for (let step = 0; step < 4 && (await opened(page)).open; step++) {
+    await page.keyboard.press("Escape");
+    await settled(page);
+  }
+  expect((await opened(page)).open).toBe(false);
+};
+
+// The host's button opens the hosted menu itself: the head's folded deeds first, then its own entries, each as in the
+// head (a submenu with an entry that cannot be chosen, a panel), and the focus comes back to the host's button.
+test(`a hosted "…" that has left the head opens from the host's button with every entry, and the focus comes back there`, async () => {
+  await hostedPage(async (page) => {
+    // the head's "…" and the line's: the line is out of reach while the head shows
+    expect(await page.evaluate(() => window.__hostedCount?.())).toBe(1);
+    const deeds = (top: Awaited<ReturnType<typeof row>>) => top.shown.filter((name) => !top.folded.includes(name));
+    let width = await narrow(page, 760, 330, (top) => top.folded.length > 0 && deeds(top).length > 0);
+    const top = await row(page, ".k2-ohead-top");
+    expect(top.folded.length).toBeGreaterThan(0);
+    // the head's "…" has left the head
+    expect(await page.locator(".k2-ohead-top [data-hosted]").evaluate((more) => more.getClientRects().length)).toBe(0);
+
+    await page.getByRole("button", { name: "Bar" }).click();
+    await settled(page);
+    const menu = await opened(page);
+    expect(menu.entries.map((entry) => entry.name)).toEqual([...top.folded, "Später", "Andere Zeit …", "Löschen", "Suchen"]);
+    expect(menu.focusIn).toBe(true);
+    // the submenu holds its entries, the one that cannot be chosen still cannot
+    await page.getByRole("menuitem", { name: "Später" }).click();
+    await settled(page);
+    expect((await opened(page)).entries).toEqual([
+      { name: "Morgen", disabled: false },
+      { name: "Gesperrt", disabled: true },
+    ]);
+    await closeAll(page);
+    expect(await focusName(page)).toBe("Bar");
+
+    // the panel opens as in the head
+    await page.getByRole("button", { name: "Bar" }).click();
+    await settled(page);
+    await page.getByRole("menuitem", { name: "Andere Zeit …" }).click();
+    await settled(page);
+    await page.getByText("Kalender").waitFor({ state: "visible" });
+    await closeAll(page);
+    expect(await focusName(page)).toBe("Bar");
+
+    // the last deed that stands takes the focus, and folds as the window narrows: the focus goes to the host's button
+    const standing = deeds(top).at(-1);
+    expect(standing).toBeDefined();
+    await page.locator(".k2-ohead-top > .k2-ohead-end > .k2-btn", { hasText: standing! }).focus();
+    await settled(page);
+    while (width > 320 && !(await row(page, ".k2-ohead-top")).folded.includes(standing!)) {
+      width -= 20;
+      await page.setViewportSize({ width, height: 800 });
+      await settled(page);
+    }
+    expect((await row(page, ".k2-ohead-top")).folded).toContain(standing!);
+    expect(await focusName(page)).toBe("Bar");
+  });
+}, 30_000);
+
+// A press on the host's button need not focus it (Safari): the focus stays where it was, here in a search field, as the
+// menu opens. As the menu closes, the focus still goes to the host's button, not back into that field; an entry that
+// moves the focus on purpose keeps it where it put it.
+test(`a hosted menu opened while another element has the focus gives the focus to the host's button as it closes`, async () => {
+  await hostedPage(async (page) => {
+    await page.setViewportSize({ width: 600, height: 800 });
+    await settled(page);
+    const search = page.getByRole("textbox", { name: "Suche" });
+    await search.focus();
+    await page.evaluate(() => window.__openHosted?.());
+    await settled(page);
+    expect((await opened(page)).focusIn).toBe(true);
+    await closeAll(page);
+    expect(await focusName(page)).toBe("Bar");
+
+    // a press on the sheet's backdrop closes it and puts the focus nowhere: it goes to the host's button, too
+    await search.focus();
+    await page.evaluate(() => window.__openHosted?.());
+    await settled(page);
+    expect((await opened(page)).focusIn).toBe(true);
+    const sheet = await page.locator('[role="menu"]').filter({ visible: true }).boundingBox();
+    expect(sheet).not.toBeNull();
+    await page.mouse.click(300, Math.max(60, (sheet?.y ?? 400) / 2));
+    await settled(page);
+    expect((await opened(page)).open).toBe(false);
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Bar");
+
+    // as a popover (a sheet holds the page inert while it is open, so no entry can focus anything there)
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await settled(page);
+    await search.focus();
+    await page.evaluate(() => window.__openHosted?.());
+    await settled(page);
+    await page.getByRole("menuitem", { name: "Suchen" }).click();
+    await settled(page);
+    expect((await opened(page)).open).toBe(false);
+    expect(await focusName(page)).toBe("Suche");
+  });
+}, 30_000);
+
+// The head's "…" itself has the focus as the window narrows under 48rem: it leaves the head, the focus goes to the host's
+// button instead of falling to the page.
+test(`a hosted "…" that leaves the head with the focus hands it to the host's button`, async () => {
+  await hostedPage(async (page) => {
+    const more = page.locator(".k2-ohead-top [data-hosted]");
+    await more.focus();
+    expect(await focusName(page)).toBe("Weitere Aktionen");
+    await page.setViewportSize({ width: 600, height: 800 });
+    await settled(page);
+    await settled(page);
+    expect(await more.evaluate((more) => more.getClientRects().length)).toBe(0);
+    expect(await focusName(page)).toBe("Bar");
+  });
+}, 30_000);
+
 // On the phone a record's name takes a second line before it ends in "…"; its deeds fold only for a name that two
 // lines cannot hold (bar-fold.ts tries the width a fold leaves it), and the head keeps the height the server's page
 // drew it in. A word of about 200 px wraps beside four deeds there and would take one line once they fold; a surname
