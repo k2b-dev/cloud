@@ -221,8 +221,8 @@ jobs:
       # (24/24 samples), Grids 692.3/66.7 s (24/26 samples); cut times are lower bounds.
       # Grids max: run 47450641970, SHA ffaad872d7434c50a4c07083c1fd8491c4c30db7.
       # Split by file times from the November runs and from
-      # 46 runs of unit shard 1: @k2b/cloud-app-mail shell (mail-shell-*) and
-      # code-v2 (MailboxCode, mail-v2*) out of Mail rest, which alone took up to
+      # 46 runs of unit shard 1: @k2b/cloud-app-mail code-v2 (MailboxCode, mail-v2*)
+      # out of Mail rest, which alone took up to
       # 959 s, and @k2b/ui v2-islands-recipes out of @k2b/ui v2 (up to 879 s).
       # @k2b/ui v2-controls (menus, overlays, heads, form controls) left @k2b/ui v2,
       # which ran 855 to 961 s; weights are part maxima of the merge-queue runs

@@ -20,9 +20,9 @@ import {
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { hexColor } from "@/frontend/lib/color";
 import { SpaceLiveEventSchema } from "@/live-events";
-import { createRetryToasts } from "../frontend/lib/feedback";
 import { saveCompletion } from "./completion";
 import type { Outgoing } from "./create";
+import { createRetryToasts } from "./feedback";
 import { PWA_MAX_STATUS_PAGES, PWA_STATUS_PAGE_SIZE } from "./limits";
 import { myTasksMessages } from "./messages";
 import { listHref, type SpaceListFilter, spaceHref } from "./paths";

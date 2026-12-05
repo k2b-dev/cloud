@@ -451,11 +451,47 @@ const codeProjectOf = (url: URL) => {
   const data = codePageFixture(chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : "personal"));
   const personal = codePageFixture("personal");
   // As the server says it: a run named in the address is the phone's second step.
+  // The head's file count and failures of seven days, as the loader reads them (mockup code-ueberall v4).
+  const failed = data.state.kind === "ready" ? data.state.runs?.items.filter((run) => run.state === "failed") : undefined;
+  // `?versions=<n>` adds n older approved versions below the fixture's own: a long history.
+  const older = Number(url.searchParams.get("versions") ?? 0);
+  const versions = (list: Extract<typeof data.state, { kind: "ready" }>["versions"]) => {
+    const last = list.at(-1);
+    if (!last || older < 1) return list;
+    const shifted = list.map((version) => ({ ...version, number: version.number + older }));
+    const extra = Array.from({ length: older }, (_, index) => ({
+      ...last,
+      id: `v-older-${index}`,
+      number: older - index,
+      status: "approved" as const,
+      active: false,
+      createdAt: new Date(Date.parse(last.createdAt) - (index + 1) * 86_400_000).toISOString(),
+    }));
+    return [...shifted, ...extra];
+  };
   const state =
     data.state.kind === "ready"
-      ? { ...data.state, code: { ...data.state.code, title: personal.owner.title }, runSelected: url.searchParams.has("run") }
+      ? {
+          ...data.state,
+          versions: versions(data.state.versions),
+          code: { ...data.state.code, title: personal.owner.title },
+          runSelected: url.searchParams.has("run"),
+          fileCount: 4,
+          failures: { count: failed?.length ?? 0, latest: failed?.[0] ? { id: failed[0].id, createdAt: failed[0].createdAt } : null },
+          // Rights names what the Code may do with the registry's words, and lists its secrets (none here).
+          ...(tab === "rights"
+            ? {
+                operationLabels: {
+                  "mail.conversation.tag": { title: "Unterhaltungen markieren", app: "Mail", kind: "action" as const },
+                  "mail.conversation.assign": { title: "Unterhaltungen zuweisen", app: "Mail", kind: "action" as const },
+                  "spaces.task.create": { title: "Aufgabe erstellen", app: "Spaces", kind: "action" as const },
+                },
+                secrets: data.state.secrets ?? { items: [], more: false, selected: null, notice: null, latest: null },
+              }
+            : {}),
+        }
       : data.state;
-  return { ...data, owner: personal.owner, href: url.pathname, state };
+  return { ...data, ...(tab === "rights" ? { tab: "rights" as const } : {}), owner: personal.owner, href: url.pathname, state };
 };
 
 const propsOf = (scene: Scene, url: URL) => {
@@ -1832,24 +1868,67 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name}: a long version history scrolls to its oldest version, Versions is not cut off like Files`, async () => {
+      // The phone shows the list as its first step; the wide view the list beside the chosen version.
+      const state = view === phone ? "versions-list" : "versions-long";
+      const { context, page, errors, unanswered } = await open(
+        view,
+        `/app/assistant/code/c_woche1?tab=versions&state=${state}&versions=40`,
+        {
+          open: false,
+        },
+      );
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+        await pane.locator(".cp").waitFor();
+        await settled(page);
+        // Its own layout, not the Files tab's, whose page does not scroll.
+        expect(await pane.locator(".cp").getAttribute("data-tab")).toBe("versions");
+        const oldest = pane.getByRole("link", { name: /Version 1\b/ }).last();
+        await oldest.scrollIntoViewIfNeeded();
+        const reachable = await oldest.evaluate((row) => {
+          const box = row.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return box.bottom <= window.innerHeight && box.top >= 0 && Boolean(hit && row.contains(hit));
+        });
+        expect(reachable).toBe(true);
+        await shoot(page, `${view.name}-code-versions-long`);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   for (const view of [phone, narrow, wide, large])
     for (const tab of ["overview", "runs", "code"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
         const address = tab === "overview" ? "/app/assistant/code/c_woche1" : `/app/assistant/code/c_woche1?tab=${tab}`;
         const { context, page, errors, unanswered } = await open(view, address, { open: false });
         try {
-          // Ported from mockup code-projekte v21 `#detail`, `#runs`, `#files`: the tinted head with four facts and the tabs.
+          // Ported from mockup code-projekte v21 `#detail`, `#runs`, `#files` (head from code-ueberall v4): the tinted head, its facts and the tabs.
           const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
           await pane.locator(".cp").waitFor();
           await settled(page);
           await shoot(page, `${view.name}-code-${tab}`);
+          if (view === phone) {
+            // One bar, as the real shell draws it (global.css, the phone bar): the way back stands where the bar's
+            // title was, in the bar's row, and the page starts below it. The harness keeps Layout's chain for this.
+            await page.locator(".layout-header-title").waitFor({ state: "hidden" });
+            const bar = await page.locator(".layout-header").boundingBox();
+            const back = await page.locator('[data-k2-part="Back"]').boundingBox();
+            expect(back && bar && Math.abs(back.y - bar.y) <= 1 && back.y + back.height <= bar.y + bar.height + 1).toBe(true);
+          }
           const head = pane.locator(".cp-head");
           if (!(tab === "runs" && view === phone)) {
             await head.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
-            expect(await head.locator(".cp-facts dt").allTextContents()).toEqual(["Automationen", "Version", "Läuft als", "Letzter Lauf"]);
-            const tabs = head.getByRole("navigation", { name: "Ansichten des Codes" });
-            expect(await tabs.locator("a").allTextContents()).toEqual(["Übersicht", "Läufe", "Dateien"]);
-            expect(await tabs.locator('a[aria-current="page"]').textContent()).toBe(
+            // Mockup code-ueberall v4: the fourth fact (failures, 7 days) shows once its count is known.
+            expect((await head.locator(".cp-facts dt").allTextContents()).slice(0, 3)).toEqual(["Automationen", "Version", "Läuft als"]);
+            const tabs = head.getByRole("navigation", { name: "Bereiche des Codes" });
+            const label = (text: string | null) => (text ?? "").replace(/\s*\d+$/, "");
+            expect((await tabs.locator("a").allTextContents()).map(label)).toEqual(["Übersicht", "Läufe", "Routen", "Dateien", "Rechte"]);
+            expect(label(await tabs.locator('a[aria-current="page"]').textContent())).toBe(
               { overview: "Übersicht", runs: "Läufe", code: "Dateien" }[tab],
             );
             // Gustav's deed is plum in every app.
@@ -1876,6 +1955,57 @@ describe("Assistant on v2", () => {
             expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
           }
           expect(await layoutProblems(page)).toEqual([]);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+  for (const view of [phone, wide])
+    for (const state of ["refused", "approval", "waiting"] as const)
+      test(`${view.name}: Rights shows what the Code runs as and may do, ${state === "refused" ? "a refused right" : state === "approval" ? "the approval" : "a version to switch on"}, who sees it and secrets`, async () => {
+        const { context, page, errors, unanswered } = await open(view, `/app/assistant/code/c_woche1?tab=rights&state=${state}`, {
+          open: false,
+        });
+        try {
+          // Ported from mockup code-ueberall v4 `rights()`: titled sections, rights grouped, the state on the right.
+          const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+          await pane.locator(".cp-rx").waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-code-rights-${state}`);
+          const titles = await pane.locator(".cp-sx h2").allTextContents();
+          expect(titles).toEqual([
+            ...(state === "refused" ? [] : ["Freigabe"]),
+            "Läuft als",
+            "Was der Code darf",
+            "Wer den Code sieht",
+            "Secrets",
+          ]);
+          const rights = pane.getByRole("navigation", { name: "Bereiche des Codes" }).locator('a[href$="?tab=rights"]');
+          expect(await rights.locator(".cp-dot").getAttribute("data-tone")).toBe(state === "refused" ? "bad" : "warn");
+          if (state === "refused") expect(await pane.locator('.cp-grant[data-refused=""]').textContent()).toContain("Zugriff fehlt");
+          // The head's "Freigabe ansehen" is the page's blue primary beside Gustav's plum deed, also in the assistant.
+          if (state === "approval") {
+            const fill = (name: string) =>
+              pane
+                .getByRole("link", { name })
+                .or(pane.getByRole("button", { name }))
+                .first()
+                .evaluate((node) => getComputedStyle(node).backgroundColor);
+            expect(await fill("Freigabe ansehen")).not.toBe(await fill("Mit Gustav bearbeiten"));
+          }
+          if (state === "waiting")
+            expect(await pane.locator(".cp-deeds > *").allTextContents()).toEqual(["Version 5 einschalten", "Änderungen ansehen"]);
+          expect(await layoutProblems(page)).toEqual([]);
+          // Outside Rights the head offers "Freigabe ansehen" as the page's one blue primary (v4), on Overview too.
+          if (state === "waiting") {
+            await page.goto(new URL("/app/assistant/code/c_woche1?state=waiting", page.url()).href);
+            await pane.locator(".cp-tabs").waitFor();
+            await settled(page);
+            expect(await pane.locator('a[href$="?tab=rights"][data-variant="primary"]').count()).toBe(1);
+            expect(await layoutProblems(page)).toEqual([]);
+          }
           expect(errors).toEqual([]);
           expect(unanswered).toEqual([]);
         } finally {

@@ -390,7 +390,10 @@ for (const width of [1440, 390])
       // the value under the bar is not seen
       expect(
         await page.evaluate(() =>
-          [...document.querySelectorAll(".k2-held *, .k2-held")].every((part) => getComputedStyle(part).visibility === "hidden"),
+          // a value that is there is held unseen; a value not there yet has nothing to hold
+          [...document.querySelectorAll('.k2-held[aria-hidden="true"] *, .k2-held[aria-hidden="true"]')].every(
+            (part) => getComputedStyle(part).visibility === "hidden",
+          ),
         ),
       ).toBe(true);
       // the copy buttons keep their place, not yet usable

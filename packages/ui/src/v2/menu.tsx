@@ -1058,19 +1058,41 @@ export type MenuContextProps = {
   children: JSX.Element;
   /** No menu opens on a right-click or a long press; the browser's own menu shows instead. */
   disabled?: boolean;
+  /** What the menu does ("Status ändern"): on the phone the sheet's title, and the menu's name for a screen reader. */
+  title?: string;
+  /** The thing it belongs to ("Navigation umbauen"): on the phone the line under the title, and part of the name. */
+  label?: string;
 };
 
 /**
  * The same menu on a thing itself: a right-click or a long press opens it at the pointer, Shift+F10 or the context
- * menu key at the thing. The thing keeps its own element; nothing wraps it.
+ * menu key at the thing. On the phone it is a sheet from the bottom, as a menu behind a button is there, headed by its
+ * `title` and the thing's `label`. The thing keeps its own element; nothing wraps it.
  */
 const MenuContext = (props: MenuContextProps) => {
+  const phone = usePhone();
   const resolved = resolveChildren(() => props.children);
   const element = () => resolved.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);
+  // a level presents one way for its life: a window that crosses to the phone or back gets a new one
+  return (
+    <>
+      {resolved()}
+      <Show when={phone()} fallback={<ContextLevel {...props} element={element} sheet={false} />}>
+        <ContextLevel {...props} element={element} sheet />
+      </Show>
+    </>
+  );
+};
+
+const ContextLevel = (props: MenuContextProps & { element: () => HTMLElement | undefined; sheet: boolean }) => {
+  const name = () => [props.title, props.label].filter(Boolean).join(": ") || undefined;
   // the thing keeps its look of the pointer over it while its menu is open, so it is clear what the menu is about
-  const level = useMenuLevels(() => ({ onOpenChange: (open: boolean) => element()?.toggleAttribute("data-menu-open", open) }));
+  const level = useMenuLevels(() => ({
+    presentation: props.sheet ? "sheet" : "popover",
+    onOpenChange: (open: boolean) => props.element()?.toggleAttribute("data-menu-open", open),
+  }));
   createEffect(() => {
-    const area = element();
+    const area = props.element();
     if (!area || props.disabled) return;
     onCleanup(level.bindContext(area));
   });
@@ -1079,16 +1101,24 @@ const MenuContext = (props: MenuContextProps) => {
   // menu shows: one for every row of a list, added as the page went live, made Solid replace every row and restyle the
   // page (#5605).
   return (
-    <>
-      {resolved()}
-      <Show when={level.shown()}>
-        <PageLayer from={element}>
-          <level.Popup class="k2-menu" data-k2-part="Menu" collisionPadding={edgeRoom}>
-            <Entries level={level} entries={props.items} />
-          </level.Popup>
-        </PageLayer>
-      </Show>
-    </>
+    <Show when={level.shown()}>
+      <PageLayer from={props.element}>
+        <level.Popup class="k2-menu" data-k2-part="Menu" aria-label={name()} collisionPadding={edgeRoom}>
+          {/* the sheet's head, beside the pointer none: the menu's name carries the same words for a screen reader */}
+          <Show when={props.sheet && name()}>
+            <div class="k2-mhead" aria-hidden="true">
+              <Show when={props.title}>
+                <b>{props.title}</b>
+              </Show>
+              <Show when={props.label}>
+                <span>{props.label}</span>
+              </Show>
+            </div>
+          </Show>
+          <Entries level={level} entries={props.items} />
+        </level.Popup>
+      </PageLayer>
+    </Show>
   );
 };
 

@@ -3,6 +3,7 @@ import { Menu, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
 import type { CodePageData, CodePageInvoke, CodePageReady } from "../data";
+import { withQuery } from "../page-kit";
 import {
   type CodeSourceTabInitial,
   type CodeSourceTabReady,
@@ -119,6 +120,8 @@ export function CodeProjectFiles(props: { data: CodePageData; state: CodePageRea
     if (current.diff?.kind === "rows") for (const file of current.diff.files) listed.add(file.path);
     return [...listed];
   };
+  // waits for P3: the versions join the switcher of Files; until then this entry opens them (`?tab=versions`).
+  const versions = () => ({ label: v().versionsLink, href: withQuery(props.data.href, { tab: "versions" }), icon: "versions" });
   return (
     <Show
       when={view() && view()!.state !== "error"}
@@ -129,10 +132,11 @@ export function CodeProjectFiles(props: { data: CodePageData; state: CodePageRea
           title={v().filesFailed}
           text={v().filesFailedHint}
           retry={{ label: v().tryAgain, onClick: () => void retry() }}
+          link={versions()}
         />
       }
     >
-      <Show when={ready()} fallback={<Empty icon="code" title={v().filesNone} text={null} />}>
+      <Show when={ready()} fallback={<Empty icon="code" title={v().filesNone} text={null} link={versions()} />}>
         {(current) => (
           <div class="cp-repo">
             <nav class="cp-tree" aria-label={v().filesLabel}>
@@ -191,6 +195,10 @@ export function CodeProjectFiles(props: { data: CodePageData; state: CodePageRea
                   <b>{current().file}</b>
                 </span>
                 <span class="cp-sp" />
+                <a class="cp-tact" href={versions().href}>
+                  <i class={`ti ti-${versions().icon}`} aria-hidden="true" />
+                  {versions().label}
+                </a>
                 <button
                   type="button"
                   class="cp-ib"

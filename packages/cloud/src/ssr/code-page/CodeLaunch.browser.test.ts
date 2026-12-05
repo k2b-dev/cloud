@@ -371,7 +371,7 @@ for (const theme of ["light", "dark"])
           },
         }),
       );
-      await pages.getByRole("button", { name: "Adresse kopieren" }).last().click();
+      await pages.getByRole("button", { name: "URL kopieren" }).last().click();
       expect(await page.locator("body").getAttribute("data-copied")).toBe(`${origin}/code/c_woche1/inbox`);
       await page.evaluate(() =>
         Object.defineProperty(navigator, "clipboard", {
@@ -383,8 +383,8 @@ for (const theme of ["light", "dark"])
           },
         }),
       );
-      await pages.getByRole("button", { name: "Adresse kopieren" }).last().click();
-      await page.getByText("Die Adresse konnte nicht kopiert werden.", { exact: true }).waitFor();
+      await pages.getByRole("button", { name: "URL kopieren" }).last().click();
+      await page.getByText("Die URL konnte nicht kopiert werden.", { exact: true }).waitFor();
       await shot(page, "copy-error", width);
     });
     scene(`${theme} ${width}: the primary Open action navigates to the home page`, "both", width, "de", theme, async (page) => {
@@ -689,7 +689,7 @@ for (const theme of ["light", "dark"])
           await page.getByRole("button", { name: "Automationen fortsetzen", exact: true }).waitFor();
           await page.getByText("Nicht gestartet: Lena hat die Automation inzwischen pausiert.", { exact: true }).waitFor();
           expect(await page.locator(".cloud-code__head-text > .cloud-code__meta").textContent()).toContain(
-            "Lena hat die Automationen am 14. Nov. 2026 pausiert. Die Seiten bleiben erreichbar.",
+            "Lena hat die Automationen am 14. Nov. 2026 pausiert. Seiten und Routen bleiben erreichbar.",
           );
         } else {
           await page.getByRole("link", { name: "Version ansehen", exact: true }).waitFor();
