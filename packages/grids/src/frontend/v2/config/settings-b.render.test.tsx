@@ -54,6 +54,20 @@ describe("Konfiguration › Darstellung on the server", () => {
     expect(html).not.toContain('data-k2-part="Loading"');
   });
 
+  test("a reference can be the title: the chosen supplier shows as the title in the first HTML", () => {
+    const html = inLocale("de", () =>
+      createComponent(DisplayScreen, {
+        base: WERKSTATT,
+        config: DISPLAY_CONFIGS.ersatzteile!,
+        settings: { ...DISPLAY_SETTINGS.ersatzteile!, title: "lieferant" },
+        preview: PREVIEW_RECORDS.ersatzteile!,
+        views: 2,
+      }),
+    );
+    const title = html.slice(html.indexOf(">Titel<"), html.indexOf(">Fakten im Kopf<"));
+    expect(title).toContain("Lieferant");
+  });
+
   test("speaks English from the same catalog", () => {
     const html = display("en");
     expect(html).toContain("Name of a record");

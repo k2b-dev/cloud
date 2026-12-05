@@ -80,21 +80,10 @@
   flex: 1;
 }
 
-/* ── the editor: a CodeField of @k2b/ui (its frame, its numbers, its suggestions), and under it where the caret stands ── */
+/* ── the editor: a CodeField of @k2b/ui (its frame, its numbers, its suggestions and its foot) ── */
 .sq-ed {
   margin: 0 16px 0 24px;
   flex: none;
-}
-.sq-ed .foot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 2px 0;
-  font-size: 12px;
-  color: var(--k2-muted);
-}
-.sq-ed .foot .sp {
-  flex: 1;
 }
 
 /* ── the result ── */
