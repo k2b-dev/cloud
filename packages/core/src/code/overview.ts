@@ -4,7 +4,7 @@ import { buildAccessPrincipalCondition, type PermissionLevel } from "@k2b/cloud/
 import { decryptSecret, encryptSecret, usableAppIds } from "@k2b/cloud/services";
 import { normalizeTimeZone } from "@k2b/cloud/shared";
 import { z } from "zod";
-import { type CodeContext, CodeDataError, codePermissionFromGrant, codePerson, readCodeOwner } from "./access";
+import { type CodeContext, CodeDataError, codePermissionFromGrant, codePerson, readCodeOwner, readCodeOwners } from "./access";
 import { waitCodeRequest } from "./request-deadline";
 import { CodeRequestError } from "./requests";
 import { queryCodeRunFailures } from "./run-counts";
@@ -256,7 +256,7 @@ async function admitManagedCandidates(
   const items: ManagedItem[] = [];
   const resolved = new Set<string>();
   const skipped = new Set<string>();
-  type Provider = { appId: string; rows: typeof rows; next: number; signal?: AbortSignal };
+  type Provider = { appId: string; rows: typeof rows; next: number; signal?: AbortSignal; batch?: ReturnType<typeof readCodeOwners> };
   const byApp = new Map<string, Provider>();
   for (const row of rows.slice(0, CODE_LIST_MAX_ITEMS)) {
     const code = mapCode(row);
@@ -299,6 +299,30 @@ async function admitManagedCandidates(
             timers.push(setTimeout(() => controller.abort(), providerBudgetMs));
           }
           const ownerSignal = provider.signal;
+          if (!slowApps.has(provider.appId)) {
+            try {
+              provider.batch ??= readCodeOwners(
+                provider.rows.flatMap((row) => {
+                  const owner = mapCode(row).owner;
+                  return owner.kind === "resource" ? [owner.ref] : [];
+                }),
+                { ...context, signal: ownerSignal, ownerCatalogs },
+              );
+              const batch = await waitCodeRequest(provider.batch, ownerSignal);
+              if (batch)
+                for (const row of provider.rows) {
+                  const owner = mapCode(row).owner;
+                  if (owner.kind === "resource") {
+                    const key = JSON.stringify(owner.ref);
+                    owners.set(key, Promise.resolve(batch.get(key) ?? null));
+                  }
+                }
+            } catch {
+              context.signal?.throwIfAborted();
+              if (signal.aborted) break;
+              slowApps.add(provider.appId);
+            }
+          }
           while (provider.next < provider.rows.length) {
             context.signal?.throwIfAborted();
             if (signal.aborted) break;

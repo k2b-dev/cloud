@@ -3,7 +3,9 @@ import { getCapabilityCatalogApp, invokeCapabilityWithDataSchema } from "@k2b/cl
 import {
   type CapabilityExecutionContext,
   CloudResourceReaderViewSchema,
+  type CloudResourceRef,
   cloudResourceRefAppId,
+  codeOwnerRead,
   resolveCapabilityResourceReader,
 } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
@@ -47,6 +49,53 @@ export class CodeDataError extends Error {
 }
 /** An owner provider could not answer; existing reader grants remain usable. */
 export class CodeOwnerUnavailableError extends Error {}
+
+/** One canonical management projection per app/batch. Undefined retains older providers' individual readers. */
+export async function readCodeOwners(refs: CloudResourceRef[], context: CodeContext) {
+  const { owners } = codeOwnerRead.input.parse({ owners: refs });
+  codePerson(context);
+  if (context.authority.credentialKind === "invocation") throw new CodeDataError("FORBIDDEN", "Use the top-level Code overview transport.");
+  const appId = cloudResourceRefAppId(owners[0]!);
+  if (owners.some((ref) => cloudResourceRefAppId(ref) !== appId))
+    throw new CodeDataError("BAD_INPUT", "One owner application is required.");
+  let catalogRead = context.ownerCatalogs?.get(appId);
+  if (!catalogRead) {
+    catalogRead = getCapabilityCatalogApp(appId, context.locale, context.authority);
+    context.ownerCatalogs?.set(appId, catalogRead);
+  }
+  const catalog = await catalogRead;
+  const answers = new Map<string, { title: string; admin: boolean }>();
+  if (!catalog.ok) {
+    if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(catalog.error.code)) return answers;
+    throw new CodeOwnerUnavailableError("Code owner provider unavailable");
+  }
+  const manifest = catalog.data?.manifest;
+  const reader = manifest?.code?.ownerRead;
+  if (!reader) return undefined;
+  const declared = owners.filter((ref) => manifest.code?.owners.some((type) => ref.type === `${appId}.${type}`));
+  if (!declared.length) return answers;
+  const result = await invokeCapabilityWithDataSchema(
+    { appId, capabilityId: reader, kind: "query", input: { owners: declared } },
+    codeOwnerRead.data,
+    {
+      authority: context.authority,
+      locale: context.locale,
+      signal: context.signal,
+      requestId: context.requestId,
+    },
+  );
+  if (!result.ok) {
+    if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(result.error.code)) return answers;
+    throw new CodeOwnerUnavailableError(`Code owner reader unavailable: ${result.error.code}`);
+  }
+  const requested = new Set(declared.map((ref) => JSON.stringify(ref)));
+  for (const item of result.data.data.items) {
+    const key = JSON.stringify(item.ref);
+    if (!requested.has(key) || answers.has(key)) throw new CodeOwnerUnavailableError("Invalid Code owner projection");
+    answers.set(key, { title: item.title, admin: true });
+  }
+  return answers;
+}
 
 /** Code accounts themselves have no management/query surface, even if accidentally given a grant. */
 export const codePerson = (context: CodeContext, write = false) => {

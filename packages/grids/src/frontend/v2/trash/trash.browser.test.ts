@@ -365,6 +365,36 @@ describe("Grids v2 trash", () => {
     }
   }, 120_000);
 
+  test("retention refusals of a base purge speak of the base, not of a draft", async () => {
+    for (const [code, expected] of [
+      ["PURGE_HELD", "Eine Aufbewahrungssperre schützt diese Base. Sie lässt sich nicht endgültig löschen."],
+      [
+        "RETENTION_POLICY_REQUIRED",
+        "Eine Tabelle dieser Base bewahrt ihre Einträge ohne Frist auf. Stelle die Base wieder her, um die Aufbewahrung zu ändern.",
+      ],
+      ["RETENTION_PENDING", "Eine Aufbewahrungsfrist einer Tabelle dieser Base ist noch nicht abgelaufen. Die Base bleibt im Papierkorb."],
+    ] as const) {
+      const page = trashFixture(true);
+      const { context, tab, errors } = await openV2(phone, BASES, async (tab) => {
+        await serve(tab, page, (call) =>
+          call.method === "DELETE" ? { status: 409, json: { code, message: "Internal English diagnostic" } } : undefined,
+        );
+      });
+      try {
+        const dialog = await purge(tab, page.entries[0]!.name, true);
+        await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
+        const toast = tab.locator(".k2-toast");
+        await toast.waitFor();
+        expect(await toast.locator(".k2-toast-text").innerText()).toBe(expected);
+        expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
+        expect(await row(tab, page.entries[0]!.name).count()).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
   test("a hanging draft removal hides restore, shows its state and offers continuation", async () => {
     const page = trashFixture();
     let attempts = 0;
