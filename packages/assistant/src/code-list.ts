@@ -1,7 +1,7 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { cloudResourceRefAppId } from "@k2b/cloud/contracts";
 import { codeOverview } from "@k2b/cloud/server";
-import type { RuntimeContext } from "@k2b/cloud/ssr";
+import type { RuntimeContext } from "@k2b/cloud/ssr/runtime";
 import type { catalogPerApp } from "./code-place";
 import type { CodeListStatsMap, ManagedCodePage, ManagedCodeRow } from "./frontend/code-list-v4";
 

@@ -14,7 +14,7 @@ import {
   setRequestTimeout,
   v,
 } from "@k2b/cloud/server";
-import { getLocalizedRuntimeContext } from "@k2b/cloud/ssr";
+import { getLocalizedRuntimeContext } from "@k2b/cloud/ssr/runtime";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
