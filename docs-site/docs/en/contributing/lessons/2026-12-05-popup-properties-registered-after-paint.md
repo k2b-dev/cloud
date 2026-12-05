@@ -1,0 +1,6 @@
+### A dependency registers custom properties after the first paint and WebKit restyles the whole page
+
+- **What happened:** In WebKit, Mail v2 needed about 370 ms from the end of its island mount until it was ready, Chromium about 60 ms. About 150 ms of it was a second full style recalculation that no DOM change explained.
+- **Root cause:** `@ui-sdk/core` registers the custom properties it positions popups and moves drawers with (`CSS.registerProperty`) on their first use, and on a page that has painted only once the browser is idle. Mail's menus are made at mount, so the registration landed right after it. A registration makes WebKit recalculate the style of every element on the page.
+- **Error class:** A global style change (a registered property, a new stylesheet rule) that a library makes after the first paint costs a full style recalculation that no DOM mutation shows.
+- **Guard:** `popupPropertiesScript` from `@k2b/ui/v2` registers the same properties in the page's head before the first paint; Cloud's page head and the documentation site run it. `popup-properties.browser.test.ts` mounts a menu and a drawer after the page painted, in Chromium and WebKit, and fails when core registers a property the head did not register first in the same way.

@@ -140,6 +140,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A calculation's row in `Facts` may carry its sign (#5569), seen as "+" or "−" and heard as its word from the ui
 // messages. Measured 04.12.2026 on main f4d0682101 (after #5514): 76 223 bytes, with it 76 275 (52 more, as on
 // d1d494ce43); the reserve stays.
+// A menu entry may stand apart in a palette colour (`accent`), its words included: every `Menu` loads the palette's
+// names to check the value. Measured 05.12.2026 on main 9dfc8f6720: 77 624 bytes, with it 77 833 (209 more); the
+// reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -153,7 +156,8 @@ const leanBudget =
   203 +
   105 +
   1_041 +
-  52;
+  52 +
+  209;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

@@ -2,6 +2,7 @@ import type { ThemeMode } from "@k2b/fibel";
 import { type FibelSsrTemplateOptions, fibelSsrTemplate } from "@k2b/fibel/solid";
 import { createConfig } from "@k2b/ssr";
 import { keyboardPlatformScript } from "@k2b/ui";
+import { popupPropertiesScript } from "@k2b/ui/v2";
 import { renderFontPreloads } from "./font-assets";
 import { siteUrl } from "./site-config";
 import { renderSolidImportMap } from "./solid-import-map";
@@ -46,6 +47,7 @@ export const { config, html, plugin } = createConfig<PageOptions>({
     ${renderSolidImportMap("/assets")}
     ${stylesheets}
     <script>${keyboardPlatformScript}</script>
+    <script>${popupPropertiesScript}</script>
   </head>
   <body class="cloud-site cloud-standalone">
     ${body}
