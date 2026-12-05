@@ -208,6 +208,16 @@ describe("describeV2", () => {
     expect(text).not.toContain("stands alone");
   });
 
+  test("a primary SplitButton is one primary action: its menu's button takes the main way's look", () => {
+    const button = (label: string, name = "") =>
+      `<button class="k2-btn" data-k2-part="Button" data-variant="primary"${name ? ` aria-label="${name}"` : ""}>${label}</button>`;
+    const split = `<span class="k2-split-btn" data-k2-part="SplitButton">${button("Ausführen")}${button("", "Weitere Aktionen")}</span>`;
+    const bar = (inner: string) => `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-end">${inner}</div></div>`;
+    expect(outline(bar(split))).not.toContain("primary buttons");
+    // beside another primary on the page it is still a second one
+    expect(outline(bar(split + button("Speichern")))).toContain('- 2 primary buttons ("Ausführen", "Speichern")');
+  });
+
   test("counts the primary action per surface: an open dialog has its own beside the page's", () => {
     const head = `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary">Schlüssel erstellen</button></div></div>`;
     const dialog = (label: string, buttons: string) =>

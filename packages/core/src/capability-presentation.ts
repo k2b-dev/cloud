@@ -387,6 +387,17 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
             "Listet die Automationen der laufenden Version mit Zeitplan, nächstem und letztem Lauf und nennt, welchen entfernten Zugriff eine Automation braucht.",
           input: { codeId: "Code-ID." },
         },
+        "code.run.failures": {
+          title: "Fehlgeschlagene Code-Läufe zählen",
+          description: "Zählt fehlgeschlagene und abgebrochene Läufe der letzten höchstens 7 Tage mit dem neuesten Fehler im Zeitraum.",
+          input: { codeId: "Code-ID.", days: "Zurückliegende Tage mit jeweils 24 Stunden, höchstens 7." },
+        },
+        "code.run.routes": {
+          title: "Routen-Aufrufe eines Codes zählen",
+          description:
+            "Zählt HTTP-Aufrufe und Fehler der letzten höchstens 7 Tage je Route der laufenden Version, vor Aktivierung der neuesten Version.",
+          input: { codeId: "Code-ID.", days: "Zurückliegende Tage mit jeweils 24 Stunden, höchstens 7." },
+        },
         "code.run.days": {
           title: "Code-Läufe je Tag zählen",
           description: "Zählt erfolgreiche und fehlgeschlagene Läufe eines lesbaren Codes je Tag, höchstens 30 Tage bis heute.",

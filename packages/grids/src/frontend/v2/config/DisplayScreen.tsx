@@ -101,7 +101,7 @@ export default function DisplayScreen(props: DisplayScreenProps) {
                   <SetRow label={t().title}>
                     <Select
                       label={t().title}
-                      options={options(fieldsOfType(fields(), "text", "sequence"))}
+                      options={options(fieldsOfType(fields(), "text", "sequence", "reference"))}
                       value={settings().title}
                       onChange={(title) => change({ ...settings(), title })}
                     />
