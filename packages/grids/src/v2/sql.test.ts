@@ -228,6 +228,29 @@ describe("what a query reads, checked by SQLite", () => {
   });
 });
 
+test("a check that cannot start says why, not only that the base cannot be read", async () => {
+  const before = process.env.APP_DIR;
+  // a runner that starts elsewhere than the package finds no program in its own `src/assets`
+  process.env.APP_DIR = resolve(import.meta.dir, "../../../..");
+  try {
+    const plain = prepareSql(invoicesSchema.tables, "SELECT number FROM invoice");
+    if (!plain.ok) throw new Error("the text prepares");
+    const reason = await admitSql(
+      "SELECT number FROM invoice",
+      plain.data,
+      invoicesSchema.tables,
+      checkInProcess(AbortSignal.timeout(20_000)),
+    ).then(
+      () => "",
+      (error: Error) => error.message,
+    );
+    expect(reason).toMatch(/^the query check cannot start: .*sql-check\.worker\.js is missing$/);
+  } finally {
+    if (before === undefined) delete process.env.APP_DIR;
+    else process.env.APP_DIR = before;
+  }
+});
+
 test("the production bundle of the check answers without the source tree", async () => {
   const bundle = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../assets/sql-check.worker.js")], target: "bun" });
   expect(bundle.success).toBe(true);

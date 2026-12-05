@@ -1,5 +1,7 @@
+import { existsSync } from "node:fs";
 import { sql } from "@k2b/cloud";
 import { appAssetPath } from "@k2b/cloud/server";
+import { logger } from "@k2b/cloud/services";
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
@@ -39,6 +41,10 @@ export const SAVED_NAME_MAX = 120;
 export const LIST_BYTES = 131_072;
 /** The check of a query compiles it in milliseconds; a query built to make compiling grow is stopped here. */
 export const SQL_CHECK_MS = 3_000;
+/** How much of what a failed check printed its reason keeps. */
+const CHECK_REASON_CHARS = 500;
+
+const log = logger("grids:v2-sql");
 
 const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
 export const bytesOf = (text: string) => Buffer.byteLength(text, "utf8");
@@ -304,20 +310,28 @@ export const checkInProcess =
   async (input) => {
     const bound = AbortSignal.any([signal, AbortSignal.timeout(SQL_CHECK_MS)]);
     bound.throwIfAborted();
-    const child = Bun.spawn([process.execPath, "--no-env-file", appAssetPath("sql-check.worker.js")], {
+    // the program resolves from APP_DIR (or the working directory) in the source tree and from the bundle in an image
+    const program = appAssetPath("sql-check.worker.js");
+    if (!existsSync(program)) throw new GridsDbError(`the query check cannot start: ${program} is missing`, "unavailable");
+    const child = Bun.spawn([process.execPath, "--no-env-file", program], {
       stdin: new TextEncoder().encode(JSON.stringify(input)),
       stdout: "pipe",
-      stderr: "ignore",
+      stderr: "pipe",
       env: {},
     });
     const stop = () => child.kill("SIGKILL");
     bound.addEventListener("abort", stop, { once: true });
     try {
-      const [status, out] = await Promise.all([child.exited, new Response(child.stdout).text()]);
+      const [status, out, said] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
       signal.throwIfAborted();
       if (bound.aborted) return "too_complex";
       const parsed = status === 0 ? CheckOutput.safeParse(jsonOf(out)) : undefined;
-      if (!parsed?.success) throw new GridsDbError("the query check did not answer", "unavailable");
+      if (!parsed?.success) {
+        // the reason names the process: how it ended and the start of what it said
+        const ended = child.signalCode ? `signal ${child.signalCode}` : `exit code ${status}`;
+        const words = said.trim().slice(0, CHECK_REASON_CHARS);
+        throw new GridsDbError(`the query check ended with ${ended}${words ? `: ${words}` : " and no answer"}`, "unavailable");
+      }
       return parsed.data;
     } finally {
       bound.removeEventListener("abort", stop);
@@ -513,8 +527,10 @@ export async function runSql(
     } catch (error) {
       if (signal.aborted) return stopped();
       if (deadline.aborted) admitted = { ok: false, error: { code: "timeout" } };
-      else if (error instanceof GridsDbError) return unavailable();
-      else throw error;
+      else if (error instanceof GridsDbError) {
+        log.error("SQL console query check failed", { baseId, error: error.message });
+        return unavailable();
+      } else throw error;
     }
     if (!admitted.ok) outcome = { outcome: "error", problem: admitted.error, ms: ms() };
     else {
