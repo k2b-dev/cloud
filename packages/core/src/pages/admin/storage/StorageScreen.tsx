@@ -724,7 +724,10 @@ export default function StorageScreen(props: StorageScreenProps) {
               empty={{ icon: "database", text: t().noFurther, action: add }}
               // one list: the default bucket leads it and carries its mark at the row, never a group that repeats its name
               phone={(row) => ({
-                lines: [row.isDefault ? `${storageBucketName(t(), row)} · ${t().builtIn}` : storageBucketName(t(), row), storageBucketLine(t(), row)],
+                lines: [
+                  row.isDefault ? `${storageBucketName(t(), row)} · ${t().builtIn}` : storageBucketName(t(), row),
+                  storageBucketLine(t(), row),
+                ],
                 marks: <StateChip t={t()} bucket={row} />,
               })}
               columns={[

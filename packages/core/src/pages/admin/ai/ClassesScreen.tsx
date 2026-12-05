@@ -180,7 +180,9 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
                   ) : (
                     <>
                       <Text tone={standIn(slot) ? "warn" : "bad"}>{t().clsMissing}</Text>
-                      <Show when={standIn(slot)}>{(next) => <Text muted>{` · ${t().clsMissingUses({ p: aiSlotLabel(t(), next()) })}`}</Text>}</Show>
+                      <Show when={standIn(slot)}>
+                        {(next) => <Text muted>{` · ${t().clsMissingUses({ p: aiSlotLabel(t(), next()) })}`}</Text>}
+                      </Show>
                     </>
                   );
                 },
