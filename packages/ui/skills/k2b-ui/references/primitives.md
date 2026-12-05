@@ -463,8 +463,12 @@ at its end: "Felix · vor 2 Min") and `trend` (a `Spark` at the top end, in
 the card's colour), `preview` (a glance of what it holds across its top,
 112 px, 84 px on the phone: `{ table: { columns, rows } }` as a small
 table of words (a column `{ label, align: "end" }` for amounts), two columns on the phone, `{ page: { title, text? } }`, or
-`{ icon }` for a thing that holds nothing yet; it is a picture, the card
-keeps its name; keep its values short, about 12 characters a cell, so
+`{ icon }` for a thing that holds nothing yet, on a tint of the tile's
+`color` in its ink when it has one (a template), neutral without; when every
+card of the grid shows only a sign (ways to start: empty and templates),
+the preview is 84 px (64 px on the phone) and the name stands without a
+second mark; it is a picture, the card
+keeps its name; a card with a `preview` wraps its `meta` instead of cutting it; keep its values short, about 12 characters a cell, so
 nothing is cut at 1440 or on the phone: leave out what does not fit; the
 phone shows a table's first two columns, so an amount comes second). The whole card opens its `href`. `create` adds the last
 card that makes a new thing: dashed, `title`, `meta`, `href` or `onClick`,
@@ -894,6 +898,10 @@ stands quiet at the start of the amounts, the signs of all rows under
 each other, and assistive technology reads "plus" or "minus". Write the
 amount without a sign then ("23,80 €"); a row without one keeps its place.
 Recipe: `facts-total-sign.tsx`.
+`lines` draws a hairline between the rows, unbroken across label and value
+and never under the last row, 40 px a row: for facts that each hold a list,
+such as what a template makes (its tables, views and rules). Not with
+`inline`.
 
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID) in monospace, broken at any sign and selected
@@ -920,7 +928,9 @@ out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `app`: the app's ink at 4.5:1, such as the hero's state), `href`
 (underlined words that lead somewhere; blue is only for the main action),
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
-what was filled in, such as terms to accept).
+what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px
+before the words, held to them on a wrapping line, such as the kind of a
+table in a list of names).
 Every value that refers to a person, place, document or other destination
 uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
 an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
@@ -982,7 +992,9 @@ instructions in a settings dialog, is a `MarkdownField` from
 ### Inline
 
 One line of things with the one gap of 8 px, such as chips after a count
-in a `Bar start`. In a column narrower than 480 px it wraps onto more
+in a `Bar start`. `loose`: things that are each a symbol with its words
+(`Text icon`) stand 14 px apart, so each pair reads as one beside the 6 px
+inside it; wrapped lines stay 8 px apart. In a column narrower than 480 px it wraps onto more
 lines instead of cutting a thing. In a table cell its `Text` gives way to
 the marks beside it (a symbol, an `Avatar`, a `Chip` keep their size): the
 name wraps in a small table and ends with "…" in one with column widths.
@@ -1427,7 +1439,13 @@ screens. Compact buttons keep 28 px.
   of a week, a chosen one in the accent (tint and edge): each option can give a `short` form
   ("Mo") while its `label` ("Montag") names it. The row wraps on a narrow
   column; the chips stay checkboxes for keys, forms and assistive
-  technology.
+  technology. `cards` (one to choose) shows options that need a line each
+  to tell them apart, such as the template of a new base, as cards two to
+  a row: an option adds `mark` (`{ icon, color }`, 28 px) and `meta` (a
+  quiet line that wraps, never cut); the point stands at the card's end and
+  the chosen card has the accent's edge. On the phone the cards are one
+  list of 56 px rows, the chosen row tinted. They stay radio points: one Tab
+  stop, arrows move, the form sends the value.
   A Field's `error` also describes each Choice input and marks its checkbox or radio invalid, with a red border until the error clears.
 - `SegmentedControl`: two to five short values side by side in one frame,
   one chosen (a format, a unit): `options: { value, label, icon? }[]`,
@@ -1816,7 +1834,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   sections (all chats of a project). Below 768 px a sheet from the bottom
   that a swipe down closes, `wide` or not; its foot is the phone's foot, as a
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
-  others leave (a foot with a `status` keeps its words beside the buttons).
+  others leave; a `status` stands on a line of its own above them, short or
+  long, so its coming or going leaves every button its size and place.
+  Fields that Enter should send may stand in one `<form>` directly in the
+  dialog: it lays them out as the dialog does, with the same gap and edge.
   `stage` is a whole task in columns, such as choosing files (places, a
   folder, the file in focus): 1120 × 720 px within the window, one fixed
   size so nothing moves while a folder opens or a preview loads. A column
@@ -1840,6 +1861,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   Escape and the close button close it, focus returns to what opened it.
   `dismissible={false}`: a press outside, a swipe and the back gesture do
   not close it; Escape, the close button and the foot still do.
+  `busy` while the main action runs (a base being made): nothing closes the
+  dialog, the close button included, so the result (a new page or an error)
+  has a place; keep the screen's Cancel disabled as long. Say a failed
+  action in `status` (`Text tone="bad"`): it moves nothing.
+  From the first press or key in it, a dialog keeps its top: content that
+  grows (the part a choice shows) does not centre it again, it grows down.
   A dialog about one thing (a base to export, a field to change) carries
   its sign with `mark` (`icon`, `color`: a 32 px `Mark` before the title)
   and one quiet line of facts under the title with `meta`

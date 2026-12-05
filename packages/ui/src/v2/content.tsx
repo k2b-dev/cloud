@@ -42,7 +42,7 @@ import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderRows, PlaceholderValue } from "./states";
+import { Empty, type EmptyProps, HeldValue, Loading, LoadingStatus, PlaceholderRows } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -83,6 +83,11 @@ export type TextProps = {
    * of something else.
    */
   title?: string;
+  /**
+   * A symbol before the words, in the quiet tone and 6 px from them, such as the kind of a table or view in a list of
+   * names: the symbol and its words are one thing, which a wrapping line never parts. Read once, when the Text is made.
+   */
+  icon?: string;
   /** The words. */
   children: JSX.Element;
 };
@@ -95,22 +100,29 @@ const weightClass = { medium: "k2-medium", strong: "k2-strong" } as const;
  * block that carries the text edge itself; anywhere else (a bar, a row, a sentence) it runs inline, and in a bar it is
  * cut to one line with "…". The stylesheet decides by place, so text passed as data behaves the same.
  */
-export const Text = (props: TextProps) => (
-  <Dynamic
-    component={props.href ? "a" : "span"}
-    href={props.href}
-    target={props.href && props.newTab ? "_blank" : undefined}
-    rel={props.href && props.newTab ? "noopener" : undefined}
-    title={props.title}
-    class={`k2-text${props.type ? ` ${typeClass[props.type]}` : ""}${props.weight ? ` ${weightClass[props.weight]}` : ""}${props.muted ? " k2-muted" : ""}${props.href ? " k2-link" : ""}`}
-    data-k2-part="Text"
-    data-type={props.type}
-    data-tone={props.tone}
-    data-mono={props.mono ? "" : undefined}
-  >
-    {props.children}
-  </Dynamic>
-);
+export const Text = (props: TextProps) => {
+  // without an icon the words are the only child, as they always were: the server sets no markers in them (an icon is
+  // read once, when the Text is made)
+  const icon = props.icon;
+  const content = icon === undefined ? () => props.children : () => [<Icon name={icon} tone="subtle" />, props.children];
+  return (
+    <Dynamic
+      component={props.href ? "a" : "span"}
+      href={props.href}
+      target={props.href && props.newTab ? "_blank" : undefined}
+      rel={props.href && props.newTab ? "noopener" : undefined}
+      title={props.title}
+      class={`k2-text${props.type ? ` ${typeClass[props.type]}` : ""}${props.weight ? ` ${weightClass[props.weight]}` : ""}${props.muted ? " k2-muted" : ""}${props.href ? " k2-link" : ""}`}
+      data-k2-part="Text"
+      data-type={props.type}
+      data-tone={props.tone}
+      data-mono={props.mono ? "" : undefined}
+      data-icon={icon ? "" : undefined}
+    >
+      {content()}
+    </Dynamic>
+  );
+};
 
 /**
  * A hit of a search inside words, such as the letters of a row's title that match what was searched: a quiet tint
@@ -205,14 +217,19 @@ export type InlineProps = {
    * in a column: for things that can be more than a line holds, such as picked chips and the button that adds one.
    */
   wrap?: boolean;
+  /**
+   * Things that are each a symbol with its words (`Text icon`), such as the tables a template makes: 14 px between
+   * them, so each pair reads as one beside the 6 px inside it. Lines that wrap stay 8 px apart.
+   */
+  loose?: boolean;
 };
 
 /**
- * One line of things with the one fixed gap of 8 px. In a column it carries the text edge itself. In a column narrower
+ * One line of things with the one fixed gap of 8 px (14 px `loose`). In a column it carries the text edge itself. In a column narrower
  * than 480 px it wraps onto more lines instead of cutting a thing; in a bar it flows together with the bar's end.
  */
 export const Inline = (props: InlineProps) => (
-  <div class="k2-inline" data-k2-part="Inline" data-wrap={props.wrap ? "" : undefined}>
+  <div class="k2-inline" data-k2-part="Inline" data-wrap={props.wrap ? "" : undefined} data-loose={props.loose ? "" : undefined}>
     {props.children}
   </div>
 );
@@ -271,6 +288,11 @@ export type FactsProps = {
    */
   fixedLabels?: boolean;
   /**
+   * A hairline between the rows (never under the last) and 40 px a row, for facts that each hold a list, such as what
+   * a template makes: its tables, its views and its rules. Not with `inline`.
+   */
+  lines?: boolean;
+  /**
    * The sum of the items, such as the gross amount under net and VAT: the last row, strong, under a line. Every value is
    * an amount then and stands at the end of one column, its digits under each other; the block is as wide as they need.
    * Not with `inline`.
@@ -307,6 +329,7 @@ export const Facts = (props: FactsProps) => {
       data-k2-part={part}
       data-inline={props.inline ? "" : undefined}
       data-fixed={props.fixedLabels && !props.inline ? "" : undefined}
+      data-lines={props.lines && !props.inline ? "" : undefined}
       data-total={total() ? "" : undefined}
       aria-busy={props.loading ? "true" : undefined}
     >
@@ -325,9 +348,7 @@ export const Facts = (props: FactsProps) => {
                 )}
               </Show>
               <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
-                <Show when={!props.loading} fallback={<PlaceholderValue>{item.value}</PlaceholderValue>}>
-                  {item.value}
-                </Show>
+                <HeldValue loading={props.loading}>{item.value}</HeldValue>
                 <Show when={item.hint}>
                   <small>{item.hint}</small>
                 </Show>

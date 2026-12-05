@@ -33,6 +33,7 @@ import {
   CloudResourceRefSchema,
   type CloudResourceView,
   capabilityPage,
+  codeOwnerAccount,
   codeOwnerPages,
   defineCapabilities,
   geoContract,
@@ -64,6 +65,7 @@ import { readCodeDetails } from "./code/database";
 import { cancelCodeEventCatchup, readCodeEventCatchup, resumeCodeEventCatchup, startCodeEventCatchup } from "./code/event-catchup";
 import { listCodeRunsWithEvents, replayCodeEventDelivery } from "./code/events";
 import { generatedFileQueries } from "./code/files/capabilities";
+import { readCodeOwnerAccount } from "./code/owner-account";
 import { readCodeOwnerPages } from "./code/owner-pages";
 import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, updateCodePolicy } from "./code/policy";
 import { CODE_POLICY_ROWS, codePolicyContracts } from "./code/policy-contracts";
@@ -784,6 +786,13 @@ export const aiCapabilities = defineCapabilities({
       ...codeAttentionContracts.attention,
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => readCodeAttention(input, ctx)),
+    },
+    "code.owner.account": {
+      title: "Read an owner's Code account",
+      description: "Resolve one resource's Code account with live owner Manage. The target application checks its own grants separately.",
+      ...codeOwnerAccount,
+      openWorld: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => readCodeOwnerAccount(input, ctx)),
     },
     "code.owner.pages": {
       title: "List an owner's Code pages",
