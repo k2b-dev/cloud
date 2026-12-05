@@ -15591,6 +15591,295 @@
   }
 }
 
+/* ── RowBox: an editor for rows of several fields (row-box.tsx, #5197; the approved recipe row-box) ───────────────── */
+
+/* Each row is ONE box in field height; quiet lines part its cells inside, and space, never a line, parts the rows. A
+   state stands on its cell, never on the box, and a cell at a corner carries the box's inner radius (its outer radius
+   less its 1 px edge), so the box never cuts a state's edge or the focus. The columns and the width below which the
+   rows stack are the editor's own rule (`data-k2-rowbox`, made in row-box.tsx from its columns' least widths); below
+   it the editor names its inner place `k2-rowbox-stacked`, and the rules of that container below stack every row. */
+.k2-ui .k2-rowbox {
+  min-width: 0;
+}
+/* in a column's flow it keeps the text edge, as a field does */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-rowbox {
+  padding-inline: var(--k2-edge);
+}
+.k2-ui .k2-rowbox-in {
+  container-type: inline-size;
+}
+.k2-ui .k2-rowbox-grid {
+  --k2-rowbox-r: calc(var(--k2-r-control) - 1px);
+  /* a cell's text line of 20 px in the middle of the field's height, inside the box's edges */
+  --k2-rowbox-pad: calc((var(--k2-h-control) - 22px) / 2);
+  --k2-rowbox-span: 1 / -1;
+  display: grid;
+  row-gap: 8px;
+  min-width: 0;
+}
+.k2-ui .k2-rowbox-grid[data-lead] {
+  --k2-rowbox-span: 2 / -1;
+}
+.k2-ui .k2-rowbox-grid[data-tail] {
+  --k2-rowbox-span: 1 / -2;
+}
+.k2-ui .k2-rowbox-grid[data-lead][data-tail] {
+  --k2-rowbox-span: 2 / -2;
+}
+.k2-ui :is(.k2-rowbox-head, .k2-rowbox-row) {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.k2-ui .k2-rowbox-head {
+  align-items: end;
+  min-height: 20px;
+  margin-bottom: -2px;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-subtle);
+}
+/* 1 px of the box and 8 px of the cell: a column's head stands over its values */
+.k2-ui .k2-rowbox-head > span {
+  min-width: 0;
+  padding: 0 9px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.k2-ui :is(.k2-rowbox-head > span, .k2-rowbox-c)[data-align="end"] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-rowbox-row {
+  position: relative;
+  row-gap: 6px;
+  align-items: start;
+}
+/* a row's sentence stands nearer to its box than to the next row */
+.k2-ui .k2-rowbox-row:has(> .k2-rowbox-msg) {
+  padding-bottom: 4px;
+}
+.k2-ui .k2-rowbox-lead {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: var(--k2-h-control);
+  color: var(--k2-subtle);
+  cursor: grab;
+}
+.k2-ui .k2-rowbox-tail {
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  height: var(--k2-h-control);
+}
+.k2-ui .k2-rowbox-row > :is(.k2-rowbox-box, .k2-rowbox-msg) {
+  grid-column: var(--k2-rowbox-span);
+}
+.k2-ui .k2-rowbox-box {
+  display: grid;
+  grid-template-columns: subgrid;
+  min-width: 0;
+  min-height: var(--k2-h-control);
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  overflow: hidden;
+}
+.k2-ui .k2-rowbox-c {
+  position: relative;
+  min-width: 0;
+  min-height: calc(var(--k2-h-control) - 2px);
+  padding: var(--k2-rowbox-pad) 8px;
+  font: var(--k2-t-row);
+  line-height: 20px;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-rowbox-c + .k2-rowbox-c {
+  border-inline-start: 1px solid var(--k2-line);
+}
+.k2-ui .k2-rowbox-c[data-text][data-align="end"] {
+  white-space: nowrap;
+}
+.k2-ui .k2-rowbox-c:has(> .k2-input) {
+  padding: 0;
+}
+/* the column's head names the cell; its label is for assistive technology until the rows stack, in the type it shows
+   in then */
+.k2-ui .k2-rowbox-l {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  font: var(--k2-t-meta);
+  line-height: 16px;
+}
+/* A control in a cell: the cell is its frame, so it fills the cell without an edge, a ring or a ground of its own and
+   never widens its column; its text stands on the line of the row's other cells. The focus is the cell's (below). */
+.k2-ui .k2-rowbox-c > .k2-input.k2-input {
+  width: 100%;
+  height: auto;
+  min-height: calc(var(--k2-h-control) - 2px);
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  contain: inline-size;
+  /* a cell is narrow: a Select's value keeps its room beside its chevron */
+  gap: 2px;
+}
+.k2-ui .k2-rowbox-c > .k2-input > input {
+  height: 20px;
+  line-height: 20px;
+}
+.k2-ui .k2-rowbox-c > .k2-input[data-multiline].k2-input {
+  align-items: flex-start;
+  padding-block: var(--k2-rowbox-pad);
+}
+.k2-ui .k2-rowbox-c > .k2-input[data-multiline] > textarea {
+  min-height: calc(var(--k2-rows) * 20px);
+  max-height: none;
+  overflow: hidden;
+}
+/* The states: always on the cell. An edge lies on the cell's own outer pixel, over its separator, and the next cell's
+   separator gives way to it, so a cell's edge is never a second line beside one; the box's lines stay where they are. */
+.k2-ui .k2-rowbox-c[data-state="ai"] {
+  background: var(--k2-ai-tint);
+}
+.k2-ui .k2-rowbox-c[data-state="missing"] {
+  background: var(--k2-warn-tint);
+  outline: 1px solid var(--k2-warn-dot);
+  outline-offset: -1px;
+}
+.k2-ui .k2-rowbox-c[data-state="error"] {
+  outline: 1px solid var(--k2-bad);
+  outline-offset: -1px;
+}
+.k2-ui .k2-rowbox-c:is([data-state="missing"], [data-state="error"]) + .k2-rowbox-c {
+  border-inline-start-color: transparent;
+}
+.k2-ui .k2-rowbox-c[data-state="locked"] {
+  background: var(--k2-n100);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-rowbox-c:focus-within {
+  z-index: 1;
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.k2-ui .k2-rowbox-c:focus-within + .k2-rowbox-c {
+  border-inline-start-color: transparent;
+}
+/* corners: a cell at a corner of the box carries the box's inner radius there */
+.k2-ui .k2-rowbox-box > .k2-rowbox-c:first-child {
+  border-start-start-radius: var(--k2-rowbox-r);
+  border-end-start-radius: var(--k2-rowbox-r);
+}
+.k2-ui .k2-rowbox-box > .k2-rowbox-c:last-child {
+  border-start-end-radius: var(--k2-rowbox-r);
+  border-end-end-radius: var(--k2-rowbox-r);
+}
+/* what is wrong in the row's cells, a sentence each, under its box */
+.k2-ui .k2-rowbox-msg {
+  min-width: 0;
+  padding: 0 9px;
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+}
+.k2-ui .k2-rowbox-add {
+  padding-block-start: 4px;
+}
+.k2-ui .k2-rowbox-grid[data-lead] + .k2-rowbox-add {
+  padding-inline-start: 28px;
+}
+/* below 768 px a field is 44 px high with 16 px text, also in a cell */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-rowbox {
+    --k2-h-control: 44px;
+  }
+  .k2-ui .k2-rowbox-c {
+    font-size: 16px;
+  }
+}
+/* Stacked in floors: the first field (the long text) over the whole width, the other fields on a floor under it, each
+   with its label above its value; the editor's own rule (row-box.tsx) lays out each floor, its lines and corners. The
+   menu stands in the box at the top of the first field, which keeps its room. Where the place is narrower still the
+   grip goes (Alt+↑/↓ and the menu still move a row), and so do the derived fields. */
+@container k2-rowbox-stacked (min-width: 0px) {
+  .k2-ui .k2-rowbox-in > .k2-rowbox-grid {
+    row-gap: 12px;
+  }
+  .k2-ui .k2-rowbox-head {
+    display: none;
+  }
+  .k2-ui .k2-rowbox-tail {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    inset-inline-end: 4px;
+  }
+  .k2-ui .k2-rowbox-grid[data-tail] .k2-rowbox-box > .k2-rowbox-c:first-child {
+    padding-inline-end: 40px;
+  }
+  /* a floor's cells share its width: 6 px of room at their sides, as the approved floors */
+  .k2-ui .k2-rowbox-box > .k2-rowbox-c:not(:first-child) {
+    padding: 5px 6px;
+  }
+  .k2-ui .k2-rowbox-box > .k2-rowbox-c:not(:first-child):has(> .k2-input) {
+    padding-inline: 0;
+  }
+  .k2-ui .k2-rowbox-box > .k2-rowbox-c:not(:first-child) > .k2-rowbox-l {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: hidden;
+    clip-path: none;
+    color: var(--k2-subtle);
+    text-overflow: ellipsis;
+  }
+  .k2-ui .k2-rowbox-box > .k2-rowbox-c:not(:first-child):has(> .k2-input) > .k2-rowbox-l {
+    padding-inline: 6px;
+  }
+  .k2-ui .k2-rowbox-box > .k2-rowbox-c:not(:first-child) > .k2-input.k2-input {
+    min-height: 20px;
+    padding-inline: 6px;
+  }
+  /* the label says it already, so a placeholder does not repeat it */
+  .k2-ui .k2-rowbox-box > .k2-rowbox-c:not(:first-child) > .k2-input :is(input, textarea)::placeholder {
+    color: transparent;
+  }
+}
+@container k2-rowbox-narrow (min-width: 0px) {
+  .k2-ui .k2-rowbox-lead {
+    display: none;
+  }
+  .k2-ui .k2-rowbox-grid[data-lead] + .k2-rowbox-add {
+    padding-inline-start: 0;
+  }
+}
+/* a finger's menu: 44 px at the box's end, and the first field keeps its room */
+@media not all and (min-width: 768px) {
+  @container k2-rowbox-stacked (min-width: 0px) {
+    .k2-ui .k2-rowbox-tail {
+      inset-inline-end: 0;
+      width: 44px;
+    }
+    .k2-ui .k2-rowbox-grid[data-tail] .k2-rowbox-box > .k2-rowbox-c:first-child {
+      padding-inline-end: 48px;
+    }
+  }
+}
+
 /* ── Paper: what a page marks with `Band print` prints alone ───────────────────────────────────────────────────── */
 
 /* A page marks what it prints (`Band print`, `data-print-region`): on paper only that prints, without the page's head,

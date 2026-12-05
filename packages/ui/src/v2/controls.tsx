@@ -62,7 +62,8 @@ export type FieldIds = {
    */
   named: (focus: () => void) => void;
 };
-const FieldContext = createContext<FieldIds>();
+/** The field around a control (internal to v2): a `Field`, or a cell of a `RowBox` that names its control the same way. */
+export const FieldContext = createContext<FieldIds>();
 
 export type FieldProps = {
   /** The question above the control; omit it when the control names itself, such as a consent Check. */

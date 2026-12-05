@@ -724,9 +724,11 @@ function measureInPage(options: InPage): DomResult {
       if (line.boxed || line.round || sumRule(line)) continue;
       const owner = line.element.parentElement?.closest(options.unbroken);
       if (!owner || !root.contains(owner)) continue;
-      // A table in it (and its phone form), cells and a danger zone (a framed list of deeds) keep the lines between their
-      // rows: they are theirs, not lines between the parts of the owner.
-      const table = line.element.closest("table, [data-k2-part='Table'], .k2-table-phone, .k2-cells, [data-k2-part='DangerZone']");
+      // A table in it (and its phone form), cells, a danger zone (a framed list of deeds) and a row box's boxes keep the
+      // lines between their rows and fields: they are theirs, not lines between the parts of the owner.
+      const table = line.element.closest(
+        "table, [data-k2-part='Table'], .k2-table-phone, .k2-cells, [data-k2-part='DangerZone'], [data-k2-part='RowBox'] .k2-rowbox-box",
+      );
       if (table && owner.contains(table)) continue;
       // Inside the owner's own border: a line on its edge lies on the owner's line, which the double rule reports.
       const box = owner.getBoundingClientRect();
@@ -1070,12 +1072,13 @@ function measureInPage(options: InPage): DomResult {
       const lineHeight = Number.parseFloat(style.lineHeight);
       const weight = Number(style.fontWeight);
       const prose = !!parent.closest(options.prose);
-      // The phone's field values use 16 px to avoid focus zoom. This exception belongs only to those values,
-      // never to labels, field actions or ordinary body text, nor to a wide touch screen.
+      // The phone's field values use 16 px to avoid focus zoom. This exception belongs only to those values (also the
+      // values a row box's cells show beside its fields), never to labels, field actions or ordinary body text, nor to a
+      // wide touch screen.
       const phoneValue =
         phone &&
         !!parent.closest(
-          ".k2-input > textarea, .k2-input[data-select] .k2-input-value, .k2-input[data-tags] > .k2-chip, .k2-code-box, .k2-time-sep",
+          ".k2-input > textarea, .k2-input[data-select] .k2-input-value, .k2-input[data-tags] > .k2-chip, .k2-code-box, .k2-time-sep, .k2-rowbox-c[data-text]",
         );
       // A CodeField's lines (numbers, the app's drawing, the text field under it) stand on their own grid of 21 px in
       // the row's 13 px, the phone's 16 px as a field value's. Its label, hint and popup keep the roles.
