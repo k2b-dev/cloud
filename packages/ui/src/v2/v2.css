@@ -6438,6 +6438,11 @@
   font: 400 13px/21px var(--k2-font-mono);
   overflow: hidden;
 }
+/* a host may give every element a face (`* { font-family }`, as Cloud does); each part of the field keeps the field's
+   mono face, so the drawing's letters stay on the text field's */
+.k2-ui .k2-codefield * {
+  font-family: inherit;
+}
 .k2-ui .k2-codefield:focus-within {
   border-color: var(--k2-blue);
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
