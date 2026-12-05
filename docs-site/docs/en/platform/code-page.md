@@ -293,7 +293,12 @@ page loaded them, with a link to **Rights**. There the refused right says
 **Access missing** and offers one way on: **Give access** when the application
 handles that target's access, else **Who manages it** to the target's page,
 else **Copy handle** for a resource's Code, else **See run**. Secrets stand as
-flat rows with **Replace** and **Add secret** under them.
+flat rows with **Replace** and **Add secret** under them. Adding a secret,
+entering or replacing a value, changing its URL and deleting it open v2
+dialogs, and what just happened to a secret (replaced, refused, not yet in a
+version) stands as a notice above the rows. They write as the v1 Secrets tab
+does: the URL is checked before the value is sent, the value never stays in the
+page, and a new URL submits a version.
 
 An application offers **Give access** for its own resources with `access`:
 
