@@ -230,17 +230,18 @@ describe("CodeProject head", () => {
 
 describe("route table", () => {
   const copies = (markup: string) => (markup.match(/URL kopieren/g) ?? []).length;
-  test("Copy URL appears only for routes with a projected URL, on the overview and the routes tab", () => {
+  test("Copy URL appears only for routes with a projected URL, on the routes tab", () => {
     const state = ready().state as CodePageReady;
     const routes = (state.automations ?? []).filter((item) => item.kind === "route" && item.route && !item.isNew);
     expect(state.routeLinks?.items.length).toBe(routes.length);
-    for (const tab of ["overview", "routes"] as const) {
-      expect(copies(html({ data: ready({}, { tab }) }))).toBe(routes.length);
-      // Without projected URLs the routes still stand, with no copy and no route URL.
-      const none = html({ data: ready({ routeLinks: null }, { tab }) });
-      expect(copies(none)).toBe(0);
-      for (const route of routes) expect(words(none)).toContain(route.route!.path);
-    }
+    expect(copies(html({ data: ready({}, { tab: "routes" }) }))).toBe(routes.length);
+    // Without projected URLs the routes still stand, with no copy and no route URL.
+    const none = html({ data: ready({ routeLinks: null }, { tab: "routes" }) });
+    expect(copies(none)).toBe(0);
+    for (const route of routes) expect(words(none)).toContain(route.route!.path);
+    // The overview (code-ueberall v4) lists only the pages, opened through Core's page links; every route and its
+    // Copy URL is on the routes tab.
+    expect(copies(html({ data: ready({}, { tab: "overview" }) }))).toBe(0);
   });
 });
 
