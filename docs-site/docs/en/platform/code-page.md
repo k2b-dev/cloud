@@ -273,6 +273,50 @@ pull command** and **Copy link**. `context` replaces the line under the name,
 which otherwise names the owner's type and name, for example with
 `"Mailbox Contact · contact@print.example"`.
 
+**Rights** shows, in this order: a version that waits for a decision, with what
+it changes against the running one and the shared approval that switches it on
+or says it waits for an administrator; whose rights the Code runs with (the
+service account and its handle, or the person and the Code ID); what the active
+version may do, grouped into **Read** and **Change**; who sees and edits the
+Code, who opens its pages and its public routes; and the secrets. The head
+leads to it: **Review approval** and the note of a version that waits for an
+administrator open **Rights**, and its tab carries a dot while a version waits
+(amber) or a run was refused at a target (red). That refusal also shows as a
+note in the head on every tab, **Access missing**, with a link to **Rights**.
+There the refused right says **Access missing**. For a resource's Code it
+offers **Copy handle**, so whoever manages the target can add the account in
+its access dialog, or **Give access** when the application handles that
+target's access:
+
+```tsx
+import { openAccessDialog } from "@k2b/cloud/access/v2";
+import type { CodeProjectAccess } from "@k2b/cloud/ssr/code-project";
+
+const access: CodeProjectAccess = {
+  types: ["store.shelf"],
+  open: ({ target, account }) =>
+    openAccessDialog({
+      resourceName: "Shelf",
+      target,
+      pendingEntries: [{ ...account, permission: "write" }],
+      loadEntries: (signal) => loadShelfAccess(target.id, signal),
+      grantAccess: grantShelfAccess,
+      updateAccess: updateShelfAccess,
+      revokeAccess: revokeShelfAccess,
+    }),
+};
+```
+
+Pass it as `<CodeProject access={access} … />`. `open` receives the refused
+`target`, the refused `operation` and the Code `account` (principal and display)
+and chooses the level the operation needs. The dialog shows the account as an
+unsaved change; only **Save** grants it, and the page loads again after a save.
+On the rights tab `loadCodePage` reads that account with
+[`readCodeOwnerAccount`](../identity/code-service-account-handles.md) at most
+once, only for a person who manages the owner and only after a target refusal;
+without it, for a disabled account or for a type the application does not
+list, the right offers the handle.
+
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
