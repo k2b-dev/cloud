@@ -1,3 +1,4 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import type { Page as Tab } from "playwright";
 import { GridsBase, type Row } from "../../../engine/base";
 import { MemoryHost } from "../../../engine/memory-store";
@@ -43,7 +44,20 @@ const schema = (table: "aufgaben" | "deals"): BaseSchema => ({
           record: "Aufgabe",
           fields: [
             { name: "titel", label: "Titel", type: "text", required: true, maxLength: 200 },
-            { name: "status", label: "Status", type: "select", options: STATUS },
+            // the mockup's dots: open plain (grey), in work blue, in review amber, done emerald, blocked red
+            {
+              name: "status",
+              label: "Status",
+              type: "select",
+              options: STATUS,
+              // pairs: an object key stays ASCII (the ascii-identifiers rule)
+              colors: Object.fromEntries<CapabilityResourceColor>([
+                ["In Arbeit", "blue"],
+                ["Prüfung", "amber"],
+                ["Erledigt", "emerald"],
+                ["Blockiert", "red"],
+              ]),
+            },
             { name: "faellig", label: "Fällig", type: "date" },
             { name: "projekt", label: "Projekt", type: "text", maxLength: 200 },
             { name: "zustaendig", label: "Zuständig", type: "person" },
@@ -56,7 +70,20 @@ const schema = (table: "aufgaben" | "deals"): BaseSchema => ({
           record: "Deal",
           fields: [
             { name: "titel", label: "Titel", type: "text", required: true, maxLength: 200 },
-            { name: "phase", label: "Phase", type: "select", options: PHASES },
+            // the mockup's dots: new and paused plain (grey), then blue, violet, amber, emerald and red
+            {
+              name: "phase",
+              label: "Phase",
+              type: "select",
+              options: PHASES,
+              colors: {
+                Qualifiziert: "blue",
+                "Angebot verschickt, wartet auf Rückmeldung des Einkaufs": "violet",
+                Verhandlung: "amber",
+                Gewonnen: "emerald",
+                Verloren: "red",
+              },
+            },
             { name: "wert", label: "Wert", type: "money", currency: "EUR" },
             { name: "firma", label: "Firma", type: "text", maxLength: 200 },
             { name: "betreuer", label: "Betreuer", type: "person" },
