@@ -346,6 +346,11 @@
   flex: 1;
   min-height: 0;
 }
+/* the scroll region takes the keyboard; its ring sits inside, where the pane does not clip it */
+.sq-tbl:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
 .sq-tbl table {
   border-collapse: separate;
   border-spacing: 0;
@@ -365,20 +370,26 @@
   padding: 0 12px;
   border-bottom: var(--k2-hairline);
   white-space: nowrap;
+  max-width: 480px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   z-index: 1;
 }
 .sq-tbl th .ty {
   font-weight: 400;
-  color: var(--k2-n400);
+  color: var(--k2-muted);
   margin-left: 4px;
   font-family: var(--k2-font-mono);
   font-size: 10.5px;
 }
 .sq-tbl td {
   height: 34px;
+  max-width: 480px;
   padding: 0 12px;
   border-bottom: var(--k2-hairline-subtle);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--k2-text);
 }
 .sq-tbl tbody tr:last-child td {
@@ -394,13 +405,13 @@
 }
 .sq-tbl td.idx,
 .sq-tbl th.idx {
-  color: var(--k2-n400);
+  color: var(--k2-muted);
   width: 44px;
   text-align: right;
   padding-right: 8px;
 }
 .sq-tbl td .nul {
-  color: var(--k2-n400);
+  color: var(--k2-muted);
   font-style: italic;
 }
 .sq-tbl td.mono {
@@ -532,6 +543,9 @@
   margin-left: 8px;
 }
 .sq-tree .tb-name .lbl {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -542,6 +556,13 @@
   font-weight: 400;
   color: var(--k2-muted);
   margin-left: auto;
+  /* the system name gives way first, keeps at least 40 % beside a long label and never takes more than half */
+  flex: 0 3 auto;
+  min-width: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sq-tree .fl {
   display: flex;
@@ -562,6 +583,10 @@
   border-left: 1px solid var(--k2-n100);
 }
 .sq-tree .fl .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--k2-font-mono);
   font-size: 12px;
 }
@@ -570,6 +595,7 @@
   color: var(--k2-muted);
   font-size: 11.5px;
   white-space: nowrap;
+  flex: none;
 }
 .sq-tree .fl.pk .mono,
 .sq-tree .fl.quiet {
@@ -610,8 +636,12 @@
   padding: 7px 18px;
   border-bottom: var(--k2-hairline-subtle);
 }
-.sq-hist .h:last-of-type {
+.sq-hist .h:last-child,
+.sq-hist .h:has(+ .sq-acc) {
   border-bottom: 0;
+}
+.sq-hist .sq-acc {
+  margin-top: 6px;
 }
 .sq-hist .h .q {
   font-family: var(--k2-font-mono);
@@ -649,6 +679,14 @@
   font-size: 13px;
   font-weight: 500;
   color: var(--k2-text);
+  /* a saved query's name wraps instead of being cut on one line; past three lines it ends in … */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 /* the "…" shows on the row under the pointer, the open one and the focused one; hidden only to the eye, so a
    keyboard and a screen reader still reach it */
@@ -702,10 +740,36 @@
   margin-top: 12px;
 }
 
+/* the assistant's button carries its tint (mockup .btn.ai); the run button's shortcut is quiet ink, no caps */
+.sq .sq-ai > [data-k2-part="Button"] {
+  color: var(--k2-ai);
+  background: var(--k2-ai-tint);
+  border-color: color-mix(in srgb, var(--k2-ai) 28%, var(--k2-surface));
+}
+.sq .sq-ai > [data-k2-part="Button"]:hover {
+  background: color-mix(in srgb, var(--k2-ai) 8%, var(--k2-ai-tint));
+}
+.sq .sq-keys {
+  margin-left: 6px;
+}
+.sq .sq-keys [data-k2-part="Kbd"] kbd {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 400 11px/1 var(--k2-font-mono);
+}
+
 /* ── the phone: one column, the side behind the bar's "…", the run button at the foot ── */
 @media not all and (min-width: 768px) {
   .sq {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* on the phone a column is at most two thirds of the screen, so the next one always shows */
+  .sq-tbl :is(th, td) {
+    max-width: 66vw;
   }
   .sq-main {
     border-right: 0;

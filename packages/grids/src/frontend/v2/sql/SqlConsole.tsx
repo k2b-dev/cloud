@@ -45,8 +45,7 @@ type Shown = SqlOutcome | { outcome: "running"; since: number } | { outcome: "fa
 
 const FIELDS_SHOWN = 10;
 
-/** When something was, as a list says it: the time today, "gestern", a weekday this week, else the date. */
-/** When something was, as a list says it, in the person's time zone: the time today, "gestern", a weekday this week, else the date. */
+/** When something was, as a list says it, in the person's time zone: the time today, "gestern", a weekday and day this year, else the date. */
 const whenText = (iso: string, now: string, timeZone: string, locale: string, yesterday: string): string => {
   const dayOf = (date: Date) =>
     Date.parse(new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date));
@@ -54,7 +53,9 @@ const whenText = (iso: string, now: string, timeZone: string, locale: string, ye
   const days = Math.round((dayOf(new Date(now)) - dayOf(at)) / 86_400_000);
   if (days === 0) return at.toLocaleTimeString(locale, { timeZone, hour: "2-digit", minute: "2-digit" });
   if (days === 1) return yesterday;
-  if (days > 1 && days < 7) return at.toLocaleDateString(locale, { timeZone, weekday: "short", day: "2-digit", month: "2-digit" });
+  const year = (date: Date) => new Intl.DateTimeFormat("en", { timeZone, year: "numeric" }).format(date);
+  if (days > 1 && year(at) === year(new Date(now)))
+    return at.toLocaleDateString(locale, { timeZone, weekday: "short", day: "2-digit", month: "2-digit" });
   return at.toLocaleDateString(locale, { timeZone, day: "2-digit", month: "2-digit", year: "numeric" });
 };
 
@@ -476,14 +477,18 @@ export default function SqlConsole(props: SqlConsoleProps) {
                 </div>
               )}
             </Show>
-            <div class="sq-tbl">
+            {/* a keyboard reaches the table to scroll it sideways and down */}
+            <div class="sq-tbl" tabIndex={0} role="region" aria-label={t().resultTable}>
               <table>
                 <thead>
                   <tr>
                     <th class="idx sq-wide">#</th>
                     <For each={state().columns}>
                       {(column) => (
-                        <th classList={{ num: column.type === "INTEGER" || column.type === "REAL" }}>
+                        <th
+                          title={column.name.length > 40 ? column.name : undefined}
+                          classList={{ num: column.type === "INTEGER" || column.type === "REAL" }}
+                        >
                           {column.name}{" "}
                           <Show when={column.type}>
                             <span class="ty sq-wide">{column.type}</span>
@@ -501,6 +506,7 @@ export default function SqlConsole(props: SqlConsoleProps) {
                         <For each={row}>
                           {(value) => (
                             <td
+                              title={typeof value === "string" && value.length > 60 ? value : undefined}
                               classList={{
                                 num: typeof value === "number",
                                 mono: typeof value === "string" && monoText(value),
@@ -645,7 +651,9 @@ export default function SqlConsole(props: SqlConsoleProps) {
               fallback={
                 <div class="h sv" classList={{ on: item.id === openId(), fresh: item.id === fresh() }}>
                   <button type="button" class="sv-open" onClick={() => load(item.sql, item.id)}>
-                    <span class="q nm">{item.name}</span>
+                    <span class="q nm" title={item.name.length > 60 ? item.name : undefined}>
+                      {item.name}
+                    </span>
                     <span class="w">
                       {t().savedMeta({
                         when:
@@ -679,6 +687,12 @@ export default function SqlConsole(props: SqlConsoleProps) {
             </Show>
           )}
         </For>
+        <div class="sq-acc">
+          <b>
+            <Icon name="lock" />
+            {t().savedOnlyYou}
+          </b>
+        </div>
       </Show>
     </div>
   );

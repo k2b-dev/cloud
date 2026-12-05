@@ -70,7 +70,11 @@ render(
           timeZone={FIXTURE_TIME_ZONE}
         />
       ) : base && tableId === "-" && area === "sql" ? (
-        <SqlConsole base={base} bases={SWITCHER} data={sqlConsoleFixture({ empty: params.has("empty"), open: !params.has("draft") })} />
+        <SqlConsole
+          base={base}
+          bases={SWITCHER}
+          data={sqlConsoleFixture({ empty: params.has("empty"), open: !params.has("draft"), worst: params.has("worst") })}
+        />
       ) : view && rulesTab ? (
         <RulesScreen base={WERKSTATT} {...(view as Omit<RulesScreenProps, "base">)} />
       ) : view && area === undefined ? (

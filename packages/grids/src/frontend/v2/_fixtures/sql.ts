@@ -59,7 +59,8 @@ GROUP BY k.name ORDER BY umsatz DESC`;
 const SAVED_IDS = ["1", "2", "3", "4"].map((n) => `9c7e1f20-3a4b-4c5d-8e6f-00000000000${n}`);
 
 /** The console of "Werkstatt" for Anna: four saved queries, five runs, the open invoices open. */
-export const sqlConsoleFixture = (options: { empty?: boolean; open?: boolean } = {}): SqlConsoleData => {
+export const sqlConsoleFixture = (options: { empty?: boolean; open?: boolean; worst?: boolean } = {}): SqlConsoleData => {
+  if (options.worst) return worstConsole();
   const saved = options.empty
     ? []
     : [
@@ -220,3 +221,55 @@ export const cutOutcome = (): SqlOutcome => ({
   ms: 840,
   truncated: "bytes",
 });
+
+const LONG = "Abrechnungsübersicht_aller_offenen_Posten_mit_Mahnstufe_und_Zahlungsziel_je_Kundengruppe";
+
+/** The worst case: long unbroken names everywhere, 40 tables, a saved name of 160 characters, a run of 2,000. */
+const worstConsole = (): SqlConsoleData => ({
+  ...sqlConsoleFixture(),
+  tables: [
+    { ...SQL_TABLES[0]!, label: `${LONG} 🧾`, name: LONG.toLowerCase() },
+    ...Array.from({ length: 40 }, (_, i) => ({
+      name: `t${i}_${LONG.toLowerCase().slice(0, 20 + i)}`,
+      label: i % 2 ? `Tabelle ${i}` : `中文表格名称 ${i} — ${LONG}`,
+      fields: [{ name: `f_${LONG.toLowerCase()}`, kind: "text" as const }],
+    })),
+  ],
+  saved: [
+    {
+      id: "9c7e1f20-3a4b-4c5d-8e6f-000000000005",
+      name: `${LONG}${LONG}`.slice(0, 160),
+      sql: "-- worst\nSELECT * FROM rechnungen",
+      rows: 9_999_999,
+      updatedAt: "2025-01-02T08:00:00.000Z",
+    },
+    { id: "9c7e1f20-3a4b-4c5d-8e6f-000000000006", name: "Ü", sql: "SELECT 1", rows: 0, updatedAt: "2026-11-30T09:00:00.000Z" },
+  ],
+  runs: [
+    {
+      id: "60",
+      sql: `SELECT ${Array.from({ length: 120 }, (_, i) => `${LONG.toLowerCase()}_${i}`).join(", ")} FROM rechnungen`.slice(0, 2000),
+      at: "2026-11-30T09:41:00.000Z",
+      summary: { outcome: "rows" as const, rows: 9_999_999, ms: 29_999, bytes: 1_048_000, truncated: "bytes" as const },
+    },
+  ],
+  open: "9c7e1f20-3a4b-4c5d-8e6f-000000000005",
+  text: "-- worst\nSELECT * FROM rechnungen",
+});
+
+/** A result of the worst case: a long unbroken value, many columns with long names, NULLs and huge numbers. */
+export const worstOutcome: SqlOutcome = {
+  outcome: "rows",
+  columns: Array.from({ length: 14 }, (_, i) => ({
+    name: i === 0 ? LONG.toLowerCase() : `spalte_${i}`,
+    type: i % 3 ? "TEXT" : "INTEGER",
+  })),
+  rows: Array.from({ length: 40 }, (_, r) =>
+    Array.from({ length: 14 }, (_, i) =>
+      i % 3 ? (r % 5 === 0 ? null : i === 1 ? `${LONG}${LONG}${LONG}` : `Wert 🧾 ${r}`) : Number.MAX_SAFE_INTEGER - r,
+    ),
+  ),
+  bytes: 1_048_000,
+  ms: 29_999,
+  truncated: null,
+};

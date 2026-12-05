@@ -2,7 +2,14 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../../../ui/test/browser";
 import { WERKSTATT_BASE } from "../_fixtures/bases";
-import { cutOutcome, openInvoicesOutcome, REVENUE_BY_CUSTOMER, sqlConsoleFixture, unknownTableOutcome } from "../_fixtures/sql";
+import {
+  cutOutcome,
+  openInvoicesOutcome,
+  REVENUE_BY_CUSTOMER,
+  sqlConsoleFixture,
+  unknownTableOutcome,
+  worstOutcome,
+} from "../_fixtures/sql";
 import {
   axeViolations,
   buildV2Browser,
@@ -36,7 +43,13 @@ const serve = async (tab: Page) => {
     if (path === "" && request.method() === "POST") {
       const sql = String(body?.sql ?? "");
       return route.fulfill({
-        json: sql.includes("JOIN kunde ") ? unknownTableOutcome : sql.includes("json_each") ? cutOutcome() : openInvoicesOutcome,
+        json: sql.includes("-- worst")
+          ? worstOutcome
+          : sql.includes("JOIN kunde ")
+            ? unknownTableOutcome
+            : sql.includes("json_each")
+              ? cutOutcome()
+              : openInvoicesOutcome,
       });
     }
     if (path === "/runs") return route.fulfill({ json: sqlConsoleFixture().runs });
@@ -190,6 +203,34 @@ describe("Grids v2 SQL console", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 30_000);
+
+  test("the worst case keeps its shape: long names wrap or end in …, the page never scrolls sideways", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, `${CONSOLE}?worst`, async (tab) => {
+        await serve(tab);
+      });
+      try {
+        await runButton(tab).click();
+        await tab.locator(".sq-tbl tbody tr").first().waitFor();
+        const sideways = await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(sideways).toBe(0);
+        const cell = await tab.locator(".sq-tbl tbody tr").nth(1).locator("td").nth(2).boundingBox();
+        expect(cell?.width).toBeLessThanOrEqual(481);
+        await shoot(tab, `sql-worst-${view.name}`);
+        if (view === wide) {
+          await tab
+            .locator(".sq-seg")
+            .getByText(/^Gemerkt/)
+            .click();
+          await shoot(tab, "sql-worst-saved-1440");
+        }
+        expect(await axeViolations(tab)).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 30_000);
 
