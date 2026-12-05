@@ -102,10 +102,10 @@ export default function RecordsTable(props: RecordsTableProps) {
   );
   // the state stands before the first number, as in the mockup (Nr., Kunde, Datum, Zustand, Netto …)
   // The table lays out its columns fixed (VirtualTableBody): the window holds only some rows, and columns sized by their
-  // content would change as it scrolls. A column of numbers or running numbers is as wide as its longest value on the
-  // view's first page (the rows the mockup's table sized itself by), at least as wide as its head; the first page
-  // decides, so later pages never move the columns, and a longer value later ends in "…". Days, states, choices, Ja/Nein
-  // and people have a width of their kind; the row's link and longer texts share the rest (port stylesheet, `data-col`).
+  // content would change as it scrolls. A column of numbers, running numbers or days is as wide as its longest value on
+  // the view's first page (the rows the mockup's table sized itself by), at least as wide as its head; the first page
+  // decides, so later pages never move the columns, and a longer value later ends in "…". States, choices, Ja/Nein and
+  // people have a width of their kind; the row's link and longer texts share the rest (port stylesheet, `data-col`).
   const columnOf = (field: Field) =>
     field === lead()
       ? undefined
@@ -118,14 +118,21 @@ export default function RecordsTable(props: RecordsTableProps) {
             field.type === "person"
           ? field.type
           : undefined;
-  /** The characters a column of numbers or running numbers is wide for (`data-chars`, port stylesheet), within its kind's range. */
+  /**
+   * The characters a column of numbers, running numbers or days is wide for (`data-chars`, port stylesheet), within its
+   * kind's range.
+   */
   const charsOf = (field: Field) => {
-    if (field === lead() || (!numeric(field) && field.type !== "sequence")) return undefined;
-    const sequence = field.type === "sequence";
-    const longest = Math.max(0, ...props.sample.map((row) => (sequence ? String(row[field.name] ?? "") : text(field, row)).length));
-    // the head's word beside its order arrow, as characters of the column's values
-    const head = Math.ceil(labelOf(field).length * (sequence ? 1 : 0.9)) + 2;
-    return sequence ? Math.min(18, Math.max(8, longest, head)) : Math.min(14, Math.max(6, longest, head));
+    const kind = columnOf(field);
+    if (kind !== "number" && kind !== "sequence" && kind !== "date") return undefined;
+    const longest = Math.max(
+      0,
+      ...props.sample.map((row) => (kind === "sequence" ? String(row[field.name] ?? "") : text(field, row)).length),
+    );
+    // the head's word (12 px, about 0.8 of a 13 px digit, or of a 12 px mono one) beside its order arrow (two characters)
+    const head = Math.ceil(labelOf(field).length * (kind === "sequence" ? 1 : 0.8)) + 2;
+    const [least, most] = kind === "sequence" ? [8, 18] : kind === "date" ? [11, 20] : [6, 14];
+    return Math.min(most, Math.max(least, longest, head));
   };
   const stateBefore = () => (props.table.finalise ? (fields().find(numeric) ?? null) : undefined);
   const year = () => props.today.slice(0, 4);

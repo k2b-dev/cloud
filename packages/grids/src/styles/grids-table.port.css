@@ -129,8 +129,37 @@
 .gv-tbl th[data-col="sequence"][data-chars="18"] {
   width: 168px;
 }
-.gv-tbl th[data-col="date"] {
-  width: 84px;
+/* a column of days (13 px, 6.6 px a character with its digits, and 21 px of padding): "So., 30.08." is 66 px of words,
+   "31.08.2025" 68 and "31.08.2026, 14:30" 108 */
+.gv-tbl th[data-col="date"][data-chars="11"] {
+  width: 94px;
+}
+.gv-tbl th[data-col="date"][data-chars="12"] {
+  width: 101px;
+}
+.gv-tbl th[data-col="date"][data-chars="13"] {
+  width: 107px;
+}
+.gv-tbl th[data-col="date"][data-chars="14"] {
+  width: 114px;
+}
+.gv-tbl th[data-col="date"][data-chars="15"] {
+  width: 120px;
+}
+.gv-tbl th[data-col="date"][data-chars="16"] {
+  width: 127px;
+}
+.gv-tbl th[data-col="date"][data-chars="17"] {
+  width: 134px;
+}
+.gv-tbl th[data-col="date"][data-chars="18"] {
+  width: 140px;
+}
+.gv-tbl th[data-col="date"][data-chars="19"] {
+  width: 147px;
+}
+.gv-tbl th[data-col="date"][data-chars="20"] {
+  width: 153px;
 }
 .gv-tbl th[data-col="select"] {
   width: 140px;

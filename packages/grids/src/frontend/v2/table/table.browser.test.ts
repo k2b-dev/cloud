@@ -70,8 +70,8 @@ const held = async (tab: Page) => {
     .evaluateAll((all) => Math.max(...all.map((row) => Number((row as HTMLElement).dataset.virtualIndex))) + 1);
 };
 /**
- * Whether the column heads stand at the top of the pane's scroll (sticky), and the customers' names that end in "…" in
- * the rows drawn: a name of the fixture fits its column at 1440 px and wider, as in the mockup.
+ * Whether the column heads stand at the top of the pane's scroll (sticky), and the values that end in "…" in the rows
+ * drawn, a customer's name or any cell: every value of the fixture fits its column at 1440 px and wider, as in the mockup.
  */
 const heads = (tab: Page) =>
   table(tab).evaluate((element) => {
@@ -79,9 +79,9 @@ const heads = (tab: Page) =>
     const head = element.querySelector("thead th")!;
     return {
       stuck: Math.round(head.getBoundingClientRect().top) === Math.round(scroller.getBoundingClientRect().top),
-      cut: [...element.querySelectorAll(".gv-cust-nm")]
-        .filter((name) => name.scrollWidth > name.clientWidth)
-        .map((name) => name.textContent),
+      cut: [...element.querySelectorAll<HTMLElement>(".gv-cust-nm, tbody td")]
+        .filter((value) => value.scrollWidth > value.clientWidth)
+        .map((value) => value.innerText),
     };
   });
 /** The pane's scroller: its offset, and the place of the first row whose top is in view. */
@@ -734,6 +734,9 @@ describe("Tabelle", () => {
       expect(await place(tab)).toEqual(there);
       asked.length = 0;
       await tab.goto(`${new URL(tab.url()).origin}/app/grids/v2/werkstatt/rechnungen/1`);
+      // the record's page stands, its scripts loaded, before Back leaves it
+      await tab.waitForLoadState("networkidle");
+      await settled(tab);
       await tab.goBack();
       await comesBack();
       expect(errors).toEqual([]);
