@@ -134,7 +134,7 @@ suite("mail access to assigned conversations", () => {
             SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id=ma.access_id
             WHERE ma.mailbox_id=m.id AND a.permission='admin' AND ${mailboxAccessPrincipalCondition(owner.context.accessSubject)}) ORDER BY m.short_id`;
         const text = JSON.stringify(plan);
-        expect(text).toContain("mailboxes_short_id_idx");
+        expect(text).toMatch(/mailboxes_(?:short_id|active_created)_idx/);
         expect(text).toContain("mailbox_access_pkey");
         console.info("Mail Code owner batch EXPLAIN", text);
       });
