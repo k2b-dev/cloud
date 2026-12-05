@@ -130,8 +130,8 @@ test("a Code-relative route path is appended under its Code, also under /code/; 
   expect(codeRouteHref("c_one", "/code/import")).toBe("/code/c_one/code/import");
   expect(codeRouteHref("c_one", "/code/c_one/items")).toBe("/code/c_one/code/c_one/items");
   expect(codeRouteHref("c one", "/x")).toBe("/code/c%20one/x");
-  for (const path of ["", "x", "//evil.test", "https://evil.test", "/../admin", "/%2E%2e/admin", "/x%2fy", "/x\\y", "/x?q=1", "/x#a", "/a b", "/%E0"])
-    expect(codeRouteHref("c_one", path)).toBeNull();
+  const foreign = ["", "x", "//evil.test", "https://evil.test", "/../admin", "/%2E%2e/admin"];
+  for (const path of [...foreign, "/x%2fy", "/x\\y", "/x?q=1", "/x#a", "/a b", "/%E0"]) expect(codeRouteHref("c_one", path)).toBeNull();
 });
 test("SDK runtime routes return description responses without cookies, HTML or arbitrary headers", async () => {
   const runtime = await import(`data:text/javascript;base64,${Buffer.from(sdk.runtime).toString("base64")}`);
