@@ -51,7 +51,7 @@ const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 /** Counters are optional only for retained results written before this contract extension. */
 export const TransferCheckSchema = z.discriminatedUnion("code", [
   z.object({ code: z.literal("is-base"), state: checkState }),
-  z.object({ code: z.literal("readable"), state: checkState, records: count.optional() }),
+  z.object({ code: z.literal("readable"), state: checkState, tables: count.optional(), records: count.optional() }),
   z.object({ code: z.literal("sums"), state: checkState }),
   z.object({ code: z.literal("search"), state: checkState, done: count.optional(), total: count.optional() }),
   z.object({ code: z.literal("foreign-triggers"), state: z.literal("failed") }),
