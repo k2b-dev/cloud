@@ -3338,6 +3338,21 @@
 .k2-ui .k2-row[data-avatar] {
   column-gap: 12px;
 }
+/* `List flush`: a list set into a column of other content, such as who has access in a settings section. Its rows
+   start and end at the column's edge, as the content around them does, and every face and mark leads at 22 px (a
+   person's initials at 9, a mark's symbol at 14), on a wide screen and on the phone; the rules above read
+   `--k2-flush-lead` before their own size. */
+.k2-ui .k2-list[data-flush] {
+  --k2-edge: 0px;
+  --k2-flush-lead: 22px;
+  --k2-flush-lead-type: 9px;
+  --k2-flush-lead-icon: 14px;
+}
+.k2-ui .k2-list[data-flush] > .k2-row > .k2-row-lead > .k2-av {
+  width: var(--k2-flush-lead);
+  height: var(--k2-flush-lead);
+  font-size: var(--k2-flush-lead-type);
+}
 /* a small symbol on the lead's bottom right (Row badge), such as a pin on a pinned chat's face: on the surface, with
    a ring of it, so it stands clear of the face under it */
 .k2-ui .k2-row-lead:has(> .k2-row-badge) {
@@ -3395,14 +3410,14 @@
   }
 }
 .k2-ui .k2-row[data-avatar] > .k2-row-lead {
-  width: 32px;
+  width: var(--k2-flush-lead, 32px);
 }
 .k2-ui .k2-row[data-avatar][data-lines="2"] > .k2-row-lead > .k2-av,
 .k2-ui .k2-row[data-avatar][data-lines="3"] > .k2-row-lead > .k2-av,
 .k2-ui .k2-av[data-lines] {
-  width: 32px;
-  height: 32px;
-  font-size: 12px;
+  width: var(--k2-flush-lead, 32px);
+  height: var(--k2-flush-lead, 32px);
+  font-size: var(--k2-flush-lead-type, 12px);
 }
 /* the end of a row is quiet: a framed button there takes the quiet ink of the row's time */
 .k2-ui .k2-row-end > .k2-btn:not([data-variant]) {
@@ -5598,12 +5613,12 @@
   --k2-lead-icon: 18px;
 }
 .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk {
-  width: var(--k2-lead, 24px);
-  height: var(--k2-lead, 24px);
-  border-radius: calc(var(--k2-lead, 24px) / 4);
+  width: var(--k2-flush-lead, var(--k2-lead, 24px));
+  height: var(--k2-flush-lead, var(--k2-lead, 24px));
+  border-radius: calc(var(--k2-flush-lead, var(--k2-lead, 24px)) / 4);
 }
 .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-icon {
-  font-size: var(--k2-lead-icon, 15px);
+  font-size: var(--k2-flush-lead-icon, var(--k2-lead-icon, 15px));
 }
 .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-mk-kind {
   font-size: 8px;
@@ -5615,11 +5630,11 @@
 /* a person among things (an owner in a list of files, who shares a file beside a team): in a list or section whose
    rows lead with marks the person takes the marks' size, so every name starts on one edge (12 px after every lead) */
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead {
-  width: var(--k2-lead, 24px);
+  width: var(--k2-flush-lead, var(--k2-lead, 24px));
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
-  width: var(--k2-lead, 24px);
-  height: var(--k2-lead, 24px);
+  width: var(--k2-flush-lead, var(--k2-lead, 24px));
+  height: var(--k2-flush-lead, var(--k2-lead, 24px));
 }
 /* on a tile: 36 */
 .k2-ui .k2-tiles[data-variant="card"] .k2-mk {
@@ -5990,6 +6005,11 @@
   background: var(--k2-primary);
   border-color: var(--k2-primary-edge, var(--k2-primary));
   color: var(--k2-primary-ink);
+}
+/* a framed deed that destroys (`Button danger`), as a DangerZone's: its words and edge in the colour of wrong */
+.k2-ui .k2-btn[data-danger]:not([data-variant]) {
+  color: var(--k2-bad);
+  border-color: color-mix(in srgb, var(--k2-bad) 22%, var(--k2-surface));
 }
 /* the agreeing button of a question before a deed that destroys (Dialog.confirm danger): the colour of wrong */
 .k2-ui .k2-btn[data-variant="primary"][data-danger] {
@@ -9410,6 +9430,22 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+  }
+  /* with a title (`Pane wideOnly` with a note): sign, title, sentence and the way out in the middle of the column */
+  .k2-ui .k2-wide-note > .k2-state:has(> .k2-state-title) {
+    align-items: center;
+    max-width: none;
+    padding: 48px 24px;
+    text-align: center;
+  }
+  .k2-ui .k2-wide-note > .k2-state > .k2-state-title {
+    margin-top: 4px;
+    font: var(--k2-t-row);
+    font-weight: 600;
+  }
+  .k2-ui .k2-wide-note > .k2-state:has(> .k2-state-title) > .k2-state-text {
+    max-width: 340px;
+    color: var(--k2-text-2);
   }
   .k2-ui .k2-btn[data-wide-only] {
     display: none;
@@ -13084,20 +13120,20 @@
     padding-block: 8px;
   }
   .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk {
-    width: 40px;
-    height: 40px;
-    border-radius: 10px;
+    width: var(--k2-flush-lead, 40px);
+    height: var(--k2-flush-lead, 40px);
+    border-radius: calc(var(--k2-flush-lead, 40px) / 4);
   }
   .k2-ui .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-icon {
-    font-size: 22px;
+    font-size: var(--k2-flush-lead-icon, 22px);
   }
   /* a person among things takes the marks' 40 here too */
   .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead,
   .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
-    width: 40px;
+    width: var(--k2-flush-lead, 40px);
   }
   .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
-    height: 40px;
+    height: var(--k2-flush-lead, 40px);
   }
   .k2-ui .k2-group :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar][data-lines="1"] {
     min-height: 40px;
@@ -13117,24 +13153,24 @@
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead,
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead {
-  width: 32px;
+  width: var(--k2-flush-lead, 32px);
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead > :is(.k2-mk, .k2-av),
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead > :is(.k2-mk, .k2-av) {
-  width: 32px;
-  height: 32px;
+  width: var(--k2-flush-lead, 32px);
+  height: var(--k2-flush-lead, 32px);
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row[data-mark]:not([data-lines="1"]) > .k2-row-lead > .k2-mk,
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-mark] > .k2-row-lead > .k2-mk {
-  border-radius: 8px;
+  border-radius: calc(var(--k2-flush-lead, 32px) / 4);
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row[data-mark]:not([data-lines="1"]) > .k2-row-lead > .k2-mk > .k2-icon,
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-icon {
-  font-size: 18px;
+  font-size: var(--k2-flush-lead-icon, 18px);
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row[data-avatar]:not([data-lines="1"]) > .k2-row-lead > .k2-av,
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
-  font-size: 12px;
+  font-size: var(--k2-flush-lead-type, 12px);
 }
 
 
@@ -13529,6 +13565,15 @@
 .k2-ui .k2-sign[data-tone="warn"] {
   background: var(--k2-warn-tint);
   color: var(--k2-warn-ink);
+}
+/* the app's mark (as `.k2-mk` in the app's colour, a step stronger at this size); a page without an app colour takes the
+   app tokens' blue, as the tint and ink do */
+.k2-ui .k2-sign[data-tone="app"] {
+  --k2-sign-tint: color-mix(in srgb, var(--k2-app) 16%, var(--k2-surface));
+  --k2-sign-ink: color-mix(in srgb, var(--k2-app) 88%, var(--k2-ink-mix));
+  border-radius: 10px;
+  background: var(--k2-sign-tint, var(--k2-app-tint));
+  color: var(--k2-sign-ink, var(--k2-app-text));
 }
 /* With an illustration (a main page that is empty, failed or opened for the first time, approved set "Spot-Illustrationen
    v3"): the picture, a title, one sentence and the way out stand in the middle of the place, across and in the

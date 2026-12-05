@@ -43,7 +43,7 @@ import {
   wakeChanges,
 } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
-import { attemptObject, BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { attemptObject, BASE_OBJECTS_MAX, baseUsage, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { baseTemplate, installTemplate, type TemplateId } from "./templates";
 import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
@@ -68,6 +68,8 @@ export type V2Base = {
 
 /** A table on the base home: how many records, how many new since `since`, when one last changed. */
 export type V2TableSummary = {
+  /** The table's identity, as its retention policy and holds name it; a table made again under its name gets a new one. */
+  id?: string;
   name: string;
   label: string;
   records: number;
@@ -337,7 +339,7 @@ async function baseHome(
   };
   // how the table opens: its first view's kind, and its display, which a calendar needs for its begin
   const opens = (t: Table) =>
-    `(SELECT kind FROM grids_views WHERE table_name = ${lit(t.name)} ORDER BY id LIMIT 1) AS view_kind, (SELECT value FROM grids_meta WHERE key = ${lit(`display:${t.name}`)}) AS display`;
+    `(SELECT kind FROM grids_views WHERE table_name = ${lit(t.name)} ORDER BY id LIMIT 1) AS view_kind, (SELECT value FROM grids_meta WHERE key = ${lit(`display:${t.name}`)}) AS display, (SELECT id FROM grids_table_lifetimes WHERE name = ${lit(t.name)} AND last_audit_id IS NULL) AS table_id`;
   const rows = tables.length
     ? await base.store.query(
         tables
@@ -373,6 +375,7 @@ async function baseHome(
       const row = byIndex.get(i);
       const by = typeof row?.changed_by === "string" ? row.changed_by : null;
       return {
+        ...(typeof row?.table_id === "string" ? { id: row.table_id } : {}),
         name: t.name,
         label: t.label,
         records: Number(row?.records ?? 0),
@@ -917,6 +920,23 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
     .catch((error: unknown) => {
       cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: error instanceof GridsDbError ? error.code : "unavailable" });
     });
+
+/**
+ * What a base holds in rsql and its own budget, as its namespace reports them, for a caller already checked; `limit` is
+ * `null` where rsql sets none. `null` while rsql cannot answer: the settings say so instead of failing.
+ */
+export const baseStorage = async (id: string): Promise<{ used: number; limit: number | null } | null> => {
+  try {
+    const store = await baseStore(id);
+    if (!store) return null;
+    const { used, quota } = await baseUsage(store.name);
+    return { used, limit: quota > 0 ? quota : null };
+  } catch (error) {
+    if (!(error instanceof GridsDbError)) throw error;
+    log.warn("The base's storage could not be read", { baseId: id, code: error.code });
+    return null;
+  }
+};
 
 /** Already authorized. A lock holder passes its directory object to avoid a second pool connection or stale placement. */
 export const openEngine = async (id: string, lockedObject?: string): Promise<Result<GridsBase>> => {

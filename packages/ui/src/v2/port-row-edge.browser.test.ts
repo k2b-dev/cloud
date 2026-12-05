@@ -79,6 +79,27 @@ for (const width of [1440, 1024, 390])
       });
     });
 
+for (const width of [1440, 390])
+  test(`at ${width} a flush List in ported markup starts and ends at the port's edge, its faces and marks at 22 px`, async () => {
+    await withPage(width, false, async (page) => {
+      const rows = await page.locator(".k2-list[data-flush] > .k2-row").evaluateAll((rows) => {
+        const col = document.querySelector<HTMLElement>('[data-probe="own"]')!.getBoundingClientRect();
+        return rows.map((row) => {
+          const sign = row.querySelector(".k2-row-lead > :is(.k2-av, .k2-mk)")!.getBoundingClientRect();
+          const end = row.querySelector(".k2-row-end")!.getBoundingClientRect();
+          return {
+            sign: [Math.round(sign.width), Math.round(sign.height)],
+            left: Math.round(sign.left - col.left),
+            end: Math.round(col.right - end.right),
+          };
+        });
+      });
+      console.info("flush list", width, JSON.stringify(rows));
+      expect(rows).toEqual(Array(3).fill({ sign: [22, 22], left: 0, end: 0 }));
+      expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+    });
+  });
+
 for (const width of [1440, 1024, 390])
   test(`at ${width} Facts, an Empty, an inset Notice and a Section in ported markup start at the port's column`, async () => {
     await withPage(width, false, async (page) => {

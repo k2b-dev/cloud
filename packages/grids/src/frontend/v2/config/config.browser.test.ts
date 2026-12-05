@@ -373,12 +373,15 @@ describe("Konfiguration › Felder", () => {
   test("on the phone the configuration is one sentence: tables are set up on a computer (03.12.)", async () => {
     const { context, tab, errors } = await openV2(phone, RECHNUNGEN);
     try {
-      await tab.getByText("Tabellen richtest du am Computer ein.").waitFor();
+      await tab.getByRole("heading", { name: "Tabellen richtest du am Computer ein" }).waitFor();
+      await tab.getByText("Auf dem Telefon arbeitest du mit den Datensätzen.", { exact: false }).waitFor();
+      // the way back to the records, as the mockup's "Zur Tabelle"
+      expect(await tab.getByRole("link", { name: "Zur Tabelle" }).getAttribute("href")).toMatch(/^\/app\/grids\/v2\/[^/]+\/[^/]+$/);
       await tab.getByRole("list", { name: "Felder" }).waitFor({ state: "hidden" });
       await shoot(tab, "config-phone-light-390");
       // a tab still being built says the same sentence and nothing else
       await tab.goto(`${tab.url().split("?")[0]}/regeln`);
-      await tab.getByText("Tabellen richtest du am Computer ein.").waitFor();
+      await tab.getByText("Tabellen richtest du am Computer ein").waitFor();
       await settled(tab);
       expect(await tab.getByText("Dieser Bereich entsteht noch.").filter({ visible: true }).count()).toBe(0);
       await shoot(tab, "config-pending-phone-light-390");

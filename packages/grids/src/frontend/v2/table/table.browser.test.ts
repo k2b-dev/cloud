@@ -311,7 +311,7 @@ describe("Tabelle", () => {
       }
       const config = await openV2(view, "/app/grids/v2/werkstatt/rechnungen/konfiguration");
       try {
-        const hint = config.tab.getByText("Tabellen richtest du am Computer ein.");
+        const hint = config.tab.getByText("Tabellen richtest du am Computer ein");
         await hint.waitFor({ state: view === wide ? "hidden" : "visible" });
         await config.tab
           .getByRole("heading", { level: 1 })
