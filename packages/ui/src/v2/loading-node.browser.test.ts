@@ -73,13 +73,85 @@ test("a node value stays in its place while loading switches on, off and on agai
       expect(now.map(({ count, seen, at }) => [count, seen, at])).toEqual(loaded.map(({ at }) => [1, !on, at]));
       // nothing throws, so the island does not fall back to its error state
       expect(errors).toEqual([]);
-      expect(await page.locator('[data-k2-part="Facts"]').count()).toBe(1);
-      expect(await page.locator('[data-k2-part="Cells.Cell"]').count()).toBe(2);
+      expect(await page.locator('[data-k2-part="Facts"]').count()).toBe(2);
+      expect(await page.locator('[data-k2-part="Cells.Cell"]').count()).toBe(3);
     }
     // while loading, assistive technology hears "Wird geladen…" at each value and not the held link
     await page.evaluate(() => window.__k2NodeLoading?.(true));
     await settled(page);
     expect(await page.getByRole("link", { name: "Anna Roth" }).count()).toBe(0);
-    expect(await page.locator(".k2-fact-value > .k2-hidden-text, .k2-cell-value > .k2-hidden-text").count()).toBe(4);
+    expect(await page.locator(".k2-fact-value > .k2-hidden-text, .k2-cell-value > .k2-hidden-text").count()).toBe(6);
+  });
+});
+
+/** The amount in Facts and in its Cell: what the held slot holds, whether it is seen, and the bar on it. */
+const amounts = (page: Page) =>
+  page.evaluate(() =>
+    ["#betrag-fakten .k2-fact-value", "#betrag-zelle .k2-cell-value"].map((selector, index) => {
+      const value = document.querySelector(selector);
+      const held = value?.querySelector(":scope > .k2-held");
+      const bar = value?.querySelector(":scope > .k2-skel");
+      const link = held?.querySelector("a") ?? null;
+      return {
+        text: held?.textContent ?? null,
+        // the very node the screen made, not a copy
+        node: link === null ? "none" : link === window.__k2AmountNodes?.[index] ? "same" : "other",
+        hidden: held?.getAttribute("aria-hidden") ?? null,
+        seen: held ? getComputedStyle(held).visibility === "visible" : null,
+        bar: bar ? (bar.hasAttribute("data-over") ? "over" : "line") : "none",
+        said: value?.querySelector(":scope > .k2-hidden-text")?.textContent ?? null,
+      };
+    }),
+  );
+
+test("a value that changes while it loads, also to 0, null and undefined, is held unseen and comes back as it is then", async () => {
+  await withPage(async (page, errors) => {
+    // what each kind of value holds; a value that is there lies unseen under the bar, one that is not is a bar alone
+    const shown = {
+      node: { text: "1.240 €", node: "same" },
+      text: { text: "980 €", node: "none" },
+      zero: { text: "0", node: "none" },
+      null: { text: "", node: "none" },
+      undefined: { text: "", node: "none" },
+    } as const;
+    const holds = (kind: keyof typeof shown) => shown[kind].text !== "";
+    const loadingAs = (kind: keyof typeof shown) =>
+      [0, 1].map(() => ({
+        ...shown[kind],
+        hidden: holds(kind) ? "true" : null,
+        seen: !holds(kind),
+        bar: holds(kind) ? "over" : "line",
+        said: "Wird geladen...",
+      }));
+    const loadedAs = (kind: keyof typeof shown) =>
+      [0, 1].map(() => ({ ...shown[kind], hidden: null, seen: true, bar: "none", said: null }));
+    const set = async (kind: keyof typeof shown) => {
+      await page.evaluate((next) => window.__k2Amount?.(next), kind);
+      await settled(page);
+    };
+    const load = async (on: boolean) => {
+      await page.evaluate((value) => window.__k2NodeLoading?.(value), on);
+      await settled(page);
+    };
+    expect(await amounts(page)).toEqual(loadedAs("node"));
+    await load(true);
+    expect(await amounts(page)).toEqual(loadingAs("node"));
+    // while it loads the value changes: through 0, null and undefined, and back to the node it began with
+    for (const kind of ["text", "zero", "null", "undefined", "node", "null", "zero", "node"] as const) {
+      await set(kind);
+      expect([kind, await amounts(page)]).toEqual([kind, loadingAs(kind)]);
+    }
+    // each kind comes back seen as it is when the loading ends, and is held again when it starts once more
+    for (const kind of ["zero", "null", "undefined", "text", "node"] as const) {
+      await set(kind);
+      await load(false);
+      expect([kind, await amounts(page)]).toEqual([kind, loadedAs(kind)]);
+      await load(true);
+      expect([kind, await amounts(page)]).toEqual([kind, loadingAs(kind)]);
+    }
+    await load(false);
+    expect(await amounts(page)).toEqual(loadedAs("node"));
+    expect(await page.locator('a[href^="#betrag"]').count()).toBe(2);
+    expect(errors).toEqual([]);
   });
 });
