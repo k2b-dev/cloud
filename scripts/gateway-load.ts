@@ -13,6 +13,9 @@ export const PROFILE = {
   // Match scale-acceptance's 70-second observation window after a replica stops.
   requestsPerPhase: { single: 80, dual: 80, swap: 1_400 },
 } as const;
+export const COMPARISON_TIMEOUT_MS = 25 * 60_000;
+// Leave three minutes for the at-most twelve containers and two networks owned by this comparison.
+const CLEANUP_BUDGET_MS = 3 * 60_000;
 const MAX_PENDING = Math.ceil(PROFILE.deadlineMs / PROFILE.intervalMs);
 const ROOT = resolve(import.meta.dir, "..");
 const REPORT = join(ROOT, "gateway-load-report.json");
@@ -46,6 +49,10 @@ export const runComparison = async () => {
   const networks = new Set<string>();
   const children = new Set<ReturnType<typeof Bun.spawn>>();
   const controller = new AbortController();
+  const deadline = setTimeout(
+    () => controller.abort(new Error("Load comparison exceeded its run budget")),
+    COMPARISON_TIMEOUT_MS - CLEANUP_BUDGET_MS,
+  );
   const report: {
     profile: typeof PROFILE;
     tags: typeof tags;
@@ -66,13 +73,17 @@ export const runComparison = async () => {
       stderr: "pipe",
     });
     children.add(child);
+    const abort = () => child.kill("SIGKILL");
+    if (!cleanup) controller.signal.addEventListener("abort", abort, { once: true });
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
     try {
       const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      if (!cleanup) controller.signal.throwIfAborted();
       check(code === 0, `docker ${args[0]} failed (${code}): ${err.slice(-4_000)}`);
       return out.trim();
     } finally {
       clearTimeout(timer);
+      controller.signal.removeEventListener("abort", abort);
       children.delete(child);
     }
   };
@@ -83,7 +94,7 @@ export const runComparison = async () => {
     return name;
   };
   const remove = async (name: string) => {
-    await docker(["rm", "--force", "--volumes", name], 60_000, true);
+    await docker(["rm", "--force", "--volumes", name], 10_000, true);
     containers.delete(name);
   };
   const ready = async (name: string, path: string) => {
@@ -305,6 +316,7 @@ export const runComparison = async () => {
     // Diagnostics describe the failing stage, never arbitrary application response content.
     report.failure = error instanceof Error ? error.message : String(error);
   } finally {
+    clearTimeout(deadline);
     controller.abort();
     for (const child of children) child.kill("SIGKILL");
     await Promise.all([...children].map((child) => child.exited));
@@ -318,7 +330,7 @@ export const runComparison = async () => {
     }
     for (const name of networks) {
       try {
-        await docker(["network", "rm", name], 60_000, true);
+        await docker(["network", "rm", name], 10_000, true);
       } catch {
         cleanup.push(`network ${name}`);
       }
