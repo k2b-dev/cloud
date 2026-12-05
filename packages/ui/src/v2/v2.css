@@ -4694,6 +4694,15 @@
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+/* the sign of a row of a calculation (Fact sign): quiet, at the start of the amounts' column and on the amount's
+   line, every sign as wide as a digit, so the signs of all rows stand under each other */
+.k2-ui .k2-fact-sign {
+  flex: none;
+  min-width: 1ch;
+  text-align: center;
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
 .k2-ui .k2-fact-pair[data-total] > :is(dt, dd) {
   margin-top: 4px;
   border-top: var(--k2-hairline);
