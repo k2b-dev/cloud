@@ -746,9 +746,10 @@ export const useVirtualRows = (options: {
     retainedOffset = scroller?.scrollTop;
     if (further) settleFrame = requestAnimationFrame(() => settle(place, now, still, left - 1));
   };
-  // a place given up or replaced ends its steps
+  // a place given up or replaced ends its steps (read first: `settling` is no signal, and the effect must follow `restore`)
   createEffect(() => {
-    if (!settling || restore() === settling) return;
+    const current = restore();
+    if (!settling || current === settling) return;
     if (settleFrame) cancelAnimationFrame(settleFrame);
     settleFrame = 0;
     settling = undefined;

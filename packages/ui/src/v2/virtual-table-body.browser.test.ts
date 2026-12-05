@@ -161,18 +161,29 @@ for (const width of [1440, 390])
   });
 
 // A person who scrolls while the list goes to its stored place takes over: the restore is over where they are, and its
-// next frame does not write the place again. Here the wheel turns right after the list's first step, which leaves the
-// place still ahead.
+// step waiting for its frame is cancelled as the wheel turns, so it never writes the place again. Here the wheel turns
+// right after the list's first step, which leaves the place still ahead.
 for (const width of [1440, 390])
   test(`${width}: a person who scrolls while a stored place is restored stays where they scrolled to`, async () => {
     const page = await open(width, `${appCss}.vt tr[data-late] td{height:88px}`, { offset: 5200, count: 101 }, (page) =>
       page.evaluate(() => {
+        // the frames cancelled while the wheel turns, on the body for the test to read
+        const cancel = window.cancelAnimationFrame.bind(window);
+        let turning = false;
+        let cancelled = 0;
+        window.cancelAnimationFrame = (id) => {
+          if (turning) cancelled++;
+          cancel(id);
+        };
         // on the document: the island draws its scroller anew when it mounts
         const turn = (event: Event) => {
           const element = event.target;
           if (!(element instanceof HTMLElement) || !element.matches(".vt-scroll") || element.scrollTop < 1000) return;
           document.removeEventListener("scroll", turn, true);
+          turning = true;
           element.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 }));
+          turning = false;
+          document.body.dataset.cancelled = String(cancelled);
           element.scrollTop = 900;
         };
         document.addEventListener("scroll", turn, true);
@@ -181,6 +192,7 @@ for (const width of [1440, 390])
     const errors = pageErrors(page);
     try {
       await settled(page);
+      expect(await page.evaluate(() => document.body.dataset.cancelled)).toBe("1");
       // the rows in view stay in place as the rows around them are measured, which may move the offset by a part of a row
       const top = await page.locator(".vt-scroll").evaluate((element) => element.scrollTop);
       expect(Math.abs(top - 900)).toBeLessThan(44);
