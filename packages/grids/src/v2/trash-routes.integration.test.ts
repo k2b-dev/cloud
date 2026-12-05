@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { connections, sql } from "@k2b/cloud";
 import { ServiceAccountSchema } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
@@ -10,7 +10,6 @@ import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { connections } from "../../../cloud/src/runtime/connections";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
