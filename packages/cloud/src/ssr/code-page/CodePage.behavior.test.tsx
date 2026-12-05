@@ -186,7 +186,7 @@ test.skipIf(isServer)("“Copy handle” in the menu copies the service account'
   }
 });
 
-test.skipIf(isServer)("“Copy address” copies a route under /code/ as a route of this Code; a path without a URL has no button", async () => {
+test.skipIf(isServer)("“Copy URL” copies a route under /code/ as a route of this Code; a path without a URL has no button", async () => {
   const base = codePageFixture("overview", "en");
   if (base.state.kind !== "ready") throw new Error("Expected ready fixture");
   const route = (entrypoint: string, method: string, path: string) => ({
@@ -205,7 +205,7 @@ test.skipIf(isServer)("“Copy address” copies a route under /code/ as a route
     value: { writeText: async (value: string) => void written.push(value) },
   });
   try {
-    const copies = [...page.dom.document.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Copy address");
+    const copies = [...page.dom.document.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Copy URL");
     expect(copies).toHaveLength(1);
     copies[0]!.click();
     await tick();

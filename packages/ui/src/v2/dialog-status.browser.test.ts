@@ -129,11 +129,13 @@ const typeInto = async (page: Page, which: number, expected: string) => {
 };
 
 for (const width of [1440, 390])
-  test(`${width} px: a short status stands beside the buttons, a long one on a line of its own above them`, async () => {
+  test(`${width} px: a short status stands beside the buttons (on the sheet above them), a long one on a line of its own above them`, async () => {
     await withPage(width, 800, async (page) => {
       const short = await read(page);
-      expect(short).toMatchObject({ text: "Restbetrag 0,00 €", start: 0, beside: true, above: false, buttonsEnd: 0, lines: 1 });
-      expect(short.foot).toBe(short.head);
+      const sheet = width < 768;
+      expect(short).toMatchObject({ text: "Restbetrag 0,00 €", start: 0, beside: !sheet, above: sheet, buttonsEnd: 0, lines: 1 });
+      if (sheet) expect(short.foot).toBeGreaterThan(short.head);
+      else expect(short.foot).toBe(short.head);
       const wrapped = await typeWhileLong(page);
       expect(wrapped).toMatchObject({ text: long, start: 0, beside: false, above: true, buttonsEnd: 0, whole: true, footShown: true });
       // as wide as the foot's text: it ends where the buttons end, or wraps before
@@ -154,6 +156,9 @@ for (const width of [1440, 390])
         expect(wrapped.bottom).toBe(short.bottom);
         expect(wrapped.height).toBe(short.height);
         expect(wrapped.more).toBe("below");
+        // the sheet's buttons keep their 48 px, their size and their place
+        expect(wrapped.buttons).toEqual(short.buttons);
+        expect(short.buttons.map((at) => at.split(" ")[3])).toEqual(["48", "48"]);
       }
       // back to a short one: the foot is a head's height again, and everything stands as it stood
       await page.evaluate(() => window.__k2SetStatus!("Restbetrag 0,00 €"));
