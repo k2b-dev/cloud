@@ -61,7 +61,8 @@ const notebooks: Tile[] = [
 
 const GRIDS = "#0d9488";
 const bases: Tile[] = [
-  { icon: "plus", title: "Leere Base", meta: "Noch ohne Tabellen", color: GRIDS, preview: { icon: "table" }, onOpen: () => undefined },
+  // the empty way stays neutral; a thing with a colour (a template) shows its symbol on its tint
+  { icon: "plus", title: "Leere Base", meta: "Noch ohne Tabellen", preview: { icon: "plus" }, onOpen: () => undefined },
   {
     icon: "wallet",
     title: "Private Finanzen",

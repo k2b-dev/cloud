@@ -1,11 +1,11 @@
-import { createEffect, For, type JSX, on, Show } from "solid-js";
+import { createEffect, For, on, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
 import { linkOr } from "./link";
 import { Spark, type SparkProps } from "./marks";
 import { safeProps } from "./safe-props";
-import { PlaceholderValue } from "./states";
+import { HeldValue } from "./states";
 import type { OnNavigate, Status } from "./types";
 
 /** One figure beside the main one, such as "Läufe 3.482". */
@@ -53,17 +53,6 @@ const NumberValue = (props: { value: string | number; href?: string; onNavigate?
 );
 
 /**
- * A value as it is, or on its way: the bar of `PlaceholderValue` over it, while what it holds (a link too) keeps its
- * room unseen and out of reach, so setting or clearing `loading` moves nothing. A value not there yet (`empty`, such as
- * "") is a short bar of its line, also when it has a target.
- */
-const Loaded = (props: { loading?: boolean; said?: boolean; empty?: boolean; children: JSX.Element }) => (
-  <Show when={props.loading} fallback={props.children}>
-    <PlaceholderValue said={props.said}>{props.empty ? undefined : props.children}</PlaceholderValue>
-  </Show>
-);
-
-/**
  * A refresh that starts once the figures are shown, such as after a person changed a filter, is said once in the
  * page's polite region ("Konten: Wird geladen…"), which stands outside the busy figures. Figures that come loading
  * with the page, and each value, are not said; their places say "Wird geladen…" where a person reads them.
@@ -94,14 +83,14 @@ const FigureDefinitions = (props: FigureListProps) => (
           <dt>{figure.label}</dt>
           <dd data-status={figure.status}>
             <b>
-              <Loaded loading={props.loading} empty={figure.value === ""}>
+              <HeldValue loading={props.loading} empty={figure.value === ""}>
                 <NumberValue
                   value={figure.value}
                   href={figure.status ? undefined : figure.href}
                   onNavigate={figure.onNavigate}
                   label={figure.label}
                 />
-              </Loaded>
+              </HeldValue>
             </b>
             <Show when={figure.unit}>
               <span class="k2-figure-unit">{figure.unit}</span>
@@ -172,17 +161,17 @@ const FiguresBand = (incoming: FiguresProps) => {
       <div class="k2-figures-main">
         <span class="k2-figures-words">
           <span class="k2-figures-value k2-t-figure" data-tone={props.tone}>
-            <Loaded loading={props.loading} empty={props.value === ""}>
+            <HeldValue loading={props.loading} empty={props.value === ""}>
               <NumberValue value={props.value} href={props.href} onNavigate={props.onNavigate} label={props.label} />
-            </Loaded>
+            </HeldValue>
           </span>
           <span class="k2-figures-label">{props.label}</span>
           {/* a quiet line not there yet ("") keeps its one line */}
           <Show when={props.meta !== undefined}>
             <span class="k2-figures-meta">
-              <Loaded loading={props.loading} said={false} empty={props.meta === ""}>
+              <HeldValue loading={props.loading} said={false} empty={props.meta === ""}>
                 {props.meta}
-              </Loaded>
+              </HeldValue>
             </span>
           </Show>
         </span>

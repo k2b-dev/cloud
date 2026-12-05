@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn } from "bun:test";
 import * as scratchFs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -26,7 +26,7 @@ import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess, revokeBaseAccess } from "./access";
 import { createBase, deleteBase, openBase } from "./bases";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
-import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES } from "./transfer-contracts";
+import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, TransferSchema } from "./transfer-contracts";
 import { checkTransferFile } from "./transfer-file";
 import { reconcileTransfers, runTransfer, startV2Transfers, stopV2Transfers, submitTransfer } from "./transfer-jobs";
 import * as rebuild from "./transfer-rebuild";
@@ -247,6 +247,9 @@ describe("Grids v2 transfers", () => {
       const result = await getTransfer(imported.id, caller);
       if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
       expect(result.data.status).toBe("ready");
+      expect(result.data.checks).toContainEqual({ code: "readable", state: "done", tables: 1, records: 1 });
+      expect(result.data.checks).toContainEqual({ code: "search", state: "done", done: 1, total: 1 });
+      expect(TransferSchema.safeParse(result.data).success).toBe(true);
       const [input] = await sql<
         { n: number }[]
       >`SELECT count(*)::int AS n FROM grids.v2_transfer_chunks WHERE transfer_id=${imported.id}::uuid AND side='input'`;
@@ -274,6 +277,46 @@ describe("Grids v2 transfers", () => {
     },
     60_000,
   );
+
+  transferTest("readable counts empty user tables but excludes trash and audit rows from the record count", async () => {
+    const source = await fixture();
+    const author = { id: `account:${anna.id}` };
+    await applySchema(
+      source.base,
+      author,
+      {
+        ...source.base.schema,
+        tables: [...source.base.schema.tables, { name: "empty", label: "Empty", fields: [], rules: {} }],
+      },
+      { expectVersion: source.base.schema.version, backupName: "empty_table" },
+    );
+    const removed = await source.base.insert(author, "sale", { title: "Removed", lines: [] });
+    await source.base.delete(author, "sale", removed, { expectRevision: 0 });
+    const imported = await beginImport(await source.base.store.exportFile());
+    await runTransfer(imported.id, 1, context());
+    const result = await getTransfer(imported.id, caller);
+    if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
+    created.push(result.data.baseId);
+    expect(result.data.status).toBe("ready");
+    expect(result.data.checks).toContainEqual({ code: "readable", state: "done", tables: 2, records: 1 });
+    expect(result.data.checks).toContainEqual({ code: "search", state: "done", done: 1, total: 1 });
+    expect(TransferSchema.safeParse(result.data).success).toBe(true);
+  });
+
+  transferTest("an empty base reports zero checked tables and records", async () => {
+    const made = await createBase({ name: "Empty import source" }, caller);
+    if (!made.ok) throw new Error(made.error.message);
+    created.push(made.data.id);
+    const source = await openBase(made.data.id, caller, "read");
+    if (!source.ok) throw new Error(source.error.message);
+    const imported = await beginImport(await source.data.store.exportFile());
+    await runTransfer(imported.id, 1, context());
+    const result = await getTransfer(imported.id, caller);
+    if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
+    created.push(result.data.baseId);
+    expect(result.data.checks).toContainEqual({ code: "readable", state: "done", tables: 0, records: 0 });
+    expect(result.data.checks).toContainEqual({ code: "search", state: "done", done: 0, total: 0 });
+  });
 
   transferTest("an interrupted upload resumes only at the next part and retries identical bytes safely", async () => {
     const source = await fixture();
@@ -505,9 +548,112 @@ describe("Grids v2 transfers", () => {
       await runTransfer(imported.id, 1, context());
       const row = await loadTransfer(imported.id);
       expect(row?.status).toBe("failed");
-      expect(row?.error).toBe(kind === "trigger" ? "foreign_triggers" : "import");
+      expect(row?.error).toBe(kind === "trigger" ? "foreign_triggers" : "sum_mismatch");
+      if (kind === "sum") {
+        expect(row?.checks).toContainEqual({ code: "readable", state: "done", tables: 1, records: 1 });
+        expect(row?.checks).toContainEqual({ code: "sum-mismatch", state: "failed", record: "sale/1", field: "total", list: "lines" });
+      }
       const [exists] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases WHERE id=${row!.target_base_id}::uuid`;
       expect(exists?.n).toBe(0);
+    }
+  });
+
+  transferTest(
+    "search progress uses existing ranges and a bounded Postgres checkpoint budget, never per-row updates",
+    async () => {
+      const source = await fixture();
+      const file = Database.deserialize(await source.base.store.exportFile());
+      let bytes: Uint8Array;
+      try {
+        for (const { name } of file.query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type='trigger'").all())
+          file.run(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
+        file.run(`WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<2001)
+        INSERT INTO sale(id,created_at,created_by,updated_at,updated_by,title,lines,total)
+        SELECT i,'2026-12-03T12:00:00Z','account:fixture','2026-12-03T12:00:00Z','account:fixture','Indexed record','[]',0 FROM n`);
+        bytes = new Uint8Array(file.serialize());
+      } finally {
+        file.close();
+      }
+      expect(bytes.byteLength).toBeLessThan(TRANSFER_CHUNK_BYTES);
+      const imported = await beginImport(bytes);
+      let now = 0;
+      const clock = spyOn(performance, "now").mockImplementation(() => now);
+      const open = PlatformHost.prototype.open;
+      const observe = spyOn(PlatformHost.prototype, "open").mockImplementation(async function (this: PlatformHost, name, signal) {
+        const store = await open.call(this, name, signal);
+        const transaction = store.transaction.bind(store);
+        store.transaction = async (statements) => {
+          if (statements.some((s) => s.sql.startsWith('INSERT INTO "sale_search"(rowid, body) SELECT'))) now += 1500;
+          return transaction(statements);
+        };
+        return store;
+      });
+      const seen: unknown[] = [];
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(() =>
+          runTransfer(
+            imported.id,
+            1,
+            context(async () => {
+              const row = await loadTransfer(imported.id);
+              const search = row?.checks.find((check) => check.code === "search");
+              if (search) seen.push(search);
+            }),
+          ),
+        );
+        // Four fixed checkpoints (validation, chunk, install, publication), plus two percentage updates.
+        expect(statements.filter((s) => s.startsWith("UPDATE grids.v2_transfers SET updated_at=now(),stage=coalesce"))).toHaveLength(6);
+        // Full path: 36 worker/publication statements plus six observer reads from this heartbeat fixture.
+        expect(statements).toHaveLength(42);
+        expect(seen).toEqual([
+          { code: "search", state: "running", done: 0, total: 2001 },
+          { code: "search", state: "running", done: 1000, total: 2001 },
+          { code: "search", state: "running", done: 2000, total: 2001 },
+          { code: "search", state: "done", done: 2001, total: 2001 },
+        ]);
+        const result = await getTransfer(imported.id, caller);
+        if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
+        created.push(result.data.baseId);
+        expect(result.data.status).toBe("ready");
+        expect(result.data.checks).toContainEqual({ code: "readable", state: "done", tables: 1, records: 2001 });
+      } finally {
+        observe.mockRestore();
+        clock.mockRestore();
+        await meter.close();
+      }
+    },
+    30_000,
+  );
+
+  transferTest("incomplete chunks and unknown internal failures expose only stable transfer error codes", async () => {
+    const source = await fixture();
+    const bytes = await source.base.store.exportFile();
+    const incomplete = await beginImport(bytes);
+    await sql`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${incomplete.id}::uuid`;
+    await runTransfer(incomplete.id, 1, context());
+    expect(await getTransfer(incomplete.id, caller)).toMatchObject({ ok: true, data: { status: "failed", error: "upload_incomplete" } });
+    const unknown = await beginImport(bytes);
+    const failRebuild = spyOn(rebuild, "rebuildTransferFile").mockRejectedValue(new GridsDbError("private diagnostic", "storage_private"));
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await runTransfer(unknown.id, 1, context());
+      const result = await getTransfer(unknown.id, caller);
+      expect(result).toMatchObject({ ok: true, data: { status: "failed", error: "transfer_failed" } });
+      expect(JSON.stringify(result)).not.toContain("private");
+      expect(warning).toHaveBeenCalledWith("[grids:v2-transfers]", "Transfer failed; its visible result offers retry", {
+        id: unknown.id,
+        code: "transfer_failed",
+        cause: "storage_private",
+        error: "private diagnostic",
+      });
+      await sql`UPDATE grids.v2_transfers SET error='Incomplete upload.' WHERE id=${unknown.id}::uuid`;
+      expect(await getTransfer(unknown.id, caller)).toMatchObject({ ok: true, data: { error: "transfer_failed" } });
+      await sql`UPDATE grids.v2_transfers SET error='source_deleted' WHERE id=${unknown.id}::uuid`;
+      expect(await getTransfer(unknown.id, caller)).toMatchObject({ ok: true, data: { error: "source_deleted" } });
+    } finally {
+      warning.mockRestore();
+      failRebuild.mockRestore();
     }
   });
 
@@ -935,6 +1081,187 @@ describe("Grids v2 transfers", () => {
     expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
   });
 
+  describe("import storage reclamation", () => {
+    const start = (owner = caller, bytes = TRANSFER_CHUNK_BYTES) =>
+      createTransfer({ kind: "import", key: testUuid(), name: "Reclamation", fileName: "base.sqlite", bytes }, owner);
+    const retained = async (owner = caller) => {
+      const made = await start(owner);
+      if (!made.ok) throw new Error(made.error.message);
+      expect((await uploadTransferChunk(made.data.id, 0, new Uint8Array(TRANSFER_CHUNK_BYTES), owner)).ok).toBe(true);
+      expect((await cancelTransfer(made.data.id, owner)).ok).toBe(true);
+      return made.data.id;
+    };
+    const parts = (id: string) => sql`SELECT part FROM grids.v2_transfer_chunks WHERE transfer_id=${id}::uuid`;
+    const budget = async (bytes: number) => {
+      await writeKey("grids.v2_base_bytes", bytes);
+      await invalidateSettingsCache(["grids.v2_base_bytes"]);
+    };
+
+    beforeEach(async () => {
+      setSystemTime(new Date("2020-01-03T00:00:00Z"));
+      if (database) await budget(TRANSFER_CHUNK_BYTES);
+    });
+    afterEach(async () => {
+      setSystemTime();
+      if (database) await budget(1024 ** 3);
+    });
+
+    transferTest("a new import expires only the oldest cancelled file needed and deletes its parts", async () => {
+      const oldest = await retained();
+      const newer = await retained();
+      await sql`UPDATE grids.v2_transfers SET created_at='2020-01-01T00:00:00Z' WHERE id=${oldest}::uuid`;
+      await sql`UPDATE grids.v2_transfers SET created_at='2020-01-02T00:00:00Z' WHERE id=${newer}::uuid`;
+      expect((await start()).ok).toBe(true);
+      expect(await loadTransfer(oldest)).toMatchObject({ status: "expired", error: "artifact_expired" });
+      expect(Number((await loadTransfer(oldest))?.reserved_bytes)).toBe(0);
+      expect(await parts(oldest)).toHaveLength(0);
+      expect((await sql`SELECT expires_at<=now() AS expired FROM grids.v2_transfers WHERE id=${oldest}::uuid`)[0]!.expired).toBe(true);
+      expect((await retryTransfer(oldest, caller)).ok).toBe(false);
+      expect((await loadTransfer(newer))?.status).toBe("cancelled");
+      expect(await parts(newer)).toHaveLength(1);
+      expect((await retryTransfer(newer, caller)).ok).toBe(true);
+    });
+
+    for (const count of [1, 8])
+      transferTest(`reclaiming ${count} files has the same fixed SQL cost`, async () => {
+        await budget(count * TRANSFER_CHUNK_BYTES);
+        const files: string[] = [];
+        for (let n = 0; n < 2 * count; n++) files.push(await retained());
+        const meter = await meterSql();
+        try {
+          const statements = await meter.during(async () => {
+            expect((await start(caller, count * TRANSFER_CHUNK_BYTES)).ok).toBe(true);
+          });
+          expect(statements).toHaveLength(20);
+          expect(statements.filter((statement) => statement.startsWith("UPDATE grids.v2_transfers"))).toHaveLength(1);
+          expect(statements.filter((statement) => statement.startsWith("DELETE FROM grids.v2_transfer_chunks"))).toHaveLength(1);
+          for (const id of files.slice(0, count)) {
+            expect((await loadTransfer(id))?.status).toBe("expired");
+            expect(await parts(id)).toHaveLength(0);
+          }
+          for (const id of files.slice(count)) {
+            expect((await loadTransfer(id))?.status).toBe("cancelled");
+            expect(await parts(id)).toHaveLength(1);
+          }
+        } finally {
+          await meter.close();
+        }
+      });
+
+    transferTest("reclamation does not lock a newer file outside the needed prefix", async () => {
+      const oldest = await retained();
+      const newer = await retained();
+      await sql`UPDATE grids.v2_transfers SET created_at='2020-01-01T00:00:00Z' WHERE id=${oldest}::uuid`;
+      await sql`UPDATE grids.v2_transfers SET created_at='2020-01-02T00:00:00Z' WHERE id=${newer}::uuid`;
+      let creation: ReturnType<typeof start> | undefined;
+      try {
+        await sql.begin(async (tx) => {
+          const [lock] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid FROM grids.v2_transfers
+            WHERE id=${newer}::uuid FOR UPDATE`;
+          if (!lock) throw new Error("Missing prefix lock fixture");
+          let settled = false;
+          creation = start().finally(() => {
+            settled = true;
+          });
+          const deadline = AbortSignal.timeout(10_000);
+          while (!settled) {
+            deadline.throwIfAborted();
+            const [waiting] = await sql<{ blocked: boolean }[]>`SELECT EXISTS(
+              SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE '%FOR UPDATE%'
+            ) AS blocked`;
+            expect(waiting?.blocked).toBe(false);
+            if (!settled) await Bun.sleep(20);
+          }
+          expect((await creation).ok).toBe(true);
+        });
+      } finally {
+        await creation;
+      }
+      expect((await loadTransfer(oldest))?.status).toBe("expired");
+      expect((await loadTransfer(newer))?.status).toBe("cancelled");
+      expect(await parts(newer)).toHaveLength(1);
+    });
+
+    transferTest("a new export returns 429 without reclaiming cancelled files", async () => {
+      const source = await fixture();
+      const files = [await retained(), await retained()];
+      const before = await Promise.all(files.map((id) => loadTransfer(id)));
+      expect(await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "TRANSFER_BUSY", status: 429 },
+      });
+      expect(await Promise.all(files.map((id) => loadTransfer(id)))).toEqual(before);
+      for (const id of files) expect(await parts(id)).toHaveLength(1);
+    });
+
+    transferTest("a failed file expires while a running job and another person's cancelled file stay intact", async () => {
+      const failed = await retained();
+      expect((await retryTransfer(failed, caller)).ok).toBe(true);
+      // The all-zero upload is not a SQLite base and fails through the real worker path.
+      await runTransfer(failed, 2, context());
+      expect((await loadTransfer(failed))?.status).toBe("failed");
+      const running = await start();
+      if (!running.ok) throw new Error(running.error.message);
+      await sql`UPDATE grids.v2_transfers SET status='running' WHERE id=${running.data.id}::uuid`;
+      const other = await retained(actor(ben));
+      const beforeRunning = await loadTransfer(running.data.id);
+      const beforeOther = await loadTransfer(other);
+      expect((await start()).ok).toBe(true);
+      expect(await loadTransfer(failed)).toMatchObject({ status: "expired", error: "artifact_expired" });
+      expect(Number((await loadTransfer(failed))?.reserved_bytes)).toBe(0);
+      expect(await parts(failed)).toHaveLength(0);
+      expect(await loadTransfer(running.data.id)).toEqual(beforeRunning);
+      expect(await loadTransfer(other)).toEqual(beforeOther);
+      expect(await parts(other)).toHaveLength(1);
+    });
+
+    transferTest("insufficient reclaimable space returns the same error and preserves every retryable part", async () => {
+      await budget(2 * TRANSFER_CHUNK_BYTES);
+      const active = await start(caller, 1.5 * TRANSFER_CHUNK_BYTES);
+      if (!active.ok) throw new Error(active.error.message);
+      const cancelled = await retained();
+      const before = await loadTransfer(cancelled);
+      await budget(TRANSFER_CHUNK_BYTES);
+      expect(await start()).toMatchObject({
+        ok: false,
+        error: {
+          code: "TRANSFER_BUSY",
+          status: 429,
+          message: "Your transfer storage or open-job budget is full. Finish or retry an existing transfer first.",
+        },
+      });
+      expect(await loadTransfer(cancelled)).toEqual(before);
+      expect(await parts(cancelled)).toHaveLength(1);
+      expect((await loadTransfer(active.data.id))?.status).toBe("uploading");
+    });
+
+    transferTest("concurrent starts respect storage even while an open slot remains", async () => {
+      await budget(2 * TRANSFER_CHUNK_BYTES);
+      const source = await fixture();
+      const exported = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+      if (!exported.ok) throw new Error(exported.error.message);
+      await runTransfer(exported.data.id, 1, context());
+      expect((await loadTransfer(exported.data.id))?.status).toBe("ready");
+      expect(Number((await loadTransfer(exported.data.id))?.reserved_bytes)).toBe(TRANSFER_CHUNK_BYTES);
+      const old = [await retained(), await retained(), await retained()];
+      const starts = await Promise.all([start(caller, 2 * TRANSFER_CHUNK_BYTES), start(caller, 2 * TRANSFER_CHUNK_BYTES)]);
+      expect(starts.filter((result) => result.ok)).toHaveLength(1);
+      expect(starts.find((result) => !result.ok)).toMatchObject({ ok: false, error: { code: "TRANSFER_BUSY", status: 429 } });
+      for (const id of old.slice(0, 2)) {
+        expect((await loadTransfer(id))?.status).toBe("expired");
+        expect(Number((await loadTransfer(id))?.reserved_bytes)).toBe(0);
+        expect(await parts(id)).toHaveLength(0);
+      }
+      expect((await loadTransfer(old[2]!))?.status).toBe("cancelled");
+      expect(await parts(old[2]!)).toHaveLength(1);
+      const [usage] = await sql`SELECT sum(reserved_bytes)::int AS bytes,
+        count(*) FILTER(WHERE status IN ('uploading','queued','running'))::int AS open
+        FROM grids.v2_transfers WHERE owner=${`account:${anna.id}`} AND status<>'expired'`;
+      expect(usage).toEqual({ bytes: 4 * TRANSFER_CHUNK_BYTES, open: 1 });
+    });
+  });
+
   transferTest("an owner has two open slots and a two-base artifact budget; other owners keep their slots", async () => {
     const create = (user: BaseCaller, bytes = 512) =>
       createTransfer({ kind: "import", key: testUuid(), name: "Budget", fileName: "budget.sqlite", bytes }, user);
@@ -945,8 +1272,8 @@ describe("Grids v2 transfers", () => {
     expect(full.every((r) => r.ok)).toBe(true);
     for (const result of results) if (result.ok) await cancelTransfer(result.data.id, caller);
     for (const result of full) if (result.ok) await cancelTransfer(result.data.id, actor(ben));
-    // Cancelled files keep their reservation even though no open slot is occupied.
-    expect((await create(actor(ben))).ok).toBe(false);
+    // A new import can atomically replace a cancelled file when it needs the retained space.
+    expect((await create(actor(ben))).ok).toBe(true);
   });
 
   transferTest("dispatch serves another owner before the first owner's second job", async () => {
@@ -1025,11 +1352,16 @@ describe("Grids v2 transfers", () => {
       const installing = new Promise<void>((resolve) => {
         begin = resolve;
       });
-      const install = spyOn(PlatformHost.prototype, "importFile").mockImplementation(async function (this: PlatformHost, id, file) {
+      const install = spyOn(PlatformHost.prototype, "importFile").mockImplementation(async function (
+        this: PlatformHost,
+        id,
+        file,
+        onSearchRows,
+      ) {
         expect(file).toBeInstanceOf(ReadableStream);
         begin();
         await Bun.sleep(400);
-        return original.call(this, id, file);
+        return original.call(this, id, file, onSearchRows);
       });
       let beats = 0;
       const running = runTransfer(

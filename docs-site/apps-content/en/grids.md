@@ -438,6 +438,45 @@ preview grants no exception. Open screens receive the existing schema-change
 invalidation after a successful save.
 Rule changes appear as `edit_rules` in schema history.
 
+Use `noOverlap` to reserve a resource for one record at a time:
+
+```json
+{
+  "noOverlap": [{
+    "name": "resource_time",
+    "reference": "resource",
+    "start": "start",
+    "end": "end",
+    "message": "Choose a free interval."
+  }]
+}
+```
+
+`reference` names a reference field, and `start` and `end` name two distinct
+date fields with the same time setting. Dates with time are half-open and the
+end must follow the start: a booking may start exactly when another ends.
+Plain dates include both endpoints. December 1–5 and December 5–7 overlap;
+December 6–6 is a valid one-day booking after December 1–5.
+Different resources can share a time slot. Optional empty values do not
+reserve a complete interval; mark all three fields required to prevent
+incomplete bookings. Dates with time use the engine's UTC second precision.
+Rule names are unique across checks, uniqueness and overlap rules. A table accepts at most
+100 overlap rules, subject to the schema's storage SQL budget.
+An optional `when` uses the same bounded condition tree as checks; only matching
+records reserve an interval. For example, `when: { "op": "empty", "ref": "cancelled_at" }`
+releases cancelled bookings. On a reversal table, use
+`when: { "op": "empty", "ref": "reverses_id" }` to exclude correction records.
+
+Preview lists existing conflicting or invalid intervals in `violations`, with
+their count and up to 20 record IDs. Saving refuses them with
+`SCHEMA_SCHEMA_ROWS` (409); the schema transaction checks new or changed overlap
+rules again. Unchanged overlap rules do not scan historical bookings on a schema edit.
+Writes through the API or SQL, including concurrent reservations, enforce the
+same rule. The record API returns `OVERLAP` (400) with the configured message
+and the rule's three field identifiers in `details`. Trashing a record releases its interval.
+Restoring it into an occupied interval is refused and preserves the trash
+entry. Export and import preserve the rule.
+Disable an overlap rule before converting one of its condition fields.
 Use `unique` for a combination of fields or uniqueness under a condition:
 
 ```json
@@ -451,7 +490,7 @@ Use `unique` for a combination of fields or uniqueness under a condition:
 
 Each rule names at least one stored scalar field. Lists, files, app references,
 long text, multiple people and values computed on read cannot form a key.
-Names are unique across checks and uniqueness rules. Each kind accepts at most
+Names are unique across checks, uniqueness and overlap rules. Each kind accepts at most
 100 rules, subject to the schema's storage SQL budget. Conditional rules use
 the same bounded condition trees as checks; only a true condition participates.
 Tuples containing a null value do not conflict. Text compares exactly as
