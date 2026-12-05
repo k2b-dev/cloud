@@ -156,6 +156,12 @@ export const RunDaysSchema = z.object({
   days: z.array(z.object({ day: z.string(), succeeded: z.number().int(), failed: z.number().int() })),
 });
 export type CodePageRunDay = z.infer<typeof RunDaysSchema>["days"][number];
+/** Core's calls and failures per route over seven days: a bounded prefix of the routes, `truncated` when more exist. */
+export const RouteCountsSchema = z.object({
+  items: z.array(z.object({ entrypoint: z.string(), calls: z.number().int(), failed: z.number().int() })),
+  truncated: z.boolean(),
+});
+export type CodePageRouteCounts = z.infer<typeof RouteCountsSchema>;
 export const RunListSchema = z.object({
   items: z.array(RunSchema),
   nextCursor: z.string().nullable(),
@@ -492,6 +498,11 @@ export type CodePageReady = {
   sourceTab?: CodeSourceTabInitial | null;
   /** Only on the runs tab: runs per local day for its chart, oldest first; null when Core could not count them. */
   runDays?: CodePageRunDay[] | null;
+  /**
+   * Only on the routes tab: calls and failures per route entrypoint over seven days; null when Core could not count
+   * them. A route missing from a truncated result has no count, never zero.
+   */
+  routeCounts?: CodePageRouteCounts | null;
   /** How many files the running version has; null without one or when its metadata could not be read. */
   fileCount?: number | null;
   /**

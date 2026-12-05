@@ -886,6 +886,7 @@ describe("Code page loader", () => {
           content: input.content ? { text: JSON.stringify(checkedManifest), nextOffset: null } : null,
         };
       if (capabilityId === "code.run.list") return { items: [run], nextCursor: null };
+      if (capabilityId === "code.run.routes") return { items: [{ entrypoint: "home", calls: 12, failed: 1 }], truncated: false };
       if (capabilityId === "code.run.read")
         return {
           run,
@@ -1029,6 +1030,26 @@ describe("Code page loader", () => {
     if (stale.data.state.kind !== "ready") throw new Error("Expected ready page");
     expect(stale.data.state.pages).toBeNull();
     expect(stale.data.state.automations![0]!.pageLink).toBeUndefined();
+  });
+
+  test("the routes tab reads Core's route counts in one call; no other tab and no unreadable manifest asks for them", async () => {
+    const checkedManifest = {
+      ...manifest,
+      entrypoints: [{ kind: "route", entrypoint: "home", route: { method: "GET", path: "/", public: false, page: true }, cron: null }],
+    };
+    const routes = await load("reader", "?tab=routes", failedRun, policyCall, checkedManifest);
+    if (routes.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(routes.coreCalls.filter((call) => call === "code.run.routes")).toEqual(["code.run.routes"]);
+    expect(routes.data.state.routeCounts).toEqual({ items: [{ entrypoint: "home", calls: 12, failed: 1 }], truncated: false });
+    for (const query of ["", "?tab=runs", "?tab=rights"]) {
+      const other = await load("reader", query, failedRun, policyCall, checkedManifest);
+      expect(other.coreCalls).not.toContain("code.run.routes");
+      if (other.data.state.kind !== "ready") throw new Error("Expected ready page");
+      expect(other.data.state.routeCounts).toBeUndefined();
+    }
+    // A manifest that cannot be read shows the error; there is nothing to count.
+    const unreadable = await load("reader", "?tab=routes", failedRun, policyCall, { entrypoints: "broken" });
+    expect(unreadable.coreCalls).not.toContain("code.run.routes");
   });
 
   // #77: Core's owner check spent its one child Query on the mailbox, so it could not read the Space and kept only

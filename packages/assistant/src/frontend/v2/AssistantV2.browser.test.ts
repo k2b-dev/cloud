@@ -448,7 +448,9 @@ type AiConversationLike = ReturnType<typeof fixtureConversations>[number];
 const codeProjectOf = (url: URL) => {
   const tab = url.searchParams.get("tab");
   const chosen = url.searchParams.get("state") as CodePageFixtureState | null;
-  const data = codePageFixture(chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : "personal"));
+  const data = codePageFixture(
+    chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : tab === "routes" ? "routes" : "personal"),
+  );
   const personal = codePageFixture("personal");
   // As the server says it: a run named in the address is the phone's second step.
   // The head's file count and failures of seven days, as the loader reads them (mockup code-ueberall v4).
@@ -1891,7 +1893,7 @@ describe("Assistant on v2", () => {
     }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
-    for (const tab of ["overview", "runs", "code"] as const)
+    for (const tab of ["overview", "runs", "code", "routes"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
         const address = tab === "overview" ? "/app/assistant/code/c_woche1" : `/app/assistant/code/c_woche1?tab=${tab}`;
         const { context, page, errors, unanswered } = await open(view, address, { open: false });
@@ -1910,7 +1912,7 @@ describe("Assistant on v2", () => {
             const label = (text: string | null) => (text ?? "").replace(/\s*\d+$/, "");
             expect((await tabs.locator("a").allTextContents()).map(label)).toEqual(["Übersicht", "Läufe", "Routen", "Dateien", "Rechte"]);
             expect(label(await tabs.locator('a[aria-current="page"]').textContent())).toBe(
-              { overview: "Übersicht", runs: "Läufe", code: "Dateien" }[tab],
+              { overview: "Übersicht", runs: "Läufe", code: "Dateien", routes: "Routen" }[tab],
             );
             // Gustav's deed is plum in every app.
             const edit = head.getByRole("button", { name: "Mit Gustav bearbeiten" });
@@ -1930,6 +1932,18 @@ describe("Assistant on v2", () => {
             await pane.locator(".cp-day").last().focus();
             await pane.locator(".cp-day").last().locator(".cp-ctip").waitFor({ state: "visible" });
             expect(await pane.locator(".cp-day").last().getAttribute("aria-label")).toBe("heute: 2 erfolgreich, 0 fehlgeschlagen");
+          }
+          if (tab === "routes") {
+            // Mockup code-ueberall v4 `routes()`: one table, a group row per kind, the public webhook marked.
+            expect(await pane.locator(".cp-rt-grp").allTextContents()).toEqual([
+              "Seiten und Downloads3Öffnet man im Browser.",
+              "Formulare und API2Rufen die Seiten des Codes auf.",
+              "Webhooks1Rufen andere Dienste von außen auf.",
+            ]);
+            expect(await pane.locator("tr:has([data-public]) .cp-rt-path").allTextContents()).toEqual(["/zahlung"]);
+            const row = await pane.locator('tr[data-entrypoint="route:GET:/rechnung"] td').first().boundingBox();
+            // 40 px rows as in v4 (the collapsed border may add its pixel).
+            if (view !== phone) expect([40, 41]).toContain(Math.round(row!.height));
           }
           if (tab === "code") {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();

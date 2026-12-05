@@ -3,7 +3,7 @@ import { useToast, VisuallyHidden } from "@k2b/ui/v2";
 import { For, Match, Show, Switch } from "solid-js";
 import { codeOwnPath } from "../../../contracts/code-routes";
 import type { CodePageAutomation, CodePageReady } from "../data";
-import { opensPage, pagesReachable, routeTitle } from "../launch";
+import { opensPage, pagesReachable, routeHref, routeTitle } from "../launch";
 import type { CodeProjectText } from "./CodeProject";
 import { copyText, Empty } from "./parts";
 
@@ -80,13 +80,66 @@ export function CodeRouteTable(props: { state: CodePageReady; text: CodeProjectT
   );
 }
 
+/** What a route is, from the checked manifest only: the group it belongs to and its word when it has no title. */
+export type CodeRouteKind = "page" | "download" | "webhook" | "data" | "input";
+const fileName = /\.[A-Za-z0-9]+$/;
+export const routeKind = (automation: CodePageAutomation): CodeRouteKind => {
+  const route = automation.route!;
+  const reads = route.method === "GET" || route.method === "ALL";
+  if (automation.pageLink || route.page === true) return "page";
+  if (reads && fileName.test(route.path)) return "download";
+  if (route.public && route.method !== "GET") return "webhook";
+  if (reads) return route.page === false ? "data" : "page";
+  return "input";
+};
+const GROUPS = [
+  { id: "pages", kinds: ["page", "download"], title: "groupPages", hint: "groupPagesHint" },
+  { id: "input", kinds: ["input", "data"], title: "groupInput", hint: "groupInputHint" },
+  { id: "webhooks", kinds: ["webhook"], title: "groupWebhooks", hint: "groupWebhooksHint" },
+] as const;
+
+/** Who may call a route: everyone without sign-in is marked, because anyone on the internet reaches it. */
+function RouteAccess(props: { automation: CodePageAutomation; text: CodeProjectText }) {
+  return (
+    <Show when={props.automation.route!.public} fallback={props.text.v().forMembers}>
+      <span class="cp-pub" data-public>
+        <i class="ti ti-world" aria-hidden="true" />
+        {props.text.v().forPublic}
+      </span>
+    </Show>
+  );
+}
+
 /**
- * The Routes tab: every route of the running version. P4 groups them (pages and downloads, forms and API, webhooks)
- * with calls and failures from Core; until then it is the overview's table.
+ * The Routes tab (code-ueberall v4): every route of the running version under its group (pages and downloads, forms
+ * and API, webhooks) with Core's calls and failures of the last seven days. Counts that Core could not read, or that
+ * a truncated result left out, show no number, never zero.
  */
 export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProjectText }) {
   const v = props.text.v;
+  const toast = useToast();
   const routes = () => codeRoutes(props.state);
+  const groups = () =>
+    GROUPS.map((group) => ({
+      ...group,
+      routes: routes().filter((route) => (group.kinds as readonly string[]).includes(routeKind(route))),
+    })).filter((group) => group.routes.length > 0);
+  const counts = () => new Map((props.state.routeCounts?.items ?? []).map((item) => [item.entrypoint, item]));
+  const number = (value: number) => new Intl.NumberFormat(props.text.locale()).format(value);
+  const url = (automation: CodePageAutomation) => new URL(routeHref(props.state.code.id, automation), window.location.origin).href;
+  const what = (automation: CodePageAutomation) => {
+    if (automation.pageLink || automation.title) return routeTitle(automation, props.text);
+    const kind = routeKind(automation);
+    return kind === "download"
+      ? v().routeDownload
+      : kind === "webhook"
+        ? v().routeWebhook
+        : kind === "data"
+          ? v().forData
+          : kind === "input"
+            ? v().forInput
+            : v().routePage;
+  };
   return (
     <Switch>
       {/* The manifest could not be read: not loaded, never "no routes". */}
@@ -104,8 +157,115 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
       </Match>
       <Match when={true}>
         <div class="cp-main">
-          <section class="cp-sec">
-            <CodeRouteTable state={props.state} text={props.text} routes={routes()} />
+          <section class="cp-sec cp-rt">
+            <p class="cp-rt-lead">
+              {/* The Code ID is shown to editors only, as on the overview. */}
+              <Show when={props.state.permission === "editor"}>
+                {v().routesUnder} <span class="cp-mono">{codeOwnPath(props.state.code.id, "/").replace(/\/$/, "")}</span>.{" "}
+              </Show>
+              <Show when={props.state.routeCounts} fallback={<span data-counts="failed">{v().routesCountFailed}</span>}>
+                {(result) => (
+                  <>
+                    {v().routesCounted}
+                    <Show when={result().truncated}>
+                      {" "}
+                      <span class="cp-rt-trunc" data-counts="truncated">
+                        {v().routesTruncated({ count: result().items.length })}
+                      </span>
+                    </Show>
+                  </>
+                )}
+              </Show>
+            </p>
+            <table class="cp-rt-t">
+              <thead>
+                <tr>
+                  <th scope="col" class="cp-rt-w">
+                    {v().routeColumn}
+                  </th>
+                  <th scope="col" class="cp-rt-hp">
+                    {v().whatColumn}
+                  </th>
+                  <th scope="col" class="cp-rt-hp">
+                    {v().forColumn}
+                  </th>
+                  <th scope="col" class="cp-rt-end cp-rt-hp">
+                    {v().callsColumn}
+                  </th>
+                  <th scope="col" class="cp-rt-end cp-rt-hp">
+                    {v().failedColumn}
+                  </th>
+                  <th scope="col" class="cp-rt-end">
+                    <VisuallyHidden>{props.text.t().more}</VisuallyHidden>
+                  </th>
+                </tr>
+              </thead>
+              <For each={groups()}>
+                {(group) => (
+                  <tbody data-group={group.id}>
+                    <tr class="cp-rt-grp">
+                      <th scope="colgroup" colSpan={6}>
+                        {v()[group.title]}
+                        <span class="cp-rt-c">{number(group.routes.length)}</span>
+                        <span class="cp-rt-gd">{v()[group.hint]}</span>
+                      </th>
+                    </tr>
+                    <For each={group.routes}>
+                      {(automation) => {
+                        const count = () => counts().get(automation.entrypoint);
+                        const kind = routeKind(automation);
+                        return (
+                          <tr data-entrypoint={automation.entrypoint}>
+                            <td class="cp-rt-w">
+                              <span class="cp-rt-meth">{automation.route!.method}</span>
+                              <span class="cp-rt-path">{automation.route!.path}</span>
+                              <span class="cp-rt-pwho">
+                                <RouteAccess automation={automation} text={props.text} />
+                              </span>
+                            </td>
+                            <td class="cp-rt-hp">{what(automation)}</td>
+                            <td class="cp-rt-hp">
+                              <RouteAccess automation={automation} text={props.text} />
+                            </td>
+                            <td class="cp-rt-end cp-rt-hp cp-rt-num">{count() ? number(count()!.calls) : ""}</td>
+                            <td class="cp-rt-end cp-rt-hp cp-rt-num" data-bad={count()?.failed ? "" : undefined}>
+                              {count() ? (count()!.failed ? number(count()!.failed) : "–") : ""}
+                            </td>
+                            <td class="cp-rt-end">
+                              <Switch>
+                                <Match when={kind === "page" && opensPage(automation) && pagesReachable(props.state)}>
+                                  <a class="cp-rt-act" href={automation.pageLink!.href} aria-label={v().open}>
+                                    <i class="ti ti-arrow-up-right" aria-hidden="true" />
+                                    <span class="cp-rt-hp">{v().open}</span>
+                                  </a>
+                                </Match>
+                                <Match when={kind === "download" && pagesReachable(props.state)}>
+                                  <a class="cp-rt-act" href={routeHref(props.state.code.id, automation)} download="" title={v().download}>
+                                    <i class="ti ti-download" aria-hidden="true" />
+                                    <VisuallyHidden>{v().download}</VisuallyHidden>
+                                  </a>
+                                </Match>
+                                <Match when={automation.route!.public}>
+                                  <button
+                                    type="button"
+                                    class="cp-rt-act"
+                                    title={v().copyAddress}
+                                    aria-label={v().copyAddress}
+                                    onClick={() => void copyText(url(automation), toast, v())}
+                                  >
+                                    <i class="ti ti-copy" aria-hidden="true" />
+                                  </button>
+                                </Match>
+                              </Switch>
+                            </td>
+                          </tr>
+                        );
+                      }}
+                    </For>
+                  </tbody>
+                )}
+              </For>
+            </table>
           </section>
         </div>
       </Match>

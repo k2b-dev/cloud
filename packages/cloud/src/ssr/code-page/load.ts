@@ -47,6 +47,7 @@ import {
   type CodeRunFilter,
   coreQuery,
   ManifestSchema,
+  RouteCountsSchema,
   RunDaysSchema,
   RunListSchema,
   RunReadSchema,
@@ -731,7 +732,7 @@ const loadReady = async (
     ...(tab === "overview" && lastRun ? [lastRun.id] : []),
   ]);
   const dates = getDateConfig(c);
-  const [currentWords, proposalWords, selectedWords, activity, runWords, sourceTab, runDays] = await Promise.all([
+  const [currentWords, proposalWords, selectedWords, activity, runWords, sourceTab, runDays, routeCounts] = await Promise.all([
     versionWords(currentId),
     proposalReceipt && proposalReceipt.version.id !== currentId ? versionWords(proposalReceipt.version.id) : Promise.resolve(null),
     tab === "versions" && selectedVersionId && selectedVersionId !== currentId && selectedVersionId !== proposalReceipt?.version.id
@@ -760,6 +761,12 @@ const loadReady = async (
     tab === "runs"
       ? invoke(coreQuery("code.run.days", { codeId: code.id, days: RUN_DAYS, timeZone: dates.timeZone ?? "UTC" }), RunDaysSchema)
           .then((result) => (result.ok ? result.data.data.days : null))
+          .catch(() => null)
+      : Promise.resolve(null),
+    // The routes tab's numbers: one grouped count over seven days. Null: not readable now; the routes still show.
+    tab === "routes" && automations
+      ? invoke(coreQuery("code.run.routes", { codeId: code.id, days: 7 }), RouteCountsSchema)
+          .then((result) => (result.ok ? result.data.data : null))
           .catch(() => null)
       : Promise.resolve(null),
   ]);
@@ -858,6 +865,7 @@ const loadReady = async (
     versionSelected: tab === "versions" && Boolean(versionParam && uuid.safeParse(versionParam).success),
     sourceTab: tab === "code" ? sourceTab : null,
     runDays: tab === "runs" ? runDays : undefined,
+    routeCounts: tab === "routes" && automations ? routeCounts : undefined,
     fileCount: activeManifest?.fileCount ?? null,
     failures: recentFailures(runs, Boolean(runsResult.ok && runsResult.data.data.nextCursor), new Date()),
     recentReaders,
