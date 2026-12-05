@@ -1,9 +1,10 @@
 import { createSignal, For, Show } from "solid-js";
-import { createCollectionSelection, List, Pane, Row, Workspace } from "../src/v2";
+import { createCollectionSelection, List, ListGroup, Pane, Row, Workspace } from "../src/v2";
 
 // Lists the keyboard walks (`List keys`, `onExpandedChange`, `selection`): a tree of categories of three levels, a
-// list of colours to choose several of, a checklist, a list of places whose rows open links, and a plain list beside
-// them that stays a list. The server renders it, the browser hydrates it.
+// list of colours to choose several of, a checklist, a list of places whose rows open links, a plain list beside
+// them that stays a list, and a long list of shelves with a group's head in it. The server renders it, the browser
+// hydrates it.
 
 declare global {
   interface Window {
@@ -104,6 +105,11 @@ export function Fixture() {
         <List label="Seiten">
           <Row href="#start" lines={["Start"]} />
           <Row href="#hilfe" lines={["Hilfe"]} />
+        </List>
+        <List label="Regale" keys={{}}>
+          <For each={["r1", "r2", "r3", "r4", "r5", "r6"]}>{(shelf) => <Row value={shelf} lines={[`Regal ${shelf}`]} />}</For>
+          <ListGroup label="Hinten" />
+          <For each={["r7", "r8", "r9", "r10", "r11", "r12"]}>{(shelf) => <Row value={shelf} lines={[`Regal ${shelf}`]} />}</For>
         </List>
       </Pane>
     </Workspace>

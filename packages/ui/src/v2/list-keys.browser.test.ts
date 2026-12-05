@@ -33,8 +33,8 @@ afterAll(async () => {
   rmSync(temp, { recursive: true, force: true });
 });
 
-const withPage = async (run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const withPage = async (run: (page: Page) => Promise<void>, { height = 900, touch = false } = {}) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height }, hasTouch: touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
@@ -96,6 +96,7 @@ test("hydration: the lists the keyboard walks are what the server sent, with the
       ["Orte", "listbox", null],
       ["Fächer", "listbox", null],
       ["Seiten", "list", null],
+      ["Regale", "listbox", null],
     ]);
     expect(await rowsOf(page, "Kategorien")).toEqual([
       { value: "holz", tabindex: "0", role: "treeitem", selected: null, expanded: "true", level: "1" },
@@ -138,6 +139,71 @@ test("Tab enters each list once on its stop, and Shift+Tab comes back to the row
     expect((await rowsOf(page, "Kategorien")).filter((each) => each.tabindex === "0").map((each) => each.value)).toEqual(["laubholz"]);
   });
 });
+
+// A test that presses on the list itself (`getByRole("tree").press(…)`, which focuses it first) and a script's
+// `list.focus()` reach the rows' keys: the list hands the focus to its stop, as a menu takes it itself. It stays out of
+// the order of the Tab key.
+test("the list itself takes the focus and hands it to its stop, so a press on the list reaches the rows' keys", async () => {
+  await withPage(async (page) => {
+    await page.getByRole("tree", { name: "Kategorien" }).press("ArrowDown");
+    expect(await focused(page)).toEqual({ list: "Kategorien", value: "laubholz" });
+    // the chosen row is the stop of a list to choose in
+    await page.getByRole("listbox", { name: "Farben" }).press("ArrowDown");
+    expect(await focused(page)).toEqual({ list: "Farben", value: "gelb" });
+    expect(await chosen(page)).toEqual({ colours: ["gelb"], ticks: [] });
+    await page.evaluate(() => document.querySelector<HTMLElement>('.k2-list[aria-label="Orte"]')?.focus());
+    expect(await focused(page)).toEqual({ list: "Orte", value: "lager" });
+    // the list is no stop of the Tab key of its own, and a plain list takes no focus
+    expect(await page.evaluate(() => [...document.querySelectorAll(".k2-list")].map((list) => list.getAttribute("tabindex")))).toEqual([
+      "-1",
+      "-1",
+      "-1",
+      "-1",
+      "-1",
+      null,
+      "-1",
+    ]);
+    await row(page, "Kategorien", "holz").focus();
+    await page.keyboard.press("Tab");
+    expect(await focused(page)).toEqual({ list: "Farben", value: "gelb" });
+  });
+});
+
+// A press of the mouse or a finger on the list outside its rows (a group's head, a gap) focuses the list itself. It
+// hands the focus to its stop without scrolling: the place being read stays, and the keys go on from the stop.
+for (const touch of [false, true])
+  test(`a ${touch ? "tap" : "click"} on a group's head in a scrolled pane keeps the place being read; the keys go on from the stop`, async () => {
+    await withPage(
+      async (page) => {
+        const head = page.locator('.k2-list[aria-label="Regale"] > .k2-list-group');
+        await head.evaluate((element) => element.scrollIntoView({ block: "start" }));
+        await settled(page);
+        /** The scroll offsets of the list's ancestors, and whether its first row, the stop, stands above the view. */
+        const reading = () =>
+          page.evaluate(() => {
+            const list = document.querySelector<HTMLElement>('.k2-list[aria-label="Regale"]')!;
+            const tops: number[] = [];
+            let scroller: HTMLElement | undefined;
+            for (let at = list.parentElement; at; at = at.parentElement) {
+              tops.push(at.scrollTop);
+              if (!scroller && at.scrollTop > 0) scroller = at;
+            }
+            const first = list.querySelector('[data-value="r1"]')!.getBoundingClientRect();
+            return { tops, stopAbove: scroller !== undefined && first.bottom <= scroller.getBoundingClientRect().top + 1 };
+          });
+        const before = await reading();
+        expect(before.stopAbove).toBe(true);
+        if (touch) await head.tap();
+        else await head.click();
+        await settled(page);
+        expect(await reading()).toEqual(before);
+        expect(await focused(page)).toEqual({ list: "Regale", value: "r1" });
+        await page.keyboard.press("ArrowDown");
+        expect(await focused(page)).toEqual({ list: "Regale", value: "r2" });
+      },
+      { height: 400, touch },
+    );
+  });
 
 test("the arrows, Home and End move the focus without wrapping; Ctrl+arrow belongs to the page", async () => {
   await withPage(async (page) => {
