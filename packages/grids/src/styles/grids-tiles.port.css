@@ -68,7 +68,7 @@
   height: 100%;
   object-fit: cover;
 }
-/* "Auswahl auf dem Bild": the choice as a chip in its tone */
+/* "Auswahl auf dem Bild": the choice as a chip in its option's own colour, grey without one */
 .gk-chip {
   position: absolute;
   top: 8px;
@@ -85,17 +85,38 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.gk-chip[data-tone="warn"] {
-  background: #fdf3da;
-  color: var(--k2-warn-ink);
+/* the tint and words of a table's chip in the same colour (Chip tag), opaque on the photo; the token takes its light
+   step on a dark page */
+.gk-chip[data-color] {
+  background: color-mix(in srgb, var(--gk-c) 12%, var(--k2-surface));
+  color: color-mix(in srgb, var(--gk-c) 78%, var(--k2-ink-mix));
 }
-.gk-chip[data-tone="bad"] {
-  background: var(--k2-bad-tint);
-  color: var(--k2-bad);
+.gk-chip[data-color="blue"] {
+  --gk-c: var(--k2-data-blue);
 }
-.gk-chip[data-tone="ok"] {
-  background: var(--k2-ok-tint);
-  color: var(--k2-ok);
+.gk-chip[data-color="emerald"] {
+  --gk-c: var(--k2-data-emerald);
+}
+.gk-chip[data-color="violet"] {
+  --gk-c: var(--k2-data-violet);
+}
+.gk-chip[data-color="orange"] {
+  --gk-c: var(--k2-data-orange);
+}
+.gk-chip[data-color="red"] {
+  --gk-c: var(--k2-data-red);
+}
+.gk-chip[data-color="amber"] {
+  --gk-c: var(--k2-data-amber);
+}
+.gk-chip[data-color="zinc"] {
+  --gk-c: var(--k2-data-zinc);
+}
+.gk-chip[data-color="cyan"] {
+  --gk-c: var(--k2-data-cyan);
+}
+.gk-chip[data-color="rose"] {
+  --gk-c: var(--k2-data-rose);
 }
 
 .gk-body {

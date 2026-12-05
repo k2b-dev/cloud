@@ -110,14 +110,19 @@ describe("Datensatz", () => {
             column: box(dd),
             chip: box(dd.querySelector("[data-k2-part=Chip]")),
             add: box([...dd.querySelectorAll("button")].find((button) => button.textContent?.includes("Hinzufügen"))),
+            words: box([...dd.querySelectorAll("button")].find((button) => button.textContent?.includes("Hinzufügen"))?.firstElementChild),
           };
         });
-        const { column, chip, add } = parts;
-        expect(column && chip && add).toBeTruthy();
-        if (!column || !chip || !add) continue;
-        // whole inside the column, never cut at the screen's edge
-        expect(add.left).toBeGreaterThanOrEqual(column.left - 0.5);
+        const { column, chip, add, words } = parts;
+        expect(column && chip && add && words).toBeTruthy();
+        if (!column || !chip || !add || !words) continue;
+        // its words inside the column, never cut at the screen's edge; it starts the value (`flush`), so its surface
+        // reaches 8 px past its words, also over the column's start edge after a wrap
+        expect(words.left).toBeGreaterThanOrEqual(column.left - 0.5);
+        expect(add.left).toBeGreaterThanOrEqual(0);
         expect(add.right).toBeLessThanOrEqual(column.right + 0.5);
+        // after a wrap its words stand on the column's text edge
+        if (view.width === 320) expect(Math.abs(words.left - column.left)).toBeLessThanOrEqual(0.5);
         // beside the chip where the line has room (390 px), under it where it has none (320 px)
         if (view.width === 320) expect(add.middle).toBeGreaterThan(chip.middle + 8);
         else expect(Math.abs(add.middle - chip.middle)).toBeLessThanOrEqual(1);

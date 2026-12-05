@@ -33,7 +33,7 @@ test("all enabled transfer paths require authentication", async () => {
     expect((await router.request(`/api/grids/v2/transfers${path}`, { method })).status, `${method} ${path}`).toBe(401);
 });
 
-test("OpenAPI describes binary upload bodies and the list's authentication responses", async () => {
+test("OpenAPI describes binary upload bodies, check details, stable errors and authentication responses", async () => {
   const spec = await generateSpecs(router);
   expect(spec.paths?.["/api/grids/v2/transfers/{transfer}/chunks/{part}"]?.put?.requestBody).toMatchObject({
     required: true,
@@ -42,4 +42,18 @@ test("OpenAPI describes binary upload bodies and the list's authentication respo
   const responses = spec.paths?.["/api/grids/v2/transfers"]?.get?.responses;
   expect(responses).toHaveProperty("401");
   expect(responses).toHaveProperty("403");
+  const contract = JSON.stringify(responses);
+  for (const value of [
+    "tables",
+    "records",
+    "done",
+    "total",
+    "sum-mismatch",
+    "record",
+    "field",
+    "list",
+    "sum_mismatch",
+    "upload_incomplete",
+  ])
+    expect(contract).toContain(`"${value}"`);
 });

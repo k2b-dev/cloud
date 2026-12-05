@@ -95,6 +95,14 @@ const deed = (page: Page, list: string, row: string, name = "Löschen") => {
 };
 const remove = (page: Page, list: Parameters<NonNullable<Window["__rowFocus"]>>[0], keys: string[]) =>
   page.evaluate(([list, keys]) => window.__rowFocus?.(list, keys), [list, keys] as const);
+/** The box of a list's first row in its list: it stays what it is however far the page has scrolled. */
+const placeInList = (page: Page, label: string) =>
+  page.evaluate((label) => {
+    const list = document.querySelector(`[aria-label="${label}"]`)!;
+    const row = list.querySelector(".k2-row")!.getBoundingClientRect();
+    const at = list.getBoundingClientRect();
+    return { x: row.x - at.x, y: row.y - at.y, width: row.width, height: row.height };
+  }, label);
 /** Scrolls the page's scroller far down, as a person does while a row far above keeps the focus. */
 const scrollFar = (page: Page, selector: string) =>
   page.evaluate(async (selector) => {
@@ -243,13 +251,20 @@ test("rows that open nothing: with no deed of the same name left, the neighbour 
     expect(await focus(page)).toBe("Zwei · row");
     await settled(page);
     expect(await ringed(page)).toBe("true true");
-    const box = await page.locator('[aria-label="Notizen"] .k2-row').first().boundingBox();
-    // the focus moves on: the row gives its stop back
+    // the page may stand anywhere when the row takes the focus (the focus moves without scrolling), as it did in CI:
+    // here its top, with the focused row below the window's edge
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!.scrollTop = 0;
+    });
+    await settled(page);
+    const box = await placeInList(page, "Notizen");
+    // the focus moves on: the row gives its stop back. The Tab may scroll the page to the next stop (WebKit centres one
+    // out of view), so the row's place counts in its list, where giving the stop back must move nothing.
     await page.keyboard.press("Tab");
     await settled(page);
     // all-forms: no row keeps a stop, whether it shows or not
     expect(await page.locator('[aria-label="Notizen"] .k2-row[tabindex]').count()).toBe(0);
-    expect(await page.locator('[aria-label="Notizen"] .k2-row').first().boundingBox()).toEqual(box);
+    expect(await placeInList(page, "Notizen")).toEqual(box);
     // a table row whose deed bears its own name: the next row has no "Eiche entfernen"
     await deed(page, "Hölzer", "Eiche", "Eiche entfernen").focus();
     await page.keyboard.press("Enter");

@@ -122,6 +122,71 @@ still requires target management. Omitting the permission reveals no private
 resource title or handle. Installation administration alone does not replace a
 resource's Manage decision.
 
+## Resolve a resource's Code account
+
+On the server, use `readCodeOwnerAccount(owner, context)` from
+`@k2b/cloud/server` when a resource's settings need its Code identity.
+`owner` is one public `{ type, id }` resource reference. `context` is the
+person transport: application servers forward the originating
+cookie or authorization to Core, together with the locale, request ID and
+abort signal. It is for **root requests only** (SSR, API and CLI), outside a
+capability invocation. Nested `context.query`, in-process authority, app,
+mandate and workload callers are refused with `FORBIDDEN` before lookup:
+Core needs its child Query for the owner's live reader. The helper accepts
+`CodeOwnerAccountContext`, also exported from `@k2b/cloud/server`, with
+`cookie`, `authorization`, `locale`, `requestId`, `signal` and an optional
+trusted server `transport`.
+
+```ts
+import type { CloudResourceRef } from "@k2b/cloud/contracts";
+import { getLocale, readCodeOwnerAccount } from "@k2b/cloud/server";
+import type { Context } from "hono";
+
+export function ownerCodeAccount(c: Context, owner: CloudResourceRef) {
+  return readCodeOwnerAccount(owner, {
+    cookie: c.req.header("cookie"),
+    authorization: c.req.header("authorization"),
+    locale: getLocale(c),
+    requestId: c.req.header("x-request-id"),
+    signal: c.req.raw.signal,
+  });
+}
+```
+
+Core requires the person's **current Manage on the owner**, through its
+canonical resource reader and original request authority. A Code share or
+installation administration alone does not replace this check. Missing or
+inaccessible owners return `NOT_FOUND`; an authorized owner without a Code
+account returns `null`. Deleting Code also returns `null`. Draft, active and
+paused Code keep their identity. A disabled account is returned with
+`status: "disabled"`, so it is distinct from a missing account.
+
+The result is `CodeOwnerAccount`, exported from `@k2b/cloud/server` and
+`@k2b/cloud/contracts`: `{ principal, status, display }`. `principal` is a
+service-account subject; `display` includes `displayName`,
+`serviceAccountKind: "code"`, `serviceAccountDescription`, and an optional
+handle and Code link. The backing Core Query is `code.owner.account`, with
+`{ owner }` input and `{ account }` output. `codeOwnerAccount` and
+`CodeOwnerAccountSchema` are exported from the contracts barrel.
+
+The lookup makes one Core request, bounded by its own two-second settings
+render allowance: one fifth of Cloud's ten-second HTTP idle window, leaving
+eight seconds for other reads and rendering. The attention dot keeps its
+separate 800 ms budget. Reuse the lookup result within the request. Cancellation,
+transport failure and owner-provider failure reject; they never become an
+authoritative absence. Capability failures retain their `code` and `status`.
+
+To answer whether that account has access to a target, the **target service**
+first checks the viewer's Manage on that target, then uses its own permission
+resolver with `account.principal` as the subject. It applies the target's
+lifecycle, scope and precedence rules. The person remains the request actor;
+do not fabricate a Code actor. Grants and account status are separate facts,
+and neither proves that a version can run. This lookup grants nothing.
+
+For an explicit grant, pass the active account to the dialog's
+[pending entries](/en/docs/identity/authorization#start-with-proposed-grants).
+Saving still reaches the target's ordinary permission-aware grant service.
+
 The `filesv2.template` and `filesv2.storage` Types use `template.read` and
 `storage.read` to check the same administration authority as their share editors.
 Their open links lead to the corresponding administration pages. These readers
