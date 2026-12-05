@@ -64,6 +64,7 @@ export const assistantV2Messages = i18n.define({
       codeStateLoading: "Loading",
       codeStateUnknown: "Unknown",
       codeWaitingVersion: ({ number }: { number: number }) => `Version ${number.toLocaleString("en")} is awaiting approval`,
+      codeMorePages: ({ count }: { count: number }) => `+${count.toLocaleString("en")} more ${count === 1 ? "page" : "pages"}`,
       codeRuns: ({ count }: { count: number }) => (count === 1 ? "1 run" : `${count.toLocaleString("en")} runs`),
       codeRunFailures: ({ count }: { count: number }) => (count === 1 ? "1 failure" : `${count.toLocaleString("en")} failures`),
       codeRunsLabel: ({ runs, failed }: { runs: number; failed: number }) =>
@@ -204,6 +205,7 @@ export const assistantV2Messages = i18n.define({
       codeStateLoading: "Wird geladen",
       codeStateUnknown: "Unbekannt",
       codeWaitingVersion: ({ number }: { number: number }) => `Version ${number.toLocaleString("de")} wartet auf Freigabe`,
+      codeMorePages: ({ count }: { count: number }) => `+${count.toLocaleString("de")} weitere ${count === 1 ? "Seite" : "Seiten"}`,
       codeRuns: ({ count }: { count: number }) => (count === 1 ? "1 Lauf" : `${count.toLocaleString("de")} Läufe`),
       codeRunFailures: ({ count }: { count: number }) => `${count.toLocaleString("de")} Fehler`,
       codeRunsLabel: ({ runs, failed }: { runs: number; failed: number }) =>

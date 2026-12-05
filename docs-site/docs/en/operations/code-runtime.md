@@ -373,7 +373,9 @@ limits, queue holds, archive behavior and recovery after downtime.
 ## Managed Code overview fields
 
 The managed Code overview also returns each admitted Code's `waitingVersion`
-(number or null) and up to 50 active page title/link pairs in `pages`.
+(number or null), up to five active page title/link pairs in `pages`, and
+`pageCount`. The whole response fits the 256 KiB transport budget; wide metadata
+can shorten a page, with the remaining Codes available through its cursor.
 Deploy Core and consumers together so their overview response schemas agree.
 The extra fields use the existing candidate statement; they add no SQL or
 owner-provider calls per batch.

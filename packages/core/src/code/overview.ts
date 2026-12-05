@@ -1,6 +1,8 @@
 import { listApps, sql } from "@k2b/cloud";
 import {
+  CAPABILITY_MAX_RESULT_BYTES,
   CODE_LIST_MAX_ITEMS,
+  CODE_OVERVIEW_MAX_PAGES,
   CodeCheckedVersionManifestSchema,
   CodeOverviewDaySchema,
   cloudResourceRefAppId,
@@ -252,21 +254,33 @@ async function readManagedOverviewCandidates(
     }
   }
   const visible = items.sort((a, b) => a.codeId.localeCompare(b.codeId)).slice(0, CODE_LIST_MAX_ITEMS);
-  const nextCursor =
+  let nextCursor =
     !exhausted || items.length > CODE_LIST_MAX_ITEMS
       ? await cursor(items.length > CODE_LIST_MAX_ITEMS ? visible.at(-1)!.codeId : after)
       : null;
+  // Count serialized bytes, including the actual encrypted cursor, so wide labels never strand the next read at 502.
+  while (Buffer.byteLength(JSON.stringify({ items: visible, nextCursor, partial })) > CAPABILITY_MAX_RESULT_BYTES) {
+    if (visible.length <= 1) throw new CodeDataError("BAD_INPUT", "Managed Code metadata exceeds the response byte budget.");
+    visible.pop();
+    nextCursor = await cursor(visible.at(-1)!.codeId);
+  }
   return { items: visible, nextCursor, partial };
 }
 
 type ManagedCandidate = CodeRow & { last_run_at: Date | null; waiting_version: number | null; active_manifest: unknown };
 
 /** The same checked active pages and eligibility as owner navigation, after current Manage is confirmed. */
-function managedPages(row: ManagedCandidate, context: CodeContext): ManagedItem["pages"] {
-  if (!row.active_version_id || (row.state !== "active" && !(row.state === "paused" && row.pause_reason === "manual"))) return [];
+function managedPages(row: ManagedCandidate, context: CodeContext): Pick<ManagedItem, "pages" | "pageCount"> {
+  const empty = { pages: [], pageCount: 0 };
+  if (
+    !row.service_account_id ||
+    !row.active_version_id ||
+    (row.state !== "active" && !(row.state === "paused" && row.pause_reason === "manual"))
+  )
+    return empty;
   const manifest = CodeCheckedVersionManifestSchema.safeParse(row.active_manifest);
-  if (!manifest.success) return [];
-  return describeCodePages(
+  if (!manifest.success) return empty;
+  const { pages } = describeCodePages(
     row.id,
     { id: row.active_version_id, manifest: manifest.data },
     {
@@ -274,9 +288,8 @@ function managedPages(row: ManagedCandidate, context: CodeContext): ManagedItem[
       person: codePerson(context),
       permission: "editor",
     },
-  )
-    .pages.slice(0, CODE_LIST_MAX_ITEMS)
-    .map(({ title, href }) => ({ title, href }));
+  );
+  return { pages: pages.slice(0, CODE_OVERVIEW_MAX_PAGES).map(({ title, href }) => ({ title, href })), pageCount: pages.length };
 }
 type ManagedItem = z.infer<typeof codeOverviewContracts.managed.data>["items"][number];
 
@@ -389,7 +402,7 @@ async function admitManagedCandidates(
                   pauseReason: code.pauseReason,
                   activeVersionId: code.activeVersionId,
                   waitingVersion: row.waiting_version,
-                  pages: managedPages(row, context),
+                  ...managedPages(row, context),
                   lastRunAt: row.last_run_at?.toISOString() ?? null,
                 });
             } catch {

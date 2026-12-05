@@ -1538,6 +1538,15 @@ a.cp-rrow:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.cp-clist .cp-pages {
+  white-space: normal;
+}
+.cp-pages a {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* runs of 30 days: one bar per day, failed red, a day without runs a hairline */
 .cp-spark {
   display: inline-flex;

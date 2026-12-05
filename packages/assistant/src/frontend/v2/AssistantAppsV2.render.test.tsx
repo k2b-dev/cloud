@@ -28,7 +28,10 @@ const list = (state: import("../code-overview.fixture").AppsState, locale: Local
       ...fixture.initial,
       items: fixture.initial.items.map((item) => (item.state === "paused" ? { ...item, pauseReason } : item)),
     };
-  return renderToString(() =>
+  return renderList(fixture, locale);
+};
+const renderList = (fixture: ReturnType<typeof fixtures.myAppsFixture>, locale: Locale) =>
+  renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
       get children() {
@@ -41,7 +44,6 @@ const list = (state: import("../code-overview.fixture").AppsState, locale: Local
       },
     }),
   );
-};
 const visible = (html: string) =>
   html
     .replace(/<!--[\s\S]*?-->/g, "")
@@ -164,6 +166,25 @@ describe("Code list on v2", () => {
     expect(html).toMatch(/href="\/code\/c_werk01\/archive"[^>]*>Archiv</);
     expect(count(html, waiting)).toBe(1);
     expect(visible(html)).not.toContain("Version 0");
+  });
+
+  test.each([
+    ["de", "+2 weitere Seiten"],
+    ["en", "+2 more pages"],
+  ] as const)("managed pages omit untitled URLs and name the remaining pages in %s", (locale, more) => {
+    const fixture = structuredClone(fixtures.myAppsFixture("normal"));
+    const row = fixture.managed!.items[0]!;
+    row.pages = [
+      { title: null, href: "/code/c_werk01/untitled" },
+      { title: "Orders", href: "/code/c_werk01/orders" },
+    ];
+    row.pageCount = 3;
+    const html = renderList(fixture, locale);
+    expect(html).not.toContain("/code/c_werk01/untitled");
+    expect(html).toMatch(/href="\/code\/c_werk01\/orders"[^>]*>Orders</);
+    expect(visible(html)).toContain(more);
+    expect(html).toMatch(new RegExp(`href="/app/grids/b_werk01/code"[^>]*>${more.replace("+", "\\+")}<`));
+    expect(html).toContain('class="cp-hp cp-pages"');
   });
 
   test("Core's newest failure names why only the run the row shows", () => {

@@ -44,6 +44,7 @@ export const ManagedCodeRowSchema = z.object({
   lastRunAt: z.string().nullable(),
   waitingVersion: codeOverviewContracts.managed.data.shape.items.element.shape.waitingVersion,
   pages: codeOverviewContracts.managed.data.shape.items.element.shape.pages,
+  pageCount: codeOverviewContracts.managed.data.shape.items.element.shape.pageCount,
 });
 export type ManagedCodeRow = z.infer<typeof ManagedCodeRowSchema>;
 

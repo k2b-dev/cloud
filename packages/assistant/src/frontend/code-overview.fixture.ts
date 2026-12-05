@@ -1,4 +1,5 @@
 import type { AiOpenQuestion } from "@k2b/cloud/ai";
+import { CODE_OVERVIEW_MAX_PAGES } from "@k2b/cloud/contracts";
 import type { ApprovalPage, PendingApproval } from "@k2b/cloud/contracts/approvals";
 import type { CodeActivityReadModel } from "@k2b/cloud/contracts/code-read-model";
 import type { WaitingAutomation } from "../waiting-automations";
@@ -245,6 +246,7 @@ const PLACES: ManagedCodePage = {
         { title: "Bestellungen", href: "/code/c_werk01/orders" },
         { title: "Archiv", href: "/code/c_werk01/archive" },
       ],
+      pageCount: 2,
       lastRunAt: local("10:24"),
     },
     {
@@ -257,6 +259,7 @@ const PLACES: ManagedCodePage = {
       pauseReason: null,
       waitingVersion: null,
       pages: [],
+      pageCount: 0,
       lastRunAt: local("09:41"),
     },
     {
@@ -269,6 +272,7 @@ const PLACES: ManagedCodePage = {
       pauseReason: null,
       waitingVersion: null,
       pages: [],
+      pageCount: 0,
       lastRunAt: "2026-11-13T17:00:00.000Z",
     },
   ],
@@ -315,7 +319,8 @@ export const myAppsFixture = (state: AppsState): AppsFixture => {
             : {
                 ...row,
                 waitingVersion: 2147483647,
-                pages: Array.from({ length: 50 }, (_, i) => ({
+                pageCount: 50,
+                pages: Array.from({ length: CODE_OVERVIEW_MAX_PAGES }, (_, i) => ({
                   title:
                     i === 0 ? "Benachrichtigungseinstellungen für internationale Bestellungen" : i === 1 ? "配送状況 📦" : `Archiv ${i}`,
                   href: `/code/c_werk01/page-${i}`,
