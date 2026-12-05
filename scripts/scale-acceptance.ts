@@ -144,6 +144,16 @@ export const registryGapAnswer = (answer: MailAnswer, coreFallthrough: MailAnswe
   (answer.status === 404 && coreFallthrough.status === 404 && JSON.stringify(answer.body) === JSON.stringify(coreFallthrough.body)) ||
   (answer.status === 502 && answer.body === "Bad Gateway — no app registered for this path");
 
+/** A new, empty client adopts the generation sent with the initial snapshot and replay-ready frame. */
+export const notebookReplay = (noteId: string) => ({
+  type: "notes.yjs.replay.request",
+  payload: { noteId, fromCursor: null, restoreRevision: null },
+});
+export const notebookPublish = (noteId: string, payload: string, base: { restoreRevision: string; cursor: string | null }) => ({
+  type: "notes.yjs.sync.publish",
+  payload: { noteId, payload, restoreRevision: base.restoreRevision, baseCursor: base.cursor },
+});
+
 export const mailAttachmentBytes = (length: number, seed: number): Uint8Array => {
   const bytes = new Uint8Array(length);
   let state = seed;
@@ -739,6 +749,7 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
       const note = await request<{ id: string }>("notebooks", a, `/api/notebooks/${notebook.id}/notes`, token, "POST", { contentMd: "" });
       const docs = [new Y.Doc(), new Y.Doc()];
       const clients: Awaited<ReturnType<typeof openSocket>>[] = [];
+      const bases: { restoreRevision: string; cursor: string | null }[] = [];
       try {
         for (const [index, replica] of [a, b].entries()) {
           const doc = docs[index];
@@ -749,7 +760,12 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
             const payload = raw.payload;
             check(typeof payload === "object" && payload !== null, "Missing Notebooks payload");
             if (raw.type === "notes.yjs.error") throw new Error(`Notebooks rejected client: ${JSON.stringify(payload)}`);
-            if (raw.type === "notes.yjs.replay.ready") ready = true;
+            if (raw.type === "notes.yjs.replay.ready") {
+              check("restoreRevision" in payload && typeof payload.restoreRevision === "string", "Missing document generation");
+              check("cursor" in payload && (payload.cursor === null || typeof payload.cursor === "string"), "Missing replay cursor");
+              bases[index] = { restoreRevision: payload.restoreRevision, cursor: payload.cursor };
+              ready = true;
+            }
             if (raw.type === "notes.yjs.sync.push" && "updates" in payload) {
               check(Array.isArray(payload.updates), "Missing Yjs updates");
               for (const update of payload.updates) {
@@ -759,7 +775,7 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
             }
           });
           clients.push(reader);
-          reader.socket.send(JSON.stringify({ type: "notes.yjs.replay.request", payload: { noteId: note.id, fromCursor: null } }));
+          reader.socket.send(JSON.stringify(notebookReplay(note.id)));
           await poll(`Notebooks replica ${replica.number} replay ready`, async () => {
             reader.healthy();
             return ready;
@@ -767,16 +783,14 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
           reader.markServed();
         }
         const [docA, docB] = docs,
-          writer = clients[0];
-        check(docA && docB && writer, "Missing Yjs clients");
+          writer = clients[0],
+          base = bases[0];
+        check(docA && docB && writer && base, "Missing Yjs clients or confirmed generation");
         const marker = `scale-yjs-${runId}`;
         const state = Y.encodeStateVector(docA);
         docA.getText("codemirror").insert(docA.getText("codemirror").length, marker);
         writer.socket.send(
-          JSON.stringify({
-            type: "notes.yjs.sync.publish",
-            payload: { noteId: note.id, payload: Buffer.from(Y.encodeStateAsUpdate(docA, state)).toString("base64") },
-          }),
+          JSON.stringify(notebookPublish(note.id, Buffer.from(Y.encodeStateAsUpdate(docA, state)).toString("base64"), base)),
         );
         await poll("Yjs convergence on B", async () => {
           for (const client of clients) client.healthy();

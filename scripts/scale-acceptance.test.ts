@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { createSharedTextRoomSchemas } from "../packages/cloud/src/shared-text/room-protocol";
 import { cloudHostSet, type DomainSnapshot, decideHost } from "../packages/gateway/src/app-domains";
+import { notebooksYjs } from "../packages/notebooks/src/lib/yjs";
 import {
   assertBothReplicasServed,
   composeEnvironment,
@@ -12,6 +15,8 @@ import {
   mailAttachmentBytes,
   mailErrorCode,
   mailLeaseBusy,
+  notebookPublish,
+  notebookReplay,
   openMailComposer,
   parseOptions,
   type Replica,
@@ -20,6 +25,25 @@ import {
   scaleKeySecrets,
 } from "./scale-acceptance";
 import { appIds } from "./workspace";
+
+test("the scale Notebooks client speaks the current generation-fenced room protocol", () => {
+  const { ClientMessageSchema } = createSharedTextRoomSchemas({ ...notebooksYjs, documentId: z.string() });
+  // Apply the application's noteId -> docId wire mapping before the shared room schema.
+  const decode = (frame: ReturnType<typeof notebookReplay> | ReturnType<typeof notebookPublish>) => ({
+    ...frame,
+    payload: { ...frame.payload, docId: frame.payload.noteId },
+  });
+  const replay = ClientMessageSchema.parse(decode(notebookReplay("abcdef")));
+  expect(replay.payload).toMatchObject({ docId: "abcdef", restoreRevision: null, fromCursor: null });
+  for (const cursor of [null, "s6t.fixture.12"]) {
+    // Use a nonzero, server-confirmed generation; the client must not guess the initial generation.
+    const publish = ClientMessageSchema.parse(decode(notebookPublish("abcdef", "AAA=", { restoreRevision: "7", cursor })));
+    expect(publish.payload).toMatchObject({ docId: "abcdef", restoreRevision: "7", baseCursor: cursor });
+  }
+  for (const type of [notebooksYjs.wsType.replayRequest, notebooksYjs.wsType.syncPublish]) {
+    expect(ClientMessageSchema.safeParse({ type, payload: { docId: "abcdef", payload: "AAA=", fromCursor: null } }).success).toBe(false);
+  }
+});
 
 describe("Mail compose acceptance helpers", () => {
   const draft = {

@@ -25,6 +25,14 @@ export const RetentionPolicySchema = z
   .strict();
 export type RetentionPolicy = z.infer<typeof RetentionPolicySchema>;
 
+/** The current table and its policy, read from one locked base generation. */
+export const TableRetentionSchema = z.object({
+  tableId: z.string().uuid(),
+  schemaVersion: z.number().int().nonnegative(),
+  policy: RetentionPolicySchema.nullable(),
+});
+export type TableRetention = z.infer<typeof TableRetentionSchema>;
+
 export const HoldScopeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("base") }).strict(),
   z.object({ type: z.literal("table"), table: RetentionTableSchema, tableId: z.string().uuid() }).strict(),

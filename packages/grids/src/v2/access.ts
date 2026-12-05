@@ -62,6 +62,17 @@ const accessIds = async (baseId: string, db: SQL) =>
 export const basePermission = async (baseId: string, caller: BaseCaller, db: SQL = sql): Promise<PermissionLevel> =>
   boundElsewhere(caller.actor, baseId) ? "none" : (await basePermissions(baseId, [caller], db))[0]!;
 
+/** Batch projection of basePermission's admin tier, with the same grant, binding and credential rules. */
+export const managedV2Bases = async (ids: string[], caller: BaseCaller) => {
+  if (scopeCap(caller.actor) !== "admin") return [];
+  const allowed = ids.filter((id) => !boundElsewhere(caller.actor, id));
+  if (!allowed.length) return [];
+  return sql<{ id: string; name: string }[]>`SELECT b.id, b.name FROM grids.v2_bases b
+    WHERE b.id=ANY(${sql.array(allowed, "uuid")}) AND b.deleted_at IS NULL AND EXISTS (
+      SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
+      WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)}) ORDER BY b.id`;
+};
+
 /** `basePermission` for several callers at once (the viewers of a live subscription), in one statement. */
 export const basePermissions = async (baseId: string, callers: readonly BaseCaller[], db: SQL = sql): Promise<PermissionLevel[]> => {
   return directoryPermissions(baseId, callers, db, false);
