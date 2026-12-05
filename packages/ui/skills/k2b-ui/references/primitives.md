@@ -1667,6 +1667,36 @@ screens. Compact buttons keep 28 px.
   the half fill, the square and the dot in system colours.
   Recipe `record-groups`, state `ways`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
+- `RowBox`: `label`, `columns: { label, cell: (row, index) => JSX, width?,
+  align?: "end", text?, required?, derived?, state?: (row) => "ai" | "missing" |
+  "error" | "locked", problem?: (row) => string }[]`, `rows`, `rowName?`
+  ("Zeile"), `empty?`, `onAdd?`, `onRemove?`, `onRestore?`, `onMove?`. An
+  editor for rows of several fields that people add, move and remove: the
+  positions of an offer, bank accounts, identifiers. Each row is one box in
+  field height; quiet lines part its cells, space parts the rows. A cell
+  holds a v2 `Input` or `Select`, which takes the cell as its field (its
+  name, such as "Menge, Position 2", `required`, `aria-invalid` and its
+  problem as description), so it needs no `Field`; `text` cells hold a
+  computed or locked value. A `state` colours or outlines its cell, never
+  the box; a cell at a corner carries the box's inner radius. `problem` is
+  the cell's own sentence: under the box while it is an `error`, only heard
+  while `missing`. `width` is the column's least width, the room its longest value
+  needs (140 for the first column, which takes the rest, 80 for others; an
+  amount of eight figures about 120); below their sum, with grip
+  and menu (×16/14 below 768 px), the rows stack in floors: the first field
+  over the whole width, the others under it with their labels. Where that
+  floor has no room for them all, the grip and the `derived` fields go
+  (a net amount beside quantity and price), and narrower still the floor
+  parts in two. The editor follows its own width, not the window's. `+`
+  row name under the rows, or the empty state's action, calls `onAdd`, and
+  so does Enter in the last control of the last row (never while an input
+  method composes); the new row's first control takes the focus. Each row's
+  menu moves it up or down and removes it; Alt+↑/↓ moves it from any cell,
+  the grip by drag. With `onRestore` a removal shows a toast with Undo,
+  which puts the row back before the row it stood before. Keep each row's
+  object while it changes (a store), so its controls keep their focus. Not
+  for one field per row (a `Field` each) or data to read (`Table`).
+  Recipe `row-box`.
 - `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
   yellow and asks for care; `neutral` is grey with a quiet sign, for words
   that are no warning, such as an internal note; the words are the row's
