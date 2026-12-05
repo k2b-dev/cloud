@@ -14,7 +14,7 @@ const root = mkdtempSync(resolve(tmpdir(), "cloud-code-project-render-"));
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
-const { default: CodeProject } = await import("./CodeProject");
+const { default: CodeProject, checkedTabs } = await import("./CodeProject");
 const { recentFailures } = await import("../load");
 const { LocaleProvider } = await import("@k2b/ui");
 
@@ -78,6 +78,36 @@ describe("CodeProject head", () => {
     });
   }
 
+  test("?tab=versions keeps its own layout under Files, so a long history scrolls as a page", () => {
+    // Files (`code`) holds its page still; the versions under it must not inherit that.
+    expect(html({ data: ready({}, { tab: "versions" }) })).toContain('data-tab="versions"');
+    expect(html({ data: ready({}, { tab: "code" }) })).toContain('data-tab="code"');
+    expect(html({ data: ready({}, { tab: "secrets" }) })).toContain('data-tab="rights"');
+  });
+
+  test("Files names Versions, which opens ?tab=versions, also without a file to show or with a failure", () => {
+    const link = '<a class="cp-tact" href="/app/mail/Mb4kd2/code?tab=versions">';
+    const code = codePageFixture("code");
+    expect(html({ data: code })).toContain('href="/app/mail/Mb4kd2/code?tab=versions"');
+    expect(words(html({ data: code }))).toContain("Versionen");
+    expect(html({ data: code })).toContain(link);
+    // Without a source view and when it failed, the empty state offers the same way.
+    for (const sourceTab of [{ state: "none" as const }, { state: "error" as const }]) {
+      const markup = html({ data: ready({ sourceTab }, { tab: "code" }) });
+      expect(markup).toContain('href="/app/mail/Mb4kd2/code?tab=versions"');
+      expect(words(markup)).toContain("Versionen");
+    }
+  });
+
+  test("routes whose manifest cannot be read say so with Try again, and the tab shows no number", () => {
+    const markup = html({ data: ready({ automations: null }, { tab: "routes" }) });
+    expect(tabs(markup)[2]?.label).toBe("Routen");
+    expect(words(markup)).toContain("Die Routen lassen sich gerade nicht laden.");
+    expect(words(markup)).toContain("Erneut versuchen");
+    expect(words(markup)).not.toContain("keine Routen");
+    expect(tabs(html({ data: ready({ automations: null }) }))[2]?.label).toBe("Routen");
+  });
+
   test("readers get no Files and Rights; an old versions link still shows where it opened", () => {
     const reader = ready({ permission: "reader" });
     expect(tabs(html({ data: reader })).map((tab) => tab.label.split(" ")[0])).toEqual(["Übersicht", "Läufe", "Routen"]);
@@ -86,8 +116,8 @@ describe("CodeProject head", () => {
 
   test("app tabs stand after the platform tabs in the app's order and open by their ?tab= id", () => {
     const own = [
-      { id: "history", label: "Frühere Regeln", count: 4, href: "/app/mail/Mb4kd2/code?tab=history", content: <p>Regeln von früher</p> },
-      { id: "notes", label: "Notizen", href: "/app/mail/Mb4kd2/code?tab=notes", content: <p>Notizen der App</p> },
+      { id: "history", label: "Frühere Regeln", count: 4, href: "/app/mail/Mb4kd2/code?tab=history", content: "Regeln von früher" },
+      { id: "notes", label: "Notizen", href: "/app/mail/Mb4kd2/code?tab=notes", content: "Notizen der App" },
     ];
     const closed = html({ data: ready(), tabs: own });
     expect(
@@ -106,12 +136,80 @@ describe("CodeProject head", () => {
     expect(openTab(html({ data: ready({}, { hostTab: "elsewhere" }), tabs: own }))).toBe("Übersicht");
   });
 
+  test("app tabs with a platform id, a doubled id or a foreign href fail loudly", () => {
+    const tab = (id: string, href = `/app/mail/Mb4kd2/code?tab=${id}`) => ({ id, label: id, href, content: id });
+    expect(checkedTabs([tab("history"), tab("notes")]).map((item) => item.id)).toEqual(["history", "notes"]);
+    expect(checkedTabs(undefined)).toEqual([]);
+    for (const id of ["runs", "versions", "secrets", "Notes", "a b"])
+      expect(() => checkedTabs([tab(id, "/x")])).toThrow(`CodeProject tabs: "${id}" is not a free tab id`);
+    expect(() => checkedTabs([tab("history"), tab("history")])).toThrow('CodeProject tabs: "history" is listed twice');
+    for (const href of ["https://example.com/x", "//example.com/x", "?tab=history", "/\\example.com", "javascript:alert(1)"])
+      expect(() => checkedTabs([tab("history", href)])).toThrow('the href of "history" must be a path');
+    // The component itself refuses them, not only the helper.
+    expect(() => html({ data: ready(), tabs: [tab("runs")] })).toThrow("is not a free tab id");
+  });
+
   test("names the place under the title, or whose Code it is", () => {
     expect(words(html({ data: ready() }))).toContain("Postfach info@moebel-beispiel.de");
     const personal = ready({}, { owner: { kind: "person", ref: null, title: "Angebote nachfassen", typeTitle: null, runsAs: null } });
     expect(words(html({ data: personal }))).toContain("Dein Code");
     const shared = { ...personal, owner: { ...personal.owner, runsAs: { name: "Ana Roth" } } };
     expect(words(html({ data: shared }))).toContain("Code von Ana Roth");
+  });
+
+  describe("without a Code, the app's tabs stay", () => {
+    const own = [
+      { id: "history", label: "Frühere Regeln", count: 4, href: "/app/mail/Mb4kd2/code?tab=history", content: "Regeln von früher" },
+      { id: "notes", label: "Notizen", href: "/app/mail/Mb4kd2/code?tab=notes", content: "Notizen der App" },
+    ];
+    const context = "Postfach Kontakt · kontakt@druckerei.example";
+    const menu = {
+      title: "Postfach Kontakt",
+      items: [{ label: "Bestehende Mails verarbeiten …", icon: "mail-forward", onClick: () => {} }],
+    };
+    /** Everything after the head: where the open tab's content stands. */
+    const body = (markup: string) => markup.slice(markup.indexOf("</header>")).replace(/ data-hk="[^"]*"/g, "");
+    for (const state of ["empty", "no-access", "error", "loading"] as const) {
+      test(`${state}: the head names the place, the bar shows Overview and the app's tabs, an open app tab shows its content`, () => {
+        const base = codePageFixture(state);
+        const open = html({ data: { ...base, hostTab: "history" }, tabs: own, context, menu });
+        expect(tabs(open).map((tab) => tab.label)).toEqual(["Übersicht", "Frühere Regeln 4", "Notizen"]);
+        expect(openTab(open)).toBe("Frühere Regeln 4");
+        expect(open).toContain('data-tab="host"');
+        expect(open).toContain("Regeln von früher");
+        expect(open).not.toContain('class="cp-empty"');
+        // The name and the app's line; no facts, no Gustav button, the menu holds only the app's entries.
+        expect(open).toContain('<p class="cp-place">Postfach Kontakt · kontakt@druckerei.example</p>');
+        expect(open).toContain("<h1");
+        expect(open).not.toContain('class="cp-facts"');
+        expect(open).not.toContain("cp-ai");
+        expect(open).toContain('aria-label="Weitere Aktionen"');
+        expect(html({ data: { ...base, hostTab: "history" }, tabs: own })).not.toContain('aria-label="Weitere Aktionen"');
+        // The overview holds the Code's notice.
+        const overview = html({ data: base, tabs: own, context });
+        expect(openTab(overview)).toBe("Übersicht");
+        expect(overview).toContain('class="cp-empty"');
+        expect(overview).not.toContain("Regeln von früher");
+        if (state === "error") expect(words(overview)).toContain("Erneut versuchen");
+        // When the Code comes, the open tab and its place stay: same layout, same markup below the head.
+        const ready = html({ data: { ...codePageFixture("with-pages"), hostTab: "history" }, tabs: own, context, menu });
+        expect(openTab(ready)).toBe("Frühere Regeln 4");
+        expect(ready).toContain('data-tab="host"');
+        expect(body(open)).toBe(body(ready));
+      });
+    }
+
+    test("without app tabs the notice stands alone, as before", () => {
+      const markup = html({ data: codePageFixture("error") });
+      expect(markup).not.toContain("<header");
+      expect(words(markup)).toContain("Erneut versuchen");
+    });
+  });
+
+  test("an app's own context line replaces the owner's type and name under the title", () => {
+    const own = html({ data: ready(), context: "Postfach Kontakt · kontakt@druckerei.example" });
+    expect(own).toContain('<p class="cp-place">Postfach Kontakt · kontakt@druckerei.example</p>');
+    expect(words(own)).not.toContain("Postfach info@moebel-beispiel.de");
   });
 
   test("facts: automations, version with the one that waits, runs as and failures of seven days", () => {
@@ -145,6 +243,18 @@ describe("recentFailures (waits for C1)", () => {
     expect(recentFailures(runs, false, now)).toEqual({ count: 2, latest: { id: "a", createdAt: runs[0]!.createdAt } });
     expect(recentFailures(runs, true, now)).toEqual({ count: 2, latest: { id: "a", createdAt: runs[0]!.createdAt } });
     expect(recentFailures([run("b", "succeeded", 1)], false, now)).toEqual({ count: 0, latest: null });
+  });
+  test("a run exactly seven days old still counts, one millisecond older no longer", () => {
+    const at = (ms: number, id: string) => ({
+      id,
+      state: "failed",
+      createdAt: new Date(now.getTime() - 7 * 86_400_000 - ms).toISOString(),
+    });
+    expect(recentFailures([at(0, "edge")], false, now)).toEqual({ count: 1, latest: { id: "edge", createdAt: at(0, "edge").createdAt } });
+    expect(recentFailures([at(1, "past")], false, now)).toEqual({ count: 0, latest: null });
+    // More runs behind one exactly at the edge may still fall inside the window: unknown.
+    expect(recentFailures([at(0, "edge")], true, now)).toBeNull();
+    expect(recentFailures([at(1, "past")], true, now)).toEqual({ count: 0, latest: null });
   });
   test("is unknown when more runs exist inside the window or the runs could not be read", () => {
     expect(recentFailures([run("a", "failed", 0.1), run("b", "succeeded", 2)], true, now)).toBeNull();

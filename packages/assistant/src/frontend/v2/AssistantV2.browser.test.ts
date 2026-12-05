@@ -460,10 +460,27 @@ const codeProjectOf = (url: URL) => {
   // As the server says it: a run named in the address is the phone's second step.
   // The head's file count and failures of seven days, as the loader reads them (mockup code-ueberall v4).
   const failed = data.state.kind === "ready" ? data.state.runs?.items.filter((run) => run.state === "failed") : undefined;
+  // `?versions=<n>` adds n older approved versions below the fixture's own: a long history.
+  const older = Number(url.searchParams.get("versions") ?? 0);
+  const versions = (list: Extract<typeof data.state, { kind: "ready" }>["versions"]) => {
+    const last = list.at(-1);
+    if (!last || older < 1) return list;
+    const shifted = list.map((version) => ({ ...version, number: version.number + older }));
+    const extra = Array.from({ length: older }, (_, index) => ({
+      ...last,
+      id: `v-older-${index}`,
+      number: older - index,
+      status: "approved" as const,
+      active: false,
+      createdAt: new Date(Date.parse(last.createdAt) - (index + 1) * 86_400_000).toISOString(),
+    }));
+    return [...shifted, ...extra];
+  };
   const state =
     data.state.kind === "ready"
       ? {
           ...data.state,
+          versions: versions(data.state.versions),
           code: { ...data.state.code, title: personal.owner.title },
           runSelected: url.searchParams.has("run"),
           fileCount: 4,
@@ -1982,6 +1999,39 @@ describe("Assistant on v2", () => {
         expect(moved.every((row) => row.height === 0)).toBe(true);
         expect(new Set(moved.map((row) => row.top)).size).toBe(1);
         expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name}: a long version history scrolls to its oldest version, Versions is not cut off like Files`, async () => {
+      // The phone shows the list as its first step; the wide view the list beside the chosen version.
+      const state = view === phone ? "versions-list" : "versions-long";
+      const { context, page, errors, unanswered } = await open(
+        view,
+        `/app/assistant/code/c_woche1?tab=versions&state=${state}&versions=40`,
+        {
+          open: false,
+        },
+      );
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+        await pane.locator(".cp").waitFor();
+        await settled(page);
+        // Its own layout, not the Files tab's, whose page does not scroll.
+        expect(await pane.locator(".cp").getAttribute("data-tab")).toBe("versions");
+        const oldest = pane.getByRole("link", { name: /Version 1\b/ }).last();
+        await oldest.scrollIntoViewIfNeeded();
+        const reachable = await oldest.evaluate((row) => {
+          const box = row.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return box.bottom <= window.innerHeight && box.top >= 0 && Boolean(hit && row.contains(hit));
+        });
+        expect(reachable).toBe(true);
+        await shoot(page, `${view.name}-code-versions-long`);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {
