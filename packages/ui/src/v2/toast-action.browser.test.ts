@@ -211,9 +211,14 @@ for (const width of [1440, 390])
       await kept.waitFor();
       expect(await buttonsOf(kept)).toEqual(["button Erneut versuchen", "button "]);
       const close = kept.getByRole("button", { name: "Schließen" });
-      // as tall as the text button beside it, in a toast of the usual height
-      expect((await box(close)).height).toBe((await box(kept.getByRole("button", { name: "Erneut versuchen" }))).height);
-      expect((await box(kept)).height).toBe(44);
+      // as tall as the text button beside it and on its line; on a wide screen the toast keeps its usual height (on the
+      // phone its words may take a second line)
+      const retryBox = await box(kept.getByRole("button", { name: "Erneut versuchen" }));
+      const closeBox = await box(close);
+      expect(closeBox.height).toBe(retryBox.height);
+      expect(closeBox.y).toBe(retryBox.y);
+      expect(closeBox.x).toBeGreaterThan(retryBox.x + retryBox.width);
+      if (width === 1440) expect((await box(kept)).height).toBe(44);
       await page.getByRole("button", { name: "Verschieben" }).focus();
       await page.keyboard.press("F6");
       await page.waitForFunction(() => document.activeElement?.closest(".k2-toast")?.textContent?.includes("Kommentar") === true);
