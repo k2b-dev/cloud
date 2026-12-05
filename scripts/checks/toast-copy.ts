@@ -155,23 +155,35 @@ const bound = (name: ts.BindingName, text: string): ts.Node | undefined => {
   return undefined;
 };
 
+/** A value (a call's callee, a hook) or a type (an annotation): TypeScript keeps a name of each apart. */
+type Space = "value" | "type";
+
 /**
- * The declaration a name stands for where it is used: the nearest parameter, variable (also destructured, caught or
- * declared by a loop), function, class or import of that name in the scopes around it. So v1's imported `toast` stays v1
- * beside a `toast: ShowToast` parameter of another function, and a name that shadows v2's toast is no v2 toast.
+ * The declaration a name stands for where it is used, in its space: the nearest parameter, variable (also destructured,
+ * caught or declared by a loop), function, class or import of that name for a value; the nearest type parameter, type
+ * alias, interface, class, enum or import (also type-only) for a type. So v1's imported `toast` stays v1 beside a
+ * `toast: ShowToast` parameter of another function, a name that shadows v2's toast is no v2 toast, a parameter named
+ * `ShowToast` is no type, and a local type `ShowToast` hides v2's.
  */
-const declarationOf = (name: ts.Identifier): ts.Node | undefined => {
+const declarationOf = (name: ts.Identifier, space: Space): ts.Node | undefined => {
   const text = name.text;
   for (let scope: ts.Node | undefined = name.parent; scope; scope = scope.parent) {
-    if (ts.isFunctionLike(scope)) {
+    if (
+      space === "type" &&
+      (ts.isFunctionLike(scope) || ts.isClassLike(scope) || ts.isInterfaceDeclaration(scope) || ts.isTypeAliasDeclaration(scope))
+    ) {
+      const found = scope.typeParameters?.find((parameter) => parameter.name.text === text);
+      if (found) return found;
+    }
+    if (space === "value" && ts.isFunctionLike(scope)) {
       for (const parameter of scope.parameters) {
         const found = bound(parameter.name, text);
         if (found) return found;
       }
-    } else if (ts.isCatchClause(scope)) {
+    } else if (space === "value" && ts.isCatchClause(scope)) {
       const found = scope.variableDeclaration && bound(scope.variableDeclaration.name, text);
       if (found) return found;
-    } else if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) {
+    } else if (space === "value" && (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope))) {
       const list = scope.initializer;
       if (list && ts.isVariableDeclarationList(list))
         for (const declaration of list.declarations) {
@@ -183,19 +195,25 @@ const declarationOf = (name: ts.Identifier): ts.Node | undefined => {
       continue;
     for (const statement of scope.statements) {
       if (ts.isVariableStatement(statement)) {
+        if (space === "type") continue;
         for (const declaration of statement.declarationList.declarations) {
           const found = bound(declaration.name, text);
           if (found) return found;
         }
-      } else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === text)
-        return statement;
-      else if (ts.isImportDeclaration(statement)) {
+      } else if ((ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name?.text === text) return statement;
+      else if (ts.isFunctionDeclaration(statement) && statement.name?.text === text) {
+        if (space === "value") return statement;
+      } else if ((ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) && statement.name.text === text) {
+        if (space === "type") return statement;
+      } else if (ts.isImportDeclaration(statement)) {
         const clause = statement.importClause;
-        if (clause?.name?.text === text) return clause;
-        const bindings = clause?.namedBindings;
+        // a type-only import brings no value
+        if (!clause || (space === "value" && clause.isTypeOnly)) continue;
+        if (clause.name?.text === text) return clause;
+        const bindings = clause.namedBindings;
         if (bindings && ts.isNamespaceImport(bindings) && bindings.name.text === text) return bindings;
         if (bindings && ts.isNamedImports(bindings)) {
-          const found = bindings.elements.find((element) => element.name.text === text);
+          const found = bindings.elements.find((element) => element.name.text === text && !(space === "value" && element.isTypeOnly));
           if (found) return found;
         }
       }
@@ -209,7 +227,7 @@ const v2Sources = (file: string) => (file.startsWith("packages/ui/src/v2/") ? ["
 
 /** Whether this name, where it is used, is v2's own `exported` (`useToast` or `ShowToast`), also under an alias. */
 const isV2Export = (name: ts.Identifier, exported: "useToast" | "ShowToast", sources: readonly string[]): boolean => {
-  const declaration = declarationOf(name);
+  const declaration = declarationOf(name, exported === "ShowToast" ? "type" : "value");
   if (!declaration || !ts.isImportSpecifier(declaration)) return false;
   const module = declaration.parent.parent.parent.moduleSpecifier;
   return ts.isStringLiteral(module) && sources.includes(module.text) && (declaration.propertyName ?? declaration.name).text === exported;
@@ -260,7 +278,7 @@ export const checkToastCopySource = (file: string, source: string, catalogs: Cat
     });
   const visit = (node: ts.Node): void => {
     const callee = ts.isCallExpression(node) && ts.isIdentifier(node.expression) ? node.expression : undefined;
-    const declaration = callee && mayHoldV2 ? declarationOf(callee) : undefined;
+    const declaration = callee && mayHoldV2 ? declarationOf(callee, "value") : undefined;
     if (ts.isCallExpression(node) && declaration && holdsV2Toast(declaration, sources)) {
       // v2: the message is the title; one sentence
       const message = node.arguments[0];

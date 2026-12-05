@@ -127,6 +127,37 @@ export const legacy = (useToast: () => (text: string) => void) => {
 type ShowToast = (text: string) => void;
 export const legacy = (toast: ShowToast) => toast(${two});`),
   ).toEqual(["untitled"]);
+  // a type is resolved among types: a value parameter named ShowToast does not hide v2's type from an annotation ...
+  expect(
+    kinds(`import type { ShowToast } from "@k2b/ui/v2";
+export function report(ShowToast: unknown, notify: ShowToast) {
+  notify(${two});
+}`),
+  ).toEqual(["v2-sentences"]);
+  // ... and a block's own type, interface or type parameter of that name hides it, but a variable does not
+  const typed = (inner: string) => `import type { ShowToast } from "@k2b/ui/v2";
+export const Example = (handlers: unknown[]) => {
+  if (handlers.length) {
+    ${inner}
+    const report = (toast: ShowToast) => toast(${two});
+  }
+};`;
+  expect(kinds(typed("type ShowToast = (text: string) => void;"))).toEqual(["untitled"]);
+  expect(kinds(typed("interface ShowToast { (text: string): void }"))).toEqual(["untitled"]);
+  expect(kinds(typed("const ShowToast = 1;"))).toEqual(["v2-sentences"]);
+  expect(
+    kinds(`import type { ShowToast } from "@k2b/ui/v2";
+export const report = <ShowToast extends (text: string) => void>(toast: ShowToast) => toast(${two});`),
+  ).toEqual(["untitled"]);
+  // a type-only import of useToast brings no hook
+  expect(
+    kinds(`import { type useToast } from "@k2b/ui/v2";
+declare const useToast: () => (text: string) => void;
+export const legacy = () => {
+  const toast = useToast();
+  toast(${two});
+};`),
+  ).toEqual(["untitled"]);
   // destructured, caught and looped names shadow v2's toast of the outer scope
   const shadowed = (inner: string) => `import { useToast } from "@k2b/ui/v2";
 export const Example = () => {
