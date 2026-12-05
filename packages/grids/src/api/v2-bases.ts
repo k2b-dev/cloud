@@ -45,6 +45,7 @@ const BaseSchema = z.object({
   updatedAt: z.string(),
   tables: z.array(
     z.object({
+      id: z.string().uuid().optional(),
       name: z.string(),
       label: z.string(),
       records: z.number(),

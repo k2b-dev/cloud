@@ -98,6 +98,8 @@ A pane's `head` and its toolbar (a `StatusRow` or `FilterBar` as its `status`) a
 
 `print` makes the pane what the page prints, such as the open conversation of a reader. On paper the pane stands alone at its full length, with its head's title, its status and its content. The page around it does not print, also outside the v2 scope (a shell, toasts, a dialog). Its controls do not print: buttons and menus, fields, the way back, tabs, chips that only act, and the filter bar's deeds. Rows and notices stay whole on a page, and paper is light, also from a dark page: v2's dark theme is for the screen only. Any print prints the pane: an app's "Print" button only calls `window.print()`, and Ctrl+P or the browser's menu do the same. One pane of a page has `print`. It changes nothing on screen. Content that is folded away, such as older messages, does not print by itself: show it from `beforeprint` to `afterprint`. A virtualized list must render all its rows when printing; `VirtualFeed` does not yet ([#4620](https://github.com/k2b-dev/cloud/issues/4620)).
 
+`wideOnly` makes a pane a task for a computer, such as setting up a table: on the phone its content gives way under its head to one sentence beside a screen in the app's mark, or to a note with a `title`, the sentence and a way out (`action`, such as "Zur Tabelle") in the middle of the column. Server and phone draw the same, so nothing moves when the page comes alive.
+
 <Props of="Pane" />
 
 ### Board

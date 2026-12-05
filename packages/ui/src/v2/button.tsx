@@ -126,6 +126,11 @@ type ButtonBase = {
    */
   wideOnly?: boolean;
   /**
+   * The deed destroys or cannot be taken back, such as "In den Papierkorb" at the end of a page's settings: a framed
+   * button's words and edge, and a filled one, in the colour of wrong. Ask with `Dialog.confirm` before it acts.
+   */
+  danger?: boolean;
+  /**
    * The close x of a detail's head. On the phone the detail is a page with its way back (`Pane back`) above it, which
    * stands for the x there, so the head lets it go: the detail has one way back.
    */
@@ -318,6 +323,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       data-keep={props.keep ? "" : undefined}
       data-floats={props.floats ? "" : undefined}
       data-wide-only={props.wideOnly ? "" : undefined}
+      data-danger={props.danger ? "" : undefined}
       data-closes={props.closes ? "" : undefined}
       data-flush={props.flush ? "" : undefined}
     >

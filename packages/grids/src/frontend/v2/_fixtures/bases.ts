@@ -1,4 +1,5 @@
 import type { AccessEntry } from "@k2b/cloud/contracts";
+import type { RetentionSummary } from "../../../v2/retention-contracts";
 import type { BaseLink, BaseView } from "../bases/api";
 
 /** The moment the fixtures are read at: Monday, 30.11.2026, 10:40 in Berlin (the start of the week is today). */
@@ -140,3 +141,16 @@ export const WERKSTATT_ACCESS: AccessEntry[] = [
   }),
   grant("5", { principal: { type: "authenticated" }, permission: "read" }),
 ];
+
+/** What Werkstatt holds in rsql and its own budget, as the settings read them (mockup: "24 MB von 1 GB"). */
+export const WERKSTATT_STORAGE = { used: 24_000_000, limit: 1_000_000_000 };
+
+/** What Werkstatt keeps: invoices and payments ten years, the other four tables without a period, and one hold. */
+export const WERKSTATT_RETENTION: RetentionSummary = {
+  periods: [{ days: 3650, tables: ["Rechnungen", "Zahlungen"] }],
+  without: 4,
+  holds: [
+    { id: "77777777-7777-4777-8777-777777777777", reason: "Betriebsprüfung 2026", since: "2026-11-27T08:15:00.000Z", by: "Anna Roth" },
+  ],
+  more: false,
+};

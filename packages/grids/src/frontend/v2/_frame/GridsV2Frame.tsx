@@ -25,7 +25,7 @@ import { v2Paths } from "../paths";
 import { trashMessages } from "../trash/messages";
 import { type BaseLive, followBase } from "./base-live";
 
-/** The `current` of the base's home: its sidebar entry "Übersicht". */
+/** The `current` of the base's home and its settings: its sidebar entry "Übersicht". */
 export const OVERVIEW = "__overview";
 export const TRASH = "__trash";
 export const SQL = "__sql";

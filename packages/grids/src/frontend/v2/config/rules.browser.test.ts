@@ -220,7 +220,7 @@ describe("Regeln", () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await openV2(phone, RULES, (tab) => serveWerkstatt(tab, own.engine));
     try {
-      await tab.getByText("Tabellen richtest du am Computer ein.").waitFor();
+      await tab.getByText("Tabellen richtest du am Computer ein").waitFor();
       await settled(tab);
       await shoot(tab, "rules-phone-light-390");
       expect(errors).toEqual([]);

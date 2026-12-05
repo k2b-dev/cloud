@@ -90,12 +90,18 @@ class PlatformBase implements BaseStore {
   }
 }
 
-/** The bytes a base holds in rsql, as its namespace overview reports them (SQL cannot read the page count). */
-export async function baseBytes(id: string): Promise<number> {
+/**
+ * The bytes a base holds in rsql and its own budget, as its namespace overview reports them (SQL cannot read the page
+ * count). The budget is the one the base got when it was made: a later change of the setting leaves it alone.
+ */
+export async function baseUsage(id: string): Promise<{ used: number; quota: number }> {
   const db = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id));
   const overview = await transport(async () => unwrap(await db.overview.get(), "unavailable"));
-  return overview.storage.used_bytes;
+  return { used: overview.storage.used_bytes, quota: overview.storage.quota_bytes };
 }
+
+/** The bytes a base holds in rsql. */
+export const baseBytes = async (id: string): Promise<number> => (await baseUsage(id)).used;
 
 /** Bases of this app in the installation's shared rsql. `bytes` is a base's storage budget. */
 export class PlatformHost implements Host {

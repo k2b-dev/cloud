@@ -395,6 +395,12 @@ export type ListProps = {
    */
   treeLines?: boolean;
   /**
+   * The rows start and end at the edge of the content around the list, as a list set into a column of other content
+   * does, such as who has access in a settings section; every face and mark leads at 22 px, on the phone too. Without
+   * it a list draws its rows with the page's edge and its faces at their own size.
+   */
+  flush?: boolean;
+  /**
    * The keyboard walks the rows, such as a picker of categories; each `Row` then needs its `value`. The list is one
    * stop of the Tab key (the row last focused, else the first chosen, else the first): ↑ and ↓ move one row, Home and
    * End to the first and the last, Enter acts on the row (`onAction`, else what the row opens: `href` or `onOpen`). The
@@ -573,6 +579,7 @@ export const List = (props: ListProps) => {
       data-k2-part="List"
       data-k2-owner={props.color ? "" : undefined}
       data-tree-lines={props.treeLines ? "" : undefined}
+      data-flush={props.flush ? "" : undefined}
       style={custom({ "--k2-app": props.color })}
       role={walks ? (props.onExpandedChange ? "tree" : "listbox") : "list"}
       aria-multiselectable={walks && props.selection?.multiple ? "true" : undefined}
