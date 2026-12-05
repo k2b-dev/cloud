@@ -96,9 +96,9 @@ export default function QueryConsole(props: Props) {
   const choose = (word: Word) => {
     const place = open();
     if (!place) return;
-    setValue(`${value().slice(0, place.at)}${word.label}${value().slice(place.at + place.typed.length)}`);
+    // typed by the field itself: onInput brings the new text, the caret stands after the word, and undo takes it back
+    field?.replace(place.at, place.at + place.typed.length, word.label);
     setOpen(undefined);
-    field?.setSelection(place.at + word.label.length);
   };
   return (
     <Workspace head={<Bar start={<Text type="lead">Abfrage</Text>} />}>
@@ -125,9 +125,11 @@ export default function QueryConsole(props: Props) {
           <Field label="SQL" hint="Tab rückt ein; Escape und dann Tab verlässt das Feld." error={props.error?.text}>
             <CodeField
               value={value()}
-              onInput={(next, at) => {
+              onInput={(next, at, input) => {
                 setValue(next);
-                suggest(next, at);
+                // a character an input method still composes asks for nothing yet
+                if (input.composing) setOpen(undefined);
+                else suggest(next, at);
               }}
               onCaret={setCaret}
               rows={10}

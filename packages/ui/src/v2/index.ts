@@ -39,6 +39,7 @@ export {
   CodeField,
   type CodeFieldCaret,
   type CodeFieldHandle,
+  type CodeFieldInput,
   type CodeFieldPopup,
   type CodeFieldProps,
   type CodeOptionProps,

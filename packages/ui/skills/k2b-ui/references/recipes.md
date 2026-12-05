@@ -303,7 +303,9 @@ character in the status row.
 - A word of two letters or more before the caret opens `popup` under it,
   its choices in `CodeField.Option`s. While it is open, `onKeyDown` takes
   ↑, ↓, Enter, Tab and Escape before the field; a choice replaces the word
-  and `setSelection` puts the caret after it.
+  through the handle's `replace`, so the caret stands after it and undo
+  takes it back. While an input method composes (`composing`), no popup
+  opens.
 - States: `failed` (the `Field` error, the line's number in the colour of
   wrong, a wavy line under the word), `suggestions` (the popup open), and
   `worst` (a line far wider than the field, more lines than it shows, emoji,

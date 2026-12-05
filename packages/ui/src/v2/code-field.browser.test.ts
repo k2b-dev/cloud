@@ -215,7 +215,7 @@ test("Tab types two spaces; after Escape, Tab leaves the field; a field that is 
     await page.evaluate(() => window.__code.handle()!.setSelection(0));
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => window.__code.value())).toBe("  SELECT 1");
-    expect(await page.evaluate(() => window.__code.inputs.at(-1))).toEqual(["  SELECT 1", 2]);
+    expect(await page.evaluate(() => window.__code.inputs.at(-1))).toEqual(["  SELECT 1", 2, false]);
     expect(await page.evaluate(() => document.activeElement?.className)).toBe("k2-codefield-input");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Tab");
@@ -268,6 +268,117 @@ test("a value the app sets keeps the selection where it fits", async () => {
     await page.evaluate(() => window.__code.setValue("SEL"));
     await settled(page);
     expect(await selection(page)).toEqual([3, 3]);
+  });
+});
+
+test("replace types as a key does: the app hears the new text, the caret stands after it, and undo brings back what was typed", async () => {
+  await withPage({ value: "SELECT " }, {}, async (page) => {
+    await area(page).focus();
+    await page.evaluate(() => window.__code.handle()!.setSelection(7));
+    await page.keyboard.type("co");
+    await settled(page);
+    expect(await page.evaluate(() => window.__code.value())).toBe("SELECT co");
+    await page.evaluate(() => window.__code.handle()!.replace(7, 9, "COUNT"));
+    await settled(page);
+    expect(await page.evaluate(() => window.__code.value())).toBe("SELECT COUNT");
+    expect(await page.evaluate(() => window.__code.inputs.at(-1))).toEqual(["SELECT COUNT", 12, false]);
+    expect(await selection(page)).toEqual([12, 12]);
+    await page.keyboard.press("ControlOrMeta+z");
+    await settled(page);
+    expect(await area(page).inputValue()).toBe("SELECT co");
+    expect(await page.evaluate(() => window.__code.value())).toBe("SELECT co");
+  });
+});
+
+test("while an input method composes, the drawing follows, the app hears `composing`, and a value it sets waits for the end", async () => {
+  // an app that writes each finished text back in capitals: it never touches a character that is still composed
+  await withPage({ value: "select ", upper: true }, {}, async (page) => {
+    await area(page).focus();
+    await page.evaluate(() => window.__code.handle()!.setSelection(7));
+    const compose = (data: string, end: boolean) =>
+      area(page).evaluate(
+        (field: HTMLTextAreaElement, [data, end]) => {
+          if (field.selectionStart === 7 && field.value.length === 7)
+            field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+          field.setRangeText(data, 7, field.value.length, "end");
+          field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertCompositionText", data, isComposing: true }));
+          if (end) field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data }));
+        },
+        [data, end] as const,
+      );
+    await compose("a", false);
+    await settled(page);
+    expect(await page.evaluate(() => window.__code.inputs.at(-1))).toEqual(["select a", 8, true]);
+    expect(await page.locator(".k2-codefield-text").first().textContent()).toBe("select a");
+    // a value the app sets meanwhile leaves the composition alone
+    await page.evaluate(() => window.__code.setValue("select x"));
+    await settled(page);
+    expect(await area(page).inputValue()).toBe("select a");
+    expect(await page.locator(".k2-codefield-text").first().textContent()).toBe("select a");
+    await compose("ab", true);
+    await settled(page);
+    expect(await page.evaluate(() => window.__code.inputs.slice(-2))).toEqual([
+      ["select ab", 9, true],
+      ["select ab", 9, false],
+    ]);
+    // the finished character is the app's again: its capitals reach the field
+    expect(await area(page).inputValue()).toBe("SELECT AB");
+    expect(await page.locator(".k2-codefield-text").first().textContent()).toBe("SELECT AB");
+  });
+});
+
+test('line ends count as "\\n": a value with "\\r\\n" draws, selects, scrolls and places a popup in the text the field holds', async () => {
+  expect(render({ value: "a\r\nb" }).html).toMatch(/<textarea[^>]*>\na\nb<\/textarea>/);
+  const value = Array.from({ length: 30 }, (_, index) => `SELECT ${index}`).join("\r\n");
+  const text = value.replaceAll("\r\n", "\n");
+  const at = text.indexOf("SELECT 29") + "SELECT ".length;
+  await withPage({ value }, {}, async (page) => {
+    expect(await area(page).inputValue()).toBe(text);
+    expect(await page.locator(".k2-codefield-num").count()).toBe(30);
+    await area(page).focus();
+    await page.evaluate((at) => window.__code.handle()!.setSelection(at), at);
+    await page.waitForFunction(() => window.__code.caret()?.line === 30);
+    expect(await page.evaluate(() => window.__code.caret())).toEqual({ line: 30, column: 8 });
+    await settled(page);
+    // the field scrolled the caret's letter into view
+    const box = await letter(page, 29, "SELECT ".length);
+    const view = (await page.locator(".k2-codefield-scroll").boundingBox())!;
+    expect(box.top).toBeGreaterThanOrEqual(view.y);
+    expect(box.top + box.height).toBeLessThanOrEqual(view.y + view.height);
+    await page.evaluate((at) => window.__code.setPopupAt(at), at);
+    await settled(page);
+    const popup = (await page.locator('[data-k2-part="CodeField.popup"]').boundingBox())!;
+    expect(Math.abs(popup.x - box.left)).toBeLessThanOrEqual(1);
+  });
+});
+
+test("in a Field the text field takes its name and required: the form sends the text, and an empty required field is invalid", async () => {
+  await withPage({ value: "SELECT 1\nFROM t", field: true }, {}, async (page) => {
+    expect(await area(page).evaluate((field: HTMLTextAreaElement) => [field.name, field.required])).toEqual(["query", true]);
+    const sent = await page.evaluate(
+      () =>
+        new Promise<FormDataEntryValue | null>((resolve) => {
+          const form = document.querySelector<HTMLFormElement>("#code-form")!;
+          form.addEventListener(
+            "submit",
+            (event) => {
+              event.preventDefault();
+              resolve(new FormData(form).get("query"));
+            },
+            { once: true },
+          );
+          form.requestSubmit();
+        }),
+    );
+    expect(sent).toBe("SELECT 1\nFROM t");
+  });
+  await withPage({ value: "", field: true }, {}, async (page) => {
+    const valid = () => page.evaluate(() => document.querySelector<HTMLFormElement>("#code-form")!.checkValidity());
+    expect(await valid()).toBe(false);
+    expect(await area(page).evaluate((field) => field.matches(":invalid"))).toBe(true);
+    await area(page).focus();
+    await page.keyboard.type("SELECT 1");
+    expect(await valid()).toBe(true);
   });
 });
 

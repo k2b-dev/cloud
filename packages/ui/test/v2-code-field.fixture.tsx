@@ -1,12 +1,20 @@
-import { createMemo, createSignal, For } from "solid-js";
+import { createMemo, createSignal, For, type JSX } from "solid-js";
 import { isServer } from "solid-js/web";
-import { CodeField, type CodeFieldCaret, type CodeFieldHandle, type CodeTokenProps } from "../src/v2";
+import { CodeField, type CodeFieldCaret, type CodeFieldHandle, type CodeTokenProps, Field } from "../src/v2";
 
 // A query in a `CodeField`, drawn by a small tokenizer (keywords, functions, strings, numbers, operators, and comments,
 // also a block comment over several lines), with a word marked as a mistake, a popup of three suggestions that the
 // keys walk, and a text that describes the field. The server renders it, the browser brings it to life.
 
-export type CodeFixtureProps = { value: string; readOnly?: boolean; marked?: number; mistake?: string };
+export type CodeFixtureProps = {
+  value: string;
+  readOnly?: boolean;
+  marked?: number;
+  mistake?: string;
+  field?: boolean;
+  /** The app writes each finished text back in capitals, as an app that normalizes what was typed. */
+  upper?: boolean;
+};
 
 declare global {
   interface Window {
@@ -19,8 +27,8 @@ declare global {
       caret: () => CodeFieldCaret | undefined;
       /** The keys `onKeyDown` saw, in order. */
       keys: string[];
-      /** Every `onInput`: the text and the caret. */
-      inputs: [string, number][];
+      /** Every `onInput`: the text, the caret, and whether an input method still composes. */
+      inputs: [string, number, boolean][];
       handle: () => CodeFieldHandle | undefined;
       setPopupAt: (at: number | undefined) => void;
     };
@@ -81,13 +89,25 @@ export const tokens = (line: string, open: boolean): { pieces: Piece[]; open: bo
 
 const suggestions = ["COUNT", "COALESCE", "CONCAT"];
 
+/** With `field`, the code field is the control of a required `Field` named "query" in a form. */
+const InField = (props: { field?: boolean; children: JSX.Element }) =>
+  props.field ? (
+    <form id="code-form">
+      <Field label="Abfrage" name="query" required>
+        {props.children}
+      </Field>
+    </form>
+  ) : (
+    <>{props.children}</>
+  );
+
 export const Fixture = (props: CodeFixtureProps) => {
   const [value, setValue] = createSignal(props.value);
   const [caret, setCaret] = createSignal<CodeFieldCaret>();
   const [popupAt, setPopupAt] = createSignal<number>();
   const [active, setActive] = createSignal(0);
   const keys: string[] = [];
-  const inputs: [string, number][] = [];
+  const inputs: [string, number, boolean][] = [];
   let handle: CodeFieldHandle | undefined;
   // whether a block comment is open at the start of each line
   const opens = createMemo(() => {
@@ -102,72 +122,73 @@ export const Fixture = (props: CodeFixtureProps) => {
   if (!isServer) window.__code = { value, setValue, caret, keys, inputs, handle: () => handle, setPopupAt };
   return (
     <div style={{ display: "grid", gap: "8px", padding: "16px", width: "100%", "box-sizing": "border-box", "align-content": "start" }}>
-      <CodeField
-        label="Abfrage"
-        value={value()}
-        onInput={(next, at) => {
-          inputs.push([next, at]);
-          setValue(next);
-        }}
-        onCaret={setCaret}
-        readOnly={props.readOnly}
-        markedLine={props.marked}
-        describedBy="code-error"
-        ref={(made) => {
-          handle = made;
-        }}
-        onKeyDown={(event) => {
-          keys.push(event.key);
-          if (popupAt() === undefined) return;
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            setActive((now) => (now + 1) % suggestions.length);
-          }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            setPopupAt(undefined);
-          }
-        }}
-        popup={
-          popupAt() === undefined
-            ? undefined
-            : {
-                at: popupAt()!,
-                active: `suggestion-${active()}`,
-                content: (
-                  <For each={suggestions}>
-                    {(word, index) => (
-                      <CodeField.Option
-                        id={`suggestion-${index()}`}
-                        label={word}
-                        detail="Funktion"
-                        active={index() === active()}
-                        onChoose={() => {
-                          const at = popupAt()!;
-                          setValue(`${value().slice(0, at)}${word}${value().slice(at)}`);
-                          setPopupAt(undefined);
-                          handle?.setSelection(at + word.length);
-                        }}
-                      />
-                    )}
-                  </For>
-                ),
-              }
-        }
-        line={(text, index) => (
-          <For each={tokens(text, opens()[index] ?? false).pieces}>
-            {(piece) =>
-              piece.kind || piece.text === props.mistake ? (
-                <CodeField.Token kind={piece.kind} mistake={piece.text === props.mistake}>
-                  {piece.text}
-                </CodeField.Token>
-              ) : (
-                piece.text
-              )
+      <InField field={props.field}>
+        <CodeField
+          label="Abfrage"
+          value={value()}
+          onInput={(next, at, input) => {
+            inputs.push([next, at, input.composing]);
+            setValue(props.upper && !input.composing ? next.toUpperCase() : next);
+          }}
+          onCaret={setCaret}
+          readOnly={props.readOnly}
+          markedLine={props.marked}
+          describedBy="code-error"
+          ref={(made) => {
+            handle = made;
+          }}
+          onKeyDown={(event) => {
+            keys.push(event.key);
+            if (popupAt() === undefined) return;
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              setActive((now) => (now + 1) % suggestions.length);
             }
-          </For>
-        )}
-      />
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setPopupAt(undefined);
+            }
+          }}
+          popup={
+            popupAt() === undefined
+              ? undefined
+              : {
+                  at: popupAt()!,
+                  active: `suggestion-${active()}`,
+                  content: (
+                    <For each={suggestions}>
+                      {(word, index) => (
+                        <CodeField.Option
+                          id={`suggestion-${index()}`}
+                          label={word}
+                          detail="Funktion"
+                          active={index() === active()}
+                          onChoose={() => {
+                            const at = popupAt()!;
+                            handle?.replace(at, at, word);
+                            setPopupAt(undefined);
+                          }}
+                        />
+                      )}
+                    </For>
+                  ),
+                }
+          }
+          line={(text, index) => (
+            <For each={tokens(text, opens()[index] ?? false).pieces}>
+              {(piece) =>
+                piece.kind || piece.text === props.mistake ? (
+                  <CodeField.Token kind={piece.kind} mistake={piece.text === props.mistake}>
+                    {piece.text}
+                  </CodeField.Token>
+                ) : (
+                  piece.text
+                )
+              }
+            </For>
+          )}
+        />
+      </InField>
       <p id="code-error">Die Abfrage ist in Zeile 2 fehlgeschlagen.</p>
       <button type="button">Danach</button>
     </div>

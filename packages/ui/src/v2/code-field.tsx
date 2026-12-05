@@ -25,13 +25,34 @@ export type CodeFieldHandle = {
   focus: () => void;
   /** Selects from `start` to `end` (string offsets); without `end` the caret stands at `start`. */
   setSelection: (start: number, end?: number) => void;
+  /**
+   * Puts `text` in place of `from` to `to` (string offsets) as if it were typed, such as a chosen completion: the caret
+   * stands after it, `onInput` follows, and the browser's undo takes it back.
+   */
+  replace: (from: number, to: number, text: string) => void;
+};
+
+/** What `onInput` says beside the text. */
+export type CodeFieldInput = {
+  /**
+   * An input method (IME) is still composing a character: the text shows it, but it may still change. Wait with work
+   * such as suggestions until a call without it, which comes once the character is done.
+   */
+  composing: boolean;
 };
 
 export type CodeFieldProps = {
-  /** The text. The server sends it as the field's text; the app keeps it and sets it back from `onInput`. */
+  /**
+   * The text. The server sends it as the field's text; the app keeps it and sets it back from `onInput`. Line ends
+   * count as "\n": a "\r\n" or "\r" becomes one, and every offset (`onInput`, `setSelection`, `popup.at`) is one in
+   * that text. A new value that comes while an input method composes waits until the character is done.
+   */
   value: string;
-  /** Called on every change with the text and the caret's place in it (a string offset). */
-  onInput?: (value: string, caret: number) => void;
+  /**
+   * Called on every change with the text and the caret's place in it (a string offset), and once more without
+   * `composing` when an input method has finished a character.
+   */
+  onInput?: (value: string, caret: number, input: CodeFieldInput) => void;
   /** The field's name for assistive technology, where no `Field` names it. */
   label?: string;
   /** The text can be read, selected and copied, not changed. */
@@ -61,7 +82,7 @@ export type CodeFieldProps = {
   popup?: CodeFieldPopup;
   /** The `id` of a text that describes the field, such as the error of a query shown beside it. */
   describedBy?: string;
-  /** The field's `focus` and `setSelection`. */
+  /** The field's `focus`, `setSelection` and `replace`. */
   ref?: CodeFieldHandle | ((handle: CodeFieldHandle) => void);
 };
 
@@ -79,6 +100,9 @@ const characters = (text: string) => {
   for (const _ of graphemes.segment(text)) count++;
   return count;
 };
+
+/** The text with every line end as "\n", as a text field holds it. */
+const lineFeeds = (text: string) => text.replace(/\r\n?/g, "\n");
 
 /** The line and character of a string offset, both from 1. */
 export const caretOf = (text: string, offset: number): CodeFieldCaret => {
@@ -154,27 +178,48 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
   const props = safeProps(incoming);
   const field = useField();
   const popupId = createUniqueId();
+  // the app's value with its line ends as the text field keeps them, the one text every offset counts in
+  const value = createMemo(() => lineFeeds(props.value));
   // what the field shows: the app's value, and between a key and the app's answer the text that was typed
-  const [text, setText] = createSignal(props.value);
+  const [text, setText] = createSignal(value());
   const lines = createMemo(() => text().split("\n"));
   let area: HTMLTextAreaElement | undefined;
   let scroller: HTMLDivElement | undefined;
   let grid: HTMLDivElement | undefined;
 
+  // While an input method composes a character, the field's text is the browser's: a value the app sets then waits.
+  let composing = false;
+  let waiting = false;
+  // what the app heard last, so it hears each change once
+  let told = "";
   // A value the app sets (it differs from what was typed) goes into the field; the selection stays where it fits.
-  createEffect(
-    on(
-      () => props.value,
-      (value) => {
-        setText(value);
-        if (!area || area.value === value) return;
-        const { selectionStart, selectionEnd, selectionDirection } = area;
-        area.value = value;
-        area.setSelectionRange(Math.min(selectionStart, value.length), Math.min(selectionEnd, value.length), selectionDirection);
-      },
-      { defer: true },
-    ),
-  );
+  const take = (next: string) => {
+    if (composing) {
+      waiting = true;
+      return;
+    }
+    setText(next);
+    if (!area || area.value === next) return;
+    // the next change is the app's to hear again, also when it brings back a text it heard before
+    told = "";
+    const { selectionStart, selectionEnd, selectionDirection } = area;
+    area.value = next;
+    area.setSelectionRange(Math.min(selectionStart, next.length), Math.min(selectionEnd, next.length), selectionDirection);
+  };
+  createEffect(on(value, take, { defer: true }));
+
+  // Every change goes to the app once; the end of a composed character goes once more, without `composing`.
+  const tell = () => {
+    if (!area) return;
+    const now = area.value;
+    setText(now);
+    const key = `${composing}:${area.selectionEnd}:${now}`;
+    if (key !== told) {
+      told = key;
+      props.onInput?.(now, area.selectionEnd, { composing });
+    }
+    caretMoved();
+  };
 
   /** The place of the caret's end (where the selection grows or the caret stands). */
   const caretAt = () => (area ? (area.selectionDirection === "backward" ? area.selectionStart : area.selectionEnd) : 0);
@@ -271,6 +316,13 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
       area?.setSelectionRange(start, end);
       caretMoved();
     },
+    replace: (from, to, inserted) => {
+      if (!area) return;
+      // the browser types only into the field that has the focus
+      if (document.activeElement !== area) area.focus({ preventScroll: true });
+      area.setSelectionRange(from, to);
+      type(inserted);
+    },
   };
   const ref = props.ref;
   if (typeof ref === "function") ref(handle);
@@ -311,10 +363,12 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
           <textarea
             ref={(element) => {
               area = element;
-              if (!isServer && element.value !== props.value) element.value = props.value;
+              if (!isServer && element.value !== value()) element.value = value();
             }}
             class="k2-codefield-input"
             id={field?.control}
+            name={field?.name}
+            required={field?.required || undefined}
             aria-label={field?.label ? undefined : props.label}
             aria-describedby={described()}
             aria-invalid={field?.invalid ? "true" : undefined}
@@ -329,11 +383,18 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
             autocomplete="off"
             autocorrect="off"
             translate="no"
-            onInput={(event) => {
-              const value = event.currentTarget.value;
-              setText(value);
-              props.onInput?.(value, event.currentTarget.selectionEnd);
-              caretMoved();
+            onInput={tell}
+            onCompositionStart={() => {
+              composing = true;
+            }}
+            onCompositionEnd={() => {
+              composing = false;
+              tell();
+              // a value the app set meanwhile, unless its answer to the finished character replaced it already
+              if (waiting) {
+                waiting = false;
+                take(value());
+              }
             }}
             onKeyDown={keyDown}
             onFocus={caretMoved}
@@ -343,7 +404,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
               event.currentTarget.scrollLeft = 0;
             }}
           >
-            {isServer ? `\n${props.value}` : undefined}
+            {isServer ? `\n${value()}` : undefined}
           </textarea>
         </div>
       </div>

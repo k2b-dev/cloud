@@ -174,9 +174,11 @@ The field shows `rows` lines and grows to `maxRows`, then scrolls, numbers and t
 
 A `popup` stands under the line of its place `at`, at its column, also in a wrapped line, and flips above where the window ends. It holds `CodeField.Option`s; the focus stays in the field, so the app walks them in `onKeyDown` and names the one the keys stand on in `popup.active`. Switch to `Suggestions` and type in the field, or to `Worst` for long lines, many lines, emoji and words that read from the right.
 
+A chosen suggestion goes in through the handle's `replace(from, to, text)`: the field types it as a key would, so `onInput` follows, the caret stands after it, and undo takes it back. Setting `value` instead would clear the browser's undo. While an input method composes a character, `onInput` says `composing`: the drawing follows, but suggestions wait for the call without it, which comes once the character is done. A `value` the app sets meanwhile waits until then too. Line ends count as "\n", and every offset is one in that text. In a `Field`, the field takes its `name` and `required`, so a form sends the text and an empty required field is invalid.
+
 <Example recipe="code-field" height="520" default="Query" />
 
-<Props of="CodeField CodeField.Token CodeField.Option CodeFieldPopup CodeFieldHandle CodeFieldCaret" />
+<Props of="CodeField CodeField.Token CodeField.Option CodeFieldPopup CodeFieldHandle CodeFieldInput CodeFieldCaret" />
 
 ### DateInput
 
