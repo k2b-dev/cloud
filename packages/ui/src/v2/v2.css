@@ -10511,6 +10511,39 @@
 .k2-ui .k2-menu[data-keep-focus] .k2-mi:not([data-disabled]):hover {
   background: var(--k2-n100);
 }
+/* An entry in a palette colour (MenuItem accent): its words and symbol in the colour's step for the theme, a little
+   towards the ink, so the words keep 4.5:1 on the menu and on a marked entry, light and dark (palette.test.ts).
+   Danger and disabled come after and take its place. */
+.k2-ui .k2-mi[data-accent] .k2-mi-lead {
+  color: inherit;
+}
+.k2-ui .k2-mi[data-accent="blue"] {
+  color: color-mix(in srgb, var(--k2-data-blue) 92%, var(--k2-ink-mix));
+}
+.k2-ui .k2-mi[data-accent="emerald"] {
+  color: color-mix(in srgb, var(--k2-data-emerald) 92%, var(--k2-ink-mix));
+}
+.k2-ui .k2-mi[data-accent="violet"] {
+  color: color-mix(in srgb, var(--k2-data-violet) 92%, var(--k2-ink-mix));
+}
+.k2-ui .k2-mi[data-accent="orange"] {
+  color: color-mix(in srgb, var(--k2-data-orange) 92%, var(--k2-ink-mix));
+}
+.k2-ui .k2-mi[data-accent="red"] {
+  color: color-mix(in srgb, var(--k2-data-red) 92%, var(--k2-ink-mix));
+}
+.k2-ui .k2-mi[data-accent="amber"] {
+  color: color-mix(in srgb, var(--k2-data-amber) 92%, var(--k2-ink-mix));
+}
+.k2-ui .k2-mi[data-accent="zinc"] {
+  color: color-mix(in srgb, var(--k2-data-zinc) 92%, var(--k2-ink-mix));
+}
+.k2-ui .k2-mi[data-accent="cyan"] {
+  color: color-mix(in srgb, var(--k2-data-cyan) 92%, var(--k2-ink-mix));
+}
+.k2-ui .k2-mi[data-accent="rose"] {
+  color: color-mix(in srgb, var(--k2-data-rose) 92%, var(--k2-ink-mix));
+}
 .k2-ui .k2-mi[data-danger],
 .k2-ui .k2-mi[data-danger] .k2-icon {
   color: var(--k2-bad);
