@@ -193,32 +193,45 @@ export const LoadingStatus = () => {
 };
 
 /**
- * A value still on its way (internal: a loading `Facts` and `Cells.Cell`): a quiet bar exactly one line of the value
- * high, so nothing moves when the value comes; assistive technology hears "loading" at its place.
+ * A value as it is, or on its way (internal: `Facts`, `Cells.Cell` and `Figures`). The value stands in one place
+ * in both states, resolved once: a node made once (a link a screen builds) is never moved between two places (#5710).
+ * While `loading`, a value that is there (a refresh) keeps its exact room unseen and out of reach under a quiet bar
+ * (its lines, chips and wrapping), and a value not there yet is a bar of one line, so nothing moves when it comes;
+ * assistive technology hears "loading" at its place.
  */
-export const PlaceholderValue = (props: {
-  /** The value the place holds while a newer one comes (a refresh): it keeps its room, unseen, under the bar. */
-  children?: JSX.Element;
+export const HeldValue = (props: {
+  loading?: boolean;
   /** `false`: no words for assistive technology, for a second line of the same value (a cell's meta). */
   said?: boolean;
+  /** The value counts as not there yet although it renders something, such as an empty figure with a target. */
+  empty?: boolean;
+  children?: JSX.Element;
 }) => {
   const t = useUiMessages();
   const held = resolveChildren(() => props.children);
   const holds = () => {
     const value = held();
-    return value !== undefined && value !== null && value !== false && value !== "" && !(Array.isArray(value) && value.length === 0);
+    return (
+      !props.empty &&
+      value !== undefined &&
+      value !== null &&
+      value !== false &&
+      value !== "" &&
+      !(Array.isArray(value) && value.length === 0)
+    );
   };
   return (
     <>
-      {/* a value that is there keeps its exact room (lines, chips, wrapping); only a value not yet there is one line */}
-      <Show when={holds()} fallback={<span class="k2-skel" aria-hidden="true" />}>
-        <span class="k2-held" aria-hidden="true">
-          {held()}
-        </span>
-        <span class="k2-skel" data-over="" aria-hidden="true" />
-      </Show>
-      <Show when={props.said !== false}>
-        <span class="k2-hidden-text">{t().loading}</span>
+      {/* one place for the value in both states; unseen while loading, so the bar lies over its first line */}
+      <span class="k2-held" aria-hidden={props.loading && holds() ? "true" : undefined}>
+        {/* an empty value with a target is only its bar while loading: taken out and put back in the same place */}
+        {props.loading && props.empty ? undefined : held()}
+      </span>
+      <Show when={props.loading}>
+        <span class="k2-skel" data-over={holds() ? "" : undefined} aria-hidden="true" />
+        <Show when={props.said !== false}>
+          <span class="k2-hidden-text">{t().loading}</span>
+        </Show>
       </Show>
     </>
   );
