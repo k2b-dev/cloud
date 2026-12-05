@@ -43,16 +43,20 @@ const job = (status: Transfer["status"], error: Transfer["error"] = null): Trans
 for (const view of [wide, phone])
   test(`settings export prepares one job and offers its streaming download (${view.name})`, async () => {
     const calls: string[] = [];
+    const completedDownload = Promise.withResolvers<void>();
     const { context, tab, errors } = await openV2(view, `${settings}?as=read`, async (tab) => {
       await tab.route(`${origin}${root}**`, async (route) => {
         const request = route.request();
         calls.push(request.method() + " " + new URL(request.url()).pathname);
-        if (request.url().endsWith("/download"))
-          return route.fulfill({
+        if (request.url().endsWith("/download")) {
+          await route.fulfill({
             contentType: "application/vnd.sqlite3",
             headers: { "content-disposition": 'attachment; filename="werkstatt-2026-11-30.sqlite"' },
             body: "sqlite fixture",
           });
+          completedDownload.resolve();
+          return;
+        }
         if (request.method() === "POST") {
           expect(request.postDataJSON()).toMatchObject({ kind: "export", baseId: WERKSTATT_BASE.id, key: expect.any(String) });
         }
@@ -88,6 +92,16 @@ for (const view of [wide, phone])
         expect(downloaded.suggestedFilename()).toBe("werkstatt-2026-11-30.sqlite");
         expect(await downloaded.failure()).toBeNull();
       }
+      await completedDownload.promise;
+      await settled(tab);
+      expect(await dialog.getByText("Der Export ist zum Herunterladen bereit.", { exact: true }).count()).toBe(1);
+      expect(
+        await dialog
+          .getByText("Der Download ist fehlgeschlagen. Lade die Datei erneut herunter oder bereite einen neuen Export vor.", {
+            exact: true,
+          })
+          .count(),
+      ).toBe(0);
       await expectClean(tab);
       expect(await axeViolations(tab, "[role=dialog]")).toEqual([]);
       expect(errors).toEqual([]);
