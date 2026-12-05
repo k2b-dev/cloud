@@ -60,6 +60,11 @@ export const HoldPageInputSchema = RetentionPageInputSchema.extend({
 });
 export type HoldPageInput = z.input<typeof HoldPageInputSchema>;
 export type RetentionPage<T> = { entries: T[]; next: string | null };
+/**
+ * Where the review's counts stop: the API's page maximum (`RetentionPageInputSchema`). A count of one more means "more than
+ * 1,000", so a large trash is never counted whole.
+ */
+export const EXPIRED_COUNT_CAP = 1000;
 
 /** What a base keeps and what holds it, as sentences of its settings (`retentionSummary`). */
 export type RetentionSummary = {

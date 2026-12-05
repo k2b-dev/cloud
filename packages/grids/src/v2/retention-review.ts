@@ -13,6 +13,7 @@ import { purgeRecord } from "./records";
 import {
   type DestroyRecordsInput,
   DestroyRecordsInputSchema,
+  EXPIRED_COUNT_CAP,
   type ExpiredRecord,
   type RetentionPage,
   type RetentionPageInput,
@@ -31,15 +32,36 @@ const Cursor = z
     at: z.string().datetime(),
     table: RetentionTableSchema,
     record: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    // the first page's counts, so every page of one review names the same ones
+    records: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(EXPIRED_COUNT_CAP + 1),
+    held: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(EXPIRED_COUNT_CAP + 1),
   })
   .strict();
 const encode = (value: z.infer<typeof Cursor>) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 /**
- * One page of the review, the base's generation it was read at, and how many expired drafts stand from this page on (all of
- * them on the first page) and how many of those a hold keeps: counted in the same read, for the count a screen names.
+ * One page of the review, the base's generation it was read at, and how many expired drafts the review holds and how many
+ * of those a hold keeps: counted by the first page in the same read, up to `EXPIRED_COUNT_CAP` + 1 ("more than 1,000"),
+ * and carried by the cursor to the pages after it.
  */
-export type ExpiredPage = RetentionPage<ExpiredRecord> & { generation: number; remaining: number; held: number };
+export type ExpiredPage = RetentionPage<ExpiredRecord> & { generation: number; records: number; held: number };
+
+/**
+ * A draft's title in the review, in characters. One answer of rsql holds `GRIDS_QUERY_BYTES` (1 MiB) and a page reads
+ * up to 1,001 rows (the API's maximum of 1,000 and one to know there is more): about 1,047 bytes a row. A row's other
+ * columns take about 350 bytes at most (a 63-character table name, two UUIDs, the stamps, numbers and their keys); a
+ * character of a title takes at most 6 bytes in rsql's JSON (`<` as `\u003c`, an emoji 4). 100 characters, 600 bytes
+ * at most, leave room; a list row shows less anyway.
+ */
+const REVIEW_TITLE_CHARS = 100;
 
 /** Expiry is a review list, not authorization. Held drafts remain visible; only the purge guard can allow removal. */
 export async function listExpiredRecords(baseId: string, input: RetentionPageInput, caller: BaseCaller): Promise<Result<ExpiredPage>> {
@@ -83,25 +105,31 @@ export async function listExpiredRecords(baseId: string, input: RetentionPageInp
       const title = titleSql(table, (field) => `json_extract(d.record, ${lit(`$."${field}"`)})`);
       return title ? [`WHEN ${lit(table.name)} THEN ${title}`] : [];
     });
-    const title = titled.length ? `CASE d.table_name ${titled.join(" ")} END` : "NULL";
+    const title = titled.length ? `substr(CASE d.table_name ${titled.join(" ")} END, 1, ${REVIEW_TITLE_CHARS})` : "NULL";
     const scope = policies.map((policy) => ({
       tableId: policy.table_id,
       days: policy.minimum_days,
       cutoff: new Date(Date.parse(at) - policy.minimum_days * DAY_MS).toISOString(),
       held: policy.held,
     }));
-    // Metadata only: a thousand references fit the existing query-byte budget even when record bodies are large.
+    // Metadata and a title cut short: a thousand references fit the query-byte budget even when record bodies are large.
+    const expired = `FROM grids_trash d JOIN grids_table_lifetimes t ON t.name=d.table_name AND t.last_audit_id IS NULL
+      JOIN policies p ON p.table_id=t.id WHERE d.deleted_at<=p.cutoff`;
+    // The first page counts the whole review, without titles and stopping one past the API's page maximum, so a large
+    // trash never makes a page read all of it; later pages take the counts from their cursor.
+    const counted = (where: string) => `(SELECT count(*) FROM (SELECT 1 ${expired}${where} LIMIT ${EXPIRED_COUNT_CAP + 1}))`;
+    const counts = after ? "" : `,${counted("")} AS records,${counted(" AND p.held")} AS held_records`;
     const rows = await engine.store.query(
       `WITH policies AS (SELECT
         json_extract(value,'$.tableId') AS table_id, json_extract(value,'$.cutoff') AS cutoff,
         json_extract(value,'$.days') AS days, json_extract(value,'$.held') AS held FROM json_each(?))
       SELECT d.table_name,t.id AS table_id,d.row_id,d.revision,d.deletion_id,d.deleted_at,p.days,p.held,
-        ${title} AS title,COUNT(*) OVER () AS remaining,SUM(CASE WHEN p.held THEN 1 ELSE 0 END) OVER () AS held_left
-      FROM grids_trash d JOIN grids_table_lifetimes t ON t.name=d.table_name AND t.last_audit_id IS NULL
-      JOIN policies p ON p.table_id=t.id WHERE d.deleted_at<=p.cutoff
-        AND (d.table_name,d.row_id)>(?,?) ORDER BY d.table_name,d.row_id LIMIT ?`,
+        ${title} AS title${counts}
+      ${expired} AND (d.table_name,d.row_id)>(?,?) ORDER BY d.table_name,d.row_id LIMIT ?`,
       [JSON.stringify(scope), after?.table ?? "", after?.record ?? 0, parsed.data.limit + 1],
     );
+    const records = after ? after.records : Number(rows[0]?.records ?? 0);
+    const held = after ? after.held : Number(rows[0]?.held_records ?? 0);
     const entries = rows.slice(0, parsed.data.limit).map((row): ExpiredRecord => {
       const table = tables.get(String(row.table_id));
       const label = table?.label ?? String(row.table_name);
@@ -125,12 +153,12 @@ export async function listExpiredRecords(baseId: string, input: RetentionPageInp
     const last = entries.at(-1);
     return ok({
       generation: directory.generation,
-      remaining: Number(rows[0]?.remaining ?? 0),
-      held: Number(rows[0]?.held_left ?? 0),
+      records,
+      held,
       entries,
       next:
         rows.length > parsed.data.limit && last
-          ? encode({ base, generation: directory.generation, at, table: last.table, record: Number(last.recordId) })
+          ? encode({ base, generation: directory.generation, at, table: last.table, record: Number(last.recordId), records, held })
           : null,
     });
   } catch (error) {

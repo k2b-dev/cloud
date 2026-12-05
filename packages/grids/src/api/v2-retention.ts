@@ -75,8 +75,13 @@ const v2RetentionApi = new Hono<AuthContext>()
         generation: z.number().int().nonnegative(),
         entries: z.array(ExpiredRecordSchema),
         next: z.string().nullable(),
-        remaining: z.number().int().nonnegative().describe("Expired drafts from this page on; all of them on the first page"),
-        held: z.number().int().nonnegative().describe("How many of the remaining drafts a hold keeps"),
+        records: z
+          .number()
+          .int()
+          .nonnegative()
+          .max(1001)
+          .describe("Expired drafts in the whole review, as the first page counted them; 1001 means more than 1,000"),
+        held: z.number().int().nonnegative().max(1001).describe("How many of them a hold keeps; 1001 means more than 1,000"),
       }),
     ),
     v("param", Id),

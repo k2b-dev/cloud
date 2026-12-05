@@ -49,7 +49,7 @@ import {
   retentionSummary,
   setRetentionPolicy,
 } from "./retention";
-import { type ExpiredRecord, ExpiredRecordSchema, HoldSchema, type RetentionPolicyInput } from "./retention-contracts";
+import { EXPIRED_COUNT_CAP, type ExpiredRecord, ExpiredRecordSchema, HoldSchema, type RetentionPolicyInput } from "./retention-contracts";
 import { retentionBackupHoldGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./retention-guard";
 import { destroyReviewedRecords, listExpiredRecords } from "./retention-review";
 import { defineRetentionSchema } from "./retention-schema";
@@ -766,7 +766,7 @@ describe("Grids v2 retention foundations", () => {
     generation: z.number(),
     entries: z.array(ExpiredRecordSchema),
     next: z.string().nullable(),
-    remaining: z.number(),
+    records: z.number(),
     held: z.number(),
   });
   const selection = (page: { generation: number; entries: ExpiredRecord[] }) => ({
@@ -903,6 +903,44 @@ describe("Grids v2 retention foundations", () => {
     }
   });
 
+  retentionTest(
+    "a review of more than 1,000 drafts with long titles fits one answer and counts up to its cap",
+    async () => {
+      setSystemTime(new Date("2026-12-01T12:00:00Z"));
+      try {
+        const id = await fixture();
+        const opened = await openBase(id, caller, "admin");
+        if (!opened.ok) throw new Error(opened.error.message);
+        const engine = new GridsBase(opened.data.store, opened.data.schema, () => new Date().toISOString());
+        const actor = { id: `account:${anna.id}` };
+        // 500 characters, each 4 or 6 bytes in rsql's JSON: uncut, a page of 1,000 would need 2.5 MB of one 1 MiB answer
+        const long = "😀<".repeat(250);
+        for (let n = 0; n <= EXPIRED_COUNT_CAP; n++)
+          await engine.delete(actor, "entry", await engine.insert(actor, "entry", { body: long }));
+        expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+        expect((await createHold(id, holdInput(), caller)).ok).toBe(true);
+        setSystemTime(new Date("2026-12-03T12:00:00Z"));
+        const first = await listExpiredRecords(id, { limit: EXPIRED_COUNT_CAP }, caller);
+        if (!first.ok) throw new Error(first.error.message);
+        expect(first.data.entries).toHaveLength(EXPIRED_COUNT_CAP);
+        expect(first.data.entries.every((entry) => Array.from(entry.title).length === 100)).toBe(true);
+        // one past the cap: more than 1,000, for the drafts and for the held ones alike
+        expect({ records: first.data.records, held: first.data.held }).toEqual({ records: 1001, held: 1001 });
+        const second = await listExpiredRecords(id, { limit: EXPIRED_COUNT_CAP, after: first.data.next ?? undefined }, caller);
+        if (!second.ok) throw new Error(second.error.message);
+        expect(second.data.entries).toHaveLength(1);
+        expect({ records: second.data.records, held: second.data.held, next: second.data.next }).toEqual({
+          records: 1001,
+          held: 1001,
+          next: null,
+        });
+      } finally {
+        setSystemTime();
+      }
+    },
+    120_000,
+  );
+
   retentionTest("expired-record HTTP pages seek across tables, preserve the cutoff and bind base/generation", async () => {
     setSystemTime(new Date("2026-12-01T12:00:00Z"));
     try {
@@ -934,15 +972,16 @@ describe("Grids v2 retention foundations", () => {
           },
         ]);
         expect(a.next).not.toBeNull();
-        // counted in the same read: both expired drafts from here on, both kept by the hold on the base
-        expect({ remaining: a.remaining, held: a.held }).toEqual({ remaining: 2, held: 2 });
+        // counted by the first page in the same read: both expired drafts, both kept by the hold on the base
+        expect({ records: a.records, held: a.held }).toEqual({ records: 2, held: 2 });
         // A later clock cannot pull a newly expired entry into the middle of this traversal.
         setSystemTime(new Date("2026-12-03T12:00:00Z"));
         const b = ReviewPage.parse(await (await request(`${path}?limit=1&after=${a.next}`)).json());
         // a draft without words takes its table's word and its id, as in the trash
         expect(b.entries).toMatchObject([{ table: "other", recordId: "1", held: true, title: "other 1" }]);
         expect(b.next).toBeNull();
-        expect({ remaining: b.remaining, held: b.held }).toEqual({ remaining: 1, held: 1 });
+        // a later page names the first page's counts, carried by its cursor
+        expect({ records: b.records, held: b.held }).toEqual({ records: 2, held: 2 });
         expect((await request(`${path}?after=invalid`)).status).toBe(400);
         const other = await fixture();
         expect((await request(`/${other}/retention/records?after=${a.next}`)).status).toBe(400);
