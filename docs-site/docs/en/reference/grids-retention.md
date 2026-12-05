@@ -232,5 +232,9 @@ does not recreate protection held outside that file.
 
 If a retry is refused by the current policy or a hold (409), the service
 removes its pending intent under the base lock only after verifying that the
-same revision and deletion UUID still exist in the trash. Hold admission and
-restoration are then available again. Storage failures keep the intent for retry.
+same revision and deletion UUID still exist in the trash. A `grids.v2_record.purge`
+audit event with outcome `denied` records the refusal reason and deletion UUID
+in the same transaction. The original `allowed` event remains evidence of the
+earlier authorization. If the denial audit cannot be saved, intent cancellation
+rolls back. Hold admission and restoration are available again once cancellation
+commits. Storage failures keep the intent for retry.
