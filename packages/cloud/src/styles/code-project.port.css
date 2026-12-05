@@ -1223,6 +1223,12 @@ a.cp-rrow:hover {
 .cp-hidden-pages .cp-open {
   width: 1%;
 }
+.cp-hidden-pages .cp-path {
+  color: var(--k2-n800);
+}
+.cp-hidden-pages .cp-tact {
+  color: var(--k2-n800);
+}
 
 /* ── before the owner has Code (code-ueberall v4 `emptyPage`: `.chead` alone, `.emptyx`, `.sugg`) ── */
 .cp-head-alone {
@@ -1458,6 +1464,9 @@ a.cp-rrow:hover {
   }
   .cp-lock {
     padding: 20px 16px;
+  }
+  .cp-hidden-pages .cp-path {
+    display: none;
   }
   .cp-runs {
     display: flex;
