@@ -1941,6 +1941,31 @@ describe("Assistant on v2", () => {
               }),
             );
             expect(offEdge).toEqual([]);
+            // ... and on the baseline of its section's title, also where the description's source needs a line of its own.
+            const offBaseline = await pane.locator(".cp-sec h2 .cp-all").evaluateAll((links) =>
+              links.flatMap((link) => {
+                // An empty inline block sits with its bottom on the baseline of the line it stands in.
+                const probe = () => Object.assign(document.createElement("span"), { style: "display:inline-block;width:0;height:0" });
+                const title = link.closest("h2")!.insertBefore(probe(), link.closest("h2")!.firstChild);
+                const own = link.appendChild(probe());
+                const apart = Math.abs(title.getBoundingClientRect().top - own.getBoundingClientRect().top);
+                title.remove();
+                own.remove();
+                return apart > 1 ? [`${link.textContent}: ${apart}px`] : [];
+              }),
+            );
+            expect(offBaseline).toEqual([]);
+            // The tables stay in the main column; none runs under the side column.
+            const overflowing = await pane.locator(".cp-main .cp-tb").evaluateAll((tables) =>
+              tables.flatMap((table) => {
+                const section = table.closest<HTMLElement>(".cp-sec")!;
+                const edge = section.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(section).paddingRight);
+                return table.getBoundingClientRect().right > edge + 1
+                  ? [table.closest(".cp-sec")?.querySelector("h2")?.textContent ?? ""]
+                  : [];
+              }),
+            );
+            expect(overflowing).toEqual([]);
           }
           if (tab === "runs") {
             // The list and the chosen run each scroll in themselves; the page itself does not scroll.

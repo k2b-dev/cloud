@@ -526,8 +526,14 @@
 }
 .cp-ov .cp-sec h2 {
   margin: 0;
-  flex-wrap: wrap;
   row-gap: 2px;
+}
+/* The description's source stands in the head while there is room and gives way before "Alle Dateien ›" does. */
+.cp-ov .cp-sec h2 .cp-src {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cp-ov .cp-sec h2 .cp-c {
   font-size: 13px;
@@ -686,6 +692,22 @@
   .cp-ov .cp-ctx {
     width: 260px;
   }
+  /* The head keeps title and "Alle … ›" on one line; the description's source takes a full line under it. */
+  .cp-ov .cp-sec h2 {
+    flex-wrap: wrap;
+  }
+  .cp-ov .cp-sec h2 .cp-src {
+    order: 1;
+    flex-basis: 100%;
+    white-space: normal;
+  }
+  /* Beside the side column the tables keep name, state and deed; path, access, trigger and next run step aside. */
+  .cp-tb .cp-hp {
+    display: none;
+  }
+  .cp-tb td {
+    white-space: normal;
+  }
   .cp-og {
     display: none;
   }
@@ -700,17 +722,6 @@
   .cp-ov .cp-sec,
   .cp-ov .cp-ctx .cp-sec {
     padding: 18px 16px;
-  }
-  .cp-tb .cp-hp {
-    display: none;
-  }
-  /* The description's source takes a line of its own under the head, so "Alle Dateien ›" keeps the head's line. */
-  .cp-ov .cp-sec h2 .cp-src {
-    order: 1;
-    flex-basis: 100%;
-  }
-  .cp-tb td {
-    white-space: normal;
   }
   .cp-orr {
     grid-template-columns: 10px 96px minmax(0, 1fr) 40px;
