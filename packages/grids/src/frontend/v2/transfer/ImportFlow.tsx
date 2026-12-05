@@ -124,10 +124,17 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
   // actions that would contradict it wait too
   const [pending, setPending] = createSignal(false);
   let answer: Promise<Transfer | undefined> | undefined;
-  const settle = (call: Promise<Transfer>) => {
+  // the transfer a retry was sent for without a sure answer (none came, or a server failure): the server may have
+  // started it again, so closing reads it before it decides, and only a read or a cancel settles it
+  let doubt: string | undefined;
+  const settle = (call: Promise<Transfer>, id?: string) => {
     const settled = call.then(
       (accepted) => accepted,
-      () => undefined,
+      (error: unknown) => {
+        const status = statusOf(error);
+        if (id !== undefined && (status === 0 || status >= 500)) doubt = id;
+        return undefined;
+      },
     );
     answer = settled;
     setPending(true);
@@ -146,7 +153,13 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
     run += 1;
     upload?.abort();
   };
-  onCleanup(end);
+  // each choice of a file belongs to one picking: a later choice, closing or leaving the page drops what an earlier
+  // one still reads (the picker, the fingerprint)
+  let picking = 0;
+  onCleanup(() => {
+    end();
+    picking += 1;
+  });
 
   const watch = async (mine: number) => {
     while (mine === run) {
@@ -237,6 +250,7 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
   };
 
   const choose = async () => {
+    const mine = ++picking;
     let picked: File;
     try {
       picked = await showFileDialog({ accept: IMPORT_ACCEPT });
@@ -244,8 +258,10 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
       // the person closed the picker
       return;
     }
+    if (mine !== picking) return;
     // a file that cannot be read has no fingerprint: it starts, but no upload of another file goes on with it
     const printed = await fingerprint(picked).catch(() => undefined);
+    if (mine !== picking) return;
     const waiting = transfer();
     // after a reload the upload waits for its file: the same name, size and content go on where it stopped
     if (open() && waiting?.status === "uploading" && !file()) {
@@ -264,22 +280,40 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
     setSaid(undefined);
     setStop(undefined);
     if (!current || current.status === "uploading" || live(current)) return void send();
-    // a failed import runs again from its last checkpoint
+    // a failed or stopped import runs again from its last checkpoint
     end();
     const mine = run;
     try {
-      const again = await settle(importApi.retry(current.id));
+      const again = await settle(importApi.retry(current.id), current.id);
       if (mine !== run) return;
       setTransfer(again);
-      void watch(mine);
+      follow(mine, again);
     } catch (error) {
       if (mine !== run) return;
-      const status = statusOf(error);
-      if (status === 409) return void reconcile(mine, current.id);
-      const lost = unreachable(status);
-      if (lost) setStop(lost);
-      else setSaid(t().retryFailed);
+      const lost = unreachable(statusOf(error));
+      if (lost) return void setStop(lost);
+      // refused as out of turn, or no sure answer: what the server holds now decides
+      try {
+        const read = await importApi.read(current.id);
+        if (mine !== run) return;
+        doubt = undefined;
+        setTransfer(read);
+        if (read.status === "failed" || read.status === "cancelled") setSaid(t().retryFailed);
+        else follow(mine, read);
+      } catch (readError) {
+        if (mine !== run) return;
+        const gone = unreachable(statusOf(readError));
+        if (gone) setStop(gone);
+        else setSaid(t().retryFailed);
+      }
     }
+  };
+
+  // an import that runs again: a stopped upload goes on with its file, or waits for it; a job is followed
+  const follow = (mine: number, current: Transfer) => {
+    if (current.status !== "uploading") return void watch(mine);
+    if (file()) void send();
+    else setStop("refile");
   };
 
   /**
@@ -290,11 +324,27 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
    */
   const close = async () => {
     end();
+    picking += 1;
     setBusy(true);
     setSaid(undefined);
     const accepted = await answer;
     if (accepted) setTransfer(accepted);
-    const current = accepted ?? transfer();
+    let current = accepted ?? transfer();
+    // a retry without a sure answer may have started the job again: read it before deciding
+    if (!accepted && doubt) {
+      try {
+        current = await importApi.read(doubt);
+        doubt = undefined;
+        setTransfer(current);
+      } catch (error) {
+        if (!unreachable(statusOf(error))) {
+          setBusy(false);
+          return void setSaid(t().cancelFailed);
+        }
+        doubt = undefined;
+        current = undefined;
+      }
+    }
     if (current && live(current)) {
       let now: Transfer | undefined;
       let reachable = true;

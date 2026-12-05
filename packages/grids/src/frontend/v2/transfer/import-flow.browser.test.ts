@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import type { Page, Route } from "playwright";
 import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
 import { TRANSFER_CHUNK_BYTES, type Transfer } from "../../../v2/transfer-contracts";
@@ -56,14 +57,16 @@ type Call = { method: string; path: string; body?: unknown; bytes?: number };
 
 /**
  * The transfers API as the test answers it: the upload grows part by part, finishing queues the checks, and each read
- * after that moves one step of `steps` on. `hook` answers a call itself first (a failure, a held request).
+ * after that moves one step of `steps` on. `hook` answers a call itself first (a failure, a held request), or returns
+ * the transfer as the call leaves it. `lose` makes the server do a call and then lose its answer.
  */
 const transfers = async (
   tab: Page,
   opts: {
     start?: Transfer;
     steps?: Partial<Transfer>[];
-    hook?: (call: Call, route: Route) => Promise<boolean> | boolean;
+    hook?: (call: Call, route: Route) => Promise<boolean | Transfer> | boolean | Transfer;
+    lose?: (call: Call) => Promise<boolean> | boolean;
   } = {},
 ) => {
   const calls: Call[] = [];
@@ -77,8 +80,10 @@ const transfers = async (
     if (request.method() === "PUT") call.bytes = request.postDataBuffer()?.byteLength || undefined;
     else if (request.method() === "POST" && path === "") call.body = request.postDataJSON() as unknown;
     calls.push(call);
-    if (opts.hook && (await opts.hook(call, route))) return;
-    if (call.method === "POST" && path === "") current = current ?? transferOf();
+    const hooked = opts.hook ? await opts.hook(call, route) : false;
+    if (hooked === true) return;
+    if (hooked) current = hooked;
+    else if (call.method === "POST" && path === "") current = current ?? transferOf();
     else if (call.method === "PUT" && current) {
       const bytes = current.bytes + (call.bytes ?? Math.min(TRANSFER_CHUNK_BYTES, (current.expectedBytes ?? 0) - current.bytes));
       current = { ...current, bytes, nextPart: current.nextPart + 1 };
@@ -90,12 +95,64 @@ const transfers = async (
       if (step) current = { ...current, ...step };
     }
     if (!current) return route.fulfill({ status: 404, json: { error: "Not found" } });
+    if (opts.lose && (await opts.lose(call))) return route.abort("connectionreset");
     return route.fulfill({ status: 200, json: current });
   });
   return calls;
 };
 
+/** A promise the test lets go when it is ready. */
+const gate = () => {
+  let release: () => void = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+};
+
+/**
+ * Holds the hash of every file's fingerprint in the page until `release`: the page then reads a chosen file for as
+ * long as the test wants. `digested` counts the hashes that finished.
+ */
+const holdFingerprint = async (tab: Page, here = true) => {
+  const patch = () => {
+    let release: () => void = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const state = { release, digested: 0 };
+    Object.assign(window, { __k2Fingerprint: state });
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    Object.defineProperty(crypto.subtle, "digest", {
+      configurable: true,
+      value: async (...args: Parameters<SubtleCrypto["digest"]>) => {
+        await waiting;
+        const hash = await digest(...args);
+        state.digested += 1;
+        return hash;
+      },
+    });
+  };
+  await tab.addInitScript(patch);
+  if (here) await tab.evaluate(patch);
+  type Held = { __k2Fingerprint: { release: () => void; digested: number } };
+  return {
+    release: () => tab.evaluate(() => (window as unknown as Held).__k2Fingerprint.release()),
+    digested: () => tab.waitForFunction(() => (window as unknown as Held).__k2Fingerprint.digested > 0),
+  };
+};
+
+/** The fingerprint the page takes of `bytes`: SHA-256 of its size and its first, middle and last 64 KiB. */
+const printOf = (bytes: Buffer) => {
+  const sample = 64 * 1024;
+  const hash = createHash("sha256").update(String(bytes.length));
+  for (const from of [0, Math.max(0, Math.floor(bytes.length / 2) - sample / 2), Math.max(0, bytes.length - sample)])
+    hash.update(bytes.subarray(from, from + sample));
+  return hash.digest("hex").slice(0, 32);
+};
+
 const RUNNING: Partial<Transfer> = { status: "running", checks: [{ code: "is-base", state: "running" }] };
+// the checks with the counts the job reports, so the dialog measures its rows with the words it really shows
 const CHECKED: Partial<Transfer> = {
   status: "running",
   checks: [
@@ -724,4 +781,122 @@ describe("Grids v2 › a new base from a file", () => {
       }
     }
   }, 60_000);
+
+  test("a retry the server took without its answer arriving: closing reads the job and stops it", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      const answer = gate();
+      const calls = await transfers(tab, {
+        steps: [{ status: "failed", error: "transfer_failed", checks: [{ code: "is-base", state: "failed" }] }, RUNNING],
+        // the server starts the job again, then its answer is lost
+        lose: async (call) => {
+          if (!call.path.endsWith("/retry")) return false;
+          await answer.promise;
+          return true;
+        },
+      });
+      await pick(tab, fromCard(tab));
+      const box = tab.getByRole("dialog", { name: "Import abgebrochen" });
+      await box.getByRole("button", { name: "Erneut versuchen" }).click();
+      await box.getByRole("button", { name: "Schließen" }).first().click();
+      answer.release();
+      // the dialog shows the job it read under its running title until the cancel answers, then closes
+      await tab.getByRole("dialog").waitFor({ state: "hidden" });
+      expect(calls.filter((call) => call.path.endsWith("/retry")).length).toBe(1);
+      // the job the retry started does not stay behind
+      expect(calls.filter((call) => call.path.endsWith("/cancel")).length).toBe(1);
+      expect(new URL(tab.url()).searchParams.get("import")).toBeNull();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a retry that answers with the upload again goes on with the file, or waits for it", async () => {
+    const bytes = fileBytes(SIZE);
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      // a stopped upload, opened from its address: the server takes it up again where its parts end
+      const stopped = transferOf({ status: "cancelled", bytes: TRANSFER_CHUNK_BYTES, nextPart: 1 });
+      let retried = false;
+      const calls = await transfers(tab, {
+        start: stopped,
+        steps: [READY],
+        hook: (call) => {
+          if (call.path.endsWith("/retry")) {
+            retried = true;
+            return transferOf({ bytes: TRANSFER_CHUNK_BYTES, nextPart: 1 });
+          }
+          // until the retry, a read finds it stopped
+          return !retried && call.method === "GET" ? stopped : false;
+        },
+      });
+      await tab.goto(`${origin}/app/grids/v2?import=${ID}&file=${printOf(bytes)}`);
+      const failed = tab.getByRole("dialog", { name: "Import abgebrochen" });
+      await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+      const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await box.getByRole("status").getByText(`Wähle „${FILE}“ noch einmal, damit Grids weiter hochlädt.`).waitFor();
+      await pick(tab, () => box.getByRole("button", { name: "Datei wählen" }).click());
+      await box.getByRole("button", { name: "Base öffnen" }).and(tab.locator(":enabled")).waitFor();
+      expect(calls.filter((call) => call.method === "PUT").map((call) => call.path)).toEqual([`/${ID}/chunks/1`, `/${ID}/chunks/2`]);
+      expect(calls.filter((call) => call.path.endsWith("/finish")).length).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("closing while the chosen file is still read for the upload that waits drops the file", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      let dropped = false;
+      const calls = await transfers(tab, {
+        hook: async (call, route) => {
+          if (call.method !== "PUT" || !call.path.endsWith("/chunks/1") || dropped) return false;
+          dropped = true;
+          await route.abort("connectionreset");
+          return true;
+        },
+      });
+      await pick(tab, fromCard(tab));
+      const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await box.getByRole("status").getByText("Die Verbindung brach ab.", { exact: false }).waitFor();
+      // from the reload on, reading a file waits until the test lets it go
+      const reading = await holdFingerprint(tab, false);
+      await tab.reload();
+      await box.getByRole("status").getByText(`Wähle „${FILE}“ noch einmal`, { exact: false }).waitFor();
+      await pick(tab, () => box.getByRole("button", { name: "Datei wählen" }).click());
+      await box.getByRole("button", { name: "Abbrechen" }).click();
+      await box.waitFor({ state: "hidden" });
+      await reading.release();
+      await reading.digested();
+      await settled(tab);
+      // the file read too late neither opens the dialog again nor starts another transfer
+      expect(await box.count()).toBe(0);
+      expect(calls.filter((call) => call.method === "POST" && call.path === "").length).toBe(1);
+      expect(calls.filter((call) => call.method === "PUT").length).toBe(2);
+      expect(new URL(tab.url()).searchParams.get("import")).toBeNull();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("leaving the page while a chosen file is still read starts nothing", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      const calls = await transfers(tab);
+      const reading = await holdFingerprint(tab);
+      await pick(tab, fromCard(tab));
+      await tab.evaluate(() => (window as unknown as { __k2GridsDispose: () => void }).__k2GridsDispose());
+      await reading.release();
+      await reading.digested();
+      await settled(tab);
+      expect(calls.length).toBe(0);
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
 });
