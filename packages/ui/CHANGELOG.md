@@ -1,5 +1,91 @@
 # Changelog
 
+## [0.69.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.68.0...npm-ui-v0.69.0) (2026-12-05)
+
+
+### Features
+
+* **grids:** choice options carry a colour from the platform palette ([#5526](https://github.com/k2b-dev/cloud/issues/5526)) ([57b3a4f](https://github.com/k2b-dev/cloud/commit/57b3a4f99b91914135b292c3e5b7c47d4963eb6c))
+* **grids:** tiles grouped by a choice stand as a board, and a card moves through the record's own change ([#5644](https://github.com/k2b-dev/cloud/issues/5644)) ([30bfa17](https://github.com/k2b-dev/cloud/commit/30bfa17b6e4db3c0a281ae9a3fd815a564839630))
+* **stdlib:** isComposingKey keeps Enter from submitting during an input method's composition ([#5536](https://github.com/k2b-dev/cloud/issues/5536)) ([f5a9981](https://github.com/k2b-dev/cloud/commit/f5a99812bd6339b90f76f127bd76741bfcf30f40))
+* **ui:** a bad notice that stands on load can stay unannounced ([#5554](https://github.com/k2b-dev/cloud/issues/5554)) ([64b5c95](https://github.com/k2b-dev/cloud/commit/64b5c95fccfaaed4bd3a417b4c35a3ac2824e686))
+* **ui:** a dialog on the phone ends in the phone's foot, its main action taking the room ([#5609](https://github.com/k2b-dev/cloud/issues/5609)) ([8dcafc3](https://github.com/k2b-dev/cloud/commit/8dcafc36269f059d248e3d886e96396c59005f5c))
+* **ui:** a disabled action can say why, and a disabled floating main action stays opaque ([#5565](https://github.com/k2b-dev/cloud/issues/5565)) ([ff9aee0](https://github.com/k2b-dev/cloud/commit/ff9aee0a5e40c56653be21808f1047575219bde0))
+* **ui:** a list the keyboard walks, in levels and with a choice ([#5612](https://github.com/k2b-dev/cloud/issues/5612)) ([a39c328](https://github.com/k2b-dev/cloud/commit/a39c328b8878dae02c461792b7786a30ef4d02ec))
+* **ui:** a named data palette, light and dark, that ColorInput names in the page's language ([#5527](https://github.com/k2b-dev/cloud/issues/5527)) ([26ccf8b](https://github.com/k2b-dev/cloud/commit/26ccf8bdab036465b8bb0d3c653b7fa3ea0405fc))
+* **ui:** a neutral notice for words that are no warning ([#5553](https://github.com/k2b-dev/cloud/issues/5553)) ([f1f07e8](https://github.com/k2b-dev/cloud/commit/f1f07e814024f9bef73472b21d39853473e6de9a))
+* **ui:** a Pane foot can stand on the phone only, for a main action in the head on a wide screen ([#5604](https://github.com/k2b-dev/cloud/issues/5604)) ([899677c](https://github.com/k2b-dev/cloud/commit/899677cfb3fc361d216c34e34ea657803c0c4152))
+* **ui:** a Pane foot ends a form, and the app marks the one that stands fixed on the phone ([#5518](https://github.com/k2b-dev/cloud/issues/5518)) ([b9ca472](https://github.com/k2b-dev/cloud/commit/b9ca4729ef876775243cc3db9579ac8a9257e4b9))
+* **ui:** a record's head pages through the list it was opened from ([#5579](https://github.com/k2b-dev/cloud/issues/5579)) ([9df4377](https://github.com/k2b-dev/cloud/commit/9df43779bb9117794ee2c75345f264f1680a644f))
+* **ui:** a row of a calculation in Facts carries its sign ([#5569](https://github.com/k2b-dev/cloud/issues/5569)) ([fabd1a6](https://github.com/k2b-dev/cloud/commit/fabd1a6c23fe4490ae4a35de6a8667a296b8a41f))
+* **ui:** a search's hits can be marked in a row's words ([#5556](https://github.com/k2b-dev/cloud/issues/5556)) ([0a5dd1d](https://github.com/k2b-dev/cloud/commit/0a5dd1d397513c3ecb6e0c65501c5bc5830f2d11))
+* **ui:** a short form's labels stand in one column beside their controls ([#5624](https://github.com/k2b-dev/cloud/issues/5624)) ([d1d494c](https://github.com/k2b-dev/cloud/commit/d1d494ce4391a0e8325bbcc1f0e7936a2fdba866))
+* **ui:** a status row names its column's keys at its end, and a touch screen does not show them ([#5654](https://github.com/k2b-dev/cloud/issues/5654)) ([04ee2ab](https://github.com/k2b-dev/cloud/commit/04ee2ab28c013299d7fb0981e74321e1ad886b4c))
+* **ui:** a table row unfolds in place and keeps its place on the screen ([#5545](https://github.com/k2b-dev/cloud/issues/5545)) ([e26c0db](https://github.com/k2b-dev/cloud/commit/e26c0dba90d240cbf32607c742384b3157bacd7e))
+* **ui:** a table row's deeds open from its "…", a right-click, a long press and their keys ([#5514](https://github.com/k2b-dev/cloud/issues/5514)) ([0ffdae7](https://github.com/k2b-dev/cloud/commit/0ffdae77962ced693983ad12b8132ba00253e020))
+* **ui:** a v2 Combobox suggests while a person types free text ([#5614](https://github.com/k2b-dev/cloud/issues/5614)) ([f3e3f88](https://github.com/k2b-dev/cloud/commit/f3e3f889fc97c4838ebf2665e5d23638de76cd99))
+* **ui:** a v2 menu entry can stand apart in a palette colour, its words included ([#5683](https://github.com/k2b-dev/cloud/issues/5683)) ([1152cc4](https://github.com/k2b-dev/cloud/commit/1152cc45861dd3483dff035b65fc701bf74f508b))
+* **ui:** a way's steps can be done in part, end early with their reason, and link their document ([#5573](https://github.com/k2b-dev/cloud/issues/5573)) ([7109bae](https://github.com/k2b-dev/cloud/commit/7109bae88ebd51c98b488542847a962440785314))
+* **ui:** an Inline can wrap, so the people picker keeps its add button inside a narrow field ([#5550](https://github.com/k2b-dev/cloud/issues/5550)) ([dcdaa14](https://github.com/k2b-dev/cloud/commit/dcdaa148ce5df968bac1f30a1ac628006d01ddf8))
+* **ui:** figures show a bar while their values load ([#5578](https://github.com/k2b-dev/cloud/issues/5578)) ([0b14bae](https://github.com/k2b-dev/cloud/commit/0b14bae73ef1fe6a53569dbcc0829dbc4bb5109d))
+* **ui:** on the phone, a page's one "…" stands in the shell's bar and opens the head's own menu ([#5638](https://github.com/k2b-dev/cloud/issues/5638)) ([dc0edc7](https://github.com/k2b-dev/cloud/commit/dc0edc7bc2b5b86086eb2da2e1c1529bfdb80a4f))
+* **ui:** popups register their custom properties in the page head, so WebKit restyles a page once after its islands mount ([#5677](https://github.com/k2b-dev/cloud/issues/5677)) ([4a2f2c6](https://github.com/k2b-dev/cloud/commit/4a2f2c676d81668e9bf000f3b83aa1f78179d64c))
+* **ui:** the one amount of a dialog stands large in its field ([#5555](https://github.com/k2b-dev/cloud/issues/5555)) ([705bd5e](https://github.com/k2b-dev/cloud/commit/705bd5e62f83dee5a1db368ba955b600523e280f))
+* **ui:** toasts stand above a column's bottom bar on a wide screen ([#5622](https://github.com/k2b-dev/cloud/issues/5622)) ([9aa61a7](https://github.com/k2b-dev/cloud/commit/9aa61a7c7abd787395afaa037cfb950e1c14150a))
+* **ui:** toasts take the app's colour like the floating bars, error toasts stay dark ([#5597](https://github.com/k2b-dev/cloud/issues/5597)) ([17bcf5e](https://github.com/k2b-dev/cloud/commit/17bcf5e53dc052a9e27701106ce85a277806cdf5))
+* **ui:** toasts, floating bars and the search dialog sit on whole pixels, and the layout measurement reports boxes that do not ([#5611](https://github.com/k2b-dev/cloud/issues/5611)) ([ed973bf](https://github.com/k2b-dev/cloud/commit/ed973bff127d3613a82189680b5a35e7e8242be7))
+* **ui:** v2 has a CodeField for code and queries that the app draws ([#5669](https://github.com/k2b-dev/cloud/issues/5669)) ([baeeb05](https://github.com/k2b-dev/cloud/commit/baeeb05d53e4641b22698c61d2f4e12c6a700abd))
+* **ui:** v2 shortcuts show as keycaps, also at a menu entry's end ([#4220](https://github.com/k2b-dev/cloud/issues/4220)) ([058baf6](https://github.com/k2b-dev/cloud/commit/058baf689e3763fd05c692359b9c9231bd699d3c))
+* **ui:** v2 steps show a run's failed and skipped steps with their times, going down ([#4673](https://github.com/k2b-dev/cloud/issues/4673)) ([acd1aa7](https://github.com/k2b-dev/cloud/commit/acd1aa7d76c73514df93f78f4db3b9da4a75bc80))
+* **ui:** v2 VisuallyHidden holds words for assistive technology only ([#5535](https://github.com/k2b-dev/cloud/issues/5535)) ([35b18e5](https://github.com/k2b-dev/cloud/commit/35b18e54025e3c1a40325ece42654da7167d0ed2))
+
+
+### Bug Fixes
+
+* **chat:** a back link, a jump to new messages and a quote make no memo outside an owner ([#5596](https://github.com/k2b-dev/cloud/issues/5596)) ([921f4bb](https://github.com/k2b-dev/cloud/commit/921f4bbad9346be27b8f53a64cdbc6ebe2ae1a6d))
+* **cloud:** the approval card makes no memo outside an owner when a press answers or opens the proposal ([#5587](https://github.com/k2b-dev/cloud/issues/5587)) ([afc3d3a](https://github.com/k2b-dev/cloud/commit/afc3d3a9f3688521d2e481adae2dd091c266013e))
+* **ui:** a CodeField keeps its mono face where the host gives every element a face ([#5681](https://github.com/k2b-dev/cloud/issues/5681)) ([17e28fd](https://github.com/k2b-dev/cloud/commit/17e28fd191cae3e84bf30ed2b93aa9abf2d20951))
+* **ui:** a dialog's long status takes a line of its own, and a changing status moves nothing ([#5591](https://github.com/k2b-dev/cloud/issues/5591)) ([5113df2](https://github.com/k2b-dev/cloud/commit/5113df21ea146a0440b103cebb60282d598bb4fb))
+* **ui:** a group head without an icon starts its title on the text edge, and one without meta stands on one line ([#5634](https://github.com/k2b-dev/cloud/issues/5634)) ([5dfbb77](https://github.com/k2b-dev/cloud/commit/5dfbb77f8610713952b93460b967c94e21635352))
+* **ui:** a hosted workspace hands its menu button and search to the host's bar exactly where that bar shows ([#5617](https://github.com/k2b-dev/cloud/issues/5617)) ([5ea8dc2](https://github.com/k2b-dev/cloud/commit/5ea8dc256b217919e8b45286df727fc600ad558d))
+* **ui:** a notice's words are one size in every tone ([#5577](https://github.com/k2b-dev/cloud/issues/5577)) ([eb7d5c4](https://github.com/k2b-dev/cloud/commit/eb7d5c42ddc37afc66c1be7838b69c787540205d))
+* **ui:** a phone menu panel's entry keeps the focus while the panel slides out ([#5671](https://github.com/k2b-dev/cloud/issues/5671)) ([ab2ce30](https://github.com/k2b-dev/cloud/commit/ab2ce305360a516dcbef45d3b01c0ca1518ec59e))
+* **ui:** a record's head shows every fact it is given, more than four wrap ([#5517](https://github.com/k2b-dev/cloud/issues/5517)) ([44a7613](https://github.com/k2b-dev/cloud/commit/44a76138becbb17ff554176467fdc2813c8f3049))
+* **ui:** a reserving notice row holds its height from its first render, not from its first frame ([#5568](https://github.com/k2b-dev/cloud/issues/5568)) ([09c69f4](https://github.com/k2b-dev/cloud/commit/09c69f40340c1350b3cfab55f14fba30def892d7))
+* **ui:** a row's "…" gives a finger 44 px within the row, and a link in a cut row line keeps its focus ring ([#5623](https://github.com/k2b-dev/cloud/issues/5623)) ([1aed3b2](https://github.com/k2b-dev/cloud/commit/1aed3b24eb27381626b8183767c085606755d280))
+* **ui:** a side figure's value breaks between its words in a phone column ([#5561](https://github.com/k2b-dev/cloud/issues/5561)) ([2e4fc2f](https://github.com/k2b-dev/cloud/commit/2e4fc2f2094b869cee984cf5b348b8182b4ec114))
+* **ui:** a v2 list that walks with the keyboard takes the focus itself and hands it to its row ([#5657](https://github.com/k2b-dev/cloud/issues/5657)) ([2cbc03f](https://github.com/k2b-dev/cloud/commit/2cbc03f46f836184d5eda09073ab654338271635))
+* **ui:** a v2 table tree takes the focus itself and hands it to its row ([#5658](https://github.com/k2b-dev/cloud/issues/5658)) ([5cc5234](https://github.com/k2b-dev/cloud/commit/5cc52348a50973f3cb5821f91653333917d99cbe))
+* **ui:** a workspace's main action stands beside the drawer's button while its sidebar is a drawer ([#5645](https://github.com/k2b-dev/cloud/issues/5645)) ([dad3ce2](https://github.com/k2b-dev/cloud/commit/dad3ce2a4784dc6b86925120cbb07597368a0938))
+* **ui:** every app's browser test fails on a memo made outside an owner ([#5480](https://github.com/k2b-dev/cloud/issues/5480)) ([8db0574](https://github.com/k2b-dev/cloud/commit/8db0574a8af85fb19fd56a170829d6c38a3d162b))
+* **ui:** fields in an app's own grid keep their controls on one line ([#5558](https://github.com/k2b-dev/cloud/issues/5558)) ([6539317](https://github.com/k2b-dev/cloud/commit/6539317a5362440e01f990bd6ad04dddec6803ac))
+* **ui:** on the phone a record's name takes two lines before it ends in "…" ([#5537](https://github.com/k2b-dev/cloud/issues/5537)) ([17bedf1](https://github.com/k2b-dev/cloud/commit/17bedf1fe54d8a34c3a670912f8ece95f6f7e91f))
+* **ui:** section and group head actions with items open their menu ([#5567](https://github.com/k2b-dev/cloud/issues/5567)) ([2cfd269](https://github.com/k2b-dev/cloud/commit/2cfd269c0955e2bccbbb137650e1424606f9386c))
+* **ui:** set filters keep a row of their own under a v2 head on every width ([#5593](https://github.com/k2b-dev/cloud/issues/5593)) ([1ea4526](https://github.com/k2b-dev/cloud/commit/1ea4526bd48d079e891afe7f280e13912271e9fe))
+* **ui:** the focus of a row that goes away moves to the same deed of its neighbour ([#5538](https://github.com/k2b-dev/cloud/issues/5538)) ([4aca957](https://github.com/k2b-dev/cloud/commit/4aca957b08707182cf43ed34947124e6d65cbf96))
+* **ui:** the unsaved bar keeps its count whole on the narrowest phones ([#5510](https://github.com/k2b-dev/cloud/issues/5510)) ([ec1c5c9](https://github.com/k2b-dev/cloud/commit/ec1c5c9b1d93748b86457f9ccef6aae3d317605e))
+* **ui:** the WebKit style-cost limit of the shipped v2.css comes from CI's runners ([#5651](https://github.com/k2b-dev/cloud/issues/5651)) ([3dcd000](https://github.com/k2b-dev/cloud/commit/3dcd00089730db8cdeb36523420c9ba11f55f37f))
+* **ui:** v1 menus, toolbars and filter chips make no memo outside an owner when pressed or resized ([#5566](https://github.com/k2b-dev/cloud/issues/5566)) ([7cd3882](https://github.com/k2b-dev/cloud/commit/7cd3882806e435f34e9fec8aaed302c4882bd242))
+
+
+### Performance Improvements
+
+* **ui:** a v2 list lays its page out once as it goes live, so Mail v2 boots faster ([#5629](https://github.com/k2b-dev/cloud/issues/5629)) ([d3e4f76](https://github.com/k2b-dev/cloud/commit/d3e4f76d6533dcc85dea1cd2e53588a6cb226de4))
+* **ui:** floating bars name each scope root by its class ([#5646](https://github.com/k2b-dev/cloud/issues/5646)) ([f4d0682](https://github.com/k2b-dev/cloud/commit/f4d068210171e3238f6d4723843fc58245788861))
+* **ui:** head rules name each filter bar part and each start in a :has() argument of its own, which WebKit can key ([#5656](https://github.com/k2b-dev/cloud/issues/5656)) ([04e0ec6](https://github.com/k2b-dev/cloud/commit/04e0ec61d7dd62a1393d1b60672d2000b99efe48))
+* **ui:** rules that ask whether a row's own lead holds anything name each part it can hold, which WebKit can key ([#5659](https://github.com/k2b-dev/cloud/issues/5659)) ([4c1ab79](https://github.com/k2b-dev/cloud/commit/4c1ab79a5e58c301e228070a7f1add8e6ac0395a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.38.0 to 0.39.0
+  * devDependencies
+    * @k2b/ssr bumped from 0.24.0 to 0.24.1
+  * peerDependencies
+    * @k2b/ssr bumped from ^0.12.0 || ^0.13.0 || ^0.14.0 || ^0.15.0 || ^0.16.0 || ^0.17.0 || ^0.18.0 || ^0.19.0 || ^0.20.0 || ^0.21.0 || ^0.22.0 || ^0.23.0 || ^0.24.0 to ^0.24.1
+
 ## [0.68.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.67.0...npm-ui-v0.68.0) (2026-12-04)
 
 
