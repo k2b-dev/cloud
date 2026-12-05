@@ -183,9 +183,10 @@ for (const code of ["empty", "no-access", "error"] as const)
       expect(words).toContain("Postfach Kontakt · kontakt@druckerei.example");
       // an opened entry and an opened run keep their place
       expect(render({ locale: "de", tab: "history", code, history: "eintrag" })).toMatch(/data-kind="entry"[^>]*aria-expanded="true"/);
-      expect(text(render({ locale: "de", tab: "history", code, history: "lauf" }))).toContain(
-        "move: Den Ordner „Rechnungen 2025“ gibt es nicht mehr.",
-      );
+      // the opened run: its row says so, and its step list stands only in the details
+      const run = render({ locale: "de", tab: "history", code, history: "lauf" });
+      expect(run).toMatch(/data-kind="run"[^>]*aria-expanded="true"/);
+      expect(text(run)).toContain("2 Schritte");
     });
 
     test("the plain address shows the Code's notice and keeps the tab to the retired rules", () => {
