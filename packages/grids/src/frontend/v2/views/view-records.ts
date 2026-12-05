@@ -1,10 +1,11 @@
 import type { Row } from "../../../engine/base";
 import { type Field, scaleOf, type Table } from "../../../engine/model";
+import { baseColor } from "../bases/identity";
 import { type CalendarEntry, dayOf } from "../calendar/calendar-model";
 import { decimalText } from "../exact";
 import { fileHref } from "../file-href";
 import { v2Paths } from "../paths";
-import { fileName } from "../record-values";
+import { choiceTone, fileName } from "../record-values";
 import type { TileRecord } from "../tiles/tiles-model";
 import type { V2Display } from "./view-model";
 import { momentOf } from "./week";
@@ -143,10 +144,16 @@ export const choiceColor = (f: Field | undefined, value: unknown) => {
   return index < 0 ? NO_CHOICE : CHOICE_COLORS[index % CHOICE_COLORS.length]!;
 };
 
+/**
+ * The colour a calendar entry of a choice's option stands in: the option's own colour (the field's `colors`, the same
+ * as its chip), as the hex of its tone because the calendar draws hex; grey without one.
+ */
+const entryColor = (f: Field | undefined, value: unknown) => baseColor((f && choiceTone(f, value)) || "") ?? NO_CHOICE;
+
 /** "Farbe nach": what each colour of the calendar stands for, in the choice's order. */
 export const legendOf = (ctx: Pick<RecordsContext, "table" | "display">) => {
   const f = fieldOf(ctx.table, ctx.display.calendar.color);
-  return f?.type === "select" ? f.options.map((option) => ({ label: option, color: choiceColor(f, option) })) : [];
+  return f?.type === "select" ? f.options.map((option) => ({ label: option, color: entryColor(f, option) })) : [];
 };
 
 /**
@@ -175,7 +182,7 @@ export function entryOf(row: Row, ctx: RecordsContext): CalendarEntry | null {
     id: String(row.id),
     title: titleOf(row, ctx),
     meta,
-    color: choiceColor(colorField, colorField ? row[colorField.name] : null),
+    color: entryColor(colorField, colorField ? row[colorField.name] : null),
     start: begin,
     ...(end ? { end } : {}),
     ...(allDay ? { allDay } : {}),
