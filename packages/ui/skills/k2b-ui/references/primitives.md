@@ -749,6 +749,11 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 
+A table ported from a mockup keeps its own `<table>` markup and puts `VirtualTableBody` where its `<tbody>` stood: the same
+engine, `items`, `rowKey`, `columns`, `estimate(item)` in px (drawn rows are measured), `restoreKey`, and `row={(item, index) => <tr>…</tr>}`
+(exactly one `<tr>`; a group head is an item of its own). The table needs `table-layout: fixed` with widths on its head cells and no
+vertical `border-spacing`. Loading more stays the app's: its "N more" row goes in a second `<tbody>`.
+
 Table selection covers loaded rows only; selecting all loaded rows leaves a mixed header while another page exists.
 
 Both take `paging`, the structural slice `Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">`
