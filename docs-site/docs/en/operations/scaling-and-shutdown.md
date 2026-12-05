@@ -5,7 +5,7 @@ section: Operations
 order: 1150
 description: Run multiple application instances and shut them down without losing work.
 tags: [scaling, lifecycle, shutdown]
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 # Scaling and shutdown
@@ -14,14 +14,23 @@ Cloud can run multiple replicas behind one stable service address. Cloud
 registers one logical entry per application ID, and the gateway routes to that
 service address.
 
-Each gateway process sticks to one resolved address per service name. Behind
-Docker Compose DNS with several A records, one gateway sends all its traffic to
-one replica; the other replicas get traffic only from other gateway processes.
-A per-connection balancer, such as a Kubernetes ClusterIP service through
-kube-proxy, is expected to spread connections between replicas. Cloud has
-measured the Docker Compose behavior, not the ClusterIP behavior. When the
-replica a gateway uses stops, the gateway's next requests reach another
-replica.
+For HTTP requests, the gateway resolves the service hostname on each request
+and rotates between the returned addresses. It connects to the selected address
+while preserving the service's HTTP Host and HTTPS certificate identity. This
+avoids Bun's HTTP address cache retaining a stopped Docker replica. A service
+that returns one virtual address, such as a Kubernetes ClusterIP, still owns
+the distribution behind that address; Cloud has tested Docker DNS, not ClusterIP.
+
+A DNS lookup has a ten-second budget and ends when the client disconnects.
+After a refused or unreachable connection, a bodyless idempotent request may
+make one fresh lookup and one attempt at a different address. POST, PATCH,
+streamed uploads, peer resets, timeouts and HTTP error responses are not
+retried. Existing request deadlines cover both attempts.
+
+Publish only ready replicas in service DNS and remove retiring addresses
+before stopping them. Drain accepted work before termination: a request that
+already reached a stopping process or a response stream can still fail.
+Established WebSockets remain attached to their replica.
 
 The nightly [scale acceptance](/en/docs/contributing/testing#scale-acceptance)
 runs Core, Mail, Chat, and Notebooks with two replicas each in a disposable
