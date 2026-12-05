@@ -125,13 +125,18 @@ export default function TableScreen(props: TableScreenProps) {
     if (held && held.key === placeOf(shown) && held.rows > 0) setWanted(held.rows);
   };
   if (!isServer) readBack(first().shown);
-  // once the list state's first page stands: the rows it held, in one request after it; then the body comes back
+  // once the list state's first page stands: the rows it held, after it, in requests of at most `PAGE_MAX` one after
+  // the other (one for up to that many), until they stand or none follow; then the body comes back. A failed request
+  // or one that brought nothing ends it: the table shows what it has, with its "N weitere".
   createEffect(() => {
     const target = wanted();
     if (target === undefined || records.loading() || records.loadingMore() || first().shown !== shownOf(state())) return;
     untrack(() => {
-      if (rows().length < target && pages().at(-1)?.next) void records.loadMore().finally(() => setWanted(undefined));
-      else setWanted(undefined);
+      if (records.error() || rows().length >= target || !pages().at(-1)?.next) return setWanted(undefined);
+      const before = rows().length;
+      void records.loadMore().then(() => {
+        if (untrack(rows).length === before) setWanted(undefined);
+      });
     });
   });
   // the history entry keeps how many rows the list holds now, beside the place the body keeps under the same key

@@ -116,6 +116,8 @@ export type VirtualOptions = {
   restoreKey: string;
 };
 
+/** The keys that scroll a view: pressed while a stored place waits for its rows, they give it up. */
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 /** Session storage of the places: one entry per `restoreKey`, and the keys from the oldest to the latest. */
 const PLACES = "k2-virtual";
 /**
@@ -453,16 +455,29 @@ export const useVirtualRows = (options: {
         if (target === window) scroller?.dispatchEvent(new Event("scroll"));
         schedule();
       };
+      // Someone scrolls on their own (wheel, touch, keys) while a stored place still waits for its rows: the place is
+      // given up, so the view stays where they scrolled, and the rows still load.
+      const abandon = () => {
+        if (restore()) setRestore(undefined);
+      };
+      const keyed = (event: KeyboardEvent) => {
+        const at = event.target;
+        if (SCROLL_KEYS.has(event.key) && scroller && at instanceof Node && (scroller.contains(at) || at === document.body)) abandon();
+      };
       const connect = (next: HTMLElement) => {
         if (next === scroller) return;
         disconnect?.();
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
+        target?.removeEventListener("wheel", abandon);
+        target?.removeEventListener("touchmove", abandon);
         scroller = next;
         target = next === document.documentElement ? window : next;
         disconnect = core?.connect(next);
         target.addEventListener("scroll", onScroll, { passive: true });
         target.addEventListener("scrollend", save);
+        target.addEventListener("wheel", abandon, { passive: true });
+        target.addEventListener("touchmove", abandon, { passive: true });
       };
       const place = () => {
         const shown = root.getClientRects().length > 0;
@@ -546,6 +561,7 @@ export const useVirtualRows = (options: {
       // on the document: the focus in a row's popup at the page's end is outside the list
       document.addEventListener("focusin", focusIn);
       document.addEventListener("focusout", focusOut);
+      document.addEventListener("keydown", keyed);
       onCleanup(() => {
         recycleVersion++;
         retainedFocus = undefined;
@@ -560,11 +576,14 @@ export const useVirtualRows = (options: {
         stop?.();
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
+        target?.removeEventListener("wheel", abandon);
+        target?.removeEventListener("touchmove", abandon);
         window.removeEventListener("pagehide", save);
         window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
         document.removeEventListener("focusin", focusIn);
         document.removeEventListener("focusout", focusOut);
+        document.removeEventListener("keydown", keyed);
         core = undefined;
         scroller = undefined;
       });

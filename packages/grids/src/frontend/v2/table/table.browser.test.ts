@@ -745,6 +745,73 @@ describe("Tabelle", () => {
     }
   }, 90_000);
 
+  test("a reload reads more rows than one request may again, in requests one after the other, and keeps their number", async () => {
+    // 1,250 rows held: past the server's page of 100, at most 1,000 in one request, so two follow each other
+    const own = await werkstattEngine();
+    const before = (await tablePage(own.engine, "kunden", { limit: 1 })).matching;
+    for (let n = before; n < 1300; n++) await own.engine.insert({ id: "account:anna" }, "kunden", { name: `Kunde ${n}` });
+    const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden", wide, own.engine);
+    try {
+      await tab.waitForFunction(() => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === 100);
+      await tab.evaluate(() => {
+        const state = history.state as { gridsTable: { key: string; rows: number } };
+        history.replaceState({ ...state, gridsTable: { ...state.gridsTable, rows: 1250 } }, "");
+      });
+      const asked: Record<string, unknown>[] = [];
+      tab.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/query")) asked.push(request.postDataJSON());
+      });
+      await tab.reload();
+      await tab.waitForFunction(() => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === 1250);
+      expect(asked.map((body) => body.limit)).toEqual([1000, 150]);
+      expect(await held(tab)).toBe(1250);
+      expect(await tab.evaluate(() => (history.state as { gridsTable: { rows: number } }).gridsTable.rows)).toBe(1250);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
+
+  test("a place still waiting for its rows gives way to a scroll of one's own, and the rows still load", async () => {
+    const { context, tab, errors } = await open(ALLE);
+    try {
+      await tab.getByRole("button", { name: "114 weitere" }).click();
+      await tab.getByRole("button", { name: "14 weitere" }).click();
+      await tab.getByRole("button", { name: / weitere$/ }).waitFor({ state: "detached" });
+      await table(tab).evaluate((element) => {
+        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 150 * 44;
+      });
+      await settled(tab);
+      // the rows a reload reads again wait until the test lets them through
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route("**/query", async (route) => {
+        await gate;
+        await route.fallback();
+      });
+      await tab.reload();
+      await settled(tab);
+      // a scroll of one's own while they wait
+      await table(tab).hover();
+      await tab.mouse.wheel(0, 1200);
+      await settled(tab);
+      const scrolled = (await place(tab)).offset;
+      expect(scrolled).toBeGreaterThan(600);
+      expect(scrolled).toBeLessThan(3000);
+      release();
+      await tab.getByRole("button", { name: / weitere$/ }).waitFor({ state: "detached" });
+      await settled(tab);
+      // the rows came, and the view stayed where it was scrolled to
+      expect(Math.abs((await place(tab)).offset - scrolled)).toBeLessThanOrEqual(2);
+      expect(await held(tab)).toBe(216);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 90_000);
+
   test("1,200 more customers with worst-case names: each next page appends, and the page holds only the rows in view", async () => {
     const own = await werkstattEngine();
     const worst = ["Aleksandra Wiśniewska-Kowalczyk", "ZweiradwerkstattBodenseeErsatzteilversorgung", "李明 🚲", "J"];
