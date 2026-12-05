@@ -1324,7 +1324,8 @@ export async function rebuildImport(
       return { file: paths.output, schema, records, searchRecords };
     } catch (e) {
       if (e instanceof GridsDbError) {
-        if (e.details?.record && e.details.list) throw new GridsDbError(e.message, e.code, e.statementIndex, { ...e.details, records });
+        if (e.details?.record && e.details.list)
+          throw new GridsDbError(e.message, e.code, e.statementIndex, { ...e.details, records, tables: schema.tables.length });
         throw e;
       }
       // The page limit also applies to FTS rebuilding after the copy transaction.
