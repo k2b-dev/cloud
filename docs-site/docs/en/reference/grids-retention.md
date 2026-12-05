@@ -107,6 +107,20 @@ Hold-free cleanup keeps its existing behavior; retention deadlines for backups
 follow separately. The backup binding does not authorize base purge or
 audit-image erasure; record retention keeps its separate binding.
 
+Destructive schema changes also check backup capacity under that lock before
+creating a copy. The budget permits three full objects (active base, previous
+backup and new backup). `BASE_BACKUP_CAPACITY` (409) refuses further growth
+while cleanup is deferred; replacing the same failed version's copy consumes
+no additional slot. Existing excess copies remain preserved. Additions and
+label edits remain available. Capacity refusals attempt best-effort cleanup,
+so a later retry can proceed once Holds are released and space is available.
+Deferred cleanup warnings report copy count and storage bytes with completeness
+flags; see [operating trash](../operations/grids-trash.md) for lower-bound semantics.
+Cloud administrators can read those values, active Hold count and the object
+budget at `GET /api/grids/admin/v2/bases/:baseId/backup-usage` without base grants.
+The service also enforces administrator authority; base Manage alone is refused.
+The report includes trashed bases and returns 409 while the base lock is busy.
+
 Grids installs `retentionPurgeGuard` through `installRecordPurgeGuard` at
 runtime startup, separately from the schema guard. It checks active base and
 matching-table holds and the current policy in one Postgres statement under

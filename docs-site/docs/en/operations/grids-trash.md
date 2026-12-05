@@ -101,6 +101,28 @@ lasts. The `grids:v2-backup-cleanup` warning reports the base ID and refusal
 or failure code when cleanup is deferred. Holds now cover restore and backup
 cleanup; retention deadlines for backups follow separately.
 
+Deferred cleanup warnings also expose `backupCopies`, `backupBytes`,
+`backupCopiesComplete` and `backupBytesComplete`, excluding the active object.
+Accounting inspects at most 200 objects within the existing five-second cleanup
+deadline. A false completeness flag means the corresponding value is a lower
+bound; zero measured bytes with `backupBytesComplete: false` is not zero usage.
+Cloud administrators can inspect the same inventory through
+`GET /api/grids/admin/v2/bases/:baseId/backup-usage`, including for trashed bases
+or when the v2 preview is disabled. The response adds `activeHolds` and
+`maxObjects` (3). Base Manage alone does not grant this operator access.
+A busy base returns 409 and can be inspected again after its current operation.
+
+Destructive schema changes reserve space for their new backup under the base
+lock. The existing budget is three full objects: the active base, its previous
+backup and the new backup during a change. If retained copies would exceed that
+budget, the change returns `BASE_BACKUP_CAPACITY` (409) before creating another
+copy or changing data. A retry of the same failed backup version may replace
+its existing copy. Additions and label edits remain available. Existing copies
+above the budget are preserved; the bound refuses further growth through
+destructive schema changes. Release Holds only when preservation is no longer
+required, then clean backups or retry the change. A refused capacity check also
+tries cleanup after releasing the lock; if it frees space, repeat the change.
+
 Trash lifecycle markers contain only record identity, revision and deletion
 stamps; historical record images remain separately stored.
 
