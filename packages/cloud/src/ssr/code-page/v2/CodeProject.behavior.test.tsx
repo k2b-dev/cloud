@@ -261,7 +261,7 @@ test.skipIf(isServer)("a run that fails while the page is open raises Failures, 
   }
 });
 
-test.skipIf(isServer)("“Copy URL” copies a route under /code/ as a route of this Code; a path without a URL has no button", async () => {
+test.skipIf(isServer)("“Copy URL” on the routes tab copies a route under /code/ of this Code; a bad path has no button", async () => {
   const dom = createDomTestHarness();
   const { CodeProject, LocaleProvider, live } = modules!;
   const base = codePageFixture("overview", "en");
@@ -276,6 +276,7 @@ test.skipIf(isServer)("“Copy URL” copies a route under /code/ as a route of 
   });
   const automations = [route("import", "POST", "/code/import"), route("odd", "POST", "/../x")];
   const routeLinks = { base: `/code/${base.state.code.id}`, items: linkedRoutes(base.state.code.id, automations) };
+  const data = { ...base, tab: "routes" as const, state: { ...base.state, automations, routeLinks } };
   const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
   delegateEvents(["click"]);
   const dispose = render(
@@ -283,7 +284,7 @@ test.skipIf(isServer)("“Copy URL” copies a route under /code/ as a route of 
       createComponent(LocaleProvider, {
         locale: "en",
         get children() {
-          return createComponent(CodeProject, { data: { ...base, state: { ...base.state, automations, routeLinks } } });
+          return createComponent(CodeProject, { data });
         },
       }),
     dom.root,
@@ -296,7 +297,10 @@ test.skipIf(isServer)("“Copy URL” copies a route under /code/ as a route of 
   });
   try {
     await tick();
-    const copies = [...dom.document.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Copy URL");
+    // Copy URL lives on the routes tab (the overview lists only pages); a labelled icon button counts the same.
+    const copies = [...dom.document.querySelectorAll("button")].filter(
+      (button) => button.textContent?.trim() === "Copy URL" || button.getAttribute("aria-label") === "Copy URL",
+    );
     expect(copies).toHaveLength(1);
     copies[0]!.click();
     await tick();
