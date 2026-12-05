@@ -29,7 +29,9 @@ const budgets = [
   // before it: 3,096,364 B); after merging main with #4333: 3,360,532 B, about 0.8 % headroom. My apps, Personalize and
   // Project settings stand in the island so their server data is the first picture: a lazy part of an island cannot
   // keep its server markup until its code arrives (#4419).
-  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3308 },
+  // Measured 2026-12-05 on the test VM after the v2 runs tab (v4 rows, run detail, VirtualTableBody with paging):
+  // 3,401,800 B (main with the old runs tab 3,372,723 B); about 0.4 % headroom.
+  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3336 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },
