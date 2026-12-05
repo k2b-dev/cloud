@@ -152,6 +152,26 @@ test("response limits count chunked bytes and caller cancellation closes a stall
   expect(cancelled).toBe(true);
 });
 
+test("a truncated response retains only its prefix and drains every remaining chunk", async () => {
+  let chunks = 0;
+  let cancelled = false;
+  const response = new Response(
+    new ReadableStream({
+      pull(controller) {
+        chunks++;
+        controller.enqueue(new Uint8Array([chunks, chunks, chunks]));
+        if (chunks === 20) controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    }),
+  );
+  expect(await readBytes(response, 4, new AbortController().signal, "truncate")).toEqual(new Uint8Array([1, 1, 1, 2]));
+  expect(chunks).toBe(20);
+  expect(cancelled).toBe(false);
+});
+
 test("a declared-set 403 reaches the supervisor as a structured call refusal", async () => {
   jest.setSystemTime(NOW);
   let result: unknown = { ok: false, error: { code: "code_capability_undeclared", status: 403 } };

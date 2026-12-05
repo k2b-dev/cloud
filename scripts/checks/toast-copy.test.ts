@@ -84,6 +84,17 @@ test("a v2 toast's message is its title: one sentence passes, a second sentence 
   expect(checkToastCopySource(file, v1, catalogs).map(({ key }) => key.split(" | ")[1])).toEqual(["untitled"]);
 });
 
+test("v2's own parts use v2's toast through ./toast", () => {
+  const own = `import { useToast } from "./toast";
+const Example = () => {
+  const toast = useToast();
+  toast("Umbenennen did not work.", { status: "bad" });
+};`;
+  expect(checkToastCopySource("packages/ui/src/v2/example.tsx", own, catalogs)).toEqual([]);
+  // elsewhere a local ./toast is no v2 toast
+  expect(checkToastCopySource(file, own, catalogs).map(({ key }) => key.split(" | ")[1])).toEqual(["untitled"]);
+});
+
 test("counts sentences by their ends, not by dots inside a sentence", () => {
   expect(sentences("Saved.")).toBe(1);
   expect(sentences("Version 1.2 is ready")).toBe(1);

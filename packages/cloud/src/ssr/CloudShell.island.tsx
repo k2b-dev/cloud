@@ -119,6 +119,8 @@ function HeaderControls(props: {
               legalLinks={data.legalLinks}
               variant="title"
               label={props.title}
+              // a v2 page (`pageSearch`) hands its navigation to this bar on the phone (`data-k2-host-navigation`)
+              hostsNavigation={props.authenticated && props.pageSearch}
             />
           )}
         </div>
@@ -127,7 +129,8 @@ function HeaderControls(props: {
         <div class="flex items-center gap-1">
           {props.authenticated && <GlobalSearchTrigger variant="header" page={props.pageSearch} />}
           {/* the page's menu "…", shown where the page has one (`data-k2-host-menu`, from the server's first frame on) */}
-          {props.authenticated && <PageMenuButton />}
+          {/* a v2 page (`pageSearch`) may hand its head's "…" to this bar */}
+          {props.authenticated && <PageMenuButton hostsMenu={props.pageSearch} />}
           {props.authenticated && !!data.panel?.providers.length && <PanelTrigger variant="header" open={props.panelOpen} />}
           {props.launchpad && (
             // Signed in, the header shows only where the rail is hidden; its apps' counts are then out of sight, so

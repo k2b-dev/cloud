@@ -91,7 +91,8 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const remove = (picked: PickedPrincipal) =>
     props.onChange(props.value.filter((other) => principalKey(other.principal) !== principalKey(picked.principal)));
   return (
-    <Inline>
+    // the chips and the add button wrap in a narrow field rather than run past its edge
+    <Inline wrap>
       <For each={props.value}>
         {(picked) => (
           <Show when={!props.disabled} fallback={<Chip>{picked.display.displayName}</Chip>}>
@@ -105,6 +106,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
         <Popover
           title={props.label}
           variant="ghost"
+          flush
           icon={props.single && props.value.length > 0 ? "pencil" : "plus"}
           open={open()}
           onOpenChange={setOpen}

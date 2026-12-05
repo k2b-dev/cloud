@@ -97,7 +97,9 @@ type ContentObject = {
 type ContentObjectPage = { entries: ContentObject[]; next: string | null };
 ```
 
-The inventory includes the current object, earlier generations and backups.
+For base purge and restore, the inventory includes the current object,
+earlier generations and backups. Backup cleanup exposes only its exact
+bounded removal selection, preserving the same pagination shape.
 Its pages default to 100 objects and allow at most 1000. Each object exposes
 all recorded table incarnations, including removed tables and their audit
 images. Files conservatively belong to all tables in that object. The

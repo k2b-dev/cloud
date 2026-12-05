@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../../../ui/test/browser";
-import { EMPTY_BASE, WERKSTATT_ACCESS, WERKSTATT_BASE } from "../_fixtures/bases";
+import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { EMPTY_BASE, WERKSTATT_ACCESS, WERKSTATT_BASE, WERKSTATT_RETENTION } from "../_fixtures/bases";
 import {
   axeViolations,
   buildV2Browser,
@@ -84,31 +84,133 @@ describe("Grids v2 › bases", () => {
         "Termine",
       ]);
       expect(await places.getByRole("link", { name: "Rechnungen" }).getAttribute("href")).toBe(`${HOME}/rechnungen`);
-      // "Neu" in the head offers a new table
+      // what waits: the drafts of a table that finalises, with the way to them
+      const waits = tab.getByText("3 Rechnungen sind noch nicht finalisiert, die älteste seit Fr., 27.11.");
+      await waits.waitFor({ state: "visible" });
+      const look = tab.getByRole("link", { name: "Ansehen" });
+      expect(await look.getAttribute("href")).toBe(`${HOME}/rechnungen?state=draft&art=tabelle`);
+      // "Ansehen" speaks in the line's own tone, without an underline until the pointer comes
+      expect(
+        await look.evaluate((link) => [
+          getComputedStyle(link).color === getComputedStyle(link.closest("li")!).color,
+          getComputedStyle(link).textDecorationLine,
+        ]),
+      ).toEqual([true, "none"]);
+      // each table bears the mark of the view it opens with, in the list and in the navigation
+      for (const [name, icon] of [
+        ["Ersatzteile", "layout-grid"],
+        ["Termine", "calendar"],
+        ["Rechnungen", "table"],
+      ] as const) {
+        expect(
+          await places
+            .locator("tr")
+            .filter({ has: tab.getByRole("link", { name, exact: true }) })
+            .locator(`.ti-${icon}`)
+            .count(),
+        ).toBe(1);
+        expect(
+          await tab
+            .getByRole("navigation")
+            .getByRole("link", { name: new RegExp(`^${name}`) })
+            .locator(`.ti-${icon}`)
+            .count(),
+        ).toBe(1);
+      }
+      // the base's trash stands at the foot of the navigation
+      expect(await tab.getByRole("navigation").getByRole("link", { name: "Papierkorb", exact: true }).getAttribute("href")).toBe(
+        `${HOME}/-/papierkorb`,
+      );
+      // "Neu" in the head offers a new table, and a page or an automation with the assistant
       await tab.getByRole("button", { name: "Neu", exact: true }).click();
+      await tab.getByRole("menuitem", { name: /Seite oder Automation mit Gustav/ }).waitFor({ state: "visible" });
+      await tab.getByText("Gustav schreibt den Code der Base. Er läuft als „Code von Werkstatt“.").waitFor({ state: "visible" });
+      await shoot(tab, "bases-home-neu-light-1440");
       await tab.getByRole("menuitem", { name: "Tabelle" }).click();
       await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor();
       await tab.keyboard.press("Escape");
       await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor({ state: "detached" });
       await tab.getByRole("button", { name: "Mehr zu dieser Base" }).click();
       expect(await tab.getByRole("menuitem", { name: "Einstellungen" }).getAttribute("href")).toBe(SETTINGS);
+      // the base goes to the trash from its "…" too, after a question
+      await tab.getByRole("menuitem", { name: "In den Papierkorb" }).click();
+      await tab.getByRole("alertdialog", { name: "Werkstatt löschen?" }).waitFor({ state: "visible" });
+      await tab.keyboard.press("Escape");
+      await tab.getByRole("alertdialog").waitFor({ state: "detached" });
+      // the dark theme: the base's colour and the sign of Code take the theme's lighter data colours
+      await tab.emulateMedia({ colorScheme: "dark" });
+      await tab.evaluate(
+        () => document.documentElement.classList.replace("light", "dark") || document.documentElement.classList.add("dark"),
+      );
+      await settled(tab);
+      await shoot(tab, "bases-home-dark-1440");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
 
-  test("on the phone a table with nothing new since Monday shows no count; one with new records shows +N", async () => {
+  test("on the phone a table is a row of two lines with its entries at the end, and what waits says it short", async () => {
     const { context, tab, errors } = await openV2(phone, HOME);
     try {
-      const row = (name: string) => tab.locator(".gp-tbl tr").filter({ has: tab.getByRole("link", { name, exact: true }) });
-      await row("Aufträge").locator(".gp-new").waitFor({ state: "visible" });
-      await row("Ersatzteile").locator(".gp-new").waitFor({ state: "hidden" });
+      const row = tab.locator(".bh-list tr").filter({ has: tab.getByRole("link", { name: "Rechnungen", exact: true }) });
+      expect(await row.innerText()).toBe("Rechnungen\n214\nCode von Werkstatt · vor 1 Std.");
+      await tab.getByText("3 Rechnungen noch nicht finalisiert.").waitFor({ state: "visible" });
+      await tab.getByText("3 Rechnungen sind noch nicht finalisiert", { exact: false }).waitFor({ state: "hidden" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
+
+  test("at 1024 px the last changes stand under the tables, and nothing scrolls sideways", async () => {
+    const { context, tab, errors } = await openV2({ width: 1024, height: 768, touch: false, name: "1024" }, HOME);
+    try {
+      await shoot(tab, "bases-home-light-1024");
+      const list = await tab.locator(".bh-list").boundingBox();
+      const feed = await tab.locator(".bh-feed").boundingBox();
+      expect(feed!.y).toBeGreaterThanOrEqual(list!.y + list!.height - 1);
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const view of [phone, { width: 1024, height: 768, touch: false, name: "1024" }]) {
+    test(`at ${view.name} a base with more than a screen scrolls to its last table and its last change`, async () => {
+      const { context, tab, errors } = await openV2(view, `${HOME}?viele`);
+      try {
+        // a person reaches an entry when the first box around it that holds more than it shows scrolls (`auto`,
+        // `scroll`, or the window); a box that cuts its overflow away (`hidden`, as a Canvas does) hides it for good,
+        // although a script could still scroll it there
+        const scrolls = (element: Element | null) => {
+          for (let box = element?.parentElement; box; box = box.parentElement) {
+            if (box === document.body || box === document.documentElement) return true;
+            if (box.scrollHeight <= box.clientHeight + 1) continue;
+            const overflow = getComputedStyle(box).overflowY;
+            if (overflow === "auto" || overflow === "scroll") return true;
+            if (overflow !== "visible") return false;
+          }
+          return false;
+        };
+        const reachable = (target: ReturnType<Page["locator"]>) =>
+          target.elementHandle().then((element) =>
+            tab.waitForFunction(scrolls, element, { timeout: 2_000 }).then(
+              () => true,
+              () => false,
+            ),
+          );
+        expect(await reachable(tab.getByRole("table", { name: "Tabellen" }).getByRole("link", { name: "Tabelle 40", exact: true }))).toBe(
+          true,
+        );
+        expect(await reachable(tab.locator(".bh-feed li").last())).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
 
   test("an empty base says what a table is for and makes the first one at the base's version", async () => {
     const { context, tab, errors } = await openV2(wide, EMPTY);
@@ -181,8 +283,10 @@ describe("Grids v2 › bases", () => {
       const calls = await api(tab, (call) => ({ json: { ...WERKSTATT_BASE, ...(call.body as object) } }));
       const sign = tab.locator(".gv-ohead .gv-mark");
       const before = await sign.evaluate((element) => getComputedStyle(element).color);
-      await tab.getByRole("combobox", { name: "Farbe" }).click();
-      await tab.getByRole("option", { name: "Rot" }).click();
+      const colours = tab.getByRole("group", { name: "Farbe" });
+      expect(await colours.getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("Orange");
+      await colours.getByRole("button", { name: "Rot" }).click();
+      expect(await colours.getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("Rot");
       const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
       await bar.getByRole("button", { name: "Speichern" }).click();
       await bar.waitFor({ state: "detached" });
@@ -191,6 +295,357 @@ describe("Grids v2 › bases", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("Allgemein draws the mockup's sections: the base, what it holds, what it keeps and its deletion", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      const headings = await tab.locator(".bs h2").allInnerTexts();
+      expect(headings).toEqual(["Base", "Speicher", "Aufbewahrung", "Gefahrenbereich"]);
+      const page = await tab.locator(".bs").innerText();
+      expect(page).toContain("24 MB von 1 GB");
+      expect(page).toContain("Rechnungen und Zahlungen 10 Jahre · 4 Tabellen ohne Frist");
+      expect(page).toContain("Betriebsprüfung 2026 · alle Tabellen · seit 27.11. von Anna Roth");
+      // the stored sign first, the common ones after it, the whole catalogue behind "…"
+      const icons = tab.getByRole("group", { name: "Symbol" });
+      expect(
+        await icons.getByRole("button", { name: /^Symbol / }).evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))),
+      ).toEqual(["Symbol Tool", "Symbol Archive", "Symbol Receipt", "Symbol Calendar", "Symbol Users"]);
+      expect(await icons.getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("Symbol Tool");
+      const calls = await api(tab, (call) => ({ json: { ...WERKSTATT_BASE, ...(call.body as object) } }));
+      await icons.getByRole("button", { name: "Weitere Symbole" }).click();
+      await tab.getByRole("menuitem", { name: "Truck" }).click();
+      // a sign from the catalogue takes the row's last place, chosen; the others keep theirs
+      expect(await icons.getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("Symbol Truck");
+      expect(await icons.getByRole("button", { name: /^Symbol / }).count()).toBe(5);
+      const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
+      await bar.getByRole("button", { name: "Speichern" }).click();
+      await bar.waitFor({ state: "detached" });
+      expect(calls.map((call) => call.body)).toEqual([{ name: "Werkstatt", icon: "truck", color: "orange" }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a hold is set with its reason for one table, and released with a reason; each is sent once and shown in place", async () => {
+    const lindqvist = { id: "88888888-8888-4888-8888-888888888888", reason: "Rechtsstreit Lindqvist", table: "Kunden" };
+    // what the server says after each change: which drafts a hold keeps is its to count
+    const reread = [
+      { holds: [...WERKSTATT_RETENTION.holds, { ...lindqvist, since: "2026-12-05T09:00:00.000Z", by: "Anna Roth" }], held: 4 },
+      { holds: [{ ...lindqvist, since: "2026-12-05T09:00:00.000Z", by: "Anna Roth" }], held: 2 },
+    ];
+    for (const width of [wide, phone]) {
+      const { context, tab, errors } = await openV2(width, SETTINGS);
+      try {
+        let reads = 0;
+        const calls = await api(tab, (call) =>
+          call.method === "GET"
+            ? {
+                json: {
+                  summary: { ...WERKSTATT_RETENTION, holds: reread[reads]!.holds },
+                  expired: { records: 10, held: reread[reads++]!.held },
+                },
+              }
+            : call.method === "POST"
+              ? {
+                  json: {
+                    ...(call.body as object),
+                    baseId: WERKSTATT_BASE.id,
+                    createdAt: "2026-12-05T09:00:00.000Z",
+                    createdBy: "account:anna",
+                    releasedAt: null,
+                    releasedBy: null,
+                    releaseReason: null,
+                  },
+                }
+              : { json: { released: true } },
+        );
+        await tab.getByRole("button", { name: "Sperre setzen" }).click();
+        const dialog = tab.getByRole("dialog", { name: "Sperre setzen" });
+        // the reason is the hold's name: without one nothing is sent
+        await dialog.getByRole("button", { name: "Sperre setzen" }).click();
+        await dialog.getByText("Die Sperre braucht einen Grund.").waitFor();
+        expect(calls).toEqual([]);
+        await dialog.getByRole("textbox", { name: "Grund" }).fill("Rechtsstreit Lindqvist");
+        await dialog.getByRole("combobox", { name: "Gilt für" }).click();
+        await tab.getByRole("option", { name: "Kunden" }).click();
+        await dialog.getByRole("button", { name: "Sperre setzen" }).click();
+        await dialog.waitFor({ state: "detached" });
+        const row = tab.locator(".bs-row").filter({ hasText: "Frist erreicht" });
+        // the count follows the change, read once again with the summary
+        await row.getByText("10 Entwürfe · 4 davon gesperrt").waitFor();
+        expect(calls.map(({ method, path }) => ({ method, path }))).toEqual([
+          { method: "POST", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/holds` },
+          { method: "GET", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/summary` },
+        ]);
+        const sent = calls[0]!.body as { id: string; scope: unknown; reason: string };
+        expect(sent.id).toMatch(/^[0-9a-f-]{36}$/);
+        expect(sent).toEqual({
+          id: sent.id,
+          reason: "Rechtsstreit Lindqvist",
+          scope: { type: "table", table: "kunden", tableId: "a2222222-2222-4222-8222-222222222222" },
+        });
+        const holds = tab.locator(".bs-holds");
+        await holds.getByText("Rechtsstreit Lindqvist · Kunden · seit 05.12. von Anna Roth").waitFor();
+
+        // the release names its hold and needs a reason, which the history keeps
+        await holds.getByRole("button", { name: "Aufheben Betriebsprüfung 2026" }).click();
+        const release = tab.getByRole("dialog", { name: "„Betriebsprüfung 2026“ aufheben?" });
+        await release.getByRole("button", { name: "Aufheben" }).click();
+        await release.getByText("Sag, warum die Sperre endet.").waitFor();
+        await release.getByRole("textbox", { name: "Grund" }).fill("Prüfung abgeschlossen");
+        await release.getByRole("button", { name: "Aufheben" }).click();
+        await release.waitFor({ state: "detached" });
+        await row.getByText("10 Entwürfe · 2 davon gesperrt").waitFor();
+        expect(calls.slice(2)).toEqual([
+          {
+            method: "DELETE",
+            path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/holds/77777777-7777-4777-8777-777777777777`,
+            body: { reason: "Prüfung abgeschlossen" },
+          },
+          { method: "GET", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/summary`, body: null },
+        ]);
+        await holds.getByText("Betriebsprüfung 2026").waitFor({ state: "detached" });
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
+  test("a late release answers for its own hold: it never closes the dialog opened after it, and its hold stays saving", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      const second = {
+        id: "88888888-8888-4888-8888-888888888888",
+        reason: "Rechtsstreit Lindqvist",
+        since: "2026-12-05T09:00:00.000Z",
+        by: "Anna Roth",
+      };
+      let reads = 0;
+      let answer!: () => void;
+      const late = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
+        const method = route.request().method();
+        if (method === "DELETE") await late;
+        return route.fulfill({
+          json:
+            method === "GET"
+              ? // after the set both holds stand; after A's release only B
+                {
+                  summary: { ...WERKSTATT_RETENTION, holds: reads++ ? [second] : [...WERKSTATT_RETENTION.holds, second] },
+                  expired: { records: 10, held: 2 },
+                }
+              : method === "DELETE"
+                ? { released: true }
+                : {
+                    ...(route.request().postDataJSON() as object),
+                    id: second.id,
+                    baseId: WERKSTATT_BASE.id,
+                    createdAt: second.since,
+                    createdBy: "account:anna",
+                    releasedAt: null,
+                    releasedBy: null,
+                    releaseReason: null,
+                  },
+        });
+      });
+      // a second hold to open after the first one's release
+      await tab.getByRole("button", { name: "Sperre setzen" }).click();
+      const set = tab.getByRole("dialog", { name: "Sperre setzen" });
+      await set.getByRole("textbox", { name: "Grund" }).fill(second.reason);
+      await set.getByRole("button", { name: "Sperre setzen" }).click();
+      await set.waitFor({ state: "detached" });
+      const holds = tab.locator(".bs-holds");
+      // A is sent and on its way; the person closes its dialog and opens B's
+      await holds.getByRole("button", { name: "Aufheben Betriebsprüfung 2026" }).click();
+      const a = tab.getByRole("dialog", { name: "„Betriebsprüfung 2026“ aufheben?" });
+      await a.getByRole("textbox", { name: "Grund" }).fill("Prüfung abgeschlossen");
+      await a.getByRole("button", { name: "Aufheben" }).click();
+      await a.getByRole("button", { name: "Abbrechen" }).click();
+      await a.waitFor({ state: "detached" });
+      // A's dialog opened again shows its release still on its way
+      await holds.getByRole("button", { name: "Aufheben Betriebsprüfung 2026" }).click();
+      expect(await a.getByRole("button", { name: "Aufheben" }).getAttribute("aria-busy")).toBe("true");
+      await a.getByRole("button", { name: "Abbrechen" }).click();
+      await a.waitFor({ state: "detached" });
+      await holds.getByRole("button", { name: "Aufheben Rechtsstreit Lindqvist" }).click();
+      const b = tab.getByRole("dialog", { name: "„Rechtsstreit Lindqvist“ aufheben?" });
+      await b.getByRole("textbox", { name: "Grund" }).fill("Vergleich geschlossen");
+      answer();
+      await holds.getByText("Betriebsprüfung 2026").waitFor({ state: "detached" });
+      await tab.getByText("„Betriebsprüfung 2026“ ist aufgehoben.").waitFor();
+      // B stays open with what was typed, and can be sent
+      await b.waitFor({ state: "visible" });
+      expect(await b.getByRole("textbox", { name: "Grund" }).inputValue()).toBe("Vergleich geschlossen");
+      expect(await b.getByRole("button", { name: "Aufheben" }).getAttribute("aria-busy")).not.toBe("true");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("re-reads after two releases that answer in reverse order keep the later one", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      const second = {
+        id: "88888888-8888-4888-8888-888888888888",
+        reason: "Rechtsstreit Lindqvist",
+        since: "2026-12-05T09:00:00.000Z",
+        by: "Anna Roth",
+      };
+      // after the set: both holds; after A's release (answered last): B alone; after B's release: none
+      const answers = [
+        { holds: [...WERKSTATT_RETENTION.holds, second], held: 4 },
+        { holds: [second], held: 2 },
+        { holds: [], held: 0 },
+      ];
+      let reads = 0;
+      let answerA!: () => void;
+      const lateA = new Promise<void>((resolve) => {
+        answerA = resolve;
+      });
+      let deliveredA!: () => void;
+      const deliveredLate = new Promise<void>((resolve) => {
+        deliveredA = resolve;
+      });
+      await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
+        const request = route.request();
+        const method = request.method();
+        if (method === "GET") {
+          const read = reads++;
+          if (read === 1) await lateA;
+          await route.fulfill({
+            json: { summary: { ...WERKSTATT_RETENTION, holds: answers[read]!.holds }, expired: { records: 10, held: answers[read]!.held } },
+          });
+          if (read === 1) deliveredA();
+          return;
+        }
+        return route.fulfill({
+          json:
+            method === "DELETE"
+              ? { released: true }
+              : {
+                  ...(request.postDataJSON() as object),
+                  id: second.id,
+                  baseId: WERKSTATT_BASE.id,
+                  createdAt: second.since,
+                  createdBy: "account:anna",
+                  releasedAt: null,
+                  releasedBy: null,
+                  releaseReason: null,
+                },
+        });
+      });
+      const row = tab.locator(".bs-row").filter({ hasText: "Frist erreicht" });
+      const holds = tab.locator(".bs-holds");
+      await tab.getByRole("button", { name: "Sperre setzen" }).click();
+      const set = tab.getByRole("dialog", { name: "Sperre setzen" });
+      await set.getByRole("textbox", { name: "Grund" }).fill(second.reason);
+      await set.getByRole("button", { name: "Sperre setzen" }).click();
+      await row.getByText("10 Entwürfe · 4 davon gesperrt").waitFor();
+      for (const [name, reason] of [
+        ["Betriebsprüfung 2026", "Prüfung abgeschlossen"],
+        [second.reason, "Vergleich geschlossen"],
+      ]) {
+        await holds.getByRole("button", { name: `Aufheben ${name}` }).click();
+        const dialog = tab.getByRole("dialog", { name: `„${name}“ aufheben?` });
+        await dialog.getByRole("textbox", { name: "Grund" }).fill(reason!);
+        await dialog.getByRole("button", { name: "Aufheben" }).click();
+        await dialog.waitFor({ state: "detached" });
+      }
+      // B's read answered first: no hold, no held draft
+      await row.getByText("10 Entwürfe", { exact: true }).waitFor();
+      answerA();
+      await deliveredLate;
+      await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      // A's late read is superseded: it brings neither B back nor its count
+      expect(await row.getByText("10 Entwürfe", { exact: true }).count()).toBe(1);
+      expect(await holds.getByText(second.reason).count()).toBe(0);
+      expect(reads).toBe(3);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a hold that cannot be set says why in its dialog and keeps what was typed", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      await api(tab, () => ({ status: 403, json: { error: { code: "FORBIDDEN", message: "x" } } }));
+      await tab.getByRole("button", { name: "Sperre setzen" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Sperre setzen" });
+      await dialog.getByRole("textbox", { name: "Grund" }).fill("Betriebsprüfung 2027");
+      await dialog.getByRole("button", { name: "Sperre setzen" }).click();
+      await dialog.getByText("Dafür musst du die Base verwalten.").waitFor();
+      expect(await dialog.getByRole("textbox", { name: "Grund" }).inputValue()).toBe("Betriebsprüfung 2027");
+      expect(await tab.locator(".bs-holds").innerText()).not.toContain("Betriebsprüfung 2027");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("what rsql and the retention tables cannot answer is said, the rest of the page stays", async () => {
+    const { context, tab, errors } = await openV2(wide, `${SETTINGS}?stumm`);
+    try {
+      expect(await tab.getByText("Gerade nicht lesbar.").count()).toBe(2);
+      expect(await tab.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Zugriff lists each grant with its face, what it is and its level, and what the levels allow", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, ACCESS);
+      try {
+        const list = tab.getByRole("list", { name: "Wer Zugriff hat" });
+        const rows = await list.getByRole("listitem").allInnerTexts();
+        expect(rows.map((row) => row.split("\n").filter(Boolean))).toEqual([
+          ["AR", "Anna Roth", "Person", "Verwalten"],
+          ["JW", "Jonas Weber", "Person", "Bearbeiten"],
+          ["ML", "Mia Lindqvist", "Person", "Bearbeiten"],
+          ["Buchhaltung", "Gruppe", "Ansehen"],
+          ["Alle angemeldeten Personen", "Ansehen"],
+        ]);
+        expect(await tab.locator(".bs h2").allInnerTexts()).toEqual(["Wer Zugriff hat5", "Was die Stufen dürfen"]);
+        expect(await tab.locator(".bs").innerText()).toContain("Tabellen und Felder einrichten, Zugriff, Base löschen");
+        // as the mockup: the rows stand flush with the section's column, small faces, the level in the row's ink
+        const look = await list.evaluate((element) => {
+          const column = element.parentElement!.getBoundingClientRect();
+          const first = element.querySelector(".k2-row")!;
+          const face = first.querySelector(".k2-row-lead > .k2-av")!.getBoundingClientRect();
+          const level = first.querySelector(".k2-row-end")!;
+          return {
+            face: Math.round(face.width),
+            left: Math.round(face.left - column.left),
+            end: Math.round(column.right - level.getBoundingClientRect().right),
+            ink: getComputedStyle(level.querySelector(".k2-text")!).color === getComputedStyle(first.querySelector(".k2-row-title")!).color,
+          };
+        });
+        expect(look).toEqual({ face: 22, left: 0, end: 0, ink: true });
+        // on the phone the tab's count is whole: the tabs' fade (the last 15 % of their row) lies past tabs that fit
+        if (view === phone) {
+          const count = await tab.getByRole("link", { name: /^Zugriff/ }).evaluate((link) => {
+            const nav = link.closest("nav")!.getBoundingClientRect();
+            return Math.round(nav.left + nav.width * 0.85 - link.getBoundingClientRect().right);
+          });
+          expect(count).toBeGreaterThan(0);
+        }
+        // the settings stand under the base's home: its entry is the current one
+        if (view === wide)
+          expect(await tab.getByRole("link", { name: "Übersicht", exact: true }).getAttribute("aria-current")).toBe("page");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 
@@ -213,14 +668,14 @@ describe("Grids v2 › bases", () => {
     const { context, tab, errors } = await openV2(wide, SETTINGS);
     try {
       const calls = await api(tab, () => ({}));
-      const zone = tab.getByRole("group", { name: "Gefahrenbereich" });
-      expect(await zone.innerText()).toContain("Verschiebt die Base mit ihren 6 Tabellen und allen Datensätzen darin in den Papierkorb.");
-      await zone.getByRole("button", { name: "Base löschen" }).click();
+      const zone = tab.locator(".bs-sec[data-danger]");
+      expect(await zone.innerText()).toContain("Sie liegt danach im Papierkorb.");
+      await zone.getByRole("button", { name: "In den Papierkorb" }).click();
       const question = tab.getByRole("alertdialog", { name: "Werkstatt löschen?" });
       await question.getByRole("button", { name: "Abbrechen" }).click();
       await question.waitFor({ state: "detached" });
       expect(calls).toEqual([]);
-      await zone.getByRole("button", { name: "Base löschen" }).click();
+      await zone.getByRole("button", { name: "In den Papierkorb" }).click();
       await question.getByRole("button", { name: "Löschen" }).click();
       await tab.waitForURL(`${origin}/app/grids/v2`);
       expect(calls).toEqual([{ method: "DELETE", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}`, body: null }]);
@@ -234,11 +689,19 @@ describe("Grids v2 › bases", () => {
     for (const address of [`${SETTINGS}?as=read`, `${ACCESS}?as=read`]) {
       const { context, tab, errors } = await openV2(wide, address);
       try {
-        expect(await tab.getByRole("group", { name: "Gefahrenbereich" }).count()).toBe(0);
+        expect(await tab.getByRole("heading", { name: "Gefahrenbereich" }).count()).toBe(0);
+        expect(await tab.getByRole("button", { name: "In den Papierkorb" }).count()).toBe(0);
         expect(await tab.getByRole("button", { name: "Zugriff bearbeiten" }).count()).toBe(0);
         if (address.includes("zugriff"))
           expect(await tab.getByText("Nur wer die Base verwaltet, kann ändern, wer Zugriff hat.").count()).toBe(1);
-        else expect(await tab.getByRole("textbox", { name: "Name" }).isDisabled()).toBe(true);
+        else {
+          expect(await tab.getByRole("textbox", { name: "Name" }).isDisabled()).toBe(true);
+          expect(await tab.getByText("Nur wer die Base verwaltet, kann sie umbenennen.").count()).toBe(1);
+          expect(await tab.getByRole("group", { name: "Farbe" }).getByRole("button", { name: "Rot" }).isDisabled()).toBe(true);
+          expect(await tab.getByRole("button", { name: "Weitere Symbole" }).count()).toBe(0);
+          expect(await tab.getByRole("button", { name: "Sperre setzen" }).count()).toBe(0);
+          expect(await tab.getByRole("button", { name: /^Aufheben/ }).count()).toBe(0);
+        }
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -268,8 +731,15 @@ describe("Grids v2 › bases", () => {
         .getByRole("button", { name: /^(Bearbeiten|Ansehen|Verwalten)/ })
         .click();
       await tab.getByRole("menuitemradio", { name: /Ansehen/ }).click();
+      // the summary reads the list again after the dialog closed, on its own time: the answer to that read comes only
+      // after the route recorded it, so waiting for it leaves both calls in `calls`
+      const reread = tab.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" && new URL(response.url()).pathname === `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access`,
+      );
       await dialog.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Speichern" }).click();
       await dialog.waitFor({ state: "detached" });
+      await reread;
       const jonas = WERKSTATT_ACCESS.find((entry) => entry.displayName === "Jonas Weber")!;
       expect(calls.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
         { method: "PATCH", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access/${jonas.id}`, body: { permission: "read" } },

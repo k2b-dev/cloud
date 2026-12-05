@@ -26,7 +26,7 @@ import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess, revokeBaseAccess } from "./access";
 import { createBase, deleteBase, openBase } from "./bases";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
-import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES } from "./transfer-contracts";
+import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, TransferSchema } from "./transfer-contracts";
 import { checkTransferFile } from "./transfer-file";
 import { reconcileTransfers, runTransfer, startV2Transfers, stopV2Transfers, submitTransfer } from "./transfer-jobs";
 import * as rebuild from "./transfer-rebuild";
@@ -247,6 +247,9 @@ describe("Grids v2 transfers", () => {
       const result = await getTransfer(imported.id, caller);
       if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
       expect(result.data.status).toBe("ready");
+      expect(result.data.checks).toContainEqual({ code: "readable", state: "done", records: 1 });
+      expect(result.data.checks).toContainEqual({ code: "search", state: "done", done: 1, total: 1 });
+      expect(TransferSchema.safeParse(result.data).success).toBe(true);
       const [input] = await sql<
         { n: number }[]
       >`SELECT count(*)::int AS n FROM grids.v2_transfer_chunks WHERE transfer_id=${imported.id}::uuid AND side='input'`;
@@ -505,10 +508,191 @@ describe("Grids v2 transfers", () => {
       await runTransfer(imported.id, 1, context());
       const row = await loadTransfer(imported.id);
       expect(row?.status).toBe("failed");
-      expect(row?.error).toBe(kind === "trigger" ? "foreign_triggers" : "import");
+      expect(row?.error).toBe(kind === "trigger" ? "foreign_triggers" : "sum_mismatch");
+      if (kind === "sum") {
+        expect(row?.checks).toContainEqual({ code: "readable", state: "done", records: 1 });
+        expect(row?.checks).toContainEqual({ code: "sum-mismatch", state: "failed", record: "sale/1", field: "total", list: "lines" });
+      }
       const [exists] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases WHERE id=${row!.target_base_id}::uuid`;
       expect(exists?.n).toBe(0);
     }
+  });
+
+  transferTest(
+    "search progress uses existing ranges and a bounded Postgres checkpoint budget, never per-row updates",
+    async () => {
+      const source = await fixture();
+      const file = Database.deserialize(await source.base.store.exportFile());
+      let bytes: Uint8Array;
+      try {
+        for (const { name } of file.query<{ name: string }, []>("SELECT name FROM sqlite_schema WHERE type='trigger'").all())
+          file.run(`DROP TRIGGER "${name.replaceAll('"', '""')}"`);
+        file.run(`WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i<2001)
+        INSERT INTO sale(id,created_at,created_by,updated_at,updated_by,title,lines,total)
+        SELECT i,'2026-12-03T12:00:00Z','account:fixture','2026-12-03T12:00:00Z','account:fixture','Indexed record','[]',0 FROM n`);
+        bytes = new Uint8Array(file.serialize());
+      } finally {
+        file.close();
+      }
+      expect(bytes.byteLength).toBeLessThan(TRANSFER_CHUNK_BYTES);
+      const imported = await beginImport(bytes);
+      let now = 0;
+      const clock = spyOn(performance, "now").mockImplementation(() => now);
+      const open = PlatformHost.prototype.open;
+      const observe = spyOn(PlatformHost.prototype, "open").mockImplementation(async function (this: PlatformHost, name, signal) {
+        const store = await open.call(this, name, signal);
+        const transaction = store.transaction.bind(store);
+        store.transaction = async (statements) => {
+          if (statements.some((s) => s.sql.startsWith('INSERT INTO "sale_search"(rowid, body) SELECT'))) now += 1500;
+          return transaction(statements);
+        };
+        return store;
+      });
+      const seen: unknown[] = [];
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(() =>
+          runTransfer(
+            imported.id,
+            1,
+            context(async () => {
+              const row = await loadTransfer(imported.id);
+              const search = row?.checks.find((check) => check.code === "search");
+              if (search) seen.push(search);
+            }),
+          ),
+        );
+        // Four fixed checkpoints (validation, chunk, install, publication), plus two percentage updates.
+        expect(statements.filter((s) => s.startsWith("UPDATE grids.v2_transfers SET updated_at=now(),stage=coalesce"))).toHaveLength(6);
+        // Full path: 36 worker/publication statements plus six observer reads from this heartbeat fixture.
+        expect(statements).toHaveLength(42);
+        expect(seen).toEqual([
+          { code: "search", state: "running", done: 0, total: 2001 },
+          { code: "search", state: "running", done: 1000, total: 2001 },
+          { code: "search", state: "running", done: 2000, total: 2001 },
+          { code: "search", state: "done", done: 2001, total: 2001 },
+        ]);
+        const result = await getTransfer(imported.id, caller);
+        if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
+        created.push(result.data.baseId);
+        expect(result.data.status).toBe("ready");
+        expect(result.data.checks).toContainEqual({ code: "readable", state: "done", records: 2001 });
+      } finally {
+        observe.mockRestore();
+        clock.mockRestore();
+        await meter.close();
+      }
+    },
+    30_000,
+  );
+
+  transferTest("incomplete chunks and unknown internal failures expose only stable transfer error codes", async () => {
+    const source = await fixture();
+    const bytes = await source.base.store.exportFile();
+    const incomplete = await beginImport(bytes);
+    await sql`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${incomplete.id}::uuid`;
+    await runTransfer(incomplete.id, 1, context());
+    expect(await getTransfer(incomplete.id, caller)).toMatchObject({ ok: true, data: { status: "failed", error: "upload_incomplete" } });
+    const unknown = await beginImport(bytes);
+    const failRebuild = spyOn(rebuild, "rebuildTransferFile").mockRejectedValue(new GridsDbError("private diagnostic", "storage_private"));
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await runTransfer(unknown.id, 1, context());
+      const result = await getTransfer(unknown.id, caller);
+      expect(result).toMatchObject({ ok: true, data: { status: "failed", error: "transfer_failed" } });
+      expect(JSON.stringify(result)).not.toContain("private");
+      expect(warning).toHaveBeenCalledWith("[grids:v2-transfers]", "Transfer failed; its visible result offers retry", {
+        id: unknown.id,
+        code: "transfer_failed",
+        cause: "storage_private",
+        error: "private diagnostic",
+      });
+      await sql`UPDATE grids.v2_transfers SET error='Incomplete upload.' WHERE id=${unknown.id}::uuid`;
+      expect(await getTransfer(unknown.id, caller)).toMatchObject({ ok: true, data: { error: "transfer_failed" } });
+      await sql`UPDATE grids.v2_transfers SET error='source_deleted' WHERE id=${unknown.id}::uuid`;
+      expect(await getTransfer(unknown.id, caller)).toMatchObject({ ok: true, data: { error: "source_deleted" } });
+    } finally {
+      warning.mockRestore();
+      failRebuild.mockRestore();
+    }
+  });
+
+  transferTest("an interrupted search range stays private and retry rebuilds every range", async () => {
+    const source = await fixture();
+    for (let n = 0; n < 5; n++)
+      await source.base.insert({ id: `account:${anna.id}` }, "sale", { title: `range${n} ${"token ".repeat(100_000)}`, lines: [] });
+    const imported = await beginImport(await source.base.store.exportFile());
+    const open = PlatformHost.prototype.open;
+    let refills = 0;
+    let abandoned: string | null = null;
+    const observe = spyOn(PlatformHost.prototype, "open").mockImplementation(async function (this: PlatformHost, name, signal) {
+      const store = await open.call(this, name, signal);
+      const transaction = store.transaction.bind(store);
+      store.transaction = async (statements) => {
+        if (statements.some((s) => s.sql.startsWith('INSERT INTO "sale_search"(rowid, body) SELECT'))) {
+          expect(statements).toHaveLength(1);
+          if (++refills === 2) throw new GridsDbError("Interrupted between search ranges", "import");
+        }
+        return transaction(statements);
+      };
+      return store;
+    });
+    const completion = spyOn(PlatformHost.prototype, "finishErasure");
+    try {
+      await runTransfer(imported.id, 1, context());
+      expect(refills).toBe(2); // First range committed; the second never started.
+      expect(completion).not.toHaveBeenCalled();
+      const row = await loadTransfer(imported.id);
+      expect(row).toMatchObject({ status: "failed", error: "import", stage: "install" });
+      abandoned = row!.candidate;
+      expect(abandoned?.startsWith(`${row!.target_base_id}:g0.`)).toBe(true);
+      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${row!.target_base_id}::uuid`).toHaveLength(0);
+      expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
+    } finally {
+      observe.mockRestore();
+      completion.mockRestore();
+    }
+    await runTransfer(imported.id, 2, context());
+    const ready = await getTransfer(imported.id, caller);
+    if (!ready.ok || !ready.data.baseId) throw new Error(JSON.stringify(ready));
+    created.push(ready.data.baseId);
+    expect(ready.data.status).toBe("ready");
+    const copies = await connectRsql(GRIDS_RSQL_BUDGETS).objects(`${ready.data.baseId}:g0.`);
+    expect(copies).toHaveLength(1);
+    expect(copies).not.toContain(abandoned);
+    const copy = await openBase(ready.data.baseId, caller, "read");
+    if (!copy.ok) throw new Error(copy.error.message);
+    expect(await copy.data.store.query("SELECT rowid FROM sale_search WHERE sale_search MATCH 'token' ORDER BY rowid")).toEqual(
+      [2, 3, 4, 5, 6].map((rowid) => ({ rowid })),
+    );
+    expect(await copy.data.store.query("SELECT rowid FROM sale_search WHERE sale_search MATCH 'sound'")).toEqual([{ rowid: 1 }]);
+  });
+
+  transferTest("storage completion refusal keeps an imported candidate private and retry rebuilds it", async () => {
+    const source = await fixture();
+    const imported = await beginImport(await source.base.store.exportFile());
+    const completion = spyOn(PlatformHost.prototype, "finishErasure").mockRejectedValue(
+      new GridsDbError("Storage completion refused", "fts_residue"),
+    );
+    try {
+      await runTransfer(imported.id, 1, context());
+      expect(completion).toHaveBeenCalledTimes(1);
+      const row = await loadTransfer(imported.id);
+      expect(row).toMatchObject({ status: "failed", error: "fts_residue", stage: "install" });
+      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${row!.target_base_id}::uuid`).toHaveLength(0);
+      expect((await getTransfer(imported.id, caller)).ok).toBe(true);
+      expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
+    } finally {
+      completion.mockRestore();
+    }
+    await runTransfer(imported.id, 2, context());
+    const ready = await getTransfer(imported.id, caller);
+    if (!ready.ok || !ready.data.baseId) throw new Error(JSON.stringify(ready));
+    created.push(ready.data.baseId);
+    expect(ready.data.status).toBe("ready");
+    const copy = await openBase(ready.data.baseId, caller, "read");
+    if (!copy.ok) throw new Error(copy.error.message);
+    expect(await copy.data.store.query("SELECT rowid FROM sale_search WHERE sale_search MATCH ?", ["sound"])).toEqual([{ rowid: 1 }]);
   });
 
   transferTest("cancellation at the publication checkpoint fences the import; retry publishes once", async () => {
@@ -532,7 +716,19 @@ describe("Grids v2 transfers", () => {
     expect(retried.data.attempt).toBe(2);
     await runTransfer(imported.id, 1, context());
     expect((await loadTransfer(imported.id))?.status).toBe("queued");
-    await runTransfer(imported.id, 2, context());
+    const completion = spyOn(PlatformHost.prototype, "finishErasure");
+    const timeouts = spyOn(AbortSignal, "timeout");
+    const cancellation = new AbortController();
+    try {
+      await runTransfer(imported.id, 2, { ...context(), signal: cancellation.signal });
+      expect(completion).toHaveBeenCalledTimes(1);
+      expect(timeouts.mock.calls.map(([ms]) => ms)).toContain(GRIDS_RSQL_BUDGETS.exportMs);
+      cancellation.abort();
+      expect(completion.mock.calls[0]![1].aborted).toBe(true);
+    } finally {
+      completion.mockRestore();
+      timeouts.mockRestore();
+    }
     const ready = await getTransfer(imported.id, caller);
     expect(ready.ok && ready.data.status).toBe("ready");
     if (ready.ok && ready.data.baseId) created.push(ready.data.baseId);
@@ -935,11 +1131,16 @@ describe("Grids v2 transfers", () => {
       const installing = new Promise<void>((resolve) => {
         begin = resolve;
       });
-      const install = spyOn(PlatformHost.prototype, "importFile").mockImplementation(async function (this: PlatformHost, id, file) {
+      const install = spyOn(PlatformHost.prototype, "importFile").mockImplementation(async function (
+        this: PlatformHost,
+        id,
+        file,
+        onSearchRows,
+      ) {
         expect(file).toBeInstanceOf(ReadableStream);
         begin();
         await Bun.sleep(400);
-        return original.call(this, id, file);
+        return original.call(this, id, file, onSearchRows);
       });
       let beats = 0;
       const running = runTransfer(

@@ -5,7 +5,7 @@ section: Reference
 order: 545
 description: Export SQLite snapshots and resume checked imports through durable Grids v2 jobs.
 tags: [grids, sqlite, import, export]
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 # Grids v2 transfers
@@ -64,6 +64,38 @@ directory until all checks pass. The new base grants its requester Admin
 access. Imported history remains history; it does not replay old change
 events in the destination installation.
 
+Before publication, Grids also recreates the imported search indexes on the
+private RSQL copy with FTS storage protection enabled, then requires RSQL's
+storage cleanup to succeed. Direct text and searchable list fields keep their
+search results. Records, attachments, audit images and table identities are
+preserved. A refused cleanup leaves the import private and offers retry; it
+does not publish a partially installed base. Resuming publication checks the
+storage cleanup again.
+
+Each index and its three search triggers are recreated atomically in eight
+statements. Separate single-statement transactions refill consecutive primary-key
+ranges, including gaps. Each range stops after reaching the existing 1 MiB
+query budget of searchable text (including the row that crosses it), or 1,000
+records, the engine's page ceiling. Refills run inside SQLite without loading
+records into the application. An interrupted install retries from the retained
+input; it never publishes an incomplete index. The protected
+index rebuild and storage cleanup have a combined 120-second deadline within
+the existing 210-second installation deadline, which also covers namespace
+creation, streaming import, configuration and verification. Resumed publication
+gives cleanup a 120-second deadline too. All requests retain the import job's
+cancellation signal. This step adds index-writing work to import. It does not erase retained
+audit images or authorize retention destruction.
+
+On RSQL 1.3.0, five measured imports with one varied-text search table at
+94.31% of the default 1 GiB quota had p95/max rebuild-and-completion times of
+96.04 seconds and full installation times of 106.97 seconds. The longest
+transaction's p50/p95/max was 1.71/1.74/1.74 seconds. The 30-second limit is
+17.25 times the measured maximum, with 28.26 seconds unused. Reproduce this
+case with `packages/grids/scripts/measure-import-search.ts --single-table`.
+The rebuild is sized for the default 1 GiB quota; larger bases with dense
+search indexes can reach the timeout. The single-call timings above measure
+write transactions; boundary queries and namespace cleanup are outside that metric.
+
 Unreadable metadata and malformed schema JSON report `import`; they never
 create a destination base. A readable schema that fails Grids schema validation
 keeps the `schema` code.
@@ -75,6 +107,49 @@ transfers. Individual responses expose `status`, `stage`, `attempt`, `bytes`,
 `maxBytes`, `expectedBytes`, `nextPart`, `checks`, `error`, `baseId`,
 `createdAt` and `expiresAt`. `error` and check `code` values are stable
 machine codes; clients supply localized display text.
+
+New import results include these check details:
+
+- `readable.records` counts active records across the base's user tables. It
+  excludes audit entries, trash snapshots and internal tables.
+- `search` reports `state: "running"`, `done` and `total` while protected search
+  indexes are rebuilt. These counters count records in tables with a search
+  index. A successful result has `state: "done"` and `done === total`, including
+  zero when no table has a search index.
+- A failed `sum-mismatch` check identifies `record` as `table/id`, `field` as
+  the stored sum field and `list` as its source list. The check compares the
+  stored sum with a fresh sum of the list values. It includes identifiers,
+  never the record's contents. No base is published on a mismatch.
+
+Intermediate search progress is published at most once per second and at most
+100 times per attempt, at integer percentage boundaries. The initial and final
+states are always recorded. Row counts come from the copy loop and existing
+search ranges; progress adds no database calls per record. Counters may be
+absent on retained results produced before this extension. Clients should show
+the check without a count in that case, rather than infer a zero.
+
+`error` is `null` or a value from `TransferErrorCodeSchema`, exported from
+`v2/transfer-contracts.ts`:
+
+| Codes | Meaning |
+| --- | --- |
+| `import`, `schema`, `foreign_triggers` | The file or its schema failed validation. |
+| `sum_mismatch` | A stored list sum differs from its list; see the failed check's identifiers. |
+| `upload_incomplete` | Uploaded chunks do not match the announced file. |
+| `too_large`, `import_too_large` | The source or rebuilt file exceeds its storage budget. |
+| `export`, `not_found`, `access_revoked` | The snapshot could not be exported, or its source is no longer available to the requester. |
+| `unavailable`, `rsql_unavailable`, `rsql_timeout` | A storage operation can be retried automatically. |
+| `fts_residue`, `fts_protection_unavailable` | Protected search installation or storage cleanup was refused. |
+| `rebuild_timeout`, `rebuild_killed`, `import_cleanup_pending` | Rebuilding or preparing the private import could not finish. |
+| `queue_unavailable`, `claim_lost`, `stalled`, `worker_stopped` | Dispatch or worker recovery could not finish. |
+| `artifact_missing`, `artifact_expired`, `source_deleted` | The transfer's retained bytes are missing or expired, or its source base was deleted. |
+| `transfer_failed` | An unexpected internal failure; diagnostics remain in server logs. |
+
+This extension adds check counters and `sum-mismatch`. A list-sum failure now
+uses `sum_mismatch` instead of `import`; incomplete uploaded chunks use
+`upload_incomplete` instead of `import`. Other recognized codes keep their
+spelling. Unknown historical errors are returned as `transfer_failed`;
+exception messages are never returned in `error`.
 
 | Status | Next action |
 | --- | --- |
@@ -155,8 +230,8 @@ one job. A durable dispatch slot selects the least recently served owner,
 then that owner's oldest job. One owner cannot queue all its jobs ahead of
 other owners.
 
-A lease lasts 240 seconds, derived from the longest stage: the 120-second
-import request plus three 30-second RSQL operations and a 30-second margin.
+A lease lasts 240 seconds, derived from the longest stage's 210-second
+installation deadline plus a 30-second RSQL-operation margin.
 An independent heartbeat renews Postgres and NATS every 80 seconds. SQLite
 validation/rebuilding has a 120-second subprocess deadline; installation has a
 210-second deadline. Three stale takeovers leave a visible `failed` result

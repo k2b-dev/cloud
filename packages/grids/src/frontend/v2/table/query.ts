@@ -65,15 +65,17 @@ export const groupable = (field: Field) =>
   field.type === "select" || field.type === "boolean" || field.type === "reference" || (field.type === "person" && !field.multiple);
 
 /**
- * `groups: false` for a kind of view that shows no groups (tiles, calendar); `titles` names the records the address's
- * reference filters point to, for the first picture.
+ * `groups: false` for a kind of view that shows no groups (a calendar), `groups: "choices"` for one that groups by a
+ * choice only (tiles in columns, a board); `search: false` for a page that shows no
+ * search field, so `q` is no part of its state (a search that is set is always in sight); `titles` names the records
+ * the address's reference filters point to, for the first picture.
  */
 export const tableQuery = (
   base: string,
   table: ViewTable,
   locale: string,
   titles: Record<string, Record<string, string>> = {},
-  opts: { groups?: boolean } = {},
+  opts: { groups?: boolean | "choices"; search?: boolean } = {},
 ) => {
   const { t } = recordsMessages.resolve([locale]);
   const fields: Record<string, ListQueryField> = {};
@@ -138,13 +140,15 @@ export const tableQuery = (
   sort[codeOf("updated_at")] = { label: t.changed, directions: ["desc", "asc"] };
   const group: Record<string, { label: string }> = {};
   if (opts.groups !== false) {
-    if (table.finalise) group[STATE] = { label: t.state };
-    for (const field of table.fields) if (groupable(field)) group[codeOf(field.name)] = { label: labelOf(field) };
+    const choices = opts.groups === "choices";
+    if (table.finalise && !choices) group[STATE] = { label: t.state };
+    for (const field of table.fields)
+      if (choices ? field.type === "select" : groupable(field)) group[codeOf(field.name)] = { label: labelOf(field) };
   }
   return defineListQuery({
     key: `grids.v2.${base}.${table.id}`,
     fields,
-    ...(table.search ? { search: { label: t.search } } : {}),
+    ...(table.search && opts.search !== false ? { search: { label: t.search } } : {}),
     // a table has no order of its own: newest first by id; a manual order is a number field the list sorts by
     sort: { options: sort, default: { field: ID, direction: "desc" } },
     ...(Object.keys(group).length ? { group } : {}),

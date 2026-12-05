@@ -761,9 +761,15 @@ entry, so pages that are still v1 do not load v2. Pass v2 content as
 `extraSections`, such as `ResourceApiKeys` from the same entry: the same props
 as the v1 component, one row per key, a v2 dialog to create one (name, level,
 expiry), and its token shown once to copy. `AccessSummary` from the same entry
-shows the members as one stack of faces with "+n" and the same line as v1. In
-the v2 dialog and summary, people and agents show their avatar; groups, Code's
-accounts, API keys and the audiences show a mark in their kind's colour.
+shows the members as one stack of faces with "+n" and the same line as v1.
+`AccessList` from the same entry takes the same props and an optional `label`
+and lists the grants in full, one row each: the face, the name, what it is
+("Person", "Group", "Service account · code-werkstatt-7f3a") and its strongest
+level. Use it where a settings page shows who has access as a list: its rows
+stand flush with the column around them, with small faces (`List flush`). Like the
+summary, it leaves out API keys and denials. In the v2 dialog, summary and
+list, people and agents show their avatar; groups, Code's accounts, API keys
+and the audiences show a mark in their kind's colour.
 
 The v2 dialog lists access by kind: **People**, **Groups**, **Agents**,
 **Service accounts**, **API keys**, **General**, and inherited access. One add

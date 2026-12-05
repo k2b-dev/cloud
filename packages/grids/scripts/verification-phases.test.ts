@@ -10,6 +10,8 @@ test("every Grids test file runs in exactly one certification phase, behavior te
   expect(phase("machine-authority").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
   expect(phase("transfers").files).toEqual([resolve(import.meta.dir, "../src/v2/transfers.integration.test.ts")]);
   expect(phase("transfers").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
+  expect(phase("evidence-exports").files).toContain(resolve(import.meta.dir, "../src/v2/file-capabilities.integration.test.ts"));
+  expect(phase("evidence-exports").flags).not.toContain("./packages/grids/scripts/verify-sync-preload.ts");
   expect(phase("dom").files.length).toBeGreaterThan(0);
   expect(phase("dom").files.every((file) => behavior.test(file))).toBe(true);
   expect(phase("dom").flags).toContain("--conditions=browser");

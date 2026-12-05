@@ -1,10 +1,23 @@
+import PageMenuButton from "@k2b/cloud/ssr/PageMenuButton";
 import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
+import {
+  crowded,
+  EMPTY_BASE,
+  FIXTURE_NOW,
+  FIXTURE_TIME_ZONE,
+  SWITCHER,
+  WERKSTATT_ACCESS,
+  WERKSTATT_BASE,
+  WERKSTATT_RETENTION,
+  WERKSTATT_STORAGE,
+} from "./_fixtures/bases";
+import { expiredFixture, manyExpiredFixture } from "./_fixtures/expired";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
+import { beyondConsole, sqlConsoleFixture } from "./_fixtures/sql";
 import { largeTrashFixture, TRASH_TABLE, trashFixture } from "./_fixtures/trash";
-import { FORMULA_EXAMPLES, PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
+import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
 import FirstStart from "./bases/FirstStart";
@@ -15,7 +28,9 @@ import RulesScreen, { type RulesScreenProps } from "./config/RulesScreen";
 import { v2Messages } from "./messages";
 import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
 import RecordScreen, { type RecordScreenProps } from "./record/RecordScreen";
+import SqlConsole from "./sql/SqlConsole";
 import TableScreen, { type TableScreenProps } from "./table/TableScreen";
+import ExpiredScreen from "./trash/ExpiredScreen";
 import TrashScreen from "./trash/TrashScreen";
 
 /**
@@ -27,10 +42,16 @@ const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const params = new URLSearchParams(location.search);
 const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
-const stored = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
+const found = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
+// `?viele`: the base with more tables and longer changes than a screen holds
+const stored = found && params.has("viele") ? crowded(found) : found;
 const base = stored && params.get("as") === "read" ? { ...stored, permission: "read" as const } : stored;
 const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
 const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefined;
+// the console's data, read once as the server would send it
+const sqlData = params.has("jenseits")
+  ? beyondConsole()
+  : sqlConsoleFixture({ empty: params.has("empty"), open: !params.has("draft"), worst: params.has("worst") });
 // The table and record pages read a real engine in the test (_fixtures/werkstatt-engine.ts): it serves their props.
 const records =
   baseId === WERKSTATT.id && tableId !== undefined && tableId !== "einstellungen" && tableId !== "-" && area !== "konfiguration";
@@ -47,7 +68,25 @@ performance.mark("grids-render-start");
 render(
   () => (
     <LocaleProvider locale="de">
-      {baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
+      {base && tableId === "-" && area === "papierkorb" && configTab === "frist" ? (
+        // `?empty`, `?failed` and `?viele` (more than a page and the limit of 20); `?as=read` for a reader
+        <ExpiredScreen
+          base={base}
+          bases={SWITCHER}
+          page={
+            params.has("failed")
+              ? null
+              : params.has("empty")
+                ? { ...expiredFixture(), entries: [], records: 0, held: 0 }
+                : params.has("viele")
+                  ? manyExpiredFixture()
+                  : expiredFixture()
+          }
+          after={params.get("after") ?? undefined}
+          now={FIXTURE_NOW}
+          timeZone={FIXTURE_TIME_ZONE}
+        />
+      ) : baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
         <TrashScreen
           base={baseId === "papierkorb" ? undefined : base}
           bases={params.has("no-active") ? [] : SWITCHER}
@@ -66,6 +105,8 @@ render(
           after={params.get("after") ?? undefined}
           timeZone={FIXTURE_TIME_ZONE}
         />
+      ) : base && tableId === "-" && area === "sql" ? (
+        <SqlConsole base={base} bases={SWITCHER} data={sqlData} />
       ) : view && rulesTab ? (
         <RulesScreen base={WERKSTATT} {...(view as Omit<RulesScreenProps, "base">)} />
       ) : view && area === undefined ? (
@@ -82,6 +123,7 @@ render(
           members={4}
           now={FIXTURE_NOW}
           timeZone={FIXTURE_TIME_ZONE}
+          assistant={{ provider: "assistant", label: "Gustav" }}
           create={params.get("new") === "table"}
         />
       ) : base && settingsTab ? (
@@ -91,6 +133,12 @@ render(
           bases={SWITCHER}
           tab={settingsTab}
           entries={WERKSTATT_ACCESS}
+          // `?stumm`: rsql and the retention tables cannot answer
+          storage={params.has("stumm") ? null : WERKSTATT_STORAGE}
+          retention={params.has("stumm") ? null : WERKSTATT_RETENTION}
+          expired={params.has("stumm") ? null : { records: 10, held: 2 }}
+          now={FIXTURE_NOW}
+          timeZone={FIXTURE_TIME_ZONE}
         />
       ) : area === "konfiguration" && config && configTab === "regeln" ? (
         <ConfigPending base={WERKSTATT} config={config} tab="regeln" />
@@ -115,7 +163,6 @@ render(
                   () => "de",
                 )
           }
-          examples={FORMULA_EXAMPLES}
         />
       ) : (
         <p>unknown harness address</p>
@@ -126,3 +173,20 @@ render(
 );
 
 performance.mark("grids-render-end");
+
+// The shell's islands do not load in these pictures. Where the page gives the phone bar its menu "…" (the test marks the
+// shell, as the page's server render does), the shell's own button runs, as its island does on a v2 page in Cloud.
+const pageMenuSlot = document.querySelector(".layout-shell-content[data-page-menu] .layout-header-page-menu");
+if (pageMenuSlot) {
+  const own = document.createElement("span");
+  own.style.display = "contents";
+  pageMenuSlot.replaceWith(own);
+  render(
+    () => (
+      <LocaleProvider locale="de">
+        <PageMenuButton hostsMenu />
+      </LocaleProvider>
+    ),
+    own,
+  );
+}

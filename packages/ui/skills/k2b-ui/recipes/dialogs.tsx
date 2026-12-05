@@ -118,6 +118,8 @@ export default function SpaceMembers() {
         title="Person einladen"
         open={inviting()}
         onOpenChange={setInviting}
+        // too long to stand beside the buttons: it takes a line of its own above them
+        status="Noch 6 von 10 Plätzen frei. Eine offene Einladung belegt einen Platz, bis sie angenommen wird oder abläuft."
         foot={
           <>
             <Button onClick={() => setInviting(false)}>Abbrechen</Button>

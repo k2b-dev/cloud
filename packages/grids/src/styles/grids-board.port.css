@@ -1,0 +1,367 @@
+/* MOCKUP PORT: cloud/grids-v2-templates-board v5, parts 3 and 4 (Board: "Projekte › Aufgaben" in columns of
+   Status, "Vertrieb › Deals" in columns of Phase with sums) and their phones. The mockup's CSS (vorlagen.css: .kboard,
+   .kcol, .kcolh, .kc2, .kslot, .kempty, .kmore, .kstrip2) ported nearly 1:1 for frontend/v2/tiles/BoardScreen.tsx.
+   Values map to @k2b/ui v2 tokens where one exists; numbers without a token keep the mockup's value: columns 248 px
+   (314 on the phone), card radius 10, title two lines of 18 px, line 22 px, gap and empty column 66 px, avatar 20 px.
+   Reads tokens only and never names a v2 class. Scope: `.gb-*`. A lifted card is a copy on the body (`.gb-lift`), so
+   the card's rules stand without the board's scope.
+
+   Token map: n950 → --k2-text, n800 → --k2-text-2, n700 → --k2-muted, n600 → --k2-n600, n500 → --k2-n500,
+   n400 → --k2-n400, n300 → --k2-n300, line → --k2-line, edge → --k2-line-control, #fff → --k2-surface,
+   primary → --k2-blue, primary-ink → --k2-blue-ink, tint2 (app 11 %) → --k2-app-tint, ink → --k2-app-text; the
+   column's colour is its option's own colour (`data-tone`, its palette name from the field's `colors`), grey without one. */
+
+.gb-wrap {
+  container: gb / inline-size;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  min-width: 0;
+}
+.gb-wrap :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.gb-wrap :where(a, button):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+
+/* the board (.kboard): columns side by side, more than fit scroll sideways and fade out at the right edge */
+.gb-board {
+  display: flex;
+  gap: 12px;
+  padding: 14px 24px 16px;
+  align-items: flex-start;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.gb-board[data-fade] {
+  mask-image: linear-gradient(90deg, #000 92%, transparent);
+}
+
+/* a column (.kcol) and its head (.kcolh) */
+.gb-col {
+  width: 248px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.gb-colh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 2px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-text);
+  white-space: nowrap;
+  min-width: 0;
+}
+.gb-cn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.gb-colh em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-n500);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.gb-sum {
+  font-weight: 500;
+  color: var(--k2-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  flex: none;
+}
+.gb-add {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--k2-n400);
+  font-size: 15px;
+  flex: none;
+  margin-left: auto;
+  border-radius: var(--k2-r-control);
+}
+.gb-add:hover {
+  color: var(--k2-text);
+  background: var(--k2-n100);
+}
+.gb-sum + .gb-add {
+  margin-left: 0;
+}
+.gb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  /* a plain option and the column without a value: the mockup's grey #71717a, the same as their menu dot */
+  background: var(--gb-c, var(--k2-n500));
+  flex: none;
+}
+/* the option's own colour by its palette name, the same tone as its chip and its menu dot; a column without one is grey */
+.gb-wrap [data-tone="blue"] {
+  --gb-c: var(--k2-data-blue);
+}
+.gb-wrap [data-tone="emerald"] {
+  --gb-c: var(--k2-data-emerald);
+}
+.gb-wrap [data-tone="violet"] {
+  --gb-c: var(--k2-data-violet);
+}
+.gb-wrap [data-tone="orange"] {
+  --gb-c: var(--k2-data-orange);
+}
+.gb-wrap [data-tone="red"] {
+  --gb-c: var(--k2-data-red);
+}
+.gb-wrap [data-tone="amber"] {
+  --gb-c: var(--k2-data-amber);
+}
+.gb-wrap [data-tone="zinc"] {
+  --gb-c: var(--k2-data-zinc);
+}
+.gb-wrap [data-tone="cyan"] {
+  --gb-c: var(--k2-data-cyan);
+}
+.gb-wrap [data-tone="rose"] {
+  --gb-c: var(--k2-data-rose);
+}
+.gb-colh.gb-none {
+  color: var(--k2-n600);
+  font-weight: 500;
+}
+
+/* a card (.kc2): its title two lines high, so every card is as high as the others, then one line of fields */
+.gb-card {
+  position: relative;
+  background: var(--k2-surface);
+  border: 1px solid var(--k2-line);
+  border-radius: 10px;
+  padding: 10px 12px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+  touch-action: manipulation;
+}
+.gb-card:hover {
+  border-color: var(--k2-line-control);
+}
+/* a card that moves (Write, not finalised, not on the phone) takes the hand */
+.gb-card[data-movable] {
+  cursor: grab;
+}
+/* a card whose change runs waits for its answer before it moves again */
+.gb-card[aria-busy="true"] {
+  cursor: progress;
+}
+.gb-kt {
+  font-weight: 500;
+  color: var(--k2-text);
+  line-height: 18px;
+  height: 36px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  text-decoration: none;
+}
+/* the whole card opens the record: the title's link reaches over it */
+.gb-kt::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+}
+.gb-kt:focus-visible {
+  outline: none;
+}
+.gb-kt:focus-visible::after {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 1px;
+}
+.gb-km {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  font-size: 12px;
+  color: var(--k2-n500);
+  white-space: nowrap;
+  min-width: 0;
+}
+.gb-x {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.gb-km > i {
+  font-size: 13px;
+  color: var(--k2-n400);
+}
+.gb-num {
+  color: var(--k2-text-2);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.gb-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+/* the face of the person is the v2 Avatar, at the mockup's 20 px */
+.gb-km .gb-end > :not(.gb-nobody, .gb-lock) {
+  width: 20px;
+  height: 20px;
+  font-size: 7.5px;
+  letter-spacing: 0;
+}
+.gb-nobody {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px dashed var(--k2-n300);
+}
+.gb-lock {
+  display: inline-flex;
+  color: var(--k2-n500);
+  font-size: 13px;
+}
+/* a card a refused change sent back stays marked (.pick) */
+.gb-card.gb-pick {
+  box-shadow: inset 0 0 0 1.5px var(--k2-blue);
+  border-color: var(--k2-blue);
+}
+/* the lifted copy that follows the pointer (.lift); the card it left stays pale where it was (.ghost, the drag's own) */
+.gb-card.gb-lift {
+  rotate: -1.5deg;
+  border-color: var(--k2-line-control);
+  /* v2's one shadow of things that float */
+  --stdlib-dnd-ghost-shadow: var(--k2-float-large);
+  cursor: grabbing;
+}
+
+/* where the card would stand (.kslot), an empty column (.kempty) and its next cards (.kmore) */
+.gb-slot {
+  height: 66px;
+  flex: none;
+  border: 1.5px dashed color-mix(in srgb, var(--k2-blue) 50%, var(--k2-surface));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--k2-blue) 5%, var(--k2-surface));
+}
+.gb-empty {
+  height: 66px;
+  border: 1px dashed var(--k2-n300);
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  color: var(--k2-n500);
+  font-size: 12.5px;
+}
+.gb-more {
+  align-self: flex-start;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+  padding: 2px 4px 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.gb-more:disabled {
+  color: var(--k2-n500);
+  cursor: default;
+}
+
+/* the phone's strip of the columns (.kstrip2): the one that shows stands out, the others lead to theirs */
+.gb-strip {
+  display: none;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 8px 16px 10px;
+  mask-image: linear-gradient(90deg, #000 88%, transparent);
+}
+.gb-strip > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  max-width: 180px;
+  padding: 0 10px;
+  border-radius: 15px;
+  border: 1px solid var(--k2-line-control);
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--k2-text-2);
+  white-space: nowrap;
+  flex: none;
+  font-weight: 500;
+  cursor: pointer;
+}
+.gb-strip .gb-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.gb-strip em {
+  font-style: normal;
+  color: var(--k2-n500);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.gb-strip > button.gb-on {
+  background: var(--k2-app-tint);
+  border-color: transparent;
+  color: var(--k2-app-text);
+}
+/* on the tint the quiet count keeps its contrast (n500 on the app tint is below 4.5:1, so it takes the muted text) */
+.gb-strip > button.gb-on em {
+  color: var(--k2-muted);
+}
+.gb-strip .gb-dot {
+  width: 7px;
+  height: 7px;
+}
+
+@container gb (max-width: 600px) {
+  .gb-strip {
+    display: flex;
+  }
+  .gb-board {
+    padding: 12px 16px 88px;
+    border-top: 1px solid var(--k2-line);
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 16px;
+    mask-image: none;
+  }
+  .gb-col {
+    width: 314px;
+    scroll-snap-align: start;
+  }
+  .gb-kt {
+    height: auto;
+    max-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gb-card.gb-lift {
+    rotate: none;
+  }
+}

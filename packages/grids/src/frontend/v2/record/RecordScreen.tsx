@@ -8,6 +8,7 @@ import {
   Button,
   Canvas,
   Check,
+  Chip,
   createDraft,
   DateTimeInput,
   Dialog,
@@ -37,6 +38,7 @@ import type { Base } from "../model";
 import { parseNumberInput } from "../number-input";
 import { GRIDS_ACCENT, v2Paths } from "../paths";
 import {
+  choiceColor,
   computed,
   dateText,
   fileName,
@@ -64,8 +66,12 @@ export type RecordScreenProps = {
   table: ViewTable;
   /** The record as the server read it; null for a new record. */
   record: Row | null;
+  /** A new record's first values that its address names, such as the column of a board it is made in (`?status=Offen`). */
+  start?: Values;
   /** Titles of the records its references point to, by field. */
   titles: Record<string, string>;
+  /** The field the table's display names its records by (`V2Display.title`): a reference heads it with that record's title. */
+  titleField?: string | null;
   people: Record<string, V2Person>;
   history: V2RecordChange[];
   changes: number;
@@ -176,7 +182,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   const t = () => recordsMessages.resolve([locale()]).t;
   const v = () => v2Messages.resolve([locale()]).t;
   const [row, setRow] = createSignal<Row | null>(props.record);
-  const draft = createDraft<Values>(valuesOf(props.table, props.record));
+  const draft = createDraft<Values>({ ...valuesOf(props.table, props.record), ...(props.record ? {} : props.start) });
   /** What a person typed that is no value of its field yet, by field, or by `<list>:<row>:<column>` in a list. */
   const typed = (): Record<string, string> => (draft.value()[TYPED] as Record<string, string> | undefined) ?? {};
   /** Typed texts the person left: only those show their problem, so typing is not interrupted by it. */
@@ -223,7 +229,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     if (!stored) return draftTitle() ?? t().newRecordTitle({ record: props.table.recordName });
     // a finalised record's number leads its name (`numberOf`): the title is what names it beside the number
     const sequence = props.table.finalise?.sequence;
-    return recordTitle(props.table, sequence ? { ...stored, [sequence]: null } : stored, words().titles);
+    return recordTitle(props.table, sequence ? { ...stored, [sequence]: null } : stored, words().titles, props.titleField ?? null);
   };
   const field = (name: string) => props.table.fields.find((entry) => entry.name === name);
   const setTypedFor = (key: string, text: string | undefined) => {
@@ -755,6 +761,16 @@ export default function RecordScreen(props: RecordScreenProps) {
             />
           </dd>
         </Match>
+        {/* a locked record shows a coloured choice as the table does, as a chip in its colour */}
+        <Match when={locked() && choiceColor(cell.field, value())}>
+          {(color) => (
+            <dd>
+              <Chip tag color={color()}>
+                {String(value())}
+              </Chip>
+            </dd>
+          )}
+        </Match>
         <Match when={cell.field.type === "select"}>
           <dd>
             <Select
@@ -853,7 +869,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             </Show>
           }
         >
-          <Button variant="ghost" icon="upload" busy={upload.loading()} onClick={() => void choose()}>
+          <Button variant="ghost" flush icon="upload" busy={upload.loading()} onClick={() => void choose()}>
             {fileName(value()) ? t().replaceFile : t().addFile}
           </Button>
         </Show>
@@ -918,7 +934,15 @@ export default function RecordScreen(props: RecordScreenProps) {
           <Show
             when={current()}
             fallback={
-              <Popover variant="ghost" icon="plus" title={labelOf(cell.field)} open={open()} onOpenChange={setOpen} content={search()}>
+              <Popover
+                variant="ghost"
+                flush
+                icon="plus"
+                title={labelOf(cell.field)}
+                open={open()}
+                onOpenChange={setOpen}
+                content={search()}
+              >
                 {t().chooseReference({ field: labelOf(cell.field) })}
               </Popover>
             }
@@ -1046,10 +1070,17 @@ export default function RecordScreen(props: RecordScreenProps) {
     );
   };
 
+  // the record's "…": in its head on a wide screen, beside the search of the shell's bar on the phone
+  const recordMenu = () => ({
+    label: t().recordActions,
+    items: [{ label: t().toTable({ table: props.table.name }), icon: "table", href: v2Paths.table(props.base.id, props.table.id) }],
+  });
+
   return (
     <GridsV2Frame
       base={props.base}
       current={props.table.id}
+      menu={recordMenu()}
       live={
         props.liveCursor === undefined || fresh()
           ? undefined
@@ -1112,12 +1143,7 @@ export default function RecordScreen(props: RecordScreenProps) {
                     {t().reverse}
                   </Button>
                 </Show>
-                <Menu
-                  label={t().recordActions}
-                  items={[
-                    { label: t().toTable({ table: props.table.name }), icon: "table", href: v2Paths.table(props.base.id, props.table.id) },
-                  ]}
-                />
+                <Menu hosted label={recordMenu().label} items={recordMenu().items} />
               </>
             }
           />

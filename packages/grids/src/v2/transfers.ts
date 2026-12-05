@@ -26,6 +26,7 @@ import {
   type TransferCheck,
   type TransferInput,
   TransferInputSchema,
+  transferErrorCode,
 } from "./transfer-contracts";
 
 export type TransferRow = {
@@ -74,7 +75,7 @@ export const transferView = (row: TransferRow): Transfer => ({
   nextPart: row.input_chunks,
   checks: row.checks,
   baseId: row.kind === "export" ? row.source_base_id : row.stage === "done" ? row.target_base_id : null,
-  error: row.error,
+  error: row.error === null ? null : transferErrorCode(row.error),
   createdAt: row.created_at.toISOString(),
   expiresAt: row.expires_at.toISOString(),
 });

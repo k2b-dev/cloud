@@ -411,17 +411,18 @@ describe("measureV2Layout", () => {
   );
 
   test(
-    "red: text outside the four roles and three weights",
+    "red: text outside the four roles and three weights; a code field's 21 px lines only inside its grid",
     async () => {
       const page = await open(
         columns(
-          '<div class="row"><span style="font-size:11px">11 px</span> <b style="font-weight:700">bold</b></div><div class="k2-t-body" data-k2-prose><h3 style="font:600 16px/22px sans-serif">Prose heading</h3></div>',
+          '<div class="row"><span style="font-size:11px">11 px</span> <b style="font-weight:700">bold</b></div><div class="k2-codefield-grid"><span style="font:400 13px/21px monospace">SELECT</span></div><div><span style="font:400 13px/21px sans-serif">21 px</span></div><div class="k2-t-body" data-k2-prose><h3 style="font:600 16px/22px sans-serif">Prose heading</h3></div>',
         ),
       );
       try {
         expect((await measureV2Layout(page)).type).toEqual([
           "text outside the type roles: 11px/20px 400 in span",
           "text outside the type roles: 13px/20px 700 in b",
+          "text outside the type roles: 13px/21px 400 in span",
         ]);
       } finally {
         await page.close();

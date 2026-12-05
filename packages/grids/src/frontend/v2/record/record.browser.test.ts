@@ -94,6 +94,46 @@ describe("Datensatz", () => {
     }
   }, 120_000);
 
+  test("a person field keeps its add button inside its column; on a narrow phone it wraps under the chips", async () => {
+    for (const view of [phone, { ...phone, width: 320, name: "320" }]) {
+      const { context, tab, errors } = await open(mia(), view);
+      try {
+        const value = tab.locator("dd[data-gv-field=zustaendig]");
+        await value.getByRole("button", { name: "Hinzufügen" }).waitFor();
+        await shoot(tab, `record-person-add-light-${view.name}`);
+        const parts = await value.evaluate((dd) => {
+          const box = (element: Element | null | undefined) => {
+            const rect = element?.getBoundingClientRect();
+            return rect ? { left: rect.left, right: rect.right, middle: rect.top + rect.height / 2 } : undefined;
+          };
+          return {
+            column: box(dd),
+            chip: box(dd.querySelector("[data-k2-part=Chip]")),
+            add: box([...dd.querySelectorAll("button")].find((button) => button.textContent?.includes("Hinzufügen"))),
+            words: box([...dd.querySelectorAll("button")].find((button) => button.textContent?.includes("Hinzufügen"))?.firstElementChild),
+          };
+        });
+        const { column, chip, add, words } = parts;
+        expect(column && chip && add && words).toBeTruthy();
+        if (!column || !chip || !add || !words) continue;
+        // its words inside the column, never cut at the screen's edge; it starts the value (`flush`), so its surface
+        // reaches 8 px past its words, also over the column's start edge after a wrap
+        expect(words.left).toBeGreaterThanOrEqual(column.left - 0.5);
+        expect(add.left).toBeGreaterThanOrEqual(0);
+        expect(add.right).toBeLessThanOrEqual(column.right + 0.5);
+        // after a wrap its words stand on the column's text edge
+        if (view.width === 320) expect(Math.abs(words.left - column.left)).toBeLessThanOrEqual(0.5);
+        // beside the chip where the line has room (390 px), under it where it has none (320 px)
+        if (view.width === 320) expect(add.middle).toBeGreaterThan(chip.middle + 8);
+        else expect(Math.abs(add.middle - chip.middle)).toBeLessThanOrEqual(1);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a reference with a long name keeps its face and its pencil on the name's first line; the name wraps between them", async () => {
     const own = await werkstattEngine();
     const anna = { id: "account:anna" };
@@ -774,12 +814,9 @@ describe("Datensatz", () => {
         await settled(tab);
         await shoot(tab, `record-final-light-${view.name}`);
 
-        // a reversal is a new draft that names the invoice it cancels. On the phone the head's deed folds into its "…"
-        // beside the long name (the number and the customer), as a bar's deeds do; the menu lists it first
-        if (view === phone) {
-          await tab.getByRole("button", { name: "Weitere Aktionen" }).click();
-          await tab.getByRole("menuitem", { name: "Stornieren" }).click();
-        } else await tab.getByRole("button", { name: "Stornieren" }).click();
+        // a reversal is a new draft that names the invoice it cancels. On the phone the name (the number and the
+        // customer) takes two lines, so the deed stands beside it
+        await tab.getByRole("button", { name: "Stornieren" }).click();
         await tab.waitForURL((url) => !url.pathname.endsWith(`/${own.ids.get("re-mia")}`));
         await tab.getByText(next, { exact: true }).waitFor();
         const reversal = await own.engine.get("rechnungen", Number(new URL(tab.url()).pathname.split("/").at(-1)));
