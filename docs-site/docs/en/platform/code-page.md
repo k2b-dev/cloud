@@ -230,7 +230,15 @@ runs it loaded when they reach back seven days, adds runs that fail while it
 is open, and leaves the fact out when it cannot know. The phone keeps the
 automations and the failures. **Routes** always shows its number, also 0; when
 the manifest cannot be read, it shows an error with **Try again** and no
-number. **Files** shows how many files the active version has and links to
+number. The tab groups the running version's routes into **Pages and
+downloads**, **Forms and API** and **Webhooks**, reading only the checked
+manifest: a page link or checked page is a page, a GET route whose last segment
+names a file is a download, a public route that is not GET is a webhook, other
+GET routes are pages unless the checker proved they return data, and the rest
+take input. Public routes are marked. Each route shows its calls and failures
+of the last seven days from Core's `core.code.run.routes`, read once when the
+tab opens. When Core cannot count, or its result is `truncated`, the tab says
+so and the routes without a count show no number, never zero. **Files** shows how many files the active version has and links to
 **Versions**, the history of every version. Files and Rights appear only for
 people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
