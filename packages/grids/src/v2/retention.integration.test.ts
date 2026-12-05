@@ -151,8 +151,6 @@ describe("Grids v2 retention foundations", () => {
             code: "PURGE_GUARD_UNAVAILABLE",
             backupCopies: copies.length,
             backupCopiesComplete: true,
-            backupBytes: expect.any(Number),
-            backupBytesComplete: true,
           },
         ],
       ]);
@@ -273,10 +271,14 @@ describe("Grids v2 retention foundations", () => {
       caller,
     );
     if (!held.ok) throw new Error(held.error.message);
+    const originalUsage = host.backupUsage.bind(host);
     const usage = spyOn(PlatformHost.prototype, "backupUsage");
+    const counts = spyOn(PlatformHost.prototype, "backupCounts");
     try {
       expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
       expect((await removeTable(id, "other", { version: 3 }, caller)).ok).toBe(true);
+      expect(usage).not.toHaveBeenCalled();
+      expect(counts).toHaveBeenCalledTimes(1);
       const opened = await openBase(id, caller, "admin");
       if (!opened.ok) throw new Error(opened.error.message);
       const copies = await host.copies(id);
@@ -291,6 +293,23 @@ describe("Grids v2 retention foundations", () => {
         data: { ...measured, activeHolds: 1, maxObjects: BASE_OBJECTS_MAX },
       });
       expect(await getBaseBackupUsage(testUuid(), operator)).toMatchObject({ ok: false, error: { status: 404 } });
+      const inspecting = Promise.withResolvers<void>();
+      const finishInspection = Promise.withResolvers<void>();
+      usage.mockImplementationOnce(async (...args) => {
+        inspecting.resolve();
+        await finishInspection.promise;
+        return originalUsage(...args);
+      });
+      const inspection = getBaseBackupUsage(id, operator);
+      try {
+        await inspecting.promise;
+        await sql.begin(async (tx) => {
+          expect(await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
+        });
+      } finally {
+        finishInspection.resolve();
+        await inspection;
+      }
       const reportApi = createAdminApi({
         requireAdmin: async (c, next) => {
           c.set("actor", operator.actor);
@@ -312,8 +331,8 @@ describe("Grids v2 retention foundations", () => {
       } finally {
         offline.mockRestore();
       }
-      // The deferred cleanup path itself requests this accounting for its operator warning.
-      expect(usage).toHaveBeenCalled();
+      const badReport = await reportApi.request("/v2/bases/not-an-id/backup-usage");
+      expect(badReport.status).toBe(400);
       // Additions still work at capacity and create no full-base backup.
       expect((await addTable(id, { version: 4, name: "more" }, caller)).ok).toBe(true);
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -329,12 +348,14 @@ describe("Grids v2 retention foundations", () => {
       expect(active.data.schema.tables.map((table) => table.name)).toContain("more");
       // Reusing the exact name of a failed attempt replaces a copy and does not spend another slot.
       expect(await host.hasBackupCapacity(id, active.data.store.name, "v4")).toBe(true);
+      await expect(host.hasBackupCapacity(id, active.data.store.name, "v4", AbortSignal.abort())).rejects.toThrow();
       expect((await releaseHold(id, held.data.id, { reason: "Preservation completed" }, caller)).ok).toBe(true);
       await cleanBaseBackups(id);
       expect((await removeTable(id, "more", { version: 5 }, caller)).ok).toBe(true);
       expect(await host.copies(id)).toHaveLength(1);
     } finally {
       usage.mockRestore();
+      counts.mockRestore();
       setSystemTime();
     }
   });

@@ -108,11 +108,22 @@ export class PlatformHost implements Host {
     return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id, { signal }));
   }
   /** Called under the directory lock before a destructive schema change creates its backup. */
-  async hasBackupCapacity(id: string, object: string, version: string): Promise<boolean> {
+  async hasBackupCapacity(
+    id: string,
+    object: string,
+    version: string,
+    signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs),
+  ): Promise<boolean> {
     // A failed attempt can leave this exact version's copy; duplicate() replaces it rather than adding an object.
     const replacing = backupOf(object, version);
-    const names = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { limit: BASE_OBJECTS_MAX + 1 }));
+    const names = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { limit: BASE_OBJECTS_MAX + 1, signal }));
     return names.filter((name) => name !== replacing).length < BASE_OBJECTS_MAX;
+  }
+
+  /** Cleanup logs only a bounded listing count; byte accounting belongs to explicit operator inspection. */
+  async backupCounts(id: string, current: string, signal: AbortSignal) {
+    const listed = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { limit: 200, signal }));
+    return { backupCopies: listed.filter((name) => name !== current).length, backupCopiesComplete: listed.length < 200 };
   }
 
   /** Bounded operator accounting, using the cleanup listing and deadline; completeness flags distinguish lower bounds. */

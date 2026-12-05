@@ -175,7 +175,10 @@ const errors = {
   400: jsonResponse(ErrorResponseSchema, "Invalid input, or a field the engine cannot build"),
   403: jsonResponse(ErrorResponseSchema, "Needs Manage"),
   404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
-  409: jsonResponse(ErrorResponseSchema, "The schema changed meanwhile, or stored records or preservation holds refuse the change"),
+  409: jsonResponse(
+    ErrorResponseSchema,
+    "The schema changed meanwhile, stored records or preservation holds refuse the change, or BASE_BACKUP_CAPACITY means kept copies fill the backup budget; a Cloud administrator can review copies and holds",
+  ),
   503: jsonResponse(ErrorResponseSchema, "The base or the schema Hold guard is unavailable"),
 };
 

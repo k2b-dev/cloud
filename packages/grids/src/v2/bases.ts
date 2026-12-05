@@ -698,33 +698,27 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
 
 /** The schema service owns the base lock from this admission check through the backup and change. */
 export async function checkBaseBackupCapacity(id: string, object: string, version: string): Promise<Result<void>> {
-  if (await host.hasBackupCapacity(id, object, version)) return ok();
+  if (await host.hasBackupCapacity(id, object, version, AbortSignal.timeout(CLEANUP_MS))) return ok();
   cleanupLog.warn("Destructive schema change refused: backup capacity exhausted", { baseId: id, maxObjects: BASE_OBJECTS_MAX });
   return fail({
     code: "BASE_BACKUP_CAPACITY",
     status: 409,
-    message:
-      "Retained base copies fill the backup budget. Release preservation holds when permitted, then retry to clean backups before changing the schema.",
+    message: "Kept base copies fill the backup budget. A Cloud administrator can review the kept copies and preservation holds.",
   });
 }
 
-/** Operator view of retained copies, including trashed bases; the lock gives one coherent placement and Hold count. */
+/** Live operator inventory of retained copies, including trashed bases; never blocks base writes for storage inspection. */
 export async function getBaseBackupUsage(id: string, caller: BaseCaller) {
   if (caller.actor.kind !== "user" || caller.actor.sessionKind === "app" || !caller.actor.user.roles.includes("admin"))
     return fail(err.forbidden("Inspecting backup storage needs a Cloud administrator."));
   if (!UUID.test(id)) return fail(err.notFound("Base"));
   try {
-    return await sql.begin(async (tx) => {
-      const [row] = await tx<{ object: string | null }[]>`SELECT object FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE SKIP LOCKED`;
-      if (!row) {
-        const [exists] = await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid`;
-        return exists ? fail(err.conflict("The base is busy. Retry the storage inspection.")) : fail(err.notFound("Base"));
-      }
-      const [holds] = await tx<{ active_holds: number }[]>`SELECT count(*)::integer AS active_holds
+    const [row] = await sql<{ object: string | null }[]>`SELECT object FROM grids.v2_bases WHERE id=${id}::uuid`;
+    if (!row) return fail(err.notFound("Base"));
+    const [holds] = await sql<{ active_holds: number }[]>`SELECT count(*)::integer AS active_holds
         FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND released_at IS NULL`;
-      const usage = await host.backupUsage(id, row.object ?? id, AbortSignal.timeout(CLEANUP_MS));
-      return ok({ ...usage, activeHolds: holds!.active_holds, maxObjects: BASE_OBJECTS_MAX });
-    });
+    const usage = await host.backupUsage(id, row.object ?? id, AbortSignal.timeout(CLEANUP_MS));
+    return ok({ ...usage, activeHolds: holds!.active_holds, maxObjects: BASE_OBJECTS_MAX });
   } catch (error) {
     if (error instanceof GridsDbError) return fail(err.unavailable("Backup storage cannot be inspected right now. Try again."));
     throw error;
@@ -779,7 +773,7 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
           caller,
         );
         if (!allowed.ok) {
-          const usage = await host.backupUsage(id, row.object ?? id, signal);
+          const usage = await host.backupCounts(id, row.object ?? id, signal);
           cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: allowed.error.code, ...usage });
           return;
         }

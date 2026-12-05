@@ -226,6 +226,7 @@ export const v2Messages = i18n.define({
       changeFailed: "The fields could not be changed. Try again.",
       baseRestoring: "The base is being restored right now. Try again in a moment.",
       fieldsHeld: "A preservation hold protects these contents. The fields cannot be changed.",
+      backupCapacity: "Kept base copies fill the backup budget. A Cloud administrator can review the kept copies and preservation holds.",
       backupHeld: "A preservation hold protects tables in this base. The backup cannot be restored.",
       changedMeanwhile: "The fields were changed meanwhile. Reload the page to see them.",
       fieldsNeedManage: "Changing fields needs Manage on the base.",
@@ -417,6 +418,8 @@ export const v2Messages = i18n.define({
       changeFailed: "Die Felder ließen sich nicht ändern. Versuche es noch einmal.",
       baseRestoring: "Die Base wird gerade zurückgeholt. Versuche es gleich noch einmal.",
       fieldsHeld: "Eine Aufbewahrungssperre schützt diese Inhalte. Die Felder lassen sich nicht ändern.",
+      backupCapacity:
+        "Die aufbewahrten Kopien der Base füllen das Sicherungsbudget. Die Cloud-Administration kann die Kopien und Aufbewahrungssperren prüfen.",
       backupHeld: "Eine Aufbewahrungssperre schützt Tabellen dieser Base. Die Sicherung lässt sich nicht zurückholen.",
       changedMeanwhile: "Die Felder wurden inzwischen geändert. Lade die Seite neu, um sie zu sehen.",
       fieldsNeedManage: "Um Felder zu ändern, musst du die Base verwalten.",

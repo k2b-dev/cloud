@@ -113,13 +113,18 @@ backup and new backup). `BASE_BACKUP_CAPACITY` (409) refuses further growth
 while cleanup is deferred; replacing the same failed version's copy consumes
 no additional slot. Existing excess copies remain preserved. Additions and
 label edits remain available. Capacity refusals attempt best-effort cleanup,
-so a later retry can proceed once Holds are released and space is available.
-Deferred cleanup warnings report copy count and storage bytes with completeness
+so a later retry can proceed once space is available. The localized capacity
+message directs people to a Cloud administrator to review kept copies and Holds;
+the refusal can also occur without an active Hold.
+Deferred cleanup warnings report listing counts only, without byte inspections.
+The administrator report includes copy count and storage bytes with completeness
 flags; see [operating trash](../operations/grids-trash.md) for lower-bound semantics.
 Cloud administrators can read those values, active Hold count and the object
 budget at `GET /api/grids/admin/v2/bases/:baseId/backup-usage` without base grants.
 The service also enforces administrator authority; base Manage alone is refused.
-The report includes trashed bases and returns 409 while the base lock is busy.
+The report includes trashed bases, performs no locking and is a live inventory
+rather than a frozen snapshot. Completeness covers its bounded listing and size
+reads; concurrent changes can affect the result. Invalid IDs return 400.
 
 Grids installs `retentionPurgeGuard` through `installRecordPurgeGuard` at
 runtime startup, separately from the schema guard. It checks active base and
