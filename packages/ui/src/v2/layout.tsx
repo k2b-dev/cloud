@@ -1735,17 +1735,21 @@ const TileName = (props: { tile: Tile }) => (
   </span>
 );
 
-const TileCard = (props: { tile: Tile }) => (
+/** `signed`: every card of the grid shows only a sign as its preview, so the sign stands there and not again by the name. */
+const TileCard = (props: { tile: Tile; signed?: boolean }) => (
   <div
     class="k2-tile"
     role="listitem"
     data-open={props.tile.href !== undefined || props.tile.onOpen ? "" : undefined}
     data-preview={props.tile.preview ? "" : undefined}
+    data-color={props.tile.color ? "" : undefined}
     style={custom({ "--k2-c": props.tile.color })}
   >
     <Show when={props.tile.preview}>{(preview) => <TilePreviewView preview={preview()} />}</Show>
     <span class="k2-tile-top">
-      <Mark icon={props.tile.icon} color={props.tile.color} />
+      <Show when={!props.signed}>
+        <Mark icon={props.tile.icon} color={props.tile.color} />
+      </Show>
       <TileName tile={props.tile} />
       <Show when={props.tile.trend}>{(trend) => <Spark {...trend()} />}</Show>
     </span>
@@ -1892,6 +1896,8 @@ export const Tiles = (props: TilesProps) => {
   const t = useOverlayMessages();
   // with the tile that makes a new one: fewer than a row stand together (`data-short`)
   const tiles = () => props.items.length + (props.create ? 1 : 0);
+  // ways to start whose previews are all signs (mockup grids-v2-templates-board v5): a lower preview, no second sign
+  const signs = () => props.variant === "card" && props.items.length > 0 && props.items.every((tile) => Boolean(tile.preview?.icon));
   return (
     <div
       class="k2-tiles"
@@ -1900,6 +1906,7 @@ export const Tiles = (props: TilesProps) => {
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
       data-per-row={props.perRow ? "" : undefined}
       data-short={props.perRow && tiles() < Math.floor(props.perRow) ? "" : undefined}
+      data-signs={signs() ? "" : undefined}
       style={props.perRow ? perRowStyle(props.perRow) : undefined}
       role="list"
       aria-label={props.label}
@@ -1929,7 +1936,7 @@ export const Tiles = (props: TilesProps) => {
           </For>
         }
       >
-        <For each={props.items}>{(tile) => <TileCard tile={tile} />}</For>
+        <For each={props.items}>{(tile) => <TileCard tile={tile} signed={signs()} />}</For>
         <Show when={props.create}>{(create) => <TileMake create={create()} />}</Show>
       </Show>
       <Show when={props.more}>{(more) => <ActionButton action={more()} variant="text" />}</Show>
