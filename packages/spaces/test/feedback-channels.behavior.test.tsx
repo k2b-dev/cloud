@@ -4,7 +4,7 @@ import { createComponent, createRoot } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { SpaceItem } from "../src/contracts";
-import { buttonNamed, installV2Globals, sendDialog } from "./v2-dom";
+import { buttonNamed, fieldControl, installV2Globals, sendDialog } from "./v2-dom";
 
 /** Stands in for the page's v2 toast and keeps what it was asked to show and to close. */
 const listToast = () => {
@@ -76,6 +76,9 @@ let createAnswers: Response[] = [];
 const creations: Array<{ spaceId: string; title: unknown }> = [];
 /** Every created item as the API received it. */
 const created: unknown[] = [];
+let linkAnswers: Response[] = [];
+/** Every link the API was asked to add. */
+const addedLinks: unknown[] = [];
 const commentAnswer = () => Response.json({ message: "Comments are closed for this item" }, { status: 409 });
 
 describe("Spaces feedback channels", () => {
@@ -110,6 +113,12 @@ describe("Spaces feedback channels", () => {
               },
             },
             comments: { $post: async () => commentAnswer() },
+            links: {
+              $post: async ({ json }: { json: unknown }) => {
+                addedLinks.push(json);
+                return linkAnswers.shift() ?? Response.json({ ok: true });
+              },
+            },
           },
         },
       },
@@ -155,6 +164,8 @@ describe("Spaces feedback channels", () => {
     const retry = failures()[0]!.options?.retry;
     if (!retry) throw new Error("The error toast has no Retry");
     retry();
+    // closed as Retry starts, not when it settles
+    expect(failures()[0]!.dismissed).toBe(true);
     await flush();
     expect(completions).toEqual([{ completed: true }, { completed: true }]);
     expect(failures()).toHaveLength(1);
@@ -163,8 +174,6 @@ describe("Spaces feedback channels", () => {
     expect(await announcements(dom.document)).toEqual(["Item completed"]);
 
     dispose();
-    // a toast whose Retry ran is the toaster's to close, not the row's
-    expect(failures()[0]!.dismissed).toBe(false);
     dialogs.mockRestore();
   });
 
@@ -350,6 +359,91 @@ describe("Spaces feedback channels", () => {
     expect(notices.map((notice) => notice.dismissed)).toEqual([true, true, true, true, true]);
     retryToast("The list could not be refreshed", () => {});
     expect(notices).toHaveLength(5);
+  });
+
+  test("a slow Retry closes its toast as it starts, so a component that goes meanwhile leaves no toast behind", async () => {
+    const { shown: notices, toast } = listToast();
+    const { createRetryToasts } = await import("../src/frontend/lib/feedback");
+    const [retryToast, dispose] = createRoot((dispose) => [createRetryToasts(toast), dispose] as const);
+    let runs = 0;
+    // a request that stalls: its Promise never settles
+    retryToast(
+      "The link could not be saved",
+      () => {
+        runs++;
+        return new Promise(() => {});
+      },
+      { keep: true },
+    );
+    const retry = notices[0]!.options?.retry;
+    if (!retry) throw new Error("The error toast has no Retry");
+    void retry();
+    expect(runs).toBe(1);
+    expect(notices[0]!.dismissed).toBe(true);
+    // the detail pane closes while the request still hangs: nothing stays, nothing new is shown
+    dispose();
+    await flush();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.dismissed).toBe(true);
+  });
+
+  test("a link that could not be added stays in its open form with the reason, and adding again sends what the fields say", async () => {
+    installV2Globals(dom);
+    const { default: ItemLinksSection } = await import("../src/frontend/[id]/_components/detail/ItemLinksSection.port");
+    let changed = 0;
+    const dispose = render(
+      () =>
+        createComponent(ItemLinksSection, {
+          spaceId: item.spaceId,
+          itemId: item.id,
+          references: [],
+          links: [],
+          canEdit: true,
+          onChanged: () => changed++,
+        }),
+      dom.root,
+    );
+    const type = (label: string, value: string) => {
+      const input = fieldControl(dom, label)!;
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const alerts = () =>
+      [...dom.document.querySelectorAll('[role="dialog"] [data-k2-part="Notice"]')].map((alert) => alert.textContent?.trim());
+
+    addedLinks.length = 0;
+    linkAnswers = [Response.json({ message: "Links are closed for this item" }, { status: 409 })];
+    buttonNamed(dom, "Add link")!.click();
+    await flush();
+    type("URL", "https://example.com/old");
+    sendDialog(dom);
+    for (let attempt = 0; attempt < 20 && alerts().length === 0; attempt++) await flush();
+    // the form stays open with what was typed and the reason; no toast offers to send the old link again
+    expect(alerts()).toEqual(["Links are closed for this item"]);
+    expect(fieldControl(dom, "URL")!.value).toBe("https://example.com/old");
+    expect(dom.document.querySelectorAll('[data-k2-part="Toast"]')).toHaveLength(0);
+    expect(changed).toBe(0);
+
+    // the person corrects the address and adds again: the new fields are sent, and the form closes
+    type("URL", "https://example.com/new");
+    type("Label", "Venue");
+    sendDialog(dom);
+    for (let attempt = 0; attempt < 20 && dom.document.querySelector('[role="dialog"]'); attempt++) await flush();
+    expect(addedLinks).toEqual([
+      { url: "https://example.com/old", label: null },
+      { url: "https://example.com/new", label: "Venue" },
+    ]);
+    expect(dom.document.querySelector('[role="dialog"]')).toBeNull();
+    expect(changed).toBe(1);
+
+    // opened again, the form starts empty and without the old reason
+    buttonNamed(dom, "Add link")!.click();
+    await flush();
+    expect(fieldControl(dom, "URL")!.value).toBe("");
+    expect(alerts()).toEqual([]);
+
+    dispose();
+    await Bun.sleep(20);
   });
 
   test("a rejected comment stays in the composer with the reason under it", async () => {

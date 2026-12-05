@@ -30,7 +30,9 @@ export const createRetryToasts = (show: ShowToast): RetryToast => {
       status: "bad",
       keep: options?.keep,
       retry: () => {
+        // closed before Retry runs: a slow or stalled Retry must not hold the toast past its component
         notices.delete(id);
+        show.dismiss(id);
         return retry();
       },
     });
