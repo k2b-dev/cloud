@@ -234,6 +234,56 @@ test("a list ends without a line; only a grid table keeps its clear end line, wh
   }
 });
 
+test("a bar that ends a pane's content draws no line; one with content after it, and a bar in a slot, keep theirs", async () => {
+  const page = await open({ app: "#0f766e" });
+  try {
+    const clear = `1px ${await resolved(page, "var(--k2-line)")}`;
+    const found = await page.evaluate(() => {
+      const line = (element: Element) => {
+        const style = getComputedStyle(element);
+        return `${style.borderBottomWidth} ${style.borderBottomColor}`;
+      };
+      const pane = document.querySelector(".k2-pane[data-detail]")!;
+      const scroll = pane.querySelector(":scope > .k2-scroll")!;
+      // a short form's buttons at the end of the content
+      const end = document.createElement("div");
+      end.className = "k2-bar";
+      scroll.append(end);
+      const atEnd = line(end).split(" ")[0];
+      // a bar the floating unsaved bar follows still ends the content
+      const unsaved = document.createElement("div");
+      unsaved.className = "k2-unsaved";
+      scroll.append(unsaved);
+      const beforeFloating = line(end).split(" ")[0];
+      unsaved.remove();
+      // content after it: the bar parts it from that content
+      const after = document.createElement("section");
+      after.className = "k2-sec";
+      scroll.append(after);
+      const beforeContent = line(end);
+      after.remove();
+      // a toolbar in a slot before the scroll area (as before a phone table) is the slot's last part, not the pane's
+      const slot = document.createElement("div");
+      slot.className = "k2-slot";
+      slot.dataset.slot = "status";
+      const toolbar = document.createElement("div");
+      toolbar.className = "k2-bar";
+      slot.append(toolbar);
+      scroll.before(slot);
+      return {
+        atEnd,
+        beforeFloating,
+        beforeContent,
+        toolbar: line(toolbar),
+        head: line(pane.querySelector('[data-slot="head"] > .k2-bar')!),
+      };
+    });
+    expect(found).toEqual({ atEnd: "0px", beforeFloating: "0px", beforeContent: clear, toolbar: clear, head: clear });
+  } finally {
+    await page.close();
+  }
+});
+
 test("forced colours: the quiet lines stay drawn, and the open row stands out in a frame of the system's highlight", async () => {
   const page = await open({ forced: true, app: "#0f766e" });
   try {
