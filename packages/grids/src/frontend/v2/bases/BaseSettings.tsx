@@ -10,6 +10,7 @@ import { type BaseLevel, type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHead from "./BaseHead";
 import BaseSettingsDrawing, { type BaseIdentity } from "./BaseSettings.port";
 import { frameBase } from "./frame-base";
+import { type NamedHold, ReleaseHoldDialog, SetHoldDialog } from "./HoldDialogs";
 import { BASE_COLORS, baseColor } from "./identity";
 import { basesMessages } from "./messages";
 
@@ -46,6 +47,10 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const [identity, setIdentity] = createSignal({ name: stored().name, icon: stored().icon, color: stored().color });
   const name = () => identity().name;
   const [entries, setEntries] = createSignal(props.entries);
+  // what the base keeps, as the server read it; a hold set or released here changes it in place
+  const [retention, setRetention] = createSignal(props.retention);
+  const [setting, setSetting] = createSignal(false);
+  const [releasing, setReleasing] = createSignal<NamedHold>();
   /** A restore or schema change the page could not take a fresh read for: it says so and offers the reload. */
   const [changedElsewhere, setChangedElsewhere] = createSignal(false);
   const draft = createDraft(identity());
@@ -149,15 +154,44 @@ export default function BaseSettings(props: BaseSettingsProps) {
               savedIcon={identity().icon}
               onChange={change}
               storage={props.storage}
-              retention={props.retention}
+              retention={retention()}
               now={props.now}
               timeZone={props.timeZone}
               entries={entries()}
               onRemove={remove}
               onEditAccess={editAccess}
+              onSetHold={() => setSetting(true)}
+              onReleaseHold={setReleasing}
             />
           </div>
         </Canvas>
+        <Show when={props.tab === "allgemein" && manages()}>
+          <SetHoldDialog
+            baseId={stored().id}
+            tables={stored().tables}
+            open={setting()}
+            onOpenChange={setSetting}
+            onSet={(hold, table) => {
+              setRetention(
+                (facts) =>
+                  facts && {
+                    ...facts,
+                    holds: [...facts.holds, { id: hold.id, reason: hold.reason, table, since: hold.createdAt, by: t().you }],
+                  },
+              );
+              toast(t().holdSet({ reason: hold.reason }), { status: "ok" });
+            }}
+          />
+          <ReleaseHoldDialog
+            baseId={stored().id}
+            hold={releasing()}
+            onClose={() => setReleasing(undefined)}
+            onReleased={(hold) => {
+              setRetention((facts) => facts && { ...facts, holds: facts.holds.filter((entry) => entry.id !== hold.id) });
+              toast(t().released({ reason: hold.reason }), { status: "ok" });
+            }}
+          />
+        </Show>
         <Show when={props.tab === "allgemein"}>
           <UnsavedBar
             draft={draft}

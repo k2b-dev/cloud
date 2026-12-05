@@ -329,6 +329,90 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
+  test("a hold is set with its reason for one table, and released with a reason; each is sent once and shown in place", async () => {
+    for (const width of [wide, phone]) {
+      const { context, tab, errors } = await openV2(width, SETTINGS);
+      try {
+        const calls = await api(tab, (call) =>
+          call.method === "POST"
+            ? {
+                json: {
+                  ...(call.body as object),
+                  baseId: WERKSTATT_BASE.id,
+                  createdAt: "2026-12-05T09:00:00.000Z",
+                  createdBy: "account:anna",
+                  releasedAt: null,
+                  releasedBy: null,
+                  releaseReason: null,
+                },
+              }
+            : { json: { released: true } },
+        );
+        await tab.getByRole("button", { name: "Sperre setzen" }).click();
+        const dialog = tab.getByRole("dialog", { name: "Sperre setzen" });
+        // the reason is the hold's name: without one nothing is sent
+        await dialog.getByRole("button", { name: "Sperre setzen" }).click();
+        await dialog.getByText("Die Sperre braucht einen Grund.").waitFor();
+        expect(calls).toEqual([]);
+        await dialog.getByRole("textbox", { name: "Grund" }).fill("Rechtsstreit Lindqvist");
+        await dialog.getByRole("combobox", { name: "Gilt für" }).click();
+        await tab.getByRole("option", { name: "Kunden" }).click();
+        await dialog.getByRole("button", { name: "Sperre setzen" }).click();
+        await dialog.waitFor({ state: "detached" });
+        expect(calls.map(({ method, path }) => ({ method, path }))).toEqual([
+          { method: "POST", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/holds` },
+        ]);
+        const sent = calls[0]!.body as { id: string; scope: unknown; reason: string };
+        expect(sent.id).toMatch(/^[0-9a-f-]{36}$/);
+        expect(sent).toEqual({
+          id: sent.id,
+          reason: "Rechtsstreit Lindqvist",
+          scope: { type: "table", table: "kunden", tableId: "a2222222-2222-4222-8222-222222222222" },
+        });
+        const holds = tab.locator(".bs-holds");
+        await holds.getByText("Rechtsstreit Lindqvist · Kunden · seit 05.12. von dir").waitFor();
+
+        // the release names its hold and needs a reason, which the history keeps
+        await holds.getByRole("button", { name: "Aufheben Betriebsprüfung 2026" }).click();
+        const release = tab.getByRole("dialog", { name: "„Betriebsprüfung 2026“ aufheben?" });
+        await release.getByRole("button", { name: "Aufheben" }).click();
+        await release.getByText("Sag, warum die Sperre endet.").waitFor();
+        await release.getByRole("textbox", { name: "Grund" }).fill("Prüfung abgeschlossen");
+        await release.getByRole("button", { name: "Aufheben" }).click();
+        await release.waitFor({ state: "detached" });
+        expect(calls.slice(1)).toEqual([
+          {
+            method: "DELETE",
+            path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/holds/77777777-7777-4777-8777-777777777777`,
+            body: { reason: "Prüfung abgeschlossen" },
+          },
+        ]);
+        await holds.getByText("Betriebsprüfung 2026").waitFor({ state: "detached" });
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
+  test("a hold that cannot be set says why in its dialog and keeps what was typed", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      await api(tab, () => ({ status: 403, json: { error: { code: "FORBIDDEN", message: "x" } } }));
+      await tab.getByRole("button", { name: "Sperre setzen" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Sperre setzen" });
+      await dialog.getByRole("textbox", { name: "Grund" }).fill("Betriebsprüfung 2027");
+      await dialog.getByRole("button", { name: "Sperre setzen" }).click();
+      await dialog.getByText("Dafür musst du die Base verwalten.").waitFor();
+      expect(await dialog.getByRole("textbox", { name: "Grund" }).inputValue()).toBe("Betriebsprüfung 2027");
+      expect(await tab.locator(".bs-holds").innerText()).not.toContain("Betriebsprüfung 2027");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("what rsql and the retention tables cannot answer is said, the rest of the page stays", async () => {
     const { context, tab, errors } = await openV2(wide, `${SETTINGS}?stumm`);
     try {
@@ -437,6 +521,8 @@ describe("Grids v2 › bases", () => {
           expect(await tab.getByText("Nur wer die Base verwaltet, kann sie umbenennen.").count()).toBe(1);
           expect(await tab.getByRole("group", { name: "Farbe" }).getByRole("button", { name: "Rot" }).isDisabled()).toBe(true);
           expect(await tab.getByRole("button", { name: "Weitere Symbole" }).count()).toBe(0);
+          expect(await tab.getByRole("button", { name: "Sperre setzen" }).count()).toBe(0);
+          expect(await tab.getByRole("button", { name: /^Aufheben/ }).count()).toBe(0);
         }
         expect(errors).toEqual([]);
       } finally {
