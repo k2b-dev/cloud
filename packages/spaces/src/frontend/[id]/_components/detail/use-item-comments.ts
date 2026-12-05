@@ -66,7 +66,7 @@ export const useItemComments = (props: {
         }
       }),
   });
-  const refresh = (): void => void comments.invalidate().catch(() => props.retryToast(t.commentRefreshAfterSaveFailed, t.retry, refresh));
+  const refresh = (): void => void comments.invalidate().catch(() => props.retryToast(t.commentRefreshAfterSaveFailed, refresh));
   const failedPage = createMemo<boolean>((failed) => comments.loadingMore() || (Boolean(comments.error()) && failed), false);
   const retry = () => (failedPage() ? comments.loadMore() : comments.refresh());
   /** Every loaded page as one list, each comment once, with the newest total. */

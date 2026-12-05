@@ -93,7 +93,8 @@ export const FieldsChangeSchema = z
   .object({ version: Version, fields: z.array(FieldSchema).max(STORED_TABLE_FIELDS_MAX), clearFailing: z.boolean().optional() })
   .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
-const RulesChangeSchema = z.object({ version: Version, rules: TableRulesSchema }).strict();
+/** A change of a table's rules as the screens send it (also the test fixture's request check). */
+export const RulesChangeSchema = z.object({ version: Version, rules: TableRulesSchema }).strict();
 const RulesConfigSchema = z.object({ id: z.string(), schemaVersion: z.number(), rules: TableRulesSchema });
 
 const StepKind = z.enum([
@@ -154,6 +155,8 @@ const PreviewSchema = z.object({
       destructive: z.boolean(),
       blocked: z.array(z.object({ table: z.string(), field: z.string().optional(), finalised: z.number() })),
       trashed: z.array(z.object({ table: z.string(), records: z.number() })),
+      trashReferences: z.array(z.object({ table: z.string(), field: z.string(), records: z.number() })),
+      references: z.array(z.object({ table: z.string(), field: z.string(), target: z.string(), missing: z.number() })),
       conversions: z.array(
         z.object({
           table: z.string(),
@@ -324,7 +327,13 @@ const v2TablesApi = new Hono<AuthContext>()
       const { id, table } = c.req.valid("param");
       return respond(
         c,
-        await previewRules(id, table, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+        await previewRules(
+          id,
+          table,
+          c.req.valid("json"),
+          { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
+          c.req.raw.signal,
+        ),
       );
     },
   )

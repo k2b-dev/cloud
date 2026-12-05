@@ -756,7 +756,8 @@ changed label, count or action. Every entry, a head too, is an item of the list 
 A table ported from a mockup keeps its own `<table>` markup and puts `VirtualTableBody` where its `<tbody>` stood: the same
 engine, `items`, `rowKey`, `columns`, `estimate(item)` in px (drawn rows are measured), `restoreKey`, and `row={(item, index) => <tr>…</tr>}`
 (exactly one `<tr>`; a group head is an item of its own). The table needs `table-layout: fixed` with widths on its head cells and no
-vertical `border-spacing`. Loading more stays the app's: its "N more" row goes in a second `<tbody>`.
+vertical `border-spacing`. Loading more stays the app's: its "N more" row goes in a second `<tbody>`. To come back past the server's
+page after a reload or Back, the app reads the rows it held again and passes `loading` meanwhile; the body then restores its offset.
 
 Table selection covers loaded rows only; selecting all loaded rows leaves a mixed header while another page exists.
 
@@ -797,14 +798,15 @@ with the quiet line, the column head with the clear one). A column: `title`, `ce
 returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
 with `select`; text top-aligned, the checkbox centred), `align: "end"` for
 numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
-never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (one text column may take 3
-lines; no two-line maximum prop), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
+never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (a text column
+breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
 page itself if it needs one. The last column takes the rest, unless one
 column has `rest` (the name, so a quiet "Geändert" after it keeps its
-width at the end); then every other column keeps its width, the rest
+width at the end) or, without one, a column has `wrap` (the first such
+column takes the rest, so its text needs few lines); then every other column keeps its width, the rest
 column's own `width` is its least, and a place narrower than all widths
 together scrolls sideways instead of squeezing a column. Chips,
 `Progress`, text buttons are fine in cells. `open(row) => { href } | {
@@ -1163,7 +1165,9 @@ tags can wrap. From 768 px, fields keep 36 px and 13 px text, also on touch
 screens. Compact buttons keep 28 px.
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
-  `text` (quiet, in heads and at row ends); `icon`, `avatar` (an
+  `text` (quiet, in heads and at row ends), `ai` (filled plum, a deed the
+  assistant does with the person, such as "Mit Gustav klären"; no primary,
+  so it may stand beside the page's one); `icon`, `avatar` (an
   `<Avatar {...person} decorative />`, such as the one a thread is assigned
   to; the face comes with `Avatar`, so a page without one loads none of
   it), `href` (+ `onNavigate`, or
@@ -1270,6 +1274,11 @@ screens. Compact buttons keep 28 px.
   `amount` is the one amount of a dialog (a payment's sum): 24 px figures
   at the end of a field of 48 px at every width, the unit (`end="€"`)
   quiet in 18 px; once per dialog, other amounts keep `align="end"`.
+  `mono` sets a code value (a key, a token, a secret's name) in the
+  monospace font. `type="password"` with `reveal` adds an eye at the end
+  that shows the value as text and hides it (one name, `aria-pressed`;
+  no spell check, autocorrect or capitals while shown); each field starts
+  hidden. Add `mono` when the secret is code.
   A search the server answers takes `name` and `send={{ action, params,
   onSearch }}`: the field is its own GET form, so Enter loads `action`
   with the text and `params` (the rest of the address) also without
@@ -1380,7 +1389,10 @@ screens. Compact buttons keep 28 px.
   `operator`, `table` for a table's name in green; `mistake` for a wavy
   line); a drawing keeps every letter's width. `foot` is a row inside the
   frame under the lines (its last part at the end), such as "Nur lesen" and
-  the caret's place. `popup: { at, content, active, foot }` stands under the
+  the caret's place. `plain` drops the frame (edge, corners, outer ring) so
+  the field fills its place edge to edge and the place draws the lines;
+  focus is then a 2 px edge inside, a wrong field a 1 px edge inside in
+  the colour of an error. `popup: { at, content, active, foot }` stands under the
   line of `at`, at its column, and holds `CodeField.Option`s (`id`, `label`,
   `icon`, `detail`, `active`, `onChoose`); `foot` is a line under the
   choices that describes the list. The focus stays in the field. `onKeyDown` sees every key
@@ -1584,13 +1596,13 @@ screens. Compact buttons keep 28 px.
   `iconLabel` it is decorative. The app supplies the words in its language;
   `icon` keeps its leading place and `href` alone adds nothing. The arrow
   is a skill default to pass explicitly, not an automatic API default.
-  For mixed section and link tabs, group the section views first and links
-  second, with one quiet vertical divider between the groups in the mockup:
-  `Overview · History | Related record ↗ · Source ↗`. Keep one horizontal
-  head and use `href` for links, `onClick` only for an in-place switch.
-  Current gap: `Tabs` accepts only a flat `items: Tab[]`, with no groups or
-  divider entry. Do not invent `groups`, `divider` or a `"separator"` tab,
-  or add wrapper CSS in a port; name the gap for a mockup needing a divider.
+  For mixed section and link tabs, the views go in `items` and the links in
+  `links`: `Overview · History | Related record ↗ · Source ↗`. `Tabs` draws
+  one quiet line before the first link, with the tabs' 24 px on each side;
+  without room the links hide first, and "More" parts them from hidden views
+  with a line too. Keep one horizontal head and use `href` for links,
+  `onClick` only for an in-place switch. Do not add a divider tab or
+  wrapper CSS in a port.
 - `StatusRow`: `href` and `onNavigate` make the lead a quiet “›” target
   (gap: a linked lead is cut although it has room, #5198); a lead with
   `status` stays plain. A fact's `href` links its value, named by the
@@ -1664,6 +1676,36 @@ screens. Compact buttons keep 28 px.
   the half fill, the square and the dot in system colours.
   Recipe `record-groups`, state `ways`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
+- `RowBox`: `label`, `columns: { label, cell: (row, index) => JSX, width?,
+  align?: "end", text?, required?, derived?, state?: (row) => "ai" | "missing" |
+  "error" | "locked", problem?: (row) => string }[]`, `rows`, `rowName?`
+  ("Zeile"), `empty?`, `onAdd?`, `onRemove?`, `onRestore?`, `onMove?`. An
+  editor for rows of several fields that people add, move and remove: the
+  positions of an offer, bank accounts, identifiers. Each row is one box in
+  field height; quiet lines part its cells, space parts the rows. A cell
+  holds a v2 `Input` or `Select`, which takes the cell as its field (its
+  name, such as "Menge, Position 2", `required`, `aria-invalid` and its
+  problem as description), so it needs no `Field`; `text` cells hold a
+  computed or locked value. A `state` colours or outlines its cell, never
+  the box; a cell at a corner carries the box's inner radius. `problem` is
+  the cell's own sentence: under the box while it is an `error`, only heard
+  while `missing`. `width` is the column's least width, the room its longest value
+  needs (140 for the first column, which takes the rest, 80 for others; an
+  amount of eight figures about 120); below their sum, with grip
+  and menu (×16/14 below 768 px), the rows stack in floors: the first field
+  over the whole width, the others under it with their labels. Where that
+  floor has no room for them all, the grip and the `derived` fields go
+  (a net amount beside quantity and price), and narrower still the floor
+  parts in two. The editor follows its own width, not the window's. `+`
+  row name under the rows, or the empty state's action, calls `onAdd`, and
+  so does Enter in the last control of the last row (never while an input
+  method composes); the new row's first control takes the focus. Each row's
+  menu moves it up or down and removes it; Alt+↑/↓ moves it from any cell,
+  the grip by drag. With `onRestore` a removal shows a toast with Undo,
+  which puts the row back before the row it stood before. Keep each row's
+  object while it changes (a store), so its controls keep their focus. Not
+  for one field per row (a `Field` each) or data to read (`Table`).
+  Recipe `row-box`.
 - `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
   yellow and asks for care; `neutral` is grey with a quiet sign, for words
   that are no warning, such as an internal note; the words are the row's
@@ -2074,7 +2116,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   offers a deed of its own words (`{ label, onClick }`) or a link to what the
   deed made (`{ label, href }`, such as "Zum Ziel" after a move); one button
   per toast. `status` `ok` or `bad` adds a sign
-  (`bad` is announced at once).
+  (`bad` is announced at once). `keep` holds a toast with `retry` or `undo`
+  until it is closed (its close button, Escape after F6, a swipe; closing
+  runs nothing) or its button is pressed,
+  for a deed whose input would otherwise be lost (a text whose dialog has
+  closed); without `retry` or `undo` it is ignored, and the toast still goes
+  with the page's Workspace or its owner.
   A toast reports a deed; it never replaces `Failed` or a `Notice` at the
   place of a problem.
 - `announce(text, { assertive? })`: news for assistive technology that no
@@ -2131,8 +2178,9 @@ status row above it never move.
   replaces `rows` with two `ListGroup` heads and five rows;
   `groups={[{ rows: 2, head: "section" }]}` reserves a `Section` head,
   its two rows and its bottom spacing and line. It stands where the
-  result will stand; a `Table` takes `loading` itself and retains existing
-  group heads and their row counts during later loads. Reserved controls
+  result will stand; a `Table` takes `loading` itself and keeps the place
+  of existing group heads and their row counts during later loads, each
+  head a blank bar (its words, count and action unseen). Reserved controls
   take no focus, and loading is announced once.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Erneut versuchen". Only for data that never

@@ -42,7 +42,7 @@ The sign-in settings of an app: a field that goes back to its default through th
 
 ## Rows of several fields
 
-The positions of an offer: each row is one box in field height, quiet vertical lines part its fields, and space parts the rows. A state (filled by AI, missing, wrong, locked) stands on its cell; a long text makes its cell grow. Tab goes from cell to cell, Enter in the last cell of the last row adds a row, and Alt+Up or Alt+Down moves a row. The editor follows the width of its column. Use it for two or more fields per row that people add and move; one value per row is a `Field`, and data to read is a `Table`. Until v2 has this part, the recipe draws it in a `Canvas` with the real `Input` and `Select`.
+The positions of an offer: each row is one box in field height, quiet vertical lines part its fields, and space parts the rows. A state (filled by AI, missing, wrong, locked) stands on its cell; a long text makes its cell grow. Tab goes from cell to cell, Enter in the last cell of the last row adds a row, and Alt+Up or Alt+Down moves a row. `RowBox` follows the width of its column: below its columns' least widths the rows stack in floors, the text over the whole width and the other fields under it with their labels, and where even that is too narrow, a derived amount such as the net price goes. Use it for two or more fields per row that people add and move; one value per row is a `Field`, and data to read is a `Table`. Its cells hold the real `Input` and `Select`, which take the cell as their field.
 
 <Example recipe="row-box" height="480" default="Positions" />
 
@@ -114,6 +114,8 @@ Use `align="end"` for an amount with tabular figures at the end of the field, an
 
 The one amount a dialog or form is for, such as the sum of a payment, takes `amount`: its value in 24 px figures at the end of a field of 48 px, at every width, its unit (`end="€"`) quiet beside it in 18 px. Use it once per dialog; the other fields, other amounts too, keep their size. The table recipe shows it in its state "Paying" ([Lists and tables](/en/ui/v2/lists-and-tables)).
 
+A code value, such as a key, a token or the name of a secret, takes `mono`: its text in the monospace font, in the field's own size. A secret to enter, such as an API key, is `type="password"` with `reveal`, and with `mono` where its value is code: an eye at the end shows the value as text and hides it again. The eye keeps one name, "Show password" (in German "Passwort anzeigen"), and `aria-pressed` says whether the value shows; Tab reaches it, Space or Enter switches it, and nothing moves when it does. While the value shows, the browser checks no spelling, so the value goes to no spelling service, and no keyboard corrects or capitalises it, also in a form that asks for autocorrect. The value stands nowhere in the page but in its field, and the server's page already carries the hidden field with its eye. Each field starts hidden.
+
 Fields and choices in a `<fieldset disabled>` look disabled like fields that are `disabled` themselves. Use it while a whole form is locked, not for a short save: there `busy` on the button is enough.
 
 <Props of="Input" />
@@ -169,6 +171,8 @@ A one-time or pairing code, one box per character; a phone offers a code from a 
 Code or a query to write, in mono with a number at the start of each line. The field never knows the language: the app draws each line with `line`, its words in `CodeField.Token` by kind, and a wavy line under a mistake. The kinds are `keyword`, `function`, `string`, `number`, `comment`, `operator` and `table`, a name of a table the code reads (or of another thing it names as a whole), in green; every kind keeps 4.5:1 on the field, light and dark. A drawing changes colours only, so every letter stays over the field's own. `markedLine` puts a line's number in the colour of wrong; the error itself is the `Field`'s.
 
 `foot` is a row inside the field's frame, under its lines past a line, in the small type of the interface, such as "Nur lesen" and where the caret stands. Its parts stand in a row; of several, the last stands at the end.
+
+`plain` takes the frame away: no edge, no corners, no ring outside, and the field reaches from one side of its place to the other, as in a console whose page is the editor. The place draws the lines around it, so none stands twice. A focused plain field shows an edge of 2 px inside, over the numbers and the text, in the colour of focus; a wrong one an edge of 1 px inside in the colour of an error. In forced colours both stay as outlines in the system's colours, the wrong one dashed.
 
 The field shows `rows` lines and grows to `maxRows`, then scrolls, numbers and text together. On a desktop a long line scrolls sideways; on the phone (below 768 px) it wraps, and its number stays at the top. Code reads from the left also on a page that reads from the right.
 

@@ -1,0 +1,6 @@
+### A fresh HTTP connection can still target a stopped replica
+
+- **What happened:** Gateway requests failed during a replica replacement even though the replacement was ready and DNS already returned its address. With two ready replicas, one gateway sent every probe to the same replica.
+- **Root cause:** Bun's HTTP client cached the service's resolved addresses independently of connection reuse. Bodyless requests already disabled keep-alive, so opening another socket did not refresh that address set. A Docker reproduction with distinct replica addresses and a warmed gateway measured 137 failed probes over nine seconds while a fresh DNS lookup returned only the survivor.
+- **Error class:** Treating a fresh connection as fresh service discovery, and assuming multiple DNS answers imply per-request distribution.
+- **Guard:** `packages/gateway/src/proxy-upstream.test.ts` exercises real gateway and upstream sockets, balanced selection, replica shutdown and a connect refusal racing DNS removal. `upstream.test.ts` checks fresh resolution, bounded lookup cancellation, one retry only for a bodyless idempotent connect failure, no retry after peer resets or HTTP errors, and HTTPS identity preservation. Existing `proxy.transport.test.ts` retains the guard against replaying an accepted request or a response stream.

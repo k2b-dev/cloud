@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -31,10 +31,12 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const { default: CodePage } = await import("./CodePage");
+const { default: CodeProject } = await import("./v2/CodeProject");
 const { catalogCache, describeOperations, describeTarget, loadCodePage, permissionRef, visiblePersonIds } = await import("./load");
 const capabilityServer = await import("../../capabilities/server");
 const { loadCodeAttention } = await import("./attention");
 const { codePageNeedsAttention } = await import("./CodePage");
+const { linkedRoutes } = await import("./launch");
 const { LocaleProvider } = await import("@k2b/ui");
 
 const renderMarkup = (render: Parameters<typeof renderToString>[0]) => withoutComments(renderToString(render));
@@ -141,14 +143,14 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     const page = text("overview");
     expect(page).toContain("Was sie darf");
     expect(page).toContain("Aufgaben anlegen Spaces · Space Logistik");
-    expect(page).toContain("bank.example und status.example aufrufen Internet · nur diese 2 Adressen, nur verschlüsselt");
+    expect(page).toContain("bank.example und status.example aufrufen Internet · nur diese 2 URLs, nur verschlüsselt");
     expect(page).toContain(
       "Läuft als Dienstkonto „Code von info@moebel-beispiel.de“. Ob sie ein Ziel wirklich erreicht, entscheidet, wer das Ziel verwaltet.",
     );
     expect(page).toContain("Sie hat keine eigene Seite und nimmt nichts von außen an.");
-    expect(page).not.toContain("Seiten und Adressen");
+    expect(page).not.toContain("Seiten und Routen");
     const pages = text("with-pages");
-    expect(pages).toContain("Seiten und Adressen");
+    expect(pages).toContain("Seiten und Routen");
     expect(pages).toContain("Rückruf bestätigen");
     expect(pages).toContain("öffentlich");
     expect(pages).toContain("api.buchhaltung-beispiel.de aufrufen Internet · bekommt das Secret „BUCHHALTUNG_TOKEN“");
@@ -212,6 +214,33 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     expect(active).toContain("Vorhandene E-Mails nachholen");
   });
 
+  test("pages and addresses copy only the URLs the server hands out: a member copies, a guest sees no route URL", () => {
+    const render = (data: ReturnType<typeof codePageFixture>) =>
+      renderMarkup(() =>
+        createComponent(LocaleProvider, {
+          locale: "de",
+          get children() {
+            return createComponent(CodePage, { data });
+          },
+        }),
+      );
+    const member = codePageFixture("with-pages");
+    expect(visibleText(render(member))).toContain("URL kopieren");
+    // As the loader serves a guest with a Code grant: Core projects no page links, the server no route URLs.
+    const guest = codePageFixture("with-pages");
+    if (guest.state.kind !== "ready") throw new Error("Expected ready fixture");
+    guest.state = {
+      ...guest.state,
+      pages: { ...guest.state.pages!, homeUrl: null, pages: [] },
+      automations: guest.state.automations!.map(({ pageLink: _, ...item }) => item),
+      routeLinks: null,
+    };
+    const markup = render(guest);
+    expect(visibleText(markup)).toContain("Rückruf bestätigen");
+    expect(visibleText(markup)).not.toContain("URL kopieren");
+    expect(markup).not.toContain("/code/c_3mfa");
+  });
+
   test.each(["de", "en"])("%s: manually paused pages stay open and the pause names automations", (locale) => {
     const data = codePageFixture("with-pages", locale);
     if (data.state.kind !== "ready") throw new Error("Expected ready fixture");
@@ -227,7 +256,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     const words = renderedText(page, " ");
     expect(words).toContain(locale === "de" ? "Automationen pausiert" : "Automations paused");
     expect(words).toContain(locale === "de" ? "Automationen fortsetzen" : "Resume automations");
-    expect(words).toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+    expect(words).toContain(locale === "de" ? "Seiten und Routen bleiben erreichbar." : "Pages and routes remain reachable.");
     expect(words).toContain(locale === "de" ? "12. Nov. 2026" : "Nov 12, 2026");
     expect(page).toContain('href="/code/c_3mfa/rueckruf"');
     expect(words).not.toContain(
@@ -271,7 +300,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
               ? "Lea Muster paused the automations on"
               : "Automations have been paused since";
       expect(words).toContain(expected);
-      expect(words).toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+      expect(words).toContain(locale === "de" ? "Seiten und Routen bleiben erreichbar." : "Pages and routes remain reachable.");
       if (who !== "viewer") expect(words).not.toContain(locale === "de" ? "Du hast die Automationen" : "You paused the automations");
       if (who === "hidden") expect(words).not.toContain("Lea Muster");
     }
@@ -302,7 +331,7 @@ describe("Code page: runs (Bild 22)", () => {
           },
         }),
       );
-      expect(visibleText(markup)).toContain(locale === "de" ? "Keine Ausgabe" : "No output");
+      expect(visibleText(markup)).toContain(locale === "de" ? "Kein Log" : "No log");
       expect(markup).not.toContain('class="k2b-run-log__output-toggle"');
       expect(markup).not.toContain('class="k2b-run-log__output"');
       expect(markup).toContain('class="cloud-code__quiet cloud-code__run-empty"');
@@ -327,7 +356,7 @@ describe("Code page: runs (Bild 22)", () => {
         },
       }),
     );
-    expect(visibleText(markup)).not.toContain(locale === "de" ? "Keine Ausgabe" : "No output");
+    expect(visibleText(markup)).not.toContain(locale === "de" ? "Kein Log" : "No log");
     expect(markup).not.toContain("cloud-code__run-empty");
     expect(markup).not.toContain('class="k2b-run-log__output-toggle"');
     expect(markup).not.toContain('class="k2b-run-log__output"');
@@ -382,7 +411,7 @@ describe("Code page: runs (Bild 22)", () => {
       );
     Object.assign(detail.run, { state: "failed", outcome: "wall_clock_limit", endedAt: data.dates.now });
     const failed = visibleText(markup());
-    expect(failed).toContain("Laufzeitlimit erreicht");
+    expect(failed).toContain("Zeitlimit erreicht");
     expect(failed).not.toContain("wall_clock_limit");
     Object.assign(detail.run, { state: "skipped", outcome: "previous_schedule_running" });
     const skipped = visibleText(markup());
@@ -430,16 +459,16 @@ describe("Code page: runs (Bild 22)", () => {
           }),
         ),
       );
-    expect(render()).toContain("Laufzeitlimit erreicht · 2 Ausgabeeinträge konnten nicht aufbewahrt werden.");
+    expect(render()).toContain("Zeitlimit erreicht · 2 Log-Einträge konnten nicht aufbewahrt werden.");
     data.state.permission = "reader";
     const reader = render();
-    const causeAt = reader.indexOf("Laufzeitlimit erreicht");
+    const causeAt = reader.indexOf("Zeitlimit erreicht");
     expect(causeAt).toBeGreaterThan(-1);
-    expect(reader.indexOf("Nur wer diesen Code verwaltet, sieht seine Ausgabe.")).toBeGreaterThan(causeAt);
+    expect(reader.indexOf("Nur wer diesen Code verwaltet, sieht sein Log.")).toBeGreaterThan(causeAt);
     expect(reader).not.toContain("14 Positionen erkannt");
   });
   test.each([
-    ["wall_clock_limit", "Laufzeitlimit erreicht"],
+    ["wall_clock_limit", "Zeitlimit erreicht"],
     ["memory_limit", "Speicherlimit des Runners erreicht"],
     ["stalled", "Runner antwortet nicht mehr"],
     ["lease_lost", "Runner-Verbindung verloren. Prüfe die gespeicherten Aufrufe"],
@@ -476,7 +505,7 @@ describe("Code page: runs (Bild 22)", () => {
     expect(page).not.toContain("lieferungenEintragen");
     expect(page).not.toMatch(/#[0-9a-f]{6}/);
     expect(page).toContain("nach Zeitplan „Alle 15 Minuten“ · Version 4");
-    expect(page).toContain("Ausgabe");
+    expect(page).toMatch(/\bLog\b/);
     expect(page).not.toContain("Was passiert ist");
     expect(html("runs")).toContain('class="k2b-run-log');
     expect(html("runs")).toContain('data-phone="detail"');
@@ -853,6 +882,16 @@ describe("Code page loader", () => {
     examples: { state: "none", passed: 0, total: 0, summary: "Keine Beispiele", explanation: "", items: [] },
     notices: { items: [], more: 0, moreText: null },
   });
+  /** The Code's account as Core's owner lookup answers it, for "Give access" on the rights tab. */
+  const codeAccount = {
+    principal: { type: "service_account" as const, serviceAccountId: "30000000-0000-4000-8000-000000000001" },
+    status: "active" as const,
+    display: {
+      displayName: "Code von info@",
+      serviceAccountKind: "code" as const,
+      serviceAccountDescription: "Dienstkonto eines Postfachs",
+    },
+  };
   /** Core as the page reads it; every other app answers with an error, so any call to one would show. */
   /** A policy refusal before the target refusal, as Core lists calls one per read. */
   const policyCall = {
@@ -886,6 +925,8 @@ describe("Code page loader", () => {
           content: input.content ? { text: JSON.stringify(checkedManifest), nextOffset: null } : null,
         };
       if (capabilityId === "code.run.list") return { items: [run], nextCursor: null };
+      if (capabilityId === "code.owner.account") return { account: codeAccount };
+      if (capabilityId === "code.secret.list") return { items: [], nextCursor: null };
       if (capabilityId === "code.run.read")
         return {
           run,
@@ -937,7 +978,16 @@ describe("Code page loader", () => {
     cloudTimeZone?: string,
     roles: string[] = ["user"],
     /** Version words Core answers instead of the default, and other apps' answers by `app.capability`. */
-    overrides: { pages?: unknown; words?: (versionId: string) => unknown; apps?: Record<string, unknown>; spaces?: CatalogApp } = {},
+    overrides: {
+      pages?: unknown;
+      words?: (versionId: string) => unknown;
+      apps?: Record<string, unknown>;
+      spaces?: CatalogApp;
+      /** Core's answer by capability, over the default; null fails that read. */
+      core?: Record<string, unknown>;
+      /** The person's profile; null: no person on the request. */
+      profile?: "user" | "guest" | null;
+    } = {},
   ) => {
     const appCalls: string[] = [];
     const coreCalls: string[] = [];
@@ -951,10 +1001,14 @@ describe("Code page loader", () => {
       }
       coreCalls.push(invocation.capabilityId);
       const input = invocation.input as { content?: unknown; cursor?: number; versionId?: string };
+      const answer = overrides.core?.[invocation.capabilityId];
+      if (answer === null) return { ok: false, error: { code: "CORE_UNAVAILABLE", message: "Core did not answer", status: 503 } };
       const data =
-        invocation.capabilityId === "code.version.words" && overrides.words
-          ? overrides.words(input.versionId ?? V4)
-          : core(permission, run, firstCall, checkedManifest)(invocation.capabilityId, input);
+        answer !== undefined
+          ? answer
+          : invocation.capabilityId === "code.version.words" && overrides.words
+            ? overrides.words(input.versionId ?? V4)
+            : core(permission, run, firstCall, checkedManifest)(invocation.capabilityId, input);
       return {
         ok: true,
         data: capabilityResultSchema(schema).parse({
@@ -984,7 +1038,10 @@ describe("Code page loader", () => {
       settings: { app: { timezone: cloudTimeZone } },
       actor: { kind: "user", sessionKind: "web" },
       credentialKind: "session",
-      user: { id: "00000000-0000-4000-8000-0000000000a1", roles },
+      user:
+        overrides.profile === null
+          ? undefined
+          : { id: "00000000-0000-4000-8000-0000000000a1", roles, profile: overrides.profile ?? "user" },
       runtime: { apps: [] },
     };
     const c = {
@@ -1029,6 +1086,167 @@ describe("Code page loader", () => {
     if (stale.data.state.kind !== "ready") throw new Error("Expected ready page");
     expect(stale.data.state.pages).toBeNull();
     expect(stale.data.state.automations![0]!.pageLink).toBeUndefined();
+  });
+
+  // sol review of #5720: the v2 overview took each automation's last run from the newest 30 runs of the whole Code, so
+  // a weekly automation behind a frequent one read "none yet", and a fresh failure lost its sentence once a later run
+  // of another automation succeeded. Core's automation list names every automation's newest run with why it failed.
+  test("the v2 overview names each automation's newest run from Core, also a weekly one behind 30 runs of a frequent one", async () => {
+    setSystemTime(new Date("2026-11-14T12:00:00.000Z"));
+    try {
+      const mixed = {
+        ...manifest,
+        entrypoints: [
+          { kind: "schedule", entrypoint: "sortieren", cron: "*/15 * * * *" },
+          { kind: "schedule", entrypoint: "wochenbericht", cron: "0 7 * * 1" },
+        ],
+      };
+      const WEEKLY = "2284a1b2-0000-4000-8000-0000000000ff";
+      const frequent = Array.from({ length: 30 }, (_, index) => ({
+        ...failedRun,
+        id: `2284a1b2-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        entrypoint: "sortieren",
+        state: "succeeded",
+        outcome: null,
+        firstRefusedCallOrdinal: null,
+        createdAt: new Date(Date.parse("2026-11-14T11:45:00.000Z") - index * 15 * 60_000).toISOString(),
+      }));
+      const automationList = {
+        codeId: "c_3mfa",
+        items: [
+          {
+            entrypoint: "sortieren",
+            kind: "schedule",
+            cron: "*/15 * * * *",
+            nextRunAt: null,
+            missingTargets: [],
+            lastRun: { id: frequent[0]!.id, state: "succeeded" as const, createdAt: frequent[0]!.createdAt, endedAt: null, reason: null },
+          },
+          {
+            entrypoint: "wochenbericht",
+            kind: "schedule",
+            cron: "0 7 * * 1",
+            nextRunAt: null,
+            missingTargets: [],
+            // Yesterday, older than every run on the first page of the Code's runs.
+            lastRun: {
+              id: WEEKLY,
+              state: "failed" as const,
+              createdAt: "2026-11-13T06:00:00.000Z",
+              endedAt: "2026-11-13T06:00:04.000Z",
+              reason: "Limit für automatische Wiederholungen erreicht",
+            },
+          },
+        ],
+        removedTargets: [],
+      };
+      const runList = { items: frequent, nextCursor: "next" };
+      const { data } = await load("editor", "", failedRun, policyCall, mixed, undefined, ["user"], {
+        core: { "code.run.list": runList, "code.automation.list": automationList },
+      });
+      if (data.state.kind !== "ready") throw new Error("Expected ready page");
+      const weekly = data.state.automations!.find((automation) => automation.entrypoint === "wochenbericht")!;
+      expect(weekly.latestRun).toEqual(automationList.items[1]!.lastRun);
+      // The run the page loaded holds no run of the weekly automation; the old source said "none".
+      expect(weekly.lastRun).toBeNull();
+      const overview = visibleText(
+        renderMarkup(() =>
+          createComponent(LocaleProvider, {
+            locale: "de",
+            get children() {
+              return createComponent(CodeProject, { data });
+            },
+          }),
+        ),
+      );
+      expect(overview).not.toContain("noch keiner");
+      expect(overview).toContain("Limit für automatische Wiederholungen erreicht");
+      // The harness has no Cloud time zone, so times read in UTC.
+      expect(overview).toContain("Fehlgeschlagen, gestern 06:00");
+
+      // Without Core's answer the row does not guess from the loaded runs.
+      const silent = await load("editor", "", failedRun, policyCall, mixed, undefined, ["user"], {
+        core: { "code.run.list": runList, "code.automation.list": null },
+      });
+      if (silent.data.state.kind !== "ready") throw new Error("Expected ready page");
+      expect(silent.data.state.automations!.map((automation) => automation.latestRun)).toEqual(["unavailable", "unavailable"]);
+      const unknown = visibleText(
+        renderMarkup(() =>
+          createComponent(LocaleProvider, {
+            locale: "de",
+            get children() {
+              return createComponent(CodeProject, { data: silent.data });
+            },
+          }),
+        ),
+      );
+      expect(unknown.match(/nicht verfügbar/g)).toHaveLength(2);
+      expect(unknown).not.toContain("noch keiner");
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("overview route URLs come from one projection under the page-link selection, for each kind of viewer", async () => {
+    const checkedManifest = {
+      ...manifest,
+      entrypoints: [
+        { kind: "route", entrypoint: "home", route: { method: "GET", path: "/", public: false, page: true }, cron: null },
+        { kind: "route", entrypoint: "export", route: { method: "GET", path: "/export.csv", public: false, page: false }, cron: null },
+        { kind: "route", entrypoint: "send", route: { method: "POST", path: "/send", public: false }, cron: null },
+        // A valid route path that starts with the Code prefix's own word: a route of this Code, never another address.
+        { kind: "route", entrypoint: "import", route: { method: "POST", path: "/code/import", public: false }, cron: null },
+      ],
+    };
+    // Core's page projection as it answers each viewer: the private page for a member, nothing for anyone else.
+    const memberPages = {
+      versionId: V4,
+      homeUrl: "/code/c_3mfa/",
+      pages: [{ entrypoint: "home", title: null, path: "/", isRoot: true, href: "/code/c_3mfa/" }],
+    };
+    const noPages = { versionId: V4, homeUrl: null, pages: [] };
+    const member = await load("reader", "", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: memberPages });
+    if (member.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(member.data.state.routeLinks).toEqual({
+      base: "/code/c_3mfa",
+      items: [
+        { entrypoint: "home", href: "/code/c_3mfa/" },
+        { entrypoint: "export", href: "/code/c_3mfa/export.csv" },
+        { entrypoint: "send", href: "/code/c_3mfa/send" },
+        { entrypoint: "import", href: "/code/c_3mfa/code/import" },
+      ],
+    });
+    for (const profile of ["guest", null] as const)
+      for (const permission of ["reader", "editor"] as const) {
+        const other = await load(permission, "", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: noPages, profile });
+        if (other.data.state.kind !== "ready") throw new Error("Expected ready page");
+        expect(other.data.state.routeLinks).toBeNull();
+        // No route URL anywhere: not the base, not a page link, not the home page, not another route.
+        expect(JSON.stringify(other.data)).not.toContain("/code/c_3mfa");
+      }
+    // Other tabs keep Core's page links for the head, but get no overview copy-link projection.
+    const runs = await load("reader", "?tab=runs", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: memberPages });
+    if (runs.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(runs.data.state.pages).toEqual(memberPages);
+    expect(runs.data.state.routeLinks).toBeUndefined();
+    // The v2 routes tab shows the same route table, so it gets the same projection.
+    const routesTab = await load("reader", "?tab=routes", failedRun, policyCall, checkedManifest, undefined, ["user"], {
+      pages: memberPages,
+    });
+    if (routesTab.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(routesTab.data.state.routeLinks).toEqual(member.data.state.routeLinks);
+  });
+
+  test("a route whose URL cannot be built is listed without one and leaves the overview standing", () => {
+    const automation = {
+      entrypoint: "odd",
+      kind: "route" as const,
+      route: { method: "GET", path: "/../x", public: false },
+      cron: null,
+      isNew: false,
+      lastRun: null,
+    };
+    expect(linkedRoutes("c_3mfa", [automation])).toEqual([]);
   });
 
   // #77: Core's owner check spent its one child Query on the mailbox, so it could not read the Space and kept only
@@ -1189,6 +1407,37 @@ describe("Code page loader", () => {
       kind: "target_refused",
       call: { capability: "spaces.task.create", target: { ref: space } },
     });
+  });
+
+  test("the rights tab looks the Code account up at most once, only for an owner manager after a target refusal", async () => {
+    const lookups = (calls: string[]) => calls.filter((call) => call === "code.owner.account").length;
+    // A person request with its cookie, as the lookup accepts only root person requests.
+    const rights = await load("editor", "?tab=rights", failedRun, policyCall, manifest, "Pacific/Auckland");
+    expect(lookups(rights.coreCalls)).toBe(1);
+    expect(rights.appCalls).toEqual([]);
+    if (rights.data.state.kind !== "ready") throw new Error(`Expected a ready page, got ${rights.data.state.kind}`);
+    expect(rights.data.state.refusal?.call?.target?.ref).toEqual(space);
+    expect(rights.data.state.account).toEqual(codeAccount);
+    // Every other tab, a reader, and a run without a target refusal ask nothing.
+    for (const query of ["", "?tab=runs", "?tab=routes", "?tab=code"])
+      expect(lookups((await load("editor", query, failedRun, policyCall, manifest, "Pacific/Auckland")).coreCalls)).toBe(0);
+    expect(lookups((await load("reader", "?tab=rights", failedRun, policyCall, manifest, "Pacific/Auckland")).coreCalls)).toBe(0);
+    const succeeded = await load(
+      "editor",
+      "?tab=rights",
+      { ...failedRun, state: "succeeded", outcome: "succeeded" },
+      policyCall,
+      manifest,
+      "Pacific/Auckland",
+    );
+    expect(lookups(succeeded.coreCalls)).toBe(0);
+    if (succeeded.data.state.kind !== "ready") throw new Error("Expected a ready page");
+    expect(succeeded.data.state).not.toHaveProperty("account");
+    // A request without the person's own credentials is refused before Core is asked; the tab keeps the handle.
+    const bare = await load("editor", "?tab=rights");
+    expect(lookups(bare.coreCalls)).toBe(0);
+    if (bare.data.state.kind !== "ready") throw new Error("Expected a ready page");
+    expect(bare.data.state.account).toBeNull();
   });
 
   test("a successful run whose refused call the code caught raises no notice and reads nothing more", async () => {

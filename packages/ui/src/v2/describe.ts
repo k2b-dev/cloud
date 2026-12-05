@@ -660,8 +660,13 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   // The filled action of a floating bar (SelectionBar, UnsavedBar) acts on what is chosen or changed, not on the page: it
   // stands beside the page's own main action on purpose.
   const floating = ".k2-selbar, .k2-unsaved";
+  // A SplitButton is one action: the button of its menu takes the main way's look, so only the main way counts.
+  const menuOfSplit = (button: Element) => {
+    const split = button.closest("[data-k2-part='SplitButton']");
+    return !!split && split.querySelector("[data-k2-part='Button']") !== button;
+  };
   const allPrimaries = [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'], .k2-fab")].filter(
-    (button) => !button.closest(floating),
+    (button) => !button.closest(floating) && !menuOfSplit(button),
   );
   const shownPrimaries = allPrimaries.filter((button) => (options.layout ? !hidden(button) : !button.classList.contains("k2-fab")));
   const bySurface = new Map<Element, Element[]>([[root, []]]);
@@ -682,23 +687,32 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     allPrimaries.some((button) => surfaceOf(button) === root && !button.classList.contains("k2-fab"))
   )
     problems.push("the primary action is hidden at this width: give Workspace a `primary` action so the phone shows it");
-  for (const [surface, primaries] of bySurface) {
-    // The head's twin of the floating button left without `floats`: on the phone both stand, so name the fix.
-    const fab = primaries.find((button) => button.classList.contains("k2-fab"));
-    const twin =
-      fab &&
-      primaries.find(
-        (button) => button !== fab && button.closest('[data-slot="head"]') && quote(button.textContent, 24) === quote(fab.textContent, 24),
-      );
-    if (twin && primaries.length === 2)
-      problems.push(
-        `the head's ${quote(twin.textContent, 24)} repeats the floating button: mark it \`floats\` so the phone shows the main action once`,
-      );
-    else if (primaries.length > 1)
-      problems.push(
-        `${primaries.length} primary buttons ${surface === root ? "" : `in ${surfaceName(surface)} `}(${primaries.map((button) => quote(button.textContent, 24)).join(", ")}): one primary action per ${surface === root ? "page" : "dialog"}; make the others secondary`,
-      );
-  }
+  // Gustav's own deed (a filled button inside a `data-k2b-primary="ai"` scope of the page) is plum and its own role: it
+  // stands beside the page's main action, as in every app. Only a second deed of the same role is a finding; a page
+  // that is AI as a whole (its scope is the root or above it) keeps one primary.
+  const aiDeed = (button: Element) => {
+    const scope = button.closest("[data-k2b-primary]");
+    return !!scope && scope !== root && root.contains(scope) && scope.getAttribute("data-k2b-primary") === "ai";
+  };
+  for (const [surface, all] of bySurface)
+    for (const primaries of [all.filter((b) => !aiDeed(b)), all.filter(aiDeed)]) {
+      // The head's twin of the floating button left without `floats`: on the phone both stand, so name the fix.
+      const fab = primaries.find((button) => button.classList.contains("k2-fab"));
+      const twin =
+        fab &&
+        primaries.find(
+          (button) =>
+            button !== fab && button.closest('[data-slot="head"]') && quote(button.textContent, 24) === quote(fab.textContent, 24),
+        );
+      if (twin && primaries.length === 2)
+        problems.push(
+          `the head's ${quote(twin.textContent, 24)} repeats the floating button: mark it \`floats\` so the phone shows the main action once`,
+        );
+      else if (primaries.length > 1)
+        problems.push(
+          `${primaries.length} primary buttons ${surface === root ? "" : `in ${surfaceName(surface)} `}(${primaries.map((button) => quote(button.textContent, 24)).join(", ")}): one primary action per ${surface === root ? "page" : "dialog"}; make the others secondary`,
+        );
+    }
   // Cut text a person sees: a control's label that does not fit its control, a line of a three-line row that wraps.
   if (options.layout) {
     for (const control of root.querySelectorAll(".k2-btn, .k2-chip, .k2-tab")) {

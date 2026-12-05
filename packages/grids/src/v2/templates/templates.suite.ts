@@ -4,10 +4,16 @@ import { frozenClock } from "../../engine/engine.test-fixture";
 import { tablePage } from "../../engine/page";
 import type { Host } from "../../engine/store";
 import { baseTemplate, installTemplate } from ".";
+import { receiptsSuite } from "./belege.suite";
+import { crmSuite } from "./crm.suite";
+import { inventorySuite } from "./inventar.suite";
 import { projectsSuite } from "./projekte.suite";
 
 export function templatesSuite(host: Host) {
+  crmSuite(host);
+  inventorySuite(host);
   projectsSuite(host);
+  receiptsSuite(host);
   describe(`base templates on ${host.kind}`, () => {
     const actor = { id: "account:template-creator" };
     let serial = 0;

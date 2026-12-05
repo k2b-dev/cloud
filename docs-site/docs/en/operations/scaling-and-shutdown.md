@@ -5,7 +5,7 @@ section: Operations
 order: 1150
 description: Run multiple application instances and shut them down without losing work.
 tags: [scaling, lifecycle, shutdown]
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 # Scaling and shutdown
@@ -14,14 +14,53 @@ Cloud can run multiple replicas behind one stable service address. Cloud
 registers one logical entry per application ID, and the gateway routes to that
 service address.
 
-Each gateway process sticks to one resolved address per service name. Behind
-Docker Compose DNS with several A records, one gateway sends all its traffic to
-one replica; the other replicas get traffic only from other gateway processes.
-A per-connection balancer, such as a Kubernetes ClusterIP service through
-kube-proxy, is expected to spread connections between replicas. Cloud has
-measured the Docker Compose behavior, not the ClusterIP behavior. When the
-replica a gateway uses stops, the gateway's next requests reach another
-replica.
+For HTTP requests, the gateway resolves the service hostname on each request
+and rotates between addresses in the resolver's preferred IP family. Concurrent
+requests share a lookup while it is running; completed answers are not cached.
+The gateway connects to the selected address while preserving the service's HTTP Host and HTTPS certificate identity. This
+avoids Bun's HTTP address cache retaining a stopped Docker replica. A service
+that returns one virtual address, such as a Kubernetes ClusterIP, still owns
+the distribution behind that address; Cloud has tested Docker DNS, not ClusterIP.
+
+The gateway waits at most ten seconds for DNS and stops waiting when the client
+disconnects. The system resolver may finish its shared work afterward.
+After a refused or unreachable connection, a bodyless idempotent request may
+make one fresh lookup and one attempt at a different address. POST, PATCH,
+streamed uploads, peer resets, timeouts and HTTP error responses are not
+retried. Existing request deadlines cover both attempts.
+
+After a refused or unreachable connect, the gateway remembers the last failed
+address per service origin for ten seconds, matching its DNS-wait budget. New
+requests prefer another currently resolved address while that timer runs. A
+service with only one returned address can reconnect there immediately.
+
+## Known limits during replica replacement
+
+Fresh resolution removes the runtime cache delay, but Docker DNS can briefly
+return a stopped container while its network detaches. A connect may first be
+refused, then stall on the same address. The gateway retries the refusal under
+the rules above; it does not replay a timeout with unknown delivery.
+
+A Docker/Core test with probes every 50 ms measured 137/0/0 failed probes and
+a nine-second cache outage before the fix. With DNS refresh alone, an instrumented
+three-switch series measured 1/0/1 failed probes, each at the two-second client
+deadline, while other probes continued succeeding. Both failures started after
+container termination but before Docker stop completed; that interval measured
+203/301/265 ms. With the address preference, a repeated three-switch series had zero failed
+probes in all runs (1,391 total probes), with maximum post-stop response times
+of 46/32/56 ms and request distribution of 26/24, 24/26 and 24/26.
+
+The short address preference covers this observed sequence of refusals before
+a stalled connect. A first connection that stalls without an earlier refusal
+can still fail; the gateway does not replay a timeout with unknown delivery.
+
+Publish only ready replicas in service DNS and remove retiring addresses
+before stopping them. Drain accepted work before termination: a request that
+already reached a stopping process or a response stream can still fail.
+Established WebSockets remain attached to their replica. New WebSocket upgrades
+still use Bun's hostname resolution and can retain a stopped replica's address;
+the HTTP refresh and distribution behaviour does not cover WebSockets yet
+([tracked separately](https://github.com/k2b-dev/cloud/issues/5746)).
 
 The nightly [scale acceptance](/en/docs/contributing/testing#scale-acceptance)
 runs Core, Mail, Chat, and Notebooks with two replicas each in a disposable

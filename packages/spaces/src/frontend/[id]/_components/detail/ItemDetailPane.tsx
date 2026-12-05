@@ -216,14 +216,13 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const locale = useLocale();
   const t = useSpaceMessages();
   const toast = useToast();
-  const retryToast = createRetryToasts();
+  const retryToast = createRetryToasts(toast);
   const reactionNotices = createReactionToasts();
   const item = () => props.detail.item;
   const spaceId = props.space.id;
   const baseHref = () => props.route.baseHref();
   const recurring = () => props.detail.recurringContext;
-  const reconcileAfterWrite = (): void =>
-    void invalidateSpacesData().catch(() => retryToast(t.itemRefreshFailed, t.retry, reconcileAfterWrite));
+  const reconcileAfterWrite = (): void => void invalidateSpacesData().catch(() => retryToast(t.itemRefreshFailed, reconcileAfterWrite));
   const failed = (error: Error) => toast(error.message, { status: "bad" });
 
   /**
@@ -232,7 +231,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
    */
   const completion = optimistic.create<SpaceItem>({
     key: (shown) => shown.id,
-    onError: (error, failure) => retryToast(error.message, t.retry, () => void failure.retry()),
+    onError: (error, failure) => retryToast(error.message, () => void failure.retry()),
   });
   const isEvent = () => Boolean(item().startsAt && item().endsAt);
   const isCompleted = () => !!completion.item(item()).completedAt;
@@ -479,7 +478,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       if (context?.intent.itemId === item().id) open(baseHref());
       else reconcileAfterWrite();
     },
-    onError: (err, context) => retryToast(err.message, t.retry, () => context && deleteMutation.mutate(context.intent)),
+    onError: (err, context) => retryToast(err.message, () => context && deleteMutation.mutate(context.intent)),
   });
   const handleDelete = async () => {
     if (deleteMutation.loading()) return;
@@ -492,7 +491,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     mutation: ({ itemId, wormholeId, claim }, context) =>
       transferThroughWormhole({ sourceSpaceId: spaceId, itemId, wormholeId, claim, signal: context.abortSignal, locale: locale() }),
     onSuccess: (result) => {
-      showWormholeTransferToast(result, locale());
+      showWormholeTransferToast(result, toast, locale());
       open(baseHref());
     },
     onError: (error) => {

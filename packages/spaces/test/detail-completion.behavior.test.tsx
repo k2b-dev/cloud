@@ -127,7 +127,10 @@ describe("Spaces completes a task in the detail panel optimistically", () => {
       answers[0]!.resolve(Response.json({ message: "The task is locked." }, { status: 409 }));
       await waitFor(() => panel.label() === "Mark complete");
       await waitFor(() => panel.dom.document.body.textContent?.includes("The task is locked.") === true);
-      const retry = [...panel.dom.document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Retry");
+      // the page's v2 toast offers it in its own words
+      const retry = [...panel.dom.document.querySelectorAll<HTMLButtonElement>('.k2-toast[data-type="error"] button')].find(
+        (button) => button.textContent?.trim() === "Try again",
+      );
       expect(retry).toBeDefined();
       // The failed try reconciled nothing; the retry takes the same success path as a first try.
       let reconciled = 0;

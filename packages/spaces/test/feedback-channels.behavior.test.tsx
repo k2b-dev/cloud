@@ -1,10 +1,29 @@
 import { afterAll, describe, expect, mock, spyOn, test } from "bun:test";
-import type { ToastOptions } from "@k2b/ui";
+import type { ShowToast } from "@k2b/ui/v2";
 import { createComponent, createRoot } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { SpaceItem } from "../src/contracts";
-import { buttonNamed, installV2Globals, sendDialog } from "./v2-dom";
+import { buttonNamed, fieldControl, installV2Globals, sendDialog } from "./v2-dom";
+
+/** Stands in for the page's v2 toast and keeps what it was asked to show and to close. */
+const listToast = () => {
+  const shown: Array<{ id: string; message: string; options?: Parameters<ShowToast>[1]; dismissed: boolean }> = [];
+  const toast: ShowToast = Object.assign(
+    (message: string, options?: Parameters<ShowToast>[1]) => {
+      const id = String(shown.length + 1);
+      shown.push({ id, message, options, dismissed: false });
+      return id;
+    },
+    {
+      dismiss: (id: string) => {
+        const notice = shown.find((entry) => entry.id === id);
+        if (notice) notice.dismissed = true;
+      },
+    },
+  );
+  return { shown, toast };
+};
 
 const now = "2026-10-03T10:00:00.000Z";
 const item: SpaceItem = {
@@ -57,6 +76,9 @@ let createAnswers: Response[] = [];
 const creations: Array<{ spaceId: string; title: unknown }> = [];
 /** Every created item as the API received it. */
 const created: unknown[] = [];
+let linkAnswers: Response[] = [];
+/** Every link the API was asked to add. */
+const addedLinks: unknown[] = [];
 const commentAnswer = () => Response.json({ message: "Comments are closed for this item" }, { status: 409 });
 
 describe("Spaces feedback channels", () => {
@@ -91,6 +113,12 @@ describe("Spaces feedback channels", () => {
               },
             },
             comments: { $post: async () => commentAnswer() },
+            links: {
+              $post: async ({ json }: { json: unknown }) => {
+                addedLinks.push(json);
+                return linkAnswers.shift() ?? Response.json({ ok: true });
+              },
+            },
           },
         },
       },
@@ -98,18 +126,11 @@ describe("Spaces feedback channels", () => {
   }));
 
   test("a ticked item confirms itself, and a failed tick offers Retry instead of an error dialog", async () => {
-    const { prompts, toast } = await import("@k2b/ui");
+    const { prompts } = await import("@k2b/ui");
     const dialogs = spyOn(prompts, "error").mockResolvedValue(undefined);
-    const successes = spyOn(toast, "success").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
-    const notices: Array<{ message: string; options?: ToastOptions; dismissed: boolean }> = [];
-    const errors = spyOn(toast, "error").mockImplementation((message, options) => {
-      const notice = { message, options, dismissed: false };
-      notices.push(notice);
-      const dismiss = () => {
-        notice.dismissed = true;
-      };
-      return { dismiss, update: () => {} };
-    });
+    const { shown, toast: notify } = listToast();
+    const failures = () => shown.filter((notice) => notice.options?.status === "bad");
+    const successes = () => shown.filter((notice) => notice.options?.status === "ok");
     const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow.port");
     const { createRetryToasts } = await import("../src/frontend/lib/feedback");
     const { createLeavingItems } = await import("../src/frontend/[id]/_components/shared/leaving");
@@ -119,7 +140,6 @@ describe("Spaces feedback channels", () => {
           item,
           spaceId: item.spaceId,
           columns: [],
-          tags: [],
           isSelected: false,
           baseUrl: "/app/spaces/Space1",
           canWrite: true,
@@ -127,7 +147,8 @@ describe("Spaces feedback channels", () => {
           isListed: () => true,
           leaving: createLeavingItems<SpaceItem>(),
           list: () => dom.root,
-          retryToast: createRetryToasts(),
+          retryToast: createRetryToasts(notify),
+          toast: notify,
         }),
       dom.root,
     );
@@ -138,33 +159,26 @@ describe("Spaces feedback channels", () => {
     tick().click();
     await flush();
     expect(dialogs).not.toHaveBeenCalled();
-    expect(notices.map((notice) => notice.message)).toEqual(["Spaces is unavailable"]);
-    const action = notices[0]!.options?.action;
-    expect(action?.label).toBe("Retry");
-
-    if (!action || !("onClick" in action)) throw new Error("The error toast has no Retry callback");
-    action.onClick();
+    // the page's v2 toast offers "Try again" itself (its own words), and pressing it closes the toast
+    expect(failures().map((notice) => notice.message)).toEqual(["Spaces is unavailable"]);
+    const retry = failures()[0]!.options?.retry;
+    if (!retry) throw new Error("The error toast has no Retry");
+    retry();
+    // closed as Retry starts, not when it settles
+    expect(failures()[0]!.dismissed).toBe(true);
     await flush();
-    expect(notices[0]!.dismissed).toBe(true);
     expect(completions).toEqual([{ completed: true }, { completed: true }]);
-    expect(notices).toHaveLength(1);
+    expect(failures()).toHaveLength(1);
     // The row stays in the list and shows its new state; only a screen reader is told, because the row may move.
-    expect(successes).not.toHaveBeenCalled();
+    expect(successes()).toEqual([]);
     expect(await announcements(dom.document)).toEqual(["Item completed"]);
 
     dispose();
     dialogs.mockRestore();
-    successes.mockRestore();
-    errors.mockRestore();
   });
 
   test("a row the filter now hides is confirmed with Undo that reopens the same item", async () => {
-    const { toast } = await import("@k2b/ui");
-    const successes: Array<{ message: string; options?: ToastOptions }> = [];
-    const success = spyOn(toast, "success").mockImplementation((message, options) => {
-      successes.push({ message, options });
-      return { dismiss: () => {}, update: () => {} };
-    });
+    const { shown: successes, toast: notify } = listToast();
     const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow.port");
     const { createRetryToasts } = await import("../src/frontend/lib/feedback");
     const { createLeavingItems } = await import("../src/frontend/[id]/_components/shared/leaving");
@@ -174,7 +188,6 @@ describe("Spaces feedback channels", () => {
           item,
           spaceId: item.spaceId,
           columns: [],
-          tags: [],
           isSelected: false,
           baseUrl: "/app/spaces/Space1",
           canWrite: true,
@@ -183,7 +196,8 @@ describe("Spaces feedback channels", () => {
           isListed: () => false,
           leaving: createLeavingItems<SpaceItem>(),
           list: () => dom.root,
-          retryToast: createRetryToasts(),
+          retryToast: createRetryToasts(notify),
+          toast: notify,
         }),
       dom.root,
     );
@@ -191,20 +205,17 @@ describe("Spaces feedback channels", () => {
     completions.length = 0;
     checkInput(dom.root, "Book the venue")!.click();
     await flush();
-    expect(successes.map((notice) => notice.message)).toEqual(["Item completed"]);
-    const undo = successes[0]!.options?.action;
-    expect(undo?.label).toBe("Undo");
-    if (!undo || !("onClick" in undo)) throw new Error("The success toast has no Undo callback");
+    expect(successes.map((notice) => [notice.message, notice.options?.status])).toEqual([["Item completed", "ok"]]);
+    const undo = successes[0]!.options?.undo;
+    if (!undo) throw new Error("The success toast has no Undo");
 
     dispose();
     // Undo still works once the row is gone, because it names the item itself, and puts it back in its status and place.
     moves.length = 0;
-    undo.onClick();
+    undo();
     await flush();
     expect(completions).toEqual([{ completed: true }]);
     expect(moves).toEqual([{ columnId: item.columnId, rank: "1024", completed: false }]);
-
-    success.mockRestore();
   });
 
   test("a failed create keeps its dialog open with the reason and the Space it was opened for", async () => {
@@ -330,37 +341,114 @@ describe("Spaces feedback channels", () => {
   });
 
   test("a Retry toast closes with its component, and a failure after it is gone shows none", async () => {
-    const { toast } = await import("@k2b/ui");
-    const notices: Array<{ dismissed: boolean }> = [];
-    const errors = spyOn(toast, "error").mockImplementation(() => {
-      const notice = { dismissed: false };
-      notices.push(notice);
-      return {
-        dismiss: () => {
-          notice.dismissed = true;
-        },
-        update: () => {},
-      };
-    });
+    const { shown: notices, toast } = listToast();
     const { createRetryToasts } = await import("../src/frontend/lib/feedback");
-    try {
-      const [retryToast, dispose] = createRoot((dispose) => [createRetryToasts(), dispose] as const);
-      for (let failure = 0; failure < 5; failure++) retryToast("The list could not be refreshed", "Retry", () => {});
-      expect(notices.filter((notice) => notice.dismissed)).toHaveLength(0);
-      dispose();
-      // The rail closed the two oldest itself; the component keeps and closes only the three that can still be open.
-      expect(notices.map((notice) => notice.dismissed)).toEqual([false, false, true, true, true]);
-      retryToast("The list could not be refreshed", "Retry", () => {});
-      expect(notices).toHaveLength(5);
-    } finally {
-      errors.mockRestore();
-    }
+    const [retryToast, dispose] = createRoot((dispose) => [createRetryToasts(toast), dispose] as const);
+    for (let failure = 0; failure < 5; failure++) retryToast("The list could not be refreshed", () => {}, { keep: failure === 4 });
+    // the rail shows three: the two oldest are closed as newer ones arrive
+    expect(notices.map((notice) => notice.dismissed)).toEqual([true, true, false, false, false]);
+    expect(notices.map((notice) => [notice.options?.status, notice.options?.keep ?? false])).toEqual([
+      ["bad", false],
+      ["bad", false],
+      ["bad", false],
+      ["bad", false],
+      ["bad", true],
+    ]);
+    dispose();
+    // the component closes the three that can still be open, also the kept one
+    expect(notices.map((notice) => notice.dismissed)).toEqual([true, true, true, true, true]);
+    retryToast("The list could not be refreshed", () => {});
+    expect(notices).toHaveLength(5);
+  });
+
+  test("a slow Retry closes its toast as it starts, so a component that goes meanwhile leaves no toast behind", async () => {
+    const { shown: notices, toast } = listToast();
+    const { createRetryToasts } = await import("../src/frontend/lib/feedback");
+    const [retryToast, dispose] = createRoot((dispose) => [createRetryToasts(toast), dispose] as const);
+    let runs = 0;
+    // a request that stalls: its Promise never settles
+    retryToast(
+      "The link could not be saved",
+      () => {
+        runs++;
+        return new Promise(() => {});
+      },
+      { keep: true },
+    );
+    const retry = notices[0]!.options?.retry;
+    if (!retry) throw new Error("The error toast has no Retry");
+    void retry();
+    expect(runs).toBe(1);
+    expect(notices[0]!.dismissed).toBe(true);
+    // the detail pane closes while the request still hangs: nothing stays, nothing new is shown
+    dispose();
+    await flush();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.dismissed).toBe(true);
+  });
+
+  test("a link that could not be added stays in its open form with the reason, and adding again sends what the fields say", async () => {
+    installV2Globals(dom);
+    const { default: ItemLinksSection } = await import("../src/frontend/[id]/_components/detail/ItemLinksSection.port");
+    let changed = 0;
+    const dispose = render(
+      () =>
+        createComponent(ItemLinksSection, {
+          spaceId: item.spaceId,
+          itemId: item.id,
+          references: [],
+          links: [],
+          canEdit: true,
+          onChanged: () => changed++,
+        }),
+      dom.root,
+    );
+    const type = (label: string, value: string) => {
+      const input = fieldControl(dom, label)!;
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const alerts = () =>
+      [...dom.document.querySelectorAll('[role="dialog"] [data-k2-part="Notice"]')].map((alert) => alert.textContent?.trim());
+
+    addedLinks.length = 0;
+    linkAnswers = [Response.json({ message: "Links are closed for this item" }, { status: 409 })];
+    buttonNamed(dom, "Add link")!.click();
+    await flush();
+    type("URL", "https://example.com/old");
+    sendDialog(dom);
+    for (let attempt = 0; attempt < 20 && alerts().length === 0; attempt++) await flush();
+    // the form stays open with what was typed and the reason; no toast offers to send the old link again
+    expect(alerts()).toEqual(["Links are closed for this item"]);
+    expect(fieldControl(dom, "URL")!.value).toBe("https://example.com/old");
+    expect(dom.document.querySelectorAll('[data-k2-part="Toast"]')).toHaveLength(0);
+    expect(changed).toBe(0);
+
+    // the person corrects the address and adds again: the new fields are sent, and the form closes
+    type("URL", "https://example.com/new");
+    type("Label", "Venue");
+    sendDialog(dom);
+    for (let attempt = 0; attempt < 20 && dom.document.querySelector('[role="dialog"]'); attempt++) await flush();
+    expect(addedLinks).toEqual([
+      { url: "https://example.com/old", label: null },
+      { url: "https://example.com/new", label: "Venue" },
+    ]);
+    expect(dom.document.querySelector('[role="dialog"]')).toBeNull();
+    expect(changed).toBe(1);
+
+    // opened again, the form starts empty and without the old reason
+    buttonNamed(dom, "Add link")!.click();
+    await flush();
+    expect(fieldControl(dom, "URL")!.value).toBe("");
+    expect(alerts()).toEqual([]);
+
+    dispose();
+    await Bun.sleep(20);
   });
 
   test("a rejected comment stays in the composer with the reason under it", async () => {
-    const { prompts, toast } = await import("@k2b/ui");
+    const { prompts } = await import("@k2b/ui");
     const dialogs = spyOn(prompts, "error").mockResolvedValue(undefined);
-    const errors = spyOn(toast, "error").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
     const { default: CommentsSection } = await import("../src/frontend/[id]/_components/detail/CommentsSection.port");
     const dispose = render(
       () =>
@@ -395,10 +483,10 @@ describe("Spaces feedback channels", () => {
     expect(dom.root.textContent).toContain("Comments are closed for this item");
     expect(composer.value).toBe("Can we move this to Friday?");
     expect(dialogs).not.toHaveBeenCalled();
-    expect(errors).not.toHaveBeenCalled();
+    // the reason stands at the composer, and no toast says it again
+    expect(dom.document.querySelectorAll(".k2-toast").length).toBe(0);
 
     dispose();
     dialogs.mockRestore();
-    errors.mockRestore();
   });
 });

@@ -17,7 +17,8 @@ export const PARTS: Table = {
     { name: "bestand", label: "Bestand", type: "decimal", scale: 0, unit: "Stück" },
     { name: "preis", label: "Preis", type: "money", currency: "EUR" },
     { name: "lagerort", label: "Lagerort", type: "select", options: ["Regal A", "Regal B", "Regal C", "Keller"] },
-    { name: "bestellstatus", label: "Bestellstatus", type: "select", options: ["Vorrätig", "Bestellt"] },
+    // the mockup's chip: "Bestellt" in amber, "Vorrätig" plain
+    { name: "bestellstatus", label: "Bestellstatus", type: "select", options: ["Vorrätig", "Bestellt"], colors: { Bestellt: "amber" } },
   ],
   rules: { search: ["name", "art_nr"] },
 };

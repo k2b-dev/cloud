@@ -46,8 +46,10 @@ capacity competes with scheduled runs and authoring checks.
 Host navigation can read a resource's Code pages through
 [`core.code.owner.pages`](/en/docs/platform/code-page#list-a-resources-code-pages).
 Deploy Core and host applications from the same release before consuming this
-query. It reads checked metadata and current permissions without using a
-runner slot. There are no new settings or migrations. A host should read it
+query. It reads checked metadata and the owner's current read permission
+without using a runner slot. Every member who may read the owner receives the
+page links (title and path), also without Code rights; before, only people
+with Code rights did. There are no new settings or migrations. A host should read it
 once per request and offer reload when Core or the owner provider is unavailable.
 
 A page response is HTML, at most 128 KiB, in the same runner response budget.
@@ -325,6 +327,25 @@ uses the same first matching GET route as hosting, including earlier public
 or parameter routes. Unknown checker page evidence retains the private
 literal GET/ALL fallback. Live run identity reads use the existing authorized
 metadata list in coalesced snapshots; live events remain payload-free.
+
+## Newest run per automation and run hints
+
+Core's Code migration adds the partial index `runs_entrypoint_latest` on
+`code.runs(code_id, entrypoint, created_at DESC)` for runs that are neither
+skipped nor cancelled. `code.automation.list` reads each automation's newest
+result through it, one index step per automation, whatever the run history.
+Core builds the index after its last startup migration with `CREATE INDEX CONCURRENTLY`,
+in the background and outside any transaction: startup does not wait for it,
+and run writes go on while it builds. One replica builds it at a time; a build
+another replica runs is left alone. An invalid leftover of an interrupted build
+is dropped and built again on the next start. Until the index is valid the list
+answers without it, only slower on a long run history. A long transaction, such
+as a nightly dump, can hold the build back; the log names the
+"newest run per automation" index when it was built or could not be.
+
+The run trigger's `code.run` hint now also carries the run's `entrypoint` and
+`createdAt`. Pages of the same release read both; hints already in the outbox
+without them stay valid. The run trigger is replaced when Core starts.
 
 ## Personal Code chat bindings
 

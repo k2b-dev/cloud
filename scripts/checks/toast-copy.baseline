@@ -220,9 +220,6 @@ packages/pwa/src/frontend/_components/PairingNotice.island.tsx | untitled | text
 packages/pwa/src/frontend/_components/PhoneSettings.island.tsx | untitled | answer.status === 0 ? t().offline : t().failed
 packages/pwa/src/frontend/_components/PhoneSettings.island.tsx | untitled | t().draftUnavailable
 packages/pwa/src/frontend/_components/SignOutButton.tsx | untitled | answer.status === 0 ? t().offline : t().failed
-packages/spaces/src/frontend/[id]/_components/shared/completion.ts | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/shared/completion.ts | untitled | t.listRefreshFailed
-packages/spaces/src/frontend/lib/feedback.ts | untitled | message
 packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().createdHidden
 packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().linkCopyFailed
 packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().linkCopyFailed
@@ -234,4 +231,5 @@ packages/spaces/src/pwa/TaskFields.tsx | untitled | await readResponseError(resp
 packages/spaces/src/pwa/TaskFields.tsx | untitled | response && response.status < 500 ? await readResponseError(response, t().titleFailed) : t().titleFailed
 packages/spaces/src/pwa/TaskFields.tsx | untitled | t().movedTo({ title: task.title, status: next.name })
 packages/spaces/src/pwa/completion.ts | untitled | message
+packages/spaces/src/pwa/feedback.ts | untitled | message
 packages/ui/src/inputs/file-drop.ts | untitled | fileDropRejectionMessage(rejected, options, messages, entry.locale())

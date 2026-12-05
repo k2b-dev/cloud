@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../../ui/test/browser";
 import { createScreenBrowser, layoutProblems, narrow, phone, wide } from "../../../../../test/v2-screen-browser";
 import { spaceOpener } from "./space-screen.browser-open";
+import { fixtureWormholes, spaceScreenProps } from "./space-screen.fixture";
 
 // A Space on v2: its list, table and board, the filters in the address, the open item beside the list, ticking a task
 // off and starting a new one. The test stands in for the server: the page renders invented data, the API answers from it.
@@ -10,6 +12,11 @@ const screen = createScreenBrowser(resolve(import.meta.dir, "space-screen.browse
 beforeAll(screen.start, launchHookMs);
 afterAll(screen.stop);
 const open = spaceOpener(screen);
+/** Keeps a picture under SPACES_SCREENSHOTS (a path from the repository root) when it is set. */
+const shoot = async (tab: Page, name: string) => {
+  if (process.env.SPACES_SCREENSHOTS)
+    await tab.screenshot({ path: resolve(import.meta.dir, "../../../../../../..", process.env.SPACES_SCREENSHOTS, name) });
+};
 
 describe("a Space on v2", () => {
   // k2b-ui gap: on the phone the shell's Back cuts a Space name near the 100-character limit, and the floating main
@@ -279,17 +286,107 @@ describe("a Space on v2", () => {
         }
       }, 60_000);
 
-  test("a task is ticked off by the tick at the start of its row", async () => {
-    const { context, tab, errors, seen } = await open(wide, "/app/spaces/Space1?view=list");
-    try {
-      await tab.getByRole("checkbox", { name: "Clear out shelf B" }).click();
-      await tab.waitForFunction(() => document.body.innerText.includes("Item completed"));
-      expect(seen.completed).toEqual([{ completed: true }]);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
+  // A ticked task the list no longer shows leaves its row; the page's v2 toast confirms it with Undo, not the old toast,
+  // and belongs to the list, so it stays while the row goes.
+  for (const view of [wide, phone])
+    test(`${view.name}: a task is ticked off by the tick at the start of its row, and the page's toast offers Undo`, async () => {
+      let ticked = false;
+      const { context, tab, errors, seen } = await open(view, "/app/spaces/Space1?view=list", "usual", {
+        api: (url) => {
+          if (url.pathname.endsWith("/items/Item01/completed")) ticked = true;
+          if (!ticked || url.pathname !== "/api/spaces/workspace/view") return undefined;
+          // the list shows open tasks only, so its refresh no longer has the ticked one
+          const { itemsResult } = spaceScreenProps(url.searchParams.get("href") ?? "").state;
+          const items = itemsResult.items.filter((entry) => entry.id !== "Item01");
+          return { kind: "list", currentView: "list", itemsResult: { ...itemsResult, items, total: items.length } };
+        },
+      });
+      try {
+        await tab.getByRole("checkbox", { name: "Clear out shelf B" }).click();
+        const toast = tab.locator('.k2-toast[data-type="success"]');
+        await toast.waitFor();
+        await settled(tab);
+        expect(await toast.textContent()).toContain("Item completed");
+        expect(await toast.getByRole("button", { name: "Undo" }).count()).toBe(1);
+        expect(await tab.locator(".k2b-toast").count()).toBe(0);
+        expect(seen.completed).toEqual([{ completed: true }]);
+        await shoot(tab, `space-completed-toast-${view.width}.png`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  // A tick the server refuses names the reason in the page's v2 toast with its own "Try again", not the old toast;
+  // trying again sends the tick once more.
+  for (const view of [wide, phone])
+    test(`${view.name}: a refused tick offers "Try again" in the page's toast, and trying again ticks the task off`, async () => {
+      let refusals = 1;
+      const { context, tab, errors, seen } = await open(view, "/app/spaces/Space1?view=list", "usual", {
+        api: (url) => {
+          if (!url.pathname.endsWith("/items/Item01/completed") || refusals === 0) return undefined;
+          refusals--;
+          return Response.json({ message: "Spaces is unavailable" }, { status: 503 });
+        },
+      });
+      try {
+        await tab.getByRole("checkbox", { name: "Clear out shelf B" }).click();
+        const toast = tab.locator('.k2-toast[data-type="error"]');
+        await toast.waitFor();
+        await settled(tab);
+        expect(await toast.textContent()).toContain("Spaces is unavailable");
+        const again = toast.getByRole("button", { name: "Try again" });
+        expect(await again.count()).toBe(1);
+        expect(await tab.locator(".k2b-toast").count()).toBe(0);
+        await shoot(tab, `space-retry-toast-${view.width}.png`);
+        await again.click();
+        await toast.waitFor({ state: "detached" });
+        await tab.waitForFunction(() => document.body.innerText.includes("Item completed"));
+        expect(seen.completed).toEqual([{ completed: true }]);
+        expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  // A move through a wormhole says where the item went, in the page's v2 toast with a link to it there.
+  for (const view of [wide, phone])
+    test(`${view.name}: a move through a wormhole confirms in the page's toast with a link to the item in its new Space`, async () => {
+      const moved: string[] = [];
+      const { context, tab, errors } = await open(view, "/app/spaces/Space1?view=list&item=Item03&wormholes", "usual", {
+        api: (url, route) => {
+          if (url.pathname === "/api/spaces/Space1/wormholes") return fixtureWormholes;
+          if (url.pathname === "/api/spaces/Space1/items/Item03/wormholes/Worm01" && route.request().method() === "POST") {
+            moved.push(url.pathname);
+            const item = spaceScreenProps("/app/spaces/Space1").state.itemsResult.items.find((entry) => entry.id === "Item03");
+            return {
+              item: { ...item, spaceId: "Space2", columnId: "Col101" },
+              destination: fixtureWormholes[0]!.target,
+              removedTagCount: 1,
+              removedAssigneeCount: 0,
+              removedDependencyCount: 0,
+            };
+          }
+          return undefined;
+        },
+      });
+      try {
+        await tab.getByRole("button", { name: "More item actions" }).click();
+        await tab.getByRole("menuitem", { name: "Move to Ideas / Inbox" }).click();
+        const toast = tab.locator('.k2-toast[data-type="success"]');
+        await toast.waitFor();
+        await settled(tab);
+        expect(moved).toEqual(["/api/spaces/Space1/items/Item03/wormholes/Worm01"]);
+        expect(await toast.textContent()).toContain("Moved to Ideas / Inbox.");
+        const link = toast.getByRole("link", { name: "Open destination" });
+        expect(await link.getAttribute("href")).toBe("/app/spaces/Space2?view=kanban&item=Item03");
+        expect(await tab.locator(".k2b-toast").count()).toBe(0);
+        await shoot(tab, `space-wormhole-toast-${view.width}.png`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   // A failed load for a new address: the rows of the old one must not pass for its result, and the problem stands once.
   for (const address of ["/app/spaces/Space1?view=list", "/app/spaces/Space1?view=table", "/app/spaces/Space1?view=kanban"])

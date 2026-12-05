@@ -14,9 +14,11 @@ import {
   type CodeVersionReadModel,
   CodeVersionReadModelSchema,
 } from "../../contracts/code-read-model";
+import { canDescribeCodePages, codeOwnPath } from "../../contracts/code-routes";
 import { cloudResourcePageHref } from "../../contracts/resource-pages";
 import { sql } from "../../runtime/clients";
 import { auth, getDateConfig, getLocale, isAppSessionActor } from "../../server";
+import { readCodeOwnerAccount } from "../../server/code-owner-account";
 import { CORE_SETTINGS } from "../../services/settings/core-settings";
 import { type CodePeopleViewer, codePersonName, secretSetter, visiblePersonIds } from "../../shared/code-people";
 import { visiblePanelProviders } from "../app-navigation";
@@ -32,6 +34,7 @@ import {
   type CodePageDiff,
   type CodePageEvent,
   type CodePageInvoke,
+  type CodePageLatestRun,
   type CodePagePerson,
   type CodePageReady,
   type CodePageRefusal,
@@ -54,6 +57,7 @@ import {
   VersionListSchema,
   VersionReadSchema,
 } from "./data";
+import { linkedRoutes } from "./launch";
 import { nameRecentResults } from "./recent-names";
 import { loadSourceTabInitial } from "./source-tab-load";
 import { type CodeOperationLabel, codeActivationRows, codeTargetsOf, permissionRef, targetKey } from "./targets";
@@ -112,8 +116,31 @@ const requestAuthority = (c: Context) => {
   }
 };
 
-const readTab = (value: string | null): CodePageTab =>
-  value === "runs" || value === "versions" || value === "secrets" || value === "code" ? value : "overview";
+const PLATFORM_TABS: readonly CodePageTab[] = ["overview", "runs", "routes", "code", "rights", "versions", "secrets"];
+const readTab = (value: string | null): CodePageTab => PLATFORM_TABS.find((tab) => tab === value) ?? "overview";
+/** An app's own tab of the project view: a short slug that names no platform tab. */
+const readHostTab = (value: string | null): string | null =>
+  value && /^[a-z][a-z0-9-]{0,31}$/.test(value) && !PLATFORM_TABS.some((tab) => tab === value) ? value : null;
+
+/** The window of the head's "failures" fact. */
+const FAILURE_DAYS = 7;
+/**
+ * Failed runs of the last seven days from the loaded runs (newest first). The count is exact only when the loaded
+ * runs reach back past the window: all runs fit in one page, or the oldest loaded run is older. Otherwise unknown.
+ * waits for C1: Core counts them per Code in one grouped statement; this guess then goes.
+ */
+export const recentFailures = (
+  runs: readonly { id: string; state: string; createdAt: string }[] | null,
+  more: boolean,
+  now: Date,
+): CodePageReady["failures"] => {
+  if (!runs) return null;
+  const since = now.getTime() - FAILURE_DAYS * 86_400_000;
+  const oldest = runs.at(-1);
+  if (more && (!oldest || Date.parse(oldest.createdAt) >= since)) return null;
+  const failed = runs.filter((run) => run.state === "failed" && Date.parse(run.createdAt) >= since);
+  return { count: failed.length, latest: failed[0] ? { id: failed[0].id, createdAt: failed[0].createdAt } : null };
+};
 const readRunFilter = (value: string | null): CodeRunFilter => (value === "failed" || value === "skipped" ? value : "all");
 
 /** The local calendar day of an instant in a time zone, as `YYYY-MM-DD`. */
@@ -243,7 +270,8 @@ export const describeOperations = async (
           : undefined;
       // Hints carry no input/result. Templates requiring values use the same localized title with a state word.
       const done = past && !/[{}]/.test(past) ? past : `${entry.title} · ${locale.startsWith("de") ? "erledigt" : "done"}`;
-      return [operation, { title: entry.title, app: app.data.appName ?? null, running: `${entry.title} …`, done }] as const;
+      const kind = app.data.manifest.queries.some((candidate) => candidate.localId === localId) ? "query" : "action";
+      return [operation, { title: entry.title, app: app.data.appName ?? null, running: `${entry.title} …`, done, kind }] as const;
     }),
   );
   return Object.fromEntries(entries.filter((entry) => entry !== null));
@@ -262,6 +290,7 @@ const capabilityTitle = async (capability: string, catalog: ReturnType<typeof ca
 const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: string) => {
   let text = "";
   let pages: z.infer<typeof VersionReadSchema>["pages"] = null;
+  let fileCount: number | null = null;
   let offset: number | null = 0;
   for (let chunk = 0; offset !== null && chunk < MANIFEST_CHUNKS; chunk++) {
     const from: number = offset;
@@ -271,13 +300,16 @@ const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: s
     );
     const content: { text: string; nextOffset: number | null } | null = read.ok ? read.data.data.content : null;
     if (!content) return null;
-    if (chunk === 0 && read.ok) pages = read.data.data.pages ?? null;
+    if (chunk === 0 && read.ok) {
+      pages = read.data.data.pages ?? null;
+      fileCount = read.data.data.version.files?.length ?? null;
+    }
     text += content.text;
     offset = content.nextOffset;
   }
   if (offset !== null) return null;
   try {
-    return { ...ManifestSchema.parse(JSON.parse(text)), pages: pages?.versionId === versionId ? pages : null };
+    return { ...ManifestSchema.parse(JSON.parse(text)), pages: pages?.versionId === versionId ? pages : null, fileCount };
   } catch {
     return null;
   }
@@ -332,12 +364,13 @@ const loadReady = async (
 ): Promise<CodePageReady> => {
   const catalog = catalogCache(getLocale(c), requestAuthority(c));
   const code = listed;
+  const user = c.get("user");
   const [versionsResult, runsResult, attentionResult, automationResult, chatBinding] = await Promise.all([
     invoke(coreQuery("code.version.list", { codeId: code.id, limit: PAGE }), VersionListSchema),
     invoke(coreQuery("code.run.list", { codeId: code.id, limit: RUN_STRIP }), RunListSchema),
     // The same answer the owner's navigation gets, so its dot and this page agree.
     invoke(coreQuery("code.attention", { owner: codeOwner }), AttentionSchema).catch(() => null),
-    // Only the next run comes from here; without it the row simply does not name one.
+    // The next and the newest run of each automation; without it the rows name neither.
     invoke(coreQuery("code.automation.list", { codeId: code.id }), AutomationListSchema).catch(() => null),
     // Personal Code writes to one chat; the page names it and lets its owner choose another one.
     codeOwner.kind === "person"
@@ -383,8 +416,10 @@ const loadReady = async (
       : null;
   // The newest run that ended; "skipped" and "cancelled" are not a run's result.
   const lastRun = runs?.find((run) => run.state === "succeeded" || run.state === "failed") ?? null;
-  // Only a failed run with a recorded target refusal raises the notice; editors read that one call once at Core.
-  const lastRefused = tab === "overview" && lastRun?.state === "failed" && lastRun.firstRefusedCallOrdinal ? lastRun : null;
+  // Only a failed run with a recorded target refusal raises the notice; editors read that one call once at Core. The
+  // rights tab marks the refused right with it.
+  const lastRefused =
+    (tab === "overview" || tab === "rights") && lastRun?.state === "failed" && lastRun.firstRefusedCallOrdinal ? lastRun : null;
   // The page shows versions in words; the source difference stays in the code tab and in `cld code diff`.
   const [runCalls, olderActive, olderSelected, lastRead] = await Promise.all([
     selectedRunId ? loadCodeRunCallsForDetail(invoke, code.id, selectedRunId, getLocale(c)) : Promise.resolve(null),
@@ -517,6 +552,12 @@ const loadReady = async (
   const nextRunStates = new Map(
     automationResult?.ok ? automationResult.data.data.items.map((item) => [item.entrypoint, item.nextRunState]) : [],
   );
+  // Each automation's newest run as Core counts it, not only among the runs this page loaded (a frequent automation
+  // fills those, a weekly one would read as "none yet").
+  const latestRuns = new Map(automationResult?.ok ? automationResult.data.data.items.map((item) => [item.entrypoint, item.lastRun]) : []);
+  // Null: it never ran. An automation Core did not list (or no answer at all) is not known.
+  const latestRunOf = (entrypoint: string): CodePageLatestRun | null | "unavailable" =>
+    latestRuns.has(entrypoint) ? (latestRuns.get(entrypoint) ?? null) : "unavailable";
   const lastRunOf = (entrypoint: string) =>
     runs?.find((run) => run.entrypoint === entrypoint && run.state !== "skipped" && run.state !== "cancelled") ?? null;
   const defaultTimeZone = c.get("settings")?.app?.timezone ?? CORE_SETTINGS["app.timezone"].default;
@@ -548,6 +589,7 @@ const loadReady = async (
       ...(entry.at === undefined ? {} : { at: entry.at, timeZone: entry.timeZone ?? defaultTimeZone }),
       isNew: isNew(entry.entrypoint),
       lastRun: lastRunOf(entry.entrypoint),
+      latestRun: isNew(entry.entrypoint) ? null : latestRunOf(entry.entrypoint),
       nextRunAt: isNew(entry.entrypoint) ? null : (nextRuns.get(entry.entrypoint) ?? null),
       nextRunState: isNew(entry.entrypoint)
         ? "none"
@@ -657,7 +699,13 @@ const loadReady = async (
   const diff: CodePageDiff | null = selectedVersion
     ? { version: selectedVersion, comparison: null, staleComparison: false, internet: null, files: [], permissions: [] }
     : null;
-  const secrets = tab === "secrets" && code.permission === "editor" ? await loadSecrets() : null;
+  const secrets = (tab === "secrets" || tab === "rights") && code.permission === "editor" ? await loadSecrets() : null;
+  // "Give access" on the rights tab proposes the Code account in the refused target's access dialog. At most one Core
+  // lookup per page: only a person who manages the owner, only for a target refusal; a failure offers the handle.
+  const account =
+    tab === "rights" && code.permission === "editor" && options.canManageOwner && ownerRef && refusal?.call?.target
+      ? await readCodeOwnerAccount(ownerRef, callerOf(c)).catch(() => null)
+      : undefined;
 
   // The Code in words: Core's read models carry every sentence the page shows about versions, runs and effects.
   const proposalReceipt =
@@ -831,6 +879,20 @@ const loadReady = async (
     versionSelected: tab === "versions" && Boolean(versionParam && uuid.safeParse(versionParam).success),
     sourceTab: tab === "code" ? sourceTab : null,
     runDays: tab === "runs" ? runDays : undefined,
+    // Route URLs come from this one projection, under Core's page-link selection (`canDescribeCodePages`).
+    routeLinks:
+      (tab === "overview" || tab === "routes") && automations
+        ? canDescribeCodePages({
+            codeId: code.id,
+            person: user ? { id: user.id, profile: user.profile } : null,
+            permission: code.permission,
+          })
+          ? { base: codeOwnPath(code.id, "/").replace(/\/$/, ""), items: linkedRoutes(code.id, automations) }
+          : null
+        : undefined,
+    fileCount: activeManifest?.fileCount ?? null,
+    failures: recentFailures(runs, Boolean(runsResult.ok && runsResult.data.data.nextCursor), new Date()),
+    ...(account === undefined ? {} : { account }),
     recentReaders,
     ...(chatBinding === undefined ? {} : { chatBinding }),
   };
@@ -878,6 +940,7 @@ export const loadCodePage = async (c: Context, options: LoadCodePageOptions): Pr
     owner,
     href: options.href,
     tab,
+    hostTab: readHostTab(url.searchParams.get("tab")),
     canManageOwner: options.canManageOwner,
     activation,
     editor: editorPanel ? { provider: editorPanel.id, label: editorPanel.label, icon: editorPanel.icon } : null,
@@ -920,8 +983,8 @@ export const loadCodePage = async (c: Context, options: LoadCodePageOptions): Pr
   try {
     // Like directory search: members see other people's names, guests only their own.
     const viewer = { id: user?.id ?? null, directory: Boolean(user?.roles.includes("user")) };
-    // Secrets and the code are for editors; anyone else following such a link lands on the overview.
-    const shown = (tab === "secrets" || tab === "code") && code.permission !== "editor" ? "overview" : tab;
+    // Secrets, rights and the code are for editors; anyone else following such a link lands on the overview.
+    const shown = (tab === "secrets" || tab === "rights" || tab === "code") && code.permission !== "editor" ? "overview" : tab;
     return {
       ...base,
       tab: shown,
