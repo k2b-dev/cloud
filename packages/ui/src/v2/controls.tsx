@@ -39,6 +39,7 @@ import { Avatar, Chip, custom, Icon, Mark, type MarkProps } from "./marks";
 import { PageLayer } from "./page-layer";
 import { type DataColor, dataColorOf } from "./palette";
 import { useDataColorNames } from "./palette-names";
+import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
 import { useSettingMessages } from "./setting-messages";
 import { textEdge } from "./tokens";
@@ -349,6 +350,14 @@ type InputBase = {
   amount?: boolean;
   /** A Tabler icon before the text, such as `search`. */
   icon?: string;
+  /** A code value, such as a key, a token or an ID: the text in the monospace font, each character as wide as the next. */
+  mono?: boolean;
+  /**
+   * With `type="password"`: an eye at the end that shows the value as text and hides it again. It keeps its name
+   * ("Show password") and tells with `aria-pressed` whether the value shows; while it shows, the browser checks no
+   * spelling, so the value goes to no spelling service. Each field starts hidden.
+   */
+  reveal?: boolean;
   /** A text of several lines: it shows `rows` lines at least and grows with its words up to ten lines, then scrolls. */
   multiline?: boolean;
   /** The lines a multi-line field shows at least; 3 (80 px) when not set. */
@@ -534,6 +543,11 @@ export const Input = (incoming: InputProps) => {
   const head = props.type === "search" ? useContext(HeadSearchContext)?.(props, () => end()) : undefined;
   // the end is made once, here (reading the prop twice would make its JSX twice)
   const end = resolveChildren(() => props.end);
+  const t = useRevealMessages();
+  // a password's eye: the value shows as text while it is pressed
+  const reveal = () => props.reveal === true && props.type === "password" && !props.multiline;
+  const [shown, setShown] = createSignal(false);
+  const revealed = () => reveal() && shown();
   // The browser honours `autofocus` once, for the server's markup. A field made again in the browser (an island
   // renders anew) takes the focus itself, unless the person already put it elsewhere; the page does not scroll for it.
   let control: HTMLInputElement | HTMLTextAreaElement | undefined;
@@ -561,8 +575,15 @@ export const Input = (incoming: InputProps) => {
     autocomplete: props.autocomplete,
     maxlength: props.maxLength,
     inputmode: props.inputMode,
-    spellcheck: props.spellcheck === undefined ? undefined : props.spellcheck ? ("true" as const) : ("false" as const),
-    autocapitalize: props.autocapitalize,
+    // a password shown as text is no text to check: the browser would send it to its spelling service
+    spellcheck: revealed()
+      ? ("false" as const)
+      : props.spellcheck === undefined
+        ? undefined
+        : props.spellcheck
+          ? ("true" as const)
+          : ("false" as const),
+    autocapitalize: revealed() ? ("off" as const) : props.autocapitalize,
   });
   // a search sent to the server is its own GET form, with the same class and marks, so every rule of a head holds
   const send = () => (props.type === "search" ? props.send : undefined);
@@ -593,6 +614,8 @@ export const Input = (incoming: InputProps) => {
       data-align={props.amount && !props.multiline ? "end" : props.align}
       data-amount={props.amount && !props.multiline ? "" : undefined}
       data-search={props.type === "search" ? "" : undefined}
+      data-mono={props.mono ? "" : undefined}
+      data-reveal={reveal() ? "" : undefined}
       style={props.multiline && props.rows !== undefined ? custom({ "--k2-rows": String(props.rows) }) : undefined}
     >
       <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
@@ -608,7 +631,7 @@ export const Input = (incoming: InputProps) => {
               forwardRef(props.ref, element);
             }}
             tabIndex={hosted() ? -1 : undefined}
-            type={props.type ?? "text"}
+            type={revealed() ? "text" : (props.type ?? "text")}
             min={props.min}
             max={props.max}
             onInput={(event) => props.onInput?.(event.currentTarget.value)}
@@ -636,8 +659,21 @@ export const Input = (incoming: InputProps) => {
           {isServer ? `\n${props.value ?? ""}` : undefined}
         </textarea>
       </Show>
-      <Show when={end() !== undefined}>
-        <span class="k2-input-end">{end()}</span>
+      <Show when={end() !== undefined || reveal()}>
+        <span class="k2-input-end">
+          {/* in the server's markup already, so the field keeps its width when the page comes alive */}
+          <Show when={reveal()}>
+            <Button
+              variant="ghost"
+              icon={shown() ? "eye-off" : "eye"}
+              label={t().showPassword}
+              pressed={shown()}
+              disabled={props.disabled}
+              onClick={() => setShown((now) => !now)}
+            />
+          </Show>
+          {end()}
+        </span>
       </Show>
     </Dynamic>
   );

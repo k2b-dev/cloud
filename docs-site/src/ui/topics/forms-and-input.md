@@ -114,6 +114,8 @@ Use `align="end"` for an amount with tabular figures at the end of the field, an
 
 The one amount a dialog or form is for, such as the sum of a payment, takes `amount`: its value in 24 px figures at the end of a field of 48 px, at every width, its unit (`end="€"`) quiet beside it in 18 px. Use it once per dialog; the other fields, other amounts too, keep their size. The table recipe shows it in its state "Paying" ([Lists and tables](/en/ui/v2/lists-and-tables)).
 
+A code value, such as a key, a token or the name of a secret, takes `mono`: its text in the monospace font, in the field's own size. A secret to enter, such as an API key, is `type="password"` with `reveal`: an eye at the end shows the value as text and hides it again. The eye keeps one name, "Show password" (in German "Passwort anzeigen"), and `aria-pressed` says whether the value shows; Tab reaches it, Space or Enter switches it, and nothing moves when it does. While the value shows, the browser checks no spelling, so the value goes to no spelling service, and it stands nowhere in the page but in its field. Each field starts hidden.
+
 Fields and choices in a `<fieldset disabled>` look disabled like fields that are `disabled` themselves. Use it while a whole form is locked, not for a short save: there `busy` on the button is enough.
 
 <Props of="Input" />
