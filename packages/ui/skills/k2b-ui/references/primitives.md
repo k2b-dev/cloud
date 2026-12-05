@@ -1273,7 +1273,8 @@ screens. Compact buttons keep 28 px.
   `mono` sets a code value (a key, a token, a secret's name) in the
   monospace font. `type="password"` with `reveal` adds an eye at the end
   that shows the value as text and hides it (one name, `aria-pressed`;
-  no spell check while shown); each field starts hidden.
+  no spell check, autocorrect or capitals while shown); each field starts
+  hidden. Add `mono` when the secret is code.
   A search the server answers takes `name` and `send={{ action, params,
   onSearch }}`: the field is its own GET form, so Enter loads `action`
   with the text and `params` (the rest of the address) also without
