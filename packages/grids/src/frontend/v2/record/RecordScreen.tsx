@@ -70,6 +70,8 @@ export type RecordScreenProps = {
   start?: Values;
   /** Titles of the records its references point to, by field. */
   titles: Record<string, string>;
+  /** The field the table's display names its records by (`V2Display.title`): a reference heads it with that record's title. */
+  titleField?: string | null;
   people: Record<string, V2Person>;
   history: V2RecordChange[];
   changes: number;
@@ -227,7 +229,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     if (!stored) return draftTitle() ?? t().newRecordTitle({ record: props.table.recordName });
     // a finalised record's number leads its name (`numberOf`): the title is what names it beside the number
     const sequence = props.table.finalise?.sequence;
-    return recordTitle(props.table, sequence ? { ...stored, [sequence]: null } : stored, words().titles);
+    return recordTitle(props.table, sequence ? { ...stored, [sequence]: null } : stored, words().titles, props.titleField ?? null);
   };
   const field = (name: string) => props.table.fields.find((entry) => entry.name === name);
   const setTypedFor = (key: string, text: string | undefined) => {

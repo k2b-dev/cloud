@@ -85,9 +85,14 @@ export function valueText(f: Field, value: unknown, ctx: RecordsContext): string
   }
 }
 
+/**
+ * A record's name: its display title in the page's words, a reference as the referenced record's title (`Page.titles`,
+ * read with the page). Without one, or with a reference whose title the page could not read, its own `#<id>`.
+ */
 const titleOf = (row: Row, ctx: RecordsContext) => {
   const f = fieldOf(ctx.table, ctx.display.title);
-  return (f && valueText(f, row[f.name], ctx)) || `#${String(row.id)}`;
+  const named = f?.type === "reference" ? ctx.titles[f.name]?.[String(row[f.name])] : f && valueText(f, row[f.name], ctx);
+  return named || `#${String(row.id)}`;
 };
 
 /** A record as a tile: its picture, the chosen choice on it, its title, then up to three fields. */

@@ -64,6 +64,43 @@ describe("a real table's views", () => {
       }
     }, 90_000);
 
+  for (const view of [wide, phone])
+    test(`a calendar of loans names each by the item it lends, and by its own number when the item is unknown (${view.name})`, async () => {
+      const { context, tab, errors } = await open(view, "/app/grids/v2/werkstatt/ausleihen/view-calendar?variant=loans");
+      try {
+        const loans = "/app/grids/v2/werkstatt/ausleihen";
+        if (view === wide) {
+          await tab.locator(`.gc-week a[href='${loans}/1']`).waitFor();
+          await shoot(tab, "grids-v2-view-calendar-loans-light-1440");
+          // the entry's words and its link's name both begin with the item, never with the loan's number
+          for (const [id, title] of [
+            [1, "Akkuschrauber"],
+            [2, "Lastenrad"],
+            [3, "Beamer"],
+            [4, "#4"],
+          ] as const) {
+            const entry = tab.locator(`.gc-week a[href='${loans}/${id}']`);
+            expect(words(await entry.innerText()).startsWith(title)).toBe(true);
+            expect(await tab.getByRole("link", { name: new RegExp(`^${title}`) }).getAttribute("href")).toBe(`${loans}/${id}`);
+          }
+        } else {
+          await tab.locator(".gc-agenda .gc-row").first().waitFor();
+          await shoot(tab, "grids-v2-view-calendar-loans-light-390");
+          const rows = await tab.locator(".gc-agenda .gc-row").allInnerTexts();
+          expect(rows.map((row) => ["Akkuschrauber", "Lastenrad", "Beamer", "#4"].find((title) => words(row).includes(title)))).toEqual([
+            "Akkuschrauber",
+            "Lastenrad",
+            "Beamer",
+            "#4",
+          ]);
+        }
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
   test("a changed or reset filter keeps the view in the address, and back returns to the view's filter", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles");
     try {
