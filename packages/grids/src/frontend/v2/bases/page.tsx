@@ -8,6 +8,7 @@ import { baseStorage, getBase, listBases } from "../../../v2/bases";
 import { settingsRetention } from "../../../v2/retention-review";
 import { templateSummaries } from "../../../v2/templates/summaries";
 import { BASE_SETTINGS_TABS, v2Paths } from "../paths";
+import { belowBase } from "../titles";
 import BaseHome from "./BaseHome.island";
 import BaseSettings from "./BaseSettings.island";
 import { newBaseAsked } from "./CreateBaseDialog";
@@ -65,7 +66,7 @@ export const homePage = ssr<AuthContext>(async (c) => {
     ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
     : undefined;
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={base.data.name}>
+    <Layout c={c} fullWidth ui="v2" headTitle="page" title={base.data.name}>
       <BaseHome
         assistant={assistant ? { provider: assistant.id, label: assistant.label } : undefined}
         base={base.data}
@@ -103,7 +104,7 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
   ]);
   const { t } = basesMessages.resolve([getLocale(c)]);
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={t.settingsOf({ base: base.data.name })}>
+    <Layout c={c} fullWidth ui="v2" title={belowBase(base.data, t.settingsOf({ base: base.data.name }))}>
       <BaseSettings
         liveCursor={liveCursor}
         base={base.data}

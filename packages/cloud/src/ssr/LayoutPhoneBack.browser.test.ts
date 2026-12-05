@@ -253,6 +253,49 @@ test("a v2 page with a page above it shows no second row of the way up", async (
   }
 }, 30_000);
 
+// The page above, from the title array by the trail's one rule, is the phone bar's way up: "‹ Projekte" in the title's
+// place, a trail link (its runtime returns to the page as this tab left it); the title and its menu step back.
+test("a v2 page with a page above it names that page as its way up in the phone bar", async () => {
+  const page = await open({ open: false, trail: "up" });
+  try {
+    expect(await barRow(page)).toEqual(["Back to Projekte at 8", "Search at 314", "Open apps at 350"]);
+    const up = page.getByRole("link", { name: "Back to Projekte" });
+    expect(await up.getAttribute("href")).toBe("/app/phone/projects");
+    expect(await up.getAttribute("data-k2b-page-trail-link")).toBe("");
+    expect(await up.innerText()).toBe("Projekte");
+    expect(await page.locator(".layout-header-title").isVisible()).toBe(false);
+    expect(await cardTop(page)).toBe(46);
+    expect(await tabOrder(page, 3)).toEqual(["Back to Projekte", "Search", "Open apps"]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("an open detail's way back stands in the bar instead of the page's way up", async () => {
+  const page = await open({ trail: "up" });
+  try {
+    expect(await barRow(page)).toEqual(["Posteingang at 8", "Search at 314", "Open apps at 350"]);
+    expect(await page.getByRole("link", { name: "Back to Projekte" }).isVisible()).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a page without a page above it keeps the app's name; from 768 px the way up is hidden with the bar", async () => {
+  const plain = await open({ open: false });
+  try {
+    expect(await plain.locator(".layout-header-up").count()).toBe(0);
+  } finally {
+    await plain.close();
+  }
+  const wide = await open({ open: false, trail: "up", width: 1024 });
+  try {
+    expect(await wide.getByRole("link", { name: "Back to Projekte" }).isVisible()).toBe(false);
+  } finally {
+    await wide.close();
+  }
+}, 30_000);
+
 test("from 768 px the way back stays hidden and nothing of the phone bar applies", async () => {
   const page = await open({ width: 1024 });
   try {

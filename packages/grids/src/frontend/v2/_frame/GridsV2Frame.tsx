@@ -132,7 +132,27 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
   return (
     <>
       {/* on the phone the base's heading names the group of its home */}
-      <V2WorkspaceNavigation label={props.base.name} groups={groups()} foot={foot()} menu={props.menu} />
+      {/* the phone menu shows the base switcher above the entries, as the sidebar does */}
+      <V2WorkspaceNavigation
+        label={props.base.name}
+        groups={groups()}
+        foot={foot()}
+        menu={props.menu}
+        switcher={() => ({
+          currentId: props.base.id,
+          label: props.base.name,
+          icon: `ti-${props.base.icon}`,
+          color: props.base.color,
+          switchLabel: t().switchBase({ name: props.base.name }),
+          options: others().map((base) => ({
+            id: base.id,
+            label: base.name,
+            href: v2Paths.base(base.id),
+            icon: `ti-${base.icon ?? props.base.icon}`,
+            color: base.color ? baseColor(base.color) : props.base.color,
+          })),
+        })}
+      />
       <Workspace
         sidebar={
           <>
