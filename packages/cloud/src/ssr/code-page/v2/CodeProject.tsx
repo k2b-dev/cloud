@@ -230,7 +230,7 @@ function Ready(props: {
           <div class="cp-title">
             {/* Personal Code carries its own title (the server reads it as the owner's title); a place's Code its account. */}
             <h1 title={name()}>{name()}</h1>
-            <p class="cp-ctx">{context()}</p>
+            <p class="cp-place">{context()}</p>
           </div>
           <div class="cp-acts">
             <Show when={editor() && paused()}>

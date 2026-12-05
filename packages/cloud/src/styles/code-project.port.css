@@ -1,6 +1,6 @@
 /* MOCKUP PORT (30.11., head 05.12.): the Code project view (Gustav › Code › project, Mail and Grids › Automationen)
    from the approved mockup cloud-dev/code-projekte v21; its head (`.chead`, `.crow`, `.ctitle`, `.ctx`, `.cfacts`,
-   `.cnote`, `.tabs`, `.badge`) from cloud-dev/code-ueberall v4 (18 px name, 12.5 px context line, 36 px fact gap,
+   `.cnote`, `.tabs`, `.badge`) from cloud-dev/code-ueberall v4 (18 px name, 12.5 px place line, 36 px fact gap,
    11 px under the tabs; phone: two facts, tabs that scroll and fade at the end). Body from code-projekte v21 (`.rhead`, `.rfacts`, `.tabs`, `.sec`, `.t`, `.ctx`, `.kv`, `.cmd`, `.repo`,
    `.tree`, `.fbar`, `.code`, `.rsplit`, `.lhead`, `.rrow`, `.rmsg`, `.dsec`, `.calls`, `.empty`, `.sugg`, `.tact`), ported
    nearly 1:1. Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's number: the 20 px name, the
@@ -89,7 +89,7 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
-.cp-ctx {
+.cp-place {
   margin-top: 1px;
   font-size: 12.5px;
   line-height: 18px;
@@ -1113,6 +1113,12 @@ a.cp-rrow:hover {
   }
   .cp-facts dd {
     white-space: normal;
+  }
+  /* The head's buttons stand as 34 px squares with their sign (mockup `.btn.ai` on the phone). */
+  .cp-acts :is(button, a):has(.cp-lb) {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
   }
   /* The phone keeps automations and failures; version and whose rights stay on wide panes. */
   .cp-head .cp-wide {

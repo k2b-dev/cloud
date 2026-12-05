@@ -141,7 +141,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     const page = text("overview");
     expect(page).toContain("Was sie darf");
     expect(page).toContain("Aufgaben anlegen Spaces · Space Logistik");
-    expect(page).toContain("bank.example und status.example aufrufen Internet · nur diese 2 Adressen, nur verschlüsselt");
+    expect(page).toContain("bank.example und status.example aufrufen Internet · nur diese 2 URLs, nur verschlüsselt");
     expect(page).toContain(
       "Läuft als Dienstkonto „Code von info@moebel-beispiel.de“. Ob sie ein Ziel wirklich erreicht, entscheidet, wer das Ziel verwaltet.",
     );
@@ -476,7 +476,7 @@ describe("Code page: runs (Bild 22)", () => {
     expect(page).not.toContain("lieferungenEintragen");
     expect(page).not.toMatch(/#[0-9a-f]{6}/);
     expect(page).toContain("nach Zeitplan „Alle 15 Minuten“ · Version 4");
-    expect(page).toContain("Ausgabe");
+    expect(page).toMatch(/\bLog\b/);
     expect(page).not.toContain("Was passiert ist");
     expect(html("runs")).toContain('class="k2b-run-log');
     expect(html("runs")).toContain('data-phone="detail"');

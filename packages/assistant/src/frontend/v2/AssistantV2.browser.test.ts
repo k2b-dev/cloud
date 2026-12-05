@@ -451,9 +451,17 @@ const codeProjectOf = (url: URL) => {
   const data = codePageFixture(chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : "personal"));
   const personal = codePageFixture("personal");
   // As the server says it: a run named in the address is the phone's second step.
+  // The head's file count and failures of seven days, as the loader reads them (mockup code-ueberall v4).
+  const failed = data.state.kind === "ready" ? data.state.runs?.items.filter((run) => run.state === "failed") : undefined;
   const state =
     data.state.kind === "ready"
-      ? { ...data.state, code: { ...data.state.code, title: personal.owner.title }, runSelected: url.searchParams.has("run") }
+      ? {
+          ...data.state,
+          code: { ...data.state.code, title: personal.owner.title },
+          runSelected: url.searchParams.has("run"),
+          fileCount: 4,
+          failures: { count: failed?.length ?? 0, latest: failed?.[0] ? { id: failed[0].id, createdAt: failed[0].createdAt } : null },
+        }
       : data.state;
   return { ...data, owner: personal.owner, href: url.pathname, state };
 };

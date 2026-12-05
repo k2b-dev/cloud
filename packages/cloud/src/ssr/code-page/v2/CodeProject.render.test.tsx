@@ -45,6 +45,9 @@ const tabs = (markup: string) =>
     .filter((match) => markup.indexOf(match[0]) > markup.indexOf('class="cp-tabs"'))
     .map((match) => ({ href: match[1], label: renderedText(match[3]!, " ").replace(/\s+/g, " ").trim(), open: Boolean(match[2]) }));
 
+/** The visible words, one space apart. */
+const words = (markup: string) => renderedText(markup, " ").replace(/\s+/g, " ");
+
 const openTab = (markup: string) => tabs(markup).find((tab) => tab.open)?.label;
 
 describe("CodeProject head", () => {
@@ -104,29 +107,29 @@ describe("CodeProject head", () => {
   });
 
   test("names the place under the title, or whose Code it is", () => {
-    expect(renderedText(html({ data: ready() }), " ")).toContain("Postfach info@moebel-beispiel.de");
+    expect(words(html({ data: ready() }))).toContain("Postfach info@moebel-beispiel.de");
     const personal = ready({}, { owner: { kind: "person", ref: null, title: "Angebote nachfassen", typeTitle: null, runsAs: null } });
-    expect(renderedText(html({ data: personal }), " ")).toContain("Dein Code");
+    expect(words(html({ data: personal }))).toContain("Dein Code");
     const shared = { ...personal, owner: { ...personal.owner, runsAs: { name: "Ana Roth" } } };
-    expect(renderedText(html({ data: shared }), " ")).toContain("Code von Ana Roth");
+    expect(words(html({ data: shared }))).toContain("Code von Ana Roth");
   });
 
   test("facts: automations, version with the one that waits, runs as and failures of seven days", () => {
     const data = ready();
     if (data.state.kind !== "ready") throw new Error("Expected a ready fixture");
     const active = data.state.active!;
-    const plain = renderedText(html({ data }), " ");
+    const plain = words(html({ data }));
     expect(plain).toContain("Automationen");
     expect(plain).toContain(`${active.number} · seit`);
     expect(plain).toContain("Läuft als");
     // waits for C1: no known count, no fact.
     expect(plain).not.toContain("Fehler, 7 Tage");
-    expect(renderedText(html({ data: ready({ failures: { count: 0, latest: null } }) }), " ")).toContain("Fehler, 7 Tage keine");
+    expect(words(html({ data: ready({ failures: { count: 0, latest: null } }) }))).toContain("Fehler, 7 Tage keine");
     const failed = html({ data: ready({ failures: { count: 2, latest: { id: "r-9", createdAt: "2026-11-14T07:00:00.000Z" } } }) });
-    expect(renderedText(failed, " ")).toContain("2 · zuletzt heute 08:00");
+    expect(words(failed)).toContain("2 · zuletzt heute 08:00");
     expect(failed).toContain('href="/app/mail/Mb4kd2/code?tab=runs&amp;run=r-9"');
     const waiting = codePageFixture("waiting");
-    expect(renderedText(html({ data: waiting }), " ")).toContain("5 wartet");
+    expect(words(html({ data: waiting }))).toContain("5 wartet");
   });
 });
 

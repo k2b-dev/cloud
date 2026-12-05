@@ -208,6 +208,7 @@ test.skipIf(isServer)("the menu holds the platform's deeds, then the app's own u
     expect(writeText).toHaveBeenCalledWith(`cld code pull ${data.state.kind === "ready" ? data.state.code.id : ""}`);
   } finally {
     dispose();
+    await dom.settlePopupTimers();
     follow.mockRestore();
     writeText.mockRestore();
     dom.cleanup();
