@@ -466,7 +466,8 @@ domTest("still confirms a completion with Undo when the list cannot be read agai
   await settle();
   expect(requests).toHaveLength(1);
   expect(undoButton()).not.toBeNull();
-  expect(document.body.textContent).toContain("Retry");
+  // the refresh failure stands beside it in the page's v2 toast, with its own "Try again"
+  expect(document.querySelector('.k2-toast[data-type="error"]')?.textContent).toContain("Try again");
   refreshFails = false;
   undoButton()!.click();
   await settle();

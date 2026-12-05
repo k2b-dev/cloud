@@ -721,6 +721,65 @@ test("a restoreKey from the source of the pages shown keeps each source's place,
   });
 });
 
+// A reload left the list past its first page: the list replays its pages and waits for their rows with its place.
+// Typing in a field of a row and Space on a row's button leave the place; an arrow on a row gives it up and moves to
+// the next row, and the view stays where that took it.
+test("a place waiting for its rows stays while someone types in a row, and gives way to an arrow on a row", async () => {
+  await withPage({ mode: "list", initial: 50, total: 1000, paging: true }, async (page) => {
+    await page.addInitScript(() => {
+      const place = sessionStorage.getItem("test-place");
+      if (place) sessionStorage.setItem("k2-virtual:entries", place);
+      sessionStorage.removeItem("test-place");
+    });
+    /** Reloads with the place 1,600 px down after 80 rows; the page after the first one waits for `release`. */
+    const reloadWaiting = async () => {
+      await page.evaluate(() => sessionStorage.setItem("test-place", JSON.stringify({ offset: 1600, count: 80 })));
+      await page.reload();
+      await page.waitForFunction(() => window.__virtualHydrated && window.__virtual.calls === 1);
+      await settled(page);
+    };
+    const top = () => scroller(page).evaluate((element) => element.scrollTop);
+    /** The first row in the page now, by its place. */
+    const firstRow = () =>
+      page.evaluate(() => Number(document.querySelector<HTMLElement>(".k2-virtual-item[data-virtual-index]")!.dataset.virtualIndex));
+
+    await reloadWaiting();
+    const row = await firstRow();
+    await page.evaluate((index) => {
+      const field = document.createElement("input");
+      field.setAttribute("aria-label", "Note");
+      field.style.cssText = "position:absolute;left:0;top:0;width:80px";
+      document.querySelector(`[data-virtual-index="${index}"]`)!.append(field);
+      field.focus({ preventScroll: true });
+    }, row);
+    await page.keyboard.type("a b");
+    for (const key of ["Home", "End", "ArrowDown", "PageDown", "Space"]) await page.keyboard.press(key);
+    expect(await page.getByRole("textbox", { name: "Note" }).inputValue()).toBe("a b ");
+    await page
+      .locator(`[data-virtual-index="${row + 1}"] button`)
+      .first()
+      .evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
+    await page.keyboard.press("Space");
+    await page.evaluate(() => window.__virtual.release());
+    await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll")?.scrollTop === 1600);
+
+    await reloadWaiting();
+    const from = await firstRow();
+    await page
+      .locator(`[data-virtual-index="${from}"] button`)
+      .first()
+      .evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
+    await page.keyboard.press("ArrowDown");
+    await settled(page);
+    expect(await page.evaluate(() => document.activeElement?.closest<HTMLElement>("[data-virtual-index]")?.dataset.virtualIndex)).toBe(
+      String(from + 1),
+    );
+    await page.evaluate(() => window.__virtual.release());
+    await settled(page);
+    expect(Math.abs((await top()) - 1600)).toBeGreaterThan(100);
+  });
+});
+
 // A key read from the rows is read again on each change of them, with the same value: that is no new name, so the list
 // does not replay a place, also when the change comes in the frame of a scroll, before the list has read it.
 test("a restoreKey read again with the same value replays nothing", async () => {

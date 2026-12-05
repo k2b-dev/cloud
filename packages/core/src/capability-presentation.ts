@@ -268,7 +268,7 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
         "code.owner.pages": {
           title: "Seiten des Codes eines Besitzers auflisten",
           description:
-            "Liest begrenzt die Mitgliederseiten des aktiven Codes einer Ressource mit den aktuellen Code-Rechten des Aufrufers.",
+            "Liest begrenzt die Mitgliederseiten (Titel und Pfad) des aktiven Codes einer Ressource, wenn der Aufrufer die Ressource lesen darf.",
           input: {
             owner: "Genaue Ressource, der der Code gehört.",
             "owner.type": "Vollständiger Ressourcentyp der besitzenden Anwendung.",

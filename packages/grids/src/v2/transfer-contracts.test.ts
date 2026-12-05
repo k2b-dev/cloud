@@ -8,6 +8,20 @@ test("import checks validate bounded counters, structured sum failures and retai
     records: 2001,
   });
   expect(TransferCheckSchema.safeParse({ code: "readable", state: "done" }).success).toBe(true);
+  expect(TransferCheckSchema.parse({ code: "readable", state: "done", tables: 12, records: 3400 })).toEqual({
+    code: "readable",
+    state: "done",
+    tables: 12,
+    records: 3400,
+  });
+  expect(TransferCheckSchema.parse({ code: "readable", state: "done", tables: 0, records: 0 })).toEqual({
+    code: "readable",
+    state: "done",
+    tables: 0,
+    records: 0,
+  });
+  for (const tables of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1])
+    expect(TransferCheckSchema.safeParse({ code: "readable", state: "done", tables }).success).toBe(false);
   expect(TransferCheckSchema.safeParse({ code: "search", state: "running", done: 1000, total: 2001 }).success).toBe(true);
   for (const done of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1])
     expect(TransferCheckSchema.safeParse({ code: "search", state: "running", done, total: 2001 }).success).toBe(false);

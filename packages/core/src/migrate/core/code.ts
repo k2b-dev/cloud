@@ -36,6 +36,9 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     // Administration › Code lists all Code by title, one page at a time.
     // One row per automation, so the first deploy builds it once; later starts find it in the catalog and take no lock.
     await createIndexes(tx, "code.codes", [{ name: "codes_title_order", definition: "(lower(title), id)" }]);
+    await createIndexes(tx, "code.codes", [
+      { name: "codes_managed_overview", definition: "(id) WHERE owner_kind='resource' AND state<>'deleting'" },
+    ]);
     await tx`CREATE TABLE IF NOT EXISTS code.databases (
       code_id TEXT PRIMARY KEY REFERENCES code.codes(id) ON DELETE CASCADE,
       namespace TEXT NOT NULL UNIQUE CHECK(namespace = 'code_' || code_id),

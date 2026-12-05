@@ -374,6 +374,52 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  // On the phone the row's menu is a sheet from the bottom, as every menu is there (@k2b/ui Menu.Context).
+  test("on the phone a long press on a row opens the conversation's menu as a sheet", async () => {
+    const page = await open(MAIL_V2_PATH, 390);
+    try {
+      const target = row(page, "Holzwerk Brandt");
+      await settled(page);
+      const at = await target.boundingBox();
+      if (!at) throw new Error("no row");
+      // a finger held on the row, as core's long press reads it (Playwright drives touch in WebKit only as a tap)
+      const finger = (type: string) =>
+        target.evaluate(
+          (element, { type, x, y }) =>
+            element.dispatchEvent(
+              new PointerEvent(type, {
+                pointerId: 7,
+                pointerType: "touch",
+                isPrimary: true,
+                button: 0,
+                bubbles: true,
+                cancelable: true,
+                clientX: x,
+                clientY: y,
+              }),
+            ),
+          { type, x: at.x + at.width / 2, y: at.y + at.height / 2 },
+        );
+      await finger("pointerdown");
+      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      await finger("pointerup");
+      const sheet = page.getByRole("menu");
+      expect(await sheet.getAttribute("data-presentation")).toBe("sheet");
+      await page.waitForFunction(() => {
+        const box = document.querySelector('[role="menu"]')?.getBoundingClientRect();
+        return box && Math.round(window.innerHeight - box.bottom) === 0;
+      });
+      if (process.env.MAIL_V2_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/row-menu-sheet-light-390.png` });
+      await page.keyboard.press("Escape");
+      await sheet.waitFor({ state: "detached" });
+      expect(new URL(page.url()).searchParams.has("conversation")).toBe(false);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // "Als Text kopieren": a row's menu copies its whole conversation, oldest first; a message's "…" copies that message.
   test("Copy as text puts a conversation or one message on the clipboard as plain text, with their header lines", async () => {
     const page = await open(MAIL_V2_PATH);
@@ -941,7 +987,13 @@ describe("Mail on the v2", () => {
         scroll.scrollTop = 600;
         return scroll.scrollHeight;
       }, pane);
-      await page.waitForFunction((pane) => document.querySelector(pane)?.hasAttribute("data-head-rolled"), pane);
+      // the line fades in over 140 ms once the head has rolled away; settled() may sample before that fade has begun
+      // (a slow runner caught it at opacity 0.5), so the test waits for its own end state
+      await page.waitForFunction((pane) => {
+        const root = document.querySelector(pane);
+        const line = root?.querySelector(".k2-ohead-line");
+        return Boolean(root?.hasAttribute("data-head-rolled") && line && getComputedStyle(line).opacity === "1");
+      }, pane);
       await settled(page);
       const line = await page.evaluate((pane) => {
         const root = document.querySelector<HTMLElement>(pane)!;

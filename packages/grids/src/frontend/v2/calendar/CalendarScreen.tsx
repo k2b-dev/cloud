@@ -1,3 +1,4 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import { Calendar, type CalendarEvent } from "@k2b/ui";
 import { Canvas, Notice, Pane, useLocale } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
@@ -5,7 +6,7 @@ import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import type { ViewKind } from "../views/view-kind";
 import AgendaList from "./AgendaList";
-import { type CalendarEntry, dayOf, drawnEnd } from "./calendar-model";
+import { type CalendarEntry, dayOf, dotColor, drawnEnd } from "./calendar-model";
 
 export type CalendarScreenProps = {
   table: { name: string };
@@ -24,7 +25,7 @@ export type CalendarScreenProps = {
   };
   entries: readonly CalendarEntry[];
   /** "Farbe nach": what each colour stands for. */
-  legend: readonly { label: string; color: string }[];
+  legend: readonly { label: string; color: string; tone?: CapabilityResourceColor }[];
   selected?: string;
   /**
    * A moved or resized entry: the server changes the record, and the table's rules apply. A refused change leaves the
@@ -123,7 +124,7 @@ export default function CalendarScreen(props: CalendarScreenProps) {
                   <For each={props.legend}>
                     {(entry) => (
                       <span>
-                        <i style={{ background: entry.color }} aria-hidden="true" />
+                        <i style={{ background: dotColor(entry) }} aria-hidden="true" />
                         {entry.label}
                       </span>
                     )}

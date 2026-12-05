@@ -108,11 +108,6 @@ export const VIRTUAL_PREFETCH_PX = 600;
  * almost every screen, so the first picture is full. A spacer stands for the rest; once mounted, the window takes over.
  */
 export const VIRTUAL_FIRST_VIEW_PX = 1_600;
-/**
- * What a person does to scroll a list's scroller (the wheel, a touch, a key, a grip of its scrollbar): a restore under
- * way gives way to it. A scroll event alone does not tell a person from the engine's own writes.
- */
-const TAKE_OVER = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
 // The status-height failure owns its compact control and touch target; loading reserves three real rows.
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
@@ -127,6 +122,22 @@ export type VirtualOptions = {
   restoreKey: string;
 };
 
+/**
+ * While a stored place waits for its rows, only what scrolls the list gives it up (`abandon` in `useVirtualRows`): the
+ * wheel, a touch, a press on the scrollbar, and these keys on the list's own rows, or the same keys and Space on the
+ * scroller itself (the page's body when the document scrolls). The place's own scroll writes are no such signal, so
+ * the engine never has to tell them apart from a person's.
+ */
+const ROW_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
+const SCROLL_KEYS = new Set([...ROW_KEYS, " "]);
+/**
+ * Inside the list, what keeps those keys for itself: text, choices and what opens a popup. A row's link or button
+ * keeps no arrow key (the list moves from row to row, or the browser scrolls), so a key on it gives the place up.
+ */
+const OWN_KEYS =
+  "input:not(.k2-mark-input), textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=combobox], [role=slider], [role=spinbutton], [aria-haspopup]:not([aria-haspopup=false])";
+/** An open overlay: its keys, wheel and touches are its own, also over a list that the document scrolls. */
+const OVERLAY = "dialog, [role=dialog], [role=alertdialog], [popover], [role=menu], [role=listbox]";
 /** Session storage of the places: one entry per `restoreKey`, and the keys from the oldest to the latest. */
 const PLACES = "k2-virtual";
 /**
@@ -479,18 +490,54 @@ export const useVirtualRows = (options: {
         if (target === window) scroller?.dispatchEvent(new Event("scroll"));
         schedule();
       };
+      // Someone scrolls the list on their own while a stored place still waits for its rows: the place is given up, so
+      // the view stays where they scrolled, and the rows still load. What counts is said at ROW_KEYS.
+      /** The element is in an open overlay that does not hold the list. */
+      const overlaid = (at: EventTarget | null) => {
+        const overlay = at instanceof Element ? at.closest(OVERLAY) : null;
+        return overlay !== null && !overlay.contains(root);
+      };
+      const abandon = (event: Event) => {
+        if (restore() && !overlaid(event.target)) setRestore(undefined);
+      };
+      // on the document before anything else, so a row that takes the key (`preventDefault`) still gives the place up
+      const keyed = (event: KeyboardEvent) => {
+        const at = event.target;
+        if (!restore() || !scroller || !(at instanceof Element) || event.altKey || event.ctrlKey || event.metaKey) return;
+        const own = at.closest(OWN_KEYS);
+        const page = scroller === document.documentElement && at === document.body;
+        if (
+          at === scroller || page
+            ? SCROLL_KEYS.has(event.key)
+            : ROW_KEYS.has(event.key) && root.contains(at) && !(own && root.contains(own))
+        )
+          abandon(event);
+      };
+      // a press on the scroller's scrollbar, outside its content box
+      const grabbed = (event: Event) => {
+        if (!(event instanceof MouseEvent) || !restore() || !scroller) return;
+        if (scroller !== document.documentElement && event.target !== scroller) return;
+        const box = scroller === document.documentElement ? { left: 0, top: 0 } : scroller.getBoundingClientRect();
+        const x = event.clientX - box.left - scroller.clientLeft;
+        const y = event.clientY - box.top - scroller.clientTop;
+        if (x < 0 || y < 0 || x >= scroller.clientWidth || y >= scroller.clientHeight) abandon(event);
+      };
       const connect = (next: HTMLElement) => {
         if (next === scroller) return;
         disconnect?.();
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
-        for (const type of TAKE_OVER) target?.removeEventListener(type, takeOver);
+        target?.removeEventListener("wheel", abandon);
+        target?.removeEventListener("touchmove", abandon);
+        target?.removeEventListener("pointerdown", grabbed);
         scroller = next;
         target = next === document.documentElement ? window : next;
         disconnect = core?.connect(next);
         target.addEventListener("scroll", onScroll, { passive: true });
         target.addEventListener("scrollend", save);
-        for (const type of TAKE_OVER) target.addEventListener(type, takeOver, { passive: true });
+        target.addEventListener("wheel", abandon, { passive: true });
+        target.addEventListener("touchmove", abandon, { passive: true });
+        target.addEventListener("pointerdown", grabbed);
       };
       const place = () => {
         const shown = root.getClientRects().length > 0;
@@ -574,6 +621,7 @@ export const useVirtualRows = (options: {
       // on the document: the focus in a row's popup at the page's end is outside the list
       document.addEventListener("focusin", focusIn);
       document.addEventListener("focusout", focusOut);
+      document.addEventListener("keydown", keyed, true);
       onCleanup(() => {
         recycleVersion++;
         retainedFocus = undefined;
@@ -588,12 +636,15 @@ export const useVirtualRows = (options: {
         stop?.();
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
-        for (const type of TAKE_OVER) target?.removeEventListener(type, takeOver);
+        target?.removeEventListener("wheel", abandon);
+        target?.removeEventListener("touchmove", abandon);
+        target?.removeEventListener("pointerdown", grabbed);
         window.removeEventListener("pagehide", save);
         window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
         document.removeEventListener("focusin", focusIn);
         document.removeEventListener("focusout", focusOut);
+        document.removeEventListener("keydown", keyed, true);
         core = undefined;
         scroller = undefined;
       });
@@ -665,18 +716,11 @@ export const useVirtualRows = (options: {
    * change the estimates of the rows above them. Each frame the list goes to the place, as far as the end as estimated
    * lets it, and measures the rows it drew; the restore is over once the end stayed the same for two frames, and the
    * offset is taken then. Each step that moves the end has measured rows, so the steps are bounded by the rows the list
-   * had when the restore began. A person who scrolls meanwhile takes over (`takeOver`): the restore is over where they
-   * are; the engine's own scroll writes are no such sign.
+   * had when the restore began. A person who scrolls meanwhile gives the place up (`abandon`), as `scrollToIndex` does;
+   * the step waiting for its frame is then cancelled and writes no offset.
    */
   let settling: Place | undefined;
   let settleFrame = 0;
-  const takeOver = () => {
-    if (!settling) return;
-    if (settleFrame) cancelAnimationFrame(settleFrame);
-    settleFrame = 0;
-    settling = undefined;
-    setRestore(undefined);
-  };
   const settle = (place: Place, end?: number, calm = 0, left = untrack(options.count)) => {
     settleFrame = 0;
     if (restore() !== place) return;
@@ -702,6 +746,13 @@ export const useVirtualRows = (options: {
     retainedOffset = scroller?.scrollTop;
     if (further) settleFrame = requestAnimationFrame(() => settle(place, now, still, left - 1));
   };
+  // a place given up or replaced ends its steps
+  createEffect(() => {
+    if (!settling || restore() === settling) return;
+    if (settleFrame) cancelAnimationFrame(settleFrame);
+    settleFrame = 0;
+    settling = undefined;
+  });
   // (a server render disposes too, and has no frames)
   onCleanup(() => {
     if (settleFrame) cancelAnimationFrame(settleFrame);
@@ -746,7 +797,7 @@ export const useVirtualRows = (options: {
       snapshot().find((item) => item.index === index)?.size ??
       (index === options.count() ? (options.endHeight?.() ?? 0) : options.height(index)),
     scrollToIndex: (index: number) => {
-      takeOver();
+      setRestore(undefined);
       core?.scrollToIndex(index);
       read();
     },
