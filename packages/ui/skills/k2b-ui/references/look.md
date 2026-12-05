@@ -300,8 +300,8 @@ blank measured placeholders over its reserved layout.
 
 `Loading` supplies blank rows (`rows` or `groups`, `lines`) with the slots of
 the rows that will come (`lead`, `action`, `time`, `marks`, `end`);
-`Table loading` keeps its column head (`loading={{ rows, lines }}`) and its
-group heads, and `Facts loading` keeps its labels.
+`Table loading` keeps its column head (`loading={{ rows, lines }}`) and the
+place of its group heads as blank bars, and `Facts loading` keeps its labels.
 `Facts loading` and `Cells.Cell loading` hold existing values unseen, retaining
 wrapping; keep previous values supplied when a replacement needs placeholders.
 For a quiet refetch leave these `loading` props off.

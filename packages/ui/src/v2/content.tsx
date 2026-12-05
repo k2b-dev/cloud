@@ -2968,12 +2968,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
                       >
                         <td colSpan={span()}>
-                          <span class="k2-group-row">
+                          {/* while the rows load again the head is the old result's: its place stays, its words go
+                              under a bar and out of reach */}
+                          <span class="k2-group-row" data-held={retainingGroups() ? "" : undefined}>
                             {item.group.head()}
                             <Show when={item.group.meta}>
                               <span class="k2-group-row-meta">{item.group.meta}</span>
                             </Show>
                             <Show when={item.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
+                            <Show when={retainingGroups()}>
+                              <span class="k2-skel" data-over="" aria-hidden="true" />
+                            </Show>
                           </span>
                         </td>
                       </tr>
@@ -3259,12 +3264,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-group={virtualized() ? "" : undefined}
                               data-virtual-index={virtualized() ? phonePositions().get(item) : undefined}
                             >
-                              <div class="k2-bar-start k2-group-row">
+                              <div class="k2-bar-start k2-group-row" data-held={retainingGroups() ? "" : undefined}>
                                 {item.group.head()}
                                 <Show when={item.group.count ?? item.group.meta}>
                                   <span class="k2-t-meta">{item.group.count ?? item.group.meta}</span>
                                 </Show>
                                 <Show when={item.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
+                                <Show when={retainingGroups()}>
+                                  <span class="k2-skel" data-over="" aria-hidden="true" />
+                                </Show>
                               </div>
                             </div>
                           ) : "detail" in item ? (
