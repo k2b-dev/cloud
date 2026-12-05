@@ -317,6 +317,38 @@ describe("a Space on v2", () => {
       }
     }, 60_000);
 
+  // A tick the server refuses names the reason in the page's v2 toast with its own "Try again", not the old toast;
+  // trying again sends the tick once more.
+  for (const view of [wide, phone])
+    test(`${view.name}: a refused tick offers "Try again" in the page's toast, and trying again ticks the task off`, async () => {
+      let refusals = 1;
+      const { context, tab, errors, seen } = await open(view, "/app/spaces/Space1?view=list", "usual", {
+        api: (url) => {
+          if (!url.pathname.endsWith("/items/Item01/completed") || refusals === 0) return undefined;
+          refusals--;
+          return Response.json({ message: "Spaces is unavailable" }, { status: 503 });
+        },
+      });
+      try {
+        await tab.getByRole("checkbox", { name: "Clear out shelf B" }).click();
+        const toast = tab.locator('.k2-toast[data-type="error"]');
+        await toast.waitFor();
+        await settled(tab);
+        expect(await toast.textContent()).toContain("Spaces is unavailable");
+        const again = toast.getByRole("button", { name: "Try again" });
+        expect(await again.count()).toBe(1);
+        expect(await tab.locator(".k2b-toast").count()).toBe(0);
+        await shoot(tab, `space-retry-toast-${view.width}.png`);
+        await again.click();
+        await toast.waitFor({ state: "detached" });
+        await tab.waitForFunction(() => document.body.innerText.includes("Item completed"));
+        expect(seen.completed).toEqual([{ completed: true }]);
+        expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   // A move through a wormhole says where the item went, in the page's v2 toast with a link to it there.
   for (const view of [wide, phone])
     test(`${view.name}: a move through a wormhole confirms in the page's toast with a link to the item in its new Space`, async () => {

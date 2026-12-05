@@ -1,4 +1,4 @@
-import { codePageFixture } from "./code-page.fixture";
+import { codePageFixture, latestRunOf } from "./code-page.fixture";
 import type { CodePageAutomation, CodePageData } from "./data";
 import { linkedRoutes } from "./launch";
 
@@ -70,6 +70,7 @@ export function headActionFixture(name: HeadState, locale = "de"): CodePageData 
     };
   });
   schedule.lastRun = state.runs.items.find((run) => run.entrypoint === "wochenbericht") ?? null;
+  schedule.latestRun = latestRunOf(schedule.lastRun);
   schedule.entrypoint = "wochenbericht";
   schedule.cron = "0 8 * * 1";
   schedule.timeZone = data.dates.timeZone;
@@ -94,6 +95,7 @@ export function headActionFixture(name: HeadState, locale = "de"): CodePageData 
         }
       : null,
   };
+  second.latestRun = latestRunOf(second.lastRun);
   const home: CodePageAutomation = {
     entrypoint: "route:GET:/",
     kind: "route",

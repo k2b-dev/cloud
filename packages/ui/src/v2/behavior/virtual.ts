@@ -116,6 +116,22 @@ export type VirtualOptions = {
   restoreKey: string;
 };
 
+/**
+ * While a stored place waits for its rows, only what scrolls the list gives it up (`abandon` in `useVirtualRows`): the
+ * wheel, a touch, a press on the scrollbar, and these keys on the list's own rows, or the same keys and Space on the
+ * scroller itself (the page's body when the document scrolls). The place's own scroll writes are no such signal, so
+ * the engine never has to tell them apart from a person's.
+ */
+const ROW_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"]);
+const SCROLL_KEYS = new Set([...ROW_KEYS, " "]);
+/**
+ * Inside the list, what keeps those keys for itself: text, choices and what opens a popup. A row's link or button
+ * keeps no arrow key (the list moves from row to row, or the browser scrolls), so a key on it gives the place up.
+ */
+const OWN_KEYS =
+  "input:not(.k2-mark-input), textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=combobox], [role=slider], [role=spinbutton], [aria-haspopup]:not([aria-haspopup=false])";
+/** An open overlay: its keys, wheel and touches are its own, also over a list that the document scrolls. */
+const OVERLAY = "dialog, [role=dialog], [role=alertdialog], [popover], [role=menu], [role=listbox]";
 /** Session storage of the places: one entry per `restoreKey`, and the keys from the oldest to the latest. */
 const PLACES = "k2-virtual";
 /**
@@ -453,16 +469,54 @@ export const useVirtualRows = (options: {
         if (target === window) scroller?.dispatchEvent(new Event("scroll"));
         schedule();
       };
+      // Someone scrolls the list on their own while a stored place still waits for its rows: the place is given up, so
+      // the view stays where they scrolled, and the rows still load. What counts is said at ROW_KEYS.
+      /** The element is in an open overlay that does not hold the list. */
+      const overlaid = (at: EventTarget | null) => {
+        const overlay = at instanceof Element ? at.closest(OVERLAY) : null;
+        return overlay !== null && !overlay.contains(root);
+      };
+      const abandon = (event: Event) => {
+        if (restore() && !overlaid(event.target)) setRestore(undefined);
+      };
+      // on the document before anything else, so a row that takes the key (`preventDefault`) still gives the place up
+      const keyed = (event: KeyboardEvent) => {
+        const at = event.target;
+        if (!restore() || !scroller || !(at instanceof Element) || event.altKey || event.ctrlKey || event.metaKey) return;
+        const own = at.closest(OWN_KEYS);
+        const page = scroller === document.documentElement && at === document.body;
+        if (
+          at === scroller || page
+            ? SCROLL_KEYS.has(event.key)
+            : ROW_KEYS.has(event.key) && root.contains(at) && !(own && root.contains(own))
+        )
+          abandon(event);
+      };
+      // a press on the scroller's scrollbar, outside its content box
+      const grabbed = (event: Event) => {
+        if (!(event instanceof MouseEvent) || !restore() || !scroller) return;
+        if (scroller !== document.documentElement && event.target !== scroller) return;
+        const box = scroller === document.documentElement ? { left: 0, top: 0 } : scroller.getBoundingClientRect();
+        const x = event.clientX - box.left - scroller.clientLeft;
+        const y = event.clientY - box.top - scroller.clientTop;
+        if (x < 0 || y < 0 || x >= scroller.clientWidth || y >= scroller.clientHeight) abandon(event);
+      };
       const connect = (next: HTMLElement) => {
         if (next === scroller) return;
         disconnect?.();
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
+        target?.removeEventListener("wheel", abandon);
+        target?.removeEventListener("touchmove", abandon);
+        target?.removeEventListener("pointerdown", grabbed);
         scroller = next;
         target = next === document.documentElement ? window : next;
         disconnect = core?.connect(next);
         target.addEventListener("scroll", onScroll, { passive: true });
         target.addEventListener("scrollend", save);
+        target.addEventListener("wheel", abandon, { passive: true });
+        target.addEventListener("touchmove", abandon, { passive: true });
+        target.addEventListener("pointerdown", grabbed);
       };
       const place = () => {
         const shown = root.getClientRects().length > 0;
@@ -546,6 +600,7 @@ export const useVirtualRows = (options: {
       // on the document: the focus in a row's popup at the page's end is outside the list
       document.addEventListener("focusin", focusIn);
       document.addEventListener("focusout", focusOut);
+      document.addEventListener("keydown", keyed, true);
       onCleanup(() => {
         recycleVersion++;
         retainedFocus = undefined;
@@ -560,11 +615,15 @@ export const useVirtualRows = (options: {
         stop?.();
         target?.removeEventListener("scroll", onScroll);
         target?.removeEventListener("scrollend", save);
+        target?.removeEventListener("wheel", abandon);
+        target?.removeEventListener("touchmove", abandon);
+        target?.removeEventListener("pointerdown", grabbed);
         window.removeEventListener("pagehide", save);
         window.removeEventListener("resize", measure);
         document.removeEventListener("click", save, true);
         document.removeEventListener("focusin", focusIn);
         document.removeEventListener("focusout", focusOut);
+        document.removeEventListener("keydown", keyed, true);
         core = undefined;
         scroller = undefined;
       });

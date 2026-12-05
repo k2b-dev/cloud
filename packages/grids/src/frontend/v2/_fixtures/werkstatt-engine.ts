@@ -6,6 +6,7 @@ import type { BaseSchema } from "../../../engine/model";
 import { type PageQuery, tablePage, tableTitles } from "../../../engine/page";
 import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
+import { activeTableIdentity } from "../../../engine/table-lifetimes";
 import { checkFileRefs, fileOfRecord, readUpload, storeFile, type UploadClaims } from "../../../v2/files";
 import type { V2Person } from "../../../v2/people";
 import { personIds, readChanges, readRecord } from "../../../v2/record-views";
@@ -274,7 +275,13 @@ export async function rulesProps(engine: GridsBase, path: string) {
     versions: [],
     examples: {},
   };
-  return { config, rules: t.rules, nextNumber: t.rules.finalise ? await engine.nextNumber(t.name) : null };
+  return {
+    config,
+    rules: t.rules,
+    nextNumber: t.rules.finalise ? await engine.nextNumber(t.name) : null,
+    retention: { tableId: await activeTableIdentity(engine.store, t.name), schemaVersion: engine.schema.version, policy: null },
+    editable: true,
+  };
 }
 
 /** The rules API of a table, by the engine: a dry run, and the save as a new schema version (as `v2/tables.ts`). */
