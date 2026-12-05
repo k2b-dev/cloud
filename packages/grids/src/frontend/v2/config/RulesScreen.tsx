@@ -457,6 +457,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                               <div class="gr-clause">
                                 <Button
                                   variant="ghost"
+                                  flush
                                   icon="plus"
                                   onClick={() => setDraft({ when: { field: ruleFields(fields())[0]?.id ?? "", op: "empty" } })}
                                 >

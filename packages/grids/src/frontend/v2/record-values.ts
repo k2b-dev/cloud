@@ -55,13 +55,16 @@ export const viewTable = (table: Table, all: readonly Table[], schemaVersion: nu
 
 export const labelOf = (field: { name: string; label?: string }) => field.label || field.name;
 
+/** The palette name of a choice of a select field (its own colour); none for a plain choice. */
+export const choiceTone = (field: Field, value: unknown) =>
+  // an option named like a property of every object ("constructor") has none
+  field.type === "select" && typeof value === "string" && field.colors && Object.hasOwn(field.colors, value)
+    ? field.colors[value]
+    : undefined;
+
 /** The colour a choice of a select field shows in (its palette colour, light and dark); none for a plain choice. */
 export const choiceColor = (field: Field, value: unknown): string | undefined => {
-  // the option's own colour: an option named like a property of every object ("constructor") has none
-  const name =
-    field.type === "select" && typeof value === "string" && field.colors && Object.hasOwn(field.colors, value)
-      ? field.colors[value]
-      : undefined;
+  const name = choiceTone(field, value);
   return name ? optionColor(name) : undefined;
 };
 

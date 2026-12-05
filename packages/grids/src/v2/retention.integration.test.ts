@@ -49,7 +49,7 @@ import {
   retentionSummary,
   setRetentionPolicy,
 } from "./retention";
-import { type ExpiredRecord, ExpiredRecordSchema, HoldSchema, type RetentionPolicyInput } from "./retention-contracts";
+import { EXPIRED_COUNT_CAP, type ExpiredRecord, ExpiredRecordSchema, HoldSchema, type RetentionPolicyInput } from "./retention-contracts";
 import { retentionBackupHoldGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./retention-guard";
 import { destroyReviewedRecords, listExpiredRecords } from "./retention-review";
 import { defineRetentionSchema } from "./retention-schema";
@@ -762,7 +762,13 @@ describe("Grids v2 retention foundations", () => {
     return record;
   };
 
-  const ReviewPage = z.object({ generation: z.number(), entries: z.array(ExpiredRecordSchema), next: z.string().nullable() });
+  const ReviewPage = z.object({
+    generation: z.number(),
+    entries: z.array(ExpiredRecordSchema),
+    next: z.string().nullable(),
+    records: z.number(),
+    held: z.number(),
+  });
   const selection = (page: { generation: number; entries: ExpiredRecord[] }) => ({
     generation: page.generation,
     items: page.entries.map(({ table, tableId, recordId, revision, deletionId }) => ({ table, tableId, recordId, revision, deletionId })),
@@ -897,12 +903,51 @@ describe("Grids v2 retention foundations", () => {
     }
   });
 
+  retentionTest(
+    "a review of more than 1,000 drafts with long titles fits one answer and counts up to its cap",
+    async () => {
+      setSystemTime(new Date("2026-12-01T12:00:00Z"));
+      try {
+        const id = await fixture();
+        const opened = await openBase(id, caller, "admin");
+        if (!opened.ok) throw new Error(opened.error.message);
+        const engine = new GridsBase(opened.data.store, opened.data.schema, () => new Date().toISOString());
+        const actor = { id: `account:${anna.id}` };
+        // 500 characters, each 4 or 6 bytes in rsql's JSON: uncut, a page of 1,000 would need 2.5 MB of one 1 MiB answer
+        const long = "😀<".repeat(250);
+        // two past the cap, so a count without its limit would read 1,002
+        for (let n = 0; n < EXPIRED_COUNT_CAP + 2; n++)
+          await engine.delete(actor, "entry", await engine.insert(actor, "entry", { body: long }));
+        expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+        expect((await createHold(id, holdInput(), caller)).ok).toBe(true);
+        setSystemTime(new Date("2026-12-03T12:00:00Z"));
+        const first = await listExpiredRecords(id, { limit: EXPIRED_COUNT_CAP }, caller);
+        if (!first.ok) throw new Error(first.error.message);
+        expect(first.data.entries).toHaveLength(EXPIRED_COUNT_CAP);
+        expect(first.data.entries.every((entry) => Array.from(entry.title).length === 100)).toBe(true);
+        // one past the cap: more than 1,000, for the drafts and for the held ones alike
+        expect({ records: first.data.records, held: first.data.held }).toEqual({ records: 1001, held: 1001 });
+        const second = await listExpiredRecords(id, { limit: EXPIRED_COUNT_CAP, after: first.data.next ?? undefined }, caller);
+        if (!second.ok) throw new Error(second.error.message);
+        expect(second.data.entries).toHaveLength(2);
+        expect({ records: second.data.records, held: second.data.held, next: second.data.next }).toEqual({
+          records: 1001,
+          held: 1001,
+          next: null,
+        });
+      } finally {
+        setSystemTime();
+      }
+    },
+    120_000,
+  );
+
   retentionTest("expired-record HTTP pages seek across tables, preserve the cutoff and bind base/generation", async () => {
     setSystemTime(new Date("2026-12-01T12:00:00Z"));
     try {
       const id = await fixture();
       for (const table of ["entry", "other", "third"]) {
-        const made = await createRecord(id, table, { body: "Expired draft" }, caller);
+        const made = await createRecord(id, table, table === "other" ? { body: "" } : { body: "Expired draft" }, caller);
         if (!made.ok) throw new Error(made.error.message);
         expect((await deleteRecord(id, table, String(made.data.record.id), { revision: 0 }, caller)).ok).toBe(true);
       }
@@ -916,13 +961,28 @@ describe("Grids v2 retention foundations", () => {
         const response = await request(`${path}?limit=1`);
         expect(response.status).toBe(200);
         const a = ReviewPage.parse(await response.json());
-        expect(a.entries).toMatchObject([{ table: "entry", recordId: "1", held: true, eligibleAt: "2026-12-02T12:00:00.000Z" }]);
+        // named as the trash names a draft: its first text with a value, from the same read
+        expect(a.entries).toMatchObject([
+          {
+            table: "entry",
+            recordId: "1",
+            held: true,
+            eligibleAt: "2026-12-02T12:00:00.000Z",
+            tableLabel: "entry",
+            title: "Expired draft",
+          },
+        ]);
         expect(a.next).not.toBeNull();
+        // counted by the first page in the same read: both expired drafts, both kept by the hold on the base
+        expect({ records: a.records, held: a.held }).toEqual({ records: 2, held: 2 });
         // A later clock cannot pull a newly expired entry into the middle of this traversal.
         setSystemTime(new Date("2026-12-03T12:00:00Z"));
         const b = ReviewPage.parse(await (await request(`${path}?limit=1&after=${a.next}`)).json());
-        expect(b.entries).toMatchObject([{ table: "other", recordId: "1", held: true }]);
+        // a draft without words takes its table's word and its id, as in the trash
+        expect(b.entries).toMatchObject([{ table: "other", recordId: "1", held: true, title: "other 1" }]);
         expect(b.next).toBeNull();
+        // a later page names the first page's counts, carried by its cursor
+        expect({ records: b.records, held: b.held }).toEqual({ records: 2, held: 2 });
         expect((await request(`${path}?after=invalid`)).status).toBe(400);
         const other = await fixture();
         expect((await request(`/${other}/retention/records?after=${a.next}`)).status).toBe(400);

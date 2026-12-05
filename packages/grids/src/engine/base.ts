@@ -1037,7 +1037,7 @@ export async function rebuildImport(
   paths: { input: string; output: string },
   /** Bounds both the input file and the rebuilt database, including derived indexes. */
   limits: { bytes: number },
-): Promise<{ file: string; schema: BaseSchema }> {
+): Promise<{ file: string; schema: BaseSchema; records: number; searchRecords: number }> {
   if (!Number.isSafeInteger(limits.bytes) || limits.bytes <= 0)
     throw new GridsDbError("the import storage budget must be a positive safe integer", "import");
   if ((await stat(paths.input)).size > limits.bytes) throw new GridsDbError("file exceeds the base's storage budget", "import");
@@ -1095,6 +1095,8 @@ export async function rebuildImport(
     const destination = await open(paths.output, "wx", 0o600);
     await destination.close();
     const out = new Database(paths.output);
+    let records = 0;
+    let searchRecords = 0;
     try {
       const pageSize = out.query<{ page_size: number }, []>("PRAGMA page_size").get()!.page_size;
       const pages = Math.floor(limits.bytes / pageSize);
@@ -1134,7 +1136,12 @@ export async function rebuildImport(
           checkImportCells(src, table, cols, chars);
           const sel = src.query<Row, []>(`SELECT ${cols.map(q).join(", ")} FROM ${q(table)}`);
           const ins = out.query(`INSERT INTO ${q(table)} (${cols.map(q).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`);
-          for (const r of sel.iterate()) ins.run(...cols.map((column) => plainValue(r[column])));
+          let copied = 0;
+          for (const r of sel.iterate()) {
+            ins.run(...cols.map((column) => plainValue(r[column])));
+            copied++;
+          }
+          return copied;
         };
         copy("grids_meta", ["key", "value"]);
         // A file cannot bring a transaction capability, a retired fence or a delivery acknowledgement with it.
@@ -1259,7 +1266,11 @@ export async function rebuildImport(
         out.run(auditFileRefs("1"));
         out.run(trashFileRefs("1"));
         out.run("INSERT INTO grids_meta (key, value) VALUES ('files', '3') ON CONFLICT (key) DO UPDATE SET value = '3'");
-        for (const t of schema.tables) copy(t.name, storedColumns(t));
+        for (const t of schema.tables) {
+          const copied = copy(t.name, storedColumns(t));
+          records += copied;
+          if (searchDdl(t)) searchRecords += copied;
+        }
         for (const t of schema.tables) {
           if (out.query(`SELECT 1 FROM grids_trash d JOIN ${q(t.name)} r ON r.id = d.row_id WHERE d.table_name = ? LIMIT 1`).get(t.name))
             throw new GridsDbError("a record cannot be active and trashed", "import");
@@ -1310,9 +1321,12 @@ export async function rebuildImport(
       if (fk) throw new GridsDbError("broken references in import", "import");
       reindexSearch(out, schema);
       await verifyRows(schema, async (sql, params = []) => out.query(sql).all(...params) as Row[]);
-      return { file: paths.output, schema };
+      return { file: paths.output, schema, records, searchRecords };
     } catch (e) {
-      if (e instanceof GridsDbError) throw e;
+      if (e instanceof GridsDbError) {
+        if (e.details?.record && e.details.list) throw new GridsDbError(e.message, e.code, e.statementIndex, { ...e.details, records });
+        throw e;
+      }
       // The page limit also applies to FTS rebuilding after the copy transaction.
       if (e instanceof Error && "code" in e && e.code === "SQLITE_FULL") {
         // SQLite clears LAST_ERRNO on ENOSPC and can roll back allocated pages before SQLITE_FULL.
@@ -1394,9 +1408,14 @@ async function verifyRows(schema: BaseSchema, query: BaseStore["query"]) {
         if ((r!.n as number) > 0) throw new GridsDbError(`${t.name}.${f.name} does not match its rows`, "sum");
       } else if (f.type === "sum") {
         const [r] = await query(
-          `SELECT count(*) AS n FROM ${q(t.name)} r WHERE r.${q(f.name)} IS NOT coalesce((SELECT sum(json_extract(j.value, ?)) FROM json_each(r.${q(f.list)}) j), 0)`,
+          `SELECT r.id FROM ${q(t.name)} r WHERE r.${q(f.name)} IS NOT coalesce((SELECT sum(json_extract(j.value, ?)) FROM json_each(r.${q(f.list)}) j), 0) ORDER BY r.id LIMIT 1`,
           [`$.${f.of}`],
         );
-        if ((r!.n as number) > 0) throw new GridsDbError(`${t.name}.${f.name} does not match its list`, "import");
+        if (r)
+          throw new GridsDbError(`${t.name}.${f.name} does not match its list`, "import", undefined, {
+            record: `${t.name}/${r.id}`,
+            field: f.name,
+            list: f.list,
+          });
       }
 }

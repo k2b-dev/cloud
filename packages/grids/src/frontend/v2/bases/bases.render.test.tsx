@@ -9,7 +9,13 @@ const { default: FirstStart } = await import("./FirstStart.island.tsx");
 const { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE, WERKSTATT_RETENTION, WERKSTATT_STORAGE } =
   await import("../_fixtures/bases");
 const home = { bases: SWITCHER, members: 4, now: FIXTURE_NOW, timeZone: FIXTURE_TIME_ZONE };
-const settings = { storage: WERKSTATT_STORAGE, retention: WERKSTATT_RETENTION, now: FIXTURE_NOW, timeZone: FIXTURE_TIME_ZONE };
+const settings = {
+  storage: WERKSTATT_STORAGE,
+  retention: WERKSTATT_RETENTION,
+  expired: { records: 10, held: 2 },
+  now: FIXTURE_NOW,
+  timeZone: FIXTURE_TIME_ZONE,
+};
 const { LocaleProvider } = await import("@k2b/ui");
 
 // The base pages as the server renders them: the first HTML holds the head, the tables or the settings' fields, with
@@ -119,6 +125,20 @@ describe("Grids v2 › bases on the server", () => {
     );
     expect(html).toContain("Nur wer die Base verwaltet, kann sie umbenennen.");
     expect(html).not.toContain("Base löschen");
+  });
+
+  test("a review past its cap names more than 1,000 drafts and held ones in the settings", () => {
+    const html = render(() =>
+      createComponent(BaseSettings, {
+        base: WERKSTATT_BASE,
+        bases: SWITCHER,
+        tab: "allgemein",
+        entries: WERKSTATT_ACCESS,
+        ...settings,
+        expired: { records: 1001, held: 1001 },
+      }),
+    );
+    expect(html).toContain("Mehr als 1.000 Entwürfe · mehr als 1.000 davon gesperrt");
   });
 
   test("the first start speaks English for an English reader", () => {

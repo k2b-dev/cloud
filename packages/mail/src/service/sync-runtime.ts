@@ -43,6 +43,7 @@ import { resolveMailExecution } from "./execution";
 import { isAllMailFolder, isInboxFolder, isSentFolder, isTrashOrJunkFolder } from "./follow-up-scope";
 import {
   advanceHydrationProbe,
+  directHydrationPrefixQuery,
   HYDRATION_BATCH_SIZE,
   HYDRATION_PROBE_SIZE,
   type HydrationProbe,
@@ -3477,27 +3478,10 @@ export const jmapHydrationCandidatesQuery = (
     candidateIds?: string[];
   },
 ) => {
-  const columns = db`mc.id, mc.size_bytes, mc.hydration_attempt, mc.internal_date, mc.hydration_status`;
-  const statuses = [db`'envelope'`, db`'headers'`, db`'body'`, db`'failed'`];
   const pending = params.candidateIds
-    ? db`SELECT ${columns} FROM mail.message_contents mc
+    ? db`SELECT mc.id, mc.size_bytes, mc.hydration_attempt, mc.internal_date, mc.hydration_status FROM mail.message_contents mc
         WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.id = ANY(${toPgUuidArray(params.candidateIds)}::uuid[])`
-    : db`
-        SELECT prefix.* FROM (
-          ${statuses
-            .map(
-              (status) => db`(
-            SELECT ${columns} FROM mail.message_contents mc
-            WHERE mc.mailbox_id = ${params.mailboxId}::uuid
-              AND mc.hydration_status = ${status}
-              AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
-            ORDER BY mc.internal_date DESC, mc.id LIMIT ${HYDRATION_BATCH_SIZE}
-          )`,
-            )
-            .reduce((left, right) => db`${left} UNION ALL ${right}`)}
-        ) prefix
-        ORDER BY prefix.internal_date DESC, prefix.id LIMIT ${HYDRATION_BATCH_SIZE}
-      `;
+    : directHydrationPrefixQuery(db, params.mailboxId);
   return db<{ id: string; email_id: string; size_bytes: string | number }[]>`
     WITH pending AS MATERIALIZED (${pending}), candidates AS (
       SELECT id, size_bytes, hydration_attempt, internal_date FROM pending
@@ -3525,7 +3509,7 @@ export const jmapHydrationCandidatesQuery = (
       WHERE rmr.message_id = mc.id AND rmr.stale_at IS NULL AND rmr.remote_id IS NOT NULL
       ORDER BY rmr.remote_id LIMIT 1
     ) ref
-    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
+    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id
     LIMIT ${params.limit}
   `;
 };

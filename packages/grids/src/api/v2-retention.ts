@@ -11,8 +11,9 @@ import {
   HoldSchema,
   ReleaseHoldInputSchema,
   ReviewedRecordSchema,
+  SettingsRetentionSchema,
 } from "../v2/retention-contracts";
-import { destroyReviewedRecords, listExpiredRecords } from "../v2/retention-review";
+import { destroyReviewedRecords, listExpiredRecords, readSettingsRetention } from "../v2/retention-review";
 import { v } from "./validator";
 
 const Id = z.object({ id: z.string().uuid() });
@@ -68,10 +69,30 @@ const v2RetentionApi = new Hono<AuthContext>()
     },
   )
   .get(
+    "/summary",
+    info(
+      "What a base keeps and what holds it, and the count of its drafts past their period (Read), as its settings show them",
+      SettingsRetentionSchema,
+    ),
+    v("param", Id),
+    async (c) => respond(c, await readSettingsRetention(c.req.valid("param").id, caller(c))),
+  )
+  .get(
     "/records",
     info(
       "Review expired draft records across a base (Read); held drafts remain visible",
-      z.object({ generation: z.number().int().nonnegative(), entries: z.array(ExpiredRecordSchema), next: z.string().nullable() }),
+      z.object({
+        generation: z.number().int().nonnegative(),
+        entries: z.array(ExpiredRecordSchema),
+        next: z.string().nullable(),
+        records: z
+          .number()
+          .int()
+          .nonnegative()
+          .max(1001)
+          .describe("Expired drafts in the whole review, as the first page counted them; 1001 means more than 1,000"),
+        held: z.number().int().nonnegative().max(1001).describe("How many of them a hold keeps; 1001 means more than 1,000"),
+      }),
     ),
     v("param", Id),
     v("query", Page),
