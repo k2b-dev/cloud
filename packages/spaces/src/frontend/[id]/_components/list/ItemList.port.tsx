@@ -1,4 +1,5 @@
 import { type DateContext, dates } from "@k2b/stdlib";
+import { useToast } from "@k2b/ui/v2";
 import { createComputed, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { ItemGroupBy, SpaceColumn, SpaceItem, SpaceTag } from "@/contracts";
@@ -35,8 +36,10 @@ type ItemListProps = {
  */
 export default function ItemList(props: ItemListProps) {
   const t = useSpaceMessages();
-  // The rows render again with every refresh; their Retry toasts belong to the list, so a refresh cannot close them.
+  // The rows render again with every refresh, and a row whose tick the filters hide leaves: their toasts belong to the
+  // list, so neither a refresh nor the row leaving closes them (a completion toast offers Undo after the row is gone).
   const retryToast = createRetryToasts();
+  const toast = useToast();
   const isListed = (itemId: string) => props.items.some((item) => item.id === itemId);
   const [rows, setRows] = createStore<SpaceItem[]>([]);
   createComputed(() => {
@@ -76,6 +79,7 @@ export default function ItemList(props: ItemListProps) {
           leaving={props.leaving}
           list={props.host}
           retryToast={retryToast}
+          toast={toast}
         />
       )}
     </For>
