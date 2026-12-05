@@ -542,6 +542,11 @@
 .cp-diff li:last-child {
   border-bottom: 0;
 }
+/* the old and the new URL of a secret in its v2 dialog: on the dialog's text edges, its gap instead of margins */
+.k2-dialog-body > .cp-diff {
+  margin: 0;
+  padding-inline: var(--k2-edge);
+}
 .cp-pm {
   width: 14px;
   flex: none;

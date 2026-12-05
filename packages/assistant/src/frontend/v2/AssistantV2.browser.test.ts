@@ -2005,6 +2005,60 @@ describe("Assistant on v2", () => {
         }
       }, 60_000);
 
+  for (const view of [phone, wide])
+    test(`${view.name}: Rights opens the secret dialogs on v2 (add, replace, change URL) and shows its notices`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?tab=rights&state=secrets", {
+        open: false,
+      });
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+        const row = pane.locator('section[aria-labelledby="cp-rx-secrets"] li.cp-grant').first();
+        const dialog = page.getByRole("dialog");
+        await pane.locator(".cp-rx").waitFor();
+        await settled(page);
+        const shootDialog = async (name: string) => {
+          await dialog.waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-code-secret-${name}`);
+          // a v2 Dialog with v2 fields; the v1 dialogs stay on the v1 page only
+          expect(await page.locator('[data-k2-part="Dialog"]').count()).toBe(1);
+          expect(await dialog.locator(".k2b-text-input, .cloud-code__secret-form").count()).toBe(0);
+          // its main button is the Code page's blue primary, not Gustav's plum deed
+          const fill = (node: Element) => getComputedStyle(node).backgroundColor;
+          expect(await dialog.locator('[data-variant="primary"]').evaluate(fill)).not.toBe(
+            await pane.getByRole("button", { name: "Mit Gustav bearbeiten" }).first().evaluate(fill),
+          );
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "detached" });
+        };
+        await pane.getByRole("button", { name: "Secret hinzufügen" }).click();
+        await shootDialog("create");
+        await row.getByRole("button", { name: "Ersetzen" }).click();
+        await shootDialog("replace");
+        await row.locator("button[aria-haspopup]").click();
+        await page.getByRole("menuitem", { name: "URL ändern …" }).click();
+        await dialog.locator('input[type="url"]').fill("https://api.neu-beispiel.de");
+        await dialog.locator(".cp-diff").waitFor();
+        await shootDialog("binding");
+        expect(await layoutProblems(page)).toEqual([]);
+        // What happened to a secret stands as an inset v2 notice at the top of the secrets.
+        for (const state of ["secrets-unsubmitted", "secrets-refused"] as const) {
+          await page.goto(new URL(`/app/assistant/code/c_woche1?tab=rights&state=${state}`, page.url()).href);
+          const secrets = pane.locator('section[aria-labelledby="cp-rx-secrets"]');
+          await secrets.waitFor();
+          await secrets.scrollIntoViewIfNeeded();
+          await settled(page);
+          await shoot(page, `${view.name}-code-secret-${state}`);
+          expect(await secrets.locator('[data-k2-part="Notice"][data-inset]').count()).toBe(1);
+          expect(await layoutProblems(page)).toEqual([]);
+        }
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   for (const view of [phone, narrow, wide, large])
     test(`${view.name}: a Project shows its object head and views, its chats under the composer, and its instructions and files`, async () => {
       const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj03", { open: false });

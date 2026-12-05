@@ -74,17 +74,22 @@ export function CodeSecretsList(props: {
               {props.words.add}
             </button>
           </p>
-          <Switch>
-            <Match when={dialog()?.kind === "create"}>
-              <CreateSecretDialog data={props.data} state={props.state} t={t()} close={close} />
-            </Match>
-            <Match when={secretDialog("value")}>
-              {(secret) => <SecretValueDialog data={props.data} state={props.state} t={t()} secret={secret()} close={close} />}
-            </Match>
-            <Match when={secretDialog("binding")}>
-              {(secret) => <SecretBindingDialog data={props.data} state={props.state} t={t()} secret={secret()} close={close} />}
-            </Match>
-          </Switch>
+          {/* the dialogs belong to the Code page: their main button is its blue primary, also inside the assistant */}
+          <Show when={dialog()}>
+            <span class="k2-ui cp-ai" data-k2b-primary="blue">
+              <Switch>
+                <Match when={dialog()?.kind === "create"}>
+                  <CreateSecretDialog data={props.data} state={props.state} t={t()} close={close} />
+                </Match>
+                <Match when={secretDialog("value")}>
+                  {(secret) => <SecretValueDialog data={props.data} state={props.state} t={t()} secret={secret()} close={close} />}
+                </Match>
+                <Match when={secretDialog("binding")}>
+                  {(secret) => <SecretBindingDialog data={props.data} state={props.state} t={t()} secret={secret()} close={close} />}
+                </Match>
+              </Switch>
+            </span>
+          </Show>
         </>
       )}
     </Show>
