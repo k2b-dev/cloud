@@ -665,8 +665,15 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     const split = button.closest("[data-k2-part='SplitButton']");
     return !!split && split.querySelector("[data-k2-part='Button']") !== button;
   };
+  // A head's `Button wideOnly` and its twin in a `Pane footPhoneOnly` are one action, each at its own width (Pane): the
+  // foot's counts only where the head's has left.
+  const words = (button: Element) => quote(button.textContent, 24);
+  const wideTwins = new Set(
+    [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'][data-wide-only]")].map((button) => words(button)),
+  );
+  const phoneTwin = (button: Element) => !!button.closest('[data-slot="foot"][data-phone-only]') && wideTwins.has(words(button));
   const allPrimaries = [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'], .k2-fab")].filter(
-    (button) => !button.closest(floating) && !menuOfSplit(button),
+    (button) => !button.closest(floating) && !menuOfSplit(button) && (options.layout || !phoneTwin(button)),
   );
   const shownPrimaries = allPrimaries.filter((button) => (options.layout ? !hidden(button) : !button.classList.contains("k2-fab")));
   const bySurface = new Map<Element, Element[]>([[root, []]]);

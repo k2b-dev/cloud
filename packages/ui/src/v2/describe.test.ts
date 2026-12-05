@@ -218,6 +218,16 @@ describe("describeV2", () => {
     expect(outline(bar(split + button("Speichern")))).toContain('- 2 primary buttons ("Ausführen", "Speichern")');
   });
 
+  test("a head's wide-only primary and its twin in a phone-only foot are one action, each at its own width", () => {
+    const head = (label: string) =>
+      `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary" data-wide-only="">${label}</button></div></div>`;
+    const foot = (label: string) =>
+      `<div class="k2-slot" data-slot="foot" data-phone-only=""><div class="k2-bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button">Speichern</button><button class="k2-btn" data-k2-part="Button" data-variant="primary">${label}</button></div></div></div>`;
+    expect(outline(head("Finalisieren") + foot("Finalisieren"))).not.toContain("primary buttons");
+    // another action in the foot is a second primary
+    expect(outline(head("Finalisieren") + foot("Senden"))).toContain('- 2 primary buttons ("Finalisieren", "Senden")');
+  });
+
   test("counts the primary action per surface: an open dialog has its own beside the page's", () => {
     const head = `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary">Schlüssel erstellen</button></div></div>`;
     const dialog = (label: string, buttons: string) =>

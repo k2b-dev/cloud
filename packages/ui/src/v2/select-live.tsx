@@ -83,7 +83,11 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
               chosen labels are one line that is cut at its end */}
           <select.Value placeholder={props.select.placeholder ?? ""}>
             <Show when={words()} fallback={props.select.placeholder ?? ""}>
-              {(text) => (props.select.multiple ? text() : <Ends text={text()} />)}
+              {(text) => (
+                <Show when={props.select.multiple} fallback={<Ends text={text()} />}>
+                  {text()}
+                </Show>
+              )}
             </Show>
           </select.Value>
         </span>

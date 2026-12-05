@@ -833,7 +833,11 @@ export const Select = (incoming: SelectProps) => {
             <span class="k2-input-value" data-placeholder={placeholder()}>
               <span data-slot="select-value" data-placeholder={placeholder()}>
                 <Show when={label()} fallback={props.placeholder ?? ""}>
-                  {(text) => (props.multiple ? text() : <Ends text={text()} />)}
+                  {(text) => (
+                    <Show when={props.multiple} fallback={<Ends text={text()} />}>
+                      {text()}
+                    </Show>
+                  )}
                 </Show>
               </span>
             </span>
