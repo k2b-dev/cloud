@@ -109,6 +109,17 @@ active base or matching-table Hold. A missing or disabled policy returns
 `RETENTION_PENDING` (409), and a Hold returns `PURGE_HELD` (409).
 Expiry never schedules removal.
 
+Permanently deleting a trashed base removes every table, backup and generation,
+so the same runtime guard checks the whole base under its lock. Any active Hold,
+on the base or on one of its tables, returns `PURGE_HELD` (409). Each table
+incarnation that the base or one of its backups still holds and that has a
+retention period must have reached it since the base was deleted; otherwise
+`RETENTION_PENDING` (409). A disabled period returns `RETENTION_POLICY_REQUIRED`
+(409). A table without a policy does not hold the base back. A guard that cannot
+read the inventory returns `PURGE_GUARD_UNAVAILABLE` (503). Retention services
+return 404 for a trashed base, so changing a period or a Hold needs a restore
+first.
+
 The runtime backup guard checks holds for restoration and cleanup while the
 base lock is held, including cleanup without a request caller. An unbound
 or unavailable guard returns `PURGE_GUARD_UNAVAILABLE` (503) for restore and
