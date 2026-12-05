@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -31,6 +31,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const { default: CodePage } = await import("./CodePage");
+const { default: CodeProject } = await import("./v2/CodeProject");
 const { catalogCache, describeOperations, describeTarget, loadCodePage, permissionRef, visiblePersonIds } = await import("./load");
 const capabilityServer = await import("../../capabilities/server");
 const { loadCodeAttention } = await import("./attention");
@@ -983,6 +984,8 @@ describe("Code page loader", () => {
       words?: (versionId: string) => unknown;
       apps?: Record<string, unknown>;
       spaces?: CatalogApp;
+      /** Core's answer by capability, over the default; null fails that read. */
+      core?: Record<string, unknown>;
       /** The person's profile; null: no person on the request. */
       profile?: "user" | "guest" | null;
     } = {},
@@ -999,10 +1002,14 @@ describe("Code page loader", () => {
       }
       coreCalls.push(invocation.capabilityId);
       const input = invocation.input as { content?: unknown; cursor?: number; versionId?: string };
+      const answer = overrides.core?.[invocation.capabilityId];
+      if (answer === null) return { ok: false, error: { code: "CORE_UNAVAILABLE", message: "Core did not answer", status: 503 } };
       const data =
-        invocation.capabilityId === "code.version.words" && overrides.words
-          ? overrides.words(input.versionId ?? V4)
-          : core(permission, run, firstCall, checkedManifest)(invocation.capabilityId, input);
+        answer !== undefined
+          ? answer
+          : invocation.capabilityId === "code.version.words" && overrides.words
+            ? overrides.words(input.versionId ?? V4)
+            : core(permission, run, firstCall, checkedManifest)(invocation.capabilityId, input);
       return {
         ok: true,
         data: capabilityResultSchema(schema).parse({
@@ -1102,6 +1109,105 @@ describe("Code page loader", () => {
     expect(unreadable.coreCalls).not.toContain("code.run.routes");
     // ...and hands out no route URLs.
     expect(unreadable.data.state.kind === "ready" ? unreadable.data.state.routeLinks : undefined).toBeUndefined();
+  });
+
+  // sol review of #5720: the v2 overview took each automation's last run from the newest 30 runs of the whole Code, so
+  // a weekly automation behind a frequent one read "none yet", and a fresh failure lost its sentence once a later run
+  // of another automation succeeded. Core's automation list names every automation's newest run with why it failed.
+  test("the v2 overview names each automation's newest run from Core, also a weekly one behind 30 runs of a frequent one", async () => {
+    setSystemTime(new Date("2026-11-14T12:00:00.000Z"));
+    try {
+      const mixed = {
+        ...manifest,
+        entrypoints: [
+          { kind: "schedule", entrypoint: "sortieren", cron: "*/15 * * * *" },
+          { kind: "schedule", entrypoint: "wochenbericht", cron: "0 7 * * 1" },
+        ],
+      };
+      const WEEKLY = "2284a1b2-0000-4000-8000-0000000000ff";
+      const frequent = Array.from({ length: 30 }, (_, index) => ({
+        ...failedRun,
+        id: `2284a1b2-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        entrypoint: "sortieren",
+        state: "succeeded",
+        outcome: null,
+        firstRefusedCallOrdinal: null,
+        createdAt: new Date(Date.parse("2026-11-14T11:45:00.000Z") - index * 15 * 60_000).toISOString(),
+      }));
+      const automationList = {
+        codeId: "c_3mfa",
+        items: [
+          {
+            entrypoint: "sortieren",
+            kind: "schedule",
+            cron: "*/15 * * * *",
+            nextRunAt: null,
+            missingTargets: [],
+            lastRun: { id: frequent[0]!.id, state: "succeeded" as const, createdAt: frequent[0]!.createdAt, endedAt: null, reason: null },
+          },
+          {
+            entrypoint: "wochenbericht",
+            kind: "schedule",
+            cron: "0 7 * * 1",
+            nextRunAt: null,
+            missingTargets: [],
+            // Yesterday, older than every run on the first page of the Code's runs.
+            lastRun: {
+              id: WEEKLY,
+              state: "failed" as const,
+              createdAt: "2026-11-13T06:00:00.000Z",
+              endedAt: "2026-11-13T06:00:04.000Z",
+              reason: "Limit für automatische Wiederholungen erreicht",
+            },
+          },
+        ],
+        removedTargets: [],
+      };
+      const runList = { items: frequent, nextCursor: "next" };
+      const { data } = await load("editor", "", failedRun, policyCall, mixed, undefined, ["user"], {
+        core: { "code.run.list": runList, "code.automation.list": automationList },
+      });
+      if (data.state.kind !== "ready") throw new Error("Expected ready page");
+      const weekly = data.state.automations!.find((automation) => automation.entrypoint === "wochenbericht")!;
+      expect(weekly.latestRun).toEqual(automationList.items[1]!.lastRun);
+      // The run the page loaded holds no run of the weekly automation; the old source said "none".
+      expect(weekly.lastRun).toBeNull();
+      const overview = visibleText(
+        renderMarkup(() =>
+          createComponent(LocaleProvider, {
+            locale: "de",
+            get children() {
+              return createComponent(CodeProject, { data });
+            },
+          }),
+        ),
+      );
+      expect(overview).not.toContain("noch keiner");
+      expect(overview).toContain("Limit für automatische Wiederholungen erreicht");
+      // The harness has no Cloud time zone, so times read in UTC.
+      expect(overview).toContain("Fehlgeschlagen, gestern 06:00");
+
+      // Without Core's answer the row does not guess from the loaded runs.
+      const silent = await load("editor", "", failedRun, policyCall, mixed, undefined, ["user"], {
+        core: { "code.run.list": runList, "code.automation.list": null },
+      });
+      if (silent.data.state.kind !== "ready") throw new Error("Expected ready page");
+      expect(silent.data.state.automations!.map((automation) => automation.latestRun)).toEqual(["unavailable", "unavailable"]);
+      const unknown = visibleText(
+        renderMarkup(() =>
+          createComponent(LocaleProvider, {
+            locale: "de",
+            get children() {
+              return createComponent(CodeProject, { data: silent.data });
+            },
+          }),
+        ),
+      );
+      expect(unknown.match(/nicht verfügbar/g)).toHaveLength(2);
+      expect(unknown).not.toContain("noch keiner");
+    } finally {
+      setSystemTime();
+    }
   });
 
   test("overview route URLs come from one projection under the page-link selection, for each kind of viewer", async () => {

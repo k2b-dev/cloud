@@ -409,7 +409,7 @@ export default function Layout(props: LayoutProps) {
               );
               return (
                 <main
-                  class="min-h-0 min-w-0 flex-1"
+                  class={`min-h-0 min-w-0 flex-1${props.ui === "v2" ? " k2-ui" : ""}`}
                   data-cloud-app-area=""
                   data-k2b-title-host=""
                   data-k2b-own-title={focusContent.ownTitle ? "" : undefined}

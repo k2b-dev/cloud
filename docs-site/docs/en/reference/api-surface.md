@@ -171,6 +171,9 @@ send root viewer credentials only to Core; owner checks remain in canonical
 resource readers. `CodeOverviewError` exposes status, code and retry delay so
 hosts can restart invalid cursors or retry unavailable reads. Inputs and results use `codeOverviewContracts` from
 `@k2b/cloud/contracts`. See [Code overview reads](/en/docs/platform/code-data-model#load-a-code-overview-during-ssr).
+The same entry point exports `codeOwnerRead`, the bounded input/data schemas for
+the optional `code.ownerRead` management Query binding. See
+[managed-owner batches](/en/docs/platform/code-lifecycle#implement-a-managed-owner-batch).
 
 The widget setting types `WidgetSettingField`, `WidgetSettingsDeclaration`,
 `WidgetSettingValue`, and `WidgetSettings`, and the limits
