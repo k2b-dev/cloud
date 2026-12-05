@@ -5,7 +5,7 @@ section: Platform services
 order: 967
 description: Mount the shared Code page at a resource so its administrators see automations, targets, refused calls, runs, versions and switch Code on.
 tags: [code, ssr, ui, permissions]
-updated: 2026-11-18
+updated: 2026-12-05
 ---
 
 # Show a resource's Code page
@@ -106,12 +106,12 @@ renders on the server, so the server and the first browser render agree on
 
 ## Open pages and start runs
 
-**Pages and addresses** lists routes with **Copy address**. **Open** appears
+**Pages and routes** lists routes with **Copy URL**. **Open** appears
 only for a non-public GET or ALL route without named path segments whose
 checker metadata allows a page. The root route `/` is the home page and reads
 **Home page** when it has no title; otherwise the first eligible route in
 manifest order is the home page. Data routes and routes that only accept
-input offer Copy address. Core's server-only `describeCodePages(codeId,
+input offer Copy URL. Core's server-only `describeCodePages(codeId,
 { id: versionId, manifest })` in `packages/core/src/code/page-links.ts`
 is the single selection for the Code page and version handoffs. It returns
 `{ versionId, homeUrl, pages: [{ entrypoint, title, path, isRoot, href }] }`;
@@ -221,32 +221,70 @@ islands do not load its schemas. `loadCodePage` reads the tab and selection from
 
 A page on UI v2 renders the same data with `CodeProject` from
 `@k2b/cloud/ssr/code-project`. It shows the Code like a small repository: a
-tinted head with the name, four facts (automations, version, whose rights it
-runs with, last run) and the tabs **Overview**, **Runs** and **Files**. Files
-appear only for people who may change the Code. Put it in a `Canvas` that fills
-its pane; on **Runs** and **Files** the head stays and the list, the chosen
-run, the tree and the file scroll in themselves.
+tinted head with the name and the place it belongs to, its facts and the tabs
+**Overview**, **Runs**, **Routes**, **Files** and **Rights**. The facts name
+whether the automations run, the active version and one that waits, whose
+rights the Code runs with, and **Failures, 7 days** with a link to the newest
+failed run. Until Core counts failures per Code, the page counts the failed
+runs it loaded when they reach back seven days, adds runs that fail while it
+is open, and leaves the fact out when it cannot know. The phone keeps the
+automations and the failures. **Routes** always shows its number, also 0; when
+the manifest cannot be read, it shows an error with **Try again** and no
+number. **Files** shows how many files the active version has and links to
+**Versions**, the history of every version. Files and Rights appear only for
+people who may change the Code. Put it in
+a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
+list, the chosen run, the tree and the file scroll in themselves.
 
 ```tsx
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
 import CodeProject from "@k2b/cloud/ssr/code-project";
 import { Canvas, Pane } from "@k2b/ui/v2";
+import type { JSX } from "solid-js";
 
-export default function StoreCodeV2(props: { code: CodePageData }) {
+export default function StoreCodeV2(props: { code: CodePageData; history: JSX.Element; count: number }) {
+  const href = `${props.code.href}?tab=history`;
   return (
     <Pane label={props.code.owner.title}>
       <Canvas label={props.code.owner.title} height="fill">
-        <CodeProject data={props.code} />
+        <CodeProject
+          data={props.code}
+          tabs={[{ id: "history", label: "Earlier rules", count: props.count, href, content: props.history }]}
+          menu={{ title: props.code.owner.title, items: [{ label: "Process existing items …", icon: "player-play", href: "?catchUp=1" }] }}
+        />
       </Canvas>
     </Pane>
   );
 }
 ```
 
-The view keeps the deeds of `CodePage`: switching on a waiting version,
-running an automation now, pausing and resuming, and the versions and secrets,
-which open from **…**. It uses the same addresses (`?tab=runs&run=<id>`,
-`?filter=failed`, `?tab=code&file=<path>&compare=<id>`).
+`tabs` adds the application's own tabs, any number, after the five platform
+tabs in the order given. Each has an `id`, a `label`, an optional `count`, its
+`href` and its `content`. The `id` is a short slug (lower-case letters, digits
+and `-`, at most 32 characters) that names no platform tab, and the `href` is a
+path on the same Cloud that starts with one `/`. `CodeProject` throws for a
+platform id, an id listed twice or any other `href`. A tab is open when the
+address's `?tab=` equals its `id`, and `loadCodePage` reports that value as
+`hostTab`. An application that keeps older addresses for its tab working may
+set `hostTab` on the data it passes itself; Mail does this for `?history=1`
+and `?catchUp=1`. `menu` adds the application's own entries to **…** under its
+heading, after **Pause automations**, **Run an automation now …**, **Copy
+pull command** and **Copy link**. `context` replaces the line under the name,
+which otherwise names the owner's type and name, for example with
+`"Mailbox Contact · contact@print.example"`. When there is no Code to show (none
+yet, no access, Core cannot answer), the application's tabs stay: the head
+shows the name, the context line and the `menu` entries only, the bar shows
+**Overview** with the Code's notice and the application's tabs, and an open
+application tab keeps its content and its place.
+
+The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
+`?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
+keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
+shows the versions, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
+with the secrets. The v1 `CodePage` keeps its Versions and Secrets tabs and
+opens `?tab=routes` as the overview and `?tab=rights` as the secrets. The view
+keeps the deeds of `CodePage`: switching on a waiting version, running an
+automation now, pausing and resuming.
 
 ## Say where the page lives
 
@@ -340,10 +378,12 @@ entries only to people who can read the Code, such as those who manage the
 owner; a member without Code rights cannot read that page. Do not loop
 through reads during SSR.
 
-Core checks the current owner through its canonical reader and the caller's
-Code permission. Owner administrators, explicit Code readers or editors, and
-Cloud administrators who may read the owner can receive links. Guests and
-callers without Code rights receive no links.
+Core checks the current owner through its canonical reader. Every member who
+may read the owner receives the links, with or without Code rights: the people
+of a base see the pages of its Code, which they may open as members of this
+Cloud. The links carry the title and path only; the Code, other routes,
+automations and runs stay hidden. Guests and callers who may not read the
+owner receive no links, also with an explicit Code share.
 Missing Code, a deleted or unreadable owner, an inactive or policy-paused Code,
 a revoked version or an invalid manifest returns an empty list. A manual
 automation pause keeps pages available. Discovery never runs page handlers:
@@ -351,7 +391,8 @@ their own access rules and checks on data read still apply when opening a
 page. A navigation link grants no access.
 
 Call this helper at most once per host request and reuse its answer. The
-number of pages adds no permission queries. API and CLI consumers call the
+number of pages adds no permission queries; Core reads one Code row with its
+manifest and asks the owner app once. API and CLI consumers call the
 same capability and service, for example:
 
 ```sh

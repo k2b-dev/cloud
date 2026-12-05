@@ -243,7 +243,7 @@ suiteFor(
     const timeZone = spyOn(coreSettings, "get").mockResolvedValue("UTC");
     try {
       for (const [outcome, reason] of [
-        ["wall_clock_limit", "Laufzeitlimit erreicht"],
+        ["wall_clock_limit", "Zeitlimit erreicht"],
         ["memory_limit", "Speicherlimit des Runners erreicht"],
         ["stalled", "Runner antwortet nicht mehr"],
         ["lease_lost", "Runner-Verbindung verloren. Prüfe die gespeicherten Aufrufe vor der erneuten Ausführung."],
