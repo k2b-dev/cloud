@@ -706,6 +706,7 @@ test("a plain field that is wrong shows an edge of 1 px inside in the colour of 
     expect(await edge()).toMatch(/0px 0px 0px 1px inset$/);
     expect(await edge()).not.toContain("rgb(37, 99, 235)");
     await area(page).focus();
+    await settled(page);
     expect(await edge()).toBe("rgb(37, 99, 235) 0px 0px 0px 2px inset");
   });
 });
