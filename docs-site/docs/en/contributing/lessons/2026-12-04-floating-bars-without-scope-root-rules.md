@@ -1,0 +1,6 @@
+### A scope root rule without a class cost every element of the page
+
+- **What happened:** The floating bars of v2 (selection bar, save bar, action bar, floating toolbars, toasts) take their colours in `@scope` blocks. A full style pass of the Mail v2 page in WebKit cost about a quarter more because of the rules that set each bar's own colours, whose subject was `:scope:is(.k2-selbar, …)`.
+- **Root cause:** WebKit files a rule under a class, ID, attribute or tag of its subject's own compound. `:scope:is(…)` names none outside parentheses, so WebKit tried each of these rules, with the scope's root and limit, on every element of the page.
+- **Error class:** A rule whose subject names no class, ID, attribute or tag outside parentheses, so the engine matches it against every element.
+- **Guard:** `v2-css.test.ts` fails when a rule in an `@scope` block names none of them in its subject. The root rules now name each bar by its class, twice (`:scope.k2-selbar.k2-selbar, …`), which keeps their weight; a second test checks that every root the scope's prelude can start, also through an island wrapper, carries one of these branches, so the rule matches the same roots as before. The scopes themselves stay, so their boundary at popovers and dialogs and their proximity work as before.

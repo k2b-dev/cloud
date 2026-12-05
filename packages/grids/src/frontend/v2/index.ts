@@ -4,6 +4,7 @@ import { app, ssr } from "../../config";
 import { entryPage, homePage, settingsPage } from "./bases/page";
 import configPage from "./config/page";
 import recordPage from "./record/page";
+import sqlPage from "./sql/page";
 import tablePage from "./table/page";
 import { basesTrashPage, recordsTrashPage } from "./trash/page";
 
@@ -20,6 +21,7 @@ export const v2PageRoutes = new Hono<AuthContext>()
   .get("/", auth.requireRole("user", ssr.access), ...entryPage)
   .get("/papierkorb", auth.requireRole("user", ssr.access), ...basesTrashPage)
   .get("/:baseId/-/papierkorb", auth.requireRole("user", ssr.access), ...recordsTrashPage)
+  .get("/:baseId/-/sql", auth.requireRole("user", ssr.access), ...sqlPage)
   // a base's own addresses before its tables' (`/:baseId/:tableId`)
   .get("/:baseId/einstellungen", auth.requireRole("user", ssr.access), ...settingsPage)
   .get("/:baseId/einstellungen/:tab", auth.requireRole("user", ssr.access), ...settingsPage)

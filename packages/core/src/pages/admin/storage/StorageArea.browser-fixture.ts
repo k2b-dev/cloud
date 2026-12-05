@@ -177,8 +177,8 @@ export const STORAGE_SCENARIOS = {
 export type StorageScenario = keyof typeof STORAGE_SCENARIOS;
 
 const USAGE: Record<string, StorageBucketUsage> = {
-  default: { packages: ["rechnungen", "venue", "warenfluss"], truncated: false },
-  [STORAGE_FIXTURE_IDS.archive]: { packages: ["rechnungen", "warenfluss"], truncated: false },
+  default: { packages: ["kiosk", "rechnungen", "venue"], truncated: false },
+  [STORAGE_FIXTURE_IDS.archive]: { packages: ["kiosk", "rechnungen"], truncated: false },
   [STORAGE_FIXTURE_IDS.media]: { packages: ["venue"], truncated: true },
 };
 

@@ -4,7 +4,7 @@ import { type ToasterParts, type ToastKind, useToaster } from "./behavior/toast"
 import { Icon } from "./marks";
 import { type OverlayMessages, useOverlayMessages } from "./overlay-messages";
 import { hostKey, pageToaster } from "./toast-host";
-import { measureToasts } from "./tray-stack";
+import { liftAboveColumnBars, measureToasts } from "./tray-stack";
 
 export type ToastOptions = {
   /** Takes the deed back: the toast offers "Undo" and runs this when pressed. */
@@ -69,9 +69,12 @@ const linkOf = (href: string | undefined) => (href === undefined ? undefined : {
 const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement) => void }) => {
   const { Region, Toast, Title, Action } = props.parts;
   let region: HTMLElement | undefined;
-  // its height is room the phone's tray leaves above itself (tray-stack.ts)
+  // its height is room the phone's tray leaves above itself; on a wide screen it rises above the bars at the bottom of
+  // a column (tray-stack.ts)
   onMount(() => {
-    if (region) onCleanup(measureToasts(region));
+    if (!region) return;
+    onCleanup(measureToasts(region));
+    onCleanup(liftAboveColumnBars(region));
   });
   return (
     <Region

@@ -1,0 +1,251 @@
+import { dates } from "@k2b/stdlib";
+import { Avatar, Button, Icon, Menu, type MenuEntry, type Person, useLocale } from "@k2b/ui/v2";
+import { For, Show } from "solid-js";
+import { v2Paths } from "../paths";
+import { kindIcon } from "../views/view-kind";
+import type { BaseView } from "./api";
+import { tableGroups } from "./frame-base";
+import { BASE_COLORS } from "./identity";
+import { basesMessages } from "./messages";
+
+export type BaseHomeDrawingProps = {
+  base: BaseView;
+  /** People, groups and accounts with a grant of their own: the meta line's members. */
+  members: number;
+  /** The moment the server rendered, so relative times read the same in the first HTML and in the browser. */
+  now: string;
+  /** The viewer's time zone, for "vor 12 Min." and "gestern". */
+  timeZone: string;
+  /** What "Neu" makes in the base; absent for whoever does not manage it, and for an empty base, which has its own. */
+  create?: readonly MenuEntry[];
+  /** The base's "…": in the head on a wide screen; the shell's bar repeats it on the phone. */
+  menu: { label: string; items: readonly MenuEntry[] };
+  /** Makes the first table of an empty base. */
+  onFirstTable: () => void;
+};
+
+type Doer = BaseView["activity"][number]["by"];
+type Summary = BaseView["tables"][number];
+
+/** A person's face; a Code or machine account has none and shows its sign. */
+const faceOf = (doer: Doer): Person => {
+  const user = doer.kind === "user" && doer.id.startsWith("account:") ? doer.id.slice("account:".length) : undefined;
+  return {
+    name: doer.name,
+    ...(user && doer.avatarHash
+      ? { image: `/api/accounts/users/${encodeURIComponent(user)}/avatar?rev=${encodeURIComponent(doer.avatarHash)}` }
+      : {}),
+  };
+};
+
+/**
+ * The drawing of a base's home (mockup cloud-dev/grids-v2-gesamt v3, base.html), ported 1:1: the tinted head with the
+ * base's sign, name and facts and what waits in it, the base's tables by group with their entries, what is new since
+ * Monday and who changed them last, and beside them the last changes as sentences. The screen (`BaseHome.tsx`)
+ * places it in its Canvas.
+ */
+export default function BaseHomeDrawing(props: BaseHomeDrawingProps) {
+  const locale = useLocale();
+  const t = () => basesMessages.resolve([locale()]).t;
+  const number = (value: number) => value.toLocaleString(locale());
+  const relative = (at: string) =>
+    dates.formatDateTimeRelative(at, { locale: locale(), timeZone: props.timeZone, base: props.now, style: "short" });
+  // "Fr., 27.11.": the day a draft waits since, in the viewer's time zone
+  const day = (at: string) =>
+    new Intl.DateTimeFormat(locale(), { weekday: "short", day: "2-digit", month: "2-digit", timeZone: props.timeZone }).format(
+      new Date(at),
+    );
+  const inLine = (words: string) => words.charAt(0).toLocaleLowerCase(locale()) + words.slice(1);
+  const labelOf = (name: string) => props.base.tables.find((table) => table.name === name)?.label ?? name;
+  const shortName = (doer: Doer) => (doer.kind === "user" ? (doer.name.split(/\s+/)[0] ?? doer.name) : doer.name);
+  const signLabel = (doer: Doer) => (doer.kind === "code" ? t().codeAccount : t().machine);
+  const signIcon = (doer: Doer) => (doer.kind === "code" ? "code" : "robot");
+  // the base's colour as a class of the palette, so the port writes no style; a colour it does not know keeps Grids'
+  const tone = () => (BASE_COLORS.find((color) => color === props.base.color) ? `bh-c-${props.base.color}` : "");
+  // what waits: every table that finalises with drafts, the one waiting longest first
+  const waiting = () =>
+    props.base.tables
+      .flatMap((table) => (table.unfinalised ? [{ table, ...table.unfinalised }] : []))
+      .sort((a, b) => a.since.localeCompare(b.since));
+  const words = (table: Summary, records: number) => ({ records, table: table.label, noun: table.recordName ?? "" });
+
+  /** A face, or the sign of a Code or machine account, before a name. */
+  const who = (doer: Doer) => (
+    <span class="bh-face">
+      <Show
+        when={doer.kind === "user"}
+        fallback={
+          <span class="bh-sys" role="img" aria-label={signLabel(doer)}>
+            <Icon name={signIcon(doer)} />
+          </span>
+        }
+      >
+        <Avatar {...faceOf(doer)} decorative />
+      </Show>
+    </span>
+  );
+
+  return (
+    <div class="bh-home" data-port="">
+      <div class="bh-head">
+        <div class="bh-orow">
+          {/* the base's own sign: its icon on a tint of its colour */}
+          <span class={`bh-mark bh-m40 ${tone()}`}>
+            <Icon name={props.base.icon} />
+          </span>
+          <div class="bh-oname">
+            <h1>{props.base.name}</h1>
+            <p class="bh-ometa">{t().homeMeta({ tables: props.base.tables.length, members: props.members })}</p>
+          </div>
+          <span class="bh-end">
+            <Show when={props.create}>
+              {(entries) => (
+                // on the phone "Neu" floats instead (the Workspace's primary), so the head keeps only its "…"
+                <span class="bh-new">
+                  <Menu variant="primary" icon="plus" items={entries()}>
+                    {t().newAction}
+                  </Menu>
+                </span>
+              )}
+            </Show>
+            <Menu hosted label={props.menu.label} items={props.menu.items} />
+          </span>
+        </div>
+        {/* what waits in the base, with the way to it; the phone says it in its first words */}
+        <Show when={waiting().length > 0}>
+          <ul class="bh-hang">
+            <For each={waiting()}>
+              {(wait) => (
+                <li class="bh-warn">
+                  <Icon name="clock" />
+                  <span>
+                    <span class="bh-wide">{t().unfinalised({ ...words(wait.table, wait.records), since: day(wait.since) })}</span>
+                    <span class="bh-narrow">{t().unfinalisedShort(words(wait.table, wait.records))}</span>{" "}
+                    <a class="bh-lnk" href={v2Paths.drafts(props.base.id, wait.table.name)}>
+                      {t().look}
+                    </a>
+                  </span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+      </div>
+      <div class="bh" classList={{ "bh-solo": props.base.activity.length === 0 }}>
+        <div class="bh-list">
+          <Show
+            when={props.base.tables.length > 0}
+            fallback={
+              // a new base: what a table is for, and the one way to make it
+              <div class="bh-empty">
+                <span class="bh-mark bh-m40">
+                  <Icon name="table-plus" />
+                </span>
+                <h2>{t().noTableYet}</h2>
+                <p>{t().noTableText}</p>
+                <Show when={props.base.permission === "admin"}>
+                  <Button variant="primary" icon="plus" onClick={props.onFirstTable}>
+                    {t().table}
+                  </Button>
+                </Show>
+              </div>
+            }
+          >
+            <table aria-label={t().tables}>
+              <thead>
+                <tr>
+                  <th scope="col">{t().place}</th>
+                  <th scope="col" class="num">
+                    {t().entries}
+                  </th>
+                  <th scope="col" class="num">
+                    {t().newSinceMonday}
+                  </th>
+                  <th scope="col">{t().lastChanged}</th>
+                </tr>
+              </thead>
+              <For each={tableGroups(props.base, t().tables)}>
+                {(group) => (
+                  <tbody>
+                    <tr class="g">
+                      <th scope="rowgroup" colSpan={4}>
+                        {group.label}
+                        <em>{number(group.tables.length)}</em>
+                      </th>
+                    </tr>
+                    <For each={group.tables}>
+                      {(table) => (
+                        <tr>
+                          <td class="bh-place">
+                            <span class="bh-mark">
+                              <Icon name={kindIcon[table.view ?? "table"]} />
+                            </span>
+                            <a class="bh-open" href={v2Paths.table(props.base.id, table.name)}>
+                              {table.label}
+                            </a>
+                          </td>
+                          <td class="num bh-count">{number(table.records)}</td>
+                          <td class="num" classList={{ muted: !table.createdSince }}>
+                            <Show when={table.createdSince !== undefined} fallback="–">
+                              <Show when={table.createdSince} fallback={number(0)}>
+                                {(count) => <b>{number(count())}</b>}
+                              </Show>
+                            </Show>
+                          </td>
+                          {/* who changed it last, short: a face (or the sign of Code) and a time */}
+                          <td class="bh-last">
+                            <Show when={table.changedAt}>
+                              {(at) => (
+                                <span class="bh-who">
+                                  <Show when={table.changedBy}>{(doer) => who(doer())}</Show>
+                                  {/* "Jonas · vor 12 Min.": a person by the first name, an account by its name */}
+                                  <span>
+                                    {table.changedBy ? `${shortName(table.changedBy)} · ${inLine(relative(at()))}` : relative(at())}
+                                  </span>
+                                </span>
+                              )}
+                            </Show>
+                          </td>
+                        </tr>
+                      )}
+                    </For>
+                  </tbody>
+                )}
+              </For>
+            </table>
+          </Show>
+        </div>
+        {/* the last changes as sentences: who, what, where and when */}
+        <Show when={props.base.activity.length > 0}>
+          <section class="bh-feed" aria-labelledby="bh-recent">
+            <h2 id="bh-recent">{t().recentlyChanged}</h2>
+            <ol>
+              <For each={props.base.activity}>
+                {(change) => (
+                  <li class="it">
+                    {who(change.by)}
+                    <div>
+                      <p>
+                        <b>{shortName(change.by)}</b> {t().beforeRecord({ op: change.op })}{" "}
+                        <Show when={change.op !== "delete"} fallback={change.title ?? t().recordNo({ record: change.record })}>
+                          <a href={v2Paths.record(props.base.id, change.table, String(change.record))}>
+                            {change.title ?? t().recordNo({ record: change.record })}
+                          </a>
+                        </Show>
+                        <Show when={t().afterRecord({ op: change.op })}>{(after) => ` ${after()}`}</Show>
+                      </p>
+                      {/* mid-line, the time starts small: "Aufträge · vor 12 Min." */}
+                      <small>
+                        {labelOf(change.table)} · {inLine(relative(change.at))}
+                      </small>
+                    </div>
+                  </li>
+                )}
+              </For>
+            </ol>
+          </section>
+        </Show>
+      </div>
+    </div>
+  );
+}

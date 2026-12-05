@@ -5,7 +5,7 @@ section: Work
 order: 140
 description: Structured data with bases, Views, Forms, Custom Apps, documents, and workflows.
 tags: [grids, tables, workflows]
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Grids
@@ -37,6 +37,26 @@ manage access. Sharing a published app alone does not grant access to its base
 discussions. Existing record comments stay separate.
 
 ## Use Grids
+
+### Create a Grids v2 invoice base
+
+The Grids v2 API can create a base from the `rechnungen` template, with
+Customers, Invoices, Payments, invoice rules and saved views. Choose whether
+to include the invented example records. Existing bases keep their data and
+configuration when a template changes. See [Grids v2 base templates](/en/docs/reference/grids-v2-templates)
+for the request and invoice model.
+
+### Query a Grids v2 base with SQL
+
+Open **SQL console** in a base's navigation to read its tables with SQL. The
+console only reads: anyone who can see the base can run a query, and no query
+changes data. Each table appears under its own name with its fields in
+display order. Trashed records are left out. A query runs for at most 30
+seconds and returns at most 1 MB; a larger result is cut and says so. Save a
+query under a name to run it again later. The console also keeps your last
+50 runs. Saved queries and runs are visible only to you. See
+[Grids v2 SQL console](/en/docs/reference/grids-v2-sql) for the request and
+the problem codes.
 
 Grids resources use six-character public IDs in URLs, API and CLI responses,
 relations, workflow results, and live updates. Database UUIDs stay internal.
@@ -336,6 +356,21 @@ retired generation can be removed once its drain committed with the switch
 and it is no longer the current backup; a lost cursor acknowledgement does
 not retain it indefinitely.
 
+### Colour the options of a choice field (Grids v2 preview)
+
+In a v2 table's field editor, each option of a choice field can take a colour
+from the platform palette: blue, emerald, violet, orange, red, amber, zinc,
+cyan or rose. Under **Colours**, select the palette button beside an option and
+pick a colour. To remove it again, choose **No colour**, the first swatch. The
+table shows a coloured option as a chip in that colour, and so do a finalized
+record and the list under **Colours**; an option without a colour stays plain
+text. In dark mode the chip uses a lighter shade of the same colour. On a
+phone, the table row shows the option as plain text, unless the option names
+the row. The schema stores the colours with the field as `colors`, keyed by option, with
+palette names as values. Other values are refused, and so are colours on a
+choice column inside a list field. An option that is removed or renamed loses
+its colour. A colour change does not change any records.
+
 ### Configure Grids v2 table rules
 
 New Grids v2 tables and uploaded imports have at most **246 fields**, including
@@ -345,6 +380,11 @@ existing wider table remains readable and can be restored from its own backup.
 Schema edits may keep or reduce its field count, but cannot increase it. A type
 conversion that needs more storage columns than available is refused before
 anything changes; remove fields first.
+
+Generated SQL must also fit the store's 64 KiB statement and 1 MiB request
+limits, including encoded parameters. A schema that exceeds these limits is
+refused with a typed schema error; simplify its fields, formulas or rules, or
+save smaller schema changes. Published schema changes remain atomic.
 
 While `grids.v2_preview` is enabled, the table API exposes its rules at
 `/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
@@ -470,6 +510,18 @@ any document that includes it, then retry. `expectNumber` is optional and is
 accepted only with `finalize: true`. A stale record revision returns HTTP 409
 with `RECORD_CHANGED` and the current record.
 
+Records that are not finalised yet show on the base's home: its head names each
+table that finalises and has drafts, how many there are and since when the
+oldest waits, with a link to the table filtered to its drafts
+(`?state=draft&art=tabelle`, as a table also where the first view is a calendar).
+`GET /api/grids/v2/bases/:id` returns the same per table as
+`unfinalised: { "records": 3, "since": "<creation time of the oldest draft>" }`;
+a table without drafts, or one that does not finalise, has no `unfinalised`.
+The same response names the view a table opens with when it is not a table:
+`view: "tiles"` or `view: "calendar"`. A table opens with its first saved
+view; a calendar needs a date field to begin on, so without one the table
+opens as a table and has no `view`.
+
 For a table with a reversal rule, `POST …/records/:record/reversal` accepts
 `{ "revision": 1, "values": {} }` and requires Write. It creates a draft that
 negates the configured amounts and points to the immutable original. Values
@@ -570,11 +622,29 @@ field `v2_base`. Each input names the table and, where needed, the record:
   require an idempotency key. An update names the revision it changes.
 - `v2.record.finalize` always asks and cannot be undone. It accepts optional
   `values` and `expectNumber`.
+- `v2.file.upload` takes `table`, `field` and a `file` FileRef in Code. It
+  requires Write and an idempotency key. The completed result contains
+  `file.ref`; pass that reference to a record create, update or finalization
+  for the same table and file field. Uploading alone does not change a record.
+  The installation's `grids.max_file_size_mb` applies.
 
 Writes return the record's ID, revision and state; read the record for its
 values. Refusals keep the API's codes, such as `RECORD_CHANGED`,
 `NUMBER_CHANGED` and `LOCKED`. While the preview is switched off, every call
 finds no base.
+
+The v2 base can own Code under `grids.v2_base`. Its Code account has no
+automatic access to the base. A manager must explicitly grant it **Write** in
+the normal access dialog using its Code handle. That grant can be revoked;
+reactivating Code does not restore it. Each capability call checks the
+account's current access.
+
+Renaming the base updates its Code account's title and keeps its handle and
+grants. Moving the base to trash preserves its Code; the missing owner prevents
+runs while it is in trash. Code may be paused as "owner not found"; after
+restoring the base, someone must activate it again. Permanently purging the
+base reports deletion to Core, which removes its Code and account through the
+normal cleanup process.
 
 ### Control record changes
 

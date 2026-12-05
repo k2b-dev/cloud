@@ -23,7 +23,10 @@ export type SegmentedControlProps = {
   label?: string;
   /** The value cannot be changed now: every value dimmed, the chosen one still shown. */
   disabled?: boolean;
-  /** The values share the whole width in equal parts, such as the kind of account above a sign-in form. */
+  /**
+   * The values fill the whole width, each as wide as its words and the rest shared in equal parts, such as the kind of
+   * account above a sign-in form.
+   */
   wide?: boolean;
 };
 

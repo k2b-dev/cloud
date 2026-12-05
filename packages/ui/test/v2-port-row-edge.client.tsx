@@ -71,6 +71,12 @@ render(
           </div>
           <section class="wf-own" data-port="" data-probe="own">
             <Empty icon="history" text="Nothing happened yet." />
+            {/* who has access, set into the port: flush with its edge, its faces and marks small */}
+            <List label="Flush" flush>
+              <Row avatar={{ name: "Anna Roth" }} lines={["Anna Roth", "Person"]} end="Manage" />
+              <Row mark={{ icon: "users", color: "#7c3aed" }} lines={["Workshop", "Group"]} end="Edit" />
+              <Row avatar={{ name: "Ben Ott" }} lines={["Ben Ott"]} end="View" />
+            </List>
           </section>
         </Canvas>
         <Section title="Automatic columns">

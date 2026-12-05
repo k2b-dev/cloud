@@ -1,0 +1,6 @@
+### Opening a previous Grids file preview on rsql paid one round trip per trigger
+
+- **What happened:** The Grids engine test "a previous file preview gains claim and nonce columns before accepting uploads" ran into Bun's 5 s timeout on rsql on a busy test runner (#5583). After its four modes became separate tests, each mode still took about 1 s alone and up to 5 s with four runs side by side.
+- **Root cause:** `GridsBase.open` upgrades a previous file preview by replacing every file trigger and index. It sent each replacement, and each new table, as its own transaction: 30 round trips of about 20 to 40 ms each on rsql, multiplied on a loaded runner. Only the two `ALTER TABLE` statements need their own transaction, because a competing opener may add the same column at the same time.
+- **Error class:** Idempotent migration steps sent one round trip at a time, where the cost grows with the number of statements and the latency of the store, not with the work.
+- **Guard:** `packages/grids/src/engine/files.suite.ts` counts the writes of the ordinary upgrade and expects 7, on memory and on rsql: the fence, the tables, each column, the replaced triggers and indexes in batches of at most 100 statements, the staged blocks and the version.

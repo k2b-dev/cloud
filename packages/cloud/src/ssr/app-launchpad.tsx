@@ -74,7 +74,14 @@ export function AppLaunchpadProvider(props: AppLaunchpadContext) {
   return <span class="hidden" data-cloud-app-launchpad-provider />;
 }
 
-export function AppLaunchpadButton(props: AppLaunchpadContext & { variant: "rail" | "header" | "title" | "menu"; label?: string }) {
+export function AppLaunchpadButton(
+  props: AppLaunchpadContext & {
+    variant: "rail" | "header" | "title" | "menu";
+    label?: string;
+    /** The title stands for a v2 page's navigation on the phone (`data-k2-host-navigation`); only for `"title"`. */
+    hostsNavigation?: boolean;
+  },
+) {
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
   const action = createBusyAction();
@@ -116,6 +123,8 @@ export function AppLaunchpadButton(props: AppLaunchpadContext & { variant: "rail
         type="button"
         class="layout-header-title-menu"
         aria-haspopup="dialog"
+        // the host's button for a v2 page's navigation: a drawer that closes because this bar took it hands its focus here
+        data-k2-host-navigation-button={props.hostsNavigation ? "" : undefined}
         onClick={open}
         aria-busy={action.busy() ? "true" : undefined}
       >

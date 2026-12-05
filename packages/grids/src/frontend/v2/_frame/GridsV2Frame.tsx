@@ -1,6 +1,19 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
-import { type Action, Button, Canvas, Icon, Menu, type MenuEntry, Nav, type NavGroup, Notice, useLocale, Workspace } from "@k2b/ui/v2";
+import {
+  type Action,
+  Button,
+  Canvas,
+  Icon,
+  Menu,
+  type MenuEntry,
+  Nav,
+  type NavGroup,
+  type NavItem,
+  Notice,
+  useLocale,
+  Workspace,
+} from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
 import type { BaseLink } from "../bases/api";
 import CreateBaseDialog from "../bases/CreateBaseDialog";
@@ -12,9 +25,10 @@ import { v2Paths } from "../paths";
 import { trashMessages } from "../trash/messages";
 import { type BaseLive, followBase } from "./base-live";
 
-/** The `current` of the base's home: its sidebar entry "Übersicht". */
+/** The `current` of the base's home and its settings: its sidebar entry "Übersicht". */
 export const OVERVIEW = "__overview";
 export const TRASH = "__trash";
+export const SQL = "__sql";
 
 export type GridsV2FrameProps = {
   base: Base;
@@ -26,6 +40,12 @@ export type GridsV2FrameProps = {
   primary?: Action;
   /** The head across the main column, for a page whose head is a `Bar` of its own. */
   head?: JSX.Element;
+  /**
+   * The page's "…" in the phone bar, beside its search, for what its head lets go on the phone. A page whose head has
+   * a `Menu hosted` gives its label and entries: the bar's "…" opens that very menu, and the head lets it go. A page
+   * without one gives what the head keeps only on a wide screen (such as the kind of a view); the bar's "…" lists it.
+   */
+  menu?: { label: string; items: readonly MenuEntry[] };
   live?: BaseLive;
   children: JSX.Element;
 };
@@ -84,15 +104,15 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
             })),
           },
         ]),
+  ];
+  // at the foot of the navigation: the base's SQL console above its trash (mockup cloud-dev/grids-v2-gesamt v3)
+  const foot = (): NavItem[] => [
+    { label: t().sqlConsole, icon: "terminal-2", href: v2Paths.sql(props.base.id), current: props.current === SQL },
     {
-      items: [
-        {
-          label: trashMessages.resolve([locale()]).t.trash,
-          icon: "trash",
-          href: v2Paths.trash(props.base.id),
-          current: props.current === TRASH,
-        },
-      ],
+      label: trashMessages.resolve([locale()]).t.trash,
+      icon: "trash",
+      href: v2Paths.trash(props.base.id),
+      current: props.current === TRASH,
     },
   ];
   // what can be made in the base: a table, a Code page (slices 4 and 10 wire them)
@@ -106,7 +126,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
   return (
     <>
       {/* on the phone the base's heading names the group of its home */}
-      <V2WorkspaceNavigation label={props.base.name} groups={groups()} />
+      <V2WorkspaceNavigation label={props.base.name} groups={groups()} foot={foot()} menu={props.menu} />
       <Workspace
         sidebar={
           <>
@@ -154,6 +174,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
               actions={[{ label: t().searchGrids, icon: "search", onClick: search }]}
               primary={{ label: t().newIn({ name: props.base.name }), icon: "plus", items: create() }}
               groups={groups().map((group, index) => (index === 0 ? { ...group, label: undefined } : group))}
+              foot={foot()}
             />
           </>
         }

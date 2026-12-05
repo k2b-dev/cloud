@@ -36,6 +36,7 @@ When the whole place of a main page is empty, failed or opened for the first tim
 - The data loaded, and there is nothing (yet), or nothing that matches the filter.
 - One sentence and one way out; a second, quieter one only when a person often needs it, such as "Ganzes Notizbuch zeigen" after "Filter zurücksetzen".
 - A place that holds nothing because something went wrong or waits, and that cannot be loaded again from there, such as an error page: `tone="bad"` or `tone="warn"` colours its sign. It shows no retry; that is `Failed`.
+- A place that holds the app's own word on what to do instead, such as a task the phone leaves to a computer: `tone="app"` draws the sign as the app's mark, a tinted square in the app's colour. `Pane wideOnly` uses it.
 
 ### Failed
 
@@ -47,7 +48,8 @@ When the whole place of a main page is empty, failed or opened for the first tim
 - Something a person must know or do while the page works on: a device that does not answer, a conflict, a waiting approval.
 - A failed refresh or "load more" beside content that stays: a band with "Erneut versuchen" in `actions`, above the content or after the last row. It stays, also while its retry runs, until a read works, so nothing moves.
 - Set that action's `busy` while retrying. Keep its label and icon unchanged: the shared Button shows progress, keeps its dimensions and keyboard focus, and ignores another press. It sends `aria-busy="true"` without a native `disabled` attribute, including in the server HTML. Report the result in the notice or refreshed content.
-- It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note`, `neutral` or `ai`. `note` is yellow and asks for care. Words to read that are no warning, such as an internal note or a fact about the place, take `neutral`: a grey ground, the line of the page as its edge and a quiet sign.
+- It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note`, `neutral` or `ai`. `note` is yellow and asks for care. Words to read that are no warning, such as an internal note or a fact about the place, take `neutral`: a grey ground, the line of the page as its edge and a quiet sign. The words are one size in every tone: a warning or an error reads as large as a note.
+- A `bad` notice is an alert: assistive technology reads it out at once, for a problem that arrives while a person works. A problem that already stands when the page loads, such as a record in error, takes `announce={false}`: it then reads as a note and is not announced on every visit. "Problem" above is such a notice.
 - With a title, adjacent deeds align with its first line, even when the title or message wraps. Phone deeds below the text keep their place.
 - Without a title, the sign and any deed beside the text align with its first line, including when the message wraps. On the phone, a deed below the text leaves the sign beside the first line. A short band keeps its words vertically centred.
 - In a reading column, such as the summary by AI or an internal note above a conversation, it stands as a card with `inset`: on the text edges, framed all round in its tone over its tint, rounded like a control. A card whose title says what it is, such as an internal note, takes `icon={false}`: its words start at its inner edge. Elsewhere it is a band from edge to edge with a line under it.

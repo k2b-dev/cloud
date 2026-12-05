@@ -9,9 +9,19 @@ export type CalendarEntry = {
   meta: string;
   color: string;
   start: string;
-  end: string;
+  /** Absent when the table chose no end: the entry is a point in time. */
+  end?: string;
+  /** A day without a time (a date field without time): the entry stands for the whole day. */
+  allDay?: boolean;
+  /** The record's revision, which moving the entry names. */
+  revision?: number;
   href: string;
 };
+
+/** How long an entry without an end stands in the week: one hour, so its title has room. */
+export const POINT_MS = 3_600_000;
+/** The end an entry is drawn to: its own, else one hour after its start (a day: the day itself). */
+export const drawnEnd = (entry: CalendarEntry) => entry.end ?? new Date(Date.parse(entry.start) + POINT_MS).toISOString();
 
 /** The day of an entry in the person's time zone, as `YYYY-MM-DD`. */
 export const dayOf = (iso: string, timeZone: string) =>

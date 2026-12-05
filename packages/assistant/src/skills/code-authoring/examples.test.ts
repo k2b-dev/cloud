@@ -357,7 +357,8 @@ test("pages that need no data return html that passes Cloud's quality gate", asy
 }, 60_000);
 
 test("every recipe that writes text into a CSV guards cells as Core does, formulas behind spaces, tabs and a BOM included", async () => {
-  // Core's CSV writer for Code (renderCsv) is the reference; a recipe repeats its rule because Code imports only @sdk.
+  // Core's CSV writer (renderCsv) is the reference. Code may import @sdk, @k2b/stdlib,
+  // @k2b/stdlib/finance and project files; none exports this Core helper, so the recipe repeats its rule.
   const guard = String.raw`/^[\s\uFEFF]*[=+\-@\t\r]/u`;
   expect(await Bun.file(join(packages, "core/src/code/files/capabilities.ts")).text()).toContain(guard);
   const rule = /^[\s\uFEFF]*[=+\-@\t\r]/u;

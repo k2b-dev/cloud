@@ -45,6 +45,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Prose",
     "Canvas",
     "Field.Row",
+    "Field.Beside",
     "Field",
     "Setting",
     "Disclosure",
@@ -115,7 +116,16 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     return /hidden|clip/.test(`${style.overflowX} ${style.overflowY}`) && head.getBoundingClientRect().height === 0;
   };
   const hidden = (element: Element) => options.layout === true && (element.getClientRects().length === 0 || clippedAway(element));
-  const textOf = (element: Element | null | undefined) => clip(element?.textContent ?? "");
+  /** A control's words without what is drawn only (`aria-hidden`) and its keycaps (as `wordsOf` in words.ts). */
+  const wordsOf = (element: Element): string => {
+    const walk = (node: Node): string =>
+      node.nodeType === 3
+        ? (node.textContent ?? "")
+        : node.nodeType === 1 && (node as Element).matches('[aria-hidden="true"], .k2-kbd')
+          ? ""
+          : [...node.childNodes].map(walk).join("");
+    return walk(element);
+  };
   /** Stands directly in the flow of a column, not in a head, a bar or a row. */
   const inFlow = (element: Element) => {
     const parent = parentOf(element);
@@ -149,8 +159,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const word = (element: Element): string => {
     const name = part(element);
     if (name === "Button") {
-      // The label only: an avatar's initials in the button are no part of its name.
-      const label = element.getAttribute("aria-label") ?? textOf(element.querySelector(".k2-btn-label") ?? element);
+      // The label only: an avatar's initials and its keycaps (`Kbd`, a part of its own) are no part of its name.
+      const label = element.getAttribute("aria-label") ?? clip(wordsOf(element.querySelector(".k2-btn-label") ?? element));
       const variant = element.getAttribute("data-variant");
       const busy = element.getAttribute("aria-busy") === "true";
       const disabled = element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true";
@@ -207,6 +217,12 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
           : ((control as HTMLInputElement | null)?.value ?? control?.getAttribute("value"));
       const placeholder = name === "Select" ? shownValue?.textContent : control?.getAttribute("placeholder");
       return `${name}${value ? ` ${quote(value, 40)}` : placeholder ? ` placeholder ${quote(placeholder, 40)}` : " empty"}${element.hasAttribute("data-invalid") ? " invalid" : ""}${element.hasAttribute("data-disabled") ? " disabled" : ""}`;
+    }
+    if (name === "Kbd") {
+      // the keyboard the page names (`<html data-k2-keyboard>`): a shortcut whose caps differ holds both
+      const shown = element.closest('[data-k2-keyboard="apple"]') ? "[data-k2-kbd-apple]" : "[data-k2-kbd-other]";
+      const keys = element.querySelector(shown) ?? element;
+      return `[${clip(keys.querySelector(".k2-kbd-name")?.textContent ?? "", 30)}]`;
     }
     if (name === "CodeInput") {
       const control = element.querySelector("input") as HTMLInputElement | null;
@@ -345,10 +361,19 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
             .filter(inSight)
             .map((chip) => `[${chip.getAttribute("data-status") ? `${chip.getAttribute("data-status")} ` : ""}${quote(chip.textContent)}]`);
           const select = element.querySelector(".k2-mark, [data-k2-mark]") ? " select-all" : "";
+          // the deeds of its shortcuts, without the keycaps: StatusRow "15 Kategorien" · keys "Wählen", "Übernehmen"
+          const keys = [...element.querySelectorAll(".k2-status-key")].map((key) =>
+            quote(
+              [...key.childNodes]
+                .filter((node) => node.nodeType === 3)
+                .map((node) => node.textContent)
+                .join(""),
+            ),
+          );
           if (element.hasAttribute("data-selecting")) return `StatusRow selecting ${quote(lead)}: ${end ? words(end).join(" ") : ""}`;
           // the state the statement's sign shows: StatusRow warn "2 Quellen brauchen dich"
           const sign = element.querySelector(".k2-status-sign")?.getAttribute("data-status");
-          return `StatusRow ${sign ? `${sign} ` : ""}${quote(lead)}${marks.length ? ` ${marks.join(" ")}` : ""}${facts.length ? ` · ${facts.join(" · ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
+          return `StatusRow ${sign ? `${sign} ` : ""}${quote(lead)}${marks.length ? ` ${marks.join(" ")}` : ""}${facts.length ? ` · ${facts.join(" · ")}` : ""}${keys.length ? ` · keys ${keys.join(", ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
         }
         const startWords = start ? words(start) : [];
         const endWords = end ? words(end) : [];
@@ -493,6 +518,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       }
       case "Field.Row":
         return "Field.Row";
+      case "Field.Beside":
+        return "Field.Beside";
       case "Disclosure": {
         const head = element.querySelector(":scope > .k2-disc-head");
         return `Disclosure ${quote(head?.textContent)} ${head?.getAttribute("aria-expanded") === "true" ? "open" : "closed"}`;

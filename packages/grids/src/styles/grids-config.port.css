@@ -309,16 +309,34 @@
   display: grid;
   grid-template-columns: 118px minmax(0, 1fr);
   gap: 8px 12px;
-  align-items: center;
+  align-items: start;
   padding: 6px 0;
 }
 .gv-ef > * {
   min-width: 0;
 }
+/* the label stands on the line of the control's first row (a control's height), also beside a control of many rows */
 .gv-ef-l {
+  display: flex;
+  align-items: center;
+  min-height: var(--k2-h-control);
   overflow-wrap: anywhere;
   font-size: 12.5px;
   color: var(--k2-n600);
+}
+
+/* the colours of a field's choices: one line per choice, its chip and the button that opens the palette */
+.gv-ef-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gv-ef-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 .gv-suffix {
   color: var(--k2-n500);
@@ -414,7 +432,9 @@
   .gv-tabs {
     margin-top: 12px;
   }
+  /* the fade sits at the head's end, not the tabs' own: tabs that fit end before it, only tabs that scroll fade */
   .gv-tabs nav {
+    flex: 1;
     gap: 20px;
     -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent);
     mask-image: linear-gradient(90deg, #000 85%, transparent);

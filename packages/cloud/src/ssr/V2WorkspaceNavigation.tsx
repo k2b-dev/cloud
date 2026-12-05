@@ -1,6 +1,15 @@
 import { type AppWorkspaceSidebarSwitcherProps, createNavigation, type NavigationItem } from "@k2b/ui";
-import type { MenuEntry, NavGroup, NavItem, NavTree, NavTreeNode, OnNavigate } from "@k2b/ui/v2";
-import { type Accessor, createMemo, getOwner, runWithOwner } from "solid-js";
+import {
+  type HostedMenu,
+  hostedMenus,
+  type MenuEntry,
+  type NavGroup,
+  type NavItem,
+  type NavTree,
+  type NavTreeNode,
+  type OnNavigate,
+} from "@k2b/ui/v2";
+import { type Accessor, createMemo, getOwner, onMount, runWithOwner } from "solid-js";
 import { useShellData } from "./shell-data";
 import WorkspaceNavigationProvider from "./WorkspaceNavigationProvider";
 import { holdsCurrent, type PageMenu } from "./workspace-navigation";
@@ -164,6 +173,13 @@ export type V2WorkspaceNavigationProps = {
   search?: NavItem;
 };
 
+/** The island an element stands in (the nearest one: an island inside another is its own), or the page outside any. */
+const islandOf = (element: Element): Element => element.closest("solid-island, solid-client") ?? element.ownerDocument.body;
+
+/** The hosted "…" of the page's own island; one in an island nested in it belongs to that island, not to the page. */
+export const islandMenu = (menus: readonly HostedMenu[], island: Element | undefined): HostedMenu | undefined =>
+  island ? menus.find((menu) => islandOf(menu.trigger) === island) : undefined;
+
 /**
  * A v2 page's sidebar in the shell's phone menu. On the phone a v2 `Workspace` puts its sidebar away; with this beside
  * it, the phone bar's title becomes the menu "Name ⌄" and lists the same entries, and a tap opens each entry the way
@@ -195,13 +211,25 @@ export default function V2WorkspaceNavigation(props: V2WorkspaceNavigationProps)
     },
     onAction: (action) => tree().click.get(action)?.(),
   });
+  // the page's island, once this navigation is the one the shell shows: only a hosted "…" of it opens from the bar
+  let island: Element | undefined;
   // the page's menu is a few entries: made with the page, apart from the navigation's tree, which waits for its menu
   const menu = createMemo((): PageMenu | undefined => {
     const own = props.menu;
     if (!own) return;
     const click = new Map<string, () => void>();
     const items = menuDeeds(click)(own.items, "page");
-    return { label: own.label, items, run: (action) => click.get(action)?.() };
+    // the head's hosted "…" itself opens from the bar, with every entry as the head holds it
+    const open = (anchor: HTMLElement) => {
+      return islandMenu(hostedMenus(), island)?.open(anchor);
+    };
+    return { label: own.label, items, open, run: (action) => click.get(action)?.() };
   });
-  return <WorkspaceNavigationProvider navigation={navigation} label={props.label} entries={SNAPSHOT_ENTRIES} menu={menu} />;
+  const provided = <WorkspaceNavigationProvider navigation={navigation} label={props.label} entries={SNAPSHOT_ENTRIES} menu={menu} />;
+  // after the provider's own mount, which tells the shell which navigation it shows
+  onMount(() => {
+    const shown = window.__cloudWorkspaceNavigation;
+    if (shown?.navigation === navigation) island = islandOf(shown.owner);
+  });
+  return provided;
 }
