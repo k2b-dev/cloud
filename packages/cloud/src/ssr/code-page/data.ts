@@ -4,9 +4,9 @@ import type { CapabilityClientResult, CapabilityInvocation } from "../../capabil
 import { type CodeOutputWindow, CodeOutputWindowSchema } from "../../code/output";
 import type { SecretSchema } from "../../code/secret-metadata";
 import type { CloudResourceRef } from "../../contracts/capabilities";
-import type { CodeOwnerAccount } from "../../contracts/code-owner-account";
 import { CODE_BRIDGE_REFUSAL_KINDS, type CodeBridgeRefusalKind } from "../../contracts/code-call";
 import { CodeInternetOriginsSchema } from "../../contracts/code-internet";
+import type { CodeOwnerAccount } from "../../contracts/code-owner-account";
 import type { CodeActivityReadModel, CodeRunReadModel, CodeVersionReadModel } from "../../contracts/code-read-model";
 import { type CodePageLinks, CodePageLinksSchema } from "../../contracts/code-routes";
 import type { SecretPerson } from "../../shared/code-people";
