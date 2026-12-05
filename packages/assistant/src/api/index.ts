@@ -67,14 +67,16 @@ const app = new Hono<AuthContext>()
         getTimeZone(c),
         c.req.valid("query").cursor,
       );
-      return c.json(page);
+      return respond(c, ok(page));
     } catch (error) {
-      const status = error instanceof CodeOverviewError && (error.status === 400 || error.status === 429) ? error.status : 503;
-      return c.json({ message: "Code you manage could not be loaded. Try again." }, status);
+      // Core's overview names a bad cursor and its rate limit; anything else is "not now", and the list offers to retry.
+      if (error instanceof CodeOverviewError && error.status === 400) return respond(c, fail(err.badInput("Invalid cursor")));
+      if (error instanceof CodeOverviewError && error.status === 429) return respond(c, fail(err.tooManyRequests()));
+      return respond(c, fail(err.unavailable("Code you manage could not be loaded. Try again.")));
     }
   })
   .post("/code-list/stats", v("json", z.object({ codeIds: z.array(z.string().min(1).max(64)).min(1).max(50) })), async (c) =>
-    c.json(await loadCodeStats(openQuestionsCaller(c), c.req.valid("json").codeIds, getTimeZone(c))),
+    respond(c, ok(await loadCodeStats(openQuestionsCaller(c), c.req.valid("json").codeIds, getTimeZone(c)))),
   )
   .get("/workspace/sidebar", async (c) => {
     const user = actorUser(c);
