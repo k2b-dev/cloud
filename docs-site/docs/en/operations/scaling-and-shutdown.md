@@ -29,11 +29,6 @@ make one fresh lookup and one attempt at a different address. POST, PATCH,
 streamed uploads, peer resets, timeouts and HTTP error responses are not
 retried. Existing request deadlines cover both attempts.
 
-For ten seconds after a refused or unreachable connect, subsequent requests
-prefer another address when DNS supplies one. This covers the brief interval
-when Docker DNS still lists a stopped container while its network detaches.
-A service with only one returned address can reconnect there immediately.
-
 ## Known limits during replica replacement
 
 Fresh resolution removes the runtime cache delay, but Docker DNS can briefly
@@ -46,9 +41,8 @@ a nine-second cache outage before the fix. After the fix, an instrumented
 three-switch series measured 1/0/1 failed probes, each at the two-second client
 deadline, while other probes continued succeeding. Both failures started after
 container termination but before Docker stop completed; that interval measured
-203/301/265 ms. The gateway therefore remembers its latest refused address briefly. A first
-connection that stalls without an earlier refusal can still fail; work already
-accepted by a stopping process also needs draining.
+203/301/265 ms. A short preference for another address after a refusal is
+[tracked separately](https://github.com/k2b-dev/cloud/issues/5752).
 
 Publish only ready replicas in service DNS and remove retiring addresses
 before stopping them. Drain accepted work before termination: a request that
