@@ -367,8 +367,13 @@ and chats, settings, files, Projects, memories, Skills and saved "always
 allow" answers are untouched.
 
 - **Code** (`/app/assistant?code=1`) lists the person's own
-  Code projects: one row per Code with its schedule, state, last run and pages.
-  The sidebar shows the entry only when `core.code.list` with the person as
+  Code projects: one row per Code with its schedule, state, last run, runs of
+  the last 30 days and pages. A second group, **Other Code you manage**, lists
+  Code of places the person manages (Core's `codeOverview.managed` read) with
+  the place's app mark and name, and each row opens that place's Code page. A
+  Code shows **Failed** with Core's reason when its newest run failed. When
+  some places do not answer, the group says so and offers to read again; the
+  person's own Code stays visible. The sidebar shows the entry only when `core.code.list` with the person as
   owner returns an item; when Core cannot answer, the entry stays so the list
   can show its error with a retry. Without Code, two example sentences start a
   chat with Gustav. Each Code opens as a project at
