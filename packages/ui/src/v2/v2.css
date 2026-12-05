@@ -12126,6 +12126,41 @@
   font: var(--k2-t-row);
   font-weight: 500;
 }
+/* a kept toast's close button: a square as tall as the text button beside it, 4 px from it as a text button's own
+   sign and words stand */
+.k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] {
+  width: var(--k2-h-control-small);
+  margin-inline-start: -8px;
+}
+.k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] > .k2-icon {
+  font-size: 16px;
+}
+/* With a coarse pointer a toast's buttons take 44 px areas that never cover each other: each reaches 8 px above and
+   below its 28 px frame (the 44 px toast's own edges). Close stands 30 px wide and 12 px after the text button; its area
+   reaches to the middle of those 12 px and over the toast's 8 px end, 6 + 30 + 8 = 44 px. The text button's area takes
+   the other half of the gap, or the toast's end where it stands last. Sides are logical, as in a row's end. An area
+   is drawn from the button's padding edge, inside its 1 px border, so each inset is 1 px more than the room it takes. */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-toast > .k2-btn {
+    position: relative;
+  }
+  .k2-ui .k2-toast > .k2-btn::after {
+    content: "";
+    position: absolute;
+    inset-block: -9px;
+    inset-inline: 0 -9px;
+  }
+  .k2-ui .k2-toast > .k2-btn:not(:last-child)::after {
+    inset-inline-end: -7px;
+  }
+  .k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] {
+    width: 30px;
+    margin-inline-start: 0;
+  }
+  .k2-ui .k2-toast > .k2-btn[data-icon-only]::after {
+    inset-inline-start: -7px;
+  }
+}
 
 /* The name of an open object in its pane's head (PaneName): the place shows what it holds ("4 von 12") while the
    object's head is in sight, then the name in the weight of a title; both stand in one place, so nothing moves. */
