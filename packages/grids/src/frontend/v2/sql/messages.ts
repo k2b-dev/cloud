@@ -151,7 +151,7 @@ export const sqlMessages = i18n.define({
       readOnlyText: ({ base, tables }: { base: string; tables: number }) =>
         `Whoever may see ${base} may read here; changing is never possible here. The console reads the ${tables === 1 ? "1 table" : `${tables} tables`}, without trash and history.`,
       savedEmptyTitle: "Nothing saved yet",
-      savedEmptyText: "“More actions” → “Save” beside “Run” keeps the query in the editor.",
+      savedEmptyText: "Saved queries appear here. “Save” is in the menu beside “Run”.",
       savedOnlyYou: "Only for you",
       savedMeta: ({ when, rows }: { when: string; rows: number | null }) => (rows === null ? when : `${when} · ${rowsEn(rows)}`),
       justSaved: "just saved",
@@ -235,7 +235,7 @@ export const sqlMessages = i18n.define({
       readOnlyText: ({ base, tables }: { base: string; tables: number }) =>
         `Wer ${base} sehen darf, darf hier lesen; ändern geht hier nie. Die Konsole liest die ${tables === 1 ? "1 Tabelle" : `${tables} Tabellen`}, ohne Papierkorb und Verlauf.`,
       savedEmptyTitle: "Noch nichts gemerkt",
-      savedEmptyText: "„Weitere Aktionen“ → „Merken“ neben „Ausführen“ behält die Abfrage im Editor.",
+      savedEmptyText: "Gemerkte Abfragen erscheinen hier. „Merken“ steht im Menü neben „Ausführen“.",
       savedOnlyYou: "Nur für dich",
       savedMeta: ({ when, rows }: { when: string; rows: number | null }) => (rows === null ? when : `${when} · ${rowsDe(rows)}`),
       justSaved: "gerade gemerkt",
