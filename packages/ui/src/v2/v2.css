@@ -1625,9 +1625,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The target grows into the surrounding air, leaving the approved line boxes unchanged; a value held unseen under a
-   refresh's bar (`.k2-held`, no box of its own) keeps the same limit. */
-.k2-ui .k2-figure > dd > b:has(> .k2-number-link, > .k2-held > .k2-number-link) {
+/* The target grows into the surrounding air, leaving the approved line boxes unchanged; it stands in the value's place
+   (`.k2-held`, no box of its own), also unseen under a refresh's bar. */
+.k2-ui .k2-figure > dd > b:has(> .k2-held > .k2-number-link) {
   min-width: 0;
   max-width: 100%;
 }
@@ -4370,6 +4370,21 @@
 .k2-ui .k2-group-row > .k2-group-row-meta {
   font-weight: 400;
   color: var(--k2-subtle);
+}
+/* A group head kept while its rows load again belongs to the old result: its words, count and action keep their
+   place unseen and out of reach, under one bar as wide as they are, so nothing moves and nothing old is read. A
+   table with a grid keeps the head sticky; the bar starts on its text edge. */
+.k2-ui .k2-group-row[data-held] {
+  position: relative;
+  visibility: hidden;
+}
+.k2-ui .k2-group-row[data-held] > .k2-skel[data-over] {
+  visibility: visible;
+  inset-inline: 0;
+  width: auto;
+}
+.k2-ui .k2-table[data-grid] tr[data-group] > td > .k2-group-row[data-held] > .k2-skel[data-over] {
+  inset-inline: var(--k2-edge);
 }
 .k2-ui .k2-table[data-grid] td .k2-av {
   width: 20px;
@@ -14133,10 +14148,13 @@
 .k2-ui .k2-facts[data-inline] .k2-skel {
   width: 48px;
 }
-/* A value that is there while a newer one comes keeps its exact room, unseen (its lines, chips and wrapping), and the
-   bar lies over its first line, so nothing moves when the newer one comes. */
+/* A value stands in one place whether it is loading or not (HeldValue, #5710); the place has no box of its own. While
+   a newer one comes it keeps its exact room, unseen (its lines, chips and wrapping), and the bar lies over its first
+   line, so nothing moves when the newer one comes. */
 .k2-ui .k2-held {
   display: contents;
+}
+.k2-ui .k2-held[aria-hidden="true"] {
   visibility: hidden;
 }
 .k2-ui :is(.k2-fact-value, .k2-cell-value, .k2-cell-meta):has(> .k2-skel[data-over]) {

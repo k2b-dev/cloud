@@ -697,7 +697,7 @@ inside the sandboxed message frame do not count.
 
 `mailbox-switch` uses the same end state for a full document load and an
 in-place workspace fetch. It uses the load probe's existing runtime mount
-signal, so SSR rows cannot finish the timer before MailWorkspace mounts;
+signal, so SSR rows cannot finish the timer before the Mail workspace mounts;
 an already mounted workspace also works when switching in place. The watch
 persists in sessionStorage and the probe runs in the destination document.
 

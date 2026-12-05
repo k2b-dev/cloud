@@ -42,7 +42,7 @@ import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderRows, PlaceholderValue } from "./states";
+import { Empty, type EmptyProps, HeldValue, Loading, LoadingStatus, PlaceholderRows } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -348,9 +348,7 @@ export const Facts = (props: FactsProps) => {
                 )}
               </Show>
               <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
-                <Show when={!props.loading} fallback={<PlaceholderValue>{item.value}</PlaceholderValue>}>
-                  {item.value}
-                </Show>
+                <HeldValue loading={props.loading}>{item.value}</HeldValue>
                 <Show when={item.hint}>
                   <small>{item.hint}</small>
                 </Show>
@@ -2961,12 +2959,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
                       >
                         <td colSpan={span()}>
-                          <span class="k2-group-row">
+                          {/* while the rows load again the head is the old result's: its place stays, its words go
+                              under a bar and out of reach */}
+                          <span class="k2-group-row" data-held={retainingGroups() ? "" : undefined}>
                             {item.group.head()}
                             <Show when={item.group.meta}>
                               <span class="k2-group-row-meta">{item.group.meta}</span>
                             </Show>
                             <Show when={item.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
+                            <Show when={retainingGroups()}>
+                              <span class="k2-skel" data-over="" aria-hidden="true" />
+                            </Show>
                           </span>
                         </td>
                       </tr>
@@ -3252,12 +3255,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-group={virtualized() ? "" : undefined}
                               data-virtual-index={virtualized() ? phonePositions().get(item) : undefined}
                             >
-                              <div class="k2-bar-start k2-group-row">
+                              <div class="k2-bar-start k2-group-row" data-held={retainingGroups() ? "" : undefined}>
                                 {item.group.head()}
                                 <Show when={item.group.count ?? item.group.meta}>
                                   <span class="k2-t-meta">{item.group.count ?? item.group.meta}</span>
                                 </Show>
                                 <Show when={item.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
+                                <Show when={retainingGroups()}>
+                                  <span class="k2-skel" data-over="" aria-hidden="true" />
+                                </Show>
                               </div>
                             </div>
                           ) : "detail" in item ? (

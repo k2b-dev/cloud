@@ -68,7 +68,7 @@ test.skipIf(isServer)("creating sends the value once, without an idempotency key
     page.button("Create secret").click();
     await tick();
     page.type("Name", "LAGER_TOKEN");
-    page.type("Only send to address", "https://api.lager-beispiel.de/");
+    page.type("Only send to URL", "https://api.lager-beispiel.de/");
     page.type("Path starts with", "/v2/");
     page.type("Header", "Authorization");
     page.type("Value", privateValue);
@@ -109,18 +109,18 @@ test.skipIf(isServer)("this Cloud's own address is refused before any value leav
     page.button("Create secret").click();
     await tick();
     page.type("Name", "LAGER_TOKEN");
-    page.type("Only send to address", "https://cloud.moebel-beispiel.de");
+    page.type("Only send to URL", "https://cloud.moebel-beispiel.de");
     page.type("Value", privateValue);
     page.button("Create and submit").click();
     await tick();
     await tick();
     expect(invoke).not.toHaveBeenCalled();
     expect(JSON.stringify(fetchSpy.mock.calls)).not.toContain(privateValue);
-    expect(page.dom.document.body.textContent).toContain("This Cloud's own addresses are not allowed.");
+    expect(page.dom.document.body.textContent).toContain("This Cloud's own URLs are not allowed.");
     expect((page.button("Create and submit") as HTMLButtonElement).disabled).toBe(true);
     // The person typed it and nothing was sent, so correcting the address does not lose it.
     expect(page.field("Value").value).toBe(privateValue);
-    page.type("Only send to address", "https://api.lager-beispiel.de");
+    page.type("Only send to URL", "https://api.lager-beispiel.de");
     expect((page.button("Create and submit") as HTMLButtonElement).disabled).toBe(false);
     page.button("Cancel").click();
     await tick();
