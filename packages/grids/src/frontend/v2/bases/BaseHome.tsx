@@ -3,6 +3,7 @@ import { Canvas, Dialog, type MenuEntry, Pane, useLocale, useToast } from "@k2b/
 import { createSignal } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import { GRIDS_V2_BASE, v2Paths } from "../paths";
+import type { ImportAsked } from "../transfer/ImportFlow";
 import { type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHomeDrawing from "./BaseHome.port";
 import type { NewBaseAsked } from "./CreateBaseDialog";
@@ -25,6 +26,8 @@ export type BaseHomeProps = {
   create?: boolean;
   /** The address asks for a new base (`?new=base`, the switcher's "Neue Base"): its dialog opens with the page. */
   newBase?: NewBaseAsked;
+  /** The address names an import (`?import=<id>`, from "Aus einer Datei"): its dialog opens with the page. */
+  importing?: ImportAsked;
   liveCursor?: string;
   since?: string;
 };
@@ -101,6 +104,7 @@ export default function BaseHome(props: BaseHomeProps) {
       base={frameBase(base(), t().tables)}
       bases={props.bases}
       newBase={props.newBase}
+      importing={props.importing}
       live={
         props.liveCursor === undefined
           ? undefined

@@ -1,7 +1,10 @@
 import { i18n } from "@k2b/stdlib";
 import { useLocale } from "../intl/locale";
 
-/** The name of a password's eye (Input `reveal`), apart from the control messages, so a plain Input carries no catalog. */
+/**
+ * The name of a password's eye (Input `reveal`), apart from the control messages: every Input carries this one word in
+ * two languages, not the whole control catalog.
+ */
 const revealMessages = i18n.define({
   baseLocale: "en",
   messages: {

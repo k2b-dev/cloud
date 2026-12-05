@@ -84,6 +84,21 @@ fixed December 2026 dates and one small illustrative PDF, stored in the base thr
 ordinary file writes. The PDF is marked as an example and is not a real receipt.
 The template installs no camera or AI capture page, DATEV export, Code or automation.
 
+## Contacts and deals template
+
+`crm` creates Companies, Contacts, Deals and Activities. Contact email addresses
+are unique when supplied. Deals link to a company and optional contact and keep
+a phase, EUR value, probability in percent, weighted value and closing date.
+Probability must be between 0 and 100 percent, inclusive. The weighted value is
+the value multiplied by the probability divided by 100, rounded to cents.
+Activities may link to deals or contacts and have a date and time.
+
+The saved views are a deal board grouped by phase, an activity calendar and a
+deal table. The board sums weighted values per phase. The base has an orange
+users sign. Optional examples contain two companies, two contacts, three
+deals and two activities, using fixed December 2026 dates and invented addresses
+at `example.invalid`. No pipeline report, Code page or automation is installed.
+
 ## Inventory template
 
 `inventar` creates Items, Movements and Loans. Items have a name, optional photo,

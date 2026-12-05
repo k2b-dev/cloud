@@ -252,9 +252,8 @@ function RunDetail(props: { data: CodePageData; state: CodePageReady; detail: Co
           <span class="cp-sp" />
           <Show when={failedRun(run()) && props.state.permission === "editor" && props.data.editor}>
             {(panel) => (
-              // Secondary: the head's "Edit with Gustav" stays the page's one primary action. k2b-ui gap: v2 Button has no quiet AI
-              // variant (plum sign and words, no fill), which this action would take.
-              <Button icon="sparkles" onClick={() => openPanel(panel().provider)}>
+              // the assistant's deed (mockup `btn ai`): plum, beside the head's "Edit with Gustav", the page's one primary action
+              <Button variant="ai" icon="sparkles" onClick={() => openPanel(panel().provider)}>
                 {v().clarifyWith({ name: panel().label })}
               </Button>
             )}

@@ -169,8 +169,8 @@ const scaled = (field: Field, value: number | undefined) => {
 /** Days of a moment field reach to the end of the last day. */
 const END_OF_DAY = "T~";
 
-/** The list state as the records API's page query; the offset is the page's first record. */
-export const pageQueryOf = (table: ViewTable, state: TableListState, offset = 0, limit?: number): PageQuery => {
+/** The list state as the records API's page query: its first page; a next page adds the cursor (`after`). */
+export const pageQueryOf = (table: ViewTable, state: TableListState): PageQuery => {
   const filters: PageFilter[] = [];
   for (const [code, value] of Object.entries(state.filters)) {
     if (value === undefined) continue;
@@ -205,7 +205,5 @@ export const pageQueryOf = (table: ViewTable, state: TableListState, offset = 0,
     ...(state.search ? { search: state.search } : {}),
     sort: { field: nameOf(state.sort.field), direction: state.sort.direction },
     ...(state.group ? { group: nameOf(state.group) } : {}),
-    ...(offset ? { offset } : {}),
-    ...(limit ? { limit } : {}),
   };
 };

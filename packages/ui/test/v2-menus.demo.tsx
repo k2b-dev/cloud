@@ -202,7 +202,7 @@ export function Demo() {
           <List label="Offene Aufträge">
             <For each={orders}>
               {(order) => (
-                <Menu.Context items={rowMenu(order.id)}>
+                <Menu.Context items={rowMenu(order.id)} title="Auftrag bearbeiten" label={order.title}>
                   <Row
                     lines={[order.title, order.customer]}
                     icon="hammer"

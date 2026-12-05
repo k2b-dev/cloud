@@ -63,7 +63,8 @@ export type FieldIds = {
    */
   named: (focus: () => void) => void;
 };
-const FieldContext = createContext<FieldIds>();
+/** The field around a control (internal to v2): a `Field`, or a cell of a `RowBox` that names its control the same way. */
+export const FieldContext = createContext<FieldIds>();
 
 export type FieldProps = {
   /** The question above the control; omit it when the control names itself, such as a consent Check. */
@@ -355,7 +356,8 @@ type InputBase = {
   /**
    * With `type="password"`: an eye at the end that shows the value as text and hides it again. It keeps its name
    * ("Show password") and tells with `aria-pressed` whether the value shows; while it shows, the browser checks no
-   * spelling, so the value goes to no spelling service. Each field starts hidden.
+   * spelling, so the value goes to no spelling service, and no keyboard corrects or capitalises it, also in a form that
+   * asks for autocorrect. Each field starts hidden.
    */
   reveal?: boolean;
   /** A text of several lines: it shows `rows` lines at least and grows with its words up to ten lines, then scrolls. */
@@ -575,7 +577,8 @@ export const Input = (incoming: InputProps) => {
     autocomplete: props.autocomplete,
     maxlength: props.maxLength,
     inputmode: props.inputMode,
-    // a password shown as text is no text to check: the browser would send it to its spelling service
+    // a password shown as text is no text to check, correct or capitalise: the browser would send it to its spelling
+    // service, and a phone's keyboard (or a form's `autocorrect="on"`) would change it as it is typed
     spellcheck: revealed()
       ? ("false" as const)
       : props.spellcheck === undefined
@@ -584,6 +587,7 @@ export const Input = (incoming: InputProps) => {
           ? ("true" as const)
           : ("false" as const),
     autocapitalize: revealed() ? ("off" as const) : props.autocapitalize,
+    autocorrect: revealed() ? ("off" as const) : undefined,
   });
   // a search sent to the server is its own GET form, with the same class and marks, so every rule of a head holds
   const send = () => (props.type === "search" ? props.send : undefined);

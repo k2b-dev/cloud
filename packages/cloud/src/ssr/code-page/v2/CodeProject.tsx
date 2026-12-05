@@ -10,7 +10,6 @@ import { openActivationDialog, switchOnReady } from "../CodeActivation";
 import { missingCodeChat } from "../CodeChatBinding";
 import { runItems } from "../CodeLaunch";
 import { createCodeLive } from "../CodeLiveStrip";
-import { CodeVersions } from "../CodeVersions";
 import { followCodeRuns } from "../code-live";
 import type { CodeChatBinding, CodePageData, CodePageReady, CodePageTab } from "../data";
 import { type PageText, personal, usePageText, withQuery } from "../page-kit";
@@ -22,7 +21,7 @@ import { type CodeProjectAccess, CodeProjectRights } from "./CodeProjectRights";
 import { CodeProjectRoutes, codeRoutes } from "./CodeProjectRoutes";
 import { CodeProjectRuns } from "./CodeProjectRuns";
 import { type CodeProjectMessages, codeProjectMessages } from "./messages";
-import { copyText, Empty } from "./parts";
+import { copyText, dayTime, Empty } from "./parts";
 import { codeRightsMessages } from "./rights-messages";
 
 export type { CodeProjectAccess, CodeProjectAccessRequest } from "./CodeProjectRights";
@@ -299,7 +298,13 @@ function Ready(props: {
     const stop = followCodeRuns(
       state().code.id,
       (event) => {
-        live.feed.run({ id: event.runId, state: event.state, createdAt: event.at });
+        // A run the page did not load is placed by its automation and creation time (older events lack both).
+        live.feed.run({
+          id: event.runId,
+          state: event.state,
+          createdAt: event.createdAt ?? event.at,
+          ...(event.entrypoint ? { entrypoint: event.entrypoint } : {}),
+        });
         // The open run ended: its calls and output are read again with the page.
         if (props.state.run?.run.id === event.runId && ["succeeded", "failed", "cancelled", "skipped"].includes(event.state))
           void refreshCurrentPath();
@@ -456,14 +461,15 @@ function Ready(props: {
         <Match when={props.data.tab === "routes"}>
           <CodeProjectRoutes state={state()} text={props.text} />
         </Match>
-        <Match when={props.data.tab === "code"}>
-          <CodeProjectFiles data={props.data} state={state()} text={props.text} />
-        </Match>
-        {/* waits for P3: versions move into the switcher of Files; the address keeps opening them. */}
-        <Match when={props.data.tab === "versions"}>
-          <div class="cp-legacy">
-            <CodeVersions data={props.data} state={state()} text={props.text} onActivate={activate} />
-          </div>
+        {/* All versions live in the switcher of Files; the old address `?tab=versions` opens them there. */}
+        <Match when={props.data.tab === "code" || props.data.tab === "versions"}>
+          <CodeProjectFiles
+            data={props.data}
+            state={state()}
+            text={props.text}
+            versions={props.data.tab === "versions"}
+            onActivate={activate}
+          />
         </Match>
         <Match when={props.data.tab === "rights" || props.data.tab === "secrets"}>
           <CodeProjectRights data={props.data} state={state()} text={props.text} access={props.access} onActivate={activate} />
@@ -512,11 +518,7 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
     return { count: known.count + fresh.length, latest: { id: newest.id, createdAt: newest.createdAt } };
   };
   // "heute 8:00", "gestern 8:00", "02.12. 8:00": as the mockup writes the newest failure.
-  const when = (iso: string) => {
-    const yesterday = props.text.day(new Date(Date.parse(props.data.dates.now) - 86_400_000).toISOString());
-    const day = props.text.today(iso) ? v().chartToday : props.text.day(iso) === yesterday ? v().yesterday : props.text.day(iso);
-    return `${day} ${props.text.time(iso)}`;
-  };
+  const when = (iso: string) => dayTime(iso, props.data.dates.now, props.text);
   return (
     <dl class="cp-facts">
       <div>

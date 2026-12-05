@@ -675,10 +675,8 @@
   font-weight: 500;
   line-height: 14px;
 }
-.sp-cal-pd.sp-cal-out > b {
-  color: var(--k2-n400);
-}
-.sp-cal-pd.sp-cal-past > b {
+/* Days outside the month and past days share one quiet tone that still reads at 4.5:1, as in the approved v7 strip. */
+.sp-cal-pd:is(.sp-cal-out, .sp-cal-past) > b {
   color: var(--k2-n500);
 }
 .sp-cal-pd.sp-cal-today > b {

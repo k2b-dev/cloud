@@ -65,7 +65,7 @@ export default function ItemRow(props: ItemRowProps) {
       const view = {
         leaving: props.leaving,
         isListed: props.isListed,
-        refreshFailed: () => props.retryToast(t.listRefreshFailed, t.retry, refreshList),
+        refreshFailed: () => props.retryToast(t.listRefreshFailed, refreshList),
         toast: props.toast,
       };
       void showCompletion(change, view, t).then(() => setTicked(null));
@@ -73,7 +73,7 @@ export default function ItemRow(props: ItemRowProps) {
     onError: (err, context) => {
       setTicked(null);
       props.leaving.release(props.item.id);
-      props.retryToast(err.message, t.retry, () => context && void tick(context.completed, context.claim));
+      props.retryToast(err.message, () => context && void tick(context.completed, context.claim));
     },
   });
   const tick = (completed: boolean, claim: ClaimFields) => {
@@ -93,7 +93,7 @@ export default function ItemRow(props: ItemRowProps) {
     if (claim) await tick(completed, claim);
     else setTicked(null);
   };
-  const refreshList = (): void => void invalidateSpacesData().catch(() => props.retryToast(t.listRefreshFailed, t.retry, refreshList));
+  const refreshList = (): void => void invalidateSpacesData().catch(() => props.retryToast(t.listRefreshFailed, refreshList));
   const isCompleted = () => ticked() ?? props.leaving.completed(props.item.id) ?? !!props.item.completedAt;
   /** A change of the task or its Undo runs: a held row that offers no Undo has one under way. */
   const busy = () =>
@@ -218,7 +218,7 @@ export default function ItemRow(props: ItemRowProps) {
       await claimTask({ spaceId: props.spaceId, itemId: props.item.id }, t);
       await invalidateSpacesData();
     } catch (error) {
-      props.retryToast(error instanceof Error ? error.message : t.claimFailed, t.retry, () => void claim());
+      props.retryToast(error instanceof Error ? error.message : t.claimFailed, () => void claim());
     }
   };
   const canTick = () => !isEvent() && props.canWrite && !blocked();
@@ -245,7 +245,7 @@ export default function ItemRow(props: ItemRowProps) {
       setDueDay("");
       await invalidateSpacesData();
     } catch (error) {
-      props.retryToast(error instanceof Error ? error.message : t.updateItemFailed, t.retry, () => void saveDue(day));
+      props.retryToast(error instanceof Error ? error.message : t.updateItemFailed, () => void saveDue(day));
     }
   };
   return (
