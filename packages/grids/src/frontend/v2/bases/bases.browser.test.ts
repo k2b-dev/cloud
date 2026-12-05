@@ -3,6 +3,7 @@ import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import { BASE_CREATE_MS, BASE_CREATE_WAIT_MS } from "../../../v2/create-budget";
 import { EMPTY_BASE, FIXTURE_NOW, WERKSTATT_ACCESS, WERKSTATT_BASE, WERKSTATT_RETENTION } from "../_fixtures/bases";
+import { templatesFixture } from "../_fixtures/templates";
 import {
   axeViolations,
   buildV2Browser,
@@ -797,14 +798,10 @@ describe("Grids v2 › bases", () => {
       try {
         const calls = await api(tab, () => ({ json: EMPTY_BASE }));
         const cards = tab.getByRole("list", { name: "Wege zum Start" }).getByRole("button");
+        // the empty base, then every template in the order the page gets them
         expect((await cards.allInnerTexts()).map((text) => text.split("\n")[0])).toEqual([
           "Leere Base",
-          "Rechnungen",
-          "Inventar",
-          "Belege",
-          "Termine",
-          "Projekte",
-          "Kontakte und Deals",
+          ...templatesFixture.map((template) => template.title),
         ]);
         await shoot(tab, `bases-start-templates-light-${view.name}`);
         await tab.getByRole("button", { name: "Inventar" }).click();
