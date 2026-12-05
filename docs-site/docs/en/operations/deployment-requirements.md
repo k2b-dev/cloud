@@ -901,7 +901,7 @@ to Chromium. Scheduled chat routines are retired, and Studio RSQL
 capabilities for data access.
 
 Lasting Code can use its own lazy database through the shared application
-connection. Configure RSQL 1.3.0 through `rsql.url`, secret `rsql.api_token` and
+connection. Configure RSQL 1.4.0 through `rsql.url`, secret `rsql.api_token` and
 `rsql.allowed_targets`. Existing Code connection settings migrate automatically;
 see [Shared application databases](/en/docs/operations/runtime-configuration#shared-application-databases). No environment variable is needed.
 `core.code.database_bytes` limits each Code's storage. Keep the original RSQL
