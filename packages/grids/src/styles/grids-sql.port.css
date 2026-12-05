@@ -80,9 +80,9 @@
   flex: 1;
 }
 
-/* ── the editor: a CodeField of @k2b/ui (its frame, its numbers, its suggestions and its foot) ── */
+/* ── the editor: a plain CodeField of @k2b/ui, the console's area from one pane edge to the other: no line toward the
+   head, the result's line under it, the pane's edges beside it ── */
 .sq-ed {
-  margin: 0 16px 0 24px;
   flex: none;
 }
 
@@ -92,7 +92,6 @@
   flex-direction: column;
   min-height: 0;
   flex: 1;
-  margin-top: 14px;
   border-top: var(--k2-hairline);
 }
 .sq-meta {
@@ -362,10 +361,6 @@
     animation: none;
   }
 }
-.sq-runbar {
-  display: none;
-}
-
 /* ── the side: tables, saved queries, runs ── */
 .sq-side {
   display: flex;
@@ -614,18 +609,7 @@
   padding: 12px 18px;
   color: var(--k2-muted);
 }
-.sq-save-foot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.sq .sq-keys {
-  margin-left: 6px;
-}
-
-/* ── under 1180 px: a narrower side, and the assistant's button keeps only its sign (its name stays for a reader) ── */
+/* ── under 1180 px: a narrower side ── */
 @media (max-width: 1180px) {
   .sq {
     /* the mockup's 230 px, widened so the three tabs keep their row at the tabs' own spacing */
@@ -641,17 +625,9 @@
   .sq-tree .tb .mono {
     font-size: 11px;
   }
-  .sq .sq-ai .sq-ai-name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
 }
 
-/* ── the phone: one column, the side behind the bar's "…", the run button at the foot ── */
+/* ── the phone: one column, the side behind the bar's "…" ── */
 @media not all and (min-width: 768px) {
   .sq {
     grid-template-columns: minmax(0, 1fr);
@@ -671,9 +647,6 @@
   .sq-meta {
     padding: 10px 16px;
   }
-  .sq-ed {
-    margin: 0 16px;
-  }
   .sq-cap {
     margin: 0 16px 10px;
   }
@@ -683,20 +656,5 @@
   .sq-tbl th:first-child,
   .sq-tbl td:first-child {
     padding-left: 16px;
-  }
-  .sq-runbar {
-    position: sticky;
-    bottom: 0;
-    display: flex;
-    gap: 8px;
-    padding: 10px 16px 18px;
-    background: linear-gradient(180deg, transparent, var(--k2-surface) 30%);
-  }
-  .sq .sq-runbar > * {
-    flex: 1;
-  }
-  .sq .sq-runbar button {
-    width: 100%;
-    justify-content: center;
   }
 }

@@ -1,3 +1,4 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import type { Row } from "../../../engine/base";
 import { type Field, scaleOf, type Table } from "../../../engine/model";
 import { baseColor } from "../bases/identity";
@@ -26,8 +27,7 @@ export type RecordsContext = {
   people: Record<string, { name: string }>;
 };
 
-/** The colours a choice gives calendar entries, by the option's place: the choice's first option the first colour. */
-export const CHOICE_COLORS = ["#2563eb", "#008f4c", "#d97706", "#7c3aed", "#dc2626", "#0891b2", "#db2777", "#65a30d", "#71717a"];
+/** The grey of a calendar entry whose choice has no colour of its own. */
 const NO_CHOICE = "#71717a";
 /** Quiet tones a picture stands in with until its file shows (the mockup's plain areas "stand for photos"). */
 const PICTURE_TONES = ["#64748b", "#78716c", "#334155", "#57534e", "#475569", "#44403c"];
@@ -122,7 +122,7 @@ export function tileOf(row: Row, ctx: RecordsContext): TileRecord {
     ...(meta?.text ? { meta: { text: meta.text, ...(meta.f.type === "text" || meta.f.type === "sequence" ? { mono: true } : {}) } } : {}),
     foot: [foot(start), foot(end)],
     picture: pictureOf(row, picture, ctx),
-    ...(chosen ? { choice: { label: chosen, tone: "neutral" as const } } : {}),
+    ...(chosen ? { choice: { label: chosen, ...colorOf(choice && choiceTone(choice, row[choice.name])) } } : {}),
   };
 }
 
@@ -142,23 +142,23 @@ const pictureOf = (row: Row, field: Field | undefined, ctx: RecordsContext): Til
   return { color: PICTURE_TONES[Number(row.id) % PICTURE_TONES.length]!, icon: "file" };
 };
 
-/** The colour of a choice's option, by its place among the options. */
-export const choiceColor = (f: Field | undefined, value: unknown) => {
-  if (f?.type !== "select" || typeof value !== "string") return NO_CHOICE;
-  const index = f.options.indexOf(value);
-  return index < 0 ? NO_CHOICE : CHOICE_COLORS[index % CHOICE_COLORS.length]!;
-};
+/** An option's own colour as its palette name, when it has one. */
+const colorOf = (tone: CapabilityResourceColor | undefined) => (tone ? { color: tone } : {});
 
 /**
  * The colour a calendar entry of a choice's option stands in: the option's own colour (the field's `colors`, the same
- * as its chip), as the hex of its tone because the calendar draws hex; grey without one.
+ * as its chip). `color` is the hex of its light tone, because the calendar draws hex and lightens it on a dark page
+ * itself; `tone` names it, so the legend and the agenda draw its token, which turns with the theme. Grey without one.
  */
-const entryColor = (f: Field | undefined, value: unknown) => baseColor((f && choiceTone(f, value)) || "") ?? NO_CHOICE;
+const entryColor = (f: Field | undefined, value: unknown) => {
+  const tone = (f && choiceTone(f, value)) || undefined;
+  return { color: baseColor(tone ?? "") ?? NO_CHOICE, ...(tone ? { tone } : {}) };
+};
 
 /** "Farbe nach": what each colour of the calendar stands for, in the choice's order. */
 export const legendOf = (ctx: Pick<RecordsContext, "table" | "display">) => {
   const f = fieldOf(ctx.table, ctx.display.calendar.color);
-  return f?.type === "select" ? f.options.map((option) => ({ label: option, color: entryColor(f, option) })) : [];
+  return f?.type === "select" ? f.options.map((option) => ({ label: option, ...entryColor(f, option) })) : [];
 };
 
 /**
@@ -187,7 +187,7 @@ export function entryOf(row: Row, ctx: RecordsContext): CalendarEntry | null {
     id: String(row.id),
     title: titleOf(row, ctx),
     meta,
-    color: entryColor(colorField, colorField ? row[colorField.name] : null),
+    ...entryColor(colorField, colorField ? row[colorField.name] : null),
     start: begin,
     ...(end ? { end } : {}),
     ...(allDay ? { allDay } : {}),

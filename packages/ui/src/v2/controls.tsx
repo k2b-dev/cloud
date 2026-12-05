@@ -35,7 +35,7 @@ import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
 import { DatePicker } from "./date-picker";
 import { Ends } from "./ends";
-import { Avatar, Chip, custom, Icon } from "./marks";
+import { Avatar, Chip, custom, Icon, Mark, type MarkProps } from "./marks";
 import { PageLayer } from "./page-layer";
 import { type DataColor, dataColorOf } from "./palette";
 import { useDataColorNames } from "./palette-names";
@@ -211,7 +211,9 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       {props.children}
     </FieldContext.Provider>
   );
-  const labelLine = (
+  // made only where it stands: made ahead, a field without a label took a hydration key for a line the server never
+  // sent, and the browser looked for it
+  const labelLine = () => (
     <>
       <span class="k2-field-name">{labelContent()}</span>
       <Show when={props.optional && !props.action}>
@@ -268,7 +270,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
     >
       <Show when={hasLabel()}>
         <span class="k2-field-label" id={label} title={labelText()}>
-          {labelLine}
+          {labelLine()}
         </span>
       </Show>
       {deed}
@@ -288,7 +290,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       <Show when={hasLabel()}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
         <span class="k2-field-label" id={label} title={labelText()} onClick={() => named?.()}>
-          {labelLine}
+          {labelLine()}
         </span>
       </Show>
       {deed}
@@ -307,7 +309,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
     >
       <Show when={hasLabel()}>
         <label class="k2-field-label" id={label} for={control} title={labelText()}>
-          {labelLine}
+          {labelLine()}
         </label>
       </Show>
       {deed}
@@ -2290,6 +2292,10 @@ export type ChoiceOption =
       person?: Person;
       /** The short form an `inline` choice shows, such as "Mo"; `label` still names the option ("Montag"). */
       short?: string;
+      /** The sign of the option in a `cards` choice, before its words, such as a template's symbol in its colour. */
+      mark?: Pick<MarkProps, "icon" | "color">;
+      /** One quiet line under the words in a `cards` choice: what the option holds, such as a template's tables. */
+      meta?: string;
     };
 
 export type ChoiceProps = {
@@ -2304,6 +2310,12 @@ export type ChoiceProps = {
 } & (
   | {
       multiple?: false;
+      /**
+       * The options as cards, two to a row: each leads with its `mark`, its words and its `meta` line, the point at its
+       * end, and the chosen card has the accent's edge. For a choice whose options need a line each to tell them apart,
+       * such as the template of a new base. On the phone one row each, as a list with the chosen row tinted.
+       */
+      cards?: boolean;
       /** The chosen value. */
       value?: string;
       /** Called with the value a person chose. */
@@ -2349,6 +2361,8 @@ const ChoiceGroup = (props: ChoiceProps) => {
   const t = useControlMessages();
   /** A row of chips instead of a column of boxes; only for several to choose. */
   const inline = () => props.multiple === true && props.inline === true;
+  /** Cards with a mark and a quiet line; only for one to choose. */
+  const cards = () => props.multiple !== true && props.cards === true;
   const options = () => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
@@ -2399,6 +2413,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
       aria-describedby={field?.described}
       aria-disabled={props.disabled ? "true" : undefined}
       data-inline={inline() ? "" : undefined}
+      data-cards={cards() ? "" : undefined}
     >
       <For each={options()}>
         {(option, index) => {
@@ -2427,6 +2442,21 @@ const ChoiceGroup = (props: ChoiceProps) => {
               onChange={(event) => choose(option.value, event.currentTarget.checked)}
             />
           );
+          if (cards())
+            return (
+              // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
+              <label class="k2-choice-card" data-checked={on() ? "" : undefined} data-disabled={props.disabled ? "" : undefined}>
+                <Show when={"mark" in option && option.mark}>{(mark) => <Mark {...mark()} />}</Show>
+                <span class="k2-choice-card-text">
+                  <span class="k2-choice-card-label">{option.label}</span>
+                  <Show when={"meta" in option && option.meta}>{(meta) => <span class="k2-choice-card-meta">{meta()}</span>}</Show>
+                </span>
+                <span class="k2-mark">
+                  {box()}
+                  <span class="k2-radio" data-checked={on() ? "" : undefined} data-k2-mark="" />
+                </span>
+              </label>
+            );
           return (
             <Show
               when={inline()}

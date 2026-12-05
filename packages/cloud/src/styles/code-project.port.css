@@ -1,5 +1,7 @@
-/* MOCKUP PORT (30.11.): the Code project view (Gustav › Code › project, later Grids › Base › Code) from the approved
-   mockup cloud-dev/code-projekte v21 (`.rhead`, `.rfacts`, `.tabs`, `.sec`, `.t`, `.ctx`, `.kv`, `.cmd`, `.repo`,
+/* MOCKUP PORT (30.11., head 05.12.): the Code project view (Gustav › Code › project, Mail and Grids › Automationen)
+   from the approved mockup cloud-dev/code-projekte v21; its head (`.chead`, `.crow`, `.ctitle`, `.ctx`, `.cfacts`,
+   `.cnote`, `.tabs`, `.badge`) from cloud-dev/code-ueberall v4 (18 px name, 12.5 px place line, 36 px fact gap,
+   11 px under the tabs; phone: two facts, tabs that scroll and fade at the end). Body from code-projekte v21 (`.rhead`, `.rfacts`, `.tabs`, `.sec`, `.t`, `.ctx`, `.kv`, `.cmd`, `.repo`,
    `.tree`, `.fbar`, `.code`, `.rsplit`, `.lhead`, `.rrow`, `.rmsg`, `.dsec`, `.calls`, `.empty`, `.sugg`, `.tact`), ported
    nearly 1:1. Values map to @k2b/ui v2 tokens where one exists; the rest keep the mockup's number: the 20 px name, the
    40 px fact gap, 22 px tab gap, the 240/320/400 px columns, 32 px rows, 52 px code gutter and 12.5 px code type.
@@ -70,13 +72,16 @@
 }
 .cp-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   min-width: 0;
 }
+.cp-title {
+  min-width: 0;
+}
 .cp-head h1 {
-  font-size: 20px;
-  line-height: 28px;
+  font-size: 18px;
+  line-height: 24px;
   font-weight: 600;
   color: var(--k2-n950);
   white-space: nowrap;
@@ -84,17 +89,30 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
+.cp-place {
+  margin-top: 1px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--k2-n600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .cp-acts {
   margin-left: auto;
   display: flex;
+  align-items: center;
   gap: 8px;
   flex: none;
 }
 .cp-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 40px;
+  gap: 10px 36px;
   margin-top: 14px;
+}
+.cp-facts > div {
+  min-width: 0;
 }
 .cp-facts dt {
   font: var(--k2-t-meta);
@@ -102,6 +120,9 @@
 }
 .cp-facts dd {
   margin-top: 2px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--k2-n950);
   display: flex;
   align-items: center;
   gap: 7px;
@@ -110,19 +131,66 @@
 .cp-facts dd[data-tone="bad"] {
   color: var(--k2-bad);
 }
+.cp-facts dd[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.cp-facts dd[data-tone="run"] {
+  color: var(--k2-blue-ink);
+}
+.cp-facts dd a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: 2px;
+}
+/* A waiting version beside the running one (mockup `.badge.warn`). */
+.cp-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--k2-warn-tint);
+  color: var(--k2-warn-ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+}
+/* One note under the facts (mockup `.cnote`): the sign carries the tone, the words stay readable. */
 .cp-problem {
   margin-top: 12px;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   flex-wrap: wrap;
-  color: var(--k2-warn-ink);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--k2-n800);
 }
-.cp-problem[data-tone="bad"] {
+.cp-problem > .ti {
+  font-size: 15px;
+  position: relative;
+  top: 2px;
+  flex: none;
+}
+.cp-problem[data-tone="warn"] > .ti {
+  color: var(--k2-warn);
+}
+.cp-problem[data-tone="bad"] > .ti {
   color: var(--k2-bad);
+}
+.cp-problem .cp-link {
+  margin-left: 4px;
+}
+/* A sentence that carries its own link stays beside its icon and wraps there. */
+.cp-problem > span:last-child {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .cp-tabs {
   display: flex;
+  align-items: flex-end;
   gap: 22px;
   margin-top: 14px;
   margin-bottom: -1px;
@@ -130,12 +198,15 @@
   scrollbar-width: none;
 }
 .cp-tabs a {
-  padding: 8px 0 10px;
+  padding: 0 0 11px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--k2-n600);
   font-weight: 500;
   white-space: nowrap;
   border-bottom: 2px solid transparent;
-  display: flex;
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
 }
 .cp-tabs a[aria-current="page"] {
@@ -164,6 +235,9 @@
 }
 .cp-state[data-tone="ok"]::before {
   background: var(--k2-ok-dot);
+}
+.cp-state[data-tone="run"]::before {
+  background: var(--k2-blue);
 }
 .cp-state[data-tone="warn"]::before {
   background: var(--k2-warn-dot);
@@ -367,6 +441,184 @@
 .cp-legacy {
   flex: 1 0 auto;
   padding: 20px 24px;
+}
+
+/* ── Rights (code-ueberall v4 `rights()`, `.rx`, `.sx`, `.grant`, `.gtitle`): each section a 220 px title column with
+   its lead beside an 860 px body, 40 px apart; rights as rows with their state on the right. Mockup values kept:
+   12.5 px lead and meta, 9 px row padding, 26 px small button (`.btn.sm`). ── */
+.cp-rx {
+  flex: 1 0 auto;
+}
+.cp-sx {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 860px);
+  gap: 40px;
+  padding: 20px 24px 22px;
+  border-top: 1px solid var(--k2-line);
+}
+.cp-sx:first-child {
+  border-top: 0;
+}
+.cp-sx h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-sx .cp-lead {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--k2-n600);
+}
+.cp-gtitle {
+  margin: 16px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cp-n700);
+}
+.cp-gtitle:first-child {
+  margin-top: 0;
+}
+.cp-grants {
+  list-style: none;
+}
+.cp-grant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.cp-grant:first-child {
+  padding-top: 0;
+}
+/* Under a group title the first right keeps its padding, as in the mockup where the title is the first child. */
+.cp-gtitle + .cp-grants .cp-grant:first-child {
+  padding-top: 9px;
+}
+.cp-grant:last-child {
+  border-bottom: 0;
+}
+.cp-grant .cp-w {
+  color: var(--k2-n950);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cp-grant .cp-o {
+  grid-column: 1;
+  color: var(--k2-n500);
+  font-size: 12.5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cp-grant .cp-s {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: center;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  white-space: nowrap;
+}
+.cp-grant .cp-state {
+  font-size: 12.5px;
+}
+.cp-sx p + .cp-diff,
+.cp-sx .cp-lead + p {
+  margin-top: 8px;
+}
+.cp-diff {
+  list-style: none;
+  margin: 10px 0 14px;
+}
+.cp-diff li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.cp-diff li:last-child {
+  border-bottom: 0;
+}
+.cp-pm {
+  width: 14px;
+  flex: none;
+  font-weight: 600;
+  text-align: center;
+  color: var(--k2-ok-dot);
+}
+.cp-pm[data-kind="remove"] {
+  color: var(--k2-bad);
+}
+.cp-pm[data-kind="same"] {
+  color: var(--k2-n400);
+}
+.cp-sbtn {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--k2-line-control);
+  border-radius: 7px;
+  background: var(--k2-surface);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--k2-text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cp-sbtn:hover {
+  background: var(--k2-n50);
+}
+.cp-sbtn[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.6;
+}
+a.cp-sbtn {
+  text-decoration: none;
+}
+.cp-sbtn .ti {
+  margin-right: 5px;
+  font-size: 14px;
+}
+.cp-sbtn .cp-chev {
+  margin-left: 4px;
+}
+/* The approval's deeds in one row under its difference (mockup: gap 8, 14 above). */
+.cp-deeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cp-tabs .cp-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+}
+.cp-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
+@container cp (max-width: 640px) {
+  .cp-sx {
+    display: block;
+    padding: 18px 16px;
+  }
+  .cp-sx .cp-lead {
+    margin-bottom: 10px;
+  }
+  .cp-grant {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cp-grant .cp-s {
+    grid-row: auto;
+    grid-column: 1;
+    margin-top: 6px;
+    white-space: normal;
+    flex-wrap: wrap;
+  }
 }
 .cp-prog {
   display: inline-block;
@@ -1024,7 +1276,8 @@ a.cp-rrow:hover {
     padding: 14px 16px 0;
   }
   .cp-head h1 {
-    font-size: 18px;
+    font-size: 17px;
+    white-space: normal;
   }
   /* The head's buttons keep their sign; their words stay for assistive technology only. */
   .cp-acts .cp-lb {
@@ -1038,7 +1291,34 @@ a.cp-rrow:hover {
   .cp-facts {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px 16px;
+    gap: 10px 20px;
+    margin-top: 12px;
+  }
+  .cp-facts dd {
+    white-space: normal;
+  }
+  /* The head's buttons stand as 34 px squares with their sign (mockup `.btn.ai` on the phone). */
+  .cp-acts :is(button, a):has(.cp-lb) {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  /* The phone keeps automations and failures; version and whose rights stay on wide panes. */
+  .cp-head .cp-wide {
+    display: none;
+  }
+  .cp-problem {
+    font-size: 12.5px;
+  }
+  .cp-tabs {
+    gap: 18px;
+    margin-left: -16px;
+    margin-right: -16px;
+    padding: 0 16px;
+  }
+  /* The fade says "more to the right" and goes once the last tab is in view. */
+  .cp-tabs[data-more] {
+    mask-image: linear-gradient(90deg, #000 85%, transparent);
   }
   .cp-cols {
     display: block;
