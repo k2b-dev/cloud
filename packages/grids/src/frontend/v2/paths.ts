@@ -36,6 +36,8 @@ export const v2Paths = {
   config: (base: string, table: string, tab: ConfigTab = "felder", field?: string) =>
     `${GRIDS_V2_BASE}/${base}/${table}/konfiguration${tab === "felder" ? "" : `/${tab}`}${field ? `?field=${encodeURIComponent(field)}` : ""}`,
   page: (base: string, page: string) => `${GRIDS_V2_BASE}/${base}/seiten/${page}`,
+  /** A base's SQL console; `saved` opens one of the person's saved queries. */
+  sql: (base: string, saved?: string) => `${GRIDS_V2_BASE}/${base}/-/sql${saved ? `?q=${saved}` : ""}`,
 };
 
 /** Grids' own colour (`appearance.accent` in `src/config.ts`): the marks of its tables in the sidebar. */

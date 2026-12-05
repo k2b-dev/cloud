@@ -15,6 +15,7 @@ import { type BaseLive, followBase } from "./base-live";
 /** The `current` of the base's home: its sidebar entry "Übersicht". */
 export const OVERVIEW = "__overview";
 export const TRASH = "__trash";
+export const SQL = "__sql";
 
 export type GridsV2FrameProps = {
   base: Base;
@@ -92,6 +93,13 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         ]),
     {
       items: [
+        // the base's SQL console above its trash (mockup cloud-dev/grids-v2-gesamt v3, sql.html)
+        {
+          label: t().sqlConsole,
+          icon: "terminal-2",
+          href: v2Paths.sql(props.base.id),
+          current: props.current === SQL,
+        },
         {
           label: trashMessages.resolve([locale()]).t.trash,
           icon: "trash",

@@ -4,6 +4,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
+import { sqlConsoleFixture } from "./_fixtures/sql";
 import { largeTrashFixture, TRASH_TABLE, trashFixture } from "./_fixtures/trash";
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
@@ -16,6 +17,7 @@ import RulesScreen, { type RulesScreenProps } from "./config/RulesScreen";
 import { v2Messages } from "./messages";
 import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
 import RecordScreen, { type RecordScreenProps } from "./record/RecordScreen";
+import SqlConsole from "./sql/SqlConsole";
 import TableScreen, { type TableScreenProps } from "./table/TableScreen";
 import TrashScreen from "./trash/TrashScreen";
 
@@ -67,6 +69,8 @@ render(
           after={params.get("after") ?? undefined}
           timeZone={FIXTURE_TIME_ZONE}
         />
+      ) : base && tableId === "-" && area === "sql" ? (
+        <SqlConsole base={base} bases={SWITCHER} data={sqlConsoleFixture({ empty: params.has("empty"), open: !params.has("draft") })} />
       ) : view && rulesTab ? (
         <RulesScreen base={WERKSTATT} {...(view as Omit<RulesScreenProps, "base">)} />
       ) : view && area === undefined ? (

@@ -1,0 +1,58 @@
+import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { getDisplayRuntimeContext, Layout, visiblePanelProviders } from "@k2b/cloud/ssr";
+import { z } from "zod";
+import { ssr } from "../../../config";
+import type { BaseCaller } from "../../../v2/access";
+import { getBase, listBases, openEngine } from "../../../v2/bases";
+import { listRuns, listSaved } from "../../../v2/sql";
+import { firstText } from "./model";
+import SqlConsole from "./SqlConsole.island";
+import { sqlTables } from "./tables";
+
+/**
+ * A base's SQL console (`/:baseId/-/sql`): its tables as read views, the person's saved queries and last runs, all
+ * read here so the first render is whole; the island runs queries. `?q=` opens a saved query.
+ */
+export default ssr<AuthContext>(async (c) => {
+  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const baseId = c.req.param("baseId") ?? "";
+  const base = await getBase(baseId, caller, { activity: false });
+  if (!base.ok) return ssr.error(c, base.error.status);
+  // getBase authorized the caller; the engine only lends the schema
+  const [engine, bases, saved, runs] = await Promise.all([
+    openEngine(baseId),
+    listBases(caller, { limit: 1000 }),
+    listSaved(baseId, caller),
+    listRuns(baseId, caller),
+  ]);
+  if (!engine.ok) return ssr.error(c, engine.error.status);
+  const tables = sqlTables(engine.data.schema.tables);
+  const savedList = saved.ok ? saved.data : [];
+  const runList = runs.ok ? runs.data : [];
+  const asked = z.string().uuid().safeParse(c.req.query("q"));
+  const open = asked.success ? savedList.find((item) => item.id === asked.data) : undefined;
+  const user = c.get("user");
+  const assistant = user
+    ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
+    : undefined;
+  return () => (
+    <Layout c={c} fullWidth ui="v2" title={base.data.name}>
+      <SqlConsole
+        base={base.data}
+        bases={bases.ok ? bases.data.map(({ id, name, icon, color }) => ({ id, name, icon, color })) : []}
+        data={{
+          baseId,
+          baseName: base.data.name,
+          tables,
+          saved: savedList,
+          runs: runList,
+          open: open?.id ?? null,
+          text: firstText(tables, open, runList),
+          assistant: assistant ? { provider: assistant.id, label: assistant.label } : null,
+          now: new Date().toISOString(),
+          timeZone: getDateConfig(c).timeZone ?? "UTC",
+        }}
+      />
+    </Layout>
+  );
+});
