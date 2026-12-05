@@ -70,9 +70,9 @@ const mount = (props: { initial: CodeOverviewPage; managed?: ManagedCodePage | n
   });
   const text = () => (dom.root.textContent ?? "").replace(/\s+/g, " ");
   const button = (words: string) => [...dom.root.querySelectorAll("button")].find((entry) => entry.textContent?.includes(words));
+  // The answers are mocked and resolve at once; the test's own timeout bounds the wait.
   const until = async (seen: () => boolean) => {
-    for (let tries = 0; tries < 200 && !seen(); tries++) await Bun.sleep(5);
-    expect(seen()).toBe(true);
+    while (!seen()) await Bun.sleep(5);
   };
   return { dom, requests, started, text, button, until };
 };
