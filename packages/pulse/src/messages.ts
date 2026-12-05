@@ -58,8 +58,6 @@ export const pulseMessages = i18n.define({
       sqlStoreHelp: "Try again later. If the problem persists, ask a Cloud administrator to check the data store.",
       sqlNoReadTitle: "No read access",
       sqlAssistantFailureTitle: "Could not open Assistant",
-      sqlAssistantUnchanged: "Try again.",
-      sqlAssistantHelp: "Try again.",
       sqlNotStarted: "Pulse did not start the query",
       sqlQuotaHelp: "The console, CLI and agents share this quota; a Cloud administrator sets it.",
       settingsSqlLoading: "Loading SQL usage and limits…",
@@ -116,8 +114,9 @@ export const pulseMessages = i18n.define({
       sourceExpectationTimezone: ({ timezone }: { timezone: string }) =>
         `In the base timezone: ${timezone}. Pulse checks the newest data time, not the last contact.`,
       sourceExpectationInvalid: "Enter a positive whole number of seconds or a daily time in HH:MM.",
-      sourceEditConflict: "The source changed. Close and reopen to review its current settings.",
-      sourceEditUncertain: "The saved state could not be confirmed. Close and reload the source before another change.",
+      sourceEditConflict: "The source changed. Copy your entries before closing, then reopen to review its current settings.",
+      sourceEditUncertain:
+        "The saved state could not be confirmed. Copy your entries before closing, then reload the source before another change.",
       overview: "Overview",
       overviewAssistantTitle: ({ base }: { base: string }) => `What is happening in ${base}?`,
       overviewAssistantPrompt: ({ base }: { base: string }) => `What needs attention in ${base} right now, and why?`,
@@ -490,8 +489,6 @@ export const pulseMessages = i18n.define({
       sqlStoreHelp: "Versuch es später erneut. Wenn das Problem bleibt, bitte einen Cloud-Admin, den Datenspeicher zu prüfen.",
       sqlNoReadTitle: "Kein Lesezugriff",
       sqlAssistantFailureTitle: "Der Assistant ließ sich nicht öffnen",
-      sqlAssistantUnchanged: "Versuch es erneut.",
-      sqlAssistantHelp: "Versuch es erneut.",
       sqlNotStarted: "Pulse hat die Abfrage nicht gestartet",
       sqlQuotaHelp: "Konsole, CLI und Agenten teilen dieses Kontingent; ein Cloud-Admin legt es fest.",
       settingsSqlLoading: "SQL-Nutzung und Grenzen werden geladen …",
@@ -549,9 +546,10 @@ export const pulseMessages = i18n.define({
       sourceExpectationTimezone: ({ timezone }: { timezone: string }) =>
         `In der Basis-Zeitzone: ${timezone}. Pulse prüft den neuesten Datenzeitpunkt, nicht den letzten Kontakt.`,
       sourceExpectationInvalid: "Gib eine positive ganze Sekundenzahl oder eine tägliche Uhrzeit als HH:MM ein.",
-      sourceEditConflict: "Die Quelle wurde geändert. Schließe und öffne sie erneut, um den aktuellen Stand zu prüfen.",
+      sourceEditConflict:
+        "Die Quelle wurde geändert. Kopiere deine Eingaben vor dem Schließen und öffne sie erneut, um den aktuellen Stand zu prüfen.",
       sourceEditUncertain:
-        "Der gespeicherte Stand ließ sich nicht bestätigen. Schließe und lade die Quelle vor einer weiteren Änderung neu.",
+        "Der gespeicherte Stand ließ sich nicht bestätigen. Kopiere deine Eingaben vor dem Schließen und lade die Quelle vor einer weiteren Änderung neu.",
       overview: "Übersicht",
       overviewAssistantTitle: ({ base }: { base: string }) => `Was ist los in ${base}?`,
       overviewAssistantPrompt: ({ base }: { base: string }) => `Was braucht in ${base} gerade Aufmerksamkeit, und warum?`,
