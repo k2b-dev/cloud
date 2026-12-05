@@ -1,4 +1,4 @@
-import { type CodeCheckedVersionManifest, type CodePageLinks, codeOwnPath, matchCodeRoute, type User } from "@k2b/cloud/contracts";
+import { type CodeCheckedVersionManifest, type CodePageLinks, CodeRouteSchema, matchCodeRoute, type User } from "@k2b/cloud/contracts";
 
 import type { CodePermission } from "./contracts";
 
@@ -37,6 +37,8 @@ export function describeCodePages(
       route.page !== false &&
       (route.method === "GET" || route.method === "ALL") &&
       !route.path.includes(":") &&
+      // A page whose URL cannot be built is left out; it never takes the read down.
+      CodeRouteSchema.shape.path.safeParse(route.path).success &&
       entries.find((entry) => entry.kind === "route" && entry.route && matchCodeRoute(entry.route, "GET", route.path)) === candidate
     );
   });
@@ -46,7 +48,8 @@ export function describeCodePages(
     title: title ?? null,
     path: route!.path,
     isRoot: route!.path === "/",
-    href: codeOwnPath(codeId, route!.path),
+    // The checked path is relative to the Code (`/code/import` is a page of that name), so it is appended, never resolved.
+    href: `/code/${encodeURIComponent(codeId)}${route!.path}`,
   }));
   return { versionId: version.id, homeUrl: pages[0]?.href ?? null, pages };
 }
