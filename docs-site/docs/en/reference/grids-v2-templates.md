@@ -66,6 +66,19 @@ Example email addresses use `example.invalid`. Examples follow the same
 formula, reference, rule and audit paths as ordinary records; the creator is
 recorded as their actor. They can be edited or removed like other drafts.
 
+## Project planning template
+
+`projekte` creates Projects, Tasks and Dependencies. Tasks reference a project
+and have a status, optional start and due dates, and an assignee. A supplied due
+date cannot precede the start date. Dependencies link a predecessor task to a
+successor task; cycles are allowed and are not checked.
+
+Tasks open as a board grouped by status, a calendar spanning start through due
+date, or a table. Moving a board card changes its status through ordinary record
+writes. The base has a violet folder sign. Optional examples contain one office
+move project, four tasks and three dependencies with fixed December 2026 dates.
+The template installs no Gantt page, Code or automation.
+
 ## Declare and describe a template
 
 The application owns the typed TypeScript declarations in
