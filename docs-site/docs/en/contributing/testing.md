@@ -1996,9 +1996,10 @@ and records their resolved image identities in `gateway-load-report.json`.
 Missing images fail the job; it never substitutes an older main image.
 
 Five pairs run in alternating order against separate, disposable stacks.
-Each round sends 80 requests to Core's login page through the gateway in each
-of three phases: one Core replica, two ready replicas, and replacement of the
-old replica while requests continue. Arrivals are 50 ms apart, with a two-second
+Each round sends 80 requests to Core's login page through the gateway with one
+Core replica, then 80 with two ready replicas. Replacing the old replica starts
+a 1,400-request phase, matching scale acceptance's 70-second observation window.
+Arrivals are 50 ms apart, with a two-second
 client deadline and at most 40 requests outstanding. The generator does not
 retry requests. An arrival that exceeds its concurrency budget counts as a
 failure. The report retains p50, p95, failed request counts and scheduling lag

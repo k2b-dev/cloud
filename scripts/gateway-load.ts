@@ -3,10 +3,16 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { loadavg } from "node:os";
 import { join, resolve } from "node:path";
-import { compare, PHASES, type Round, type Sample, summarize } from "./gateway-load-metrics";
+import { compare, PHASES, type Phase, type Round, type Sample, summarize } from "./gateway-load-metrics";
 
 // Reuse the measured #5660 profile: one arrival per 50 ms and a two-second client deadline.
-export const PROFILE = { intervalMs: 50, deadlineMs: 2_000, requestsPerPhase: 80, rounds: 5 } as const;
+export const PROFILE = {
+  intervalMs: 50,
+  deadlineMs: 2_000,
+  rounds: 5,
+  // Match scale-acceptance's 70-second observation window after a replica stops.
+  requestsPerPhase: { single: 80, dual: 80, swap: 1_400 },
+} as const;
 const MAX_PENDING = Math.ceil(PROFILE.deadlineMs / PROFILE.intervalMs);
 const ROOT = resolve(import.meta.dir, "..");
 const REPORT = join(ROOT, "gateway-load-report.json");
@@ -209,13 +215,13 @@ export const runComparison = async () => {
       check(consecutive === 20, "Core login must route through gateway before measurement");
     };
 
-    const measure = async (swap?: () => Promise<void>) => {
+    const measure = async (phase: Phase, swap?: () => Promise<void>) => {
       const samples: Sample[] = [];
       const pending = new Set<Promise<void>>();
       const began = performance.now();
       // Start stop only once the load is active; requests are never retried by the generator.
       let stopped: Promise<void> | undefined;
-      for (let index = 0; index < PROFILE.requestsPerPhase; index++) {
+      for (let index = 0; index < PROFILE.requestsPerPhase[phase]; index++) {
         controller.signal.throwIfAborted();
         const scheduled = began + index * PROFILE.intervalMs;
         await Bun.sleep(Math.max(0, scheduled - performance.now()));
@@ -248,11 +254,11 @@ export const runComparison = async () => {
       async round(): Promise<Round> {
         // A previous swap's cache recovery is not part of the next steady-state control.
         await warmup();
-        const single = await measure();
+        const single = await measure("single");
         const next = await core();
-        const dual = await measure();
+        const dual = await measure("dual");
         const old = active;
-        const swap = await measure(() => docker(["stop", "--time", "35", old], 45_000).then(() => {}));
+        const swap = await measure("swap", () => docker(["stop", "--time", "35", old], 45_000).then(() => {}));
         await remove(old);
         active = next;
         return { single, dual, swap };
@@ -325,7 +331,7 @@ export const runComparison = async () => {
   check(report.release.length === PROFILE.rounds && report.candidate.length === PROFILE.rounds, "Incomplete comparison");
   for (const phase of PHASES)
     check(
-      report.release.every((round) => round[phase].requests === PROFILE.requestsPerPhase),
+      [...report.release, ...report.candidate].every((round) => round[phase].requests === PROFILE.requestsPerPhase[phase]),
       "Incomplete load",
     );
   return report;
