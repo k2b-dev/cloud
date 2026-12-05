@@ -3,7 +3,8 @@ import { render } from "solid-js/web";
 import { Field, Select } from "../src/v2";
 
 // Selects whose behaviour loads apart from the page: a required one in a form, one that keeps its own choice (and is
-// put back by the form's reset), and one whose caller holds the value. `__k2Chosen` holds what the last one reported.
+// put back by the form's reset), one whose caller holds the value, and one with its own name in a field that only
+// gives it an error. `__k2Chosen` holds what the caller's select reported.
 
 declare global {
   interface Window {
@@ -46,6 +47,17 @@ render(
           { value: "fertig", label: "Fertig" },
         ]}
       />
+      {/* a field without a label of its own: it gives the select its error, the select keeps its own name */}
+      <Field error="Wähle eine andere Stufe.">
+        <Select
+          label="Stufe"
+          value="eins"
+          options={[
+            { value: "eins", label: "Eins" },
+            { value: "zwei", label: "Zwei" },
+          ]}
+        />
+      </Field>
     </div>
   ),
   root,

@@ -6,6 +6,7 @@ import type { SecretSchema } from "../../code/secret-metadata";
 import type { CloudResourceRef } from "../../contracts/capabilities";
 import { CODE_BRIDGE_REFUSAL_KINDS, type CodeBridgeRefusalKind } from "../../contracts/code-call";
 import { CodeInternetOriginsSchema } from "../../contracts/code-internet";
+import type { CodeOwnerAccount } from "../../contracts/code-owner-account";
 import type { CodeActivityReadModel, CodeRunReadModel, CodeVersionReadModel } from "../../contracts/code-read-model";
 import { type CodePageLinks, CodePageLinksSchema } from "../../contracts/code-routes";
 import type { SecretPerson } from "../../shared/code-people";
@@ -497,6 +498,12 @@ export type CodePageReady = {
   sourceTab?: CodeSourceTabInitial | null;
   /** Only on the runs tab: runs per local day for its chart, oldest first; null when Core could not count them. */
   runDays?: CodePageRunDay[] | null;
+  /**
+   * Only on the overview and the routes tab: the route URLs this viewer may be given, one per route of the running
+   * version (pages also open through their `pageLink`), and the routes' base. Null when the page-link selection
+   * (`canDescribeCodePages`) gives this viewer no route URLs.
+   */
+  routeLinks?: { base: string; items: { entrypoint: string; href: string }[] } | null;
   /** How many files the running version has; null without one or when its metadata could not be read. */
   fileCount?: number | null;
   /**
@@ -504,6 +511,12 @@ export type CodePageReady = {
    * null when Core could not answer.
    */
   failures?: { count: number; latest: { id: string; createdAt: string } | null } | null;
+  /**
+   * Only on the rights tab of a resource's Code, for a person who manages its owner, when the newest finished run was
+   * refused at a target: the Code's account, ready as a proposed entry for that target's access dialog. Null when Core
+   * returned none or could not answer; then the tab offers the handle instead.
+   */
+  account?: CodeOwnerAccount | null;
 };
 /** `loading`: a host that fetches the page in the browser shows its placeholder in the shape of the page. */
 export type CodePageState = { kind: "none" } | { kind: "no-access" } | { kind: "error" } | { kind: "loading" } | CodePageReady;
