@@ -25,7 +25,7 @@ import {
 } from "./key-rules-model";
 import type { RulesDetail, RulesRefusal } from "./rules-api";
 import { rulesApi } from "./rules-api";
-import type { RulesWords } from "./rules-messages";
+import type { Counted, RulesWords } from "./rules-messages";
 import { type Clause, complete, type RuleWords, ruleFields, sentence, valueProblem } from "./rules-model";
 
 /** A uniqueness or overlap rule in the making: its draft and the name of the rule it was opened from. */
@@ -56,7 +56,7 @@ type Props = {
   /** A refusal the section cannot place: the tab shows it above its sections. */
   problem: (reason: RulesRefusal | undefined) => void;
   /** The tab's clause row (a field, how it compares, a value), with what the base said about it at its field. */
-  ClauseRow: Component<{ label: string; clause: Clause; error?: string; onChange: (clause: Clause) => void }>;
+  ClauseRow: Component<{ label: string; clause: Clause; error?: string; disabled?: boolean; onChange: (clause: Clause) => void }>;
   id: string;
 };
 
@@ -69,6 +69,7 @@ type Props = {
 export default function KeyRuleSection(props: Props) {
   const t = () => props.t;
   const number = (value: number) => value.toLocaleString(props.locale);
+  const counted = (n: number): Counted => ({ n, count: number(n), record: props.config.recordName, table: props.config.name });
   const field = (id: string) => props.fields.find((entry) => entry.id === id);
   const label = (id: string) => field(id)?.name ?? id;
   const list = () => (props.kind === "unique" ? (props.rules.unique ?? []) : (props.rules.noOverlap ?? []));
@@ -92,13 +93,20 @@ export default function KeyRuleSection(props: Props) {
     if (current) props.setEditing({ ...current, draft: { ...current.draft, ...patch } as KeyDraft });
   };
 
-  // ── what the base said: at the control it is about. The next change of the rule clears it and asks the base again,
-  // also where the change alone would not (a corrected name, a message), so the corrected rule can be saved
+  // ── what the base said: at the control it is about. The next change of the rule or its name clears it and asks the
+  // base again, also where the change alone would not (a corrected name), so the corrected rule can be saved. A
+  // message changes nothing the base refused: typing one keeps the refusal and asks nothing
   const [refusal, setRefusal] = createSignal<RefusalAt>();
   const [attempt, setAttempt] = createSignal(0);
+  const asked = createMemo(() => {
+    const current = draft();
+    if (!current) return undefined;
+    const { message: _message, ...rule } = current;
+    return JSON.stringify(rule);
+  });
   createEffect(
     on(
-      draft,
+      asked,
       () => {
         if (refusal() === undefined) return;
         setRefusal(undefined);
@@ -115,11 +123,14 @@ export default function KeyRuleSection(props: Props) {
     if (said.key === "notStored") return words.notStored({ field: label(said.field ?? "") });
     return words[said.key];
   };
+  // whether the tab shows a refusal of this section that no control holds: a later answer of the base takes it back
+  let reported = false;
   /** Places a refusal of the base at its control; one it cannot place goes to the tab. Answers whether it placed it. */
   const refused = (answer: { reason: RulesRefusal; detail?: RulesDetail }) => {
     const at = answer.detail ? refusalAt(answer.detail.code, answer.detail.message, props.kind) : undefined;
     setRefusal(at);
     props.problem(at ? undefined : answer.reason);
+    reported = at === undefined;
     return at !== undefined;
   };
 
@@ -142,16 +153,19 @@ export default function KeyRuleSection(props: Props) {
     );
   };
 
-  // ── the dry run follows the rule: its name and message change no record's answer
+  // ── the dry run follows the rule: its name and message change no record's answer. It sends only what the base takes
+  // (a message over the limit waits at its field), and a run that did not answer can be asked again
   type Run = { failing: number; ids: number[]; repeats: number };
-  const [dryRun, setDryRun] = createSignal<Run | "checking" | undefined>();
-  // a memo: the dry run runs again only when the rule it checks changes, or the base is to be asked again
+  const [dryRun, setDryRun] = createSignal<Run | "checking" | "failed" | undefined>();
+  // a memo: the dry run runs again only when the rule it checks changes, the message comes within the limit, or the
+  // base is to be asked again
   const key = createMemo(() => {
     const current = draft();
-    if (!current || !ready()) return undefined;
+    if (!current || !ready() || messageProblem(current.message)) return undefined;
     const { message: _message, name: _name, ...rule } = current;
     return JSON.stringify([rule, attempt()]);
   });
+  const askAgain = () => setAttempt((count) => count + 1);
   createEffect(
     on(key, (next) => {
       setDryRun(undefined);
@@ -174,13 +188,17 @@ export default function KeyRuleSection(props: Props) {
             if (answer.ok) {
               // the base takes the rule as it is now: what it said before is past
               setRefusal(undefined);
+              if (reported) props.problem(undefined);
+              reported = false;
               setDryRun({ failing: answer.failing, ids: answer.ids, repeats: answer.repeats });
             } else {
-              setDryRun(undefined);
-              refused(answer);
+              // placed at its control, the next change asks again; anything else can be asked again at once
+              setDryRun(refused(answer) ? undefined : "failed");
             }
           })
-          .catch(() => undefined);
+          .catch(() => {
+            if (!abort.signal.aborted) setDryRun("failed");
+          });
       }, 250);
       onCleanup(() => {
         clearTimeout(timer);
@@ -207,11 +225,15 @@ export default function KeyRuleSection(props: Props) {
     setSaving(true);
     const saved = await props.save(withKeyRule(props.rules, current.draft, props.fields, current.original));
     setSaving(false);
-    // the editor stays open while it saves (nothing else opens meanwhile), so this answer is its own
+    // the answer closes only the editor it came from: while it saves, its controls hold still and nothing else opens
+    if (props.editing !== current) return;
     if (saved.ok) return close(current.original === undefined ? undefined : current.draft.name);
-    // the dry run before is past: the save stays closed until the base is asked again, which starts at once
-    setDryRun(undefined);
-    if (refused(saved)) setAttempt((count) => count + 1);
+    // the dry run before is past: the save stays closed until the base is asked again, which starts at once where the
+    // refusal stands at its control, and on "Erneut prüfen" otherwise
+    if (refused(saved)) {
+      setDryRun(undefined);
+      askAgain();
+    } else setDryRun("failed");
   };
 
   const startEdit = (rule: UniqueRule | OverlapRule) => {
@@ -256,7 +278,7 @@ export default function KeyRuleSection(props: Props) {
                       </Show>
                     </div>
                     <div class="gr-end">
-                      <span class="gr-tiny">{t().allMeet({ count: number(props.config.records), table: props.config.name })}</span>
+                      <span class="gr-tiny">{t().allMeet(counted(props.config.records))}</span>
                       <Menu
                         label={t().ruleActions({ message: rule.message })}
                         items={[
@@ -299,6 +321,7 @@ export default function KeyRuleSection(props: Props) {
                               <span class="gr-grow">
                                 <Field error={refusalWords("reference")}>
                                   <Select
+                                    disabled={saving()}
                                     label={t().reference}
                                     options={referenceFields(props.fields).map((entry) => ({ value: entry.id, label: entry.name }))}
                                     value={period().reference}
@@ -312,6 +335,7 @@ export default function KeyRuleSection(props: Props) {
                               <span class="gr-grow">
                                 <Field error={refusalWords("fields")}>
                                   <Select
+                                    disabled={saving()}
                                     label={t().start}
                                     options={starts().map((entry) => ({ value: entry.id, label: entry.name }))}
                                     value={period().start}
@@ -331,6 +355,7 @@ export default function KeyRuleSection(props: Props) {
                               <span class="gr-grow">
                                 <Field hint={timed(period().start) ? t().overlapTimed : t().overlapDays}>
                                   <Select
+                                    disabled={saving()}
                                     label={t().end}
                                     options={endFields(props.fields, period().start).map((entry) => ({
                                       value: entry.id,
@@ -353,6 +378,7 @@ export default function KeyRuleSection(props: Props) {
                         <span class="gr-grow">
                           <Field hint={t().keyFieldsHint} error={refusalWords("fields")}>
                             <TagsInput
+                              disabled={saving()}
                               label={t().keyFields}
                               value={key().fields.map((id) => label(id))}
                               suggestions={keyChoices().map((entry) => entry.name)}
@@ -380,6 +406,7 @@ export default function KeyRuleSection(props: Props) {
                     fallback={
                       <div class="gr-clause">
                         <Button
+                          disabled={saving()}
                           variant="ghost"
                           flush
                           icon="plus"
@@ -393,12 +420,19 @@ export default function KeyRuleSection(props: Props) {
                     {(when) => (
                       <div class="gr-when-row">
                         <props.ClauseRow
+                          disabled={saving()}
                           label={t().when}
                           clause={when()}
                           error={refusalWords("when")}
                           onChange={(clause) => setDraft({ when: clause })}
                         />
-                        <Button variant="ghost" icon="x" label={t().dropWhen} onClick={() => setDraft({ when: undefined })} />
+                        <Button
+                          variant="ghost"
+                          icon="x"
+                          disabled={saving()}
+                          label={t().dropWhen}
+                          onClick={() => setDraft({ when: undefined })}
+                        />
                       </div>
                     )}
                   </Show>
@@ -406,7 +440,12 @@ export default function KeyRuleSection(props: Props) {
                     <span class="gr-word">{t().name}</span>
                     <span class="gr-grow">
                       <Field hint={t().nameHint} error={nameWords()}>
-                        <Input label={t().name} value={current().name} onInput={(name) => setDraft({ name: name.trim() })} />
+                        <Input
+                          disabled={saving()}
+                          label={t().name}
+                          value={current().name}
+                          onInput={(name) => setDraft({ name: name.trim() })}
+                        />
                       </Field>
                     </span>
                   </div>
@@ -415,6 +454,7 @@ export default function KeyRuleSection(props: Props) {
                     <span class="gr-grow">
                       <Field error={messageWords()}>
                         <Input
+                          disabled={saving()}
                           label={t().message}
                           placeholder={t().messageHint}
                           value={current().message}
@@ -425,22 +465,33 @@ export default function KeyRuleSection(props: Props) {
                   </div>
                   <div class="gr-foot">
                     <span class="gr-run" aria-live="polite">
-                      <Show when={run()} fallback={<Show when={dryRun() === "checking"}>{t().checking}</Show>}>
+                      <Show
+                        when={run()}
+                        fallback={
+                          <Show when={dryRun() === "failed"} fallback={<Show when={dryRun() === "checking"}>{t().checking}</Show>}>
+                            <span class="gr-bad">
+                              <i class="ti ti-alert-triangle" aria-hidden="true" />
+                              {t().checkFailed}{" "}
+                              <Button variant="ghost" flush disabled={saving()} onClick={askAgain}>
+                                {t().checkAgain}
+                              </Button>
+                            </span>
+                          </Show>
+                        }
+                      >
                         {(answer) => (
                           <Show
                             when={breaks()}
                             fallback={
                               <span class="gr-ok">
                                 <i class="ti ti-circle-check" aria-hidden="true" />
-                                {t().allMeet({ count: number(props.config.records), table: props.config.name })}
+                                {t().allMeet(counted(props.config.records))}
                               </span>
                             }
                           >
                             <span class="gr-bad">
                               <i class="ti ti-alert-triangle" aria-hidden="true" />
-                              {answer().repeats > 0
-                                ? t().keyRepeats({ count: number(answer().repeats), table: props.config.name })
-                                : t().someFail({ count: number(answer().failing), table: props.config.name })}{" "}
+                              {answer().repeats > 0 ? t().keyRepeats(counted(answer().repeats)) : t().someFail(counted(answer().failing))}{" "}
                               <Show when={answer().repeats === 0 && answer().ids[0]}>
                                 {(first) => <a href={v2Paths.record(props.baseId, props.config.id, String(first()))}>{t().show}</a>}
                               </Show>

@@ -1,5 +1,11 @@
 import { i18n } from "@k2b/stdlib";
 
+/**
+ * A number of records of a table: the number (`n`, for the plural form), as the screen writes it (`count`), and what
+ * one record and several are called ("Termin", "Termine").
+ */
+export type Counted = { n: number; count: string; record: string; table: string };
+
 /** Words of the tab "Regeln" of a table's configuration in Grids v2. */
 export const rulesMessages = i18n.define({
   baseLocale: "en",
@@ -18,9 +24,16 @@ export const rulesMessages = i18n.define({
       typedValue: "A value",
       message: "Message",
       messageHint: "What a person reads when a record does not meet the rule.",
-      allMeet: ({ count, table }: { count: string; table: string }) => `All ${count} ${table} meet the rule.`,
-      someFail: ({ count, table }: { count: string; table: string }) => `${count} ${table} do not meet the rule yet.`,
+      allMeet: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "en", { one: `${count} ${record} meets the rule.`, other: `All ${count} ${table} meet the rule.` }),
+      someFail: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "en", {
+          one: `${count} ${record} does not meet the rule yet.`,
+          other: `${count} ${table} do not meet the rule yet.`,
+        }),
       checking: "Checking the stored records …",
+      checkFailed: "The stored records could not be checked.",
+      checkAgain: "Check again",
       show: "Show",
       cancel: "Cancel",
       createRule: "Add rule",
@@ -72,7 +85,11 @@ export const rulesMessages = i18n.define({
       refused: "The base does not take these rules.",
       rowsBreak: "Stored records do not meet these rules. Correct them first.",
       finalisedBlock: "Finalised records hold values this change would touch.",
-      settingsFail: ({ count, table }: { count: string; table: string }) => `${count} ${table} do not meet these settings.`,
+      settingsFail: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "en", {
+          one: `${count} ${record} does not meet these settings.`,
+          other: `${count} ${table} do not meet these settings.`,
+        }),
       finaliseStays: "A table whose records are finalised stays so.",
       numberStays: "The running number of finalised records stays the same.",
       leaveRule: "Discard the rule?",
@@ -109,7 +126,8 @@ export const rulesMessages = i18n.define({
         when
           ? `If ${when}, then per ${reference} ${start} to ${end} do not overlap`
           : `Per ${reference}, ${start} to ${end} do not overlap`,
-      keyRepeats: ({ count, table }: { count: string; table: string }) => `${count} ${table} repeat these values.`,
+      keyRepeats: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "en", { one: `${count} ${record} repeats these values.`, other: `${count} ${table} repeat these values.` }),
       // refusals at the part of a rule they are about
       nameFormat: "Use lowercase letters, digits and _, starting with a letter.",
       nameTaken: "Another rule of this table already has this name.",
@@ -139,9 +157,16 @@ export const rulesMessages = i18n.define({
       typedValue: "Ein Wert",
       message: "Meldung",
       messageHint: "Was eine Person liest, wenn ein Datensatz die Regel nicht erfüllt.",
-      allMeet: ({ count, table }: { count: string; table: string }) => `Alle ${count} ${table} erfüllen die Regel.`,
-      someFail: ({ count, table }: { count: string; table: string }) => `${count} ${table} erfüllen die Regel noch nicht.`,
+      allMeet: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "de", { one: `${count} ${record} erfüllt die Regel.`, other: `Alle ${count} ${table} erfüllen die Regel.` }),
+      someFail: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "de", {
+          one: `${count} ${record} erfüllt die Regel noch nicht.`,
+          other: `${count} ${table} erfüllen die Regel noch nicht.`,
+        }),
       checking: "Prüfe die gespeicherten Datensätze …",
+      checkFailed: "Die gespeicherten Datensätze konnten nicht geprüft werden.",
+      checkAgain: "Erneut prüfen",
       show: "Zeigen",
       cancel: "Abbrechen",
       createRule: "Regel anlegen",
@@ -193,7 +218,11 @@ export const rulesMessages = i18n.define({
       refused: "Die Base nimmt diese Regeln nicht an.",
       rowsBreak: "Gespeicherte Datensätze erfüllen diese Regeln nicht. Korrigiere sie zuerst.",
       finalisedBlock: "Finalisierte Datensätze enthalten Werte, die diese Änderung berühren würde.",
-      settingsFail: ({ count, table }: { count: string; table: string }) => `${count} ${table} erfüllen diese Einstellungen nicht.`,
+      settingsFail: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "de", {
+          one: `${count} ${record} erfüllt diese Einstellungen nicht.`,
+          other: `${count} ${table} erfüllen diese Einstellungen nicht.`,
+        }),
       finaliseStays: "Eine Tabelle, deren Datensätze finalisiert werden, bleibt das.",
       numberStays: "Der Nummernkreis finalisierter Datensätze bleibt derselbe.",
       leaveRule: "Regel verwerfen?",
@@ -229,7 +258,8 @@ export const rulesMessages = i18n.define({
         when
           ? `Wenn ${when}, dann überschneiden sich je ${reference} ${start} bis ${end} nicht`
           : `Je ${reference} überschneiden sich ${start} bis ${end} nicht`,
-      keyRepeats: ({ count, table }: { count: string; table: string }) => `${count} ${table} wiederholen diese Werte.`,
+      keyRepeats: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "de", { one: `${count} ${record} wiederholt diese Werte.`, other: `${count} ${table} wiederholen diese Werte.` }),
       nameFormat: "Nur Kleinbuchstaben, Ziffern und _, am Anfang ein Buchstabe.",
       nameTaken: "Eine andere Regel dieser Tabelle heißt schon so.",
       nameCollides: "Dieser Name stößt mit einem anderen Namen der Base zusammen. Wähle einen anderen.",

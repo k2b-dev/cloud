@@ -91,10 +91,22 @@ describe("Regeln › Eindeutig", () => {
       // one rule is in the making at a time: the head cannot start another meanwhile
       expect(await head.isDisabled()).toBe(true);
 
-      // a customer has many invoices: the dry run counts the repeats, and the rule cannot be added
+      // a message longer than the engine keeps, typed before the key: the base is not asked with it (the request's
+      // schema would refuse it); the dry run starts once the message is within the limit
+      const previews: string[] = [];
+      tab.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/tables/rechnungen/rules/preview")) previews.push(request.url());
+      });
+      const message = editor.getByRole("textbox", { name: "Meldung" });
+      await message.fill("a".repeat(501));
       await tagIn(tab, "Kunde");
+      await editor.getByText("Höchstens 500 Zeichen.").waitFor();
+      await tab.waitForTimeout(600);
+      expect(previews).toEqual([]);
+      // a customer has many invoices: the dry run counts the repeats, and the rule cannot be added
+      await message.fill("Ein Kunde hat eine Rechnung.");
       await editor.getByText(/\d+ Rechnungen wiederholen diese Werte\./).waitFor();
-      await editor.getByRole("textbox", { name: "Meldung" }).fill("Ein Kunde hat eine Rechnung.");
+      expect(previews).toHaveLength(1);
       const create = editor.getByRole("button", { name: "Eindeutigkeit anlegen" });
       expect(await create.isDisabled()).toBe(true);
 
@@ -103,6 +115,14 @@ describe("Regeln › Eindeutig", () => {
       await tagIn(tab, "Offen");
       const refusal = "Offen kann nicht Teil eines Schlüssels sein";
       await editor.getByText(refusal, { exact: false }).filter({ visible: true }).waitFor();
+      expect(await said(keys)).toMatchObject({ invalid: "true", described: expect.stringContaining(refusal) });
+      // a message changes nothing the base refused: typed with pauses, the refusal stays and the base is not asked again
+      const asked = previews.length;
+      await message.fill("Ein Kunde hat");
+      await tab.waitForTimeout(400);
+      await message.fill("Ein Kunde hat eine Rechnung pro Tag.");
+      await tab.waitForTimeout(400);
+      expect(previews).toHaveLength(asked);
       expect(await said(keys)).toMatchObject({ invalid: "true", described: expect.stringContaining(refusal) });
 
       // the order number is empty everywhere: empty values never repeat, every invoice meets the rule
@@ -133,13 +153,14 @@ describe("Regeln › Eindeutig", () => {
       expect(await said(name)).toMatchObject({ invalid: null });
 
       // a message longer than the engine keeps is said at the message, and nothing is saved
-      const message = editor.getByRole("textbox", { name: "Meldung" });
       await message.fill("a".repeat(501));
       await editor.getByText("Höchstens 500 Zeichen.").waitFor();
       expect(await said(message)).toMatchObject({ invalid: "true", described: "Höchstens 500 Zeichen." });
       expect(await create.isDisabled()).toBe(true);
+      // the base was not asked with the long message: the message within the limit asks it again, then the save opens
       await message.fill("Eine Bestellnummer gilt für eine Rechnung.");
-      expect(await create.isDisabled()).toBe(false);
+      await editor.getByText("Alle 214 Rechnungen erfüllen die Regel.").waitFor();
+      await editor.getByRole("button", { name: "Eindeutigkeit anlegen", disabled: false }).waitFor();
       await settled(tab);
       await shoot(tab, "rules-unique-edit-light-1440");
       await create.click();
@@ -310,7 +331,7 @@ describe("Regeln › Keine Überschneidung", () => {
       await tab.route("**/tables/termine/rules/preview", (route) => route.fulfill({ json: previewOf("termine", [third]) }));
       const save = change.getByRole("button", { name: "Regel speichern" });
       await save.click();
-      await change.getByText("1 Termine erfüllen die Regel noch nicht.").waitFor();
+      await change.getByText("1 Termin erfüllt die Regel noch nicht.").waitFor();
       expect(await change.getByText("Alle 3 Termine erfüllen die Regel.").count()).toBe(0);
       expect(await save.isDisabled()).toBe(true);
       expect(stored()![0]!.message).toBe("Ein Kunde hat einen Termin zur Zeit.");
@@ -322,12 +343,34 @@ describe("Regeln › Keine Überschneidung", () => {
       await tab.unroute("**/tables/termine/rules/preview");
       await change.getByRole("button", { name: "Abbrechen" }).click();
       expect(await focused(actions)).toBe(true);
+      // a dry run that does not answer says so, and can be asked again at once
+      await tab.route("**/tables/termine/rules/preview", (route) => route.fulfill({ status: 503, json: { code: "UNAVAILABLE" } }));
       await actions.click();
       await tab.getByRole("menuitem", { name: "Bearbeiten" }).click();
+      await change.getByText("Die gespeicherten Datensätze konnten nicht geprüft werden.").waitFor();
       await change.getByRole("textbox", { name: "Meldung" }).fill("Dieser Kunde hat zu der Zeit schon einen Termin.");
+      expect(await save.isDisabled()).toBe(true);
+      await tab.unroute("**/tables/termine/rules/preview");
+      await change.getByRole("button", { name: "Erneut prüfen" }).click();
       await change.getByText("Alle 3 Termine erfüllen die Regel.").waitFor();
+      // while it saves (its answer held back here), the editor holds still: what is typed then cannot get lost
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route("**/tables/termine/rules", async (route) => {
+        if (route.request().method() === "PUT") await held;
+        return route.fallback();
+      });
       await save.click();
+      await change.locator("button:disabled", { hasText: "Abbrechen" }).waitFor();
+      expect(await change.getByRole("textbox", { name: "Meldung" }).isDisabled()).toBe(true);
+      expect(await change.getByRole("textbox", { name: "Name" }).isDisabled()).toBe(true);
+      expect(await change.getByRole("combobox", { name: "Beginn", exact: true }).isDisabled()).toBe(true);
+      expect(await change.getByRole("combobox", { name: "Wenn: Feld", exact: true }).isDisabled()).toBe(true);
+      release();
       await tab.getByText("Dieser Kunde hat zu der Zeit schon einen Termin.").waitFor();
+      await tab.unroute("**/tables/termine/rules");
       expect(stored()![0]!.message).toBe("Dieser Kunde hat zu der Zeit schon einen Termin.");
       expect(await focused(tab.getByRole("button", { name: "Aktionen für „Dieser Kunde hat zu der Zeit schon einen Termin.“" }))).toBe(
         true,

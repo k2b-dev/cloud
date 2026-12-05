@@ -73,8 +73,27 @@ describe("Regeln", () => {
       await tab.getByRole("textbox", { name: "dann: Ein Wert" }).fill("?");
       await tab.getByRole("textbox", { name: "Meldung" }).fill("Eine Bestellnummer ist mehr als ein Fragezeichen.");
       await tab.getByText("Alle 214 Rechnungen erfüllen die Regel.").nth(1).waitFor();
+      // while the check saves (its answer held back here), the editor holds still: its controls and "Abbrechen" are
+      // disabled and no other rule opens; the answer then closes this editor
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route("**/tables/rechnungen/rules", async (route) => {
+        if (route.request().method() === "PUT") await held;
+        return route.fallback();
+      });
+      const editing = tab.getByRole("group", { name: "Regel anlegen" });
       await tab.getByRole("button", { name: "Regel anlegen" }).click();
+      await editing.locator("button:disabled", { hasText: "Abbrechen" }).waitFor();
+      expect(await editing.getByRole("textbox", { name: "Meldung" }).isDisabled()).toBe(true);
+      expect(await editing.getByRole("combobox", { name: "dann: Feld", exact: true }).isDisabled()).toBe(true);
+      expect(await editing.getByRole("button", { name: "Ohne Bedingung" }).isDisabled()).toBe(true);
+      expect(await add.isDisabled()).toBe(true);
+      release();
       await tab.getByText("Wenn Bestellnummer ist nicht leer, dann Bestellnummer ist nicht „?“", { exact: true }).waitFor();
+      await tab.unroute("**/tables/rechnungen/rules");
+      expect(await add.isDisabled()).toBe(false);
       const checks = own.engine.schema.tables.find((t) => t.name === "rechnungen")!.rules.checks!;
       expect(checks.at(-1)).toEqual({
         name: "regel_1",

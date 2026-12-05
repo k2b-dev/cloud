@@ -22,9 +22,18 @@ import type { Base, Field, TableConfig } from "../model";
 import { v2Paths } from "../paths";
 import ConfigHead from "./ConfigHead";
 import KeyRuleSection, { type KeyEditing, type SaveAnswer } from "./KeyRuleSection.port";
-import { canOverlap, type KeyKind, newKeyDraft, RULES_PER_KIND, ruleNames, withoutKeyRule } from "./key-rules-model";
+import {
+  canOverlap,
+  type KeyKind,
+  MESSAGE_MAX,
+  messageProblem,
+  newKeyDraft,
+  RULES_PER_KIND,
+  ruleNames,
+  withoutKeyRule,
+} from "./key-rules-model";
 import { rulesApi } from "./rules-api";
-import { rulesMessages } from "./rules-messages";
+import { type Counted, rulesMessages } from "./rules-messages";
 import {
   type Clause,
   type ClauseOp,
@@ -77,6 +86,7 @@ export default function RulesScreen(props: RulesScreenProps) {
   const fields = () => props.config.fields;
   const field = (name: string) => fields().find((entry) => entry.id === name);
   const number = (value: number) => value.toLocaleString(locale());
+  const counted = (n: number): Counted => ({ n, count: number(n), record: props.config.recordName, table: props.config.name });
   const words = (): RuleWords => ({
     empty: t().empty,
     filled: t().filled,
@@ -113,8 +123,12 @@ export default function RulesScreen(props: RulesScreenProps) {
 
   // ── a check in the making: added or changed in place, with a dry run against the stored records
   const [editing, setEditing] = createSignal<{ name: string; draft: RuleDraft; isNew: boolean }>();
-  const [dryRun, setDryRun] = createSignal<{ failing: number; ids: number[] } | "checking" | undefined>();
+  const [dryRun, setDryRun] = createSignal<{ failing: number; ids: number[] } | "checking" | "failed" | undefined>();
   const [saving, setSaving] = createSignal(false);
+  // a dry run that did not answer is asked again on "Erneut prüfen"
+  const [attempt, setAttempt] = createSignal(0);
+  // whether the tab shows a refusal of the dry run: its next answer takes it back
+  let reported = false;
   const withRule = (open: { name: string; draft: RuleDraft }): TableRules => {
     const rule = { name: open.name, when: ruleCondition(open.draft, fields()), message: open.draft.message.trim() };
     const known = checks().some((check) => check.name === open.name);
@@ -129,10 +143,13 @@ export default function RulesScreen(props: RulesScreenProps) {
       (open.draft.when === undefined || (complete(open.draft.when) && valueProblem(open.draft.when, fields()) === undefined))
     );
   };
-  // the dry run follows the clauses (a message changes no record's answer)
+  // the dry run follows the clauses (a message changes no record's answer); it sends only what the base takes, so a
+  // message over the limit waits at its field and the run starts once it is within
   const clauses = createMemo(() => {
     const open = editing();
-    return open && ready() ? JSON.stringify([open.draft.when, open.draft.then]) : undefined;
+    return open && ready() && !messageProblem(open.draft.message)
+      ? JSON.stringify([open.draft.when, open.draft.then, attempt()])
+      : undefined;
   });
   createEffect(
     on(clauses, (key) => {
@@ -145,13 +162,20 @@ export default function RulesScreen(props: RulesScreenProps) {
         void rulesApi
           .preview(props.base.id, props.config.id, version(), withRule(open), abort.signal)
           .then((answer) => {
-            if (answer.ok) setDryRun({ failing: answer.failing, ids: answer.ids });
-            else {
-              setDryRun(undefined);
+            if (abort.signal.aborted) return;
+            if (answer.ok) {
+              setDryRun({ failing: answer.failing, ids: answer.ids });
+              if (reported) setProblem(undefined);
+              reported = false;
+            } else {
+              setDryRun("failed");
               setProblem(t()[answer.reason]);
+              reported = true;
             }
           })
-          .catch(() => undefined);
+          .catch(() => {
+            if (!abort.signal.aborted) setDryRun("failed");
+          });
       }, 250);
       onCleanup(() => {
         clearTimeout(timer);
@@ -212,13 +236,18 @@ export default function RulesScreen(props: RulesScreenProps) {
     confirm: () => Dialog.confirm({ title: t().leaveRule, description: t().leaveRuleDetail, confirm: t().leave }),
   });
   const setDraft = (patch: Partial<RuleDraft>) => setEditing((open) => open && { ...open, draft: { ...open.draft, ...patch } });
+  const checkMessageWords = () => {
+    const open = editing();
+    return open && messageProblem(open.draft.message) ? t().messageTooLong({ max: number(MESSAGE_MAX) }) : undefined;
+  };
   const commit = async () => {
     const open = editing();
-    if (!open || !ready() || !open.draft.message.trim()) return;
+    if (!open || !ready() || !open.draft.message.trim() || messageProblem(open.draft.message)) return;
     setSaving(true);
     const saved = await save(withRule(open));
     setSaving(false);
-    if (saved) setEditing(undefined);
+    // the answer closes only the editor it came from: while it saves, its controls hold still and nothing else opens
+    if (saved && editing() === open) setEditing(undefined);
   };
   const remove = async (name: string, message: string) => {
     if (!(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove }))) return;
@@ -288,7 +317,7 @@ export default function RulesScreen(props: RulesScreenProps) {
   const title = () => tv().configTitle({ table: props.config.name });
   const id = (part: string) => `gr-${props.config.id}-${part}`;
   /** A rule of any kind is in the making: no other one opens until it is saved or cancelled. */
-  const locked = () => editing() !== undefined || keyEditing() !== undefined;
+  const locked = () => editing() !== undefined || keyEditing() !== undefined || saving();
   const busy = () => locked() || draft.dirty();
   /** The head's "Regel", where a new rule was started: the focus goes back there once the rule is saved or cancelled. */
   const focusAdd = () => document.getElementById(id("add"))?.querySelector<HTMLElement>("button")?.focus();
@@ -298,7 +327,7 @@ export default function RulesScreen(props: RulesScreenProps) {
    * One clause: a field, how it compares, and a typed value or another field of the same kind. What the base said
    * about the clause (`error`) stands at its field; a typed value the engine would not take, at the value.
    */
-  const ClauseRow = (row: { label: string; clause: Clause; error?: string; onChange: (clause: Clause) => void }) => {
+  const ClauseRow = (row: { label: string; clause: Clause; error?: string; disabled?: boolean; onChange: (clause: Clause) => void }) => {
     const chosen = () => field(row.clause.field);
     const comparing = () => !["empty", "filled"].includes(row.clause.op);
     const others = () => ruleFields(fields()).filter((entry) => entry.id !== row.clause.field && kindOf(entry) === kindOf(chosen()));
@@ -315,6 +344,7 @@ export default function RulesScreen(props: RulesScreenProps) {
         <span class="gr-sel">
           <FieldOf error={row.error}>
             <Select
+              disabled={row.disabled}
               label={`${row.label}: ${t().field}`}
               options={ruleFields(fields()).map((entry) => ({ value: entry.id, label: entry.name }))}
               value={row.clause.field}
@@ -327,6 +357,7 @@ export default function RulesScreen(props: RulesScreenProps) {
         </span>
         <span class="gr-sel gr-op">
           <Select
+            disabled={row.disabled}
             label={`${row.label}: ${t().compare}`}
             options={opsOf(chosen()).map((op) => ({ value: op, label: opLabel(op) }))}
             value={row.clause.op}
@@ -336,6 +367,7 @@ export default function RulesScreen(props: RulesScreenProps) {
         <Show when={comparing()}>
           <span class="gr-sel">
             <Select
+              disabled={row.disabled}
               label={`${row.label}: ${t().value}`}
               options={[{ value: "", label: t().typedValue }, ...others().map((entry) => ({ value: entry.id, label: entry.name }))]}
               value={row.clause.other ?? ""}
@@ -349,6 +381,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                 <span class="gr-sel gr-val">
                   <FieldOf error={valueWords()}>
                     <Input
+                      disabled={row.disabled}
                       label={`${row.label}: ${t().typedValue}`}
                       value={
                         numberField(chosen())
@@ -369,6 +402,7 @@ export default function RulesScreen(props: RulesScreenProps) {
               {(choice) => (
                 <span class="gr-sel gr-val">
                   <Select
+                    disabled={row.disabled}
                     label={`${row.label}: ${t().value}`}
                     options={(choice() as Extract<Field, { type: "select" }>).options}
                     value={row.clause.value ?? ""}
@@ -470,9 +504,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                               </div>
                               <div class="gr-end">
                                 {/* the base refuses a record that breaks a check: every stored record meets each of them */}
-                                <span class="gr-tiny">
-                                  {t().allMeet({ count: number(props.config.records), table: props.config.name })}
-                                </span>
+                                <span class="gr-tiny">{t().allMeet(counted(props.config.records))}</span>
                                 <Menu
                                   label={t().ruleActions({ message: check.message })}
                                   items={[
@@ -496,6 +528,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                             fallback={
                               <div class="gr-clause">
                                 <Button
+                                  disabled={saving()}
                                   variant="ghost"
                                   flush
                                   icon="plus"
@@ -508,25 +541,40 @@ export default function RulesScreen(props: RulesScreenProps) {
                           >
                             {(when) => (
                               <div class="gr-when-row">
-                                <ClauseRow label={t().when} clause={when()} onChange={(clause) => setDraft({ when: clause })} />
-                                <Button variant="ghost" icon="x" label={t().dropWhen} onClick={() => setDraft({ when: undefined })} />
+                                <ClauseRow
+                                  label={t().when}
+                                  clause={when()}
+                                  disabled={saving()}
+                                  onChange={(clause) => setDraft({ when: clause })}
+                                />
+                                <Button
+                                  variant="ghost"
+                                  icon="x"
+                                  disabled={saving()}
+                                  label={t().dropWhen}
+                                  onClick={() => setDraft({ when: undefined })}
+                                />
                               </div>
                             )}
                           </Show>
                           <ClauseRow
                             label={open().draft.when ? t().then : t().rule}
                             clause={open().draft.then}
+                            disabled={saving()}
                             onChange={(clause) => setDraft({ then: clause })}
                           />
                           <div class="gr-clause">
                             <span class="gr-word">{t().message}</span>
                             <span class="gr-grow">
-                              <Input
-                                label={t().message}
-                                placeholder={t().messageHint}
-                                value={open().draft.message}
-                                onInput={(message) => setDraft({ message })}
-                              />
+                              <FieldOf error={checkMessageWords()}>
+                                <Input
+                                  disabled={saving()}
+                                  label={t().message}
+                                  placeholder={t().messageHint}
+                                  value={open().draft.message}
+                                  onInput={(message) => setDraft({ message })}
+                                />
+                              </FieldOf>
                             </span>
                           </div>
                           {/* the dry run's answer, then the deeds (mockup: "2 Rechnungen erfüllen … Zeigen · Abbrechen · Regel anlegen") */}
@@ -534,7 +582,17 @@ export default function RulesScreen(props: RulesScreenProps) {
                             <span class="gr-run" aria-live="polite">
                               <Show
                                 when={typeof dryRun() === "object" ? (dryRun() as { failing: number; ids: number[] }) : undefined}
-                                fallback={<Show when={dryRun() === "checking"}>{t().checking}</Show>}
+                                fallback={
+                                  <Show when={dryRun() === "failed"} fallback={<Show when={dryRun() === "checking"}>{t().checking}</Show>}>
+                                    <span class="gr-bad">
+                                      <i class="ti ti-alert-triangle" aria-hidden="true" />
+                                      {t().checkFailed}{" "}
+                                      <Button variant="ghost" flush disabled={saving()} onClick={() => setAttempt((count) => count + 1)}>
+                                        {t().checkAgain}
+                                      </Button>
+                                    </span>
+                                  </Show>
+                                }
                               >
                                 {(run) => (
                                   <Show
@@ -542,13 +600,13 @@ export default function RulesScreen(props: RulesScreenProps) {
                                     fallback={
                                       <span class="gr-ok">
                                         <i class="ti ti-circle-check" aria-hidden="true" />
-                                        {t().allMeet({ count: number(props.config.records), table: props.config.name })}
+                                        {t().allMeet(counted(props.config.records))}
                                       </span>
                                     }
                                   >
                                     <span class="gr-bad">
                                       <i class="ti ti-alert-triangle" aria-hidden="true" />
-                                      {t().someFail({ count: number(run().failing), table: props.config.name })}{" "}
+                                      {t().someFail(counted(run().failing))}{" "}
                                       <Show when={run().ids[0]}>
                                         {(first) => (
                                           <a href={v2Paths.record(props.base.id, props.config.id, String(first()))}>{t().show}</a>
@@ -560,13 +618,17 @@ export default function RulesScreen(props: RulesScreenProps) {
                               </Show>
                             </span>
                             <span class="gr-sp" />
-                            <Button onClick={() => setEditing(undefined)}>{t().cancel}</Button>
+                            {/* while it saves, the editor stays: its answer closes it */}
+                            <Button disabled={saving()} onClick={() => setEditing(undefined)}>
+                              {t().cancel}
+                            </Button>
                             <Button
                               variant="primary"
                               busy={saving()}
                               disabled={
                                 !ready() ||
                                 !open().draft.message.trim() ||
+                                checkMessageWords() !== undefined ||
                                 typeof dryRun() !== "object" ||
                                 (dryRun() as { failing: number }).failing > 0
                               }
@@ -682,7 +744,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                         <p class="gr-run" role="alert">
                           <span class="gr-bad">
                             <i class="ti ti-alert-triangle" aria-hidden="true" />
-                            {t().settingsFail({ count: number(run().failing), table: props.config.name })}{" "}
+                            {t().settingsFail(counted(run().failing))}{" "}
                             <Show when={run().first}>
                               {(first) => <a href={v2Paths.record(props.base.id, props.config.id, String(first()))}>{t().show}</a>}
                             </Show>

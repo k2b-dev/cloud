@@ -17,6 +17,30 @@ test("rules capacity refusal resolves to administrator guidance in both locales"
   }
 });
 
+test("counts of records name one record in the singular and several in the plural, in both locales", () => {
+  const one = { n: 1, count: "1", record: "Termin", table: "Termine" };
+  const three = { n: 3, count: "3", record: "Termin", table: "Termine" };
+  const de = rulesMessages.resolve(["de"]).t;
+  expect([de.someFail(one), de.allMeet(one), de.keyRepeats(one), de.settingsFail(one)]).toEqual([
+    "1 Termin erfüllt die Regel noch nicht.",
+    "1 Termin erfüllt die Regel.",
+    "1 Termin wiederholt diese Werte.",
+    "1 Termin erfüllt diese Einstellungen nicht.",
+  ]);
+  expect([de.someFail(three), de.allMeet(three)]).toEqual([
+    "3 Termine erfüllen die Regel noch nicht.",
+    "Alle 3 Termine erfüllen die Regel.",
+  ]);
+  const en = rulesMessages.resolve(["en"]).t;
+  expect([en.someFail(one), en.allMeet(one), en.keyRepeats(one), en.settingsFail(one)]).toEqual([
+    "1 Termin does not meet the rule yet.",
+    "1 Termin meets the rule.",
+    "1 Termin repeats these values.",
+    "1 Termin does not meet these settings.",
+  ]);
+  expect([en.someFail(three), en.allMeet(three)]).toEqual(["3 Termine do not meet the rule yet.", "All 3 Termine meet the rule."]);
+});
+
 test("a dry run aborted after the refusal's headers answers neither a refusal nor a result", async () => {
   const abort = new AbortController();
   // the base answers a refusal; the dry run is aborted once its headers are there, while its body is still to read
