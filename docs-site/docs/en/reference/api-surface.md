@@ -833,6 +833,16 @@ recheck target management on the same transaction, as described in
 
 ## Code account handles
 
+`readCodeOwnerAccount(owner, context)`, `CodeOwnerAccountContext` and `CodeOwnerAccount` from
+`@k2b/cloud/server` resolve one resource's Code identity with live owner Manage
+from root person requests (SSR, API and CLI), never nested capability calls.
+`codeOwnerAccount`, `CodeOwnerAccountSchema` and the result type are also in
+`@k2b/cloud/contracts`. The target app resolves its own grants separately;
+see [resource Code account lookup](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account).
+`PendingAccessEntry` and `AccessDialogProps.pendingEntries` from both access
+dialog entries stage [proposed grants](/en/docs/identity/authorization#start-with-proposed-grants)
+until Save.
+
 `codeOwnerTitleChanged` from `@k2b/cloud` updates a declared owner's title in its
 rename transaction. `resolveDisplayNames` and `CodeAccountDisplayContext` from
 `@k2b/cloud/server` present names inside locally authorized target lists.
