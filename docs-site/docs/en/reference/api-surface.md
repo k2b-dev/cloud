@@ -827,7 +827,8 @@ recheck target management on the same transaction, as described in
 ## Code account handles
 
 `readCodeOwnerAccount(owner, context)`, `CodeOwnerAccountContext` and `CodeOwnerAccount` from
-`@k2b/cloud/server` resolve one resource's Code identity with live owner Manage.
+`@k2b/cloud/server` resolve one resource's Code identity with live owner Manage
+from root person requests (SSR, API and CLI), never nested capability calls.
 `codeOwnerAccount`, `CodeOwnerAccountSchema` and the result type are also in
 `@k2b/cloud/contracts`. The target app resolves its own grants separately;
 see [resource Code account lookup](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account).

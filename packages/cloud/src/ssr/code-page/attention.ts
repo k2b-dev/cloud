@@ -1,7 +1,6 @@
 import type { Context } from "hono";
 import { invokeCapabilityWithDataSchema } from "../../capabilities/server";
 import type { CloudResourceRef } from "../../contracts/capabilities";
-import { CODE_OWNER_LOOKUP_TIMEOUT_MS } from "../../contracts/code-owner-account";
 import { getLocale } from "../../server";
 import { AttentionSchema } from "./attention-schema";
 import { type CodeAttention, type CodePageInvoke, coreQuery } from "./data";
@@ -9,7 +8,7 @@ import { type CodeAttention, type CodePageInvoke, coreQuery } from "./data";
 export type { CodeAttention };
 
 /** Core answers from a short cache; a slower answer only loses the dot, never delays the page beyond this. */
-export const CODE_ATTENTION_TIMEOUT_MS = CODE_OWNER_LOOKUP_TIMEOUT_MS;
+export const CODE_ATTENTION_TIMEOUT_MS = 800;
 
 /**
  * Asks Core once, during SSR, whether the person may see this resource's Code and whether it needs attention (a failed

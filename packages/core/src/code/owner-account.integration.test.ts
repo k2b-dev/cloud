@@ -192,7 +192,7 @@ suiteFor(
       manage = true;
     }
   });
-  test("owner outages are visible, and invocation contexts use their supplied owner query", async () => {
+  test("owner outages are visible", async () => {
     const f = await fixture();
     unavailable = true;
     try {
@@ -200,16 +200,6 @@ suiteFor(
     } finally {
       unavailable = false;
     }
-    const ctx = context();
-    ctx.authority = { ...ctx.authority, credentialKind: "invocation", scopes: ["core:read"] };
-    let queries = 0;
-    ctx.query = async (input, schema) => {
-      queries++;
-      expect(input.appId).toBe("inventory");
-      return { ok: true, data: capabilityResultSchema(schema).parse({ data: { view: { title: "Owner", permission: "admin" } } }) };
-    };
-    expect((await readCodeOwnerAccount({ owner: f.owner }, ctx)).account?.principal.serviceAccountId).toBe(f.accountId);
-    expect(queries).toBe(1);
   });
   test("DATA-13: one Core identity statement and one owner read; refusal performs no identity SQL", async () => {
     const f = await fixture();
@@ -298,10 +288,10 @@ suiteFor(
     });
     const owner = { type: "inventory.item", id: "hung" };
     try {
-      await expect(readAccount(owner, {})).rejects.toMatchObject({ name: "TimeoutError" });
+      await expect(readAccount(owner, { authorization: "Bearer session-fixture" })).rejects.toMatchObject({ name: "TimeoutError" });
       expect(forwarded?.aborted).toBe(true);
       const controller = new AbortController();
-      const pending = readAccount(owner, { signal: controller.signal });
+      const pending = readAccount(owner, { authorization: "Bearer session-fixture", signal: controller.signal });
       await Promise.resolve();
       controller.abort(new Error("request-cancelled"));
       await expect(pending).rejects.toThrow("request-cancelled");
@@ -310,19 +300,44 @@ suiteFor(
       invoke.mockImplementation(previous);
     }
   });
-  test("server callers already inside an invocation reuse its query instead of exchanging credentials", async () => {
+  test("nested callers get an explicit FORBIDDEN before lookup, rather than a misleading NOT_FOUND", async () => {
     const f = await fixture();
     let queries = 0;
-    const ctx = context();
-    ctx.query = async (input, schema) => {
-      queries++;
-      expect(input.appId).toBe("core");
-      expect(input.capabilityId).toBe("code.owner.account");
-      expect(input.signal).toBeInstanceOf(AbortSignal);
-      return { ok: true, data: capabilityResultSchema(schema).parse({ data: await readCodeOwnerAccount({ owner: f.owner }, context()) }) };
+    const nested = {
+      locale: "en",
+      query: async () => {
+        queries++;
+        throw new Error("A nested caller must not spend its only child Query on the lookup");
+      },
     };
-    const result = await readAccount(f.owner, { query: ctx.query, locale: "en", signal: ctx.signal });
-    expect(result?.principal.serviceAccountId).toBe(f.accountId);
-    expect(queries).toBe(1);
+    await expect(readAccount(f.owner, nested)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      status: 403,
+      message: expect.stringContaining("root person request"),
+    });
+    await expect(readAccount(f.owner, { ...nested, authorization: "Bearer session-fixture" })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      status: 403,
+    });
+    expect(queries).toBe(0);
+    const invoke = spyOn(capabilities, "invokeCapabilityWithDataSchema");
+    const previous = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async () => {
+      queries++;
+      throw new Error("No Core lookup without a root person transport");
+    });
+    try {
+      for (const other of [
+        {},
+        { authority: context().authority },
+        { app: { appId: "inventory" } },
+        { workload: { appId: "inventory" } },
+        { mandate: { id: "m", revision: 1, callingAppId: "inventory" } },
+      ])
+        await expect(readAccount(f.owner, { locale: "en", ...other })).rejects.toMatchObject({ code: "FORBIDDEN", status: 403 });
+      expect(queries).toBe(0);
+    } finally {
+      invoke.mockImplementation(previous);
+    }
   });
 });

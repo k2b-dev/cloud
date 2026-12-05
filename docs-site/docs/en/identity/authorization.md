@@ -758,6 +758,7 @@ ones with **Try again**. Closing with open changes asks before discarding them.
 Pass optional `pendingEntries` to open the dialog with proposed grants already
 shown as unsaved changes. Each `PendingAccessEntry` contains `principal`,
 `permission`, optional `scope`, and server-supplied `display` metadata.
+Use it for a handful of server-supplied proposals; never build proposals from URL state.
 The type is exported from both `@k2b/cloud/access/ui` and
 `@k2b/cloud/access/v2`. For example, after the server resolves a resource's
 [Code account](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account):
@@ -776,8 +777,9 @@ export function proposeCodeEdit(account: CodeOwnerAccount | null): PendingAccess
 Keep `initialEntries` or `loadEntries` for the **stored** grants. Proposals
 are seeded after the baseline loads, including a failed load's retry. Equal
 principals and scopes merge; adequate stored grants are never lowered, and
-other scopes stay unchanged. A weaker grant or a stored denial becomes a
-visible pending change. Read-only dialogs ignore proposals, as do proposals
+other scopes stay unchanged. A weaker grant becomes a visible pending change;
+an explicit stored denial for that principal and scope blocks the proposal.
+Read-only dialogs ignore proposals, as do proposals
 outside `allowedLevels`; Code accounts still cannot receive Manage.
 
 No callback runs when the dialog opens. The person can edit or discard the

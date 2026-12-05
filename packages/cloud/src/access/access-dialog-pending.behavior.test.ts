@@ -163,6 +163,24 @@ describe("shared v1/v2 access dialog pending entries", () => {
       ui.dispose();
     }
   });
+  test("a deliberate stored denial blocks proposals for exactly that principal and scope", async () => {
+    const ui = setup({
+      initialEntries: [manager, { ...stored("denied"), permission: "none" }],
+      pendingEntries: [pending, pending, { ...pending, scope: "assigned" }],
+      allowedLevels: ["read", "write", { level: "write", scope: "assigned" }, "admin"],
+    });
+    try {
+      expect(ui.state.objectAccountRows().find((row) => row.entry?.id === "denied")?.next).toEqual({ permission: "none" });
+      expect(ui.state.changes()).toMatchObject([{ kind: "add", level: { permission: "write", scope: "assigned" } }]);
+      await ui.state.save();
+      expect(ui.grant).toHaveBeenCalledTimes(1);
+      expect(ui.grant).toHaveBeenCalledWith(pending.principal, "write", pending.display, "assigned");
+      expect(ui.update).not.toHaveBeenCalled();
+      expect(ui.revoke).not.toHaveBeenCalled();
+    } finally {
+      ui.dispose();
+    }
+  });
   test("Cancel and discard write nothing, and a removed proposal is not reseeded while editing", async () => {
     const ui = setup();
     try {

@@ -127,12 +127,15 @@ resource's Manage decision.
 On the server, use `readCodeOwnerAccount(owner, context)` from
 `@k2b/cloud/server` when a resource's settings need its Code identity.
 `owner` is one public `{ type, id }` resource reference. `context` is the
-standard `CapabilityCaller`: application servers forward the originating
+person transport: application servers forward the originating
 cookie or authorization to Core, together with the locale, request ID and
-abort signal. Inside a capability invocation, pass its `context.query`, locale,
-request ID and signal instead of exchanging the invocation for new credentials.
-Direct `authority` is reserved for Core's in-process callers. The helper accepts
-`CodeOwnerAccountContext`, also exported from `@k2b/cloud/server`.
+abort signal. It is for **root requests only** (SSR, API and CLI), outside a
+capability invocation. Nested `context.query`, in-process authority, app,
+mandate and workload callers are refused with `FORBIDDEN` before lookup:
+Core needs its child Query for the owner's live reader. The helper accepts
+`CodeOwnerAccountContext`, also exported from `@k2b/cloud/server`, with
+`cookie`, `authorization`, `locale`, `requestId`, `signal` and an optional
+trusted server `transport`.
 
 ```ts
 import type { CloudResourceRef } from "@k2b/cloud/contracts";
@@ -166,8 +169,10 @@ handle and Code link. The backing Core Query is `code.owner.account`, with
 `{ owner }` input and `{ account }` output. `codeOwnerAccount` and
 `CodeOwnerAccountSchema` are exported from the contracts barrel.
 
-The lookup makes one Core request, bounded by the existing 800 ms optional
-Code discovery budget. Reuse its result within the request. Cancellation,
+The lookup makes one Core request, bounded by its own two-second settings
+render allowance: one fifth of Cloud's ten-second HTTP idle window, leaving
+eight seconds for other reads and rendering. The attention dot keeps its
+separate 800 ms budget. Reuse the lookup result within the request. Cancellation,
 transport failure and owner-provider failure reject; they never become an
 authoritative absence. Capability failures retain their `code` and `status`.
 

@@ -46,7 +46,7 @@ export type AccessDialogProps = {
   subtitle?: string;
   /** The stored entries. Pass `loadEntries` instead to open at once and show the dialog loading. */
   initialEntries?: AccessEntry[];
-  /** Proposed grants over the loaded baseline. They are shown as unsaved changes; only Save sends mutations. */
+  /** A handful of server-supplied proposals, never URL state. Shown as unsaved changes; only Save sends mutations. */
   pendingEntries?: readonly PendingAccessEntry[];
   /** Reads the stored entries while the dialog shows rows that are still loading; a failure offers Try again. */
   loadEntries?: (signal: AbortSignal) => Promise<AccessEntry[]>;

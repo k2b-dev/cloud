@@ -127,8 +127,8 @@ service when the whole form is saved; cancelling must discard it.
 To propose a grant in the shared access dialog, pass `pendingEntries` with
 `{ principal, permission, scope?, display }`, using the exported
 `PendingAccessEntry` type. Keep stored entries separate. The dialog seeds its
-ordinary draft after loading and shows every proposal in the existing change
-summary. Opening, cancelling and discarding write nothing; only Save invokes
+ordinary draft after loading and shows eligible proposals in the existing change
+summary, preserving explicit stored denials. Opening, cancelling and discarding write nothing; only Save invokes
 the owning application's callbacks. Both dialog versions share this behavior.
 See [proposed grants](/en/docs/identity/authorization#start-with-proposed-grants)
 for merging, retry and allowed-level rules.

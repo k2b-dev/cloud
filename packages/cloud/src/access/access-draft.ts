@@ -74,13 +74,19 @@ export const emptyDraft = (base: readonly AccessEntry[]): AccessDraft => ({ base
 export const seedAccessDraft = (base: readonly AccessEntry[], pending: readonly PendingAccessEntry[]): AccessDraft => {
   let draft = emptyDraft(base);
   for (const entry of pending) {
+    // A server proposal never reverses a deliberate stored denial, even if a separate grant exists.
+    if (
+      base.some(
+        (stored) =>
+          principalKey(stored.principal) === principalKey(entry.principal) && stored.scope === entry.scope && stored.permission === "none",
+      )
+    )
+      continue;
     const matches = draftRows(draft).filter(
       (row) => principalKey(row.principal) === principalKey(entry.principal) && row.next?.scope === entry.scope,
     );
-    // A stored denial must become an explicit pending change, even if a separate grant exists for the principal.
-    const denied = matches.find((row) => row.next?.permission === "none");
-    if (!denied && matches.some((row) => row.next && strength[row.next.permission] >= strength[entry.permission])) continue;
-    const row = denied ?? matches[0];
+    if (matches.some((row) => row.next && strength[row.next.permission] >= strength[entry.permission])) continue;
+    const row = matches[0];
     const level = { permission: entry.permission, ...(entry.scope ? { scope: entry.scope } : {}) };
     draft = row
       ? setLevel(draft, row, level)

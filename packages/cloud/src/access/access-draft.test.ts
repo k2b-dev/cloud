@@ -25,14 +25,12 @@ const mia = entry("11111111-1111-4111-8111-111111111111", "aaaaaaaa-aaaa-4aaa-8a
 const lea = entry("22222222-2222-4222-8222-222222222222", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "read", "Lea");
 const tom = { type: "user" as const, userId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" };
 
-test("pending seeds preserve other scopes and stronger grants while showing an explicit denial upgrade", () => {
+test("pending seeds preserve other scopes, stronger grants and explicit denials", () => {
   const scoped = { ...lea, id: "scoped", scope: "assigned", permission: "write" as const };
   const denied = { ...lea, id: "denied", permission: "none" as const };
   const pending = { principal: lea.principal, display: { displayName: "Lea" }, permission: "write" as const };
   const draft = seedAccessDraft([mia, scoped, denied], [pending, pending]);
-  expect(draftChanges(draft)).toMatchObject([
-    { kind: "change", row: { entry: { id: "denied" } }, from: { permission: "none" }, to: { permission: "write" } },
-  ]);
+  expect(draftChanges(draft)).toEqual([]);
   expect(draft.base).toEqual([mia, scoped, denied]);
   expect(draftRows(draft).find((row) => row.entry?.id === "scoped")?.next).toEqual({ permission: "write", scope: "assigned" });
   expect(draftChanges(seedAccessDraft([mia], [{ ...pending, principal: mia.principal, permission: "read" }]))).toEqual([]);
