@@ -103,22 +103,27 @@ export default function RecordsTable(props: RecordsTableProps) {
   // content would change as it scrolls. A column of numbers or running numbers is as wide as its longest value on the
   // view's first page (the rows the mockup's table sized itself by), at least as wide as its head; the first page
   // decides, so later pages never move the columns, and a longer value later ends in "…". Days, states, choices, Ja/Nein
-  // and people have a width of their kind (port stylesheet, `data-col`); the row's link and longer texts share the rest.
+  // and people have a width of their kind; the row's link and longer texts share the rest (port stylesheet, `data-col`).
   const columnOf = (field: Field) =>
-    field !== lead() && (field.type === "date" || field.type === "boolean" || field.type === "select" || field.type === "person")
-      ? field.type
-      : undefined;
-  const widthOf = (field: Field) => {
+    field === lead()
+      ? undefined
+      : numeric(field)
+        ? "number"
+        : field.type === "sequence" ||
+            field.type === "date" ||
+            field.type === "boolean" ||
+            field.type === "select" ||
+            field.type === "person"
+          ? field.type
+          : undefined;
+  /** The characters a column of numbers or running numbers is wide for (`data-chars`, port stylesheet), within its kind's range. */
+  const charsOf = (field: Field) => {
     if (field === lead() || (!numeric(field) && field.type !== "sequence")) return undefined;
-    const longest = Math.max(
-      0,
-      ...props.sample.map((row) => (field.type === "sequence" ? String(row[field.name] ?? "") : text(field, row)).length),
-    );
-    // measured at 1440 px: a digit of a number cell (13 px, tabular) 7.8 px, of a running number (12 px mono) 7.2 px
-    // and its lock 18 px; a cell's padding 20 px; a head's word 7 px a letter beside its order arrow
-    const head = labelOf(field).length * 7 + 38;
-    const value = field.type === "sequence" ? Math.ceil(longest * 7.2) + 18 + 20 : Math.ceil(longest * 7.8) + 21;
-    return `${Math.max(head, value)}px`;
+    const sequence = field.type === "sequence";
+    const longest = Math.max(0, ...props.sample.map((row) => (sequence ? String(row[field.name] ?? "") : text(field, row)).length));
+    // the head's word beside its order arrow, as characters of the column's values
+    const head = Math.ceil(labelOf(field).length * (sequence ? 1 : 0.9)) + 2;
+    return sequence ? Math.min(18, Math.max(8, longest, head)) : Math.min(14, Math.max(6, longest, head));
   };
   const stateBefore = () => (props.table.finalise ? (fields().find(numeric) ?? null) : undefined);
   const year = () => props.today.slice(0, 4);
@@ -369,7 +374,7 @@ export default function RecordsTable(props: RecordsTableProps) {
                   scope="col"
                   class={numeric(field) ? "gv-num" : undefined}
                   data-col={columnOf(field)}
-                  style={widthOf(field) ? { width: widthOf(field) } : undefined}
+                  data-chars={charsOf(field)}
                   data-sorted={props.sorted === field.name ? "" : undefined}
                   aria-sort={props.sorted === field.name ? (props.descending ? "descending" : "ascending") : undefined}
                 >

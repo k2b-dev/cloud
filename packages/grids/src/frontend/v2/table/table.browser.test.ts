@@ -619,6 +619,9 @@ describe("Tabelle", () => {
       expect(asked[0]?.after).toMatchObject({ groupField: "state", group: "final" });
       expect(typeof (asked[0]?.after as { id?: unknown } | undefined)?.id).toBe("number");
       expect(await rows(tab).count()).toBeLessThanOrEqual(WINDOW);
+      // the end of the list: the rows of the second page and "14 weitere" after them
+      expect(await held(tab)).toBe(202);
+      await shoot(tab, "table-more-light-1440");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

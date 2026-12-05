@@ -60,13 +60,74 @@
   border-spacing: 0;
   font-size: 13px;
 }
-/* widths as the mockup's table lays them out at 1440 px by their content (border box); numbers and running numbers
-   take the width of their longest value on the view's first page (RecordsTable.port.tsx) */
+/* widths as the mockup's table lays them out at 1440 px by their content (border box) */
 .gv-tbl th.gv-sel {
   width: 36px;
 }
 .gv-tbl th[data-col="state"] {
   width: 156px;
+}
+/* a column of numbers (13 px tabular digits, 7.8 px each, and 21 px of padding) or running numbers (12 px mono, 7.2 px,
+   its lock and padding 38 px) is as wide as the characters of its longest value on the first page, measured at 1440 px */
+.gv-tbl th[data-col="number"][data-chars="6"] {
+  width: 68px;
+}
+.gv-tbl th[data-col="number"][data-chars="7"] {
+  width: 76px;
+}
+.gv-tbl th[data-col="number"][data-chars="8"] {
+  width: 84px;
+}
+.gv-tbl th[data-col="number"][data-chars="9"] {
+  width: 92px;
+}
+.gv-tbl th[data-col="number"][data-chars="10"] {
+  width: 99px;
+}
+.gv-tbl th[data-col="number"][data-chars="11"] {
+  width: 107px;
+}
+.gv-tbl th[data-col="number"][data-chars="12"] {
+  width: 115px;
+}
+.gv-tbl th[data-col="number"][data-chars="13"] {
+  width: 123px;
+}
+.gv-tbl th[data-col="number"][data-chars="14"] {
+  width: 131px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="8"] {
+  width: 96px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="9"] {
+  width: 103px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="10"] {
+  width: 110px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="11"] {
+  width: 118px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="12"] {
+  width: 125px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="13"] {
+  width: 132px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="14"] {
+  width: 139px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="15"] {
+  width: 146px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="16"] {
+  width: 154px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="17"] {
+  width: 161px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="18"] {
+  width: 168px;
 }
 .gv-tbl th[data-col="date"] {
   width: 84px;
