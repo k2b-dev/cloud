@@ -178,3 +178,43 @@ describe("a board's column sum", () => {
     expect(displayIssue(parts, { ...display, tiles: { ...display.tiles, sum: "lagerort" } })).toContain("tiles.sum");
   });
 });
+
+describe("a reference as a record's title", () => {
+  const loans: Table = {
+    name: "ausleihen",
+    label: "Ausleihen",
+    record: "Ausleihe",
+    fields: [
+      { name: "gegenstand", label: "Gegenstand", type: "reference", table: "gegenstaende" },
+      { name: "von", label: "Von", type: "date" },
+    ],
+    rules: {},
+  };
+  const ctx: RecordsContext = {
+    baseId: "00000000-0000-4000-8000-000000000001",
+    table: loans,
+    display: defaultDisplay(loans),
+    locale: "de",
+    titles: { gegenstand: { "5": "Akkuschrauber" } },
+    people: {},
+  };
+
+  test("is a title the display may choose, and the default of a table without a text or running number", () => {
+    expect(ctx.display.title).toBe("gegenstand");
+    expect(displayIssue(loans, ctx.display)).toBeNull();
+    expect(displayIssue(loans, { ...ctx.display, title: "von" })).toBe("title names no fitting field: von");
+    // a text or running number stays the default where the table has one, also after a reference
+    const named: Table = { ...loans, fields: [...loans.fields, { name: "notiz", label: "Notiz", type: "text" }] };
+    expect(defaultDisplay(named).title).toBe("notiz");
+    expect(displayOf(named, { title: "gegenstand" }).title).toBe("gegenstand");
+  });
+
+  test("names entries and tiles by the referenced record's title, and by their own number when it is unknown", () => {
+    const row = { id: 7, gegenstand: 5, von: "2026-12-03" };
+    expect(entryOf(row, ctx)?.title).toBe("Akkuschrauber");
+    expect(tileOf(row, ctx).title).toBe("Akkuschrauber");
+    // unreadable or missing: the record's own number, never the referenced record's
+    expect(entryOf({ ...row, gegenstand: 6 }, ctx)?.title).toBe("#7");
+    expect(tileOf({ ...row, gegenstand: null }, ctx).title).toBe("#7");
+  });
+});

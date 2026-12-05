@@ -11,6 +11,10 @@ import {
   APPOINTMENTS,
   APPOINTMENTS_DISPLAY,
   FITTERS,
+  LOAN_ROWS,
+  LOAN_TITLES,
+  LOANS,
+  LOANS_DISPLAY,
   PART_ROWS,
   PART_ROWS_WORST,
   PARTS,
@@ -27,6 +31,7 @@ import ImportDialog from "../transfer/ImportDialog";
 import ViewBar from "../views/ViewBar";
 import ViewScreen, { type ViewScreenProps } from "../views/ViewScreen";
 import type { ViewKind } from "../views/view-kind";
+import { displayOf } from "../views/view-model";
 import { entryOf, type RecordsContext, tileOf } from "../views/view-records";
 import HarnessFrame from "./HarnessFrame";
 
@@ -203,12 +208,12 @@ if (variant === "worst") {
  * A real table's view as the server hands it to `ViewScreen`: engine rows through the views' own mapping, the views of
  * the table as tabs, "Lagerort ist Regal B" in the address of the tiles.
  */
-const realContext = (table: typeof PARTS, display: typeof PARTS_DISPLAY): RecordsContext => ({
+const realContext = (table: typeof PARTS, display: typeof PARTS_DISPLAY, titles: RecordsContext["titles"] = {}): RecordsContext => ({
   baseId: WERKSTATT.id,
   table,
   display,
   locale: "de",
-  titles: {},
+  titles,
   people: FITTERS,
 });
 const RealTilesPage = () => {
@@ -245,7 +250,36 @@ const RealTilesPage = () => {
     />
   );
 };
-const RealCalendarPage = () => (
+const RealCalendarPage = () => (variant === "loans" ? <LoansCalendarPage /> : <TermineCalendarPage />);
+/**
+ * `loans`: "Ausleihen", whose records are named by the item they lend (a reference as the display title); its display
+ * as the server reads it back (`displayOf`), so a title the display may not hold falls away as it would there.
+ */
+const loansDisplay = displayOf(LOANS, LOANS_DISPLAY);
+const LoansCalendarPage = () => (
+  <ViewScreen
+    base={WERKSTATT}
+    table={LOANS}
+    shown={viewTable(LOANS, [LOANS], 1, true)}
+    display={loansDisplay}
+    views={[
+      { id: "1", name: "Woche", kind: "calendar", count: 4 },
+      { id: "2", name: "Alle", kind: "table", count: 4 },
+    ]}
+    view="1"
+    viewQuery=""
+    query=""
+    kind="calendar"
+    writable
+    calendar={{
+      week: "2026-11-30",
+      now: "2026-11-30T09:18:00.000Z",
+      timeZone: "Europe/Berlin",
+      entries: LOAN_ROWS.flatMap((row) => entryOf(row, realContext(LOANS, loansDisplay, LOAN_TITLES)) ?? []),
+    }}
+  />
+);
+const TermineCalendarPage = () => (
   <ViewScreen
     base={WERKSTATT}
     table={APPOINTMENTS}
