@@ -1,5 +1,11 @@
 import { i18n } from "@k2b/stdlib";
 
+/**
+ * A number of records of a table: the number (`n`, for the plural form), as the screen writes it (`count`), and what
+ * one record and several are called ("Termin", "Termine").
+ */
+export type Counted = { n: number; count: string; record: string; table: string };
+
 /** Words of the tab "Regeln" of a table's configuration in Grids v2. */
 export const rulesMessages = i18n.define({
   baseLocale: "en",
@@ -32,9 +38,16 @@ export const rulesMessages = i18n.define({
       typedValue: "A value",
       message: "Message",
       messageHint: "What a person reads when a record does not meet the rule.",
-      allMeet: ({ count, table }: { count: string; table: string }) => `All ${count} ${table} meet the rule.`,
-      someFail: ({ count, table }: { count: string; table: string }) => `${count} ${table} do not meet the rule yet.`,
+      allMeet: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "en", { one: `${count} ${record} meets the rule.`, other: `All ${count} ${table} meet the rule.` }),
+      someFail: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "en", {
+          one: `${count} ${record} does not meet the rule yet.`,
+          other: `${count} ${table} do not meet the rule yet.`,
+        }),
       checking: "Checking the stored records …",
+      checkFailed: "The stored records could not be checked.",
+      checkAgain: "Check again",
       show: "Show",
       cancel: "Cancel",
       createRule: "Add rule",
@@ -59,6 +72,9 @@ export const rulesMessages = i18n.define({
       not: "not",
       draft: "not finalised",
       notANumber: "This is not a number.",
+      valueTooLong: ({ max }: { max: string }) => `At most ${max} characters.`,
+      valueNumber: "At most 15 digits before the decimal point and 12 after it.",
+      messageTooLong: ({ max }: { max: string }) => `At most ${max} characters.`,
       // finalising
       finalise: "Finalising",
       finaliseIntro: "A new record is not final. Whoever finalises it locks it. After that it can only be corrected with a reversal.",
@@ -83,13 +99,63 @@ export const rulesMessages = i18n.define({
       refused: "The base does not take these rules.",
       rowsBreak: "Stored records do not meet these rules. Correct them first.",
       finalisedBlock: "Finalised records hold values this change would touch.",
-      settingsFail: ({ count, table }: { count: string; table: string }) => `${count} ${table} do not meet these settings.`,
+      settingsFail: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "en", {
+          one: `${count} ${record} does not meet these settings.`,
+          other: `${count} ${table} do not meet these settings.`,
+        }),
       finaliseStays: "A table whose records are finalised stays so.",
       numberStays: "The running number of finalised records stays the same.",
       leaveRule: "Discard the rule?",
       leaveRuleDetail: "The rule you are writing is not added yet.",
       leave: "Discard",
       failed: "The rules could not be saved. Try again.",
+      // the kinds of rule
+      addCheck: "Check",
+      addCheckHint: "Every record meets a condition.",
+      addUnique: "Unique",
+      addUniqueHint: "A combination of values occurs only once.",
+      addOverlap: "No overlap",
+      addOverlapHint: "Periods of the same reference do not overlap.",
+      overlapNeeds: "Needs a reference field and two date fields with the same time setting.",
+      capReached: ({ count }: { count: string }) => `A table holds at most ${count} rules of this kind.`,
+      uniques: "Unique",
+      overlaps: "No overlap",
+      createUnique: "Add uniqueness rule",
+      createOverlap: "Add overlap rule",
+      keyFields: "Fields",
+      keyFieldsHint: "Empty values never repeat. Text compares exactly as stored.",
+      pickKey: "Choose at least one field.",
+      reference: "Per",
+      start: "Start",
+      end: "End",
+      overlapTimed: "A period may start exactly when another one ends.",
+      overlapDays: "The first and the last day both count.",
+      name: "Name",
+      nameHint: "Lowercase letters, digits and _, starting with a letter. Records and the API name the rule by it.",
+      convertHint: "Delete the rule before you convert one of its fields or a field of its condition.",
+      uniqueSentence: ({ fields, when }: { fields: string; when?: string }) =>
+        when ? `If ${when}, then only once: ${fields}` : `Only once: ${fields}`,
+      overlapSentence: ({ reference, start, end, when }: { reference: string; start: string; end: string; when?: string }) =>
+        when
+          ? `If ${when}, then per ${reference} ${start} to ${end} do not overlap`
+          : `Per ${reference}, ${start} to ${end} do not overlap`,
+      keyRepeats: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "en", { one: `${count} ${record} repeats these values.`, other: `${count} ${table} repeat these values.` }),
+      // refusals at the part of a rule they are about
+      nameFormat: "Use lowercase letters, digits and _, starting with a letter.",
+      nameTaken: "Another rule of this table already has this name.",
+      nameCollides: "This name collides with another name of the base. Choose another one.",
+      needsReference: "Choose a reference field.",
+      needsDates: "Start and end are two different date fields with the same time setting.",
+      repeatsField: "A field stands twice in the key.",
+      notAKeyField: ({ field }: { field: string }) =>
+        `${field} cannot be part of a key: lists, files, app links, long texts, several people and values worked out on read cannot.`,
+      tooLarge: "The condition is too large.",
+      draftNeedsFinalise: "“not finalised” needs finalising to be allowed.",
+      notStored: ({ field }: { field: string }) => `${field} is worked out on read and cannot stand in a condition.`,
+      keyRepeatsSaved: "Stored records repeat these values. Correct them first.",
+      overlapsSaved: "Stored records overlap. Correct them first.",
     },
     de: {
       retain: "Aufbewahren",
@@ -119,9 +185,16 @@ export const rulesMessages = i18n.define({
       typedValue: "Ein Wert",
       message: "Meldung",
       messageHint: "Was eine Person liest, wenn ein Datensatz die Regel nicht erfüllt.",
-      allMeet: ({ count, table }: { count: string; table: string }) => `Alle ${count} ${table} erfüllen die Regel.`,
-      someFail: ({ count, table }: { count: string; table: string }) => `${count} ${table} erfüllen die Regel noch nicht.`,
+      allMeet: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "de", { one: `${count} ${record} erfüllt die Regel.`, other: `Alle ${count} ${table} erfüllen die Regel.` }),
+      someFail: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "de", {
+          one: `${count} ${record} erfüllt die Regel noch nicht.`,
+          other: `${count} ${table} erfüllen die Regel noch nicht.`,
+        }),
       checking: "Prüfe die gespeicherten Datensätze …",
+      checkFailed: "Die gespeicherten Datensätze konnten nicht geprüft werden.",
+      checkAgain: "Erneut prüfen",
       show: "Zeigen",
       cancel: "Abbrechen",
       createRule: "Regel anlegen",
@@ -146,6 +219,9 @@ export const rulesMessages = i18n.define({
       not: "nicht",
       draft: "nicht finalisiert",
       notANumber: "Das ist keine Zahl.",
+      valueTooLong: ({ max }: { max: string }) => `Höchstens ${max} Zeichen.`,
+      valueNumber: "Höchstens 15 Stellen vor dem Komma und 12 danach.",
+      messageTooLong: ({ max }: { max: string }) => `Höchstens ${max} Zeichen.`,
       finalise: "Finalisieren",
       finaliseIntro:
         "Ein neuer Datensatz ist nicht final. Wer ihn finalisiert, sperrt ihn. Danach lässt er sich nur noch mit einem Storno korrigieren.",
@@ -170,13 +246,61 @@ export const rulesMessages = i18n.define({
       refused: "Die Base nimmt diese Regeln nicht an.",
       rowsBreak: "Gespeicherte Datensätze erfüllen diese Regeln nicht. Korrigiere sie zuerst.",
       finalisedBlock: "Finalisierte Datensätze enthalten Werte, die diese Änderung berühren würde.",
-      settingsFail: ({ count, table }: { count: string; table: string }) => `${count} ${table} erfüllen diese Einstellungen nicht.`,
+      settingsFail: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "de", {
+          one: `${count} ${record} erfüllt diese Einstellungen nicht.`,
+          other: `${count} ${table} erfüllen diese Einstellungen nicht.`,
+        }),
       finaliseStays: "Eine Tabelle, deren Datensätze finalisiert werden, bleibt das.",
       numberStays: "Der Nummernkreis finalisierter Datensätze bleibt derselbe.",
       leaveRule: "Regel verwerfen?",
       leaveRuleDetail: "Die Regel, die du gerade schreibst, ist noch nicht angelegt.",
       leave: "Verwerfen",
       failed: "Die Regeln konnten nicht gespeichert werden. Versuche es noch einmal.",
+      addCheck: "Prüfregel",
+      addCheckHint: "Jeder Datensatz erfüllt eine Bedingung.",
+      addUnique: "Eindeutig",
+      addUniqueHint: "Eine Kombination von Werten kommt nur einmal vor.",
+      addOverlap: "Keine Überschneidung",
+      addOverlapHint: "Zeiträume mit demselben Verweis überschneiden sich nicht.",
+      overlapNeeds: "Braucht ein Verweisfeld und zwei Datumsfelder mit derselben Zeiteinstellung.",
+      capReached: ({ count }: { count: string }) => `Eine Tabelle hat höchstens ${count} Regeln dieser Art.`,
+      uniques: "Eindeutig",
+      overlaps: "Keine Überschneidung",
+      createUnique: "Eindeutigkeit anlegen",
+      createOverlap: "Überschneidungsregel anlegen",
+      keyFields: "Felder",
+      keyFieldsHint: "Leere Werte wiederholen sich nie. Text wird genau so verglichen, wie er gespeichert ist.",
+      pickKey: "Wähle mindestens ein Feld.",
+      reference: "Je",
+      start: "Beginn",
+      end: "Ende",
+      overlapTimed: "Ein Zeitraum darf genau dann beginnen, wenn ein anderer endet.",
+      overlapDays: "Der erste und der letzte Tag zählen beide mit.",
+      name: "Name",
+      nameHint: "Kleinbuchstaben, Ziffern und _, am Anfang ein Buchstabe. Datensätze und die API nennen die Regel so.",
+      convertHint: "Lösche die Regel, bevor du eines ihrer Felder oder ein Feld ihrer Bedingung umwandelst.",
+      uniqueSentence: ({ fields, when }: { fields: string; when?: string }) =>
+        when ? `Wenn ${when}, dann nur einmal: ${fields}` : `Nur einmal: ${fields}`,
+      overlapSentence: ({ reference, start, end, when }: { reference: string; start: string; end: string; when?: string }) =>
+        when
+          ? `Wenn ${when}, dann überschneiden sich je ${reference} ${start} bis ${end} nicht`
+          : `Je ${reference} überschneiden sich ${start} bis ${end} nicht`,
+      keyRepeats: ({ n, count, record, table }: Counted) =>
+        i18n.plural(n, "de", { one: `${count} ${record} wiederholt diese Werte.`, other: `${count} ${table} wiederholen diese Werte.` }),
+      nameFormat: "Nur Kleinbuchstaben, Ziffern und _, am Anfang ein Buchstabe.",
+      nameTaken: "Eine andere Regel dieser Tabelle heißt schon so.",
+      nameCollides: "Dieser Name stößt mit einem anderen Namen der Base zusammen. Wähle einen anderen.",
+      needsReference: "Wähle ein Verweisfeld.",
+      needsDates: "Beginn und Ende sind zwei verschiedene Datumsfelder mit derselben Zeiteinstellung.",
+      repeatsField: "Ein Feld steht zweimal im Schlüssel.",
+      notAKeyField: ({ field }: { field: string }) =>
+        `${field} kann nicht Teil eines Schlüssels sein: Listen, Dateien, App-Verweise, lange Texte, mehrere Personen und beim Lesen berechnete Werte gehen nicht.`,
+      tooLarge: "Die Bedingung ist zu groß.",
+      draftNeedsFinalise: "„nicht finalisiert“ braucht eingeschaltetes Finalisieren.",
+      notStored: ({ field }: { field: string }) => `${field} wird beim Lesen berechnet und kann nicht in einer Bedingung stehen.`,
+      keyRepeatsSaved: "Gespeicherte Datensätze wiederholen diese Werte. Korrigiere sie zuerst.",
+      overlapsSaved: "Gespeicherte Datensätze überschneiden sich. Korrigiere sie zuerst.",
     },
   },
 });
