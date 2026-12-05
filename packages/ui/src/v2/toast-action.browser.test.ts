@@ -23,8 +23,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (width: number, mode = "workspace") => {
-  const page = await browser.newPage({ viewport: { width, height: 800 } });
+const open = async (width: number, mode = "workspace", touch = false) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 }, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
   page.setDefaultTimeout(2000);
   await page.setContent(
     `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
@@ -255,3 +255,66 @@ for (const mode of ["workspace", "standalone"])
       await page.close();
     }
   });
+
+// A phone's finger: Close and Retry each take a 44 px area, and the two areas never cover each other.
+test("at 390 with touch, Close and Retry each take a 44 px area that does not cover the other's", async () => {
+  const page = await open(390, "workspace", true);
+  try {
+    expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches)).toBe(true);
+    const keep = () =>
+      page.evaluate(() =>
+        window.__k2Toast("Kommentar nicht gespeichert", {
+          status: "bad",
+          keep: true,
+          retry: () => {
+            window.__k2Deeds = [...(window.__k2Deeds ?? []), "retry"];
+          },
+        }),
+      );
+    await keep();
+    const kept = page.locator(".k2-toast", { hasText: "Kommentar nicht gespeichert" });
+    await kept.waitFor();
+    await settled(page);
+    const close = await box(kept.getByRole("button", { name: "Schließen" }));
+    const retry = await box(kept.getByRole("button", { name: "Erneut versuchen" }));
+    const toast = await box(kept);
+    /** The button a finger at this point presses, by its name. */
+    const owner = (x: number, y: number) =>
+      page.evaluate(
+        ([x, y]) => {
+          const button = document.elementFromPoint(x!, y!)?.closest(".k2-btn");
+          return button ? (button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "") : null;
+        },
+        [x, y],
+      );
+    const middle = close.y + close.height / 2;
+    const across = close.x + close.width / 2;
+    // 12 px apart; Close ends 8 px before the toast's end
+    expect(close.x - (retry.x + retry.width)).toBe(12);
+    expect(toast.x + toast.width - (close.x + close.width)).toBe(8);
+    // Close: 44 px high and 44 px wide, from the middle of the gap to the toast's end
+    expect(await owner(across, middle - 21)).toBe("Schließen");
+    expect(await owner(across, middle + 21)).toBe("Schließen");
+    expect(await owner(across, middle - 23)).toBeNull();
+    expect(await owner(across, middle + 23)).toBeNull();
+    expect(await owner(close.x + close.width + 7, middle)).toBe("Schließen");
+    expect(await owner(close.x - 5, middle)).toBe("Schließen");
+    // Retry: the other half of the gap, and 44 px high as well
+    expect(await owner(close.x - 7, middle)).toBe("Erneut versuchen");
+    expect(await owner(retry.x + retry.width / 2, middle - 21)).toBe("Erneut versuchen");
+    expect(await owner(retry.x + retry.width / 2, middle + 21)).toBe("Erneut versuchen");
+
+    // real taps at the edges: beside Close it closes and runs nothing; beside Retry it tries again
+    await page.touchscreen.tap(close.x - 5, middle + 20);
+    await kept.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__k2Deeds ?? [])).toEqual([]);
+    await keep();
+    await kept.waitFor();
+    await settled(page);
+    await page.touchscreen.tap(close.x - 7, middle - 20);
+    await kept.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__k2Deeds ?? [])).toEqual(["retry"]);
+  } finally {
+    await page.close();
+  }
+});
