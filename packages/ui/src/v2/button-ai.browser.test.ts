@@ -1,14 +1,15 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Browser } from "playwright";
+import type { Browser, Locator } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-button-ai.client";
 import { describeV2Page } from "./testing";
 
 // `Button variant="ai"` (test/v2-button-ai.client.tsx): the assistant's deed is filled plum with white words in light and
-// dark, readable, and it is no primary action, so it stands beside the page's one primary without a finding.
+// dark, readable, also when its toggle is on and in an app's floating toolbar, and it is no primary action, so it
+// stands beside the page's one primary without a finding.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -23,9 +24,32 @@ afterAll(async () => {
   await browser?.close();
 });
 
+/** A button's fill, edge, words and sign, and the contrast of its words on its fill. */
+const look = (button: Locator) =>
+  button.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const luminance = (color: string) => {
+      const [r, g, b] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map((value) => {
+        const c = Number(value) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const [a, b] = [luminance(style.backgroundColor), luminance(style.color)];
+    return {
+      fill: style.backgroundColor,
+      edge: style.borderTopColor,
+      words: style.color,
+      sign: getComputedStyle(element.querySelector(".k2-icon")!).color,
+      contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+    };
+  });
+const plum = "rgb(142, 27, 111)";
+const white = "rgb(255, 255, 255)";
+
 for (const theme of ["light", "dark"] as const)
   for (const width of [1440, 390])
-    test(`${theme} at ${width} px: the assistant's deed is plum and readable, and no second primary action`, async () => {
+    test(`${theme} at ${width} px: the assistant's deed is plum and readable, on, in a floating bar, and no second primary`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 800 } });
       page.setDefaultTimeout(2000);
       const errors = pageErrors(page);
@@ -38,33 +62,20 @@ for (const theme of ["light", "dark"] as const)
         await settled(page);
         const ai = page.getByRole("button", { name: "Mit Gustav klären", exact: true });
         expect(await ai.getAttribute("data-variant")).toBe("ai");
-        const look = await ai.evaluate((button) => {
-          const style = getComputedStyle(button);
-          const luminance = (color: string) => {
-            const [r, g, b] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map((value) => {
-              const c = Number(value) / 255;
-              return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-            });
-            return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-          };
-          const [a, b] = [luminance(style.backgroundColor), luminance(style.color)];
-          return {
-            fill: style.backgroundColor,
-            edge: style.borderTopColor,
-            words: style.color,
-            sign: getComputedStyle(button.querySelector(".k2-icon")!).color,
-            contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
-          };
-        });
-        expect(look).toEqual({
-          fill: "rgb(142, 27, 111)",
-          edge: "rgb(142, 27, 111)",
-          words: "rgb(255, 255, 255)",
-          sign: "rgb(255, 255, 255)",
-          contrast: expect.any(Number),
-        });
-        expect(look.contrast).toBeGreaterThanOrEqual(4.5);
-        // the head's primary stays the page's one primary action: the plum deed beside it is no second
+        const plain = await look(ai);
+        expect(plain).toEqual({ fill: plum, edge: plum, words: white, sign: white, contrast: expect.any(Number) });
+        expect(plain.contrast).toBeGreaterThanOrEqual(4.5);
+        // on: a darker plum under the same white words, never the toggle's ochre words on plum
+        const on = await look(page.getByRole("button", { name: "Vorschläge von Gustav", exact: true }));
+        expect(on).toEqual({ fill: "rgb(92, 17, 72)", edge: "rgb(92, 17, 72)", words: white, sign: white, contrast: expect.any(Number) });
+        expect(on.contrast).toBeGreaterThanOrEqual(4.5);
+        // in an app's floating toolbar it keeps its look, also under the pointer
+        const floating = page.locator(".k2-floatbar").getByRole("button", { name: "Gustav fragen", exact: true });
+        const resting = await look(floating);
+        expect(resting).toEqual({ fill: plum, edge: plum, words: white, sign: white, contrast: expect.any(Number) });
+        await floating.hover();
+        expect((await look(floating)).fill).toBe(plum);
+        // the head's primary stays the page's one primary action: the plum deeds beside it are no second
         expect(await describeV2Page(page, "#root")).not.toContain("primary buttons");
         expect(errors).toEqual([]);
       } finally {

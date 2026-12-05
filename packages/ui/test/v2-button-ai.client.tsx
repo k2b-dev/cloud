@@ -39,6 +39,19 @@ render(
               </>
             }
           />
+          {/* a toggle of the assistant that is on, and the assistant's deed in an app's own floating toolbar */}
+          <Bar
+            end={
+              <Button variant="ai" icon="sparkles" pressed>
+                Vorschläge von Gustav
+              </Button>
+            }
+          />
+          <div class="k2-floatbar">
+            <Button variant="ai" icon="sparkles">
+              Gustav fragen
+            </Button>
+          </div>
         </Section>
       </Pane>
     </Workspace>
