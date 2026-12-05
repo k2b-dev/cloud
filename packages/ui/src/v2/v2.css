@@ -11816,6 +11816,15 @@
   font: var(--k2-t-row);
   font-weight: 500;
 }
+/* a kept toast's close button: a square as tall as the text button beside it, 4 px from it as a text button's own
+   sign and words stand */
+.k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] {
+  width: var(--k2-h-control-small);
+  margin-inline-start: -8px;
+}
+.k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] > .k2-icon {
+  font-size: 16px;
+}
 
 /* The name of an open object in its pane's head (PaneName): the place shows what it holds ("4 von 12") while the
    object's head is in sight, then the name in the weight of a title; both stand in one place, so nothing moves. */

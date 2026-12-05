@@ -189,6 +189,55 @@ for (const width of [1440, 390])
     }
   });
 
+// A kept toast closes by pointer and touch too: its close button runs nothing and hands the focus back.
+for (const width of [1440, 390])
+  test(`at ${width} a kept toast has a close button that closes it without Retry and gives the focus back; a toast that goes by itself has none`, async () => {
+    const page = await open(width);
+    try {
+      const keep = () =>
+        page.evaluate(() =>
+          window.__k2Toast("Kommentar nicht gespeichert", {
+            status: "bad",
+            keep: true,
+            retry: () => {
+              window.__k2Deeds = [...(window.__k2Deeds ?? []), "retry"];
+            },
+          }),
+        );
+      // keys: from a control of the page into the toast and onto its close button; Enter closes it, runs nothing, and
+      // the focus is back where it came from
+      await keep();
+      const kept = page.locator(".k2-toast", { hasText: "Kommentar nicht gespeichert" });
+      await kept.waitFor();
+      expect(await buttonsOf(kept)).toEqual(["button Erneut versuchen", "button "]);
+      const close = kept.getByRole("button", { name: "Schließen" });
+      // as tall as the text button beside it, in a toast of the usual height
+      expect((await box(close)).height).toBe((await box(kept.getByRole("button", { name: "Erneut versuchen" }))).height);
+      expect((await box(kept)).height).toBe(44);
+      await page.getByRole("button", { name: "Verschieben" }).focus();
+      await page.keyboard.press("F6");
+      await page.waitForFunction(() => document.activeElement?.closest(".k2-toast")?.textContent?.includes("Kommentar") === true);
+      await close.focus();
+      await page.keyboard.press("Enter");
+      await gone(page);
+      expect(await page.evaluate(() => window.__k2Deeds ?? [])).toEqual([]);
+      await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "Verschieben");
+
+      // a pointer: the toast goes and Retry does not run; a toast that goes by itself has no close button
+      await keep();
+      await page.evaluate(() => window.__k2Toast("Karte entfernt", { undo: () => {} }));
+      const plain = page.locator(".k2-toast", { hasText: "Karte entfernt" });
+      await kept.waitFor();
+      await plain.waitFor();
+      expect(await buttonsOf(plain)).toEqual(["button Rückgängig"]);
+      await close.click();
+      await kept.waitFor({ state: "detached" });
+      expect(await page.evaluate(() => window.__k2Deeds ?? [])).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
 for (const mode of ["workspace", "standalone"])
   test(`a kept toast goes when the page does (${mode})`, async () => {
     const page = await open(1440, mode);
