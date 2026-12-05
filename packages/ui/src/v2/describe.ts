@@ -667,11 +667,11 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   };
   // A head's `Button wideOnly` and its twin in a `Pane footPhoneOnly` are one action, each at its own width (Pane): the
   // foot's counts only where the head's has left.
-  const words = (button: Element) => quote(button.textContent, 24);
+  const said = (button: Element) => quote(button.textContent, 24);
   const wideTwins = new Set(
-    [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'][data-wide-only]")].map((button) => words(button)),
+    [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'][data-wide-only]")].map((button) => said(button)),
   );
-  const phoneTwin = (button: Element) => !!button.closest('[data-slot="foot"][data-phone-only]') && wideTwins.has(words(button));
+  const phoneTwin = (button: Element) => !!button.closest('[data-slot="foot"][data-phone-only]') && wideTwins.has(said(button));
   const allPrimaries = [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'], .k2-fab")].filter(
     (button) => !button.closest(floating) && !menuOfSplit(button) && (options.layout || !phoneTwin(button)),
   );
