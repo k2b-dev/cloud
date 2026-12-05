@@ -94,6 +94,8 @@ describe("Core Code data contracts", () => {
       "code.run.count",
       "code.run.days",
       "code.run.entries",
+      "code.run.entrypoints",
+      "code.run.failures",
       "code.run.list",
       "code.run.read",
       "code.run.words",

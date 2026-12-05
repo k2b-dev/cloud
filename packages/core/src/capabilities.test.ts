@@ -802,6 +802,8 @@ test("publishes Core AI capabilities and provider-backed geo queries", () => {
     "code.run.count",
     "code.run.days",
     "code.run.entries",
+    "code.run.entrypoints",
+    "code.run.failures",
     "code.run.list",
     "code.run.read",
     "code.run.words",
