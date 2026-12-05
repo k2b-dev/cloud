@@ -20,6 +20,7 @@ import {
   resubmitLatest,
   SECRET_ROWS,
   secretAddress,
+  secretValueSlot,
   submitAndShow,
   writeFailure,
 } from "./secret-writes";
@@ -111,8 +112,13 @@ function CreateDialog(props: { data: CodePageData; state: CodePageReady; t: Code
   onCleanup(() => {
     closed = true;
   });
+  // the value goes to the running call only, never as a mutation argument (see secretValueSlot)
+  const slot = secretValueSlot();
+  onCleanup(slot.clear);
   const create = mutation.create({
-    mutation: async (input: { origin: string; sent: string; secretName: string; binding: Binding }) => {
+    mutation: async (input: { origin: string; secretName: string; binding: Binding }) => {
+      const sent = slot.take();
+      if (sent === null) return;
       const allowed = await checkDestination(props.state.code.id, input.binding);
       if (allowed === null) {
         setFailure(t.secretCheckFailed);
@@ -127,7 +133,7 @@ function CreateDialog(props: { data: CodePageData; state: CodePageReady; t: Code
       setValue("");
       const written = await writeSecret(props.state.code.id, {
         name: input.secretName,
-        value: input.sent,
+        value: sent,
         binding_revision: null,
         binding: input.binding,
       });
@@ -151,7 +157,8 @@ function CreateDialog(props: { data: CodePageData; state: CodePageReady; t: Code
     const binding = parseBinding(draft());
     if (Object.values(next).some(Boolean) || !binding.success) return;
     // Everything sent is taken now, together: typing during the check cannot pair a new value with an old address.
-    void create.mutate({ origin: draft().origin, sent: value(), secretName: name().trim(), binding: binding.data });
+    slot.put(value());
+    void create.mutate({ origin: draft().origin, secretName: name().trim(), binding: binding.data });
   };
   const originError = () => (refused() === draft().origin ? t.secretOriginInvalid : errors().origin);
   return (
@@ -201,8 +208,13 @@ function ValueDialog(props: { data: CodePageData; state: CodePageReady; secret: 
   const [value, setValue] = createSignal("");
   const [error, setError] = createSignal<string | undefined>();
   const [failure, setFailure] = createSignal<string | null>(null);
+  // the value goes to the running call only, never as a mutation argument (see secretValueSlot)
+  const slot = secretValueSlot();
+  onCleanup(slot.clear);
   const replace = mutation.create({
-    mutation: async (sent: string) => {
+    mutation: async () => {
+      const sent = slot.take();
+      if (sent === null) return;
       const written = await writeSecret(props.state.code.id, {
         name: props.secret.name,
         value: sent,
@@ -228,9 +240,9 @@ function ValueDialog(props: { data: CodePageData; state: CodePageReady; secret: 
     setFailure(null);
     if (!valueAllowed(value())) return setError(t.secretValueInvalid);
     setError(undefined);
-    const sent = value();
+    slot.put(value());
     setValue("");
-    void replace.mutate(sent);
+    void replace.mutate(undefined);
   };
   return (
     <form
@@ -286,8 +298,13 @@ function BindingEditor(props: {
   onCleanup(() => {
     closed = true;
   });
+  // the value goes to the running call only, never as a mutation argument (see secretValueSlot)
+  const slot = secretValueSlot();
+  onCleanup(slot.clear);
   const change = mutation.create({
-    mutation: async (input: { origin: string; sent: string; binding: Binding }) => {
+    mutation: async (input: { origin: string; binding: Binding }) => {
+      const sent = slot.take();
+      if (sent === null) return;
       const allowed = await checkDestination(props.state.code.id, input.binding);
       if (allowed === null) {
         setFailure(t.secretCheckFailed);
@@ -301,7 +318,7 @@ function BindingEditor(props: {
       setValue("");
       const written = await writeSecret(props.state.code.id, {
         name: props.secret.name,
-        value: input.sent,
+        value: sent,
         binding_revision: props.secret.binding_revision,
         binding: input.binding,
       });
@@ -320,7 +337,8 @@ function BindingEditor(props: {
     const binding = parsed();
     if (Object.values(nextErrors).some(Boolean) || !binding.success) return;
     // Everything sent is taken now, together: typing during the check cannot pair a new value with an old address.
-    void change.mutate({ origin: draft().origin, sent: value(), binding: binding.data });
+    slot.put(value());
+    void change.mutate({ origin: draft().origin, binding: binding.data });
   };
   return (
     <form

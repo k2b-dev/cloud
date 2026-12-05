@@ -2049,6 +2049,13 @@ describe("Assistant on v2", () => {
         await shootDialog("replace");
         await row.locator("button[aria-haspopup]").click();
         await page.getByRole("menuitem", { name: "URL ändern …" }).click();
+        // a typical API address stays whole in its full-width field (about 34 mono characters on the phone)
+        await dialog
+          .locator('input[type="url"]')
+          .fill(view === phone ? "https://api.lager-beispiel.de" : "https://api.buchhaltung-beispiel.de");
+        expect(
+          await dialog.locator('input[type="url"]').evaluate((input: HTMLInputElement) => input.scrollWidth <= input.clientWidth),
+        ).toBe(true);
         await dialog.locator('input[type="url"]').fill("https://api.neu-beispiel.de");
         await dialog.locator(".cp-diff").waitFor();
         await shootDialog("binding");

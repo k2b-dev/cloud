@@ -14,6 +14,7 @@ import {
   bindingLine,
   parseBinding,
   secretPageUrl,
+  secretValueSlot,
   submitAndShow,
   writeFailure,
 } from "../secret-writes";
@@ -45,24 +46,25 @@ function BindingFields(props: {
 }) {
   return (
     <>
+      {/* the URL takes the whole line, so a typical API address stays visible; path and header are short */}
+      <Field label={props.t.secretOrigin} error={props.errors.origin} required>
+        <Input
+          type="url"
+          mono
+          autocomplete="off"
+          placeholder="https://api.example.com"
+          value={props.draft.origin}
+          onInput={(value) => props.onInput("origin", value)}
+        />
+      </Field>
       <Field.Row>
-        <Field label={props.t.secretOrigin} error={props.errors.origin} required>
-          <Input
-            type="url"
-            mono
-            autocomplete="off"
-            placeholder="https://api.example.com"
-            value={props.draft.origin}
-            onInput={(value) => props.onInput("origin", value)}
-          />
-        </Field>
         <Field label={props.t.secretPath} error={props.errors.path} required>
           <Input mono autocomplete="off" value={props.draft.path} onInput={(value) => props.onInput("path", value)} />
         </Field>
+        <Field label={props.t.secretHeader} error={props.errors.header} required>
+          <Input mono autocomplete="off" value={props.draft.header} onInput={(value) => props.onInput("header", value)} />
+        </Field>
       </Field.Row>
-      <Field label={props.t.secretHeader} error={props.errors.header} required>
-        <Input mono autocomplete="off" value={props.draft.header} onInput={(value) => props.onInput("header", value)} />
-      </Field>
     </>
   );
 }
@@ -119,8 +121,13 @@ export function CreateSecretDialog(props: DialogProps) {
   const [refused, setRefused] = createSignal<string | null>(null);
   const [failure, setFailure] = createSignal<string | null>(null);
   const closed = closedFlag();
+  // the value goes to the running call only, never as a mutation argument (see secretValueSlot)
+  const slot = secretValueSlot();
+  onCleanup(slot.clear);
   const create = mutation.create({
-    mutation: async (input: { origin: string; sent: string; secretName: string; binding: Binding }) => {
+    mutation: async (input: { origin: string; secretName: string; binding: Binding }) => {
+      const sent = slot.take();
+      if (sent === null) return;
       const allowed = await checkDestination(props.state.code.id, input.binding);
       if (allowed === null) return setFailure(t.secretCheckFailed);
       if (!allowed) return setRefused(input.origin);
@@ -129,7 +136,7 @@ export function CreateSecretDialog(props: DialogProps) {
       setValue("");
       const written = await writeSecret(props.state.code.id, {
         name: input.secretName,
-        value: input.sent,
+        value: sent,
         binding_revision: null,
         binding: input.binding,
       });
@@ -150,7 +157,8 @@ export function CreateSecretDialog(props: DialogProps) {
     const binding = parseBinding(draft());
     if (Object.values(next).some(Boolean) || !binding.success) return;
     // Everything sent is taken now, together: typing during the check cannot pair a new value with an old address.
-    void create.mutate({ origin: draft().origin, sent: value(), secretName: name().trim(), binding: binding.data });
+    slot.put(value());
+    void create.mutate({ origin: draft().origin, secretName: name().trim(), binding: binding.data });
   };
   return (
     <Dialog
@@ -199,8 +207,13 @@ export function SecretValueDialog(props: DialogProps & { secret: CodePageSecret 
     documentNavigate(secretPageUrl(props.data, { secret: props.secret.name, notice }));
     props.close();
   };
+  // the value goes to the running call only, never as a mutation argument (see secretValueSlot)
+  const slot = secretValueSlot();
+  onCleanup(slot.clear);
   const replace = mutation.create({
-    mutation: async (sent: string) => {
+    mutation: async () => {
+      const sent = slot.take();
+      if (sent === null) return;
       const written = await writeSecret(props.state.code.id, {
         name: props.secret.name,
         value: sent,
@@ -218,9 +231,9 @@ export function SecretValueDialog(props: DialogProps & { secret: CodePageSecret 
     setFailure(null);
     if (!valueAllowed(value())) return setError(t.secretValueInvalid);
     setError(undefined);
-    const sent = value();
+    slot.put(value());
     setValue("");
-    void replace.mutate(sent);
+    void replace.mutate(undefined);
   };
   return (
     <Dialog
@@ -269,8 +282,13 @@ export function SecretBindingDialog(props: DialogProps & { secret: CodePageSecre
   };
   const next = () => nextVersion(props.state);
   const closed = closedFlag();
+  // the value goes to the running call only, never as a mutation argument (see secretValueSlot)
+  const slot = secretValueSlot();
+  onCleanup(slot.clear);
   const change = mutation.create({
-    mutation: async (input: { origin: string; sent: string; binding: Binding }) => {
+    mutation: async (input: { origin: string; binding: Binding }) => {
+      const sent = slot.take();
+      if (sent === null) return;
       const allowed = await checkDestination(props.state.code.id, input.binding);
       if (allowed === null) return setFailure(t.secretCheckFailed);
       if (!allowed) return setRefused(input.origin);
@@ -278,7 +296,7 @@ export function SecretBindingDialog(props: DialogProps & { secret: CodePageSecre
       setValue("");
       const written = await writeSecret(props.state.code.id, {
         name: props.secret.name,
-        value: input.sent,
+        value: sent,
         binding_revision: props.secret.binding_revision,
         binding: input.binding,
       });
@@ -294,7 +312,8 @@ export function SecretBindingDialog(props: DialogProps & { secret: CodePageSecre
     const binding = parsed();
     if (Object.values(nextErrors).some(Boolean) || !binding.success) return;
     // Everything sent is taken now, together: typing during the check cannot pair a new value with an old address.
-    void change.mutate({ origin: draft().origin, sent: value(), binding: binding.data });
+    slot.put(value());
+    void change.mutate({ origin: draft().origin, binding: binding.data });
   };
   return (
     <Dialog

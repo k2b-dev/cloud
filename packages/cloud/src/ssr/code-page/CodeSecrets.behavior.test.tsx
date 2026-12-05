@@ -7,12 +7,13 @@ import { codePageFixture } from "./code-page.fixture";
 const load = async () => {
   const dom = createDomTestHarness();
   try {
-    const [{ default: CodePage }, { LocaleProvider, toast }, client] = await Promise.all([
+    const [{ default: CodePage }, { LocaleProvider, toast }, client, solid] = await Promise.all([
       import("./CodePage"),
       import("@k2b/ui"),
       import("../../capabilities/client"),
+      import("@k2b/stdlib/solid"),
     ]);
-    return { CodePage, LocaleProvider, toast, client };
+    return { CodePage, LocaleProvider, toast, client, solid };
   } finally {
     dom.cleanup();
   }
@@ -180,6 +181,14 @@ for (const [status, outcome] of [
         ok: false,
         error: { code: "FIXTURE", message: "Fixture refusal", status },
       });
+      // every mutation the page makes, to repeat their last calls as a toast's Retry would
+      const create = modules!.solid.mutation.create;
+      const made: { retry: () => Promise<unknown> }[] = [];
+      const record = spyOn(modules!.solid.mutation, "create").mockImplementation((options) => {
+        const one = create(options);
+        made.push(one);
+        return one;
+      });
       const page = open("secrets");
       try {
         page.button("Replace value").click();
@@ -197,7 +206,11 @@ for (const [status, outcome] of [
         }
         // The value never stays in the page, whatever Core answered.
         expect(page.dom.document.body.innerHTML).not.toContain(privateValue);
+        // Nothing kept the value for a repeat: repeating every call sends it no second time.
+        for (const one of made) await one.retry();
+        expect(invoke).toHaveBeenCalledTimes(1);
       } finally {
+        record.mockRestore();
         page.dispose();
         invoke.mockRestore();
         navigate.mockRestore();

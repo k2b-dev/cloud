@@ -7,14 +7,15 @@ import { type CodePageFixtureState, codePageFixture } from "../code-page.fixture
 const load = async () => {
   const dom = createDomTestHarness();
   try {
-    const [{ default: CodeProject }, { LocaleProvider }, live, nav, client] = await Promise.all([
+    const [{ default: CodeProject }, { LocaleProvider }, live, nav, client, solid] = await Promise.all([
       import("./CodeProject"),
       import("@k2b/ui"),
       import("../code-live"),
       import("@k2b/ssr/nav"),
       import("../../../capabilities/client"),
+      import("@k2b/stdlib/solid"),
     ]);
-    return { CodeProject, LocaleProvider, live, nav, client };
+    return { CodeProject, LocaleProvider, live, nav, client, solid };
   } finally {
     dom.cleanup();
   }
@@ -27,6 +28,27 @@ const waitFor = async (condition: () => boolean, label: string) => {
     await Bun.sleep(10);
   }
   throw new Error(`Timed out waiting for ${label}`);
+};
+
+/**
+ * Every mutation the page makes from now on, so a test can repeat their last calls as a toast's Retry would: a secret
+ * value must not be kept for that, so a repeat sends nothing.
+ */
+const recordMutations = () => {
+  const { solid } = modules!;
+  const create = solid.mutation.create;
+  const made: { retry: () => Promise<unknown> }[] = [];
+  const spy = spyOn(solid.mutation, "create").mockImplementation((options) => {
+    const made1 = create(options);
+    made.push(made1);
+    return made1;
+  });
+  return {
+    repeatAll: async () => {
+      for (const one of made) await one.retry();
+    },
+    restore: () => spy.mockRestore(),
+  };
 };
 
 /** The v2 Rights tab of a fixture, in English, with the live run feed held still. */
@@ -101,6 +123,7 @@ test.skipIf(isServer)("Add secret opens a v2 dialog that sends the value once an
     error: { code: "BAD_INPUT", message: "Fixture refusal", status: 400 },
   });
   const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ version: 1, allowed: true }));
+  const mutations = recordMutations();
   const page = mount("secrets-empty");
   try {
     await page.press("Add secret");
@@ -137,9 +160,13 @@ test.skipIf(isServer)("Add secret opens a v2 dialog that sends the value once an
     expect(page.field("Value").value).toBe("");
     expect(page.dom.document.body.innerHTML).not.toContain(privateValue);
     expect(page.dom.window.location.href).not.toContain(privateValue);
+    // Nothing kept the value for a repeat: repeating every call sends no second value.
+    await mutations.repeatAll();
+    expect(invoke).toHaveBeenCalledTimes(1);
     // v2 controls only: no v1 dialog or text input took part.
     expect(page.dom.document.querySelector(".k2b-dialog, .k2b-text-input, .cloud-code__secret-form")).toBeNull();
   } finally {
+    mutations.restore();
     invoke.mockRestore();
     fetchSpy.mockRestore();
     await page.cleanup();
@@ -186,6 +213,7 @@ for (const [status, outcome] of [
       ok: false,
       error: { code: "FIXTURE", message: "Fixture refusal", status },
     });
+    const mutations = recordMutations();
     const page = mount("secrets");
     try {
       await page.press("Replace");
@@ -202,7 +230,11 @@ for (const [status, outcome] of [
         expect(navigate).toHaveBeenCalledWith(`/app/mail/Mb4kd2/code?tab=secrets&secret=BUCHHALTUNG_TOKEN&notice=${outcome}`);
       }
       expect(page.dom.document.body.innerHTML).not.toContain(privateValue);
+      // The field is empty and nothing else holds the value: repeating every call sends it no second time.
+      await mutations.repeatAll();
+      expect(invoke).toHaveBeenCalledTimes(1);
     } finally {
+      mutations.restore();
       invoke.mockRestore();
       navigate.mockRestore();
       await page.cleanup();
@@ -238,7 +270,15 @@ test.skipIf(isServer)("Delete asks first in a v2 confirm and deletes against the
   }
 });
 
-test.skipIf(isServer)("Change URL shows the old and the new binding and submits a version", async () => {
+test.skipIf(isServer)("Change URL shows the old and the new binding, writes it with the value and submits a version", async () => {
+  const { client, nav } = modules!;
+  const navigate = spyOn(nav, "documentNavigate").mockImplementation(() => {});
+  const invoke = spyOn(client, "invokeCapabilityWithDataSchema").mockResolvedValue({ ok: true, data: { data: {} } });
+  // the destination check answers first, then the submission of the next version
+  const fetchSpy = spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ version: 1, allowed: true }))
+    .mockResolvedValueOnce(Response.json({ submission: { version: { number: 5 } } }));
+  const mutations = recordMutations();
   const page = mount("secrets");
   try {
     await page.deed("Change URL …");
@@ -249,8 +289,32 @@ test.skipIf(isServer)("Change URL shows the old and the new binding and submits 
     const rows = [...page.dialog()!.querySelectorAll(".cp-diff li")].map((row) => row.textContent?.trim());
     expect(rows).toHaveLength(2);
     expect(rows[1]).toContain("https://api.neu-beispiel.de");
-    expect(page.dialog()!.textContent).toMatch(/Submit version \d+/);
+    page.type("Value", privateValue);
+    await page.press("Submit version 5", page.dialog);
+    await waitFor(() => navigate.mock.calls.length > 0, "the submitted page");
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke.mock.calls[0]![0]).toMatchObject({
+      capabilityId: "code.secret.set",
+      input: {
+        name: "BUCHHALTUNG_TOKEN",
+        value: privateValue,
+        binding_revision: "00000000-0000-4000-8000-000300000017",
+        binding: { origin: "https://api.neu-beispiel.de", pathPrefix: "/", headers: ["authorization"] },
+      },
+    });
+    // the check first, without the value; then the next version is submitted against the newest one
+    const calls = fetchSpy.mock.calls.map(([url, init]) => ({ url: String(url), body: String(init?.body ?? "") }));
+    expect(calls.map((call) => call.url)).toEqual(["/api/code/authoring/secretCheck", "/api/code/authoring/resubmit"]);
+    expect(calls[0]!.body).not.toContain(privateValue);
+    expect(JSON.parse(calls[1]!.body)).toEqual({ codeId: expect.any(String), baseVersionId: "00000000-0000-4000-8000-000100000004" });
+    expect(String(navigate.mock.calls[0]![0])).toContain("secret=BUCHHALTUNG_TOKEN&notice=submitted");
+    await mutations.repeatAll();
+    expect(invoke).toHaveBeenCalledTimes(1);
   } finally {
+    mutations.restore();
+    invoke.mockRestore();
+    fetchSpy.mockRestore();
+    navigate.mockRestore();
     await page.cleanup();
   }
 });

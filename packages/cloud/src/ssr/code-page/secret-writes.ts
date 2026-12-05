@@ -109,6 +109,28 @@ export const deleteSecret = async (state: CodePageReady, secret: CodePageSecret)
   return result.ok;
 };
 
+/**
+ * A secret value on its way to Core: `put` right before the write starts, `take` once inside the running call, which
+ * empties it. The value is never an argument of the mutation, so nothing the mutation keeps for a later call holds it;
+ * a repeated call finds the slot empty and sends nothing. `clear` when the form goes away.
+ */
+export const secretValueSlot = () => {
+  let held: string | null = null;
+  return {
+    put: (value: string) => {
+      held = value;
+    },
+    take: () => {
+      const value = held;
+      held = null;
+      return value;
+    },
+    clear: () => {
+      held = null;
+    },
+  };
+};
+
 /** "api.example.com/v1": where a secret's value may go, in words. */
 export const secretAddress = (secret: CodePageSecret) => {
   try {
