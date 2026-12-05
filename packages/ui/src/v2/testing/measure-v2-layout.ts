@@ -1077,8 +1077,11 @@ function measureInPage(options: InPage): DomResult {
         !!parent.closest(
           ".k2-input > textarea, .k2-input[data-select] .k2-input-value, .k2-input[data-tags] > .k2-chip, .k2-code-box, .k2-time-sep",
         );
-      const sizeOk = options.sizes.includes(size) || ((prose || phoneValue) && size === 16);
-      const lineOk = options.lineHeights.includes(lineHeight) || (prose && lineHeight === 22);
+      // A CodeField's lines (numbers, the app's drawing, the text field under it) stand on their own grid of 21 px in
+      // the row's 13 px, the phone's 16 px as a field value's. Its label, hint and popup keep the roles.
+      const code = !!parent.closest(".k2-codefield-grid");
+      const sizeOk = options.sizes.includes(size) || ((prose || phoneValue || (phone && code)) && size === 16);
+      const lineOk = options.lineHeights.includes(lineHeight) || (prose && lineHeight === 22) || (code && lineHeight === 21);
       if (sizeOk && lineOk && options.weights.includes(weight)) continue;
       const key = `${style.fontSize}/${style.lineHeight} ${weight} in ${name(parent)}`;
       type.set(key, (type.get(key) ?? 0) + 1);

@@ -1348,6 +1348,26 @@ screens. Compact buttons keep 28 px.
   `characters` (`digits` or `alphanumeric`), `autocomplete`
   (`one-time-code` by default; `off` for a code shown on another device),
   `disabled`.
+- `CodeField`: code or a query to write, in mono with line numbers: `value`
+  (the text, also the server's; line ends count as "\n", every offset is
+  one in that text), `onInput(value, caret, { composing })` (`composing`
+  while an input method is not done; once more without it at the end),
+  `onCaret({ line, column })` (from 1, an emoji is one character),
+  `readOnly`, `rows` (3) and `maxRows` (18, then it scrolls), `markedLine`
+  (from 1, its number in the colour of wrong), `describedBy`, `ref`
+  (`focus`, `setSelection`, `replace(from, to, text)`, which types as a key
+  does, so undo takes it back). In a `Field` it takes its `name` and
+  `required`.
+  `line(text, index)` draws each line, its words in `CodeField.Token`
+  (`kind`, `mistake` for a wavy line); a drawing keeps every letter's width.
+  `popup: { at, content, active }` stands under the line of `at`, at its
+  column, and holds `CodeField.Option`s (`id`, `label`, `detail`, `active`,
+  `onChoose`); the focus stays in the field. `onKeyDown` sees every key
+  first (not while an IME composes): `preventDefault` keeps it from the
+  field. Tab types `tabInserts` (two spaces); Escape, then Tab leaves. No
+  wrap on a desktop; below 768 px the lines wrap, a number at the top of
+  its line. Code reads from the left also on a page that reads from the
+  right.
 - `DateInput`: `value` (a date key such as "2026-12-15", or as the locale
   writes it), `onInput` (a date key, "" when emptied), `placeholder`. Typed
   text ("24.11.2026", "heute", "+3") applies on Enter or leaving the field;

@@ -90,6 +90,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="row-box" height="480" default="Positions" />
 
+## A query to write
+
+<Example recipe="code-field" height="520" default="Query" />
+
 ## A form in a dialog
 
 <Example recipe="dialog-form" height="560" default="Folder" />

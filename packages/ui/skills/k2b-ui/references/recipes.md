@@ -290,6 +290,27 @@ grid read as a grid (4 rows of 7 fields are 28 boxes); this reads as rows.
 - `states`: long texts (floors), one row, empty, and `cells` (every state at
   a first, middle and last cell).
 
+## code-field.tsx: a query to write
+
+![a query in a code field at 1440 px](../images/code-field-1440.png)
+![a query in a code field at 390 px](../images/code-field-390.png)
+
+A query console: a `CodeField` in its `Field`, the caret's line and
+character in the status row.
+
+- The app draws each line: its own small tokenizer puts the words in
+  `CodeField.Token`s by kind. The field never knows the language.
+- A word of two letters or more before the caret opens `popup` under it,
+  its choices in `CodeField.Option`s. While it is open, `onKeyDown` takes
+  ↑, ↓, Enter, Tab and Escape before the field; a choice replaces the word
+  through the handle's `replace`, so the caret stands after it and undo
+  takes it back. While an input method composes (`composing`), no popup
+  opens.
+- States: `failed` (the `Field` error, the line's number in the colour of
+  wrong, a wavy line under the word), `suggestions` (the popup open), and
+  `worst` (a line far wider than the field, more lines than it shows, emoji,
+  words that read from the right).
+
 ## facts-total-sign.tsx: a calculation whose rows carry their sign
 
 ![a payment assigned to an invoice at 1440 px](../images/facts-total-sign-1440.png)
