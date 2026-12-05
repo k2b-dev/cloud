@@ -4156,18 +4156,15 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* A column that wraps breaks between words and is never cut: the row grows with its longest text. Only a word wider
+   than the whole line breaks inside it, so nothing reaches past the column. */
 .k2-ui .k2-table[data-sized] :is(td > .k2-cell-line, td > .k2-cell-lead > .k2-cell-lines > .k2-cell-line)[data-wrap] {
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* In a line of a cell, the name gives way to the marks beside it (a symbol, an avatar, a chip keep their size), also
    in the first cell, where the line holds the row's link: it wraps in a small table and ends with "…" in a table with
-   column widths (a column that wraps keeps its three lines). */
+   column widths (a column that wraps shows all its words). */
 .k2-ui .k2-table td > .k2-cell-line .k2-inline > .k2-text {
   flex: 0 1 auto;
   min-width: 0;

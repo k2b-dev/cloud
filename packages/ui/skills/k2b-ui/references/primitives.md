@@ -798,14 +798,15 @@ with the quiet line, the column head with the clear one). A column: `title`, `ce
 returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
 with `select`; text top-aligned, the checkbox centred), `align: "end"` for
 numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
-never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (one text column may take 3
-lines; no two-line maximum prop), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
+never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (a text column
+breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
 page itself if it needs one. The last column takes the rest, unless one
 column has `rest` (the name, so a quiet "Geändert" after it keeps its
-width at the end); then every other column keeps its width, the rest
+width at the end) or, without one, a column has `wrap` (the first such
+column takes the rest, so its text needs few lines); then every other column keeps its width, the rest
 column's own `width` is its least, and a place narrower than all widths
 together scrolls sideways instead of squeezing a column. Chips,
 `Progress`, text buttons are fine in cells. `open(row) => { href } | {
