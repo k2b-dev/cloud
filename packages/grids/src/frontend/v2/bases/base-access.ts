@@ -3,13 +3,14 @@ import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { type BaseLevel, basesApi } from "./api";
 
 /**
- * Opens the shared access dialog of a base with what is stored; `pending` proposes grants the person reviews before
- * Save, such as Edit for the base's Code account. Changes are collected in the dialog and saved together. Resolves
- * true when something was written, so the caller reads the list again.
+ * Opens the shared access dialog of a base. `entries` are the stored grants, or are read as the dialog opens when the
+ * caller has none at hand. `pending` proposes grants the person reviews before Save, such as Edit for a Code account.
+ * Changes are collected in the dialog and saved together. Resolves true when something was written, so the caller
+ * reads the list again.
  */
 export const editBaseAccess = async (input: {
   base: { id: string; name: string };
-  entries: AccessEntry[];
+  entries?: AccessEntry[];
   pending?: readonly PendingAccessEntry[];
   words: { failed: string; needsManage: string };
 }): Promise<boolean> => {
@@ -19,7 +20,7 @@ export const editBaseAccess = async (input: {
   await openAccessDialog({
     target: { type: "grids.v2_base", id },
     resourceName: input.base.name,
-    initialEntries: input.entries,
+    ...(input.entries ? { initialEntries: input.entries } : { loadEntries: () => basesApi.access(id, input.words) }),
     pendingEntries: input.pending,
     allowedLevels: ["read", "write", "admin"],
     allowPublic: false,

@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AccessEntry } from "@k2b/cloud/contracts";
-import { WERKSTATT_CODE_ACCOUNT, WERKSTATT_CODE_GRANT } from "../_fixtures/code";
 import { baseCodeOf } from "./code-nav";
-import { missingCodeGrant } from "./grant";
 
 const pages = {
   pages: [
@@ -28,27 +25,5 @@ describe("Grids v2 › the sidebar's Code of a base", () => {
       { title: "/export", href: "/code/c_w7f3a9/export" },
     ]);
     expect(baseCodeOf(true, null, pages, "en")?.pages[0]?.title).toBe("Home page");
-  });
-});
-
-describe("Grids v2 › Edit for the base's Code account", () => {
-  const grant = (permission: AccessEntry["permission"]): AccessEntry => ({
-    id: "77777777-7777-4777-8777-777777777777",
-    principal: WERKSTATT_CODE_ACCOUNT.principal,
-    permission,
-    displayName: WERKSTATT_CODE_ACCOUNT.display.displayName,
-    createdAt: "2026-12-05T09:00:00.000Z",
-  });
-
-  test("an active account without Edit or Manage gets Edit proposed", () => {
-    expect(missingCodeGrant(WERKSTATT_CODE_ACCOUNT, [])).toEqual(WERKSTATT_CODE_GRANT);
-    expect(missingCodeGrant(WERKSTATT_CODE_ACCOUNT, [grant("read")])).toEqual(WERKSTATT_CODE_GRANT);
-  });
-
-  test("a direct Edit or Manage, no account or a disabled one proposes nothing", () => {
-    expect(missingCodeGrant(WERKSTATT_CODE_ACCOUNT, [grant("write")])).toEqual([]);
-    expect(missingCodeGrant(WERKSTATT_CODE_ACCOUNT, [grant("admin")])).toEqual([]);
-    expect(missingCodeGrant(null, [])).toEqual([]);
-    expect(missingCodeGrant({ ...WERKSTATT_CODE_ACCOUNT, status: "disabled" }, [])).toEqual([]);
   });
 });

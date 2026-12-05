@@ -4,13 +4,13 @@ import { renderToString } from "solid-js/web";
 import "../../_components/ssr-test-plugin";
 
 const { default: Automations } = await import("./Automations.island.tsx");
-const { SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } = await import("../_fixtures/bases");
-const { WERKSTATT_CODE_GRANT, werkstattBaseCode, werkstattCode } = await import("../_fixtures/code");
+const { SWITCHER, WERKSTATT_BASE } = await import("../_fixtures/bases");
+const { werkstattBaseCode, werkstattCode } = await import("../_fixtures/code");
 const { v2Paths } = await import("../paths");
 const { LocaleProvider } = await import("@k2b/ui");
 
 // A base's Code as the server renders it: the first HTML holds the sidebar's group Seiten, the Code's head and either
-// its overview, the empty state with the base's suggestions or the note about the missing grant; nothing waits.
+// its overview, the empty state with the base's suggestions or the note about a refused run; nothing waits.
 
 const text = (html: string) => html.replace(/<!--[^>]*-->/g, "");
 const render = (children: () => JSX.Element) =>
@@ -29,7 +29,7 @@ const PAGE = v2Paths.automations(WERKSTATT_BASE.id);
 describe("Grids v2 › Automationen on the server", () => {
   test("the sidebar's Seiten hold the Code's pages and Automationen, current; the Code's head stands in the pane", () => {
     const html = render(() =>
-      createComponent(Automations, { base: WERKSTATT_BASE, bases: SWITCHER, code: werkstattCode(), nav: werkstattBaseCode(), grant: null }),
+      createComponent(Automations, { base: WERKSTATT_BASE, bases: SWITCHER, code: werkstattCode(), nav: werkstattBaseCode() }),
     );
     expect(html).toContain("Seiten");
     expect(html).toContain('href="/code/c_w7f3a9/rechnung"');
@@ -47,7 +47,6 @@ describe("Grids v2 › Automationen on the server", () => {
         bases: SWITCHER,
         code: werkstattCode({ empty: true }),
         nav: werkstattBaseCode(false, false),
-        grant: null,
       }),
     );
     expect(html).toContain("Noch kein Code für Werkstatt.");
@@ -56,17 +55,21 @@ describe("Grids v2 › Automationen on the server", () => {
     expect(html).toContain(`--owner-type grids.v2_base --owner-id ${WERKSTATT_BASE.id}`);
   });
 
-  test("while the Code's account lacks Edit, the head says so with Zugriff geben", () => {
-    const html = render(() =>
-      createComponent(Automations, {
-        base: WERKSTATT_BASE,
-        bases: SWITCHER,
-        code: werkstattCode(),
-        nav: werkstattBaseCode(),
-        grant: { entries: WERKSTATT_ACCESS, pending: WERKSTATT_CODE_GRANT },
-      }),
-    );
-    expect(html).toContain("„Code von Werkstatt“ hat keinen Zugriff auf die Base Werkstatt.");
-    expect(html).toContain("Zugriff geben");
+  test("a run refused at the base: the head says access is missing, Rights offers Zugriff geben for the base", () => {
+    const at = (tab?: string) =>
+      render(() =>
+        createComponent(Automations, {
+          base: WERKSTATT_BASE,
+          bases: SWITCHER,
+          code: werkstattCode({ refused: true, tab }),
+          nav: werkstattBaseCode(true),
+        }),
+      );
+    expect(at()).toContain("Zugriff fehlt: Ein Lauf ist fehlgeschlagen, weil „Code von Werkstatt“ etwas nicht darf, das er braucht.");
+    const rights = at("rights");
+    expect(rights).toContain("Datensatz ändern");
+    // Grids opens the access dialog of its bases, so the refused right offers the grant instead of the handle
+    expect(rights).toContain("Zugriff geben");
+    expect(rights).not.toContain("Kennung kopieren");
   });
 });

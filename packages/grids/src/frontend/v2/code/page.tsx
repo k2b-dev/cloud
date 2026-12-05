@@ -1,30 +1,18 @@
-import { type AuthContext, getLocale, readCodeOwnerAccount } from "@k2b/cloud/server";
+import { type AuthContext, getLocale } from "@k2b/cloud/server";
 import { Layout, loadCodePage } from "@k2b/cloud/ssr";
-import type { Context } from "hono";
 import { ssr } from "../../../config";
-import { type BaseCaller, listBaseAccess } from "../../../v2/access";
+import type { BaseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
 import { switcherOf } from "../bases/page";
 import { v2Paths } from "../paths";
 import Automations from "./Automations.island";
 import { baseCodeRef, startBaseCode } from "./code-nav";
-import { missingCodeGrant } from "./grant";
 import { codeMessages } from "./messages";
-
-/** The base's Code account for who manages it, from the person's own request; a failed lookup leaves the note out. */
-const codeAccount = (c: Context, baseId: string) =>
-  readCodeOwnerAccount(baseCodeRef(baseId), {
-    cookie: c.req.header("cookie"),
-    authorization: c.req.header("authorization"),
-    locale: getLocale(c),
-    requestId: c.req.header("x-request-id"),
-    signal: c.req.raw.signal,
-  }).catch(() => null);
 
 /**
  * `/:baseId/-/automationen`: the base's Code as the shared Code page of `@k2b/cloud` (mockup cloud-dev/code-ueberall
- * v4, Grids). Grids checks the base; Core decides which Code the person sees and may change. Who manages the base also
- * learns when the Code's own account has no Edit on the base, with the access dialog ready to give it.
+ * v4, Grids). Grids checks the base; Core decides which Code the person sees and may change, and reads the Code's
+ * account when a run was refused, so Rights can offer "Zugriff geben".
  */
 export const automationsPage = ssr<AuthContext>(async (c) => {
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
@@ -33,7 +21,7 @@ export const automationsPage = ssr<AuthContext>(async (c) => {
   const base = await getBase(baseId, caller, { activity: false });
   if (!base.ok) return ssr.error(c, base.error.status);
   const manages = base.data.permission === "admin";
-  const [page, bases, entries, account] = await Promise.all([
+  const [page, bases] = await Promise.all([
     loadCodePage(c, {
       owner: { ref: baseCodeRef(base.data.id), title: base.data.name },
       href: v2Paths.automations(base.data.id),
@@ -41,14 +29,11 @@ export const automationsPage = ssr<AuthContext>(async (c) => {
       canManageOwner: manages,
     }),
     switcherOf(caller),
-    manages ? listBaseAccess(base.data.id) : Promise.resolve([]),
-    manages ? codeAccount(c, base.data.id) : Promise.resolve(null),
   ]);
-  const pending = page.state.kind === "ready" ? missingCodeGrant(account, entries) : [];
   const nav = await code.settle(manages);
   return () => (
     <Layout c={c} fullWidth ui="v2" title={codeMessages.resolve([getLocale(c)]).t.codeOf({ base: base.data.name })}>
-      <Automations base={base.data} bases={bases} code={page} nav={nav} grant={pending.length ? { entries, pending } : null} />
+      <Automations base={base.data} bases={bases} code={page} nav={nav} />
     </Layout>
   );
 });

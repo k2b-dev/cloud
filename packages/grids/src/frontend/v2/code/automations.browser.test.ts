@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../../../ui/test/browser";
-import { WERKSTATT_BASE } from "../_fixtures/bases";
+import { WERKSTATT_ACCESS, WERKSTATT_BASE } from "../_fixtures/bases";
 import { WERKSTATT_CODE_ACCOUNT } from "../_fixtures/code";
 import { v2Paths } from "../paths";
 import {
@@ -47,11 +47,12 @@ const seiten = async (tab: Page) =>
     );
 
 describe("Grids v2 › Automationen", () => {
-  test("keeps the v2 rules and axe at 1440 and 390 px: with Code, without, without Edit for its account, for a reader", async () => {
+  test("keeps the v2 rules and axe at 1440 and 390 px: with Code, without, a run refused at the base, for a reader", async () => {
     const pages: [string, string][] = [
       [PAGE, "automationen"],
       [`${PAGE}?s=leer`, "automationen-leer"],
-      [`${PAGE}?s=konto`, "automationen-konto"],
+      [`${PAGE}?s=verweigert`, "automationen-verweigert"],
+      [`${PAGE}?s=verweigert&tab=rights`, "automationen-verweigert-rechte"],
       [`${PAGE}?s=ohnezugriff`, "automationen-ohnezugriff"],
       [`${PAGE}?as=read`, "automationen-leser"],
       [`${PAGE}?dot`, "automationen-dot"],
@@ -139,14 +140,18 @@ describe("Grids v2 › Automationen", () => {
     }
   }, 60_000);
 
-  test("Code ohne Zugriff: Zugriff geben opens the base's access dialog with Edit proposed; Save grants it once", async () => {
-    const { context, tab, errors } = await openV2(wide, `${PAGE}?s=konto`);
+  test("a run refused at the base: the head leads to Rights, where Zugriff geben opens the base's dialog with Edit proposed; Save grants it once", async () => {
+    const { context, tab, errors } = await openV2(wide, `${PAGE}?s=verweigert`);
     try {
-      expect(await tab.getByText("„Code von Werkstatt“ hat keinen Zugriff auf die Base Werkstatt.", { exact: false }).count()).toBe(1);
+      const note = tab.getByText("Zugriff fehlt: Ein Lauf ist fehlgeschlagen", { exact: false });
+      expect(await note.count()).toBe(1);
+      expect(await tab.getByRole("link", { name: "Zugriff geben" }).getAttribute("href")).toBe(`${PAGE}?tab=rights`);
+      await tab.goto(`${origin}${PAGE}?s=verweigert&tab=rights`);
       const calls: { method: string; path: string; body: unknown }[] = [];
       await tab.route(`${origin}/api/grids/v2/bases**`, (route) => {
         const request = route.request();
         calls.push({ method: request.method(), path: new URL(request.url()).pathname, body: request.postDataJSON() as unknown });
+        if (request.method() === "GET") return route.fulfill({ json: WERKSTATT_ACCESS });
         return route.fulfill({
           json: {
             id: "77777777-7777-4777-8777-777777777777",
@@ -162,14 +167,14 @@ describe("Grids v2 › Automationen", () => {
       await dialog.waitFor();
       const row = dialog.getByRole("listitem").filter({ hasText: "Code von Werkstatt" });
       expect(await row.innerText()).toContain("Neu");
-      // nothing is sent before Save
-      expect(calls).toEqual([]);
+      // the dialog reads the stored grants as it opens; nothing is written before Save
+      expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`GET /api/grids/v2/bases/${WERKSTATT_BASE.id}/access`]);
       const reload = tab.waitForEvent("load");
       await dialog.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Speichern" }).click();
       await dialog.waitFor({ state: "detached" });
       // the page reads its state again, as a reload would
       await reload;
-      expect(calls).toEqual([
+      expect(calls.slice(1)).toEqual([
         {
           method: "POST",
           path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access`,
