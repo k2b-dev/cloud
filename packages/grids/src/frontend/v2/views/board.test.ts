@@ -3,6 +3,7 @@ import { GridsBase, type Row } from "../../../engine/base";
 import { MemoryHost } from "../../../engine/memory-store";
 import type { Table } from "../../../engine/model";
 import { cursorOf, PAGE_MAX, type PageQuery, tablePage } from "../../../engine/page";
+import { optionColor } from "../bases/identity";
 import {
   type BoardCard,
   boardOf,
@@ -16,7 +17,7 @@ import {
   sumText,
   withMore,
 } from "./board";
-import { CHOICE_COLORS, type RecordsContext } from "./view-records";
+import type { RecordsContext } from "./view-records";
 
 /** "Deals" of a small sales team, grouped by their phase. Invented data. */
 const deals: Table = {
@@ -25,7 +26,13 @@ const deals: Table = {
   record: "Deal",
   fields: [
     { name: "titel", label: "Titel", type: "text" },
-    { name: "phase", label: "Phase", type: "select", options: ["Neu", "Verhandlung", "Gewonnen"] },
+    {
+      name: "phase",
+      label: "Phase",
+      type: "select",
+      options: ["Neu", "Verhandlung", "Gewonnen"],
+      colors: { Verhandlung: "amber", Gewonnen: "emerald" },
+    },
     { name: "wert", label: "Wert", type: "money", currency: "EUR" },
     { name: "firma", label: "Firma", type: "text" },
     { name: "betreuer", label: "Betreuer", type: "person" },
@@ -110,10 +117,16 @@ describe("a board from a page of groups", () => {
     ]);
   });
 
-  test("colours an option's column by its place and leaves the others grey", () => {
-    expect(board.columns.map((column) => column.tone)).toEqual([0, 1, 2, undefined, undefined]);
-    expect(board.columns[0]?.color).toBe(CHOICE_COLORS[0]!);
-    expect(board.columns[3]?.color).toBe("#71717a");
+  test("colours an option's column by the option's own colour and leaves the others grey", () => {
+    // Neu has no colour, "Alt" is no option any more, and the last column has no value
+    expect(board.columns.map((column) => column.color)).toEqual([
+      "#71717a",
+      optionColor("amber"),
+      optionColor("emerald"),
+      "#71717a",
+      "#71717a",
+    ]);
+    expect(board.columns.map((column) => column.tone)).toEqual([undefined, "amber", "emerald", undefined, undefined]);
   });
 
   test("knows where a column's next cards begin while it shows fewer than it counts", () => {

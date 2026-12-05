@@ -46,7 +46,8 @@ test("the template picker bundles for browsers without the installation engine o
       );
       expect(summary.rules).toHaveLength(ruleCount);
       for (const table of template.schema.tables)
-        for (const rule of [...(table.rules.checks ?? []), ...(table.rules.unique ?? [])]) expect(summary.rules).toContain(rule.message);
+        for (const rule of [...(table.rules.checks ?? []), ...(table.rules.unique ?? []), ...(table.rules.noOverlap ?? [])])
+          expect(summary.rules).toContain(rule.message);
     }
   expect(baseTemplate("unknown-template", "de")).toBeUndefined();
 });

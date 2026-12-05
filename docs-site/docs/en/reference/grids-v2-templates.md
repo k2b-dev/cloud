@@ -85,6 +85,20 @@ items, two movements and three loans with fixed December 2026 dates, including
 one returned loan. Example photos and people are left empty. No borrower or
 counter Code page, automation or extra access grant is installed.
 
+## Project planning template
+
+`projekte` creates Projects, Tasks and Dependencies. Tasks reference a project
+and have a status, optional start and due dates, and an assignee. A supplied due
+date cannot precede the start date. Dependencies link a predecessor task to a
+successor task. A task cannot depend on itself; longer cycles are not checked.
+
+Tasks open as a board grouped by status, a calendar of due dates, or a table.
+Tasks with a due date appear in the calendar even without a start date.
+Moving a board card changes its status through ordinary record
+writes. The base has a violet folder sign. Optional examples contain one office
+move project, four tasks and three dependencies with fixed December 2026 dates.
+The template installs no Gantt page, Code or automation.
+
 ## Declare and describe a template
 
 The application owns the typed TypeScript declarations in
