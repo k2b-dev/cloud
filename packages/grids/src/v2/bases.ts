@@ -41,7 +41,7 @@ import {
   wakeChanges,
 } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
-import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { attemptObject, BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { baseTemplate, installTemplate, type TemplateId } from "./templates";
 import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
@@ -696,6 +696,35 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
   return openEngine(id);
 };
 
+/** The schema service owns the base lock from this admission check through the backup and change. */
+export async function checkBaseBackupCapacity(id: string, object: string, version: string): Promise<Result<void>> {
+  if (await host.hasBackupCapacity(id, object, version, AbortSignal.timeout(CLEANUP_MS))) return ok();
+  cleanupLog.warn("Destructive schema change refused: backup capacity exhausted", { baseId: id, maxObjects: BASE_OBJECTS_MAX });
+  return fail({
+    code: "BASE_BACKUP_CAPACITY",
+    status: 409,
+    message: "Kept base copies fill the backup budget. A Cloud administrator can review the kept copies and preservation holds.",
+  });
+}
+
+/** Live operator inventory of retained copies, including trashed bases; never blocks base writes for storage inspection. */
+export async function getBaseBackupUsage(id: string, caller: BaseCaller) {
+  if (caller.actor.kind !== "user" || caller.actor.sessionKind === "app" || !caller.actor.user.roles.includes("admin"))
+    return fail(err.forbidden("Inspecting backup storage needs a Cloud administrator."));
+  if (!UUID.test(id)) return fail(err.notFound("Base"));
+  try {
+    const [row] = await sql<{ object: string | null }[]>`SELECT object FROM grids.v2_bases WHERE id=${id}::uuid`;
+    if (!row) return fail(err.notFound("Base"));
+    const [holds] = await sql<{ active_holds: number }[]>`SELECT count(*)::integer AS active_holds
+        FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND released_at IS NULL`;
+    const usage = await host.backupUsage(id, row.object ?? id, AbortSignal.timeout(CLEANUP_MS));
+    return ok({ ...usage, activeHolds: holds!.active_holds, maxObjects: BASE_OBJECTS_MAX });
+  } catch (error) {
+    if (error instanceof GridsDbError) return fail(err.unavailable("Backup storage cannot be inspected right now. Try again."));
+    throw error;
+  }
+}
+
 /** How long a cleanup may hold its base: it runs at the end of a change's request, which waits for it. */
 const CLEANUP_MS = 5_000;
 
@@ -744,7 +773,8 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
           caller,
         );
         if (!allowed.ok) {
-          cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: allowed.error.code });
+          const usage = await host.backupCounts(id, row.object ?? id, signal);
+          cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: allowed.error.code, ...usage });
           return;
         }
         if (selection) {

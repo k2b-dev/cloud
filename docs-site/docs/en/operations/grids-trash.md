@@ -101,6 +101,35 @@ lasts. The `grids:v2-backup-cleanup` warning reports the base ID and refusal
 or failure code when cleanup is deferred. Holds now cover restore and backup
 cleanup; retention deadlines for backups follow separately.
 
+Deferred cleanup warnings expose `backupCopies` and `backupCopiesComplete`,
+excluding the active object. This is one listing of at most 200 objects within
+the existing cleanup deadline; it performs no per-copy storage-size requests.
+Cloud administrators can inspect copy counts and bytes through
+`GET /api/grids/admin/v2/bases/:baseId/backup-usage`, including for trashed bases
+or when the v2 preview is disabled. The response adds `activeHolds` and
+`maxObjects` (3), `backupBytes` and `backupBytesComplete`. Byte accounting runs
+only for this explicit inspection, within five seconds and at most 200 listed
+objects. A false completeness flag means the corresponding value is a lower
+bound; zero measured bytes with `backupBytesComplete: false` is not zero usage.
+The report takes no base lock and is a live inventory, so concurrent writes,
+restores or cleanup may change the objects while it reads them. Completeness
+describes coverage of that listing, not a frozen snapshot.
+Base Manage alone does not grant this operator access. Invalid base IDs return 400.
+
+Destructive schema changes reserve space for their new backup under the base
+lock. The existing budget is three full objects: the active base, its previous
+backup and the new backup during a change. If retained copies would exceed that
+budget, the change returns `BASE_BACKUP_CAPACITY` (409) before creating another
+copy or changing data. A retry of the same failed backup version may replace
+its existing copy. Additions and label edits remain available. Existing copies
+above the budget are preserved; the bound refuses further growth through
+destructive schema changes, including when copies remain for reasons other than
+a Hold. Fields and rules show a localized capacity message directing the person
+to a Cloud administrator who can review kept copies and preservation Holds.
+The capacity listing shares the existing five-second cleanup deadline.
+A refused capacity check also
+tries cleanup after releasing the lock; if it frees space, repeat the change.
+
 Trash lifecycle markers contain only record identity, revision and deletion
 stamps; historical record images remain separately stored.
 
