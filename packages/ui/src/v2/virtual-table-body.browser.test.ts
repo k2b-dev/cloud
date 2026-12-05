@@ -194,6 +194,16 @@ const openWaiting = async (offset: number, count: number) => {
   return page;
 };
 const offset = (page: Page) => page.locator(".vt-scroll").evaluate((element) => element.scrollTop);
+/** Waits until the scroller stands still: the same offset in three reads 100 ms apart, at most 5 s. */
+const still = async (page: Page) => {
+  let last = await offset(page);
+  for (let same = 0, tries = 0; same < 2 && tries < 50; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const now = await offset(page);
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
+};
 /** A record's row drawn now (the window may stand anywhere while a place waits), not a group's head. */
 const ROW = '[data-k2-part="VirtualTableBody"] > tr[data-virtual-key^="r"]';
 /** Focuses the element without scrolling to it, as a person who clicked it where it stands. */
@@ -215,9 +225,19 @@ test("a place waiting for its rows stays while someone types in the scroller, an
     await focusStill(page, ROW + " button");
     await page.keyboard.press("Space");
     expect(await page.locator("input[aria-label=Note]").inputValue()).toBe("a b ");
+    // WebKit reveals the field typed into (it stands after the 1,000 rows) with a scroll of its own; the place waits
+    // through it, and the rows arrive only once the scroller stands still, so a late reveal cannot land after them
+    await still(page);
     await page.evaluate(() => window.__setLoading(false));
     // the place comes back (WebKit may round it by a pixel)
-    await page.waitForFunction(() => Math.abs((document.querySelector(".vt-scroll")?.scrollTop ?? 0) - 3000) <= 1);
+    await page
+      .waitForFunction(() => Math.abs((document.querySelector(".vt-scroll")?.scrollTop ?? 0) - 3000) <= 1, undefined, {
+        polling: 100,
+        timeout: 10_000,
+      })
+      .catch(async (error: unknown) => {
+        throw new Error(`the place did not come back: the scroller stands at ${await offset(page)}`, { cause: error });
+      });
     await page.close();
 
     const again = await openWaiting(3000, 1000);
