@@ -9,4 +9,6 @@
   a focus aimed at the widget itself is silently lost.
 - **Guard:** `list-keys.browser.test.ts` presses ArrowDown on a tree and a listbox, focuses a third list by script,
   checks that each hands the focus to its stop, and checks that Tab still skips the list element itself. The
-  test fails against the earlier `content.tsx`.
+  test fails against the earlier `content.tsx`. A click and a tap on a group's head in a scrolled pane keep every
+  scroll offset, while the focus goes to the stop and the arrows go on from there: a hand-on that scrolled moved the
+  place being read.
