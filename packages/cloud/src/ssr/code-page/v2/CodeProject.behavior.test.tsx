@@ -373,3 +373,65 @@ test.skipIf(isServer)(
     }
   },
 );
+
+test.skipIf(isServer)(
+  "a run that is queued after a result and then cancelled gives the row back that result, also past the run window",
+  async () => {
+    const dom = createDomTestHarness();
+    const { CodeProject, LocaleProvider, socket } = modules!;
+    const data = codePageFixture("overview", "en");
+    if (data.state.kind !== "ready") throw new Error("Expected ready fixture");
+    let handlers: { parse: (data: unknown) => unknown; apply: (events: { data: unknown; cursor: string }[]) => Promise<void> } | null =
+      null;
+    const connection = spyOn(socket, "liveConnection").mockImplementation(() => ({
+      subscribe: (_channel, _scope, given) => {
+        handlers = given as typeof handlers;
+        return { close: () => {} };
+      },
+    }));
+    let cursor = 0;
+    const send = async (runId: string, state: string, createdAt: string, entrypoint = "wochenbericht") => {
+      const event = { type: "code.run", runId, state, at: createdAt, entrypoint, createdAt };
+      await handlers!.apply([{ data: handlers!.parse(event), cursor: String(++cursor) }]);
+      await tick();
+    };
+    const dispose = render(
+      () =>
+        createComponent(LocaleProvider, {
+          locale: "en",
+          get children() {
+            return createComponent(CodeProject, { data });
+          },
+        }),
+      dom.root,
+    );
+    const weekly = () =>
+      [...dom.root.querySelectorAll<HTMLElement>(".cp-ov tbody tr")].find((row) => row.textContent?.includes("Sends the weekly overview"));
+    const runA = "00000000-0000-4000-8000-0000000000a1";
+    const runB = "00000000-0000-4000-8000-0000000000b1";
+    try {
+      await tick();
+      expect(weekly()?.textContent).toContain("none yet");
+      // A succeeds (11:00 UTC is 12:00 on the page's clock), then B is queued and replaces it in the row …
+      await send(runA, "running", "2026-11-14T11:00:00.000Z");
+      await send(runA, "succeeded", "2026-11-14T11:00:00.000Z");
+      expect(weekly()?.textContent).toMatch(/Succeeded, today 12:00/);
+      await send(runB, "queued", "2026-11-14T11:30:00.000Z");
+      expect(weekly()?.textContent?.toLowerCase()).toContain("waiting");
+      // … and is cancelled: no result of its own, so A's result stands again, never "none yet".
+      await send(runB, "cancelled", "2026-11-14T11:30:00.000Z");
+      expect(weekly()?.textContent).toMatch(/Succeeded, today 12:00/);
+      expect(weekly()?.textContent).not.toContain("none yet");
+      // Also when 30 runs of another automation push A and B out of the run window.
+      for (let index = 0; index < 30; index++) {
+        const at = new Date(Date.parse("2026-11-14T11:31:00.000Z") + index * 60_000).toISOString();
+        await send(`00000000-0000-4000-8000-0000000002${String(index).padStart(2, "0")}`, "succeeded", at, "lieferungenEintragen");
+      }
+      expect(weekly()?.textContent).toMatch(/Succeeded, today 12:00/);
+    } finally {
+      dispose();
+      connection.mockRestore();
+      dom.cleanup();
+    }
+  },
+);

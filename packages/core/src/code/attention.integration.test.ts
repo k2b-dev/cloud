@@ -4,12 +4,13 @@ import * as catalog from "@k2b/cloud/capabilities/server";
 import type { User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
+import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAudit } from "../migrate/core/audit";
 import { migrate as migrateAuth } from "../migrate/core/auth";
-import { migrate as migrateCode } from "../migrate/core/code";
+import { CODE_RUN_LATEST_INDEX, migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
@@ -232,6 +233,22 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
       items: [],
       removedTargets: [],
     });
+  });
+
+  test("the newest-run index is built after the migration, next to run writes, and a second start keeps it", async () => {
+    const index = async () =>
+      sql<
+        { count: number; valid: boolean }[]
+      >`SELECT count(*)::int AS count, coalesce(bool_and(i.indisvalid AND i.indisready), false) AS valid
+        FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
+        WHERE c.relname=${CODE_RUN_LATEST_INDEX.name} AND i.indrelid='code.runs'::regclass`;
+    // The migration returns before the build: it runs in the background (CONCURRENTLY), never in its transaction.
+    expect(await settleBackgroundIndexBuilds(30_000)).toBe(true);
+    expect(await index()).toEqual([{ count: 1, valid: true }]);
+    // A second start finds the valid index and keeps it: no second index, no rebuild.
+    await migrateCode();
+    expect(await settleBackgroundIndexBuilds(30_000)).toBe(true);
+    expect(await index()).toEqual([{ count: 1, valid: true }]);
   });
 
   test("lists automations with their newest result in a fixed number of statements, whatever their count", async () => {
