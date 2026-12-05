@@ -45,6 +45,23 @@ contract let applications prepare explicit Code grants. Deploy Core with the
 consuming application update; no data migration or automatic grant is added.
 See [Code account lookup](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account).
 
+## Managed Code owner batches
+
+Deploy Core with `code.ownerRead` support before updating Grids, Mail or a
+third-party provider to publish that optional manifest binding. Older Core
+versions may discard Code metadata containing an unknown field. No data
+migration or new configuration is needed. Providers without the binding keep
+their canonical individual readers.
+
+The managed overview calls each bound application once per candidate batch of
+at most 50 owners, with at most two batches and the existing 800 ms request
+budget. Grids and Mail evaluate current management rights in grouped domain
+reads. Daily runs and failure summaries retain individual owner checks.
+Capability execution history records one row per batch call, including refused
+calls; resource omissions within a successful batch do not create separate
+execution rows. Inspect that history together with the overview's partial
+notice when a provider needs a retry.
+
 ## Chat history and stream clients
 
 Public chat REST responses and SSE events omit Code source fields, including
