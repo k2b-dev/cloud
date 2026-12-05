@@ -39,6 +39,11 @@ beforeAll(async () => {
 });
 
 const TABLE = "/app/grids/v2/werkstatt/rechnungen";
+/**
+ * The rows a table keeps in the page (VirtualTableBody): those in view (900 px over rows of 44, 844 over 58 on the
+ * phone), four on either side and a focused one, never the hundreds it holds.
+ */
+const WINDOW = 40;
 const ALLE = `${TABLE}?group=state`;
 /** A choice's tint as the chip gets it: the palette colour in light, its light step in dark (`bases/identity.ts`). */
 const BLUE = "light-dark(#2563eb, #60a5fa)";
@@ -46,7 +51,23 @@ const EMERALD = "light-dark(#047857, #34d399)";
 /** Text as a person reads it: the narrow spaces of numbers and units as plain spaces. */
 const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00A0\u202F]/g, " ");
 const table = (tab: Page) => tab.locator("table.gv-tbl");
-const rows = (tab: Page) => table(tab).locator("tbody tr:not(.gv-grp, .gv-more)");
+const rows = (tab: Page) => table(tab).locator("tbody tr:not(.gv-grp, .gv-more, .k2-virtual-gap)");
+/**
+ * How many rows the table holds, its group heads too, also those outside its window (VirtualTableBody): the place of
+ * its last row once the view scrolled to the end.
+ */
+const held = async (tab: Page) => {
+  await table(tab).evaluate((element) => {
+    let scroller = element.parentElement;
+    while (scroller && !(/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight))
+      scroller = scroller.parentElement;
+    (scroller ?? document.documentElement).scrollTop = 1e9;
+  });
+  await settled(tab);
+  return table(tab)
+    .locator("[data-virtual-index]")
+    .evaluateAll((all) => Math.max(...all.map((row) => Number((row as HTMLElement).dataset.virtualIndex))) + 1);
+};
 /** The WCAG contrast of each coloured chip's words to its ground in the table, as the browser paints both. */
 const chipContrasts = (tab: Page) =>
   table(tab)
@@ -91,12 +112,14 @@ describe("Tabelle", () => {
       expect(text).toContain("211 · Netto 40.598,55 € · USt 7.713,85 € · Brutto 48.312,40 €");
       // the engine numbers the invoices as it finalises them, oldest first
       expect(text).toContain("RE-2026-00211");
-      expect(await rows(tab).count()).toBe(100);
+      // 100 records under their two group heads, then the next pages after the last row shown
+      expect(await held(tab)).toBe(102);
       await tab.getByRole("button", { name: "114 weitere" }).click();
       await tab.getByRole("button", { name: "14 weitere" }).waitFor();
-      expect(await rows(tab).count()).toBe(200);
+      expect(await held(tab)).toBe(202);
       await tab.getByRole("button", { name: "14 weitere" }).click();
-      await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 214);
+      await tab.getByRole("button", { name: "14 weitere" }).waitFor({ state: "detached" });
+      expect(await held(tab)).toBe(216);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -122,7 +145,7 @@ describe("Tabelle", () => {
     try {
       await empty.tab.getByText("Keine Rechnungen für diese Filter").waitFor();
       await empty.tab.getByRole("link", { name: "Filter zurücksetzen" }).click();
-      await empty.tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 100);
+      await empty.tab.getByRole("button", { name: "114 weitere" }).waitFor();
       expect(new URL(empty.tab.url()).search).toBe("");
       expect(empty.errors).toEqual([]);
     } finally {
@@ -133,7 +156,7 @@ describe("Tabelle", () => {
   test("a search in the address filters nothing: the page shows no search field, so nothing filters out of sight", async () => {
     const { context, tab, errors } = await open(`${TABLE}?q=gibt-es-nicht`);
     try {
-      expect(await rows(tab).count()).toBe(100);
+      expect(await held(tab)).toBe(100);
       expect(await words(tab.locator(".gv-count"))).not.toContain(" von ");
       expect(errors).toEqual([]);
     } finally {
@@ -167,7 +190,9 @@ describe("Tabelle", () => {
       await tab.getByRole("menuitem", { name: "Löschen" }).click();
       await tab.getByRole("button", { name: "Löschen", exact: true }).last().click();
       await tab.getByText("Mia Lindqvist gelöscht").waitFor();
-      await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 2);
+      await tab.waitForFunction(
+        () => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more, .k2-virtual-gap)").length === 2,
+      );
       expect(calls).toEqual([
         { method: "DELETE", path: `/api/grids/v2/bases/werkstatt/tables/rechnungen/records/${own.ids.get("re-mia")}`, body: null },
       ]);
@@ -249,8 +274,8 @@ describe("Tabelle", () => {
           ).toBe(true);
           expect(await table(tab).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
         }
-        expect(await rows(tab).count()).toBe(100);
         await shoot(tab, `table-worst-light-${view.name}`);
+        expect(await held(tab)).toBe(102);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -565,9 +590,11 @@ describe("Tabelle", () => {
       });
       expect(await rows(tab).count()).toBe(3);
       await tab.getByRole("button", { name: /^Filter .* entfernen$/ }).click();
-      await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 100);
+      await tab.getByRole("button", { name: "114 weitere" }).waitFor();
       await tab.goBack();
-      await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more)").length === 3);
+      await tab.waitForFunction(
+        () => document.querySelectorAll("table.gv-tbl tbody tr:not(.gv-grp, .gv-more, .k2-virtual-gap)").length === 3,
+      );
       expect(new URLSearchParams(new URL(tab.url()).search).get("q")).toBe("gibt-es-nicht");
       expect(asked.length).toBeGreaterThan(0);
       for (const body of asked) expect(body).not.toHaveProperty("search");
@@ -576,4 +603,58 @@ describe("Tabelle", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("N weitere asks for the page after the last row shown, by its keyset cursor, and keeps only the rows in view", async () => {
+    const { context, tab, errors } = await open(ALLE);
+    try {
+      const asked: Record<string, unknown>[] = [];
+      tab.on("request", (request) => {
+        if (request.method() === "POST" && request.url().endsWith("/query")) asked.push(request.postDataJSON());
+      });
+      await tab.getByRole("button", { name: "114 weitere" }).click();
+      await tab.getByRole("button", { name: "14 weitere" }).waitFor();
+      // the last row shown was a finalised invoice: the next page continues its group after it, never at an offset
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).not.toHaveProperty("offset");
+      expect(asked[0]?.after).toMatchObject({ groupField: "state", group: "final" });
+      expect(typeof (asked[0]?.after as { id?: unknown } | undefined)?.id).toBe("number");
+      expect(await rows(tab).count()).toBeLessThanOrEqual(WINDOW);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("1,200 more customers with worst-case names: each next page appends, and the page holds only the rows in view", async () => {
+    const own = await werkstattEngine();
+    const worst = ["Aleksandra Wiśniewska-Kowalczyk", "ZweiradwerkstattBodenseeErsatzteilversorgung", "李明 🚲", "J"];
+    for (let n = 0; n < 1200; n++)
+      await own.engine.insert({ id: "account:anna" }, "kunden", { name: `${worst[n % worst.length]} ${n}`, stammkunde: n % 3 === 0 });
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden", view, own.engine);
+      try {
+        // ten next pages: the first 1,100 customers, never more than a window of them in the page
+        for (let next = 1; next <= 10; next++) {
+          const more = tab.getByRole("button", { name: / weitere$/ });
+          const label = (await more.innerText()).trim();
+          await more.click();
+          await tab.waitForFunction(
+            (before) =>
+              [...document.querySelectorAll("button")].some(
+                (button) => /weitere$/.test(button.textContent?.trim() ?? "") && button.textContent?.trim() !== before,
+              ),
+            label,
+          );
+          expect(await rows(tab).count()).toBeLessThanOrEqual(WINDOW);
+        }
+        expect(await held(tab)).toBe(1100);
+        expect(await rows(tab).count()).toBeLessThanOrEqual(WINDOW);
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await shoot(tab, `table-1100-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 180_000);
 });

@@ -2,6 +2,7 @@ import { mutation, query as queries } from "@k2b/stdlib/solid";
 import { Bar, Button, Canvas, Dialog, FilterBar, ListOrder, Menu, Notice, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { Row } from "../../../engine/base";
+import { cursorOf, type PageCursor } from "../../../engine/page";
 import type { V2RecordPage } from "../../../v2/records";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import type { Base } from "../model";
@@ -36,8 +37,13 @@ export type TableScreenProps = {
   views?: { tabs: ViewSummary[]; open: string; query: string; calendar: boolean };
 };
 
-/** A page of records with the offset it starts at, so the next page knows where to begin. */
-type LoadedPage = V2RecordPage & { offset: number };
+/**
+ * A page of records with what comes after it: how many records the pages up to it hold (`seen`), and where the next page
+ * begins (`next`, the keyset cursor after its last row) while more records match. `shown` names the list state it
+ * answers, so the table keeps its place under it.
+ */
+type LoadedPage = V2RecordPage & { seen: number; next: PageCursor | null; shown: string };
+type PageStep = { after: PageCursor; seen: number };
 
 /**
  * A table's view as a table, ported from cloud-dev/grids-v2-neu v19 (part 1): the view as a tab with its count, the
@@ -55,21 +61,32 @@ export default function TableScreen(props: TableScreenProps) {
   const listQuery = createMemo(() => tableQuery(props.base.id, props.table, locale(), props.page.titles, { search: false }));
   const [state, setState] = createSignal(props.state);
   const [selected, setSelected] = createSignal<ReadonlySet<number>>(new Set());
-  const records = queries.createInfinite<TableListState, LoadedPage, number>({
+  const shownOf = (source: TableListState) => listQuery().serialize(source).toString();
+  /** A page as loaded after `seen` records: the next page begins after its last row, while more records match. */
+  const loaded = (source: TableListState, page: V2RecordPage, before: number): LoadedPage => {
+    const seen = before + page.rows.length;
+    const last = page.rows.at(-1);
+    const next = last && seen < page.matching ? cursorOf(pageQueryOf(props.table, source), last) : null;
+    return { ...page, seen, next, shown: shownOf(source) };
+  };
+  const records = queries.createInfinite<TableListState, LoadedPage, PageStep>({
     source: state,
-    // next pages by offset until the keyset cursor (`after`) of lane GR-VIEWS is on main in engine/page.ts
+    // the next page after the last row of the one before (keyset): records written in between move nothing
     loadPage: async (source, { cursor, abortSignal }): Promise<LoadedPage> => {
-      const offset = cursor ?? 0;
-      const page = await recordsApi.page(props.base.id, props.table.id, pageQueryOf(props.table, source, offset), abortSignal);
-      return { ...page, offset };
+      const query = { ...pageQueryOf(props.table, source), ...(cursor ? { after: cursor.after } : {}) };
+      return loaded(source, await recordsApi.page(props.base.id, props.table.id, query, abortSignal), cursor?.seen ?? 0);
     },
-    getNextCursor: (page) => (page.offset + page.rows.length < page.matching ? page.offset + page.rows.length : null),
-    initial: { source: props.state, pages: [{ ...props.page, offset: 0 }] },
-    isSameSource: (left, right) => listQuery().serialize(left).toString() === listQuery().serialize(right).toString(),
+    getNextCursor: (page) => (page.next ? { after: page.next, seen: page.seen } : null),
+    initial: { source: props.state, pages: [loaded(props.state, props.page, 0)] },
+    isSameSource: (left, right) => shownOf(left) === shownOf(right),
   });
   const pages = () => records.pages();
-  const first = () => pages()[0] ?? { ...props.page, offset: 0 };
-  const rows = () => pages().flatMap((page) => page.rows);
+  const first = () => pages()[0] ?? loaded(props.state, props.page, 0);
+  // a record that moved between two pages (its order changed) shows once, where it was first read
+  const rows = createMemo(() => {
+    const seen = new Set<unknown>();
+    return pages().flatMap((page) => page.rows.filter((row) => !seen.has(row.id) && seen.add(row.id)));
+  });
   const words = (): ValueWords => ({
     locale: locale(),
     yes: t().yes,
@@ -119,7 +136,11 @@ export default function TableScreen(props: TableScreenProps) {
     onCleanup(() => window.removeEventListener("popstate", back));
   });
 
-  const more = () => first().matching - rows().length;
+  // what still matches after the loaded rows, by the latest page
+  const more = () => {
+    const last = pages().at(-1);
+    return last?.next ? Math.max(0, last.matching - rows().length) : 0;
+  };
   const select = (id: number, on: boolean) =>
     setSelected((current) => {
       const next = new Set(current);
@@ -309,6 +330,7 @@ export default function TableScreen(props: TableScreenProps) {
                 table={props.table}
                 words={words()}
                 rows={rows()}
+                restoreKey={`grids-table:${props.table.id}:${first().shown}`}
                 sample={first().rows}
                 groups={first().groups}
                 reversals={Object.assign({}, ...pages().map((page) => page.reversals))}
