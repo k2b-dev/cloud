@@ -43,7 +43,7 @@ const groups = (markup: string) =>
     head: words(group[2]!.match(/<tr class="cp-routes-grp"[^>]*>(.*?)<\/tr>/)![1]!),
     rows: [...group[2]!.matchAll(/<tr data-entrypoint="([^"]+)"[^>]*>(.*?)<\/tr>/g)].map((row) => ({
       entrypoint: row[1],
-      cells: [...row[2]!.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((cell) => words(cell[1]!)),
+      cells: [...row[2]!.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((cell) => words(cell[1]!.replaceAll("<wbr>", ""))),
       html: row[2]!,
     })),
   }));

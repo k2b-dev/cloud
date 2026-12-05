@@ -188,7 +188,7 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                   <th scope="col" class="cp-routes-hp">
                     {v().whatColumn}
                   </th>
-                  <th scope="col" class="cp-routes-hp">
+                  <th scope="col" class="cp-routes-hp cp-routes-acc">
                     {v().forColumn}
                   </th>
                   <th scope="col" class="cp-routes-end cp-routes-hp">
@@ -235,7 +235,7 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                               </span>
                             </td>
                             <td class="cp-routes-hp">{what(automation)}</td>
-                            <td class="cp-routes-hp">
+                            <td class="cp-routes-hp cp-routes-acc">
                               <RouteAccess automation={automation} text={props.text} />
                             </td>
                             <td class="cp-routes-end cp-routes-hp cp-routes-num">{count() ? number(count()!.calls) : ""}</td>

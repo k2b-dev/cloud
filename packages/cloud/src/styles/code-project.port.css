@@ -527,13 +527,24 @@
 .cp-routes-act:hover {
   color: var(--k2-n950);
 }
-/* Narrower than the table's one-line width (v4 shows only 1440 and 390): what and access wrap, the path stays whole. */
+/* Narrower than the table's one-line width (v4 shows 1440 and 390): access moves under the path, as on the phone. */
 @container cp (max-width: 1040px) {
+  .cp-routes-acc {
+    display: none;
+  }
   .cp-routes-t td {
     white-space: normal;
   }
-  .cp-routes-t .cp-routes-w {
+  .cp-routes-t td.cp-routes-w {
     width: auto;
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+  .cp-routes-pwho {
+    display: block;
+    color: var(--k2-n600);
+    font-size: 13px;
+    margin-top: 3px;
   }
 }
 @container cp (max-width: 640px) {
@@ -543,21 +554,8 @@
   .cp-routes-gd {
     display: none;
   }
-  .cp-routes-t td {
-    white-space: normal;
-  }
-  .cp-routes-t td.cp-routes-w {
-    padding-top: 9px;
-    padding-bottom: 9px;
-  }
   .cp-routes-path {
     overflow-wrap: anywhere;
-  }
-  .cp-routes-pwho {
-    display: block;
-    color: var(--k2-n600);
-    font-size: 13px;
-    margin-top: 3px;
   }
   .cp-routes-lead {
     margin-bottom: 10px;

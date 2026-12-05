@@ -1954,7 +1954,7 @@ describe("Assistant on v2", () => {
             expect(worst).toBe(true);
             const row = await pane.locator('tr[data-entrypoint="route:GET:/rechnung"] td').first().boundingBox();
             // 40 px rows as in v4 (the collapsed border may add its pixel).
-            if (view !== phone) expect([40, 41]).toContain(Math.round(row!.height));
+            if (view === wide || view === large) expect([40, 41]).toContain(Math.round(row!.height));
           }
           if (tab === "code") {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();
