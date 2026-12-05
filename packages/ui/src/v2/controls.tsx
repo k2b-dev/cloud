@@ -211,7 +211,9 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       {props.children}
     </FieldContext.Provider>
   );
-  const labelLine = (
+  // made only where it stands: made ahead, a field without a label took a hydration key for a line the server never
+  // sent, and the browser looked for it
+  const labelLine = () => (
     <>
       <span class="k2-field-name">{labelContent()}</span>
       <Show when={props.optional && !props.action}>
@@ -268,7 +270,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
     >
       <Show when={hasLabel()}>
         <span class="k2-field-label" id={label} title={labelText()}>
-          {labelLine}
+          {labelLine()}
         </span>
       </Show>
       {deed}
@@ -288,7 +290,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       <Show when={hasLabel()}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
         <span class="k2-field-label" id={label} title={labelText()} onClick={() => named?.()}>
-          {labelLine}
+          {labelLine()}
         </span>
       </Show>
       {deed}
@@ -307,7 +309,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
     >
       <Show when={hasLabel()}>
         <label class="k2-field-label" id={label} for={control} title={labelText()}>
-          {labelLine}
+          {labelLine()}
         </label>
       </Show>
       {deed}

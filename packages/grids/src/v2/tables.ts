@@ -187,12 +187,16 @@ const withRules = (schema: BaseSchema, table: string, rules: TableRules): Result
     ? ok({ ...schema, tables: schema.tables.map((t) => (t.name === table ? { ...t, rules } : t)) })
     : fail(err.notFound("Table"));
 
-/** Preview against stored rows without writes; Manage is required just as for saving the schema. */
+/**
+ * Preview against stored rows without writes; Manage is required just as for saving the schema. `signal`: the request
+ * that asks; once it is gone (an editor that moved on to the next draft), no further scan runs.
+ */
 export const previewRules = async (
   baseId: string,
   table: string,
   input: RulesChange,
   caller: BaseCaller,
+  signal?: AbortSignal,
 ): Promise<Result<SchemaPreview>> => {
   const opened = await openBase(baseId, caller, "admin");
   if (!opened.ok) return opened;
@@ -200,8 +204,9 @@ export const previewRules = async (
   const next = withRules(opened.data.schema, table, input.rules);
   if (!next.ok) return next;
   try {
-    return ok(await previewSchema(opened.data, next.data));
+    return ok(await previewSchema(opened.data, next.data, signal));
   } catch (error) {
+    if (signal?.aborted) return fail(err.unavailable("The preview was cancelled."));
     return refused(error);
   }
 };

@@ -315,7 +315,7 @@ describe("Grids v2 base directory", () => {
   );
 
   baseTest(
-    "HTTP creates a localized invoice template, ignores examples without a template and rejects unavailable templates",
+    "HTTP creates localized available templates, ignores examples without a template and rejects unknown templates",
     async () => {
       const accountId = crypto.randomUUID();
       await sql`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${accountId}::uuid, 'Template creator', 'standalone')`;
@@ -343,7 +343,7 @@ describe("Grids v2 base directory", () => {
         const specification = await generateSpecs(v2Router);
         const requestBody = specification.paths?.["/api/grids/v2/bases"]?.post?.requestBody;
         expect(JSON.stringify(requestBody)).toContain(`"enum":${JSON.stringify(templateSummaries("en").map((t) => t.id))}`);
-        for (const template of ["unknown", "inventar"]) expect((await call({ name: "Unavailable template", template })).status).toBe(400);
+        expect((await call({ name: "Unavailable template", template: "unknown-template" })).status).toBe(400);
         expect(await sql`SELECT id FROM grids.v2_bases WHERE name = 'Unavailable template'`).toHaveLength(0);
         const response = await call({ name: "Invoices from HTTP", template: "rechnungen", examples: false });
         expect(response.status).toBe(200);
@@ -365,6 +365,14 @@ describe("Grids v2 base directory", () => {
           positionen: [{ bezeichnung: "Workshop service" }],
         });
         expect(await engine.data.get("zahlungen", 1)).toMatchObject({ notiz: "Example payment" });
+        for (const summary of templateSummaries("en").filter((summary) => summary.id !== "rechnungen")) {
+          const response = await call({ name: `${summary.title} from HTTP`, template: summary.id, examples: true });
+          expect(response.status).toBe(200);
+          const base = (await response.json()) as { id: string; icon: string; color: string; tables: { label: string; records: number }[] };
+          ids.push(base.id);
+          expect(base).toMatchObject(summary.sign);
+          expect(base.tables).toMatchObject(summary.examples.map(({ table, count }) => ({ label: table, records: count })));
+        }
         const blank = await call({ name: "Blank despite examples", examples: true });
         expect(blank.status).toBe(200);
         const empty = (await blank.json()) as { id: string; tables: unknown[] };

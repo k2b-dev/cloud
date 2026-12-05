@@ -1912,6 +1912,14 @@ describe("Assistant on v2", () => {
           await pane.locator(".cp").waitFor();
           await settled(page);
           await shoot(page, `${view.name}-code-${tab}`);
+          if (view === phone) {
+            // One bar, as the real shell draws it (global.css, the phone bar): the way back stands where the bar's
+            // title was, in the bar's row, and the page starts below it. The harness keeps Layout's chain for this.
+            await page.locator(".layout-header-title").waitFor({ state: "hidden" });
+            const bar = await page.locator(".layout-header").boundingBox();
+            const back = await page.locator('[data-k2-part="Back"]').boundingBox();
+            expect(back && bar && Math.abs(back.y - bar.y) <= 1 && back.y + back.height <= bar.y + bar.height + 1).toBe(true);
+          }
           const head = pane.locator(".cp-head");
           if (!(tab === "runs" && view === phone)) {
             await head.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
