@@ -16,17 +16,17 @@ export type RetryToastOptions = {
  * component, and a failure that arrives after it is gone shows none, so a Retry never runs against a view that no
  * longer exists.
  */
-export const createRetryToasts = (toast: ShowToast): RetryToast => {
+export const createRetryToasts = (show: ShowToast): RetryToast => {
   const notices = new Set<string>();
   let disposed = false;
   onCleanup(() => {
     disposed = true;
-    for (const id of notices) toast.dismiss(id);
+    for (const id of notices) show.dismiss(id);
     notices.clear();
   });
   return (message, retry, options) => {
     if (disposed) return;
-    const id = toast(message, {
+    const id = show(message, {
       status: "bad",
       keep: options?.keep,
       retry: () => {
@@ -38,7 +38,7 @@ export const createRetryToasts = (toast: ShowToast): RetryToast => {
     // Only the newest toasts can still be open; keeping the rest would grow with every failure.
     for (const older of notices) {
       if (notices.size <= LIVE_TOASTS) break;
-      toast.dismiss(older);
+      show.dismiss(older);
       notices.delete(older);
     }
   };
