@@ -207,7 +207,7 @@ describe("transport failure classification", () => {
     try {
       pending = proxyRequest(
         new Request(`http://cloud.test${path}`),
-        buildRouteTable([{ prefix, appId, baseUrl: "http://upstream" }]),
+        buildRouteTable([{ prefix, appId, baseUrl: "http://127.0.0.1:3100" }]),
         createProxyStats(),
         () => {},
         null,
@@ -263,7 +263,7 @@ describe("transport failure classification", () => {
     );
     const pending = proxyRequest(
       new Request(`http://cloud.test/${appId === "core" ? "code" : "app/files"}/upload`, { method: "POST", body }),
-      buildRouteTable([{ prefix: "/", appId, baseUrl: "http://upstream" }]),
+      buildRouteTable([{ prefix: "/", appId, baseUrl: "http://127.0.0.1:3100" }]),
       createProxyStats(),
       () => {},
       null,
@@ -320,7 +320,7 @@ describe("transport failure classification", () => {
     );
     const pending = proxyRequest(
       new Request("http://cloud.test/code/report", { method: body ? "POST" : "GET", body, signal: client.signal }),
-      buildRouteTable([{ prefix: "/code", appId: "core", baseUrl: "http://upstream" }]),
+      buildRouteTable([{ prefix: "/code", appId: "core", baseUrl: "http://127.0.0.1:3100" }]),
       createProxyStats(),
       () => {},
       null,
@@ -390,7 +390,7 @@ describe("transport failure classification", () => {
       try {
         const response = await proxyRequest(
           new Request("http://cloud.test/"),
-          buildRouteTable([{ prefix: "/", appId: `transport-${code}`, baseUrl: "http://upstream" }]),
+          buildRouteTable([{ prefix: "/", appId: `transport-${code}`, baseUrl: "http://127.0.0.1:3100" }]),
           createProxyStats(),
           () => {},
           null,
@@ -418,7 +418,7 @@ test.each([
 ])("$code without availability preserves the response contract on both hosts", async ({ error, code, status }) => {
   const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
   const upstream = spyOn(globalThis, "fetch").mockRejectedValue(error);
-  const table = buildRouteTable([{ prefix: "/", appId: "files", baseUrl: "http://upstream" }]);
+  const table = buildRouteTable([{ prefix: "/", appId: "files", baseUrl: "http://127.0.0.1:3100" }]);
   try {
     for (const publicHost of [false, true])
       for (const format of ["json", "html"])
@@ -432,7 +432,7 @@ test.each([
             null,
             () => {},
             publicHost
-              ? { appId: "files", baseUrl: "http://upstream", host: "site.test", authority: "site.test", scheme: "https" }
+              ? { appId: "files", baseUrl: "http://127.0.0.1:3100", host: "site.test", authority: "site.test", scheme: "https" }
               : undefined,
           );
           expect(response.status).toBe(status);
@@ -549,7 +549,11 @@ test("a failed route evicted while in flight is counted when recreated", async (
   );
   const stats = createProxyStats();
   const table = buildRouteTable(
-    Array.from({ length: 501 }, (_, i) => ({ prefix: i === 0 ? "/slow" : `/route-${i}`, appId: "eviction", baseUrl: "http://upstream" })),
+    Array.from({ length: 501 }, (_, i) => ({
+      prefix: i === 0 ? "/slow" : `/route-${i}`,
+      appId: "eviction",
+      baseUrl: "http://127.0.0.1:3100",
+    })),
   );
   const request = (path: string) =>
     proxyRequest(
