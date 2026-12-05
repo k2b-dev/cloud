@@ -409,6 +409,9 @@ describe("Mail on the v2", () => {
         const box = document.querySelector('[role="menu"]')?.getBoundingClientRect();
         return box && Math.round(window.innerHeight - box.bottom) === 0;
       });
+      // headed like every row's sheet: the subject over whom it is from, the menu's name for a screen reader the same
+      expect(await sheet.getAttribute("aria-label")).toBe("Angebot Eichenplatten – Liefertermin: Holzwerk Brandt");
+      expect(await sheet.locator(".k2-mhead > *").allTextContents()).toEqual(["Angebot Eichenplatten – Liefertermin", "Holzwerk Brandt"]);
       if (process.env.MAIL_V2_SCREENSHOTS)
         await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/row-menu-sheet-light-390.png` });
       await page.keyboard.press("Escape");
