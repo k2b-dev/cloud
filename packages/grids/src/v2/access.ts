@@ -29,7 +29,7 @@ import { permissionFromCredentialScopes } from "../service/permission-resolver";
 export const V2_BASE_RESOURCE = { appId: "grids", resourceType: "v2_base" } as const;
 
 /** Request identity: `accessSubject` decides grants, `actor` caps them (credential scopes, resource binding) and audits. */
-export type BaseCaller = { actor: RequestActor; accessSubject: AccessSubject; locale?: string };
+export type BaseCaller = { actor: RequestActor; accessSubject: AccessSubject; locale?: string; timeZone?: string };
 
 const RANK: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, admin: 3 };
 const lower = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (RANK[a] <= RANK[b] ? a : b);

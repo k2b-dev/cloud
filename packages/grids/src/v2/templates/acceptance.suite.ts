@@ -23,10 +23,12 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
         test(`installs ${locale}, examples=${examples}, reads every view in one query and round-trips`, async () => {
           const template = baseTemplate(id, locale)!;
           const started = performance.now();
-          const base = await GridsBase.create(host, name(), template.schema, frozenClock());
+          const clock = frozenClock();
+          const now = clock();
+          const base = await GridsBase.create(host, name(), template.schema, clock);
           const writes = spyOn(base.store, "transaction");
           const reads = spyOn(base.store, "query");
-          await installTemplate(base, actor, template, examples);
+          await installTemplate(base, actor, template, examples, { now, timeZone: "Europe/Berlin" });
           const files = examples ? (template.exampleFiles ?? []) : [];
           const fileWrites = files.reduce((total, file) => total + Math.max(1, Math.ceil(file.bytes.byteLength / FILE_CHUNK)) + 1, 0);
           expect(writes).toHaveBeenCalledTimes(1 + (examples ? template.examples.length : 0) + fileWrites);
@@ -121,8 +123,10 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
 
     test("ordinary writes enforce every declared rule", async () => {
       const template = baseTemplate(id, "de")!;
-      const base = await GridsBase.create(host, name(), template.schema, frozenClock());
-      await installTemplate(base, actor, template, true);
+      const clock = frozenClock();
+      const now = clock();
+      const base = await GridsBase.create(host, name(), template.schema, clock);
+      await installTemplate(base, actor, template, true, { now, timeZone: "Europe/Berlin" });
       await rules(base, actor);
     });
   });
