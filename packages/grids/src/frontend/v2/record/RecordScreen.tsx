@@ -867,7 +867,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             </Show>
           }
         >
-          <Button variant="ghost" icon="upload" busy={upload.loading()} onClick={() => void choose()}>
+          <Button variant="ghost" flush icon="upload" busy={upload.loading()} onClick={() => void choose()}>
             {fileName(value()) ? t().replaceFile : t().addFile}
           </Button>
         </Show>
@@ -932,7 +932,15 @@ export default function RecordScreen(props: RecordScreenProps) {
           <Show
             when={current()}
             fallback={
-              <Popover variant="ghost" icon="plus" title={labelOf(cell.field)} open={open()} onOpenChange={setOpen} content={search()}>
+              <Popover
+                variant="ghost"
+                flush
+                icon="plus"
+                title={labelOf(cell.field)}
+                open={open()}
+                onOpenChange={setOpen}
+                content={search()}
+              >
                 {t().chooseReference({ field: labelOf(cell.field) })}
               </Popover>
             }
