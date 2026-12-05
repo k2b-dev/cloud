@@ -1,4 +1,5 @@
 import { documentNavigate, refreshCurrentPath } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, NoticeCard, Placeholder, prompts, TextInput, toast, useLocale } from "@k2b/ui";
 import { Menu } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
@@ -50,6 +51,7 @@ const normalizedOrigin = (text: string) => {
   }
 };
 type BindingDraft = { origin: string; path: string; header: string };
+type Binding = z.output<typeof CodeSecretBindingSchema>;
 type BindingErrors = Partial<Record<keyof BindingDraft, string>>;
 const parseBinding = (draft: BindingDraft) =>
   CodeSecretBindingSchema.safeParse({
@@ -164,14 +166,41 @@ function CreateDialog(props: { data: CodePageData; state: CodePageReady; t: Code
   const [errors, setErrors] = createSignal<BindingErrors & { name?: string; value?: string }>({});
   const [refused, setRefused] = createSignal<string | null>(null);
   const [failure, setFailure] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
   // Cancelling during the address check stops the write.
   let closed = false;
   onCleanup(() => {
     closed = true;
   });
-  const submit = async () => {
-    if (busy()) return;
+  const create = mutation.create({
+    mutation: async (input: { origin: string; sent: string; secretName: string; binding: Binding }) => {
+      const allowed = await checkDestination(props.state.code.id, input.binding);
+      if (allowed === null) {
+        setFailure(t.secretCheckFailed);
+        return;
+      }
+      if (!allowed) {
+        setRefused(input.origin);
+        return;
+      }
+      if (closed) return;
+      // From here the value has left the form: it does not stay in client state, whatever Core answers.
+      setValue("");
+      const written = await writeSecret(props.state.code.id, {
+        name: input.secretName,
+        value: input.sent,
+        binding_revision: null,
+        binding: input.binding,
+      });
+      if (!written.ok) {
+        setFailure(writeFailure(written.error.status, t));
+        return;
+      }
+      await submitAndShow(props.data, props.state, input.secretName);
+      props.close();
+    },
+  });
+  const submit = () => {
+    if (create.loading()) return;
     setFailure(null);
     const next = {
       ...bindingErrors(draft(), t),
@@ -182,35 +211,7 @@ function CreateDialog(props: { data: CodePageData; state: CodePageReady; t: Code
     const binding = parseBinding(draft());
     if (Object.values(next).some(Boolean) || !binding.success) return;
     // Everything sent is taken now, together: typing during the check cannot pair a new value with an old address.
-    const origin = draft().origin;
-    const sent = value();
-    const secretName = name().trim();
-    setBusy(true);
-    const allowed = await checkDestination(props.state.code.id, binding.data);
-    if (allowed === null) {
-      setBusy(false);
-      return setFailure(t.secretCheckFailed);
-    }
-    if (!allowed) {
-      setBusy(false);
-      setRefused(origin);
-      return;
-    }
-    if (closed) return;
-    // From here the value has left the form: it does not stay in client state, whatever Core answers.
-    setValue("");
-    const written = await writeSecret(props.state.code.id, {
-      name: secretName,
-      value: sent,
-      binding_revision: null,
-      binding: binding.data,
-    });
-    if (!written.ok) {
-      setBusy(false);
-      return setFailure(writeFailure(written.error.status, t));
-    }
-    await submitAndShow(props.data, props.state, secretName);
-    props.close();
+    void create.mutate({ origin: draft().origin, sent: value(), secretName: name().trim(), binding: binding.data });
   };
   const originError = () => (refused() === draft().origin ? t.secretOriginInvalid : errors().origin);
   return (
@@ -246,7 +247,7 @@ function CreateDialog(props: { data: CodePageData; state: CodePageReady; t: Code
         <Button type="button" variant="secondary" onClick={() => props.close()}>
           {t.cancel}
         </Button>
-        <Button type="submit" variant="primary" loading={busy()} disabled={refused() === draft().origin}>
+        <Button type="submit" variant="primary" loading={create.loading()} disabled={refused() === draft().origin}>
           {props.state.secrets?.latest ? t.secretCreateAndSubmit : t.secretCreate}
         </Button>
       </div>
@@ -260,32 +261,36 @@ function ValueDialog(props: { data: CodePageData; state: CodePageReady; secret: 
   const [value, setValue] = createSignal("");
   const [error, setError] = createSignal<string | undefined>();
   const [failure, setFailure] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
-  const submit = async () => {
-    if (busy()) return;
+  const replace = mutation.create({
+    mutation: async (sent: string) => {
+      const written = await writeSecret(props.state.code.id, {
+        name: props.secret.name,
+        value: sent,
+        binding_revision: props.secret.binding_revision,
+      });
+      if (!written.ok) {
+        const status = written.error.status;
+        // A conflict stays here; a refusal or a lost answer is the page's state, so a reload keeps it.
+        if (status === 409) {
+          setFailure(writeFailure(status, t));
+          return;
+        }
+        props.close();
+        documentNavigate(pageUrl(props.data, { secret: props.secret.name, notice: status >= 400 && status < 500 ? "refused" : "unknown" }));
+        return;
+      }
+      props.close();
+      documentNavigate(pageUrl(props.data, { secret: props.secret.name, notice: "replaced" }));
+    },
+  });
+  const submit = () => {
+    if (replace.loading()) return;
     setFailure(null);
     if (!valueAllowed(value())) return setError(t.secretValueInvalid);
     setError(undefined);
-    setBusy(true);
     const sent = value();
     setValue("");
-    const written = await writeSecret(props.state.code.id, {
-      name: props.secret.name,
-      value: sent,
-      binding_revision: props.secret.binding_revision,
-    });
-    if (!written.ok) {
-      setBusy(false);
-      const status = written.error.status;
-      // A conflict stays here; a refusal or a lost answer is the page's state, so a reload keeps it.
-      if (status === 409) return setFailure(writeFailure(status, t));
-      props.close();
-      return documentNavigate(
-        pageUrl(props.data, { secret: props.secret.name, notice: status >= 400 && status < 500 ? "refused" : "unknown" }),
-      );
-    }
-    props.close();
-    documentNavigate(pageUrl(props.data, { secret: props.secret.name, notice: "replaced" }));
+    void replace.mutate(sent);
   };
   return (
     <form
@@ -303,7 +308,7 @@ function ValueDialog(props: { data: CodePageData; state: CodePageReady; secret: 
         <Button type="button" variant="secondary" onClick={() => props.close()}>
           {t.cancel}
         </Button>
-        <Button type="submit" variant="primary" loading={busy()}>
+        <Button type="submit" variant="primary" loading={replace.loading()}>
           {t.secretSave}
         </Button>
       </div>
@@ -329,7 +334,6 @@ function BindingEditor(props: {
   const [errors, setErrors] = createSignal<BindingErrors & { value?: string }>({});
   const [refused, setRefused] = createSignal<string | null>(null);
   const [failure, setFailure] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
   const parsed = createMemo(() => parseBinding(draft()));
   const old = () => `${props.secret.origin}${props.secret.pathPrefix} · ${props.secret.headers.join(", ")}`;
   const changed = () => {
@@ -342,40 +346,41 @@ function BindingEditor(props: {
   onCleanup(() => {
     closed = true;
   });
-  const submit = async () => {
-    if (busy()) return;
+  const change = mutation.create({
+    mutation: async (input: { origin: string; sent: string; binding: Binding }) => {
+      const allowed = await checkDestination(props.state.code.id, input.binding);
+      if (allowed === null) {
+        setFailure(t.secretCheckFailed);
+        return;
+      }
+      if (!allowed) {
+        setRefused(input.origin);
+        return;
+      }
+      if (closed) return;
+      setValue("");
+      const written = await writeSecret(props.state.code.id, {
+        name: props.secret.name,
+        value: input.sent,
+        binding_revision: props.secret.binding_revision,
+        binding: input.binding,
+      });
+      if (!written.ok) {
+        setFailure(writeFailure(written.error.status, t));
+        return;
+      }
+      await submitAndShow(props.data, props.state, props.secret.name);
+    },
+  });
+  const submit = () => {
+    if (change.loading()) return;
     setFailure(null);
     const nextErrors = { ...bindingErrors(draft(), t), value: valueAllowed(value()) ? undefined : t.secretValueInvalid };
     setErrors(nextErrors);
     const binding = parsed();
     if (Object.values(nextErrors).some(Boolean) || !binding.success) return;
     // Everything sent is taken now, together: typing during the check cannot pair a new value with an old address.
-    const origin = draft().origin;
-    const sent = value();
-    setBusy(true);
-    const allowed = await checkDestination(props.state.code.id, binding.data);
-    if (allowed === null) {
-      setBusy(false);
-      return setFailure(t.secretCheckFailed);
-    }
-    if (!allowed) {
-      setBusy(false);
-      setRefused(origin);
-      return;
-    }
-    if (closed) return;
-    setValue("");
-    const written = await writeSecret(props.state.code.id, {
-      name: props.secret.name,
-      value: sent,
-      binding_revision: props.secret.binding_revision,
-      binding: binding.data,
-    });
-    if (!written.ok) {
-      setBusy(false);
-      return setFailure(writeFailure(written.error.status, t));
-    }
-    await submitAndShow(props.data, props.state, props.secret.name);
+    void change.mutate({ origin: draft().origin, sent: value(), binding: binding.data });
   };
   return (
     <form
@@ -410,7 +415,7 @@ function BindingEditor(props: {
         <Button type="button" variant="secondary" onClick={() => props.close()}>
           {t.cancel}
         </Button>
-        <Button type="submit" variant="primary" loading={busy()} disabled={refused() === draft().origin}>
+        <Button type="submit" variant="primary" loading={change.loading()} disabled={refused() === draft().origin}>
           {next() === null ? t.secretSave : t.secretSubmitVersion({ version: next()! })}
         </Button>
       </div>
@@ -430,7 +435,6 @@ type SecretRowProps = {
 /** What a secret's row offers: its address in words, enter or replace its value, change its URL, delete it. */
 function secretActions(props: SecretRowProps) {
   const t = () => props.t;
-  const [deleting, setDeleting] = createSignal(false);
   const address = () => {
     try {
       const url = new URL(props.secret.origin);
@@ -454,31 +458,36 @@ function secretActions(props: SecretRowProps) {
       (close) => <BindingEditor data={props.data} state={props.state} secret={props.secret} t={t()} close={() => close()} />,
       { title: t().secretChangeBinding, icon: "ti ti-world", size: "large" },
     );
+  const removal = mutation.create({
+    mutation: async () => {
+      const result = await invokeCapabilityWithDataSchema(
+        {
+          appId: "core",
+          capabilityId: "code.secret.delete",
+          kind: "action",
+          target: { type: "core.code", id: props.state.code.id },
+          input: { name: props.secret.name, binding_revision: props.secret.binding_revision },
+          idempotencyKey: crypto.randomUUID(),
+        },
+        DeletedSchema,
+      );
+      if (!result.ok) {
+        toast.error(t().secretDeleteFailed, { title: t().secretDeleteFailedTitle });
+        return;
+      }
+      toast.success(t().secretDeleted);
+      refreshCurrentPath();
+    },
+  });
   const remove = async () => {
     const confirmed = await prompts.confirm(t().secretDeleteBody, {
       title: t().secretDeleteTitle({ name: props.secret.name }),
       confirmText: t().secretDeleteConfirm,
       variant: "danger",
     });
-    if (!confirmed) return;
-    setDeleting(true);
-    const result = await invokeCapabilityWithDataSchema(
-      {
-        appId: "core",
-        capabilityId: "code.secret.delete",
-        kind: "action",
-        target: { type: "core.code", id: props.state.code.id },
-        input: { name: props.secret.name, binding_revision: props.secret.binding_revision },
-        idempotencyKey: crypto.randomUUID(),
-      },
-      DeletedSchema,
-    );
-    setDeleting(false);
-    if (!result.ok) return toast.error(t().secretDeleteFailed, { title: t().secretDeleteFailedTitle });
-    toast.success(t().secretDeleted);
-    refreshCurrentPath();
+    if (confirmed) await removal.mutate(undefined);
   };
-  return { address, askValue, changeAddress, remove, deleting };
+  return { address, askValue, changeAddress, remove, deleting: removal.loading };
 }
 
 function SecretRow(props: SecretRowProps) {
@@ -548,19 +557,20 @@ function SecretRow(props: SecretRowProps) {
 function SecretNotice(props: { data: CodePageData; state: CodePageReady; t: CodePageMessages; secret: CodePageSecret | null }) {
   const t = () => props.t;
   const notice = () => props.state.secrets?.notice ?? null;
-  const [submitting, setSubmitting] = createSignal(false);
-  const submitAgain = async () => {
-    const latest = props.state.secrets?.latest;
-    if (!latest || !props.secret) return;
-    setSubmitting(true);
-    const submitted = await authoring("resubmit", { codeId: props.state.code.id, baseVersionId: latest.id }, SubmittedSchema);
-    setSubmitting(false);
-    if (!submitted.ok)
-      return toast.error(submitted.status === 409 ? t().secretSubmitConflict : t().secretSubmitFailed, {
-        title: t().secretSubmitFailedTitle,
-      });
-    documentNavigate(pageUrl(props.data, { secret: props.secret.name, notice: "submitted" }));
-  };
+  const resubmit = mutation.create({
+    mutation: async () => {
+      const latest = props.state.secrets?.latest;
+      if (!latest || !props.secret) return;
+      const submitted = await authoring("resubmit", { codeId: props.state.code.id, baseVersionId: latest.id }, SubmittedSchema);
+      if (!submitted.ok) {
+        toast.error(submitted.status === 409 ? t().secretSubmitConflict : t().secretSubmitFailed, {
+          title: t().secretSubmitFailedTitle,
+        });
+        return;
+      }
+      documentNavigate(pageUrl(props.data, { secret: props.secret.name, notice: "submitted" }));
+    },
+  });
   const askAgain = () => {
     const secret = props.secret;
     if (!secret) return;
@@ -642,7 +652,13 @@ function SecretNotice(props: { data: CodePageData; state: CodePageReady; t: Code
             title={t().secretUnsubmittedTitle}
             detail={`${secret().name}: ${t().secretUnsubmittedDetail}`}
             actions={
-              <Button type="button" size="sm" variant="secondary" loading={submitting()} onClick={() => void submitAgain()}>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                loading={resubmit.loading()}
+                onClick={() => void resubmit.mutate(undefined)}
+              >
                 {t().secretSubmitVersion({ version: (props.state.secrets?.latest?.number ?? 0) + 1 })}
               </Button>
             }
