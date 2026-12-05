@@ -235,7 +235,7 @@ export async function listHolds(baseId: string, input: HoldPageInput, caller: Ba
   });
 }
 
-/** Foundation only: no route mounts these mutations before engine guards enforce their protection. */
+/** The same permission-aware mutation serves HTTP, SSR and CLI callers. */
 export async function createHold(baseId: string, input: HoldInput, caller: BaseCaller): Promise<Result<Hold>> {
   const parsed = HoldInputSchema.safeParse(input);
   if (!parsed.success) return fail(err.badInput("Invalid preservation hold."));
