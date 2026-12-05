@@ -1587,13 +1587,13 @@ screens. Compact buttons keep 28 px.
   `iconLabel` it is decorative. The app supplies the words in its language;
   `icon` keeps its leading place and `href` alone adds nothing. The arrow
   is a skill default to pass explicitly, not an automatic API default.
-  For mixed section and link tabs, group the section views first and links
-  second, with one quiet vertical divider between the groups in the mockup:
-  `Overview · History | Related record ↗ · Source ↗`. Keep one horizontal
-  head and use `href` for links, `onClick` only for an in-place switch.
-  Current gap: `Tabs` accepts only a flat `items: Tab[]`, with no groups or
-  divider entry. Do not invent `groups`, `divider` or a `"separator"` tab,
-  or add wrapper CSS in a port; name the gap for a mockup needing a divider.
+  For mixed section and link tabs, the views go in `items` and the links in
+  `links`: `Overview · History | Related record ↗ · Source ↗`. `Tabs` draws
+  one quiet line before the first link, with the tabs' 24 px on each side;
+  without room the links hide first, and "More" parts them from hidden views
+  with a line too. Keep one horizontal head and use `href` for links,
+  `onClick` only for an in-place switch. Do not add a divider tab or
+  wrapper CSS in a port.
 - `StatusRow`: `href` and `onNavigate` make the lead a quiet “›” target
   (gap: a linked lead is cut although it has room, #5198); a lead with
   `status` stays plain. A fact's `href` links its value, named by the
