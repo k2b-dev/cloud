@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.82.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.81.0...npm-cloud-v0.82.0) (2026-12-05)
+
+
+### Features
+
+* **grids:** a v2 base's settings say what it holds and keeps, and list who has access ([#5690](https://github.com/k2b-dev/cloud/issues/5690)) ([582e129](https://github.com/k2b-dev/cloud/commit/582e129804e216dbee865535c908530a26ce66d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.69.0 to 0.70.0
+    * @k2b/editor bumped from 0.18.0 to 0.18.1
+
 ## [0.81.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.80.0...npm-cloud-v0.81.0) (2026-12-05)
 
 

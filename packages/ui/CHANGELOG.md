@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.70.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.69.0...npm-ui-v0.70.0) (2026-12-05)
+
+
+### Features
+
+* **grids:** a v2 base's settings say what it holds and keeps, and list who has access ([#5690](https://github.com/k2b-dev/cloud/issues/5690)) ([582e129](https://github.com/k2b-dev/cloud/commit/582e129804e216dbee865535c908530a26ce66d6))
+
 ## [0.69.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.68.0...npm-ui-v0.69.0) (2026-12-05)
 
 

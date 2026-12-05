@@ -3,6 +3,27 @@
 release-please maintains this file from the next release on. Do not edit it by
 hand; entries come from squash-commit titles on `main`.
 
+## [0.90.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.89.0...cloud-v0.90.0) (2026-12-05)
+
+
+### Features
+
+* **grids:** a v2 base has a SQL console with saved queries and a history ([#5680](https://github.com/k2b-dev/cloud/issues/5680)) ([2400e72](https://github.com/k2b-dev/cloud/commit/2400e72b5df08711206ca817b7388b375a0a2ff1))
+* **grids:** a v2 base's settings say what it holds and keeps, and list who has access ([#5690](https://github.com/k2b-dev/cloud/issues/5690)) ([582e129](https://github.com/k2b-dev/cloud/commit/582e129804e216dbee865535c908530a26ce66d6))
+* **grids:** enforce compound and conditional uniqueness ([#5694](https://github.com/k2b-dev/cloud/issues/5694)) ([a730476](https://github.com/k2b-dev/cloud/commit/a7304767fadfc1173954e75a96d7cd50447056e7))
+* **grids:** expose preservation holds and reviewed draft destruction ([#5686](https://github.com/k2b-dev/cloud/issues/5686)) ([02d905f](https://github.com/k2b-dev/cloud/commit/02d905f594fa6d7620a923941123407441c4aa70))
+* **grids:** those who manage a v2 base set and release its holds and destroy drafts past their period ([#5696](https://github.com/k2b-dev/cloud/issues/5696)) ([e589f28](https://github.com/k2b-dev/cloud/commit/e589f284ee633b13daeea19d8986dbb8dd7fb17a))
+
+
+### Bug Fixes
+
+* **grids:** a board's dots take each option's own colour ([#5698](https://github.com/k2b-dev/cloud/issues/5698)) ([5d55ecc](https://github.com/k2b-dev/cloud/commit/5d55ecc98ec6c852d70f68a27100760d885eecaa))
+* **grids:** audit preservation refusals that cancel record purges ([#5688](https://github.com/k2b-dev/cloud/issues/5688)) ([c12b157](https://github.com/k2b-dev/cloud/commit/c12b1570b6fd4877cacfc7b265b94f8aa774ac5e))
+* **grids:** retain base creation causes and isolate template tests ([#5692](https://github.com/k2b-dev/cloud/issues/5692)) ([e6a7ea8](https://github.com/k2b-dev/cloud/commit/e6a7ea8c1fca6d613c562737f55f63710afc4058))
+* **grids:** the base home's assistant entry in "Neu" stands in violet, its words included ([#5691](https://github.com/k2b-dev/cloud/issues/5691)) ([cd932bf](https://github.com/k2b-dev/cloud/commit/cd932bf75018ba3ce0b4a008b0d352681ded31b8))
+* **grids:** the trash HTTP tests set their own connection identity and pass when run alone ([#5685](https://github.com/k2b-dev/cloud/issues/5685)) ([1e28acd](https://github.com/k2b-dev/cloud/commit/1e28acda35fabb2c2fc9b219ca6c3f7526d0d321))
+* **mail:** fill direct hydration batches from bounded status windows ([#5699](https://github.com/k2b-dev/cloud/issues/5699)) ([1c992ae](https://github.com/k2b-dev/cloud/commit/1c992aea34feb87d31deff02d045e7b991382710))
+
 ## [0.89.0](https://github.com/k2b-dev/cloud/compare/cloud-v0.88.0...cloud-v0.89.0) (2026-12-05)
 
 
