@@ -15,6 +15,7 @@ import { followCodeRuns } from "../code-live";
 import type { CodeChatBinding, CodePageData, CodePageReady, CodePageTab } from "../data";
 import { type PageText, personal, usePageText, withQuery } from "../page-kit";
 import { createRunAction } from "../run-action";
+import { codeTargetName } from "../targets";
 import { CodeProjectFiles } from "./CodeProjectFiles";
 import { CodeProjectOverview, chooseChat } from "./CodeProjectOverview";
 import { type CodeProjectAccess, CodeProjectRights } from "./CodeProjectRights";
@@ -418,8 +419,8 @@ function Ready(props: {
             </Button>
           </Show>
           <Show when={editor() && pendingApproval()}>
-            {/* Secondary beside Gustav's plum deed: one primary per page (v4 drew both as primary). */}
-            <Button icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
+            {/* The page's primary beside Gustav's plum deed, which is a role of its own (v4). */}
+            <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
               <span class="cp-lb">{v().reviewApproval}</span>
             </Button>
           </Show>
@@ -654,8 +655,27 @@ function Problem(props: { state: CodePageReady; data: CodePageData; text: CodePr
   const r = createMemo(() => codeRightsMessages.resolve([locale()]).t);
   const waiting = () => props.state.proposal ?? props.state.waiting;
   const editor = () => props.state.permission === "editor";
+  // The refused target and when that run started, where the page loaded them; else the general sentence.
+  const refused = () => {
+    const call = props.state.refusal?.kind === "target_refused" ? props.state.refusal.call : null;
+    if (!call?.target) return null;
+    const run = props.state.runs?.items.find((item) => item.id === props.state.refusal?.runId);
+    const at = run?.startedAt ?? run?.createdAt;
+    return {
+      target: codeTargetName(call.target, props.data.owner.title),
+      when: at ? { today: props.text.today(at), day: props.text.day(at), time: props.text.time(at) } : null,
+    };
+  };
   const missing = () => {
-    if (!personal(props.data)) return r().missingAccount({ name: props.text.t().accountName({ name: props.data.owner.title }) });
+    const known = refused();
+    const account = props.text.t().accountName({ name: props.data.owner.title });
+    if (known) {
+      if (!personal(props.data)) return r().missingAccountAt({ name: account, ...known });
+      return props.data.owner.runsAs
+        ? r().missingOtherAt({ name: props.data.owner.runsAs.name ?? null, ...known })
+        : r().missingYouAt(known);
+    }
+    if (!personal(props.data)) return r().missingAccount({ name: account });
     return props.data.owner.runsAs ? r().missingOther : r().missingYou;
   };
   return (

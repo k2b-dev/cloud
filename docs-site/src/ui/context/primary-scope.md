@@ -17,6 +17,12 @@ keeps its default blue primary colour.
 Use this scope when an entire area represents AI work. For an individual AI
 suggestion in an otherwise ordinary area, use the component's AI variant.
 
+A filled button inside a nested plum scope is the assistant's own action, such
+as "Edit with Gustav". It has its own role and stands beside the page's one
+primary action. `describeV2` counts each role per surface: two blue primaries
+or two plum actions on one page are a finding. On a page that is plum as a
+whole, the scope is the root, so it keeps one primary action.
+
 ## Light and dark
 
 The scope follows the UI theme. Light primary fills use `#8e1b6f` and white

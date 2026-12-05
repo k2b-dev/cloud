@@ -571,6 +571,20 @@
   cursor: progress;
   opacity: 0.6;
 }
+a.cp-sbtn {
+  text-decoration: none;
+}
+.cp-sbtn .ti {
+  margin-right: 5px;
+  font-size: 14px;
+}
+/* The approval's deeds in one row under its difference (mockup: gap 8, 14 above). */
+.cp-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
 .cp-tabs .cp-dot {
   width: 6px;
   height: 6px;
