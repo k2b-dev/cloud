@@ -98,12 +98,13 @@ function Positions(props: { rows: Position[]; onRows: (rows: Position[]) => void
     required: true,
     state: (row) => state(row, field),
     problem: (row) => problem(row, field),
+    // no placeholder: the column's head (or, stacked, the cell's label) names an amount, and a narrow cell has no
+    // room for a word in it
     cell: (row, index) => (
       <Input
         label={label}
         inputMode="decimal"
         align="end"
-        placeholder={label}
         value={row[field]}
         onInput={(value) => set(index(), field, value)}
       />
@@ -200,12 +201,13 @@ export default function OfferPositions(props: Props) {
         </Pane>
         <Pane label="Summe" width={{ min: 240, default: 280 }}>
           <Section title="Summe">
+            {/* a calculation: the amounts at the end of one column, the sum strong under its line */}
             <Facts
               items={[
                 { label: "Netto", value: `${euro.format(total())} €` },
-                { label: "Umsatzsteuer", value: `${euro.format(tax())} €` },
-                { label: "Brutto", value: `${euro.format(total() + tax())} €` },
+                { label: "Umsatzsteuer 19 %", value: `${euro.format(tax())} €`, sign: "+" },
               ]}
+              total={{ label: "Brutto", value: `${euro.format(total() + tax())} €` }}
             />
           </Section>
         </Pane>
