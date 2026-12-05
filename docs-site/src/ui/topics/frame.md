@@ -134,9 +134,9 @@ A tab that leads to another page can use `endIcon: "arrow-up-right", iconLabel: 
 
 ### StatusRow
 
-Under the head while the column scrolls: the one statement, key figures and filters.
+Under the head while the column scrolls: the one statement, key figures, the keys of the column and filters.
 
-<Props of="StatusRow StatusFact" />
+<Props of="StatusRow StatusFact StatusShortcut" />
 
 ## Not in v2 yet
 

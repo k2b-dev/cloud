@@ -63,6 +63,7 @@ export {
   type StatusFact,
   StatusRow,
   type StatusRowProps,
+  type StatusShortcut,
   type Step,
   Steps,
   type StepsProps,
@@ -160,6 +161,8 @@ export { Heat, type HeatDay, type HeatProps } from "./heat";
 // spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
 // loads none of them
 export { Illustration, type IllustrationName, type IllustrationProps } from "./illustration";
+// a shortcut as keycaps, beside a menu entry, a button's hint or a sentence
+export { Kbd, type KbdProps, type MenuKeys, menuKeys } from "./kbd";
 export {
   Band,
   type BandProps,
@@ -214,6 +217,8 @@ export {
 } from "./marks";
 // Overlays: a menu, a popover (panel or tip) and toasts; their behaviour comes from the behaviour layer.
 export {
+  type HostedMenu,
+  hostedMenus,
   Menu,
   type MenuChoiceItem,
   type MenuChoiceSection,

@@ -34,7 +34,15 @@ const STATIC_BUDGET = 1280 * 1024;
 // A page swap started from a search field keeps the field and its words (#5635; what it carries loads only then):
 // measured 04.12.2026 (Bun 1.4.4) on main f4d0682101, the page 1,685,902 and the panel 1,682,178 bytes; with #5635
 // 1,687,215 and 1,683,491 (+1,313 each). The budget takes that share.
-const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313;
+// A menu entry's keys are words or keycaps, and a bar's "…" names a folded button as assistive technology does
+// (#4220: the accessible name, its watched attributes, the keycaps' variants): measured 04.12.2026 (Bun 1.4.4) on main
+// 4d21cf4f16, the page 1,687,419 and the panel 1,683,695 bytes; with #4220 1,688,276 and 1,684,552 (+857 each). The
+// budget takes that share.
+// A hosted "…" (`Menu hosted`, #5638) opens from the shell's "…": every `Menu` brings its registry, its hand-over of the
+// focus and its open against the host's button; the page also brings the shell's side. Measured 04.12.2026 (Bun
+// 1.4.4) on main f4d0682101, the page 1,685,902 and the panel 1,682,178 bytes; with #5638 merged 1,687,465 (+1,563)
+// and 1,683,461 (+1,283). The budget takes the page's share.
+const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
