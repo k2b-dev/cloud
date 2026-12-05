@@ -1,13 +1,14 @@
 import { sql } from "@k2b/cloud";
-import { CODE_LIST_MAX_ITEMS, CodeCheckedVersionManifestSchema, type CodeOwnerPages, codeOwnerPages } from "@k2b/cloud/contracts";
+import { CODE_LIST_MAX_ITEMS, CodeCheckedVersionManifestSchema, type CodeOwnerPages, type codeOwnerPages } from "@k2b/cloud/contracts";
 import type { z } from "zod";
-import { type CodeContext, codePermission, codePerson, readCodeOwner } from "./access";
+import { type CodeContext, codePerson, readCodeOwner } from "./access";
 import { describeCodePages } from "./page-links";
 import { type CodeRow, mapCode } from "./store";
 
 /**
- * One owner snapshot for API, CLI and host navigation. The unique resource-owner index bounds the Code lookup;
- * one active manifest and the normal Code permission check serve every page, without per-page SQL or execution.
+ * One owner snapshot for API, CLI and host navigation, for every member of the owner. The unique resource-owner index
+ * bounds the Code lookup; one active manifest and one live owner read serve every page, without per-page SQL or
+ * execution.
  */
 export async function readCodeOwnerPages(input: z.infer<typeof codeOwnerPages.input>, context: CodeContext): Promise<CodeOwnerPages> {
   const person = codePerson(context);
@@ -23,13 +24,13 @@ export async function readCodeOwnerPages(input: z.infer<typeof codeOwnerPages.in
   const manifest = CodeCheckedVersionManifestSchema.safeParse(row.manifest);
   if (!manifest.success || !row.active_version_id) return empty;
   const code = mapCode(row);
-  // Resolve the owner once, also for explicit Code shares: a deleted owner must disappear before cleanup arrives.
-  // This request-local answer is reused by the canonical permission check, never accepted from the caller.
-  const readContext: CodeContext = { ...context, ownerReaderAnswer: null };
-  if (!(await readCodeOwner(code.owner, readContext))) return empty;
-  const permission = await codePermission(code, readContext);
-  if (!permission) return empty;
-  const links = describeCodePages(code.id, { id: row.active_version_id, manifest: manifest.data }, { codeId: code.id, person, permission });
+  // Members of the owner may open its Code's pages: whoever the owner app's canonical reader lets read the owner gets
+  // their links (title and path), with or without Code rights; nothing else of the Code. The live read also hides
+  // the pages of a deleted owner before cleanup arrives, for explicit Code shares too.
+  if (!(await readCodeOwner(code.owner, context))) return empty;
+  // As links only, a member's navigation is the one a Code reader gets; it grants no Code read.
+  const viewer = { codeId: code.id, person, permission: "reader" as const };
+  const links = describeCodePages(code.id, { id: row.active_version_id, manifest: manifest.data }, viewer);
   context.signal?.throwIfAborted();
   return { pages: links.pages.slice(0, CODE_LIST_MAX_ITEMS), hasMore: links.pages.length > CODE_LIST_MAX_ITEMS };
 }
