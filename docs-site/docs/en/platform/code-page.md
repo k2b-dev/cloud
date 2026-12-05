@@ -337,7 +337,7 @@ missing root title as **Home page**, and otherwise display the path. At most
 (`CODE_LIST_MAX_ITEMS`). When `hasMore` is true, show the pages you received
 and say that there are more. Offer the owner's Code page for the remaining
 entries only to people who can read the Code, such as those who manage the
-owner: a member without Code rights sees there only the same pages. Do not loop
+owner; a member without Code rights cannot read that page. Do not loop
 through reads during SSR.
 
 Core checks the current owner through its canonical reader and the caller's
