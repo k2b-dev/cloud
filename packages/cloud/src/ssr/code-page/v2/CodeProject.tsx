@@ -10,7 +10,6 @@ import { openActivationDialog, switchOnReady } from "../CodeActivation";
 import { missingCodeChat } from "../CodeChatBinding";
 import { runItems } from "../CodeLaunch";
 import { createCodeLive } from "../CodeLiveStrip";
-import { CodeSecretsTab } from "../CodeSecrets";
 import { CodeVersions } from "../CodeVersions";
 import { followCodeRuns } from "../code-live";
 import type { CodeChatBinding, CodePageData, CodePageReady, CodePageTab } from "../data";
@@ -18,10 +17,14 @@ import { type PageText, personal, usePageText, withQuery } from "../page-kit";
 import { createRunAction } from "../run-action";
 import { CodeProjectFiles } from "./CodeProjectFiles";
 import { CodeProjectOverview, chooseChat } from "./CodeProjectOverview";
+import { type CodeProjectAccess, CodeProjectRights } from "./CodeProjectRights";
 import { CodeProjectRoutes, codeRoutes } from "./CodeProjectRoutes";
 import { CodeProjectRuns } from "./CodeProjectRuns";
 import { type CodeProjectMessages, codeProjectMessages } from "./messages";
 import { copyText, Empty } from "./parts";
+import { codeRightsMessages } from "./rights-messages";
+
+export type { CodeProjectAccess, CodeProjectAccessRequest } from "./CodeProjectRights";
 
 /** Pause and resume return only the new state; the page loads again to show it. */
 const ChangedSchema = z.object({ state: z.string() });
@@ -53,6 +56,8 @@ type CodeProjectProps = {
   tabs?: CodeProjectTab[];
   /** The app's own entries in "…", after the platform's. */
   menu?: CodeProjectMenu;
+  /** "Give access" on the Rights tab for the app's own resources: it opens their access dialog with the Code account. */
+  access?: CodeProjectAccess;
 };
 
 /**
@@ -71,7 +76,17 @@ export default function CodeProject(props: CodeProjectProps) {
   return (
     <Switch>
       <Match when={props.data.state.kind === "ready" && (props.data.state as CodePageReady)}>
-        {(state) => <Ready data={props.data} state={state()} text={all} footer={props.footer} tabs={props.tabs} menu={props.menu} />}
+        {(state) => (
+          <Ready
+            data={props.data}
+            state={state()}
+            text={all}
+            footer={props.footer}
+            tabs={props.tabs}
+            menu={props.menu}
+            access={props.access}
+          />
+        )}
       </Match>
       <Match when={props.data.state.kind === "no-access"}>
         <div class="cp">
@@ -109,6 +124,7 @@ function Ready(props: {
   footer?: JSX.Element;
   tabs?: CodeProjectTab[];
   menu?: CodeProjectMenu;
+  access?: CodeProjectAccess;
 }) {
   const t = props.text.t;
   const v = props.text.v;
@@ -146,6 +162,9 @@ function Ready(props: {
     return type ? v().contextPlace({ type, name: props.data.owner.title }) : props.data.owner.title;
   };
   const pendingApproval = () => state().waiting?.status === "pending";
+  // The dot on Rights: an approval waits (warn) or a run was refused at a target (bad), as the owner's navigation says.
+  const rightsDot = (): "warn" | "bad" | undefined =>
+    pendingApproval() || (state().waiting && switchOnReady(state())) ? "warn" : accessMissing(state()) ? "bad" : undefined;
   const changePaused = mutation.create({
     mutation: async (pause: boolean, { abortSignal }) => {
       const result = await invokeCapabilityWithDataSchema(
@@ -206,8 +225,8 @@ function Ready(props: {
     ...(editor() || props.data.tab === "versions"
       ? [{ id: "code", label: v().tabFiles, count: state().fileCount ?? undefined, href: withQuery(props.data.href, { tab: "code" }) }]
       : []),
-    ...(editor() ? [{ id: "rights", label: v().tabRights, href: withQuery(props.data.href, { tab: "rights" }) }] : []),
-    ...(props.tabs ?? []).map((tab) => ({ id: tab.id, label: tab.label, count: tab.count, href: tab.href, host: true })),
+    ...(editor() ? [{ id: "rights", label: v().tabRights, href: withQuery(props.data.href, { tab: "rights" }), dot: rightsDot() }] : []),
+    ...(props.tabs ?? []).map((tab) => ({ id: tab.id, label: tab.label, count: tab.count, href: tab.href, host: true, dot: undefined })),
   ];
   let tabBar: HTMLElement | undefined;
   // On a narrow pane the tabs scroll sideways: the open one comes into view before the fade at the end, without
@@ -239,7 +258,7 @@ function Ready(props: {
               </Button>
             </Show>
             <Show when={editor() && pendingApproval()}>
-              <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "versions" })}>
+              <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
                 <span class="cp-lb">{v().reviewApproval}</span>
               </Button>
             </Show>
@@ -265,6 +284,7 @@ function Ready(props: {
               <Show when={tab.count !== undefined}>
                 <span class="cp-c">{tab.count}</span>
               </Show>
+              <Show when={tab.dot}>{(tone) => <span class="cp-dot" data-tone={tone()} aria-hidden="true" />}</Show>
             </a>
           ))}
         </nav>
@@ -289,11 +309,8 @@ function Ready(props: {
             <CodeVersions data={props.data} state={state()} text={props.text} onActivate={activate} />
           </div>
         </Match>
-        {/* waits for P5: Rights also show what the Code runs as and may do, approvals and who sees it. */}
         <Match when={props.data.tab === "rights" || props.data.tab === "secrets"}>
-          <div class="cp-legacy">
-            <CodeSecretsTab data={props.data} state={state()} />
-          </div>
+          <CodeProjectRights data={props.data} state={state()} text={props.text} access={props.access} onActivate={activate} />
         </Match>
       </Switch>
     </div>
@@ -462,10 +479,27 @@ const pausedSentence = (state: CodePageReady, text: CodeProjectText): string => 
   return code.pausedAt ? text.v().pausedOn({ date: text.day(code.pausedAt) }) : text.v().pausedNow;
 };
 
-/** The one thing that needs someone, right in the head: a pause, a missing chat, or a version that waits. */
+/**
+ * A run was refused at a target: Core's attention answer (the same as the owner's navigation, on every tab) or the
+ * newest run's refusal the page loaded.
+ */
+const accessMissing = (state: CodePageReady): boolean =>
+  Boolean(state.attentionReasons?.includes("access_missing") || state.refusal?.kind === "target_refused");
+
+/**
+ * The one thing that needs someone, right in the head: a pause, a missing chat, a version that waits, or missing
+ * access, which leads to Rights.
+ */
 function Problem(props: { state: CodePageReady; data: CodePageData; text: CodeProjectText; onActivate: () => void }) {
   const v = props.text.v;
+  const locale = useLocale();
+  const r = createMemo(() => codeRightsMessages.resolve([locale()]).t);
   const waiting = () => props.state.proposal ?? props.state.waiting;
+  const editor = () => props.state.permission === "editor";
+  const missing = () => {
+    if (!personal(props.data)) return r().missingAccount({ name: props.text.t().accountName({ name: props.data.owner.title }) });
+    return props.data.owner.runsAs ? r().missingOther : r().missingYou;
+  };
   return (
     <Switch>
       <Match when={props.state.code.state === "paused"}>
@@ -491,8 +525,9 @@ function Problem(props: { state: CodePageReady; data: CodePageData; text: CodePr
             <Show
               when={switchOnReady(props.state) && props.data.activation.allowed && props.state.waiting}
               fallback={
-                <a class="cp-link" href={withQuery(props.data.href, { tab: "versions" })}>
-                  {v().seeVersions}
+                // The approval stands in Rights; other waiting versions in the version history.
+                <a class="cp-link" href={withQuery(props.data.href, { tab: version().status === "pending" ? "rights" : "versions" })}>
+                  {version().status === "pending" ? r().reviewApproval : v().seeVersions}
                 </a>
               }
             >
@@ -502,6 +537,17 @@ function Problem(props: { state: CodePageReady; data: CodePageData; text: CodePr
             </Show>
           </p>
         )}
+      </Match>
+      <Match when={accessMissing(props.state)}>
+        <p class="cp-problem" data-tone="bad">
+          <i class="ti ti-alert-triangle" aria-hidden="true" />
+          <span>{missing()}</span>
+          <Show when={editor()}>
+            <a class="cp-link" href={withQuery(props.data.href, { tab: "rights" })}>
+              {personal(props.data) ? r().missingSee : r().missingGive}
+            </a>
+          </Show>
+        </p>
       </Match>
     </Switch>
   );

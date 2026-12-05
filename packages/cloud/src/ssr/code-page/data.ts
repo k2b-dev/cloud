@@ -4,6 +4,7 @@ import type { CapabilityClientResult, CapabilityInvocation } from "../../capabil
 import { type CodeOutputWindow, CodeOutputWindowSchema } from "../../code/output";
 import type { SecretSchema } from "../../code/secret-metadata";
 import type { CloudResourceRef } from "../../contracts/capabilities";
+import type { CodeOwnerAccount } from "../../contracts/code-owner-account";
 import { CODE_BRIDGE_REFUSAL_KINDS, type CodeBridgeRefusalKind } from "../../contracts/code-call";
 import { CodeInternetOriginsSchema } from "../../contracts/code-internet";
 import type { CodeActivityReadModel, CodeRunReadModel, CodeVersionReadModel } from "../../contracts/code-read-model";
@@ -499,6 +500,12 @@ export type CodePageReady = {
    * them (C1) the loader counts the loaded runs, and only when they reach back seven days.
    */
   failures?: { count: number; latest: { id: string; createdAt: string } | null } | null;
+  /**
+   * Only on the rights tab of a resource's Code, for a person who manages its owner, when the newest finished run was
+   * refused at a target: the Code's account, ready as a proposed entry for that target's access dialog. Null when Core
+   * returned none or could not answer; then the tab offers the handle instead.
+   */
+  account?: CodeOwnerAccount | null;
 };
 /** `loading`: a host that fetches the page in the browser shows its placeholder in the shape of the page. */
 export type CodePageState = { kind: "none" } | { kind: "no-access" } | { kind: "error" } | { kind: "loading" } | CodePageReady;
