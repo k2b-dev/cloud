@@ -35,6 +35,16 @@ export { Button, type ButtonMutation, type ButtonProps } from "./button";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
 export { Code, type CodeProps } from "./code";
+export {
+  CodeField,
+  type CodeFieldCaret,
+  type CodeFieldHandle,
+  type CodeFieldInput,
+  type CodeFieldPopup,
+  type CodeFieldProps,
+  type CodeOptionProps,
+  type CodeTokenProps,
+} from "./code-field";
 export { Combobox, type ComboboxProps } from "./combobox";
 // Layer 2: components made of the primitives.
 export {
