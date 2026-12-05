@@ -123,7 +123,7 @@ place: [primitives](references/primitives.md).
 | the app's sections in the sidebar | `Nav`; fold rare entries with `items`, unique names; one short entry `hint`; no group description, `action` icon + tooltip only ([long nav](references/look.md#long-navigation)) | `list-detail.tsx` |
 | folders or pages in levels: in the sidebar; as rows (a folder's content); a choice in levels (a category) | a `Nav` group with `tree` (`load`, `loadMore` for what opens); `Table` with `rowKey` and `tree`; `List` with `selection` (`createCollectionSelection`), `onExpandedChange` and `Row value`, `level`, `expanded`, no controls in its rows | `tree.tsx`, `list-keys.tsx` |
 | conversations in the sidebar and a chat thread (bubbles, events, day divider, internal note, anchored history, composer slot) | `Nav list phone="page"`; `Canvas` drawing with `Avatar`, `Text`, `Notice`, `Input` (thread/bubble/composer gaps) | `conversations.tsx` |
-| views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs use `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else). Group/divider pattern and gap: [primitives](references/primitives.md) | `mail.tsx`, `record.tsx` |
+| views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs go in `links` (after the views, behind one quiet line) with `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else); see [primitives](references/primitives.md) | `mail.tsx`, `record.tsx` |
 | where a sub-page stands | `Path` in the head `Bar start` | – |
 | the one main statement and key figures | `StatusRow` in `Pane status` | `table.tsx` |
 | an exception in the statement ("1 ohne Zugriff") | `StatusRow marks` with a `Chip status` | – |
@@ -150,7 +150,7 @@ place: [primitives](references/primitives.md).
 | one statement that stands out in a column (not a message) | `Band tone` with `Text` | – |
 | something that needs this person | `Row yours` or `Chip yours` | `record-groups.tsx` |
 | a form; a free text with suggestions while typing (a maker, a brand); a short form in a dialog, its labels beside the controls | `Field` / `Field.Row` with `Input`, `Select`, `DateInput`, `TimeInput`, `DateTimeInput`, `Check`, `Choice`; suggestions: `Combobox`, the app loads them; `Field.Beside` around a dialog's `Field`s | `form.tsx` (state `maker` for `Combobox`), `dialog-form.tsx` |
-| an editor for rows of several fields (positions, bank accounts) | one box per row, states on its cells: port recipe in a `Canvas` with `Input` and `Select` (gap #5197); one value per row: a `Field` per value | `row-box.tsx` |
+| an editor for rows of several fields (positions, bank accounts) | `RowBox`: one box per row, states on its cells, `Input` and `Select` in them; one value per row: a `Field` per value | `row-box.tsx` |
 | several short values (domains, addresses), an image, a one-time code; code or a query, drawn by the app, with suggestions | `TagsInput`, `ImageInput`, `CodeInput` in a `Field`; `CodeField` (`line` with `CodeField.Token`, `popup` of `CodeField.Option`s) | `settings.tsx`, `code-field.tsx` |
 | a number on a range, a colour | `Slider`, `ColorInput` in a `Field` | `settings.tsx` |
 | stars to rate something (a visit); a given rating shown | `Rating` in a `Field` (`required`, hint, error); `Rating readOnly` | – |

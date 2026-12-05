@@ -1590,13 +1590,13 @@ screens. Compact buttons keep 28 px.
   `iconLabel` it is decorative. The app supplies the words in its language;
   `icon` keeps its leading place and `href` alone adds nothing. The arrow
   is a skill default to pass explicitly, not an automatic API default.
-  For mixed section and link tabs, group the section views first and links
-  second, with one quiet vertical divider between the groups in the mockup:
-  `Overview · History | Related record ↗ · Source ↗`. Keep one horizontal
-  head and use `href` for links, `onClick` only for an in-place switch.
-  Current gap: `Tabs` accepts only a flat `items: Tab[]`, with no groups or
-  divider entry. Do not invent `groups`, `divider` or a `"separator"` tab,
-  or add wrapper CSS in a port; name the gap for a mockup needing a divider.
+  For mixed section and link tabs, the views go in `items` and the links in
+  `links`: `Overview · History | Related record ↗ · Source ↗`. `Tabs` draws
+  one quiet line before the first link, with the tabs' 24 px on each side;
+  without room the links hide first, and "More" parts them from hidden views
+  with a line too. Keep one horizontal head and use `href` for links,
+  `onClick` only for an in-place switch. Do not add a divider tab or
+  wrapper CSS in a port.
 - `StatusRow`: `href` and `onNavigate` make the lead a quiet “›” target
   (gap: a linked lead is cut although it has room, #5198); a lead with
   `status` stays plain. A fact's `href` links its value, named by the
@@ -1670,6 +1670,36 @@ screens. Compact buttons keep 28 px.
   the half fill, the square and the dot in system colours.
   Recipe `record-groups`, state `ways`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
+- `RowBox`: `label`, `columns: { label, cell: (row, index) => JSX, width?,
+  align?: "end", text?, required?, derived?, state?: (row) => "ai" | "missing" |
+  "error" | "locked", problem?: (row) => string }[]`, `rows`, `rowName?`
+  ("Zeile"), `empty?`, `onAdd?`, `onRemove?`, `onRestore?`, `onMove?`. An
+  editor for rows of several fields that people add, move and remove: the
+  positions of an offer, bank accounts, identifiers. Each row is one box in
+  field height; quiet lines part its cells, space parts the rows. A cell
+  holds a v2 `Input` or `Select`, which takes the cell as its field (its
+  name, such as "Menge, Position 2", `required`, `aria-invalid` and its
+  problem as description), so it needs no `Field`; `text` cells hold a
+  computed or locked value. A `state` colours or outlines its cell, never
+  the box; a cell at a corner carries the box's inner radius. `problem` is
+  the cell's own sentence: under the box while it is an `error`, only heard
+  while `missing`. `width` is the column's least width, the room its longest value
+  needs (140 for the first column, which takes the rest, 80 for others; an
+  amount of eight figures about 120); below their sum, with grip
+  and menu (×16/14 below 768 px), the rows stack in floors: the first field
+  over the whole width, the others under it with their labels. Where that
+  floor has no room for them all, the grip and the `derived` fields go
+  (a net amount beside quantity and price), and narrower still the floor
+  parts in two. The editor follows its own width, not the window's. `+`
+  row name under the rows, or the empty state's action, calls `onAdd`, and
+  so does Enter in the last control of the last row (never while an input
+  method composes); the new row's first control takes the focus. Each row's
+  menu moves it up or down and removes it; Alt+↑/↓ moves it from any cell,
+  the grip by drag. With `onRestore` a removal shows a toast with Undo,
+  which puts the row back before the row it stood before. Keep each row's
+  object while it changes (a store), so its controls keep their focus. Not
+  for one field per row (a `Field` each) or data to read (`Table`).
+  Recipe `row-box`.
 - `Notice`: `tone` `note`, `neutral`, `ai`, `bad`, `warn` (`note` is
   yellow and asks for care; `neutral` is grey with a quiet sign, for words
   that are no warning, such as an internal note; the words are the row's
@@ -2077,7 +2107,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   offers a deed of its own words (`{ label, onClick }`) or a link to what the
   deed made (`{ label, href }`, such as "Zum Ziel" after a move); one button
   per toast. `status` `ok` or `bad` adds a sign
-  (`bad` is announced at once).
+  (`bad` is announced at once). `keep` holds a toast with `retry` or `undo`
+  until it is closed (its close button, Escape after F6, a swipe; closing
+  runs nothing) or its button is pressed,
+  for a deed whose input would otherwise be lost (a text whose dialog has
+  closed); without `retry` or `undo` it is ignored, and the toast still goes
+  with the page's Workspace or its owner.
   A toast reports a deed; it never replaces `Failed` or a `Notice` at the
   place of a problem.
 - `announce(text, { assertive? })`: news for assistive technology that no

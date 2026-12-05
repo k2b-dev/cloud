@@ -75,7 +75,7 @@ export const SelectLive = (props: { select: SelectProps; field?: FieldIds; focus
         data-invalid={field?.invalid ? "" : undefined}
         data-disabled={props.select.disabled ? "" : undefined}
         aria-labelledby={field?.label}
-        aria-label={field ? undefined : props.select.label}
+        aria-label={field?.label ? undefined : props.select.label}
         aria-describedby={field?.described}
         aria-invalid={field?.invalid ? "true" : undefined}
       >

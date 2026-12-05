@@ -224,19 +224,17 @@ try {
           const near = (a, b) => Math.abs(a - b) <= 1.1;
           const px = Number.parseFloat;
           for (const editor of document.querySelectorAll('[data-v2="RowBox"], [data-v2^="RowBox "]')) {
-            for (const row of editor.querySelectorAll(".zk-row")) {
+            for (const row of editor.querySelectorAll(".k2-rowbox-row")) {
               const line = getComputedStyle(row);
               if (px(line.borderTopWidth) + px(line.borderBottomWidth) > 0) findings.add("a line between rows; space parts them");
-              const box = row.querySelector(".zk-box");
+              const box = row.querySelector(".k2-rowbox-box");
               if (!box) continue;
-              if (
-                ["src", "need", "invalid", "locked"].some((state) => box.hasAttribute(`data-${state}`) || row.hasAttribute(`data-${state}`))
-              )
+              if (box.hasAttribute("data-state") || row.hasAttribute("data-state"))
                 findings.add("a state on the box or row; it stands on its cell");
               const at = box.getBoundingClientRect();
               const frame = getComputedStyle(box);
               const radius = px(frame.borderTopLeftRadius) - px(frame.borderTopWidth);
-              for (const cell of box.querySelectorAll(".zk-c")) {
+              for (const cell of box.querySelectorAll(".k2-rowbox-c")) {
                 const area = cell.getBoundingClientRect();
                 if (!area.width) continue;
                 const style = getComputedStyle(cell);

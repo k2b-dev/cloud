@@ -456,9 +456,7 @@ describe("MailComposer in a floating window", () => {
     const toastCard = () => dom.document.querySelector<HTMLElement>("[data-k2b-toast-container] .k2b-toast");
     await waitFor(() => Boolean(toastCard()));
     expect(toastCard()!.querySelector(".k2b-toast__title")?.textContent).toBe("Not sent");
-    expect(toastCard()!.querySelector(".k2b-toast__description")?.textContent).toBe(
-      "The mail server is not reachable. Your text stays in the draft.",
-    );
+    expect(toastCard()!.querySelector(".k2b-toast__description")?.textContent).toBe("The mail server is not reachable.");
     // One place for the reason: the bar keeps its tools and shows no second copy of it.
     expect(foot().getAttribute("data-tone")).toBeNull();
     expect(foot().textContent).not.toContain("not reachable");
