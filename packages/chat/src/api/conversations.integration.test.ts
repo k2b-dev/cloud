@@ -936,10 +936,18 @@ suite("chat conversations, people, and directory groups", () => {
           groupAccessIds = grants.filter((row) => row.user_id === null).map((row) => row.id);
           trackedAccessIds.push(...grants.map((row) => row.id));
         });
+        // Bulk-loading outruns auto-analyze. CI retained a one-person estimate and repeatedly
+        // scanned thousands of memberships until the request timed out and raced its own cleanup.
+        await sql`ANALYZE auth.users, auth.groups, auth.user_groups_v2, auth.group_groups_v2, auth.access`;
       });
-      expect(statements).toHaveLength(7);
+      expect(statements).toHaveLength(8);
       expect(directAccessIds).toHaveLength(101);
       expect(groupAccessIds).toHaveLength(10);
+      const [estimates] = await sql<{ people: number; memberships: number }[]>`SELECT
+        (SELECT reltuples::int FROM pg_class WHERE oid = 'auth.users'::regclass) AS people,
+        (SELECT reltuples::int FROM pg_class WHERE oid = 'auth.user_groups_v2'::regclass) AS memberships`;
+      expect(estimates!.people).toBeGreaterThanOrEqual(capPeople.length);
+      expect(estimates!.memberships).toBeGreaterThanOrEqual(4897);
     });
     afterAll(async () => {
       await sql`DELETE FROM auth.groups WHERE id = ANY(${toPgUuidArray(capGroups)}::uuid[])`;
@@ -986,14 +994,20 @@ suite("chat conversations, people, and directory groups", () => {
       expect(await sql`SELECT a.id FROM auth.access a WHERE a.user_id = ${newcomer}::uuid`).toEqual(before);
       expect(ConversationSchema.parse(await (await request(headers, `/${chat.shortId}`)).json()).memberCount).toBe(5000);
       const additional = await group([...directIds, last, newcomer]);
+      const groups = [...capGroups, additional];
       const beforeCreation = await sql`SELECT id FROM chat.conversations WHERE created_by_id = ${owner}::uuid ORDER BY id`;
+      expect(beforeCreation).toEqual([{ id: chat.id }]);
+      const grants = () => sql`SELECT id FROM auth.access
+        WHERE user_id = ${owner}::uuid OR group_id = ANY(${toPgUuidArray(groups)}::uuid[]) ORDER BY id`;
+      const beforeGrants = await grants();
       const createOverLimit = await request(headers, "", "POST", {
-        members: [...capGroups, additional].map((groupId) => ({ type: "group", groupId })),
+        members: groups.map((groupId) => ({ type: "group", groupId })),
       });
       // The owner plus 4,897 grouped people and 103 additional people exceeds the cap.
       expect(createOverLimit.status).toBe(400);
       expect((await createOverLimit.json()).message).toBe("A chat can have at most 5,000 members.");
       expect(await sql`SELECT id FROM chat.conversations WHERE created_by_id = ${owner}::uuid ORDER BY id`).toEqual(beforeCreation);
+      expect(await grants()).toEqual(beforeGrants);
     });
   });
 

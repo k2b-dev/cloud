@@ -15,6 +15,7 @@ export type GridsErrorDetails = {
   record?: string;
   list?: string;
   records?: number;
+  tables?: number;
 };
 
 /** A refused write. `code` is stable: a Grids rule ("locked", "number_changed", …) or a constraint class. */
