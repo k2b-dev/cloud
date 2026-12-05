@@ -1,12 +1,12 @@
-import { useToast, VisuallyHidden } from "@k2b/ui/v2";
+import { useToast } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
-import { codeOwnPath } from "../../../contracts/code-routes";
 import { missingCodeChat } from "../CodeChatBinding";
 import type { CodeLive } from "../CodeLiveStrip";
 import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageReady, CodePageRun } from "../data";
-import { opensPage, pagesReachable, routeTitle, timing } from "../launch";
+import { timing } from "../launch";
 import { personal, sentence, withQuery } from "../page-kit";
 import type { CodeProjectText } from "./CodeProject";
+import { CodeRouteTable, codeRoutes } from "./CodeProjectRoutes";
 import { copyText, RunRow } from "./parts";
 
 /** The chooser loads only when the owner opens it, as on the v1 page. */
@@ -15,16 +15,6 @@ export const chooseChat = (codeId: string, binding: CodeChatBinding, text: CodeP
 
 /** The overview shows this many of the newest runs; the Runs tab has them all. */
 const RECENT = 5;
-
-/** Who a page or address is for, in the words of the v1 page. */
-const forWho = (automation: CodePageAutomation, text: CodeProjectText) => {
-  const v = text.v();
-  const route = automation.route!;
-  if (route.public) return v.forPublic;
-  if (!["GET", "ALL"].includes(route.method)) return v.forInput;
-  if (route.page === false) return v.forData;
-  return v.forMembers;
-};
 
 /**
  * Overview (mockup `overview()`): the description, pages and addresses, automations and the last runs on the left; how
@@ -41,10 +31,7 @@ export function CodeProjectOverview(props: {
   const t = props.text.t;
   const toast = useToast();
   const editor = () => props.state.permission === "editor";
-  const routes = () =>
-    [...(props.state.automations ?? [])]
-      .filter((automation) => automation.kind === "route" && automation.route && !automation.isNew)
-      .sort((a, b) => Number(b.pageLink?.isRoot ?? false) - Number(a.pageLink?.isRoot ?? false));
+  const routes = () => codeRoutes(props.state);
   const automations = () => (props.state.automations ?? []).filter((automation) => automation.kind !== "route" && !automation.isNew);
   // Live states over the loaded runs, newest first.
   const recent = (): CodePageRun[] =>
@@ -86,54 +73,7 @@ export function CodeProjectOverview(props: {
         <Show when={routes().length > 0}>
           <section class="cp-sec">
             <h2>{v().pagesTitle}</h2>
-            <table class="cp-t">
-              <thead>
-                <tr>
-                  <th scope="col">{v().pageColumn}</th>
-                  <th scope="col">{v().forColumn}</th>
-                  <th scope="col" class="cp-end">
-                    <VisuallyHidden>{t().more}</VisuallyHidden>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={routes()}>
-                  {(automation) => (
-                    <tr>
-                      <td>
-                        <div class="cp-ttl">{routeTitle(automation, props.text)}</div>
-                        <div class="cp-mono cp-muted">{automation.route!.path}</div>
-                      </td>
-                      <td>{forWho(automation, props.text)}</td>
-                      <td class="cp-end">
-                        <span class="cp-tacts">
-                          <Show when={opensPage(automation) && pagesReachable(props.state)}>
-                            <a class="cp-tact" href={automation.pageLink!.href}>
-                              <i class="ti ti-external-link" aria-hidden="true" />
-                              {v().open}
-                            </a>
-                          </Show>
-                          <button
-                            type="button"
-                            class="cp-tact"
-                            onClick={() =>
-                              void copyText(
-                                new URL(codeOwnPath(props.state.code.id, automation.route!.path), window.location.origin).href,
-                                toast,
-                                v(),
-                              )
-                            }
-                          >
-                            <i class="ti ti-copy" aria-hidden="true" />
-                            {v().copyAddress}
-                          </button>
-                        </span>
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
+            <CodeRouteTable state={props.state} text={props.text} routes={routes()} />
           </section>
         </Show>
         <Show when={automations().length > 0}>
