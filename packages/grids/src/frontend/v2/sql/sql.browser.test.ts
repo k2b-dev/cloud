@@ -343,17 +343,30 @@ describe("Grids v2 SQL console", () => {
         await settled(tab);
       };
 
+      const cancel = naming.getByRole("button", { name: "Abbrechen", exact: true });
+      const name = naming.getByRole("textbox", { name: "Name", exact: true });
+      const isFocused = (target: typeof cancel) => target.evaluate((element) => element === document.activeElement);
+
+      // on the phone the dialog starts on its first action, not in the text field, so no keyboard opens unasked
       await openNaming();
-      expect(await naming.getByRole("textbox", { name: "Name", exact: true }).evaluate((field) => field === document.activeElement)).toBe(
-        true,
-      );
+      expect(await isFocused(cancel)).toBe(true);
+      await tab.keyboard.press("Enter");
+      await naming.waitFor({ state: "hidden" });
+      await settled(tab);
+      expect(await focusInSplit()).toBe(true);
+      expect(await tab.locator(".sq-bar .qname-text").innerText()).toBe("Neue Abfrage");
+
+      // Escape cancels too
+      await openNaming();
       await tab.keyboard.press("Escape");
       await naming.waitFor({ state: "hidden" });
       await settled(tab);
       expect(await focusInSplit()).toBe(true);
-      expect(await tab.locator(".sq-side .h.sv, .sq-sheet .h.sv").filter({ hasText: "Umsatz je Monat" }).count()).toBe(0);
 
+      // Shift+Tab reaches the name; Enter in it keeps the query under that name
       await openNaming();
+      await tab.keyboard.press("Shift+Tab");
+      expect(await isFocused(name)).toBe(true);
       await tab.keyboard.press("ControlOrMeta+a");
       await tab.keyboard.type("Umsatz je Monat");
       await tab.keyboard.press("Enter");
