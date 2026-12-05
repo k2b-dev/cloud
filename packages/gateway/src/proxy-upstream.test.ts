@@ -1,10 +1,9 @@
-import { expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as services from "@k2b/cloud/services";
-import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { createProxyStats, proxyRequest } from "./proxy";
 import { buildRouteTable } from "./trie";
 
-suiteFor("nats")("gateway replica replacement", () => {
+describe("gateway replica replacement", () => {
   test("distributes requests and switches after a replica stops, including a connect refusal racing DNS", async () => {
     const first = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("first") });
     const second = Bun.serve({ hostname: "127.0.0.2", port: first.port, fetch: () => new Response("second") });

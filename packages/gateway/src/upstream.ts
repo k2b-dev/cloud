@@ -3,7 +3,17 @@ import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server/request-timeout.
 import { withNetworkDeadline } from "@k2b/cloud/services/network-transport";
 
 const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE", "TRACE"]);
-const CONNECT_ERRORS = new Set(["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH"]);
+const CONNECT_ERRORS = new Set(["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "ConnectionRefused"]);
+
+const pendingLookups = new Map<string, Promise<Bun.DNSLookup[]>>();
+
+const lookup = (hostname: string) => {
+  const pending = pendingLookups.get(hostname);
+  if (pending) return pending;
+  const work = Bun.dns.lookup(hostname, { backend: "system", socketType: "tcp" }).finally(() => pendingLookups.delete(hostname));
+  pendingLookups.set(hostname, work);
+  return work;
+};
 
 /** No address cache: even a fresh Bun fetch socket otherwise reuses HTTP's cached DNS answer. */
 const resolveAddresses = async (hostname: string, signal: AbortSignal | undefined): Promise<string[]> => {
@@ -11,11 +21,11 @@ const resolveAddresses = async (hostname: string, signal: AbortSignal | undefine
     REQUEST_IDLE_TIMEOUT_SECONDS * 1000,
     signal,
     new DOMException("Upstream DNS lookup timed out", "TimeoutError"),
-    () => Bun.dns.lookup(hostname, { backend: "system", socketType: "tcp" }),
+    () => lookup(hostname),
   );
-  // Resolver order can rotate. A stable order gives each app's request counter
-  // round-robin selection without another process-local per-host registry.
-  const addresses = [...new Set(answers.map(({ address }) => address))].sort();
+  // Respect the resolver's preferred family (including local reachability).
+  // Rotate replicas within that family without promoting a less usable family.
+  const addresses = [...new Set(answers.filter(({ family }) => family === answers[0]?.family).map(({ address }) => address))];
   if (addresses.length === 0) throw Object.assign(new Error("No upstream address"), { code: "ENOTFOUND" });
   return addresses;
 };

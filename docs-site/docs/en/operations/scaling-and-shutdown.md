@@ -15,7 +15,8 @@ registers one logical entry per application ID, and the gateway routes to that
 service address.
 
 For HTTP requests, the gateway resolves the service hostname on each request
-and rotates between the returned addresses. It connects to the selected address
+and rotates between addresses in the resolver's preferred IP family. Concurrent
+requests share a lookup while it is running; completed answers are not cached. It connects to the selected address
 while preserving the service's HTTP Host and HTTPS certificate identity. This
 avoids Bun's HTTP address cache retaining a stopped Docker replica. A service
 that returns one virtual address, such as a Kubernetes ClusterIP, still owns
@@ -30,7 +31,9 @@ retried. Existing request deadlines cover both attempts.
 Publish only ready replicas in service DNS and remove retiring addresses
 before stopping them. Drain accepted work before termination: a request that
 already reached a stopping process or a response stream can still fail.
-Established WebSockets remain attached to their replica.
+Established WebSockets remain attached to their replica. New WebSocket upgrades
+still use Bun's hostname resolution and can retain a stopped replica's address;
+the HTTP refresh and distribution behaviour does not cover WebSockets yet.
 
 The nightly [scale acceptance](/en/docs/contributing/testing#scale-acceptance)
 runs Core, Mail, Chat, and Notebooks with two replicas each in a disposable

@@ -5,8 +5,8 @@ import { fetchUpstream } from "./upstream";
 const first: Bun.DNSLookup = { address: "127.0.0.1", family: 4, ttl: 0 };
 const second: Bun.DNSLookup = { address: "127.0.0.2", family: 4, ttl: 0 };
 
-test("resolves on every request and rotates over a stable, deduplicated address order", async () => {
-  const lookup = spyOn(Bun.dns, "lookup").mockResolvedValue([second, first, first]);
+test("resolves on every request and rotates over a resolver's deduplicated address order", async () => {
+  const lookup = spyOn(Bun.dns, "lookup").mockResolvedValue([first, second, first]);
   const send = spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
   const target = new URL("http://replicas.invalid:3000/path?query=kept");
   try {
@@ -22,6 +22,46 @@ test("resolves on every request and rotates over a stable, deduplicated address 
     expect(target.hostname).toBe("replicas.invalid");
     for (const [, init] of send.mock.calls) expect(new Headers(init?.headers).get("Host")).toBe(target.host);
   } finally {
+    lookup.mockRestore();
+    send.mockRestore();
+  }
+});
+
+test.each([4, 6])("keeps the resolver preferred IPv%s family for non-replayable requests", async (family) => {
+  const ipv6: Bun.DNSLookup = { address: "::1", family: 6, ttl: 0 };
+  const answers = family === 4 ? [second, ipv6, first] : [ipv6, first, second];
+  const lookup = spyOn(Bun.dns, "lookup").mockResolvedValue(answers);
+  const send = spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+  try {
+    for (let i = 0; i < 4; i++) await fetchUpstream(new URL("http://replicas.invalid/"), { method: "POST" }, i);
+    expect(send.mock.calls.map(([url]) => url)).toEqual(
+      family === 4 ? ["http://127.0.0.2/", "http://127.0.0.1/", "http://127.0.0.2/", "http://127.0.0.1/"] : Array(4).fill("http://[::1]/"),
+    );
+  } finally {
+    lookup.mockRestore();
+    send.mockRestore();
+  }
+});
+
+test("concurrent requests share only an in-progress lookup, with independent cancellation", async () => {
+  const answer = Promise.withResolvers<Bun.DNSLookup[]>();
+  const lookup = spyOn(Bun.dns, "lookup").mockReturnValueOnce(answer.promise).mockResolvedValue([first]);
+  const send = spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+  const client = new AbortController();
+  const cancelled = fetchUpstream(new URL("http://replicas.invalid/"), { signal: client.signal }, 0).catch((error: unknown) => error);
+  const requests = Array.from({ length: 16 }, (_, index) => fetchUpstream(new URL("http://replicas.invalid/"), {}, index));
+  try {
+    expect(lookup).toHaveBeenCalledTimes(1);
+    client.abort();
+    expect(await cancelled).toBeInstanceOf(DOMException);
+    answer.resolve([first, second]);
+    await Promise.all(requests);
+    expect(send).toHaveBeenCalledTimes(16);
+    await fetchUpstream(new URL("http://replicas.invalid/"), {}, 0);
+    expect(lookup).toHaveBeenCalledTimes(2);
+  } finally {
+    answer.resolve([first]);
+    await Promise.allSettled(requests);
     lookup.mockRestore();
     send.mockRestore();
   }
@@ -111,12 +151,15 @@ test.each(["deadline", "disconnect"])("a stalled DNS lookup ends on %s and clear
   const send = spyOn(globalThis, "fetch");
   const client = new AbortController();
   const pending = fetchUpstream(new URL("http://replicas.invalid/"), { signal: client.signal }, 0);
+  const outcome = pending.then(
+    () => null,
+    (error: unknown) => error,
+  );
   try {
-    const rejected = expect(pending).rejects.toThrow();
     await started.promise;
     if (ending === "deadline") jest.advanceTimersByTime(10_000);
     else client.abort();
-    await rejected;
+    expect(await outcome).toBeInstanceOf(DOMException);
     expect(send).not.toHaveBeenCalled();
     expect(jest.getTimerCount()).toBe(0);
   } finally {
