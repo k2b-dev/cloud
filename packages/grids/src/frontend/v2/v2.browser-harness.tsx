@@ -13,6 +13,7 @@ import {
   WERKSTATT_RETENTION,
   WERKSTATT_STORAGE,
 } from "./_fixtures/bases";
+import { WERKSTATT_CODE_GRANT, werkstattBaseCode, werkstattCode } from "./_fixtures/code";
 import { expiredFixture, manyExpiredFixture } from "./_fixtures/expired";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
 import { beyondConsole, sqlConsoleFixture } from "./_fixtures/sql";
@@ -21,6 +22,7 @@ import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
 import FirstStart from "./bases/FirstStart";
+import Automations from "./code/Automations";
 import ConfigPending from "./config/ConfigPending";
 import FieldsScreen from "./config/FieldsScreen";
 import { apiFieldsStore } from "./config/fields-store";
@@ -85,6 +87,21 @@ render(
           after={params.get("after") ?? undefined}
           now={FIXTURE_NOW}
           timeZone={FIXTURE_TIME_ZONE}
+        />
+      ) : base && tableId === "-" && area === "automationen" ? (
+        // `?s=leer` a base without Code, `?s=konto` its account without Edit, `?s=ohnezugriff` a member who may not see it, `?as=read` a reader, `?dot` a Code that
+        // needs someone; `?tab=` opens a tab
+        <Automations
+          base={base}
+          bases={SWITCHER}
+          code={werkstattCode({
+            empty: params.get("s") === "leer",
+            hidden: params.get("s") === "ohnezugriff",
+            reader: params.get("as") === "read",
+            tab: params.get("tab"),
+          })}
+          nav={werkstattBaseCode(params.has("dot"), params.get("s") !== "leer")}
+          grant={params.get("s") === "konto" ? { entries: WERKSTATT_ACCESS, pending: WERKSTATT_CODE_GRANT } : null}
         />
       ) : baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
         <TrashScreen

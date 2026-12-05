@@ -262,6 +262,31 @@ the address's `?tab=` equals its `id`, and `loadCodePage` reports that value as
 heading, after **Pause automations**, **Run an automation now …**, **Copy
 pull command** and **Copy link**.
 
+`empty` fills the page before the resource has Code. Its `text` says in one or
+two sentences what Code brings this kind of resource; its optional
+`suggestions` are requests in the application's words. The page adds the title
+("No Code for Inventory yet."), the button that opens the editing panel and,
+for people who may manage the owner, the suggestions and the `cld code init`
+command that creates the Code with an example. A click on a suggestion copies
+it and opens the panel; the panel cannot yet receive the request itself.
+Without `empty` the page shows the title, the button and the command.
+
+`notice` puts one line of the application into the head, under the facts, such
+as a missing grant the Code needs on the resource. It has a `tone` (`"bad"` or
+`"warn"`), a Tabler `icon`, the `text` and one `action` (`label`,
+`onClick`). The page shows it only while the Code is ready; the application
+decides when it applies. Grids, for example, offers **Give access** when the
+Code's account has no Edit on its base, and opens the base's access dialog with
+that grant proposed (`pendingEntries`); the person reviews it and saves.
+
+```tsx
+<CodeProject
+  data={props.code}
+  empty={{ text: "Code gives an inventory its own pages and automations.", suggestions: ["Warn me when stock runs low"] }}
+  notice={props.missing ? { tone: "bad", icon: "alert-triangle", text: props.missing, action: { label: "Give access", onClick: props.grant } } : undefined}
+/>
+```
+
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) opens **Files** with

@@ -24,6 +24,7 @@ import {
   RecordExternalUpsertInputSchema,
 } from "./capability-contracts";
 import { capabilityOperationKey, externalUpsertRequestHash } from "./capability-idempotency";
+import { v2Paths } from "./frontend/v2/paths";
 import { testShortId } from "./integration-test-utils";
 import { migrate } from "./migrate";
 import { gridsService } from "./service";
@@ -183,6 +184,12 @@ test("container targets stay out of Grids input and flat tools use the fixed typ
   expect(
     gridsCapabilities.actions["record.update"].input.safeParse({ tableId: "TABLE2", recordId: "RECORD", values: {}, ifVersion: 1 }).success,
   ).toBeFalse();
+});
+
+test("a v2 base's Code has its page Automationen in the manifest, where Core links it", () => {
+  const manifest = compileCapabilityManifest("grids", gridsCapabilities);
+  expect(manifest.code).toEqual({ owners: ["v2_base"], pages: { v2_base: v2Paths.automations("{id}") } });
+  expect(v2Paths.automations("{id}")).toBe("/app/grids/v2/{id}/-/automationen");
 });
 
 test("every declared Type has a reader fixture", () => {

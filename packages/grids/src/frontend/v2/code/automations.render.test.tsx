@@ -1,0 +1,72 @@
+import { describe, expect, test } from "bun:test";
+import { createComponent, type JSX } from "solid-js";
+import { renderToString } from "solid-js/web";
+import "../../_components/ssr-test-plugin";
+
+const { default: Automations } = await import("./Automations.island.tsx");
+const { SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } = await import("../_fixtures/bases");
+const { WERKSTATT_CODE_GRANT, werkstattBaseCode, werkstattCode } = await import("../_fixtures/code");
+const { v2Paths } = await import("../paths");
+const { LocaleProvider } = await import("@k2b/ui");
+
+// A base's Code as the server renders it: the first HTML holds the sidebar's group Seiten, the Code's head and either
+// its overview, the empty state with the base's suggestions or the note about the missing grant; nothing waits.
+
+const text = (html: string) => html.replace(/<!--[^>]*-->/g, "");
+const render = (children: () => JSX.Element) =>
+  text(
+    renderToString(() =>
+      createComponent(LocaleProvider, {
+        locale: "de",
+        get children() {
+          return children();
+        },
+      }),
+    ),
+  );
+const PAGE = v2Paths.automations(WERKSTATT_BASE.id);
+
+describe("Grids v2 › Automationen on the server", () => {
+  test("the sidebar's Seiten hold the Code's pages and Automationen, current; the Code's head stands in the pane", () => {
+    const html = render(() =>
+      createComponent(Automations, { base: WERKSTATT_BASE, bases: SWITCHER, code: werkstattCode(), nav: werkstattBaseCode(), grant: null }),
+    );
+    expect(html).toContain("Seiten");
+    expect(html).toContain('href="/code/c_w7f3a9/rechnung"');
+    expect(html).toContain('href="/code/c_w7f3a9/mahnliste"');
+    expect(html).toMatch(new RegExp(`href="${PAGE}"[^>]*aria-current="page"|aria-current="page"[^>]*href="${PAGE}"`));
+    expect(html).toContain("Code von Werkstatt");
+    expect(html).not.toContain("keinen Zugriff");
+    expect(html).not.toMatch(/data-k2-loading|aria-busy="true"/);
+  });
+
+  test("without Code the page says what it brings and offers three requests and the CLI command", () => {
+    const html = render(() =>
+      createComponent(Automations, {
+        base: WERKSTATT_BASE,
+        bases: SWITCHER,
+        code: werkstattCode({ empty: true }),
+        nav: werkstattBaseCode(false, false),
+        grant: null,
+      }),
+    );
+    expect(html).toContain("Noch kein Code für Werkstatt.");
+    expect(html).toContain("Mit Code bekommt die Base eigene Seiten");
+    expect(html.match(/<li><button type="button"/g)?.length).toBe(3);
+    expect(html).toContain(`--owner-type grids.v2_base --owner-id ${WERKSTATT_BASE.id}`);
+  });
+
+  test("while the Code's account lacks Edit, the head says so with Zugriff geben", () => {
+    const html = render(() =>
+      createComponent(Automations, {
+        base: WERKSTATT_BASE,
+        bases: SWITCHER,
+        code: werkstattCode(),
+        nav: werkstattBaseCode(),
+        grant: { entries: WERKSTATT_ACCESS, pending: WERKSTATT_CODE_GRANT },
+      }),
+    );
+    expect(html).toContain("„Code von Werkstatt“ hat keinen Zugriff auf die Base Werkstatt.");
+    expect(html).toContain("Zugriff geben");
+  });
+});
