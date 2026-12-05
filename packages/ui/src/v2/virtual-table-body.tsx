@@ -49,6 +49,11 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
   estimate: (item: T) => number;
   /** Rows of the table's head before the body, so `aria-rowindex` counts from the table's first row (1 by default). */
   headRows?: number;
+  /**
+   * While true, the app reads rows again that the list held before a reload or Back (in one request, after the server's
+   * page): the body waits with the place stored under `restoreKey`, and comes back to its offset once they stand.
+   */
+  loading?: boolean;
 };
 
 /**
@@ -135,6 +140,7 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     },
     root: () => root,
     restoreKey: () => props.restoreKey,
+    loading: () => props.loading === true,
     measure,
   });
   // The window holds only some rows: a table that sized its columns by their content would size them by the rows in
