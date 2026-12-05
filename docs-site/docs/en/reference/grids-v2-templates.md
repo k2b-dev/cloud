@@ -84,6 +84,25 @@ fixed December 2026 dates and one small illustrative PDF, stored in the base thr
 ordinary file writes. The PDF is marked as an example and is not a real receipt.
 The template installs no camera or AI capture page, DATEV export, Code or automation.
 
+## Inventory template
+
+`inventar` creates Items, Movements and Loans. Items have a name, optional photo,
+category and location. Movements record an item, date, old and new locations,
+an optional person and a note. They record location changes; the item's current
+location is edited separately.
+
+A loan links an item with an optional person, required start and end dates,
+and a return date. The end cannot precede the start; a same-day loan is allowed.
+Only one loan with an empty return date may exist per item, regardless of its
+planned dates. Entering a return date releases the item for another open loan.
+
+The saved views are item tiles configured for photos, an item table and a loan
+calendar. Loan entries are named by their number; the item appears beneath it.
+The base gets an amber archive sign. Optional examples contain three
+items, two movements and three loans with fixed December 2026 dates, including
+one returned loan. Example photos and people are left empty. No borrower or
+counter Code page, automation or extra access grant is installed.
+
 ## Project planning template
 
 `projekte` creates Projects, Tasks and Dependencies. Tasks reference a project

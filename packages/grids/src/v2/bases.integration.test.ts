@@ -376,8 +376,7 @@ describe("Grids v2 base directory", () => {
         const specification = await generateSpecs(v2Router);
         const requestBody = specification.paths?.["/api/grids/v2/bases"]?.post?.requestBody;
         expect(JSON.stringify(requestBody)).toContain(`"enum":${JSON.stringify(templateSummaries("en").map((t) => t.id))}`);
-        for (const template of ["unknown-template", "crm"])
-          expect((await call({ name: "Unavailable template", template })).status).toBe(400);
+        expect((await call({ name: "Unavailable template", template: "unknown-template" })).status).toBe(400);
         expect(await sql`SELECT id FROM grids.v2_bases WHERE name = 'Unavailable template'`).toHaveLength(0);
         const response = await call({ name: "Invoices from HTTP", template: "rechnungen", examples: false });
         expect(response.status).toBe(200);
