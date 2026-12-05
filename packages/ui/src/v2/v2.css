@@ -3797,6 +3797,15 @@
 .k2-ui .k2-virtual-gap {
   pointer-events: none;
 }
+/* The spacer of an app's own table (VirtualTableBody): its height alone, whatever the app's cells draw, also where the
+   app hides its other cells (a phone layout of blocks). */
+.k2-ui .k2-virtual-gap > .k2-virtual-gap-cell {
+  display: table-cell;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+}
 /* Empty skeleton grid tracks have no intrinsic width; let their bars fill the row text track. */
 .k2-ui .k2-virtual-end .k2-row-l1,
 .k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row-l1,
