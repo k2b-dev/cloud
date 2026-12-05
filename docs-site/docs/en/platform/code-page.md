@@ -334,8 +334,11 @@ The result is `{ pages, hasMore }`. Each page has `title` (nullable), `path`,
 home first, followed by eligible member pages in manifest order. Localize a
 missing root title as **Home page**, and otherwise display the path. At most
 50 pages are returned, sharing Code's existing list-page limit
-(`CODE_LIST_MAX_ITEMS`). When `hasMore` is true, offer the owner's Code page
-for the remaining entries; do not loop through reads during SSR.
+(`CODE_LIST_MAX_ITEMS`). When `hasMore` is true, show the pages you received
+and say that there are more. Offer the owner's Code page for the remaining
+entries only to people who can read the Code, such as those who manage the
+owner: a member without Code rights sees there only the same pages. Do not loop
+through reads during SSR.
 
 Core checks the current owner through its canonical reader and the caller's
 Code permission. Owner administrators, explicit Code readers or editors, and
