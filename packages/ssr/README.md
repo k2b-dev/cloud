@@ -811,7 +811,7 @@ With this setup, island chunks and dev endpoints are served from `/docs/_ssr/...
 
 ## Build for production
 
-Set the environment before starting Bun so both the build configuration and bundled code use production mode:
+Set the environment before starting Bun so both the build configuration and bundled code use production mode. The browser islands of a production build (`dev: false`) take each package's production code whatever the environment says: the build defines `process.env.NODE_ENV` as `production`, so Bun never adds the `development` export condition.
 
 ```bash
 NODE_ENV=production bun scripts/build.ts
