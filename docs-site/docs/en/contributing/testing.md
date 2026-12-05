@@ -1987,6 +1987,48 @@ images instead of building them. `--replicas 1` is the negative control: every
 step reaches the only container of each app, and the final check fails because
 replica B is replica A.
 
+### Release versus main under load
+
+The nightly `gateway-load` job compares the latest Cloud release recorded in
+`.release-please-manifest.json` with the exact main commit selected by the
+workflow. It pulls immutable `vX.Y.Z` and `sha-<12>` gateway and Core images
+and records their resolved image identities in `gateway-load-report.json`.
+Missing images fail the job; it never substitutes an older main image.
+
+Five pairs run in alternating order against separate, disposable stacks.
+Each round sends 80 requests to Core's login page through the gateway in each
+of three phases: one Core replica, two ready replicas, and replacement of the
+old replica while requests continue. Arrivals are 50 ms apart, with a two-second
+client deadline and at most 40 requests outstanding. The generator does not
+retry requests. An arrival that exceeds its concurrency budget counts as a
+failure. The report retains p50, p95, failed request counts and scheduling lag
+for every phase and round, including failed requests in latency measurements.
+
+Each phase derives its latency limit from the five release controls:
+`maximum + (maximum - minimum)`. Main's median round p50 and p95 must stay
+within those limits. Its worst round's failed request count must not exceed
+the release's worst round. An error-free release therefore permits no new
+errors; an already failing release does not establish a zero-loss guarantee.
+The JSON artifact includes the controls, resulting limits and comparison,
+also when the comparison fails. This is a fixed-profile regression test, not
+a capacity certification or a guarantee for every update.
+
+`scripts/gateway-load.test-fixture.ts` uses the database, NATS and Valkey gates
+from `scripts/fixtures/test-infra.ts`. Without all three `CLOUD_TEST_*` targets
+it skips; configured but unreachable targets fail. The measured stacks own
+fresh infrastructure so release and main do not share schemas, caches or
+broker state. No installation settings or credentials are used. The fixture
+is explicitly invoked by nightly and is outside ordinary test discovery:
+
+```bash
+bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
+```
+
+Run with the usual test-infrastructure variables and `GITHUB_SHA` set to the
+full main commit whose images have been published. The fixture cleans up its
+containers, volumes and networks on success, failure and normal interruption;
+private scratch is retained under `.local/` and excluded from the artifact.
+
 ### Where CI images come from
 
 No workflow pulls from Docker Hub: its limit for anonymous pulls failed CI runs.
