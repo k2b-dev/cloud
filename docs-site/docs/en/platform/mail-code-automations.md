@@ -5,15 +5,18 @@ section: Platform services
 order: 971
 description: Handle incoming messages, preview one real message without effects, and catch up a pinned Code version over existing mail.
 tags: [mail, code, events, automations]
-updated: 2026-11-08
+updated: 2026-12-05
 ---
 
 # Automate incoming mail with Code
 
-Open a mailbox’s **Code** page to manage its automation. The Code belongs to
-that mailbox and runs through its own account and approved version. Grant that
-account the Mail and other resource access its calls need. Editing or activating
-Code does not grant it access to the mailbox’s messages.
+Open **Automations** under a mailbox’s folders in Mail’s sidebar to manage its
+automation. The page is the shared [Code page](/en/docs/platform/code-page) of
+the mailbox’s Code, with Mail’s own tab **Retired rules** after the platform
+tabs. The Code belongs to that mailbox and runs through its own account and
+approved version. Grant that account the Mail and other resource access its
+calls need. Editing or activating Code does not grant it access to the
+mailbox’s messages.
 
 ## Handle incoming messages
 
@@ -74,7 +77,8 @@ its original position. See [Code runs](/en/docs/platform/code-runs).
 
 ## Preview one real message
 
-On the mailbox’s Code page, choose a folder or date range, then **Select
+On the mailbox’s **Automations** page, open **…** and choose **Process
+existing mail …**, then choose a folder or date range and **Select
 messages**. Choose one message and **Preview without effects**. The preview
 checks the pinned active source and uses the normal fake-only simulator. Its
 `mail.message.read` reply is the real message data read with your current
@@ -88,7 +92,11 @@ A stopped preview is partial evidence, not proof of all possible effects.
 
 ## Catch up existing messages
 
-An editor can select current incoming messages from a folder, a date range,
+The step opens from **…** › **Process existing mail …** on the mailbox’s
+**Automations** page (`?catchUp=1`); it stays a tab while its address is open,
+so reload and back return to it. The entry is offered to editors of a
+switched-on Code who may read the whole mailbox. An editor can select current
+incoming messages from a folder, a date range,
 or all eligible incoming folders, then choose **Catch up**. Date fields use UTC
 days: **From** includes that day; **Before** excludes that day. Selection is
 oldest message date first, with stable ID ordering for equal dates. Trash,

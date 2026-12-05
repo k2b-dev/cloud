@@ -73,7 +73,9 @@ export const RulesPort = (props: {
           <For each={props.rows}>
             {(row) => (
               <tr>
-                <td class="w nm">{row.name}</td>
+                <td class="w nm" title={row.name}>
+                  {row.name}
+                </td>
                 <td class="end until">{row.until}</td>
               </tr>
             )}

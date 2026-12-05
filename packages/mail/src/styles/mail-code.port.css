@@ -153,12 +153,11 @@
   white-space: nowrap;
 }
 .mail-cp .tb td {
-  /* 40 high for one line; a long name wraps instead of spilling over the phone's width */
   height: 40px;
-  padding: 9px 12px 9px 0;
+  padding: 0 12px 0 0;
   vertical-align: middle;
   border-bottom: 1px solid var(--k2-line-subtle);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 .mail-cp .tb tr:last-child td {
   border-bottom: 0;
@@ -169,6 +168,10 @@
 .mail-cp .tb .nm {
   font-weight: 500;
   color: var(--k2-text);
+  /* one line like the mockup's rows: a long name ends in "…" (its title holds all of it), the date stays whole */
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mail-cp .tb .end {
   text-align: right;

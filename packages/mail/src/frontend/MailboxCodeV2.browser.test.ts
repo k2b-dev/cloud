@@ -149,12 +149,20 @@ describe("the mailbox's automations on v2", () => {
             expect(
               await tab.evaluate(() =>
                 Array.from(
-                  document.querySelectorAll<HTMLElement>(".mail-cp .hrow > *, .mail-cp .hrow .nm, .mail-cp .hsub, .mail-cp .tb td"),
+                  document.querySelectorAll<HTMLElement>(".mail-cp .hrow > *, .mail-cp .hrow .nm, .mail-cp .hsub, .mail-cp .tb .until"),
                 )
                   .filter((part) => part.scrollWidth > part.clientWidth + 1)
                   .map((part) => part.textContent),
               ),
             ).toEqual([]);
+          // a rule's name stays on one line: a long one ends in "…" and its title holds all of it
+          const names = tab.locator(".mail-cp .tb .nm");
+          expect(await names.count()).toBe(5);
+          for (const name of await names.all()) {
+            expect(await name.evaluate((cell) => getComputedStyle(cell).textOverflow)).toBe("ellipsis");
+            expect(await name.getAttribute("title")).toBe(await name.textContent());
+            expect((await name.boundingBox())?.height).toBeLessThanOrEqual(41);
+          }
           expect(errors).toEqual([]);
         } finally {
           await context.close();

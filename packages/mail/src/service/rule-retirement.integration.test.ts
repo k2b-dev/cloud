@@ -39,6 +39,14 @@ suite("Mail rule retirement", () => {
   const mandateId = crypto.randomUUID();
   let reader: MailRequestContext;
   let manager: MailRequestContext;
+  /** A mailbox with more rules than the Code page shows: 52, the first and the 50th with runs, the others never ran. */
+  let manyRulesMailboxId: string;
+  const manyRules = Array.from({ length: 52 }, (_, index) => ({
+    id: crypto.randomUUID(),
+    versionId: crypto.randomUUID(),
+    name: `Regel ${String(index + 1).padStart(2, "0")}`,
+    ran: index === 0 || index === 49,
+  }));
   const member = async (permission: "read" | "admin"): Promise<MailRequestContext> => {
     const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,admin)
       VALUES(${`retirement-${permission}-${crypto.randomUUID()}`},'local','user',false) RETURNING id`;
@@ -70,6 +78,12 @@ suite("Mail rule retirement", () => {
     manager = await member("admin");
     const user = manager.actor.kind === "user" ? manager.actor.user : null;
     if (!user) throw new Error("Missing retirement manager");
+    const [many] = await sql<{ id: string }[]>`INSERT INTO mail.mailboxes(short_id,name)
+      VALUES(${newShortId()},'Many retired rules') RETURNING id`;
+    if (!many) throw new Error("Missing many-rules mailbox");
+    manyRulesMailboxId = many.id;
+    await sql`INSERT INTO mail.mailbox_access(mailbox_id,access_id)
+      SELECT ${manyRulesMailboxId}::uuid, id FROM auth.access WHERE user_id = ${user.id}::uuid`;
     // Reconstruct an old installation before the one-way cut. Only this isolated
     // test database is changed, and all DDL + fixture admission commits together.
     await sql.begin(async (db) => {
@@ -90,6 +104,19 @@ suite("Mail rule retirement", () => {
       await db`INSERT INTO workflows.run(id,app_id,scope_id,workflow_id,workflow_version_id,mode,state,authorization_snapshot,idempotency_key,occurred_at,created_at)
         VALUES(${laterRunId}::uuid,'mail',${mailboxId},${workflowId}::uuid,${versionId}::uuid,
           'execute','succeeded','{}','later-run','2026-11-01T13:00:00Z','2026-11-01T13:00:00Z')`;
+      for (const [index, rule] of manyRules.entries()) {
+        await db`INSERT INTO workflows.workflow(id,app_id,scope_id,key,name,created_by_kind)
+          VALUES(${rule.id}::uuid,'mail',${manyRulesMailboxId},${`rule-${index}`},${rule.name},'system')`;
+        await db`INSERT INTO mail.workflow_profile(id,mailbox_id,priority,enabled)
+          VALUES(${rule.id}::uuid,${manyRulesMailboxId}::uuid,${index},false)`;
+        if (!rule.ran) continue;
+        await db`INSERT INTO workflows.version(id,workflow_id,revision,source,source_hash,plan,language_id,language_version,manifest_hash,created_by_kind)
+          VALUES(${rule.versionId}::uuid,${rule.id}::uuid,1,'retained YAML',${"c".repeat(64)},'{}','mail',1,${"d".repeat(64)},'system')`;
+        // two runs: the list names the newer one
+        for (const at of ["2026-10-01T08:00:00Z", "2026-10-02T09:30:00Z"])
+          await db`INSERT INTO workflows.run(app_id,scope_id,workflow_id,workflow_version_id,mode,state,authorization_snapshot,idempotency_key,occurred_at,created_at)
+            VALUES('mail',${manyRulesMailboxId},${rule.id}::uuid,${rule.versionId}::uuid,'execute','succeeded','{}',${`${rule.id}-${at}`},${at},${at})`;
+      }
       await db`INSERT INTO workflows.step_outcome(run_id,step_key,source_path,kind,action,mode,state,outcome,execution_generation,effect_output)
         VALUES(${runId}::uuid,'move','["steps",0]','action','mail.move','execute','failed',
           '{"state":"failed","error":{"code":"folder_gone","message":"Folder Invoices is gone","retryable":false,"details":{"input":"step payload"}}}',
@@ -193,6 +220,28 @@ suite("Mail rule retirement", () => {
       expect(statements).toHaveLength(1);
       // the meter keeps a statement's first 120 characters
       expect(statements[0]).toStartWith("SELECT COALESCE(names.name, workflow.name) AS name");
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("more rules than shown: the first 50 in their old order, each with its newest run or none, and the total, in one statement", async () => {
+    const page = withOneAccessRead(manager);
+    await requireMailboxAccess(page, manyRulesMailboxId, "read");
+    const meter = await meterSql();
+    try {
+      let result: Awaited<ReturnType<typeof readRetiredRules>> | undefined;
+      const statements = await meter.during(async () => {
+        result = await readRetiredRules(page, manyRulesMailboxId);
+      });
+      expect(statements).toHaveLength(1);
+      if (!result?.ok || !result.data) throw new Error("Missing retired rules");
+      expect(result.data.total).toBe(52);
+      expect(result.data.items.map((rule) => rule.name)).toEqual(manyRules.slice(0, 50).map((rule) => rule.name));
+      expect(result.data.items[0]?.lastRunAt).toMatch(/^2026-10-02 09:30:00/);
+      expect(result.data.items[1]?.lastRunAt).toBeNull();
+      expect(result.data.items[49]?.lastRunAt).toMatch(/^2026-10-02 09:30:00/);
+      expect(result.data.items.filter((rule) => rule.lastRunAt === null)).toHaveLength(48);
     } finally {
       await meter.close();
     }
