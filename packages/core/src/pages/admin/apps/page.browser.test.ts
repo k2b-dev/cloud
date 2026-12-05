@@ -249,6 +249,11 @@ test("routes keep the five windows and say which prefix the router sends elsewhe
     await page.locator('main [data-k2-part="Pane"][data-detail] tbody tr').filter({ hasText: "fehlt im Router" }).innerText(),
   ).toContain("/caldav");
   expect(await notice("/caldav erklärt Spaces, der Router leitet es an Dateien weiter.").count()).toBe(1);
+  // the links out of the view end it and draw no line below
+  for (const width of [1440, 390]) {
+    await open("?app=grids&view=routes", width);
+    expect({ width, trailing: await trailingLines(page) }).toEqual({ width, trailing: [] });
+  }
 }, 20_000);
 
 test("key states: a running app without a key starts with its environment, and its way out opens Create key", async () => {
