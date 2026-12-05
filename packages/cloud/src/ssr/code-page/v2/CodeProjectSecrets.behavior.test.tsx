@@ -122,7 +122,12 @@ test.skipIf(isServer)("Add secret opens a v2 dialog that sends the value once an
     ok: false,
     error: { code: "BAD_INPUT", message: "Fixture refusal", status: 400 },
   });
-  const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ version: 1, allowed: true }));
+  // a fresh allowed answer for the first check and for a repeated one, so a repeat could write if a value were kept
+  const allowed = () => Response.json({ version: 1, allowed: true });
+  const fetchSpy = spyOn(globalThis, "fetch")
+    .mockResolvedValue(allowed())
+    .mockResolvedValueOnce(allowed())
+    .mockResolvedValueOnce(allowed());
   const mutations = recordMutations();
   const page = mount("secrets-empty");
   try {
@@ -160,9 +165,10 @@ test.skipIf(isServer)("Add secret opens a v2 dialog that sends the value once an
     expect(page.field("Value").value).toBe("");
     expect(page.dom.document.body.innerHTML).not.toContain(privateValue);
     expect(page.dom.window.location.href).not.toContain(privateValue);
-    // Nothing kept the value for a repeat: repeating every call sends no second value.
+    // Nothing kept the value for a repeat: repeating every call checks and sends nothing again.
     await mutations.repeatAll();
     expect(invoke).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
     // v2 controls only: no v1 dialog or text input took part.
     expect(page.dom.document.querySelector(".k2b-dialog, .k2b-text-input, .cloud-code__secret-form")).toBeNull();
   } finally {
@@ -275,9 +281,15 @@ test.skipIf(isServer)("Change URL shows the old and the new binding, writes it w
   const navigate = spyOn(nav, "documentNavigate").mockImplementation(() => {});
   const invoke = spyOn(client, "invokeCapabilityWithDataSchema").mockResolvedValue({ ok: true, data: { data: {} } });
   // the destination check answers first, then the submission of the next version
+  // the destination check answers first, then the submission of the next version; fresh answers again for a repeat
+  const allowed = () => Response.json({ version: 1, allowed: true });
+  const submitted = () => Response.json({ submission: { version: { number: 5 } } });
   const fetchSpy = spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(Response.json({ version: 1, allowed: true }))
-    .mockResolvedValueOnce(Response.json({ submission: { version: { number: 5 } } }));
+    .mockResolvedValue(allowed())
+    .mockResolvedValueOnce(allowed())
+    .mockResolvedValueOnce(submitted())
+    .mockResolvedValueOnce(allowed())
+    .mockResolvedValueOnce(submitted());
   const mutations = recordMutations();
   const page = mount("secrets");
   try {
@@ -310,6 +322,7 @@ test.skipIf(isServer)("Change URL shows the old and the new binding, writes it w
     expect(String(navigate.mock.calls[0]![0])).toContain("secret=BUCHHALTUNG_TOKEN&notice=submitted");
     await mutations.repeatAll();
     expect(invoke).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   } finally {
     mutations.restore();
     invoke.mockRestore();
