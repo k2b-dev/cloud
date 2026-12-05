@@ -630,13 +630,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           }}
         </For>
       </div>
-      <div class="sq-acc">
-        <b>
-          <Icon name="eye" />
-          {t().readOnlyTitle}
-        </b>
-        {t().readOnlyText({ base: props.data.baseName, tables: props.data.tables.length })}
-      </div>
     </div>
   );
 
