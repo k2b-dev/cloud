@@ -87,6 +87,9 @@ export const ExpiredRecordSchema = ReviewedRecordSchema.extend({
   deletedAt: Stamp,
   eligibleAt: Stamp,
   held: z.boolean(),
+  /** The table's label and the draft's name, as the trash names it (its first text or number with a value, else the table's record word and its id). */
+  tableLabel: z.string(),
+  title: z.string(),
 });
 export type ExpiredRecord = z.infer<typeof ExpiredRecordSchema>;
 /** Same maximum selection as physical purge/backup cleanup; each item still rechecks its guard. */

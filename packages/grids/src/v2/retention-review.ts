@@ -72,25 +72,37 @@ export async function listExpiredRecords(
       FROM grids.v2_retention_policies p WHERE p.base_id=${base}::uuid AND p.table_id=ANY(${[...identities.values()]}::uuid[])
         AND p.minimum_days IS NOT NULL`;
     const at = after?.at ?? new Date().toISOString();
+    // A draft is named as the trash names it: by its table's first text or number field that holds a value. The
+    // paths are read in the same query, so a page needs no read per record; field names are schema identifiers.
+    const tables = new Map(engine.schema.tables.map((table) => [identities.get(table.name), table]));
     const scope = policies.map((policy) => ({
       tableId: policy.table_id,
       days: policy.minimum_days,
       cutoff: new Date(Date.parse(at) - policy.minimum_days * DAY_MS).toISOString(),
       held: policy.held,
+      titles: (tables.get(policy.table_id)?.fields ?? [])
+        .filter((field) => field.type === "text" || field.type === "sequence")
+        .map((field) => `$."${field.name}"`),
     }));
     // Metadata only: a thousand references fit the existing query-byte budget even when record bodies are large.
     const rows = await engine.store.query(
       `WITH policies AS (SELECT
         json_extract(value,'$.tableId') AS table_id, json_extract(value,'$.cutoff') AS cutoff,
-        json_extract(value,'$.days') AS days, json_extract(value,'$.held') AS held FROM json_each(?))
-      SELECT d.table_name,t.id AS table_id,d.row_id,d.revision,d.deletion_id,d.deleted_at,p.days,p.held
+        json_extract(value,'$.days') AS days, json_extract(value,'$.held') AS held,
+        json_extract(value,'$.titles') AS titles FROM json_each(?))
+      SELECT d.table_name,t.id AS table_id,d.row_id,d.revision,d.deletion_id,d.deleted_at,p.days,p.held,
+        (SELECT json_extract(d.record,n.value) FROM json_each(p.titles) n
+          WHERE json_type(d.record,n.value) IN ('integer','real') OR json_extract(d.record,n.value)<>''
+          ORDER BY n.key LIMIT 1) AS title
       FROM grids_trash d JOIN grids_table_lifetimes t ON t.name=d.table_name AND t.last_audit_id IS NULL
       JOIN policies p ON p.table_id=t.id WHERE d.deleted_at<=p.cutoff
         AND (d.table_name,d.row_id)>(?,?) ORDER BY d.table_name,d.row_id LIMIT ?`,
       [JSON.stringify(scope), after?.table ?? "", after?.record ?? 0, parsed.data.limit + 1],
     );
-    const entries = rows.slice(0, parsed.data.limit).map(
-      (row): ExpiredRecord => ({
+    const entries = rows.slice(0, parsed.data.limit).map((row): ExpiredRecord => {
+      const table = tables.get(String(row.table_id));
+      const label = table?.label ?? String(row.table_name);
+      return {
         table: String(row.table_name),
         tableId: String(row.table_id),
         recordId: String(row.row_id),
@@ -99,8 +111,10 @@ export async function listExpiredRecords(
         deletedAt: String(row.deleted_at),
         eligibleAt: new Date(Date.parse(String(row.deleted_at)) + Number(row.days) * DAY_MS).toISOString(),
         held: Boolean(row.held),
-      }),
-    );
+        tableLabel: label,
+        title: row.title === null || row.title === undefined ? `${table?.record ?? label} ${row.row_id}` : String(row.title),
+      };
+    });
     const last = entries.at(-1);
     return ok({
       generation: directory.generation,

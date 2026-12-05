@@ -842,7 +842,7 @@ describe("Grids v2 retention foundations", () => {
     try {
       const id = await fixture();
       for (const table of ["entry", "other", "third"]) {
-        const made = await createRecord(id, table, { body: "Expired draft" }, caller);
+        const made = await createRecord(id, table, table === "other" ? { body: "" } : { body: "Expired draft" }, caller);
         if (!made.ok) throw new Error(made.error.message);
         expect((await deleteRecord(id, table, String(made.data.record.id), { revision: 0 }, caller)).ok).toBe(true);
       }
@@ -856,12 +856,23 @@ describe("Grids v2 retention foundations", () => {
         const response = await request(`${path}?limit=1`);
         expect(response.status).toBe(200);
         const a = ReviewPage.parse(await response.json());
-        expect(a.entries).toMatchObject([{ table: "entry", recordId: "1", held: true, eligibleAt: "2026-12-02T12:00:00.000Z" }]);
+        // named as the trash names a draft: its first text with a value, from the same read
+        expect(a.entries).toMatchObject([
+          {
+            table: "entry",
+            recordId: "1",
+            held: true,
+            eligibleAt: "2026-12-02T12:00:00.000Z",
+            tableLabel: "entry",
+            title: "Expired draft",
+          },
+        ]);
         expect(a.next).not.toBeNull();
         // A later clock cannot pull a newly expired entry into the middle of this traversal.
         setSystemTime(new Date("2026-12-03T12:00:00Z"));
         const b = ReviewPage.parse(await (await request(`${path}?limit=1&after=${a.next}`)).json());
-        expect(b.entries).toMatchObject([{ table: "other", recordId: "1", held: true }]);
+        // a draft without words takes its table's word and its id, as in the trash
+        expect(b.entries).toMatchObject([{ table: "other", recordId: "1", held: true, title: "other 1" }]);
         expect(b.next).toBeNull();
         expect((await request(`${path}?after=invalid`)).status).toBe(400);
         const other = await fixture();
