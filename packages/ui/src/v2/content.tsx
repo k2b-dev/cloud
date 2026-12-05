@@ -2565,11 +2565,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const sizeOf = (px: number | undefined) => (px === undefined ? undefined : { width: `${px}px` });
   // with a column that takes the rest (the one marked `rest`, else the last one of a small table): every width together,
   // the rest's own as its least, is the table's least, so a place narrower than that scrolls sideways instead of
-  // squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0)
-  const least = () =>
+  // squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0); in a narrow pane the columns that
+  // `drop` leave, and their widths with them
+  const leastOf = (narrow: boolean) =>
     restIndex() < 0 && (grid() || !sized())
       ? undefined
-      : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), (selection() ? 44 : 0) + (props.menu ? ROW_MENU_PX : 0))}px`;
+      : `${props.columns.reduce(
+          (sum, column, index) => sum + (narrow && column.drop ? 0 : (columnWidth(index) ?? 0)),
+          (selection() ? 44 : 0) + (props.menu ? ROW_MENU_PX : 0),
+        )}px`;
+  const least = () => leastOf(false);
+  const leastNarrow = () => (props.columns.some((column) => column.drop) ? leastOf(true) : undefined);
   // The sticky first data column stands after the box column (44 px).
   const stickyLeft = () => (selection() ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
@@ -2772,7 +2778,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           // a column that leads with the thing's mark makes every row 44 px, as the mockup's lists
           data-marks={props.columns.some((column) => column.mark) ? "" : undefined}
           data-rest={least() ? "" : undefined}
-          style={custom({ "--k2-table-least": least() })}
+          style={custom({ "--k2-table-least": least(), "--k2-table-least-narrow": leastNarrow() })}
           aria-label={props.label}
           aria-busy={loading() ? "true" : undefined}
           aria-rowcount={virtualized() ? (continuation()?.hasMore() || morePositions().length > 0 ? -1 : items().length + 1) : undefined}
@@ -2808,6 +2814,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 {(column, index) => (
                   <col
                     {...(dragWidth(index()) ? widthCookieAttrs(props.persist, index()) : {})}
+                    // a column that drops leaves its width too, so the cells after it keep theirs
+                    data-drop={column.drop ? "" : undefined}
                     style={
                       index() === restIndex()
                         ? undefined
