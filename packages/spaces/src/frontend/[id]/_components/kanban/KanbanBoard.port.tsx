@@ -1122,7 +1122,7 @@ export default function KanbanBoard(props: Props) {
         locale: locale(),
       }),
     onSuccess: (result) => {
-      showWormholeTransferToast(result, locale());
+      showWormholeTransferToast(result, toast, locale());
       refreshBoard(t.transferRefreshFailed);
       if (selectedItemId() === result.item.id) {
         requestSpacesRouteNavigation(props.baseUrl, { scroll: "preserve" });
@@ -1192,12 +1192,7 @@ export default function KanbanBoard(props: Props) {
       setOptimisticBuckets(null);
       refreshWorkspace(t.listRefreshFailed);
       if (context)
-        confirmCompletion(
-          { spaceId: props.spaceId, previous: context.item, changed, currentUserId: props.currentUserId },
-          t,
-          undefined,
-          toast,
-        );
+        confirmCompletion({ spaceId: props.spaceId, previous: context.item, changed, currentUserId: props.currentUserId }, t, toast);
     },
     onError: (error, context) =>
       retryToast(error.message, () => context && completeCardMutation.mutate({ ...context, item: currentCard(context.item) })),

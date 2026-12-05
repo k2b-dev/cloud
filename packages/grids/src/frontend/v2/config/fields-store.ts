@@ -100,6 +100,8 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
     if (code === "BASE_RESTORING") return { ok: false, reason: t().baseRestoring, retry: true };
     if (code === "PURGE_HELD") return { ok: false, reason: held };
     if (code === "BASE_BACKUP_CAPACITY") return { ok: false, reason: t().backupCapacity };
+    if (code === "SCHEMA_REFERENCE") return { ok: false, reason: t().referenceTargetMissing };
+    if (code === "SCHEMA_TRASH_SCHEMA") return { ok: false, reason: t().referenceTargetTrashed };
     return { ok: false, reason: refusal(response) };
   };
   const refusal = (response: { status: number }) => {
@@ -129,6 +131,8 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
           return { ok: false, reason: t().issue({ code: issue.code, field: name }) };
         }
         if (!preview) return { ok: false, reason: t().changeFailed };
+        if (preview.trashReferences.some((entry) => entry.records > 0)) return { ok: false, reason: t().referenceTargetTrashed };
+        if (preview.references.some((entry) => entry.missing > 0)) return { ok: false, reason: t().referenceTargetMissing };
         const rows = preview.violations.reduce((sum, entry) => sum + entry.rows, 0);
         if (rows > 0) return { ok: false, reason: t().rowsBreak({ count: number(rows) }) };
         const repeat = preview.duplicates[0];

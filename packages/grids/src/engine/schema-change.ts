@@ -23,11 +23,9 @@ import { beginTableLifetime } from "./table-lifetimes";
 import { uniqueRuleDuplicates } from "./unique-rules";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
+const literal = (value: string) => `'${value.replace(/'/g, "''")}'`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
 const ACTOR = "(SELECT actor FROM grids_context WHERE id = 1)";
-/** applySchema opens/closes context, inserts/rechecks the migration, and writes the schema. */
-const SCHEMA_FIXED_STATEMENTS = 5;
-const MAX_STATEMENTS = SQL_TRANSACTION_STATEMENTS - SCHEMA_FIXED_STATEMENTS;
 
 /** What one schema change does, table by table. */
 export type SchemaStep =
@@ -46,6 +44,10 @@ export type SchemaPreview = {
   blocked: { table: string; field?: string; finalised: number }[];
   /** Tables must keep their trash until it has been restored or explicitly purged. */
   trashed: { table: string; records: number }[];
+  /** Retargeted references still held by trashed records block the change. */
+  trashReferences: { table: string; field: string; records: number }[];
+  /** Existing IDs absent from a retargeted reference’s new table. */
+  references: { table: string; field: string; target: string; missing: number }[];
   /** A text field that becomes a number: how many values convert, and the first that do not. */
   conversions: {
     table: string;
@@ -69,6 +71,7 @@ type Plan = {
   touches: { table: string; field?: string }[];
   /** Type changes text → number. */
   retypes: { table: string; field: string; to: Extract<Field, { type: "integer" | "decimal" }> }[];
+  retargets: { table: string; field: string; target: string }[];
   /** Tables whose rows are rechecked against the new rules. */
   recheck: Table[];
   statements: Statement[];
@@ -122,6 +125,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   const retypes: Plan["retypes"] = [];
   const recheck: Table[] = [];
   const structural = new Set<string>();
+  const retargets: Plan["retargets"] = [];
   const ddl: Statement[] = [];
   const refsumFills: Statement[] = [];
   const backfill: Statement[] = [];
@@ -238,6 +242,22 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         if (places !== null) throw new GridsDbError(`changing the places of ${fname}${places} is not available yet`, "schema");
         if (computed(t, f) && !sameShape({ ...prev, label: undefined }, { ...f, label: undefined }))
           throw new GridsDbError(`changing how ${fname} is computed is not available yet`, "schema");
+        if (prev.type === "reference" && f.type === "reference" && prev.table !== f.table) {
+          checkTypeChangeCapacity(old, columns);
+          structural.add(name);
+          retargets.push({ table: name, field: fname, target: f.table });
+          touches.push({ table: name, field: fname });
+          destructive = true;
+          // Swap the column, not the table: inbound references keep their target. Deferred foreign keys
+          // validate every copied ID against the new target at commit; no value is silently cleared.
+          const temporary = "grids_reference_swap";
+          ddl.push(
+            { sql: `ALTER TABLE ${T} ADD COLUMN ${columnDef({ ...f, name: temporary }, t)}` },
+            { sql: `UPDATE ${T} SET ${q(temporary)} = ${q(fname)}` },
+            { sql: `ALTER TABLE ${T} DROP COLUMN ${q(fname)}` },
+            { sql: `ALTER TABLE ${T} RENAME COLUMN ${q(temporary)} TO ${q(fname)}` },
+          );
+        }
         // A removed list column loses data like a removed field: a backup first, and finalised lists block it.
         if (removedColumns(prev, f).length) {
           destructive = true;
@@ -282,8 +302,11 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
     const indexName = (sql: string) => /INDEX "([^"]+)"/.exec(sql)![1]!;
     const indexesBefore = new Map((old ? tableIndexes(old) : []).map((sql) => [indexName(sql), sql]));
     const indexesAfter = new Map((now ? tableIndexes(now) : []).map((sql) => [indexName(sql), sql]));
-    for (const [index, sql] of indexesBefore) if (indexesAfter.get(index) !== sql && now) drops.push({ sql: `DROP INDEX ${q(index)}` });
-    for (const [index, sql] of indexesAfter) if (indexesBefore.get(index) !== sql) indexes.push({ sql });
+    // Only indexes naming a swapped column must step aside for DROP COLUMN.
+    const swapped = (sql: string) => retargets.some((r) => r.table === name && sql.slice(sql.indexOf(" (")).includes(q(r.field)));
+    for (const [index, sql] of indexesBefore)
+      if ((swapped(sql) || indexesAfter.get(index) !== sql) && now) drops.push({ sql: `DROP INDEX ${q(index)}` });
+    for (const [index, sql] of indexesAfter) if (swapped(sql) || indexesBefore.get(index) !== sql) indexes.push({ sql });
     const searchBefore = old ? searchDdl(old) : null;
     const searchAfter = now ? searchDdl(now) : null;
     const searchChanged =
@@ -298,9 +321,12 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   }
   // Keep refsum fills ahead of other backfills, as when they ran within the DDL phase.
   const statements = [...drops, ...ddl, ...refsumFills, ...backfill, ...searches, ...indexes, ...triggers];
-  if (statements.length > MAX_STATEMENTS) throw new GridsDbError("too many changes for one step; save them in parts", "schema");
   checkSchemaStatements(statements);
-  return { next, steps, destructive, touches, retypes, recheck, statements };
+  const plan = { next, steps, destructive, touches, retypes, retargets, recheck, statements };
+  const scaffold = schemaScaffold(plan);
+  if (statements.length + scaffold.before.length + scaffold.after.length > SQL_TRANSACTION_STATEMENTS)
+    throw new GridsDbError("too many changes for one step; save them in parts", "schema");
+  return plan;
 }
 
 const sequenceRow = (t: Table): Statement => {
@@ -425,6 +451,20 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema, sign
       const [row] = await ask("SELECT count(*) AS n FROM grids_trash WHERE table_name = ?", [step.table]);
       if (Number(row!.n)) trashed.push({ table: step.table, records: Number(row!.n) });
     }
+  const trashReferences: SchemaPreview["trashReferences"] = [];
+  const references: SchemaPreview["references"] = [];
+  for (const ref of plan.retargets) {
+    const [trash] = await ask("SELECT count(*) AS n FROM grids_trash WHERE table_name = ? AND json_extract(record, ?) IS NOT NULL", [
+      ref.table,
+      `$.${ref.field}`,
+    ]);
+    if (Number(trash!.n)) trashReferences.push({ table: ref.table, field: ref.field, records: Number(trash!.n) });
+    const exists = base.schema.tables.some((t) => t.name === ref.target);
+    const [missing] = await ask(
+      `SELECT count(*) AS n FROM ${q(ref.table)} r WHERE r.${q(ref.field)} IS NOT NULL${exists ? ` AND NOT EXISTS (SELECT 1 FROM ${q(ref.target)} target WHERE target.id = r.${q(ref.field)})` : ""}`,
+    );
+    if (Number(missing!.n)) references.push({ ...ref, missing: Number(missing!.n) });
+  }
   for (const { touch, sql } of finalisedTouches(base.schema, plan)) {
     const [row] = await ask(`SELECT ${sql} AS n`);
     if ((row!.n as number) > 0) blocked.push({ ...touch, finalised: row!.n as number });
@@ -487,7 +527,10 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema, sign
           violations.push({ table: t.name, rows: count!.n as number, ids: sample });
         }
       }
-      if (f.type === "text" && f.unique && prev?.type === "text" && !prev.unique) {
+      if (
+        (f.type === "text" && f.unique && prev?.type === "text" && !prev.unique) ||
+        (f.type === "reference" && f.table === t.name && prev?.type === "reference" && prev.table !== t.name)
+      ) {
         const [row] = await ask(`SELECT count(*) - count(DISTINCT ${q(f.name)}) AS n FROM ${q(t.name)} WHERE ${q(f.name)} IS NOT NULL`);
         if ((row!.n as number) > 0) duplicates.push({ table: t.name, field: f.name, values: row!.n as number });
       }
@@ -499,6 +542,8 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema, sign
     destructive: plan.destructive,
     blocked,
     trashed,
+    trashReferences,
+    references,
     conversions,
     violations,
     duplicates,
@@ -507,13 +552,42 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema, sign
 
 /** Preserve the engine's actionable refusals before asking a retention guard about content loss. */
 export function assertSchemaPreview(preview: SchemaPreview, opts: { clearFailing?: boolean } = {}): void {
-  if (preview.trashed.length)
-    throw new GridsDbError("Restore or permanently delete this table's trashed records before removing it.", "trash_schema");
+  if (preview.trashed.length || preview.trashReferences.length)
+    throw new GridsDbError("Restore or remove affected trashed records before changing this schema.", "trash_schema");
+  if (preview.references.length) throw new GridsDbError("existing references are absent from the new target", "reference");
   if (preview.blocked.length) throw new GridsDbError("finalised records hold values this change would touch", "blocked");
   if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
     throw new GridsDbError("values cannot be converted", "conversion");
   if (preview.violations.length) throw new GridsDbError("records would break the new rules", "schema_rows");
   if (preview.duplicates.length) throw new GridsDbError("values repeat in a field or combination of fields that becomes unique", "unique");
+}
+
+type SchemaWrite = (context: { actor: Actor; at: string; migration: Statement; rows: string }) => Statement;
+
+/** Planning counts the same scaffold that apply uses, including the temporary retarget guard. */
+function schemaScaffold(plan: Pick<Plan, "next" | "retargets">): { before: SchemaWrite[]; after: SchemaWrite[] } {
+  const before: SchemaWrite[] = [
+    ({ actor, at }) => ({ sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, at] }),
+    ({ migration }) => migration,
+  ];
+  if (plan.retargets.length) {
+    // Refuse a trash write after preview in the same writer transaction as the schema change.
+    before.unshift(() => ({
+      sql: `CREATE TRIGGER grids_retarget_trash BEFORE INSERT ON grids_migrations WHEN ${either(plan.retargets.map((r) => `EXISTS (SELECT 1 FROM grids_trash WHERE table_name = ${literal(r.table)} AND json_extract(record, ${literal(`$.${r.field}`)}) IS NOT NULL)`))} BEGIN SELECT RAISE(ABORT, 'grids:trash_schema'); END`,
+    }));
+    before.push(() => ({ sql: "DROP TRIGGER grids_retarget_trash" }));
+  }
+  return {
+    before,
+    after: [
+      () => ({ sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] }),
+      ({ rows }) => ({
+        sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows}) WHERE version = ?`,
+        params: [plan.next.version],
+      }),
+      () => ({ sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" }),
+    ],
+  };
 }
 
 /**
@@ -571,16 +645,12 @@ export async function applySchema(
     sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised}, 'failed', ${failed})))`,
     params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report(reservedBackup)],
   };
+  const scaffold = schemaScaffold(plan);
+  const context = { actor, at: new Date().toISOString(), migration, rows };
   const statements: Statement[] = [
-    { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
-    migration,
+    ...scaffold.before.map((write) => write(context)),
     ...plan.statements,
-    { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] },
-    {
-      sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows}) WHERE version = ?`,
-      params: [plan.next.version],
-    },
-    { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+    ...scaffold.after.map((write) => write(context)),
   ];
   checkSchemaTransaction(statements);
   // The previous backup stays until commit; a failed change never takes its last backup away.
