@@ -16,7 +16,11 @@ export const PROFILE = {
 const MAX_PENDING = Math.ceil(PROFILE.deadlineMs / PROFILE.intervalMs);
 const ROOT = resolve(import.meta.dir, "..");
 const REPORT = join(ROOT, "gateway-load-report.json");
-const MIRROR = "ghcr.io/k2b-dev/mirror/";
+const INFRA_IMAGES = {
+  postgres: "ghcr.io/k2b-dev/mirror/postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24",
+  valkey: "ghcr.io/k2b-dev/mirror/valkey/valkey:8-alpine@sha256:081c2f5cb575efc901aa80ff9cdbd1ec6a301682fd35e1ebb4b0990a4a4a8507",
+  nats: "ghcr.io/k2b-dev/mirror/nats:2.14.3-alpine@sha256:c11af972c99ae542de8925e6a7d9c533aa1eb039660420d2074beed6089b3bf0",
+};
 const HOST = "cloud.gateway-load.test";
 
 function check(value: unknown, message: string): asserts value {
@@ -149,7 +153,7 @@ export const runComparison = async () => {
       "POSTGRES_PASSWORD=test",
       "--env",
       "POSTGRES_DB=gateway_load_test",
-      `${MIRROR}postgres:17-alpine`,
+      INFRA_IMAGES.postgres,
       "-c",
       "fsync=off",
       "-c",
@@ -157,8 +161,8 @@ export const runComparison = async () => {
       "-c",
       "full_page_writes=off",
     ]);
-    await start(`${prefix}-cache`, network, ["--network-alias", "cache", `${MIRROR}valkey/valkey:8-alpine`]);
-    await start(`${prefix}-bus`, network, ["--network-alias", "bus", `${MIRROR}nats:2.14.3-alpine`, "-js"]);
+    await start(`${prefix}-cache`, network, ["--network-alias", "cache", INFRA_IMAGES.valkey]);
+    await start(`${prefix}-bus`, network, ["--network-alias", "bus", INFRA_IMAGES.nats, "-js"]);
     let serial = 0;
     const core = async () => {
       const number = serial++;

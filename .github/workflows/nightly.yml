@@ -500,12 +500,12 @@ jobs:
           docker run --detach --name gateway-load-gate-pg --publish 127.0.0.1:5432:5432 \
             --tmpfs /var/lib/postgresql/data:rw,size=1g \
             --env POSTGRES_USER=test --env POSTGRES_PASSWORD=test --env POSTGRES_DB=gateway_load_gate_test \
-            ghcr.io/k2b-dev/mirror/postgres:17-alpine
+            ghcr.io/k2b-dev/mirror/postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
           docker run --detach --name gateway-load-gate-nats --publish 127.0.0.1:4222:4222 \
             --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" \
-            ghcr.io/k2b-dev/mirror/nats:2.14.3-alpine --config /etc/nats.conf
+            ghcr.io/k2b-dev/mirror/nats:2.14.3-alpine@sha256:c11af972c99ae542de8925e6a7d9c533aa1eb039660420d2074beed6089b3bf0 --config /etc/nats.conf
           docker run --detach --name gateway-load-gate-valkey --publish 127.0.0.1:6379:6379 \
-            ghcr.io/k2b-dev/mirror/valkey/valkey:8-alpine
+            ghcr.io/k2b-dev/mirror/valkey/valkey:8-alpine@sha256:081c2f5cb575efc901aa80ff9cdbd1ec6a301682fd35e1ebb4b0990a4a4a8507
           timeout 60s bash -c 'until docker exec gateway-load-gate-pg pg_isready -U test -d gateway_load_gate_test; do sleep 1; done'
       - name: Compare immutable release and main images, including five replica swaps
         run: bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
