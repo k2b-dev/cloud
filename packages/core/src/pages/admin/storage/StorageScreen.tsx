@@ -322,7 +322,7 @@ const BucketView = (props: {
         <Facts
           items={[
             { label: t().server, value: storageBucketServer(t(), bucket(), props.base) },
-            { label: t().region, value: (bucket().access === "inherit" ? props.base?.region : bucket().region) ?? "" },
+            { label: t().regionFact, value: (bucket().access === "inherit" ? props.base?.region : bucket().region) ?? "" },
             { label: t().s3Bucket, value: bucket().bucket },
             { label: t().keys, value: storageKeysLabel(t(), bucket(), true) },
             { label: t().id, value: bucket().id, mono: true, copy: bucket().id },

@@ -144,7 +144,8 @@ test("a missing class offers Choose model at its row, which opens the class", as
   expect(new URL((await choose.getAttribute("href")) ?? "", fixture.url).searchParams.get("slot")).toBe("maximum");
   await choose.click();
   await page.waitForURL((url) => url.searchParams.get("slot") === "maximum");
-  await main().getByRole("heading", { name: "Assignment" }).first().waitFor();
+  // the open class offers its model choice where its value stands (the link carries no fixture locale, so no words)
+  await chooser().waitFor();
   // a class with a model offers no such way: its model stands there
   expect(await classRow("Fast").getByRole("link", { name: "Choose model" }).count()).toBe(0);
   expect(errors).toEqual([]);
