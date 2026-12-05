@@ -507,8 +507,8 @@ describe("grids schema migration", () => {
         // and transactional event-batch counts add explicit owners without replacing the lightweight live rows. The Grids
         // v2 directory adds its bases, grants and durable record-purge intents; transfers add owner dispatch, jobs and chunks.
         // Retention adds policies and preservation history; file capabilities add short-lived metadata/receipts.
-        // A v2 base's own data lives in rsql.
-        expect(row?.tableCount).toBe(67);
+        // The SQL console adds each person's saved queries and last runs. A v2 base's own data lives in rsql.
+        expect(row?.tableCount).toBe(69);
         const [fileUploads] = await database<{ primaryKey: string; expiry: string }[]>`SELECT
           (SELECT pg_get_constraintdef(oid) FROM pg_constraint
             WHERE conrelid='grids.v2_file_uploads'::regclass AND contype='p') AS "primaryKey",
