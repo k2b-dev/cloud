@@ -105,8 +105,6 @@ export const sqlMessages = i18n.define({
       readOnly: "Read only",
       resultTable: "Result",
       place: ({ line, column }: { line: number; column: number }) => `Line ${line}, character ${column}`,
-      completions: ({ table }: { table: string | null }) => (table ? `Fields of ${table}` : "Tables and fields"),
-      completionKeys: "↵ insert · Esc close",
       // result
       rows: rowsEn,
       // the words after the count of rows, which stands bold before them
@@ -191,8 +189,6 @@ export const sqlMessages = i18n.define({
       readOnly: "Nur lesen",
       resultTable: "Ergebnis",
       place: ({ line, column }: { line: number; column: number }) => `Zeile ${line}, Zeichen ${column}`,
-      completions: ({ table }: { table: string | null }) => (table ? `Felder von ${table}` : "Tabellen und Felder"),
-      completionKeys: "↵ einsetzen · Esc schließen",
       rows: rowsDe,
       resultMeta: ({ rows, ms, bytes }: { rows: number; ms: number; bytes: number }) =>
         `${rows === 1 ? "Zeile" : "Zeilen"} · ${ms.toLocaleString("de")} ms · ${sizeOf(bytes, "de")}`,

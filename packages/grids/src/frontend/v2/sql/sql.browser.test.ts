@@ -96,6 +96,14 @@ describe("Grids v2 SQL console", () => {
       });
       try {
         expect(await editor(tab).inputValue()).toStartWith("-- Offene Rechnungen");
+        // the query reads in the mono face, its words and its line numbers too, as the mockup draws it
+        const faces = await tab.evaluate(() =>
+          [".k2-codefield-num", ".k2-codefield-text", '.k2-codefield-token[data-kind="keyword"]'].map(
+            (part) => getComputedStyle(document.querySelector(`.sq-ed ${part}`)!).fontFamily,
+          ),
+        );
+        // the first face of each list, without the quotes only Chromium writes
+        expect(faces.map((face) => face.split(",")[0]!.replaceAll('"', ""))).toEqual(["Geist Mono", "Geist Mono", "Geist Mono"]);
         expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
         expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
         expect(calls).toEqual([]);
@@ -145,8 +153,9 @@ describe("Grids v2 SQL console", () => {
       await editor(tab).press("ControlOrMeta+Enter");
       const alert = tab.locator(".sq-err");
       expect(await alert.innerText()).toContain("Zeile 3, Zeichen 27: Die Tabelle „kunde“ gibt es nicht.");
-      expect(await tab.locator(".sq-ed .sq-row.err").getAttribute("data-n")).toBe("3");
-      expect(await tab.locator(".sq-ed .squig").innerText()).toBe("kunde");
+      // the field marks the line's number and puts a wavy line under the word
+      expect(await tab.locator(".sq-ed [data-marked]").innerText()).toBe("3");
+      expect(await tab.locator(".sq-ed [data-mistake]").innerText()).toBe("kunde");
       await shoot(tab, "sql-error-1440");
       await alert.getByRole("button", { name: "Einsetzen", exact: true }).click();
       expect(await editor(tab).inputValue()).toContain("JOIN kunden AS k");

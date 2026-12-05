@@ -16,7 +16,7 @@ import {
   type SqlRun,
   type SqlTableInfo,
 } from "./model";
-import SqlEditor from "./SqlEditor.port";
+import SqlEditor, { type SqlEditorHandle } from "./SqlEditor.port";
 
 export type Side = "tables" | "saved" | "history";
 
@@ -87,7 +87,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [renamed, setRenamed] = createSignal("");
   const [now, setNow] = createSignal(Date.now());
-  let area: HTMLTextAreaElement | undefined;
+  let editor: SqlEditorHandle | undefined;
   let running: AbortController | undefined;
 
   const open = createMemo(() => saved().find((item) => item.id === openId()) ?? null);
@@ -249,29 +249,16 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     remember(id);
   };
 
+  // a name from the side goes in where the caret stands, as if it were typed
   const insertName = (word: string) => {
-    const at = area?.selectionStart ?? text().length;
-    const end = area?.selectionEnd ?? at;
-    setText(`${text().slice(0, at)}${word}${text().slice(end)}`);
     props.onPhoneSide(null);
-    queueMicrotask(() => {
-      area?.focus();
-      area?.setSelectionRange(at + word.length, at + word.length);
-    });
-  };
-
-  const goTo = (line: number, column: number) => {
-    const lines = text().split("\n");
-    const start = lines.slice(0, line - 1).reduce((sum, one) => sum + one.length + 1, 0);
-    const offset = start + [...(lines[line - 1] ?? "")].slice(0, column - 1).join("").length;
-    area?.focus();
-    area?.setSelectionRange(offset, offset);
-    return offset;
+    editor?.insert(word);
   };
 
   const useSuggestion = (p: { line?: number; column?: number; name?: string; suggestion?: string }) => {
     if (!p.line || !p.column || !p.name || !p.suggestion) return;
-    const offset = goTo(p.line, p.column);
+    const offset = editor?.goTo(p.line, p.column);
+    if (offset === undefined) return;
     const word = text().slice(offset, offset + p.name.length);
     if (word.toLowerCase() !== p.name.toLowerCase()) return;
     setText(text().slice(0, offset) + p.suggestion + text().slice(offset + p.name.length));
@@ -464,7 +451,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                         <button
                           type="button"
                           class="lnk sq-wide"
-                          onClick={() => goTo(state().problem.line ?? 1, state().problem.column ?? 1)}
+                          onClick={() => editor?.goTo(state().problem.line ?? 1, state().problem.column ?? 1)}
                         >
                           {t().goTo}
                         </button>
@@ -796,13 +783,11 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           label={t().editor}
           readOnly={t().readOnly}
           place={t().place}
-          completionsTitle={(table) => t().completions({ table })}
-          completionKeys={t().completionKeys}
           typeOf={typeOf}
           tableWord={t().table}
           onRun={() => void run()}
-          ref={(element) => {
-            area = element;
+          ref={(handle) => {
+            editor = handle;
           }}
         />
         <div class="sq-res">{result()}</div>

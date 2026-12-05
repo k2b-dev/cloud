@@ -59,6 +59,25 @@ const csvValue = (value: unknown): string => {
 export const csvOf = (columns: readonly { name: string }[], rows: readonly unknown[][]): string =>
   [columns.map((c) => csvValue(c.name)).join(","), ...rows.map((row) => row.map(csvValue).join(","))].join("\r\n");
 
+/** The offset of a line's start in a text, its lines counted from 1. */
+const lineStart = (text: string, line: number) =>
+  text
+    .split("\n")
+    .slice(0, line - 1)
+    .reduce((sum, one) => sum + one.length + 1, 0);
+
+/** The offset of a place in the text as the server names it: a line and a character, a character one code point. */
+export const offsetOfPlace = (text: string, line: number, column: number): number =>
+  lineStart(text, line) + [...(text.split("\n")[line - 1] ?? "")].slice(0, column - 1).join("").length;
+
+let graphemes: Intl.Segmenter | undefined;
+/** The offset of the caret as the editor names it: a line and a character, an emoji of several code points one. */
+export const offsetOfCaret = (text: string, caret: { line: number; column: number }): number => {
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const before = [...graphemes.segment(text.split("\n")[caret.line - 1] ?? "")].slice(0, caret.column - 1);
+  return lineStart(text, caret.line) + before.reduce((sum, part) => sum + part.segment.length, 0);
+};
+
 /** Where a word starts and ends around `at`, for completion: letters, digits and `_` only. */
 export const wordAt = (text: string, at: number): { start: number; word: string; qualifier: string | null } => {
   let start = at;

@@ -80,188 +80,21 @@
   flex: 1;
 }
 
-/* ── the editor ── */
+/* ── the editor: a CodeField of @k2b/ui (its frame, its numbers, its suggestions), and under it where the caret stands ── */
 .sq-ed {
-  position: relative;
   margin: 0 16px 0 24px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: 10px;
-  background: var(--k2-surface);
-  font-family: var(--k2-font-mono);
-  font-size: 12.5px;
-  line-height: 21px;
   flex: none;
-}
-.sq-ed.focus {
-  border-color: var(--k2-blue);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--k2-blue) 14%, transparent);
-}
-/* the page's type would reach the text area and its drawing as form controls; both keep the editor's figures */
-.sq .sq-ed :is(.code, .sq-input, .sq-probe) {
-  font-family: var(--k2-font-mono);
-  font-size: 12.5px;
-  line-height: 21px;
-}
-.sq-probe {
-  position: absolute;
-  visibility: hidden;
-  white-space: pre;
-  pointer-events: none;
-}
-.sq-lines {
-  padding: 8px 0 8px 38px;
-  max-height: calc(18 * 21px + 16px);
-  overflow: auto;
-}
-/* each drawn line carries its number in the 38px gutter, at the line's start also when the line wraps */
-/* the drawing never takes a pointer: its numbered lines lie above the text area, which takes every click */
-.sq-ed .code {
-  pointer-events: none;
-}
-/* the drawn lines and their words keep the drawing's figures, whatever reaches a span on the page */
-.sq .sq-ed .code :is(.sq-row, .sq-row span) {
-  font: inherit;
-}
-.sq-ed .sq-row {
-  display: block;
-  position: relative;
-  min-height: 21px;
-}
-.sq-ed .sq-row::before {
-  content: attr(data-n);
-  position: absolute;
-  top: 0;
-  left: -38px;
-  width: 38px;
-  box-sizing: border-box;
-  padding-right: 12px;
-  text-align: right;
-  color: var(--k2-n400);
-  user-select: none;
-  font-variant-numeric: tabular-nums;
-}
-.sq-ed .sq-row.err::before {
-  color: var(--k2-bad);
-  font-weight: 500;
-}
-/* the drawn words and the text area lie on each other: the drawing sets the size, the area takes the typing */
-.sq-code {
-  display: grid;
-  min-width: 0;
-}
-.sq-code > * {
-  grid-area: 1 / 1;
-}
-.sq-ed .code {
-  margin: 0;
-  font: inherit;
-  white-space: pre;
-  color: var(--k2-text);
-  padding-right: 12px;
-  min-width: max-content;
-}
-.sq-input {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0 12px 0 0;
-  border: 0;
-  outline: none;
-  resize: none;
-  overflow: hidden;
-  background: transparent;
-  color: transparent;
-  caret-color: var(--k2-text);
-  font: inherit;
-  line-height: inherit;
-  white-space: pre;
-}
-.sq-input::selection {
-  background: color-mix(in srgb, var(--k2-blue) 22%, transparent);
-  color: transparent;
-}
-.sq-ed .k {
-  color: var(--k2-data-blue);
-  font-weight: 500;
-}
-.sq-ed .f {
-  color: var(--k2-data-violet);
-}
-.sq-ed .s {
-  color: var(--k2-data-cyan);
-}
-.sq-ed .n {
-  color: var(--k2-data-orange);
-}
-.sq-ed .c {
-  color: var(--k2-muted);
-}
-.sq-ed .t {
-  color: var(--k2-data-emerald);
-}
-.sq-ed .squig {
-  text-decoration: underline wavy var(--k2-bad);
-  text-underline-offset: 4px;
-  text-decoration-thickness: 1px;
 }
 .sq-ed .foot {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 6px 12px;
-  border-top: var(--k2-hairline-subtle);
-  font-family: var(--k2-font);
+  padding: 6px 2px 0;
   font-size: 12px;
   color: var(--k2-muted);
 }
 .sq-ed .foot .sp {
   flex: 1;
-}
-
-/* the names a word may become, under it */
-.sq-ac {
-  position: absolute;
-  z-index: 4;
-  width: 300px;
-  background: var(--k2-surface);
-  border-radius: 10px;
-  box-shadow: var(--k2-float);
-  padding: 4px;
-  font-family: var(--k2-font);
-  font-size: 13px;
-}
-.sq-ac .o {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 7px;
-  cursor: pointer;
-}
-.sq-ac .o.on {
-  background: var(--k2-app-tint);
-  color: var(--k2-app-text);
-}
-.sq-ac .o .mono {
-  font-family: var(--k2-font-mono);
-  font-size: 12px;
-}
-.sq-ac .o .ty {
-  margin-left: auto;
-  color: var(--k2-muted);
-  font-size: 12px;
-}
-.sq-ac .o > :first-child {
-  color: var(--k2-muted);
-  font-size: 15px;
-}
-.sq-ac .foot2 {
-  font-size: 11.5px;
-  color: var(--k2-muted);
-  padding: 6px 8px 4px;
-  border-top: var(--k2-hairline-subtle);
-  margin-top: 4px;
 }
 
 /* ── the result ── */
@@ -851,12 +684,6 @@
   }
   .sq-ed {
     margin: 0 16px;
-  }
-  /* on the phone a long line wraps in the editor, the drawing and the text area alike (mockup 390) */
-  .sq .sq-ed :is(.code, .sq-input) {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    min-width: 0;
   }
   .sq-cap {
     margin: 0 16px 10px;
