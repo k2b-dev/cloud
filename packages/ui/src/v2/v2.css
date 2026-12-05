@@ -15810,6 +15810,15 @@
 .k2-ui .k2-rowbox-grid[data-lead][data-tail] {
   --k2-rowbox-span: 2 / -2;
 }
+/* the editor takes the focus only when its last row is gone and nothing else is left to take it (RowBox) */
+.k2-ui .k2-rowbox:focus {
+  outline: none;
+}
+.k2-ui .k2-rowbox:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-control);
+}
 .k2-ui :is(.k2-rowbox-head, .k2-rowbox-row) {
   display: grid;
   grid-template-columns: subgrid;

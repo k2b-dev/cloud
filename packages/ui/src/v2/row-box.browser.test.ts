@@ -153,3 +153,40 @@ test("at 390 px a finger reaches each row's menu in a 44 px area inside the box,
     await page.close();
   }
 }, 30_000);
+
+test("Enter on a Select in the last cell of the last row opens it and adds no row", async () => {
+  const { page, errors } = await open(1440);
+  try {
+    const editor = page.getByRole("group", { name: "Telefonnummern", exact: true });
+    await editor.getByRole("combobox", { name: "Art, Nummer 1", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("listbox").waitFor({ state: "visible" });
+    expect(await editor.locator(".k2-rowbox-row").count()).toBe(1);
+    await page.keyboard.press("Escape");
+    // a one-line text field in the last cell still adds the next row
+    await page.getByRole("textbox", { name: "Menge in Einheiten, Position 3", exact: true }).fill("4");
+    await page.getByRole("textbox", { name: "Einzelpreis netto in Euro, Position 3", exact: true }).fill("2,00");
+    await page.getByRole("textbox", { name: "Einzelpreis netto in Euro, Position 3", exact: true }).press("Enter");
+    await page.getByRole("group", { name: "Position 4", exact: true }).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("removing the last row where none can be added leaves the focus on the editor, named by its label", async () => {
+  const { page, errors } = await open(1440);
+  try {
+    await page.getByRole("button", { name: "Weitere Aktionen, Kennung 1", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Entfernen", exact: true }).click();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Kennungen");
+    const focused = await page.evaluate(() => ({
+      role: document.activeElement?.getAttribute("role"),
+      rows: document.activeElement?.querySelectorAll(".k2-rowbox-row").length,
+    }));
+    expect(focused).toEqual({ role: "group", rows: 0 });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);

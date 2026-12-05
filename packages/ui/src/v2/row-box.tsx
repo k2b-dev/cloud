@@ -86,6 +86,8 @@ const TAIL = 32;
 const FIRST = 140;
 const OTHER = 80;
 /** What a person can focus in a row's cells; a Select's hidden native control is not one. */
+/** The input types of a one-line text field, where Enter in the last cell adds the next row. */
+const TEXT_TYPES = new Set(["text", "search", "tel", "url", "email", "number", "password"]);
 const FOCUSABLE = ':is(input, textarea, button, select, [tabindex]):not([type="hidden"], [aria-hidden="true"], [tabindex="-1"], :disabled)';
 
 /**
@@ -121,7 +123,9 @@ export const RowBox = <T extends object>(props: RowBoxProps<T>): JSX.Element => 
     const lead = movable() ? LEAD : 0;
     // below 768 px a field has 16 px type for 14 px, so its columns need that much more
     const phone = (px: number) => Math.ceil((px * 16) / 14);
-    const room = (scale: (px: number) => number) => scale(sum([0, ...others])) + lead + (menu() ? TAIL : 0);
+    // the room the tracks take, each scaled and rounded as its track is
+    const room = (scale: (px: number) => number) =>
+      [0, ...others].reduce((total, column) => total + scale(widths[column] ?? 0), 0) + lead + (menu() ? TAIL : 0);
     const tracks = (scale: (px: number) => number) =>
       [
         ...(movable() ? [`${LEAD}px`] : []),
@@ -203,10 +207,13 @@ export const RowBox = <T extends object>(props: RowBoxProps<T>): JSX.Element => 
     const before = props.rows[index - 1];
     const after = props.rows.slice(index + 1);
     props.onRemove(index);
+    // the next row's menu, else the way to a new row, else the editor itself (named by its label, its empty state in
+    // it), so the focus is never lost to the page
     focusSoon(
       () =>
         menuOf(Math.min(index, props.rows.length - 1)) ??
-        place?.querySelector<HTMLElement>(".k2-rowbox-add button, [data-k2-part='Empty'] button"),
+        place?.querySelector<HTMLElement>(".k2-rowbox-add button, [data-k2-part='Empty'] button") ??
+        place,
     );
     const restore = props.onRestore;
     if (!restore) return;
@@ -221,6 +228,7 @@ export const RowBox = <T extends object>(props: RowBoxProps<T>): JSX.Element => 
     });
   };
   // Taken before the control, so a Select does not open on Alt+↓ and Enter in the last cell adds instead of sending.
+  // Only a one-line text field adds on Enter: a Select opens on it, a button presses, a multi-line text breaks its line.
   const key = (event: KeyboardEvent, index: number) => {
     if (isComposingKey(event)) return;
     if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
@@ -236,7 +244,9 @@ export const RowBox = <T extends object>(props: RowBoxProps<T>): JSX.Element => 
       !event.metaKey &&
       props.onAdd &&
       index === props.rows.length - 1 &&
-      event.target === controls(index).at(-1)
+      event.target === controls(index).at(-1) &&
+      event.target instanceof HTMLInputElement &&
+      TEXT_TYPES.has(event.target.type)
     ) {
       event.preventDefault();
       event.stopPropagation();
@@ -251,17 +261,10 @@ export const RowBox = <T extends object>(props: RowBoxProps<T>): JSX.Element => 
   };
 
   return (
-    <div class="k2-rowbox" data-k2-part="RowBox" data-k2-rowbox={id} ref={place}>
+    <div class="k2-rowbox" data-k2-part="RowBox" data-k2-rowbox={id} role="group" aria-label={props.label} tabindex="-1" ref={place}>
       <style>{rule()}</style>
       <div class="k2-rowbox-in">
-        <div
-          class="k2-rowbox-grid"
-          role="group"
-          aria-label={props.label}
-          data-lead={movable() ? "" : undefined}
-          data-tail={menu() ? "" : undefined}
-          ref={grid}
-        >
+        <div class="k2-rowbox-grid" data-lead={movable() ? "" : undefined} data-tail={menu() ? "" : undefined} ref={grid}>
           <Show when={props.rows.length > 0}>
             <div class="k2-rowbox-head" aria-hidden="true">
               <Show when={movable()}>

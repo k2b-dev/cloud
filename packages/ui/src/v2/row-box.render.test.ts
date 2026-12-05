@@ -65,9 +65,11 @@ test("the server writes the editor's own columns and the widths where its rows s
   expect(rule).toContain("grid-template-columns: 28px minmax(140px, 1fr) minmax(64px, max-content) minmax(72px, max-content) 32px");
   // on the phone the columns grow by 16 / 14 with their type: 140 → 160, 64 → 74, 72 → 83
   expect(rule).toContain("grid-template-columns: 28px minmax(160px, 1fr) minmax(74px, max-content) minmax(83px, max-content) 32px");
-  // floors below 140 + 64 + 72 + 28 + 32 = 336 px, on the phone below (140 + 64 + 72) × 16 / 14 + 28 + 32 = 376 px
+  // floors below 140 + 64 + 72 + 28 + 32 = 336 px, on the phone below the rounded tracks 160 + 74 + 83 + 28 + 32 =
+  // 377 px (not the rounded sum, 376, where the tracks would not fit)
   expect(rule).toContain("not (min-width: 336px)");
-  expect(rule).toContain("not (min-width: 376px)");
+  expect(rule).toContain("not (min-width: 377px)");
+  expect(rule).not.toContain("not (min-width: 376px)");
   // without the grip and the derived sum below 64 + 72 + 28 = 164 px; one field left, so no third floor
   expect(rule).toContain("not (min-width: 164px)");
   expect(rule).toContain("k2-rowbox-stacked k2-rowbox-narrow");
