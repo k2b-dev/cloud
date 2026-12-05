@@ -301,12 +301,12 @@ function Approval(props: {
         <Show when={canSwitchOn() && allowed()}>
           {/* Blue as every page's primary, also in the assistant; Gustav's deed stays plum. */}
           <span class="k2-ui cp-ai" data-k2b-primary="blue">
-            <Button variant="primary" icon="power" onClick={() => props.onActivate()}>
+            <Button variant="primary" icon="player-play" onClick={() => props.onActivate()}>
               {t().switchOnVersion({ version: number() })}
             </Button>
           </span>
         </Show>
-        <Button icon="list-details" href={withQuery(props.data.href, { tab: "versions", version: props.version.id })}>
+        <Button icon="code" href={withQuery(props.data.href, { tab: "versions", version: props.version.id })}>
           {props.r.seeChanges}
         </Button>
       </div>
