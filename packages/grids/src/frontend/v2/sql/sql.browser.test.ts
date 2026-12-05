@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import { WERKSTATT_BASE } from "../_fixtures/bases";
 import {
   cutOutcome,
@@ -34,19 +34,32 @@ const CONSOLE = `/app/grids/v2/${WERKSTATT_BASE.id}/-/sql`;
 /** The page as Cloud serves it: on the phone the shell's bar names the page and carries its one "…" (`page.tsx`). */
 const openConsole = (view: View, address: string, configure: (tab: Page) => Promise<void>) =>
   openV2(view, address, configure, { title: "SQL-Konsole", headTitle: "page" }, { pageMenu: true });
-type Call = { method: string; path: string; body: unknown };
+type Call = { method: string; path: string; query: string; body: unknown };
 
-/** Stands in for the console's API: a query with `json_each` is cut, one naming the table "kunde" fails. */
-const serve = async (tab: Page) => {
+/**
+ * Stands in for the console's API: a query with `json_each` is cut, one naming the table "kunde" fails, and one with
+ * "-- langsam" answers only once `slow` is done.
+ */
+const serve = async (tab: Page, slow?: Promise<void>) => {
   const calls: Call[] = [];
   await tab.route(`${origin}/api/grids/v2/bases/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const body = request.postData() ? (request.postDataJSON() as Record<string, unknown>) : null;
-    calls.push({ method: request.method(), path: url.pathname.replace(`/api/grids/v2/bases/${WERKSTATT_BASE.id}/sql`, ""), body });
+    calls.push({
+      method: request.method(),
+      path: url.pathname.replace(`/api/grids/v2/bases/${WERKSTATT_BASE.id}/sql`, ""),
+      query: url.search,
+      body,
+    });
     const path = calls.at(-1)!.path;
     if (path === "" && request.method() === "POST") {
       const sql = String(body?.sql ?? "");
+      if (sql.includes("-- langsam")) {
+        await slow;
+        // the console may have let go of the request meanwhile
+        return route.fulfill({ json: openInvoicesOutcome }).catch(() => undefined);
+      }
       return route.fulfill({
         json: sql.includes("-- worst")
           ? worstOutcome
@@ -230,6 +243,91 @@ describe("Grids v2 SQL console", () => {
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
       expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
       await shoot(tab, "sql-history-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("opening another query ends a slow run: its answer never shows, and the new query runs at once", async () => {
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls: Call[] = [];
+    const { context, tab, errors } = await openConsole(wide, CONSOLE, async (tab) => {
+      calls = await serve(tab, slow);
+    });
+    try {
+      await editor(tab).fill("-- langsam\nSELECT * FROM rechnungen");
+      await runButton(tab).click();
+      await tab.getByRole("button", { name: "Abbrechen", exact: true }).waitFor();
+      await tab
+        .locator(".sq-seg")
+        .getByText(/^Gemerkt/)
+        .click();
+      await tab.locator(".sq-side").getByText("Umsatz je Kunde", { exact: true }).click();
+      expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
+      expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
+      // Run answers at once, for the query now in the editor
+      await runButton(tab).click();
+      await tab.locator(".sq-err").waitFor();
+      expect(calls.filter((call) => call.method === "POST" && call.path === "").map((call) => (call.body as { sql: string }).sql)).toEqual([
+        "-- langsam\nSELECT * FROM rechnungen",
+        REVENUE_BY_CUSTOMER,
+      ]);
+      // the slow answer comes late and changes nothing
+      release();
+      await settled(tab);
+      expect(await tab.locator(".sq-err").count()).toBe(1);
+      expect(await tab.getByText("Campus-Café Nord", { exact: true }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await context.close();
+    }
+  }, 30_000);
+
+  test("after a saved query is deleted, the next page begins where the list now ends", async () => {
+    let calls: Call[] = [];
+    const { context, tab, errors } = await openConsole(wide, `${CONSOLE}?worst`, async (tab) => {
+      calls = await serve(tab);
+    });
+    try {
+      await tab
+        .locator(".sq-seg")
+        .getByText(/^Gemerkt/)
+        .click();
+      await tab.getByRole("button", { name: "Mehr zu Ü", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Löschen", exact: true }).click();
+      await tab.getByText("„Ü“ gelöscht", { exact: true }).waitFor();
+      await tab.getByRole("button", { name: "Weitere laden" }).click();
+      await tab.getByText("Seite zwei").waitFor();
+      // two of the first page were read, one is gone: the third in the list is now the second
+      expect(calls.filter((call) => call.method === "GET" && call.path === "/saved").map((call) => call.query)).toEqual(["?after=1"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a saved query past the first page opens from the address; its Windows line ends count as one", async () => {
+    let calls: Call[] = [];
+    const { context, tab, errors } = await openConsole(wide, `${CONSOLE}?jenseits`, async (tab) => {
+      calls = await serve(tab);
+    });
+    try {
+      const text = "-- Zahlungen ohne Rechnung\nSELECT z.betrag\nFROM zahlungen AS z\nWHERE ";
+      expect(await tab.locator(".sq-bar .qname").innerText()).toBe("Zahlungen ohne Rechnung");
+      expect(await editor(tab).inputValue()).toBe(text);
+      // a name from the side goes in where the caret stands, at the very end
+      await editor(tab).click();
+      await editor(tab).press("ControlOrMeta+End");
+      await tab.locator(".sq-side .tb-name").filter({ hasText: "Rechnungen" }).first().click();
+      expect(await editor(tab).inputValue()).toBe(`${text}rechnungen`);
+      await runButton(tab).click();
+      await tab.getByText("Campus-Café Nord", { exact: true }).waitFor();
+      expect((calls.find((call) => call.method === "POST")?.body as { sql: string }).sql).toBe(`${text}rechnungen`);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

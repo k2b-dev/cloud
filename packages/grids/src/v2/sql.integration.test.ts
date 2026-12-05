@@ -13,7 +13,19 @@ import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase, getBase, listBases, openEngine } from "./bases";
 import { createRecord, deleteRecord } from "./records";
-import { changeSaved, deleteSaved, LIST_BYTES, listRuns, listSaved, RUNS_KEPT, runSql, SAVED_MAX, type SqlOutcome, saveSql } from "./sql";
+import {
+  changeSaved,
+  deleteSaved,
+  getSaved,
+  LIST_BYTES,
+  listRuns,
+  listSaved,
+  RUNS_KEPT,
+  runSql,
+  SAVED_MAX,
+  type SqlOutcome,
+  saveSql,
+} from "./sql";
 import { addTable, changeFields } from "./tables";
 
 const baseTest = testFor("database", "valkey", "rsql");
@@ -282,6 +294,27 @@ describe("Grids v2 SQL console", () => {
       after = page.next;
     }
     expect(new Set(ids).size).toBe(20);
+
+    // `?q=` of a saved query past the first page: the page finds it on its own, only for its owner and in its base
+    const later = ids.at(-1)!;
+    expect(first.items.some((item) => item.id === later)).toBe(false);
+    expect(must(await getSaved(id, later, ben.caller))).toMatchObject({ id: later, name: "Lang 0", sql: text });
+    expect(status(await getSaved(id, later, anna.caller))).toBe(404);
+    expect(status(await getSaved(id, later, carla.caller))).toBe(404);
+    const other = await workshop();
+    expect(status(await getSaved(other, later, ben.caller))).toBe(404);
+  });
+
+  baseTest("DATA-13: a saved query past the first page costs its right and one read", async () => {
+    const id = await workshop();
+    const saved = must(await saveSql(id, { name: "Eine", sql: "SELECT 1" }, ben.caller));
+    const meter = await meterSql();
+    try {
+      const read = await meter.during(async () => must(await getSaved(id, saved.id, ben.caller)));
+      expect(read).toHaveLength(3);
+    } finally {
+      await meter.close();
+    }
   });
 
   baseTest("DATA-13: a run costs the base's directory row and the kept run; each list its right and one read", async () => {

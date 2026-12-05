@@ -56,7 +56,7 @@
 }
 .sq-bar .qname > :first-child {
   flex: none;
-  color: #d97706;
+  color: var(--k2-data-amber);
   font-size: 14px;
 }
 .sq-bar .qname.draft {
@@ -293,16 +293,16 @@
   width: 40px;
   height: 40px;
   border-radius: 10px;
-  color: #008f4c;
-  background: color-mix(in srgb, #008f4c 12%, var(--k2-surface));
+  color: var(--k2-data-emerald);
+  background: color-mix(in srgb, var(--k2-data-emerald) 12%, var(--k2-surface));
   font-size: 22px;
 }
 .sq-mid {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  color: #d97706;
-  background: color-mix(in srgb, #d97706 12%, var(--k2-surface));
+  color: var(--k2-data-amber);
+  background: color-mix(in srgb, var(--k2-data-amber) 12%, var(--k2-surface));
   font-size: 18px;
 }
 .sq-empty h4 {

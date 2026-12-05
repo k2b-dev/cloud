@@ -25,8 +25,8 @@ export type SqlConsoleData = {
   /** The first page of each list; the island reads further pages on request. */
   saved: SqlList<SavedSql>;
   runs: SqlList<SqlRun>;
-  /** The saved query open now, from the address (`?q=`). */
-  open: string | null;
+  /** The saved query open now, from the address (`?q=`); it may stand past the first page of `saved`. */
+  open: SavedSql | null;
   /** The text the editor starts with: the open saved query, else the last run, else the first table's first rows. */
   text: string;
   /** The panel provider that can look at the base with the person, such as an assistant; none when there is none. */
@@ -48,16 +48,25 @@ export const firstText = (tables: readonly SqlTableInfo[], saved: SavedSql | und
 /** Rows the result table draws; the rest stay loaded for the CSV (mockup: "6.204 weitere geladene Zeilen"). */
 export const ROWS_SHOWN = 1_000;
 
-/** A value as the CSV writes it: text quoted when it needs to be, JSON for anything else that is not a number. */
+/**
+ * A value as the CSV writes it: text quoted when it needs to be, JSON for anything else that is not a number. A text a
+ * spreadsheet would read as a formula (it starts with `=`, `+`, `-`, `@`, a tab or a carriage return) gets a `'` first;
+ * a number stays as it is, so `-5` stays a number.
+ */
 const csvValue = (value: unknown): string => {
   if (value === null || value === undefined) return "";
-  const text = typeof value === "string" ? value : typeof value === "number" ? String(value) : JSON.stringify(value);
+  if (typeof value === "number" || typeof value === "bigint") return String(value);
+  const raw = typeof value === "string" ? value : JSON.stringify(value);
+  const text = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return /[",\n\r;]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 
 /** The rows of a result as CSV with a header line, as they came: stored integers stay integers. */
 export const csvOf = (columns: readonly { name: string }[], rows: readonly unknown[][]): string =>
   [columns.map((c) => csvValue(c.name)).join(","), ...rows.map((row) => row.map(csvValue).join(","))].join("\r\n");
+
+/** A query with its line ends as the editor holds them: `\r\n` and a lone `\r` become `\n`. */
+export const withLineFeeds = (sql: string): string => sql.replace(/\r\n?/g, "\n");
 
 /** The offset of a line's start in a text, its lines counted from 1. */
 const lineStart = (text: string, line: number) =>

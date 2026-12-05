@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase, listBases, openEngine } from "../../../v2/bases";
-import { listRuns, listSaved } from "../../../v2/sql";
+import { getSaved, listRuns, listSaved } from "../../../v2/sql";
 import { v2Messages } from "../messages";
 import { firstText, listOf, type SavedSql, type SqlRun } from "./model";
 import SqlConsole from "./SqlConsole.island";
@@ -31,7 +31,10 @@ export default ssr<AuthContext>(async (c) => {
   const savedList = saved.ok ? saved.data : listOf<SavedSql>([]);
   const runList = runs.ok ? runs.data : listOf<SqlRun>([]);
   const asked = z.string().uuid().safeParse(c.req.query("q"));
-  const open = asked.success ? savedList.items.find((item) => item.id === asked.data) : undefined;
+  // a saved query past the first page is read on its own, so a reload opens it too
+  const listed = asked.success ? savedList.items.find((item) => item.id === asked.data) : undefined;
+  const found = asked.success && !listed ? await getSaved(baseId, asked.data, caller) : undefined;
+  const open = listed ?? (found?.ok ? found.data : undefined);
   const user = getUserBackedActor(c) ?? undefined;
   const assistant = user
     ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
@@ -48,7 +51,7 @@ export default ssr<AuthContext>(async (c) => {
           tables,
           saved: savedList,
           runs: runList,
-          open: open?.id ?? null,
+          open: open ?? null,
           text: firstText(tables, open, runList.items),
           assistant: assistant ? { provider: assistant.id, label: assistant.label } : null,
           now: new Date().toISOString(),

@@ -127,7 +127,7 @@ export const sqlConsoleFixture = (options: { empty?: boolean; open?: boolean; wo
     tables: SQL_TABLES,
     saved: listOf(saved),
     runs: listOf(runs),
-    open: options.open === false || options.empty ? null : SAVED_IDS[0]!,
+    open: options.open === false || options.empty ? null : saved[0]!,
     text: options.empty ? "SELECT * FROM rechnungen LIMIT 100" : OPEN_INVOICES,
     assistant: { provider: "assistant", label: "Gustav" },
     now: FIXTURE_NOW,
@@ -224,6 +224,30 @@ export const cutOutcome = (): SqlOutcome => ({
 
 const LONG = "Abrechnungsübersicht_aller_offenen_Posten_mit_Mahnstufe_und_Zahlungsziel_je_Kundengruppe";
 
+const WORST_OPEN = {
+  id: "9c7e1f20-3a4b-4c5d-8e6f-000000000005",
+  name: `${LONG}${LONG}`.slice(0, 160),
+  sql: "-- worst\nSELECT * FROM rechnungen",
+  rows: 9_999_999,
+  updatedAt: "2025-01-02T08:00:00.000Z",
+};
+
+/**
+ * A saved query the address opens that stands past the first page of the list, saved with Windows line ends: the
+ * page read it on its own (`?q=` after a reload).
+ */
+export const beyondConsole = (): SqlConsoleData => {
+  const open = {
+    id: "9c7e1f20-3a4b-4c5d-8e6f-000000000040",
+    name: "Zahlungen ohne Rechnung",
+    sql: "-- Zahlungen ohne Rechnung\r\nSELECT z.betrag\r\nFROM zahlungen AS z\r\nWHERE ",
+    rows: 3,
+    updatedAt: "2025-03-01T08:00:00.000Z",
+  };
+  const fixture = sqlConsoleFixture();
+  return { ...fixture, saved: { ...fixture.saved, total: 40, next: 4 }, open, text: open.sql };
+};
+
 /** The worst case: long unbroken names everywhere, 40 tables, a saved name of 160 characters, a run of 2,000. */
 const worstConsole = (): SqlConsoleData => ({
   ...sqlConsoleFixture(),
@@ -240,13 +264,7 @@ const worstConsole = (): SqlConsoleData => ({
     total: 40,
     next: 2,
     items: [
-      {
-        id: "9c7e1f20-3a4b-4c5d-8e6f-000000000005",
-        name: `${LONG}${LONG}`.slice(0, 160),
-        sql: "-- worst\nSELECT * FROM rechnungen",
-        rows: 9_999_999,
-        updatedAt: "2025-01-02T08:00:00.000Z",
-      },
+      WORST_OPEN,
       { id: "9c7e1f20-3a4b-4c5d-8e6f-000000000006", name: "Ü", sql: "SELECT 1", rows: 0, updatedAt: "2026-11-30T09:00:00.000Z" },
     ],
   },
@@ -258,8 +276,8 @@ const worstConsole = (): SqlConsoleData => ({
       summary: { outcome: "rows" as const, rows: 9_999_999, ms: 29_999, bytes: 1_048_000, truncated: "bytes" as const },
     },
   ]),
-  open: "9c7e1f20-3a4b-4c5d-8e6f-000000000005",
-  text: "-- worst\nSELECT * FROM rechnungen",
+  open: WORST_OPEN,
+  text: WORST_OPEN.sql,
 });
 
 /** A result of the worst case: a long unbroken value, many columns with long names, NULLs and huge numbers. */

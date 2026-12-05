@@ -15,6 +15,7 @@ import {
   type SqlOutcome,
   type SqlRun,
   type SqlTableInfo,
+  withLineFeeds,
 } from "./model";
 import SqlEditor, { type SqlEditorHandle } from "./SqlEditor.port";
 
@@ -72,13 +73,19 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const toast = useToast();
   const yesterday = () => t().yesterday;
 
-  const [text, setText] = createSignal(props.data.text);
+  // the editor and the server count places in one text: its line ends are line feeds from the start
+  const [text, setText] = createSignal(withLineFeeds(props.data.text));
   const [saved, setSaved] = createSignal<SavedSql[]>(props.data.saved.items);
   const [savedTotal, setSavedTotal] = createSignal(props.data.saved.total);
+  // where the next page of saved queries begins, counted in the server's order (the last changed first)
   const [savedNext, setSavedNext] = createSignal(props.data.saved.next);
   const [runs, setRuns] = createSignal<SqlRun[]>(props.data.runs.items);
   const [runsNext, setRunsNext] = createSignal(props.data.runs.next);
-  const [openId, setOpenId] = createSignal<string | null>(props.data.open);
+  const [openId, setOpenId] = createSignal<string | null>(props.data.open?.id ?? null);
+  // the open saved query when it stands past the pages read so far; it is in no page yet
+  const [beyond, setBeyond] = createSignal<SavedSql | null>(
+    props.data.open && !props.data.saved.items.some((item) => item.id === props.data.open!.id) ? props.data.open : null,
+  );
   const [fresh, setFresh] = createSignal<string | null>(null);
   const [shown, setShown] = createSignal<Shown>(null);
   const [side, setSide] = createSignal<Side>("tables");
@@ -89,9 +96,13 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const [now, setNow] = createSignal(Date.now());
   let editor: SqlEditorHandle | undefined;
   let running: AbortController | undefined;
+  // the run whose answer the console waits for; an answer to an older one is dropped
+  let runId = 0;
 
-  const open = createMemo(() => saved().find((item) => item.id === openId()) ?? null);
-  const changed = () => !!open() && open()!.sql !== text();
+  const open = createMemo(() => saved().find((item) => item.id === openId()) ?? (beyond()?.id === openId() ? beyond() : null));
+  const changed = () => !!open() && withLineFeeds(open()!.sql) !== text();
+  // a saved query made or changed goes first in the server's order: the pages read so far grow by one there
+  const shiftNext = (by: number) => setSavedNext((next) => (next === null ? null : next + by));
   const problem = () => {
     const s = shown();
     return s?.outcome === "error" ? s.problem : null;
@@ -125,11 +136,13 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     if (running) return;
     const controller = new AbortController();
     running = controller;
+    const id = ++runId;
     const since = Date.now();
     setShown({ outcome: "running", since });
     const ticker = setInterval(() => setNow(Date.now()), 100);
     try {
       const outcome = await sqlApi.run(props.data.baseId, text(), controller.signal);
+      if (id !== runId) return;
       setShown(outcome);
       sqlApi.runs(props.data.baseId).then(
         (page) =>
@@ -140,6 +153,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         () => undefined,
       );
     } catch (error) {
+      if (id !== runId) return;
       if (controller.signal.aborted) setShown(null);
       else
         setShown({
@@ -148,10 +162,16 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         });
     } finally {
       clearInterval(ticker);
-      running = undefined;
+      if (running === controller) running = undefined;
     }
   };
   const stop = () => running?.abort();
+  // another query comes into the editor: the run of the one before ends, and its answer no longer counts
+  const leave = () => {
+    running?.abort();
+    running = undefined;
+    runId++;
+  };
   onCleanup(stop);
 
   const rowsOfShown = () => {
@@ -164,13 +184,19 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     try {
       if (current && changed()) {
         const next = await sqlApi.change(props.data.baseId, current.id, { sql: text(), rows: rowsOfShown() });
-        setSaved((all) => [next, ...all.filter((item) => item.id !== next.id)]);
+        batch(() => {
+          // a query from past the pages read so far now stands first, in front of them
+          if (!saved().some((item) => item.id === next.id)) shiftNext(1);
+          setBeyond(null);
+          setSaved((all) => [next, ...all.filter((item) => item.id !== next.id)]);
+        });
         return;
       }
       const made = await sqlApi.save(props.data.baseId, { name: name().trim(), sql: text(), rows: rowsOfShown() });
       batch(() => {
         setSaved((all) => [made, ...all]);
         setSavedTotal((n) => n + 1);
+        shiftNext(1);
         setFresh(made.id);
         setNaming(false);
         setSide("saved");
@@ -201,6 +227,8 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
       return;
     }
     batch(() => {
+      // one of the pages read so far is gone: the next page begins one earlier, or one entry would be skipped
+      if (saved().some((one) => one.id === item.id)) shiftNext(-1);
       setSaved((all) => all.filter((one) => one.id !== item.id));
       setSavedTotal((n) => n - 1);
     });
@@ -211,6 +239,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         batch(() => {
           setSaved((all) => [back, ...all]);
           setSavedTotal((n) => n + 1);
+          shiftNext(1);
         });
       },
     });
@@ -241,8 +270,9 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   };
 
   const load = (sql: string, id: string | null) => {
+    leave();
     batch(() => {
-      setText(sql);
+      setText(withLineFeeds(sql));
       setShown(null);
       props.onPhoneSide(null);
     });
