@@ -198,9 +198,9 @@ test.skipIf(isServer)("the approval in Rights stands flat: sentence, difference,
     expect(diff).toContain("+May now file documents · folder Delivery notes 2026");
     // No card of the v1 page in the section: the deeds stand in one row under the difference.
     expect(section.querySelector(".cloud-code__approval, .cloud-approval-slot")).toBeNull();
-    const deeds = [...section.querySelectorAll(".cp-acts > *")].map((node) => node.textContent?.trim());
+    const deeds = [...section.querySelectorAll(".cp-deeds > *")].map((node) => node.textContent?.trim());
     expect(deeds).toEqual(["Switch on version 5", "See changes"]);
-    expect(section.querySelector(".cp-acts a")!.getAttribute("href")).toContain("tab=versions");
+    expect(section.querySelector(".cp-deeds a")!.getAttribute("href")).toContain("tab=versions");
     expect(section.textContent).toContain("It runs only once someone who manages");
   } finally {
     await ready.cleanup();
@@ -212,7 +212,7 @@ test.skipIf(isServer)("the approval in Rights stands flat: sentence, difference,
     expect(section.querySelectorAll(".cp-diff li").length).toBeGreaterThan(0);
     // An administrator decides it; this person cannot switch it on, and the same flat row keeps "See changes".
     expect(pending.button("Switch on version 5")).toBeUndefined();
-    expect([...section.querySelectorAll(".cp-acts > *")].map((node) => node.textContent?.trim())).toEqual(["See changes"]);
+    expect([...section.querySelectorAll(".cp-deeds > *")].map((node) => node.textContent?.trim())).toEqual(["See changes"]);
   } finally {
     await pending.cleanup();
   }

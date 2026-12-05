@@ -1955,8 +1955,8 @@ describe("Assistant on v2", () => {
       }, 60_000);
 
   for (const view of [phone, wide])
-    for (const state of ["refused", "approval"] as const)
-      test(`${view.name}: Rights shows what the Code runs as and may do, ${state === "refused" ? "a refused right" : "the approval"}, who sees it and secrets`, async () => {
+    for (const state of ["refused", "approval", "waiting"] as const)
+      test(`${view.name}: Rights shows what the Code runs as and may do, ${state === "refused" ? "a refused right" : state === "approval" ? "the approval" : "a version to switch on"}, who sees it and secrets`, async () => {
         const { context, page, errors, unanswered } = await open(view, `/app/assistant/code/c_woche1?tab=rights&state=${state}`, {
           open: false,
         });
@@ -1968,15 +1968,27 @@ describe("Assistant on v2", () => {
           await shoot(page, `${view.name}-code-rights-${state}`);
           const titles = await pane.locator(".cp-sx h2").allTextContents();
           expect(titles).toEqual([
-            ...(state === "approval" ? ["Freigabe"] : []),
+            ...(state === "refused" ? [] : ["Freigabe"]),
             "Läuft als",
             "Was der Code darf",
             "Wer den Code sieht",
             "Secrets",
           ]);
           const rights = pane.getByRole("navigation", { name: "Bereiche des Codes" }).locator('a[href$="?tab=rights"]');
-          expect(await rights.locator(".cp-dot").getAttribute("data-tone")).toBe(state === "approval" ? "warn" : "bad");
+          expect(await rights.locator(".cp-dot").getAttribute("data-tone")).toBe(state === "refused" ? "bad" : "warn");
           if (state === "refused") expect(await pane.locator('.cp-grant[data-refused=""]').textContent()).toContain("Zugriff fehlt");
+          // The head's "Freigabe ansehen" is the page's blue primary beside Gustav's plum deed, also in the assistant.
+          if (state === "approval") {
+            const fill = (name: string) =>
+              pane
+                .getByRole("link", { name })
+                .or(pane.getByRole("button", { name }))
+                .first()
+                .evaluate((node) => getComputedStyle(node).backgroundColor);
+            expect(await fill("Freigabe ansehen")).not.toBe(await fill("Mit Gustav bearbeiten"));
+          }
+          if (state === "waiting")
+            expect(await pane.locator(".cp-deeds > *").allTextContents()).toEqual(["Version 5 einschalten", "Änderungen ansehen"]);
           expect(await layoutProblems(page)).toEqual([]);
           expect(errors).toEqual([]);
           expect(unanswered).toEqual([]);

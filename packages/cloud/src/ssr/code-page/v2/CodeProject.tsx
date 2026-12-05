@@ -419,10 +419,12 @@ function Ready(props: {
             </Button>
           </Show>
           <Show when={editor() && pendingApproval()}>
-            {/* The page's primary beside Gustav's plum deed, which is a role of its own (v4). */}
-            <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
-              <span class="cp-lb">{v().reviewApproval}</span>
-            </Button>
+            {/* The page's blue primary beside Gustav's plum deed, which is a role of its own (v4); blue also in the assistant. */}
+            <span class="k2-ui cp-ai" data-k2b-primary="blue">
+              <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
+                <span class="cp-lb">{v().reviewApproval}</span>
+              </Button>
+            </span>
           </Show>
           <Show when={editor() && props.data.editor}>
             {(panel) => (

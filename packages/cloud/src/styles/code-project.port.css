@@ -183,6 +183,11 @@
 .cp-problem .cp-link {
   margin-left: 4px;
 }
+/* A sentence that carries its own link stays beside its icon and wraps there. */
+.cp-problem > span:last-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .cp-tabs {
   display: flex;
   align-items: flex-end;
@@ -578,8 +583,11 @@ a.cp-sbtn {
   margin-right: 5px;
   font-size: 14px;
 }
+.cp-sbtn .cp-chev {
+  margin-left: 4px;
+}
 /* The approval's deeds in one row under its difference (mockup: gap 8, 14 above). */
-.cp-acts {
+.cp-deeds {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;

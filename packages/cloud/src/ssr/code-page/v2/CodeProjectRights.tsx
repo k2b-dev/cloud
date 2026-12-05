@@ -261,10 +261,10 @@ function Approval(props: {
   };
   const decidedBy = () => props.version.decidedBy?.name ?? null;
   const sentence = () => {
-    const changes = props.words?.changes.text;
+    // The difference below says what changes; the read model's short label ("access or triggers changed") is no sentence.
     const parts =
       status() === "pending"
-        ? [changes, t().approvalWaiting({ version: number() }), t().approvalAdminNext, t().approvalKeep({ running: running() })]
+        ? [t().approvalWaiting({ version: number() }), t().approvalAdminNext, t().approvalKeep({ running: running() })]
         : status() === "changes_requested"
           ? [
               t().approvalChanges({ version: number() }),
@@ -278,7 +278,6 @@ function Approval(props: {
                 t().approvalKeepNow({ running: running() }),
               ]
             : [
-                changes,
                 personal(props.data) ? props.r.readyYou : props.r.readyPlace({ name: props.data.owner.title }),
                 t().approvalKeep({ running: running() }),
               ];
@@ -298,11 +297,14 @@ function Approval(props: {
         )}
       </Show>
       <Show when={props.words?.changes}>{(changes) => <ApprovalDiff rows={changes().rows} text={props.text} r={props.r} />}</Show>
-      <div class="cp-acts">
+      <div class="cp-deeds">
         <Show when={canSwitchOn() && allowed()}>
-          <Button variant="primary" icon="power" onClick={() => props.onActivate()}>
-            {t().switchOnVersion({ version: number() })}
-          </Button>
+          {/* Blue as every page's primary, also in the assistant; Gustav's deed stays plum. */}
+          <span class="k2-ui cp-ai" data-k2b-primary="blue">
+            <Button variant="primary" icon="power" onClick={() => props.onActivate()}>
+              {t().switchOnVersion({ version: number() })}
+            </Button>
+          </span>
         </Show>
         <Button icon="list-details" href={withQuery(props.data.href, { tab: "versions", version: props.version.id })}>
           {props.r.seeChanges}
@@ -433,7 +435,9 @@ function RightRow(props: {
               {(href) => (
                 <a class="cp-sbtn" href={href()}>
                   {props.r.whoManages}
-                  <span aria-hidden="true"> ›</span>
+                  <span class="cp-chev" aria-hidden="true">
+                    ›
+                  </span>
                 </a>
               )}
             </Match>
@@ -448,7 +452,9 @@ function RightRow(props: {
               {(run) => (
                 <a class="cp-sbtn" href={withQuery(props.data.href, { tab: "runs", run: run() })}>
                   {props.r.seeRun}
-                  <span aria-hidden="true"> ›</span>
+                  <span class="cp-chev" aria-hidden="true">
+                    ›
+                  </span>
                 </a>
               )}
             </Match>
