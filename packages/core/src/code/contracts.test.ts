@@ -84,6 +84,7 @@ describe("Core Code data contracts", () => {
       "code.chat_binding.read",
       "code.event.catchup.read",
       "code.list",
+      "code.owner.account",
       "code.owner.pages",
       "code.policy.effective",
       "code.policy.preview",
