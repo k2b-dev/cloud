@@ -195,10 +195,13 @@ export default function ImportDialog(props: ImportDialogProps) {
         </Show>
       }
     >
+      {/* the name beside its field, as in "Neue Base"; on the phone's sheet over it */}
       <Show when={!failed()}>
-        <Field label={t().name} name="name" error={props.nameError}>
-          <Input value={props.name} maxLength={200} onInput={props.onNameChange} />
-        </Field>
+        <Field.Beside>
+          <Field label={t().name} name="name" error={props.nameError}>
+            <Input value={props.name} maxLength={200} onInput={props.onNameChange} />
+          </Field>
+        </Field.Beside>
       </Show>
       <Canvas label={t().checks}>
         <div class="gt-body">

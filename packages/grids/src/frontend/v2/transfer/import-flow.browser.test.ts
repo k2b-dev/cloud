@@ -315,6 +315,17 @@ describe("Grids v2 › a new base from a file", () => {
         // the field the person types in stays where it is while the checks arrive (the phone's sheet grows up)
         await settled(tab);
         const typing = await fieldTop(box);
+        // the name stands beside its field on a wide screen, as in mockup v19, and over it on the phone's sheet
+        const [label, field] = await Promise.all([
+          box.getByText("Name", { exact: true }).boundingBox(),
+          box.getByRole("textbox", { name: "Name" }).boundingBox(),
+        ]);
+        if (!label || !field) throw new Error("the name field has no box");
+        if (view.name === "390") expect(label.y + label.height).toBeLessThanOrEqual(field.y);
+        else {
+          expect(label.x + label.width).toBeLessThanOrEqual(field.x);
+          expect(label.y).toBeLessThan(field.y + field.height);
+        }
         release();
         await steps.first().getByText("Die Datei ist hochgeladen.").waitFor();
         // the checks say the counts the job reports, the search how far it is, then that it is built
