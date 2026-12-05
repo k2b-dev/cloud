@@ -195,7 +195,7 @@ const entryForKey = (event: KeyboardEvent, entries: readonly MenuEntry[]) => {
     .find((each) => each.key === event.key && !each.disabled && each.onClick);
 };
 
-type Variant = "primary" | "secondary" | "ghost" | "text";
+type Variant = "primary" | "secondary" | "ghost" | "text" | "ai";
 
 /** How a menu's or popover's button looks: the same props as `Button`. */
 export type TriggerProps = {
