@@ -5,6 +5,7 @@ import * as conversations from "../../../../packages/ui/skills/k2b-ui/recipes/co
 import * as detailSheet from "../../../../packages/ui/skills/k2b-ui/recipes/detail-sheet";
 import * as dialogForm from "../../../../packages/ui/skills/k2b-ui/recipes/dialog-form";
 import * as dialogs from "../../../../packages/ui/skills/k2b-ui/recipes/dialogs";
+import * as factsTotalSign from "../../../../packages/ui/skills/k2b-ui/recipes/facts-total-sign";
 import * as files from "../../../../packages/ui/skills/k2b-ui/recipes/files";
 import * as filteredTable from "../../../../packages/ui/skills/k2b-ui/recipes/filtered-table";
 import * as form from "../../../../packages/ui/skills/k2b-ui/recipes/form";
@@ -81,6 +82,7 @@ export const recipes = {
   "record-groups": recordGroups,
   "record-scroll": recordScroll,
   "row-box": rowBox,
+  "facts-total-sign": factsTotalSign,
   "settings-page": settingsPage,
   settings,
   start,

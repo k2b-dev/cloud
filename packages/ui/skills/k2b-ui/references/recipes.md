@@ -290,6 +290,23 @@ grid read as a grid (4 rows of 7 fields are 28 boxes); this reads as rows.
 - `states`: long texts (floors), one row, empty, and `cells` (every state at
   a first, middle and last cell).
 
+## facts-total-sign.tsx: a calculation whose rows carry their sign
+
+![a payment assigned to an invoice at 1440 px](../images/facts-total-sign-1440.png)
+![a payment assigned to an invoice at 390 px](../images/facts-total-sign-390.png)
+
+A payment assigned to an invoice: the payment in plain `Facts`, then the
+invoice as a calculation. `Facts total` closes it with what is left to pay;
+each row that goes into it carries `sign: "−"` or `sign: "+"` (the minus
+sign, U+2212) and an amount without a sign, and the row it starts from has
+none.
+
+- The signs stand quiet at the start of the amounts, under each other; the
+  amounts end on one edge. Assistive technology reads "plus" or "minus".
+- Both `Facts` share `fixedLabels`, so labels and values of the record
+  stand on one edge.
+- States: `loading` (labels and signs stay, a bar lies on each amount).
+
 ## settings.tsx: settings with more than text
 
 ![settings at 1440 px](../images/settings-1440.png)

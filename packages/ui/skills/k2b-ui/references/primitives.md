@@ -873,7 +873,7 @@ no rows and nothing loading, the empty state stands in place of the table.
 
 ### Facts
 
-`items: { label, value, hint?, copy?, mono?, quote? }[]`: label 12 quiet, value 13, 32 px
+`items: { label, value, hint?, copy?, mono?, quote?, sign? }[]`: label 12 quiet, value 13, 32 px
 per row; the label column is as wide as the longest label of that list
 (80–160 px), so two `Facts` lists may start their values at different
 edges. A record whose sections each hold `Facts` gives them `fixedLabels`:
@@ -883,6 +883,13 @@ words (a customer's wish) with a quiet line at their start.
 `total: { label, value }` closes a calculation (net, VAT, gross): the sum
 stands strong under a line, and all values stand at the end of one column
 with their digits under each other. Give amounts only; not with `inline`.
+`sign: "+" | "−"` (the minus sign, U+2212) on a row of a calculation says
+how its amount goes into the sum, such as a discount or a fee: the sign
+stands quiet at the start of the amounts, the signs of all rows under
+each other, and assistive technology reads "plus" or "minus". Write the
+amount without a sign then ("23,80 €"); a row without one keeps its place.
+Recipe: `facts-total-sign.tsx`.
+
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID) in monospace, broken at any sign and selected
 whole by one click. `inline` puts all on one
