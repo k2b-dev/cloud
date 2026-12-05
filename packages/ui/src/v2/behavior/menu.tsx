@@ -100,6 +100,8 @@ const featurePart =
   };
 
 let contextAreas = 0;
+const focusable =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * Core lets a mouse drag a sheet from anything but its controls, and an entry of a menu (a `div` with a menu role) is no
@@ -138,14 +140,31 @@ const entriesHoldStill = (element: HTMLElement) => {
 /**
  * A context area of a menu that presents as a sheet. Core keeps every menu opened from a context area a popover,
  * whatever the menu asks for (vercel-labs/ui#1947); a menu opened without a trigger presents as it asks. So the area
- * opens the menu itself, on the browser's context menu event and on core's own long press (iOS fires no such event),
- * and never binds core's context slot: its key would make the menu a context menu again.
+ * opens the menu itself, on the browser's context menu event, on Shift+F10 and the context menu key (Safari fires no
+ * context menu event for them), and on core's own long press (iOS fires none for it either). It never binds core's
+ * context slot: its key would make the menu a context menu again.
  */
 const bindSheetContext = (handle: MenuHandle, element: HTMLElement, skip?: () => boolean) => {
+  // one open at a time: a long press may also bring the browser's own context menu event, and a key its event after it
+  let shown: Promise<unknown> | undefined;
+  // the focus comes back to the thing as the menu closes, also when a finger opened it and nothing had the focus:
+  // the area itself, else its first control (`finalFocus` reads the open's payload)
+  const opener = () => (element.matches(focusable) ? element : (element.querySelector<HTMLElement>(focusable) ?? undefined));
   const open = (event: Event, by: "keyboard" | "pointer" | "touch") => {
-    if (skip?.() || handle.api.isOpen()) return;
-    void handle.api.show({ event, by, focus: by === "keyboard" ? "first" : "popup" });
+    if (skip?.() || shown || handle.api.isOpen()) return;
+    const done = handle.api.show({ event, by, focus: by === "keyboard" ? "first" : "popup", payload: opener() }).finally(() => {
+      if (shown === done) shown = undefined;
+    });
+    shown = done;
   };
+  const key = (event: KeyboardEvent) => {
+    if (skip?.() || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== "ContextMenu" && !(event.key === "F10" && event.shiftKey)) return;
+    // the browser's own context menu stays shut; where it still sends its event, the open menu leaves it be
+    event.preventDefault();
+    open(event, "keyboard");
+  };
+  element.addEventListener("keydown", key);
   const menu = (event: MouseEvent) => {
     if (skip?.()) return;
     event.preventDefault();
@@ -162,6 +181,7 @@ const bindSheetContext = (handle: MenuHandle, element: HTMLElement, skip?: () =>
     onHold: ({ event }) => open(event, "touch"),
   });
   return () => {
+    element.removeEventListener("keydown", key);
     element.removeEventListener("contextmenu", menu);
     unhold();
   };
