@@ -35,8 +35,8 @@ bare look as the result.
 | `frame`, `list-detail`, `mail`, `actions` | hero (1), marks and one data picture per row (3), tinted head of the open entry (5), two-column detail on a large screen (12) |
 | `table`, `filtered-table`, `states` | hero with its trend (1), marks and a data column (3), the screen filled with real data, a context column on a large screen (12) |
 | `record`, `record-groups`, `record-scroll` | tinted object head with sign and key facts (5), people beside what they did (3) |
-| `form`, `form-detail`, `settings` | the object's tinted head (5); settings as `Setting` rows (10) |
-| `dialogs`, `content` | marks and people in rows (3), a large screen that uses its room (12) |
+| `form`, `form-detail`, `form-head-action`, `settings` | the object's tinted head (5); settings as `Setting` rows (10) |
+| `dialogs`, `dialog-form`, `content` | marks and people in rows (3), a large screen that uses its room (12) |
 
 Each rebuilt recipe carries its screen brief (look.md, "Write the screen
 brief") at the top of its section here.
@@ -77,6 +77,29 @@ levels; the open file is `current`, so its folder starts open).
   `load` and `loadMore` when a person opens it. Never load the whole tree.
 - On the phone the sidebar is a drawer with the same tree, and the table
   shows its top level; a folder opens as its own page.
+
+## list-keys.tsx: a list the keyboard walks
+
+![a category picker at 1440 px](../images/list-keys-1440.png)
+![a category picker at 390 px](../images/list-keys-390.png)
+
+A `List` with `selection` (`createCollectionSelection`, one choice) and
+`onExpandedChange` holds categories in three levels: each `Row` has its
+`value`, its `level` and, when it opens a level, `expanded`; a quiet `meta`
+counts its articles. The chosen category opens beside it in a `Pane detail`
+with `Facts` and the picker's one deed ("Übernehmen").
+
+- One stop of the Tab key per list; the arrows move the choice, a row's
+  arrow or → and ← open and close a level. Rows hold no controls of their
+  own.
+- The column's `StatusRow` names those keys with `shortcuts` ("↑ ↓
+  Wählen", "→ ← Auf- und zuklappen"): keycaps from `menuKeys` and a quiet
+  word, at the row's end. A touch screen does not show them. Name only keys
+  the list really has.
+- Keep the open levels and the choice in the address, so reload and back
+  show them again.
+- States: `none` (nothing chosen, all levels closed), `deep` (a category on
+  the third level).
 
 ## conversations.tsx: conversations in the sidebar and a chat thread
 
@@ -196,6 +219,26 @@ in its words. Its `foot` saves with the page's one primary, "Termin anlegen".
 - On the phone the form is the page; `back` leads to the list.
 - States: `errors`, `saving`.
 
+## form-head-action.tsx: the main action in the head, on the phone in the foot
+
+![form with its action in the head at 1440 px](../images/form-head-action-1440.png)
+![form with its action in the fixed foot at 390 px](../images/form-head-action-390.png)
+
+An edit page whose "Speichern" stands at the top right of the page's head
+on a wide screen, whatever scrolls, and fixed at the bottom of the
+phone's window. The head's "Abbrechen" and "Speichern" are
+`Button wideOnly`; the pane's `foot` holds the same two buttons with
+`footPhoneOnly` and `footFixed`.
+
+- Each width shows the action once: the head's buttons give way under
+  768 px, the foot is not drawn from 768 px on. The stylesheet chooses,
+  so the server's picture is the live one and nothing moves across
+  768 px.
+- Use it where the page's main action belongs at the top of a wide
+  screen; a form whose buttons end it on every width takes a plain
+  `foot` (`form.tsx`).
+- States: `saving` (both buttons turn).
+
 ## row-box.tsx: an editor for rows of several fields
 
 ![positions of an offer at 1440 px](../images/row-box-1440.png)
@@ -246,6 +289,44 @@ grid read as a grid (4 rows of 7 fields are 28 boxes); this reads as rows.
   puts back that row alone and focuses it.
 - `states`: long texts (floors), one row, empty, and `cells` (every state at
   a first, middle and last cell).
+
+## code-field.tsx: a query to write
+
+![a query in a code field at 1440 px](../images/code-field-1440.png)
+![a query in a code field at 390 px](../images/code-field-390.png)
+
+A query console: a `CodeField` in its `Field`, the caret's line and
+character in the status row.
+
+- The app draws each line: its own small tokenizer puts the words in
+  `CodeField.Token`s by kind. The field never knows the language.
+- A word of two letters or more before the caret opens `popup` under it,
+  its choices in `CodeField.Option`s. While it is open, `onKeyDown` takes
+  ↑, ↓, Enter, Tab and Escape before the field; a choice replaces the word
+  through the handle's `replace`, so the caret stands after it and undo
+  takes it back. While an input method composes (`composing`), no popup
+  opens.
+- States: `failed` (the `Field` error, the line's number in the colour of
+  wrong, a wavy line under the word), `suggestions` (the popup open), and
+  `worst` (a line far wider than the field, more lines than it shows, emoji,
+  words that read from the right).
+
+## facts-total-sign.tsx: a calculation whose rows carry their sign
+
+![a payment assigned to an invoice at 1440 px](../images/facts-total-sign-1440.png)
+![a payment assigned to an invoice at 390 px](../images/facts-total-sign-390.png)
+
+A payment assigned to an invoice: the payment in plain `Facts`, then the
+invoice as a calculation. `Facts total` closes it with what is left to pay;
+each row that goes into it carries `sign: "−"` or `sign: "+"` (the minus
+sign, U+2212) and an amount without a sign, and the row it starts from has
+none.
+
+- The signs stand quiet at the start of the amounts, under each other; the
+  amounts end on one edge. Assistive technology reads "plus" or "minus".
+- Both `Facts` share `fixedLabels`, so labels and values of the record
+  stand on one edge.
+- States: `loading` (labels and signs stay, a bar lies on each amount).
 
 ## settings.tsx: settings with more than text
 
@@ -426,6 +507,24 @@ too); `empty` says "Keine offenen Rechnungen." in place of the table, and
 - The lead says the one thing; the rest are facts, which leave on the phone.
 - A deed per row is a `Button variant="text"` in its own last column.
 
+## table-expand.tsx: a table whose row unfolds
+
+![table with an open row at 1440 px](../images/table-expand-1440.png)
+![table with an open row at 390 px](../images/table-expand-390.png)
+
+Articles with their stock: `Table` with `rowKey`, `virtual` and `expand`.
+`expand.content(row)` shows the stock per warehouse under the open row as
+`Facts` with a `total`, and one deed (`Umbuchen`). The chevron at the start
+of the first cell opens and closes the row; on the phone it stands at the
+row's end. The rows open no page of their own, so a press anywhere on a row
+unfolds it too. One row is open at a time, Escape folds it, and the row and
+the rows above it stay where they are. `open` and `onOpenChange` keep the
+open row in the app's hands, so it can stand in the address.
+
+- Put into the details what belongs to the row but does not fit a column:
+  places, positions, a short history. A whole record opens as its own page.
+- Rows without details leave out their chevron with `when(row)`.
+
 ## filtered-table.tsx: a table people filter, sort and group
 
 ![filtered table at 1440 px](../images/filtered-table-1440.png)
@@ -480,6 +579,25 @@ answers with a toast with `status` `ok` or `bad`.
 - One primary path. Form-changing alternatives go into a `Choice` at the
   top; alternatives using the same fields go into a quiet footer `Menu`.
   Never tabs inside a dialog ([Dialog details](primitives.md#overlays-dialog-menu-popover-toast)).
+
+## dialog-form.tsx: a form in a dialog
+
+![a form in a dialog at 1440 px](../images/dialog-form-1440.png)
+![a form in a dialog at 390 px](../images/dialog-form-390.png)
+
+A folder's files in a `Section`; a row's "Öffentlich teilen" opens a
+`Dialog` (`mark`, `meta` with the file's name) with one `Field.Beside`:
+the labels in a column of 132 px beside their controls, a hint or an
+error under its control. On the phone's sheet (below 428 px of the group)
+the labels stand over their controls. `status` says in the foot what the
+link will allow, beside "Abbrechen" and the one primary.
+
+- One `Field.Beside` holds the dialog's fields; it switches by its own
+  width, never by the window's. The dialog is 560 px wide by that alone,
+  so five short values of a `SegmentedControl` fit beside the labels.
+- "optional" marks the fields that may stay empty, as in every form.
+- States: `dialog` (open), `error` (open after the password was
+  refused).
 
 ## start.tsx: the first start of an app without data
 

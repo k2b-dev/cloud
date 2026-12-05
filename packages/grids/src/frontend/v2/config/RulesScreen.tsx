@@ -6,7 +6,6 @@ import GridsV2Frame from "../_frame/GridsV2Frame";
 import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
 import { v2Paths } from "../paths";
-import { recordsMessages } from "../records-messages";
 import ConfigHead from "./ConfigHead";
 import { rulesApi } from "./rules-api";
 import { rulesMessages } from "./rules-messages";
@@ -25,6 +24,7 @@ import {
   sentence,
 } from "./rules-model";
 import SetRow from "./SetRow";
+import { configOnPhone } from "./wide-note";
 
 export type RulesScreenProps = {
   base: Base;
@@ -322,7 +322,7 @@ export default function RulesScreen(props: RulesScreenProps) {
       }
     >
       {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
-      <Pane label={title()} scrollKey="grids-config-regeln" wideOnly={recordsMessages.resolve([locale()]).t.configOnDesktop}>
+      <Pane label={title()} scrollKey="grids-config-regeln" wideOnly={configOnPhone(locale(), props.base.id, props.config.id)}>
         <Canvas label={title()}>
           <div class="gv-cfg">
             <ConfigHead
@@ -399,6 +399,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                               <div class="gr-clause">
                                 <Button
                                   variant="ghost"
+                                  flush
                                   icon="plus"
                                   onClick={() => setDraft({ when: { field: ruleFields(fields())[0]?.id ?? "", op: "empty" } })}
                                 >

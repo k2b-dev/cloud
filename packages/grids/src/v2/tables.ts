@@ -19,7 +19,7 @@ import type { FormulaExample, Field as UiField } from "../frontend/v2/model";
 import { scaledText } from "../frontend/v2/number-input";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission } from "./access";
-import { cleanBaseBackups, openBase, openEngine } from "./bases";
+import { checkBaseBackupCapacity, cleanBaseBackups, openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { actorIdOf, people, type V2Person } from "./people";
 import { baseBytes } from "./platform-store";
@@ -143,7 +143,7 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
     records: Number(counts?.records ?? 0),
     finalised: t.rules.finalise ? Number(counts?.finalised ?? 0) : null,
     baseSize: await baseBytes(base.store.name),
-    rules: t.rules.checks?.length ?? 0,
+    rules: (t.rules.checks?.length ?? 0) + (t.rules.unique?.length ?? 0) + (t.rules.noOverlap?.length ?? 0),
     fields,
     examples: await formulaExamples(base, t, fields),
     versions: history.map((v) => ({
@@ -282,6 +282,10 @@ async function change(
         };
         const allowed = await checkPurge(target, tx, caller);
         if (!allowed.ok) return allowed;
+        // Even a refused admission tries best-effort cleanup after releasing this lock, so a released Hold can recover.
+        attempted = true;
+        const capacity = await checkBaseBackupCapacity(baseId, base.store.name, `v${version + 1}`);
+        if (!capacity.ok) return capacity;
       }
       attempted = true;
       await applySchema(base, engineActor(caller), schema.data, {
@@ -303,7 +307,7 @@ async function change(
   } catch (error) {
     return refused(error);
   } finally {
-    // Whatever came of it, every change (also one that removed nothing) leaves the base with one backup.
+    // Best-effort cleanup after a change or capacity refusal; held copies remain preserved.
     if (attempted) await cleanBaseBackups(baseId, undefined, caller);
   }
 }

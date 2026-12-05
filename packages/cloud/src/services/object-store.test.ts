@@ -121,12 +121,12 @@ describe("object-store key boundary", () => {
   });
   test("two apps in one declared package resolve to the same area", async () => {
     clearProcessApplicationId();
-    bindProcessApplicationId("orders", [], "warenfluss");
+    bindProcessApplicationId("orders", [], "shop");
     const first = new URL(await storage.file("document.pdf").presign()).pathname;
     clearProcessApplicationId();
-    bindProcessApplicationId("stock", [], "warenfluss");
+    bindProcessApplicationId("stock", [], "shop");
     expect(new URL(await storage.file("document.pdf").presign()).pathname).toBe(first);
-    expect(first).toBe("/cloud-test/private/warenfluss/document.pdf");
+    expect(first).toBe("/cloud-test/private/shop/document.pdf");
     expect(() => storage.public.file("photo.png").presign()).toThrow("url");
   });
   test("requires a started application and validates even internal app identifiers", () => {

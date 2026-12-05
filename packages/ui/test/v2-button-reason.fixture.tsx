@@ -1,0 +1,38 @@
+import { createSignal, Suspense } from "solid-js";
+import { Button, Pane, Workspace } from "../src/v2";
+
+/**
+ * Disabled buttons with their reason (src/v2/button-reason.browser.test.ts), made on the server and hydrated, or
+ * rendered from chunks as in production: a submit button alone in its form with one field (Enter there would send the
+ * form without a submit button), one before an enabled submit button (Enter goes to the first submit button), a
+ * button inside a Suspense whose fallback can be seen, and one whose reason a test changes (`window.__k2SetReason`;
+ * `undefined` enables it) while its tip is on its way.
+ */
+export const [changing, setChanging] = createSignal<string | undefined>("Erst prüfen");
+export const Fixture = () => (
+  <Workspace>
+    <Pane label="Zahlung">
+      <form data-probe="alone" action="/sent">
+        <input name="betrag" aria-label="Betrag allein" />
+        <Button type="submit" disabled reason="Erst die Zahlung zuordnen">
+          Buchen
+        </Button>
+      </form>
+      <form data-probe="first" action="/sent">
+        <input name="betrag" aria-label="Betrag mit Entwurf" />
+        <Button type="submit" disabled reason="Erst die Zahlung zuordnen">
+          Buchen und schließen
+        </Button>
+        <button type="submit">Entwurf</button>
+      </form>
+      <Suspense fallback={<span data-probe="fallback">Lädt</span>}>
+        <Button disabled reason="Noch nicht freigegeben">
+          Freigeben
+        </Button>
+      </Suspense>
+      <Button disabled={changing() !== undefined} reason={changing()}>
+        Prüfen
+      </Button>
+    </Pane>
+  </Workspace>
+);

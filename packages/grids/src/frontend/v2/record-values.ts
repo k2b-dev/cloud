@@ -1,6 +1,7 @@
 import type { Row } from "../../engine/base";
 import { type Field, type ListField, scaleOf, type Table } from "../../engine/model";
 import type { V2Person } from "../../v2/people";
+import { optionColor } from "./bases/identity";
 import { decimalText } from "./exact";
 import { scaledText } from "./number-input";
 
@@ -53,6 +54,19 @@ export const viewTable = (table: Table, all: readonly Table[], schemaVersion: nu
 });
 
 export const labelOf = (field: { name: string; label?: string }) => field.label || field.name;
+
+/** The palette name of a choice of a select field (its own colour); none for a plain choice. */
+export const choiceTone = (field: Field, value: unknown) =>
+  // an option named like a property of every object ("constructor") has none
+  field.type === "select" && typeof value === "string" && field.colors && Object.hasOwn(field.colors, value)
+    ? field.colors[value]
+    : undefined;
+
+/** The colour a choice of a select field shows in (its palette colour, light and dark); none for a plain choice. */
+export const choiceColor = (field: Field, value: unknown): string | undefined => {
+  const name = choiceTone(field, value);
+  return name ? optionColor(name) : undefined;
+};
 
 /** Fields whose value Grids computes or assigns: shown read only. */
 export const computed = (field: Field) =>
@@ -166,10 +180,19 @@ export function valueText(field: Field, value: unknown, words: ValueWords): stri
 }
 
 /**
- * A record's title: its first running number, text or reference that holds something, in the order of the fields;
- * without one, "<record> <id>".
+ * A record's title: the referenced record's title when the table's display names its records by a reference
+ * (`titleField`) and that title is known; else its first running number, text or reference that holds something, in
+ * the order of the fields; without one, "<record> <id>".
  */
-export const recordTitle = (table: ViewTable, row: Row, titles: Record<string, Record<string, string>>) => {
+export const recordTitle = (
+  table: ViewTable,
+  row: Row,
+  titles: Record<string, Record<string, string>>,
+  titleField: string | null = null,
+) => {
+  const chosen = titleField === null ? undefined : table.fields.find((field) => field.name === titleField);
+  const named = chosen?.type === "reference" ? titles[chosen.name]?.[String(row[chosen.name])] : undefined;
+  if (named) return named;
   for (const field of table.fields) {
     const value = row[field.name];
     if (value === null || value === undefined || value === "") continue;

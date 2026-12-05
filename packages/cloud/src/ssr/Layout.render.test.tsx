@@ -498,6 +498,15 @@ describe("Cloud layouts SSR", () => {
       expect(main).toContain('data-k2-host-navigation=""');
       expect(main).toContain('data-k2-host-search=""');
       expect(html).toContain('class="layout-rail ');
+      // the bar's title is the host's button for that navigation, and the bar's "…" for the head's hosted "…"; a v1
+      // page's carry no such marks
+      expect(html.match(/<button\b[^>]*\blayout-header-title-menu\b[^>]*>/)?.[0]).toContain('data-k2-host-navigation-button=""');
+      expect(html.match(/<button\b[^>]*\bdata-k2-host-menu-button\b[^>]*>/)?.[0]).toBeDefined();
+      const v1 = await (await server.request("/signed-in")).text();
+      expect(v1).toContain("layout-header-title-menu");
+      expect(v1).toContain("layout-header-page-menu");
+      expect(v1).not.toContain("data-k2-host-navigation-button");
+      expect(v1).not.toContain("data-k2-host-menu-button");
     } finally {
       for (const spy of spies) spy.mockRestore();
     }

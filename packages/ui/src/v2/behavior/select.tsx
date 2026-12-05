@@ -43,7 +43,8 @@ type ChoiceOptions<Value> = {
   items: ChoiceItem[];
   value?: Value;
   defaultValue?: Value;
-  onValueChange?: (value: Value) => void;
+  /** `details.reason` says why: `item-press` is a press or Enter on an option. */
+  onValueChange?: (value: Value, details?: { reason: string }) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
@@ -174,11 +175,16 @@ export type ComboboxParts = SelectParts & {
 /** A combobox: a search field that filters its list. Several values show as chips. */
 export function useCombobox(
   options: () => (SelectOptions | MultiSelectOptions) & {
-    onQueryChange?: (query: string) => void;
+    /** The typed text wants to change; `reason` says why: typing (`input-change`), a choice, or a closing list. */
+    onQueryChange?: (query: string, details: { reason: string }) => void;
     /** Text that matches no item becomes a value on Enter (with `multiple`, a new chip): the value is the text. */
     allowCustomValue?: boolean;
     /** Core never empties the typed text by itself (leaving the field, a press outside): its owner does. */
     keepQuery?: boolean;
+    /** `false`: the items are the matches already (an app's search), core keeps every one. */
+    filter?: false;
+    /** Matches on their way or failed: the list is `aria-busy` while loading, and the announcement says so. */
+    status?: "idle" | "loading" | "error";
   },
 ): ComboboxParts {
   const announcement = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());

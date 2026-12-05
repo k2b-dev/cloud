@@ -26,7 +26,7 @@ import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
-import { ActionButton, CopyButton } from "./button";
+import { ActionButton, ButtonPart, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
@@ -34,7 +34,6 @@ import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
-import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
@@ -43,6 +42,23 @@ import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
 import { resolveWorkspaceMessages } from "./workspace-messages";
+
+/** The floating main action of the phone (`Workspace` `primary` without `items`): the one `Button`, with its reason. */
+const FabButton = (props: { action: Action }) => (
+  <ButtonPart
+    fab
+    variant="primary"
+    icon={props.action.icon}
+    href={props.action.href}
+    onNavigate={props.action.onNavigate}
+    onClick={() => props.action.onClick?.()}
+    disabled={props.action.disabled}
+    reason={props.action.reason}
+    busy={props.action.busy}
+  >
+    {props.action.label}
+  </ButtonPart>
+);
 
 // ── Grip ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -532,6 +548,13 @@ export const Workspace = (incoming: WorkspaceProps) => {
               >
                 <Icon name="layout-sidebar" />
               </button>
+              {/* the main action beside it while the sidebar is a drawer, as it stands in the sidebar's name row: from
+                  768 px no floating button, and the drawer would hide it (the phone floats it instead) */}
+              {props.primary && (
+                <span class="k2-ws-primary">
+                  <ActionButton action={{ icon: "plus", ...props.primary }} variant="ghost" iconOnly />
+                </span>
+              )}
             </Show>
             {head()}
           </div>
@@ -551,23 +574,8 @@ export const Workspace = (incoming: WorkspaceProps) => {
           <Show
             when={action().items}
             fallback={
-              // a disabled link is an anchor without an address, as in `Button`
-              <Dynamic
-                component={action().disabled && action().href !== undefined ? "a" : linkOr(action().href, "button")}
-                type={action().href !== undefined ? undefined : "button"}
-                class="k2-btn k2-fab"
-                data-variant="primary"
-                href={noMemo(() => (action().disabled ? undefined : action().href))}
-                onNavigate={noMemo(() => (action().href !== undefined && !action().disabled ? action().onNavigate : undefined))}
-                disabled={noMemo(() => (action().href === undefined ? action().disabled : undefined))}
-                aria-disabled={action().href !== undefined && action().disabled ? "true" : undefined}
-                onClick={() => {
-                  if (!action().disabled) action().onClick?.();
-                }}
-              >
-                <Show when={action().icon}>{(name) => <Icon name={name()} />}</Show>
-                {action().label}
-              </Dynamic>
+              // the one `Button`, with the place's look: its reason, progress and disabled link come with it
+              <FabButton action={action()} />
             }
           >
             {/* further choices, such as what "Neu" makes: the floating button opens them as its menu, a sheet on the phone */}
@@ -630,6 +638,17 @@ const emptyDetail: SplitEntry = { need: 0, detail: true };
 const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
 const ContextualContext = createContext<Accessor<boolean>>();
+/** What a column that is for a wide screen only says on the phone (`Pane wideOnly`). */
+export type WideOnlyNote = {
+  /** A few words above the sentence, such as "Tabellen richtest du am Computer ein". */
+  title?: string;
+  /** What the phone does instead, such as "Auf dem Telefon arbeitest du mit den Datensätzen." */
+  text: string;
+  /** The way out on the phone, such as "Zur Tabelle". */
+  action?: Action;
+};
+const wideNote = (note: string | WideOnlyNote): WideOnlyNote => (typeof note === "string" ? { text: note } : note);
+
 export type PaneProps = {
   /** The head of this column: a `Bar` (56 px; 52 px for a reader beside a list) or `Tabs`. */
   head?: JSX.Element;
@@ -637,7 +656,8 @@ export type PaneProps = {
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
    * the state of an open entry, such as "3 Nachrichten · Wartet auf Antwort · Tag" above a reader. With a `head` it is
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
-   * joins the head's row.
+   * joins the head's row. A `FilterBar` joins it only while nothing is set ("+ Filter"); with a filter set its
+   * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
    */
   status?: JSX.Element;
   /**
@@ -737,11 +757,13 @@ export type PaneProps = {
   center?: boolean;
   /**
    * A task for a wide screen only, such as setting up a table, which is done on a computer: on the phone the column
-   * shows this one sentence (`Empty` with a screen's sign) in place of its content, under its head and its way back.
+   * shows this one sentence (`Empty` with a screen's sign, the app's mark) in place of its content, under its head and its way back.
    * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
-   * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way.
+   * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way. With a
+   * `title`, the sign, the title, the sentence and a way out (`action`, such as "Zur Tabelle") stand in the middle of
+   * the column.
    */
-  wideOnly?: string;
+  wideOnly?: string | WideOnlyNote;
   /**
    * This column is what the page prints, such as the open conversation of a reader: on paper the column alone at its
    * full length, with its head's title and its content, and without the page around it or its controls (buttons,
@@ -772,6 +794,13 @@ export type PaneProps = {
    * marked foot shows, the `Workspace primary` does not float on the phone: the foot holds the page's main action.
    */
   footFixed?: boolean;
+  /**
+   * The foot is for the phone only (under 768 px): a wide screen does not draw it, so its action stands once, in the
+   * head as a `Button wideOnly`, and on the phone once, in the foot (marked `footFixed`, it stands fixed there). Server
+   * and phone draw the same; the stylesheet alone hides it, so nothing moves when the page comes alive or the window
+   * crosses 768 px. Read once, as the pane is made.
+   */
+  footPhoneOnly?: boolean;
   /** Bands, rows, sections; the pane pads nothing. */
   children?: JSX.Element;
 };
@@ -839,6 +868,8 @@ export const Pane = (incoming: PaneProps) => {
   // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
   // on it; the bar holds the pane's float while it is made, before this foot, so the server writes the same
   const fixed = () => (props.footFixed && foot() ? (float.unsaved() ? "unsaved" : "") : undefined);
+  // a foot for the phone only (`footPhoneOnly`), read once as the pane is made: the stylesheet leaves it out on a wide screen
+  const phoneOnly = props.footPhoneOnly ? "" : undefined;
   // The content is made first, also on the server: its floating bars tell the pane which of them shows before the
   // status row (which may take what is chosen) is made, so the server's picture is the live one.
   const content = resolveChildren(() => (
@@ -1023,7 +1054,7 @@ export const Pane = (incoming: PaneProps) => {
         {/* the form's buttons, in the column after its content; on the phone the marked one stands on the window's
             bottom (`footFixed`, v2.css) */}
         <Show when={foot()}>
-          <div class="k2-slot" data-slot="foot" data-foot-fixed={fixed()}>
+          <div class="k2-slot" data-slot="foot" data-phone-only={phoneOnly} data-foot-fixed={fixed()}>
             <div class="k2-bar">
               <div class="k2-bar-end">{foot()}</div>
             </div>
@@ -1032,9 +1063,9 @@ export const Pane = (incoming: PaneProps) => {
       </div>
       {/* beside the column, not in it: the column's own order (its last part, a centred start) stays as it is */}
       <Show when={props.wideOnly}>
-        {(sentence) => (
+        {(note) => (
           <div class="k2-wide-note">
-            <Empty icon="device-desktop" text={sentence()} />
+            <Empty icon="device-desktop" tone="app" {...wideNote(note())} />
           </div>
         )}
       </Show>

@@ -6,7 +6,7 @@ import { parseSchema } from "../engine/schema";
 import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 import { tableLifetimes } from "../engine/table-lifetimes";
-import type { ContentObjectPage } from "./trash-contracts";
+import type { ContentObject, ContentObjectPage } from "./trash-contracts";
 
 /**
  * Budgets of the platform rsql connection for Grids bases: a transaction may run as long as rsql allows one
@@ -24,6 +24,8 @@ type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
  * length of a change a base holds up to three times its size.
  */
 const backupOf = (id: string, version: string) => `${id}:backup:${version}`;
+/** Active base + previous backup + the new backup during a change: the existing three-copy storage budget. */
+export const BASE_OBJECTS_MAX = 3;
 
 /**
  * The object a restore attempt builds for generation `generation`: unique per attempt, so an attempt that lost its
@@ -88,12 +90,18 @@ class PlatformBase implements BaseStore {
   }
 }
 
-/** The bytes a base holds in rsql, as its namespace overview reports them (SQL cannot read the page count). */
-export async function baseBytes(id: string): Promise<number> {
+/**
+ * The bytes a base holds in rsql and its own budget, as its namespace overview reports them (SQL cannot read the page
+ * count). The budget is the one the base got when it was made: a later change of the setting leaves it alone.
+ */
+export async function baseUsage(id: string): Promise<{ used: number; quota: number }> {
   const db = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id));
   const overview = await transport(async () => unwrap(await db.overview.get(), "unavailable"));
-  return overview.storage.used_bytes;
+  return { used: overview.storage.used_bytes, quota: overview.storage.quota_bytes };
 }
+
+/** The bytes a base holds in rsql. */
+export const baseBytes = async (id: string): Promise<number> => (await baseUsage(id)).used;
 
 /** Bases of this app in the installation's shared rsql. `bytes` is a base's storage budget. */
 export class PlatformHost implements Host {
@@ -104,6 +112,49 @@ export class PlatformHost implements Host {
   ) {}
   private database(id: string, signal?: AbortSignal) {
     return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id, { signal }));
+  }
+  /** Called under the directory lock before a destructive schema change creates its backup. */
+  async hasBackupCapacity(
+    id: string,
+    object: string,
+    version: string,
+    signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs),
+  ): Promise<boolean> {
+    // A failed attempt can leave this exact version's copy; duplicate() replaces it rather than adding an object.
+    const replacing = backupOf(object, version);
+    const names = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { limit: BASE_OBJECTS_MAX + 1, signal }));
+    return names.filter((name) => name !== replacing).length < BASE_OBJECTS_MAX;
+  }
+
+  /** Cleanup logs only a bounded listing count; byte accounting belongs to explicit operator inspection. */
+  async backupCounts(id: string, current: string, signal: AbortSignal) {
+    const listed = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { limit: 200, signal }));
+    return { backupCopies: listed.filter((name) => name !== current).length, backupCopiesComplete: listed.length < 200 };
+  }
+
+  /** Bounded operator accounting, using the cleanup listing and deadline; completeness flags distinguish lower bounds. */
+  async backupUsage(id: string, current: string, signal: AbortSignal) {
+    const listed = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { limit: 200, signal }));
+    const copies = listed.filter((name) => name !== current);
+    let bytes = 0;
+    let inspected = 0;
+    for (const name of copies) {
+      try {
+        signal.throwIfAborted();
+        const db = await this.database(name, signal);
+        const overview = await transport(async () => unwrap(await db.overview.get(), "unavailable"));
+        bytes += overview.storage.used_bytes;
+        inspected++;
+      } catch {
+        break;
+      }
+    }
+    return {
+      backupCopies: copies.length,
+      backupCopiesComplete: listed.length < 200,
+      backupBytes: bytes,
+      backupBytesComplete: listed.length < 200 && inspected === copies.length,
+    };
   }
   /** `signal` ends every request of the store, for work with a deadline of its own. */
   async open(id: string, signal = this.signal): Promise<BaseStore> {
@@ -116,7 +167,11 @@ export class PlatformHost implements Host {
     return new PlatformBase(id, db, this);
   }
   /** Only the engine's rebuilt SQLite file reaches this fresh, private object. */
-  async importFile(id: string, file: Uint8Array | ReadableStream<Uint8Array>): Promise<BaseStore> {
+  async importFile(
+    id: string,
+    file: Uint8Array | ReadableStream<Uint8Array>,
+    onSearchRows?: (records: number) => Promise<void>,
+  ): Promise<BaseStore> {
     const body =
       file instanceof ReadableStream
         ? file
@@ -174,7 +229,7 @@ export class PlatformHost implements Host {
               SELECT r.id, b.bytes + length(CAST(${expression("r")} AS BLOB)) FROM batch b
               JOIN ${q(table.name)} r ON r.id = (SELECT min(id) FROM ${q(table.name)} WHERE id > b.id)
               WHERE b.bytes < ? LIMIT ${PAGE_MAX}
-            ) SELECT max(id) AS last FROM batch`,
+            ) SELECT max(id) AS last, count(*) AS records FROM batch`,
             [after, GRIDS_QUERY_BYTES],
           );
           if (range?.last === null) break;
@@ -186,6 +241,11 @@ export class PlatformHost implements Host {
               params: [after, range.last],
             },
           ]);
+          if (onSearchRows) {
+            if (typeof range.records !== "number" || !Number.isSafeInteger(range.records) || range.records < 1 || range.records > PAGE_MAX)
+              throw new GridsDbError("the imported search count is invalid", "import");
+            await onSearchRows(range.records);
+          }
           after = range.last;
         }
       }
@@ -250,23 +310,27 @@ export class PlatformHost implements Host {
     const entries = [];
     for (const object of names) {
       signal.throwIfAborted();
-      const store = await this.open(object, signal);
-      const [meta] = await store.query(`SELECT
+      entries.push(await this.content(object, object === id ? createdAt : null, signal));
+    }
+    return { entries, next: names.length === limit ? names.at(-1)! : null };
+  }
+
+  /** One object selected under the base lock, with the same deadline as its inventory. */
+  async content(object: string, originalCreatedAt: string | null, signal: AbortSignal): Promise<ContentObject> {
+    const store = await this.open(object, signal);
+    const [meta] = await store.query(`SELECT
         (SELECT value FROM grids_meta WHERE key = 'table_lifetimes') AS provenance,
         (SELECT value FROM grids_meta WHERE key = 'snapshot_at') AS snapshot_at,
         (SELECT value FROM grids_meta WHERE key = 'snapshot_of') AS snapshot_of,
         EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'grids_table_lifetimes' AND type = 'table') AS catalog`);
-      entries.push({
-        object,
-        // The original object was made with its directory. Copies need their own creation stamp.
-        createdAt:
-          object === id ? createdAt : meta?.snapshot_of === object && typeof meta.snapshot_at === "string" ? meta.snapshot_at : null,
-        complete: meta?.provenance === "1" && Boolean(meta.catalog),
-        tables: (page?: { after?: string; limit?: number }) =>
-          meta?.catalog ? tableLifetimes(store, page) : Promise.resolve({ complete: false, entries: [], next: null }),
-      });
-    }
-    return { entries, next: names.length === limit ? names.at(-1)! : null };
+    return {
+      object,
+      // The original object was made with its directory. Copies need their own creation stamp.
+      createdAt: originalCreatedAt ?? (meta?.snapshot_of === object && typeof meta.snapshot_at === "string" ? meta.snapshot_at : null),
+      complete: meta?.provenance === "1" && Boolean(meta.catalog),
+      tables: (page?: { after?: string; limit?: number }) =>
+        meta?.catalog ? tableLifetimes(store, page) : Promise.resolve({ complete: false, entries: [], next: null }),
+    };
   }
 
   /**
@@ -291,6 +355,26 @@ export class PlatformHost implements Host {
       await this.remove(name, { backup: false, signal: opts.signal });
       removed++;
     }
+  }
+
+  /** The bounded removal selection; a service can check it and delete that exact selection under its lock. */
+  async backupCleanupPlan(
+    id: string,
+    now: () => Promise<{ generation: number; object: string }>,
+    opts: { limit?: number; signal?: AbortSignal; paused?: () => Promise<void> } = {},
+  ): Promise<string[]> {
+    const limit = opts.limit ?? 20;
+    const listed = [id, ...(await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: 200, signal: opts.signal })))];
+    await opts.paused?.();
+    const removable = await this.removable(id, await now(), opts.signal);
+    const selected: string[] = [];
+    for (const name of listed) {
+      if (selected.length >= limit) break;
+      if (!(await removable(name))) continue;
+      opts.signal?.throwIfAborted();
+      selected.push(name);
+    }
+    return selected;
   }
 
   /**
