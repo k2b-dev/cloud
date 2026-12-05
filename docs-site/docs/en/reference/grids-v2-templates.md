@@ -71,8 +71,9 @@ recorded as their actor. They can be edited or removed like other drafts.
 `crm` creates Companies, Contacts, Deals and Activities. Contact email addresses
 are unique when supplied. Deals link to a company and optional contact and keep
 a phase, EUR value, probability in percent, weighted value and closing date.
-The weighted value is the value multiplied by the probability divided by 100,
-rounded to cents. Activities link to deals or contacts and have a date and time.
+Probability must be between 0 and 100 percent, inclusive. The weighted value is
+the value multiplied by the probability divided by 100, rounded to cents.
+Activities may link to deals or contacts and have a date and time.
 
 The saved views are a deal board grouped by phase, an activity calendar and a
 deal table. The board sums weighted values per phase. The base has an orange

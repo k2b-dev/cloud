@@ -48,7 +48,7 @@ export function crmTemplate(locale: string): BaseTemplate {
               required: true,
             },
             { name: "wert", label: t.value, type: "money", currency: "EUR", required: true },
-            { name: "wahrscheinlichkeit", label: t.probability, type: "decimal", scale: 2, unit: "%", required: true },
+            { name: "wahrscheinlichkeit", label: t.probability, type: "decimal", scale: 2, unit: "%", min: "0", required: true },
             {
               name: "gewichteter_wert",
               label: t.weighted,
@@ -59,7 +59,16 @@ export function crmTemplate(locale: string): BaseTemplate {
             },
             { name: "abschluss", label: t.closing, type: "date" },
           ],
-          rules: { search: ["name"] },
+          rules: {
+            search: ["name"],
+            checks: [
+              {
+                name: "wahrscheinlichkeit",
+                when: { op: "lte", args: [{ ref: "wahrscheinlichkeit" }, { const: "100" }] },
+                message: t.probabilityRule,
+              },
+            ],
+          },
         },
         {
           name: "aktivitaeten",
