@@ -62,6 +62,8 @@ type CodeProjectProps = {
   tabs?: CodeProjectTab[];
   /** The app's own entries in "…", after the platform's. */
   menu?: CodeProjectMenu;
+  /** The line under the name, such as "Postfach Kontakt · kontakt@druckerei.example"; without it the owner's type and name. */
+  context?: string;
   /** The app's own note in the head, after the platform's. */
   notice?: CodeProjectNotice;
   /** Before the owner has Code: what Code brings here and what to ask for, in the app's words. */
@@ -92,32 +94,198 @@ export default function CodeProject(props: CodeProjectProps) {
             footer={props.footer}
             tabs={props.tabs}
             menu={props.menu}
+            context={props.context}
             notice={props.notice}
           />
         )}
       </Match>
-      <Match when={props.data.state.kind === "no-access"}>
-        <div class="cp">
-          <Empty icon="lock" title={text.t().noAccessTitle} text={personal(props.data) ? text.t().personalNoAccessDescription : null} />
-        </div>
+      {/* No Code to show: the app's own tabs stay reachable, with the Code's notice in the overview's place. */}
+      <Match when={checkedTabs(props.tabs).length > 0}>
+        <WithoutCode data={props.data} text={all} tabs={checkedTabs(props.tabs)} menu={props.menu} context={props.context} />
       </Match>
+      {/* No Code yet: what Code brings the owner, the app's suggestions and the command that creates it. */}
       <Match when={props.data.state.kind === "none"}>
-        <CodeProjectEmpty data={props.data} text={all} empty={props.empty} />
+        <CodeProjectEmpty
+          data={props.data}
+          text={all}
+          empty={props.empty}
+          name={headName(props.data, all)}
+          place={headContext(props.data, all, props.context)}
+        />
       </Match>
       <Match when={true}>
         <div class="cp">
-          <Empty
-            icon="alert-triangle"
-            tone="bad"
-            title={personal(props.data) ? text.t().personalFailed : text.t().pageFailed}
-            text={text.t().loadKeeps}
-            retry={{ label: v().tryAgain, onClick: () => refreshCurrentPath() }}
-          />
+          <Notice data={props.data} text={all} />
         </div>
       </Match>
     </Switch>
   );
 }
+
+/** Why no Code shows: none yet, no access, or Core could not answer (with Try again). */
+function Notice(props: { data: CodePageData; text: CodeProjectText }) {
+  const t = props.text.t;
+  return (
+    <Switch>
+      <Match when={props.data.state.kind === "no-access"}>
+        <Empty icon="lock" title={t().noAccessTitle} text={personal(props.data) ? t().personalNoAccessDescription : null} />
+      </Match>
+      <Match when={props.data.state.kind === "none"}>
+        <Empty icon="code" title={t().emptyCodeTitle({ name: props.data.owner.title })} text={null} />
+      </Match>
+      <Match when={true}>
+        <Empty
+          icon="alert-triangle"
+          tone="bad"
+          title={personal(props.data) ? t().personalFailed : t().pageFailed}
+          text={t().loadKeeps}
+          retry={{ label: props.text.v().tryAgain, onClick: () => refreshCurrentPath() }}
+        />
+      </Match>
+    </Switch>
+  );
+}
+
+/**
+ * The frame without a Code (none, no access, error, loading): the same head and tab bar as a ready Code, with the name
+ * and the context line only, the app's own menu entries, and the tabs Overview (where the notice stands) and the app's.
+ * Platform tabs whose data is missing do not show.
+ */
+function WithoutCode(props: {
+  data: CodePageData;
+  text: CodeProjectText;
+  tabs: readonly CodeProjectTab[];
+  menu?: CodeProjectMenu;
+  context?: string;
+}) {
+  const v = props.text.v;
+  const hostTab = () => props.tabs.find((tab) => tab.id === props.data.hostTab) ?? null;
+  return (
+    <Frame
+      data={props.data}
+      text={props.text}
+      context={props.context}
+      current={hostTab()?.id ?? "overview"}
+      layout={hostTab() ? "host" : "overview"}
+      actions={
+        <Show when={props.menu?.items.length ? props.menu : undefined}>
+          {(own) => <Menu items={[{ title: own().title, items: own().items }]} label={v().more} />}
+        </Show>
+      }
+      tabs={[
+        { id: "overview", label: v().tabOverview, href: props.data.href },
+        ...props.tabs.map((tab) => ({ id: tab.id, label: tab.label, count: tab.count, href: tab.href })),
+      ]}
+    >
+      <Show when={hostTab()} fallback={<Notice data={props.data} text={props.text} />}>
+        {(tab) => tab().content}
+      </Show>
+    </Frame>
+  );
+}
+
+type FrameTab = { id: string; label: string; count?: number; href: string };
+
+/** The name in the head: personal Code carries its own title (the server reads it as the owner's title), a place's Code its account. */
+const headName = (data: CodePageData, text: CodeProjectText) =>
+  personal(data) ? data.owner.title : text.t().accountName({ name: data.owner.title });
+
+/** Under the name: the app's own line, whose Code this is, or the place it belongs to ("Postfach Kontakt"). */
+const headContext = (data: CodePageData, text: CodeProjectText, own: string | undefined) => {
+  const v = text.v();
+  if (own) return own;
+  if (personal(data)) {
+    const other = data.owner.runsAs;
+    return !other ? v.contextYours : other.name ? v.contextOf({ name: other.name }) : v.contextShared;
+  }
+  const type = data.owner.typeTitle;
+  return type ? v.contextPlace({ type, name: data.owner.title }) : data.owner.title;
+};
+
+/**
+ * The page's frame (mockup code-ueberall v4 head): name and context line, the actions, what stands under them (facts
+ * and notes of a ready Code), the tab bar, then the open tab. Ready and without Code share it, so nothing jumps.
+ */
+function Frame(props: {
+  data: CodePageData;
+  text: CodeProjectText;
+  context?: string;
+  current: string;
+  layout: string;
+  step?: string;
+  actions: JSX.Element;
+  below?: JSX.Element;
+  tabs: FrameTab[];
+  children: JSX.Element;
+}) {
+  const name = () => headName(props.data, props.text);
+  let tabBar: HTMLElement | undefined;
+  // The fade at the end says "more to the right"; it goes once the last tab is in view.
+  const [more, setMore] = createSignal(false);
+  const measureMore = () => {
+    if (tabBar) setMore(tabBar.scrollLeft + tabBar.clientWidth < tabBar.scrollWidth - 1);
+  };
+  // On a narrow pane the tabs scroll sideways: the open one comes into view before the fade at the end, without
+  // moving the page itself (no `scrollIntoView`).
+  onMount(() => {
+    const open = tabBar?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (tabBar && open && tabBar.scrollWidth > tabBar.clientWidth) {
+      const end = open.offsetLeft - tabBar.offsetLeft + open.offsetWidth;
+      const visible = tabBar.clientWidth * 0.85;
+      if (end > tabBar.scrollLeft + visible) tabBar.scrollLeft = end - visible;
+    }
+    measureMore();
+    if (!tabBar || typeof ResizeObserver !== "function") return;
+    const resize = new ResizeObserver(measureMore);
+    resize.observe(tabBar);
+    onCleanup(() => resize.disconnect());
+  });
+  return (
+    <div class="cp" data-tab={props.layout} data-step={props.step}>
+      <header class="cp-head">
+        <div class="cp-top">
+          <div class="cp-title">
+            <h1 title={name()}>{name()}</h1>
+            <p class="cp-place">{headContext(props.data, props.text, props.context)}</p>
+          </div>
+          <div class="cp-acts">{props.actions}</div>
+        </div>
+        {props.below}
+        <nav class="cp-tabs" aria-label={props.text.v().tabsLabel} ref={tabBar} data-more={more() ? "" : undefined} onScroll={measureMore}>
+          {props.tabs.map((tab) => (
+            <a href={tab.href} aria-current={props.current === tab.id ? "page" : undefined}>
+              {tab.label}
+              <Show when={tab.count !== undefined}>
+                <span class="cp-c">{tab.count}</span>
+              </Show>
+            </a>
+          ))}
+        </nav>
+      </header>
+      {props.children}
+    </div>
+  );
+}
+
+/** Every `CodePageTab`, also the old addresses; an app tab may take none of them (`load.ts` reads the same list). */
+const PLATFORM_TAB_IDS: readonly CodePageTab[] = ["overview", "runs", "routes", "code", "rights", "versions", "secrets"];
+
+/**
+ * An app's tabs as the page accepts them: each `id` a short slug that names no platform tab and no other app tab, each
+ * `href` a path on this Cloud (`/…`, never `//host` or a scheme). Anything else is the app's mistake and fails loudly.
+ */
+export const checkedTabs = (tabs: readonly CodeProjectTab[] | undefined): readonly CodeProjectTab[] => {
+  const seen = new Set<string>();
+  for (const tab of tabs ?? []) {
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(tab.id) || PLATFORM_TAB_IDS.some((id) => id === tab.id))
+      throw new Error(`CodeProject tabs: "${tab.id}" is not a free tab id (a slug that names no platform tab)`);
+    if (seen.has(tab.id)) throw new Error(`CodeProject tabs: "${tab.id}" is listed twice`);
+    if (!/^\/(?![/\\])/.test(tab.href))
+      throw new Error(`CodeProject tabs: the href of "${tab.id}" must be a path that starts with one "/"`);
+    seen.add(tab.id);
+  }
+  return tabs ?? [];
+};
 
 /** The platform tab a tab value opens: the old addresses of versions and secrets open Files and Rights. */
 export const shownCodeTab = (tab: CodePageTab): Exclude<CodePageTab, "versions" | "secrets"> =>
@@ -130,6 +298,7 @@ function Ready(props: {
   footer?: JSX.Element;
   tabs?: CodeProjectTab[];
   menu?: CodeProjectMenu;
+  context?: string;
   notice?: CodeProjectNotice;
 }) {
   const t = props.text.t;
@@ -157,16 +326,6 @@ function Ready(props: {
     onCleanup(stop);
   });
   const paused = () => code().state === "paused";
-  const name = () => (personal(props.data) ? props.data.owner.title : t().accountName({ name: props.data.owner.title }));
-  // Under the name: whose Code this is, or the place it belongs to ("Postfach Kontakt").
-  const context = () => {
-    if (personal(props.data)) {
-      const other = props.data.owner.runsAs;
-      return !other ? v().contextYours : other.name ? v().contextOf({ name: other.name }) : v().contextShared;
-    }
-    const type = props.data.owner.typeTitle;
-    return type ? v().contextPlace({ type, name: props.data.owner.title }) : props.data.owner.title;
-  };
   const pendingApproval = () => state().waiting?.status === "pending";
   const changePaused = mutation.create({
     mutation: async (pause: boolean, { abortSignal }) => {
@@ -217,92 +376,84 @@ function Ready(props: {
     ];
   };
   // The platform's five tabs, then the app's own; Files and Rights are for the people who may change the Code.
-  const hostTab = () => props.tabs?.find((tab) => tab.id === props.data.hostTab) ?? null;
+  const hostTab = () => checkedTabs(props.tabs).find((tab) => tab.id === props.data.hostTab) ?? null;
+  // The tab that is marked; the layout follows what is shown (`versions` stands under Files but scrolls as a page).
   const current = () => hostTab()?.id ?? shownCodeTab(props.data.tab);
+  const layout = () => (hostTab() ? "host" : props.data.tab === "versions" ? "versions" : current());
   const tabs = () => [
     { id: "overview", label: v().tabOverview, href: props.data.href },
     { id: "runs", label: v().tabRuns, href: withQuery(props.data.href, { tab: "runs" }) },
-    // Always with its number, also 0.
-    { id: "routes", label: v().tabRoutes, count: codeRoutes(state()).length, href: withQuery(props.data.href, { tab: "routes" }) },
+    // Always with its number, also 0; without a readable manifest no number at all.
+    {
+      id: "routes",
+      label: v().tabRoutes,
+      count: state().automations === null ? undefined : codeRoutes(state()).length,
+      href: withQuery(props.data.href, { tab: "routes" }),
+    },
     // A reader who follows an old versions link sees where it opened.
     ...(editor() || props.data.tab === "versions"
       ? [{ id: "code", label: v().tabFiles, count: state().fileCount ?? undefined, href: withQuery(props.data.href, { tab: "code" }) }]
       : []),
     ...(editor() ? [{ id: "rights", label: v().tabRights, href: withQuery(props.data.href, { tab: "rights" }) }] : []),
-    ...(props.tabs ?? []).map((tab) => ({ id: tab.id, label: tab.label, count: tab.count, href: tab.href, host: true })),
+    ...checkedTabs(props.tabs).map((tab) => ({ id: tab.id, label: tab.label, count: tab.count, href: tab.href, host: true })),
   ];
-  let tabBar: HTMLElement | undefined;
-  // On a narrow pane the tabs scroll sideways: the open one comes into view before the fade at the end, without
-  // moving the page itself (no `scrollIntoView`).
-  onMount(() => {
-    const open = tabBar?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!tabBar || !open || tabBar.scrollWidth <= tabBar.clientWidth) return;
-    const end = open.offsetLeft - tabBar.offsetLeft + open.offsetWidth;
-    const visible = tabBar.clientWidth * 0.85;
-    if (end > tabBar.scrollLeft + visible) tabBar.scrollLeft = end - visible;
-  });
   const activate = () => {
     const version = state().waiting;
     if (version) void openActivationDialog({ data: props.data, state: state(), version, text: props.text });
   };
   return (
-    <div class="cp" data-tab={current()} data-step={props.data.tab === "runs" && state().runSelected ? "run" : undefined}>
-      <header class="cp-head">
-        <div class="cp-top">
-          <div class="cp-title">
-            {/* Personal Code carries its own title (the server reads it as the owner's title); a place's Code its account. */}
-            <h1 title={name()}>{name()}</h1>
-            <p class="cp-place">{context()}</p>
-          </div>
-          <div class="cp-acts">
-            <Show when={editor() && paused()}>
-              <Button icon="player-play" mutation={changePaused} failed={t().resumeFailed} action={() => changePaused.mutate(false)}>
-                <span class="cp-lb">{t().resume}</span>
-              </Button>
-            </Show>
-            <Show when={editor() && pendingApproval()}>
-              <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "versions" })}>
-                <span class="cp-lb">{v().reviewApproval}</span>
-              </Button>
-            </Show>
-            <Show when={editor() && props.data.editor}>
-              {(panel) => (
-                // Gustav's own deed is plum in every app (`data-k2b-primary="ai"`).
-                <span class="k2-ui cp-ai" data-k2b-primary="ai">
-                  <Button variant="primary" icon="sparkles" onClick={() => openPanel(panel().provider)}>
-                    <span class="cp-lb">{v().editWith({ name: panel().label })}</span>
-                  </Button>
-                </span>
-              )}
-            </Show>
-            <Menu items={menu()} label={v().more} />
-          </div>
-        </div>
-        <Facts state={state()} data={props.data} text={props.text} live={live} />
-        <Problem state={state()} data={props.data} text={props.text} onActivate={activate} />
-        <Show when={props.notice}>
-          {(notice) => (
-            <p class="cp-problem" data-tone={notice().tone}>
-              <i class={`ti ti-${notice().icon}`} aria-hidden="true" />
-              <span>{notice().text}</span>
-              <button type="button" class="cp-link" onClick={() => notice().action.onClick()}>
-                {notice().action.label}
-                <span aria-hidden="true"> ›</span>
-              </button>
-            </p>
-          )}
-        </Show>
-        <nav class="cp-tabs" aria-label={v().tabsLabel} ref={tabBar}>
-          {tabs().map((tab) => (
-            <a href={tab.href} aria-current={current() === tab.id ? "page" : undefined}>
-              {tab.label}
-              <Show when={tab.count !== undefined}>
-                <span class="cp-c">{tab.count}</span>
-              </Show>
-            </a>
-          ))}
-        </nav>
-      </header>
+    <Frame
+      data={props.data}
+      text={props.text}
+      context={props.context}
+      current={current()}
+      layout={layout()}
+      step={props.data.tab === "runs" && state().runSelected ? "run" : undefined}
+      tabs={tabs()}
+      below={
+        <>
+          <Facts state={state()} data={props.data} text={props.text} live={live} />
+          <Problem state={state()} data={props.data} text={props.text} onActivate={activate} />
+          <Show when={props.notice}>
+            {(notice) => (
+              <p class="cp-problem" data-tone={notice().tone}>
+                <i class={`ti ti-${notice().icon}`} aria-hidden="true" />
+                <span>{notice().text}</span>
+                <button type="button" class="cp-link" onClick={() => notice().action.onClick()}>
+                  {notice().action.label}
+                  <span aria-hidden="true"> ›</span>
+                </button>
+              </p>
+            )}
+          </Show>
+        </>
+      }
+      actions={
+        <>
+          <Show when={editor() && paused()}>
+            <Button icon="player-play" mutation={changePaused} failed={t().resumeFailed} action={() => changePaused.mutate(false)}>
+              <span class="cp-lb">{t().resume}</span>
+            </Button>
+          </Show>
+          <Show when={editor() && pendingApproval()}>
+            <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "versions" })}>
+              <span class="cp-lb">{v().reviewApproval}</span>
+            </Button>
+          </Show>
+          <Show when={editor() && props.data.editor}>
+            {(panel) => (
+              // Gustav's own deed is plum in every app (`data-k2b-primary="ai"`).
+              <span class="k2-ui cp-ai" data-k2b-primary="ai">
+                <Button variant="primary" icon="sparkles" onClick={() => openPanel(panel().provider)}>
+                  <span class="cp-lb">{v().editWith({ name: panel().label })}</span>
+                </Button>
+              </span>
+            )}
+          </Show>
+          <Menu items={menu()} label={v().more} />
+        </>
+      }
+    >
       <Switch>
         <Match when={hostTab()}>{(tab) => tab().content}</Match>
         <Match when={props.data.tab === "overview"}>
@@ -330,7 +481,7 @@ function Ready(props: {
           </div>
         </Match>
       </Switch>
-    </div>
+    </Frame>
   );
 }
 
@@ -361,6 +512,16 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
     const other = props.data.owner.runsAs;
     if (!other) return v().runsAsYou;
     return other.name ? v().runsAsPerson({ name: other.name }) : v().runsAsOwner;
+  };
+  // The server's count plus the runs that failed while the page is open (the live list is bounded); newest first.
+  const failures = () => {
+    const known = props.state.failures;
+    if (!known) return null;
+    const before = new Map((props.state.runs?.items ?? []).map((run) => [run.id, run.state]));
+    const fresh = props.live.runs().filter((run) => run.state === "failed" && before.get(run.id) !== "failed");
+    const newest = fresh[0];
+    if (!newest) return known;
+    return { count: known.count + fresh.length, latest: { id: newest.id, createdAt: newest.createdAt } };
   };
   // "heute 8:00", "gestern 8:00", "02.12. 8:00": as the mockup writes the newest failure.
   const when = (iso: string) => {
@@ -403,7 +564,7 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
         <dd>{runsAs()}</dd>
       </div>
       {/* waits for C1: Core counts the failures of every Code; until then only a known count shows. */}
-      <Show when={props.state.failures}>
+      <Show when={failures()}>
         {(failures) => (
           <div>
             <dt>{v().factFailures}</dt>

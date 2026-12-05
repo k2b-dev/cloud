@@ -25,16 +25,19 @@ const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
  * and its place, and for who manages the owner "Create with <panel>", the app's sentence, its suggestions and the CLI
  * command that creates the Code with an example. Others read the title and the sentence.
  */
-export function CodeProjectEmpty(props: { data: CodePageData; text: CodeProjectText; empty?: CodeProjectEmptyText }) {
+export function CodeProjectEmpty(props: {
+  data: CodePageData;
+  text: CodeProjectText;
+  empty?: CodeProjectEmptyText;
+  /** The head's name and context line, as a ready Code's head writes them. */
+  name: string;
+  place: string;
+}) {
   const locale = useLocale();
   const toast = useToast();
   const e = () => codeProjectEmptyMessages.resolve([locale()]).t;
   const owner = () => props.data.owner;
-  const name = () => props.text.t().accountName({ name: owner().title });
-  const place = () => {
-    const type = owner().typeTitle;
-    return type ? props.text.v().contextPlace({ type, name: owner().title }) : owner().title;
-  };
+  const name = () => props.name;
   const panel = () => (props.data.canManageOwner ? props.data.editor : null);
   const command = () => {
     const ref = owner().ref;
@@ -56,7 +59,7 @@ export function CodeProjectEmpty(props: { data: CodePageData; text: CodeProjectT
         <div class="cp-top">
           <div class="cp-title">
             <h1 title={name()}>{name()}</h1>
-            <p class="cp-place">{place()}</p>
+            <p class="cp-place">{props.place}</p>
           </div>
           <Show when={panel()}>
             {(editor) => (
