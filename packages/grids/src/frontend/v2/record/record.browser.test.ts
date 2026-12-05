@@ -69,6 +69,29 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("Finalisieren is the record's main action: in the head on a wide screen, in the fixed foot beside Speichern on the phone", async () => {
+    const own = await werkstattEngine();
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
+      try {
+        const finalise = tab.getByRole("button", { name: "Finalisieren" });
+        expect(await finalise.count()).toBe(1);
+        expect(await finalise.getAttribute("data-variant")).toBe("primary");
+        const foot = tab.locator('[data-slot="foot"]');
+        if (view === phone) {
+          // the foot stands at the window's bottom with the save, dimmed while nothing changed
+          expect(await foot.evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
+          expect(await foot.getByRole("button", { name: "Finalisieren" }).count()).toBe(1);
+          expect(await foot.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
+        } else expect(await foot.isVisible()).toBe(false);
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("long names and mixed scripts keep the record and its rows inside the screen", async () => {
     const worst = await werkstattEngine({ names: ["Aleksandra Wiśniewska-Kowalczyk-Ersatzteilversorgung und Werkstattkoordination"] });
     for (const view of [wide, phone]) {
@@ -94,45 +117,42 @@ describe("Datensatz", () => {
     }
   }, 120_000);
 
-  test("a person field keeps its add button inside its column; on a narrow phone it wraps under the chips", async () => {
-    for (const view of [phone, { ...phone, width: 320, name: "320" }]) {
+  test("a person field reads as people with faces and its pencil, inside its column; the pencil opens the platform's picker", async () => {
+    for (const view of [wide, phone, { ...phone, width: 320, name: "320" }]) {
       const { context, tab, errors } = await open(mia(), view);
       try {
         const value = tab.locator("dd[data-gv-field=zustaendig]");
-        await value.getByRole("button", { name: "Hinzufügen" }).waitFor();
-        await shoot(tab, `record-person-add-light-${view.name}`);
+        const pencil = value.getByRole("button", { name: "Zuständig ändern" });
+        await pencil.waitFor();
+        // the mockup's read look: no chips, no field around them
+        expect(await value.locator("[data-k2-part=Chip]").count()).toBe(0);
+        expect(await value.locator(".gv-pp").count()).toBeGreaterThan(0);
+        await shoot(tab, `record-person-light-${view.name}`);
         const parts = await value.evaluate((dd) => {
-          const box = (element: Element | null | undefined) => {
-            const rect = element?.getBoundingClientRect();
-            return rect ? { left: rect.left, right: rect.right, middle: rect.top + rect.height / 2 } : undefined;
-          };
-          return {
-            column: box(dd),
-            chip: box(dd.querySelector("[data-k2-part=Chip]")),
-            add: box([...dd.querySelectorAll("button")].find((button) => button.textContent?.includes("Hinzufügen"))),
-            words: box([...dd.querySelectorAll("button")].find((button) => button.textContent?.includes("Hinzufügen"))?.firstElementChild),
-          };
+          const rect = (element: Element | null) => element?.getBoundingClientRect();
+          const column = rect(dd);
+          const pencil = rect(dd.querySelector("button"));
+          return column && pencil
+            ? { column: { left: column.left, right: column.right }, pencil: { left: pencil.left, right: pencil.right } }
+            : undefined;
         });
-        const { column, chip, add, words } = parts;
-        expect(column && chip && add && words).toBeTruthy();
-        if (!column || !chip || !add || !words) continue;
-        // its words inside the column, never cut at the screen's edge; it starts the value (`flush`), so its surface
-        // reaches 8 px past its words, also over the column's start edge after a wrap
-        expect(words.left).toBeGreaterThanOrEqual(column.left - 0.5);
-        expect(add.left).toBeGreaterThanOrEqual(0);
-        expect(add.right).toBeLessThanOrEqual(column.right + 0.5);
-        // after a wrap its words stand on the column's text edge
-        if (view.width === 320) expect(Math.abs(words.left - column.left)).toBeLessThanOrEqual(0.5);
-        // beside the chip where the line has room (390 px), under it where it has none (320 px)
-        if (view.width === 320) expect(add.middle).toBeGreaterThan(chip.middle + 8);
-        else expect(Math.abs(add.middle - chip.middle)).toBeLessThanOrEqual(1);
+        expect(parts).toBeTruthy();
+        if (!parts) continue;
+        expect(parts.pencil.left).toBeGreaterThanOrEqual(parts.column.left - 0.5);
+        expect(parts.pencil.right).toBeLessThanOrEqual(parts.column.right + 0.5);
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        // the pencil opens the platform's picker, where people are added and taken away
+        await pencil.click();
+        const popover = tab.getByRole("dialog", { name: "Zuständig" });
+        await popover.getByRole("button", { name: "Hinzufügen" }).waitFor();
+        await tab.keyboard.press("Escape");
+        await popover.waitFor({ state: "hidden" });
         expect(errors).toEqual([]);
       } finally {
         await context.close();
       }
     }
-  }, 60_000);
+  }, 90_000);
 
   test("a reference with a long name keeps its face and its pencil on the name's first line; the name wraps between them", async () => {
     const own = await werkstattEngine();

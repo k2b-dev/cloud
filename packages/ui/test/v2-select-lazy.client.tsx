@@ -4,20 +4,20 @@ import { Field, Select } from "../src/v2";
 
 // Selects whose behaviour loads apart from the page: a required one in a form, one that keeps its own choice (and is
 // put back by the form's reset), one with several values whose caller holds them, and one whose caller holds the value.
-// `__k2Chosen` holds what the last one reported, `__k2Picked` what the one with several values reported.
+// `__k2Chosen` holds what the last one reported, `__k2Several` what the one with several values reported.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Chosen?: string[];
-    __k2Picked?: string[][];
+    __k2Several?: string[][];
   }
 }
 
 const root = document.getElementById("root");
 if (!root) throw new Error("select lazy: #root is missing");
 window.__k2Chosen = [];
-window.__k2Picked = [];
+window.__k2Several = [];
 const [status, setStatus] = createSignal("offen");
 const [checks, setChecks] = createSignal<string[]>(["pdf", "ust"]);
 render(
@@ -43,7 +43,7 @@ render(
             value={checks()}
             onChange={(next) => {
               setChecks(next);
-              window.__k2Picked!.push(next);
+              window.__k2Several!.push(next);
             }}
             options={[
               { value: "ust", label: "USt" },

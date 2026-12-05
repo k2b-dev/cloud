@@ -266,6 +266,11 @@ export type MenuProps = TriggerProps & {
    * `choice` sections does so by itself.
    */
   values?: readonly string[];
+  /**
+   * With words: the button switches between peers in place, such as the base or the workspace a sidebar shows, and
+   * its words are the current one. It ends in the up and down sign (⇕) instead of the chevron, which opens deeds.
+   */
+  switches?: boolean;
 };
 
 /**
@@ -316,6 +321,8 @@ export const TriggerFace = (props: {
   label: JSX.Element;
   iconOnly: boolean;
   chevron: boolean;
+  /** The chevron is the up and down sign of a switcher (`Menu switches`). */
+  switches?: boolean;
   /** Said before the words to assistive technology only, such as "Textstil" before "Normal". */
   prefix?: string;
   /**
@@ -336,7 +343,7 @@ export const TriggerFace = (props: {
       </span>
     </Show>
     <Show when={props.chevron}>
-      <Icon name="chevron-down" />
+      <Icon name={props.switches ? "selector" : "chevron-down"} />
     </Show>
   </>
 );
@@ -917,6 +924,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
           label={words()}
           iconOnly={iconOnly()}
           chevron={!iconOnly() && !props.fab}
+          switches={props.switches}
           prefix={props.name}
           reserve={reserve()}
         />

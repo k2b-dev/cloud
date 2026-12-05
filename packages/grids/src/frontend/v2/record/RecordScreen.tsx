@@ -622,6 +622,14 @@ export default function RecordScreen(props: RecordScreenProps) {
       refuse(refused(error));
     },
   });
+  /**
+   * The phone's foot saves as the bar does: a refusal stands in the head, a save that did not reach the base says so
+   * there too, and the draft keeps every change.
+   */
+  const saveNow = mutation.create<void, void>({
+    mutation: async () => void (await save()),
+    onError: () => setRefusal({ message: t().saveFailed }),
+  });
   /** A reversal is a new draft that cancels the finalised record; the page opens it. */
   const reverse = mutation.create<Row, void>({
     mutation: async () => {
@@ -995,54 +1003,80 @@ export default function RecordScreen(props: RecordScreenProps) {
           ? [{ principal, display: { displayName: by(id), ...(person?.avatarHash ? { avatarHash: person.avatarHash } : {}) } }]
           : [];
       });
+    const [open, setOpen] = createSignal(false);
+    const ids = () => personIdsOf(draft.value()[cell.field.name]);
+    // the platform's picker adds and removes them, in a popover: the record reads as the mockup's, people with faces
+    const picker = () => (
+      <PrincipalPicker
+        label={labelOf(cell.field)}
+        target={{ type: "grids.v2_base", id: props.base.id }}
+        single={!cell.field.multiple}
+        value={picked()}
+        allowAuthenticated={false}
+        onChange={(next) => {
+          // the picker knows the names of what it picked: the page keeps them, so a new pick is named at once
+          setPickedPeople((current) => ({
+            ...current,
+            ...Object.fromEntries(
+              next.flatMap((entry) => {
+                const id = idOf(entry.principal);
+                return id
+                  ? [
+                      [
+                        id,
+                        {
+                          id,
+                          name: entry.display.displayName,
+                          kind: entry.principal.type === "group" ? "group" : entry.principal.type === "user" ? "user" : "service_account",
+                        },
+                      ],
+                    ]
+                  : [];
+              }),
+            ),
+          }));
+          const ids = next.flatMap((entry) => idOf(entry.principal) ?? []);
+          draft.set(cell.field.name, cell.field.multiple ? ids : (ids[0] ?? null));
+        }}
+      />
+    );
     return (
       <dd data-gv-field={cell.field.name}>
-        <Show
-          when={!locked()}
-          fallback={
-            <For each={personIdsOf(draft.value()[cell.field.name])} fallback={<span class="gv-muted">–</span>}>
-              {(id) => (
-                <span class="gv-pp" data-gone={named()[id] && named()[id]!.name !== id ? undefined : ""}>
-                  <Avatar name={by(id)} decorative />
-                  {by(id)}
-                </span>
-              )}
-            </For>
-          }
-        >
-          <PrincipalPicker
-            label={labelOf(cell.field)}
-            target={{ type: "grids.v2_base", id: props.base.id }}
-            single={!cell.field.multiple}
-            value={picked()}
-            allowAuthenticated={false}
-            onChange={(next) => {
-              // the picker knows the names of what it picked: the page keeps them, so a new pick is named at once
-              setPickedPeople((current) => ({
-                ...current,
-                ...Object.fromEntries(
-                  next.flatMap((entry) => {
-                    const id = idOf(entry.principal);
-                    return id
-                      ? [
-                          [
-                            id,
-                            {
-                              id,
-                              name: entry.display.displayName,
-                              kind:
-                                entry.principal.type === "group" ? "group" : entry.principal.type === "user" ? "user" : "service_account",
-                            },
-                          ],
-                        ]
-                      : [];
-                  }),
-                ),
-              }));
-              const ids = next.flatMap((entry) => idOf(entry.principal) ?? []);
-              draft.set(cell.field.name, cell.field.multiple ? ids : (ids[0] ?? null));
-            }}
-          />
+        <For each={ids()} fallback={locked() ? <span class="gv-muted">–</span> : undefined}>
+          {(id) => (
+            <span class="gv-pp" data-gone={named()[id] && named()[id]!.name !== id ? undefined : ""}>
+              <Avatar name={by(id)} decorative />
+              {by(id)}
+            </span>
+          )}
+        </For>
+        <Show when={!locked()}>
+          <Show
+            when={ids().length}
+            fallback={
+              <Popover
+                variant="ghost"
+                flush
+                icon="plus"
+                title={labelOf(cell.field)}
+                open={open()}
+                onOpenChange={setOpen}
+                content={picker()}
+              >
+                {t().chooseReference({ field: labelOf(cell.field) })}
+              </Popover>
+            }
+          >
+            <Popover
+              variant="ghost"
+              label={t().changeReference({ field: labelOf(cell.field) })}
+              icon="pencil"
+              title={labelOf(cell.field)}
+              open={open()}
+              onOpenChange={setOpen}
+              content={picker()}
+            />
+          </Show>
         </Show>
       </dd>
     );
@@ -1150,8 +1184,9 @@ export default function RecordScreen(props: RecordScreenProps) {
                   <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
                     {t().deleteRecord}
                   </Button>
+                  {/* the record's main action (mockup v3); on the phone it stands in the foot instead */}
                   <Show when={props.table.finalise}>
-                    <Button icon="lock" onClick={askFinalise}>
+                    <Button variant="primary" icon="lock" wideOnly onClick={askFinalise}>
                       {t().finalise}
                     </Button>
                   </Show>
@@ -1165,6 +1200,21 @@ export default function RecordScreen(props: RecordScreenProps) {
               </>
             }
           />
+        }
+        // on the phone the save and the main action stand fixed at the window's bottom (mockup v3, 390)
+        footPhoneOnly
+        footFixed
+        foot={
+          <Show when={!locked()}>
+            <Button busy={saveNow.loading()} disabled={!draft.dirty()} onClick={() => void saveNow.mutate()}>
+              {t().save}
+            </Button>
+            <Show when={!fresh() && props.table.finalise}>
+              <Button variant="primary" icon="lock" onClick={askFinalise}>
+                {t().finalise}
+              </Button>
+            </Show>
+          </Show>
         }
       >
         <Canvas label={heading()}>
