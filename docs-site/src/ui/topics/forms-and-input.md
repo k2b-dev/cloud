@@ -170,7 +170,7 @@ Code or a query to write, in mono with a number at the start of each line. The f
 
 `foot` is a row inside the field's frame, under its lines past a line, in the small type of the interface, such as "Nur lesen" and where the caret stands. Its parts stand in a row; of several, the last stands at the end.
 
-`plain` takes the frame away: no edge, no corners, no ring outside, and the field reaches from one side of its place to the other, as in a console whose page is the editor. The place draws the lines around it, so none stands twice. A focused plain field shows an edge of 2 px inside, over the numbers and the text, in the colour of focus; a wrong one an edge of 1 px inside in the colour of an error.
+`plain` takes the frame away: no edge, no corners, no ring outside, and the field reaches from one side of its place to the other, as in a console whose page is the editor. The place draws the lines around it, so none stands twice. A focused plain field shows an edge of 2 px inside, over the numbers and the text, in the colour of focus; a wrong one an edge of 1 px inside in the colour of an error. In forced colours both stay as outlines in the system's colours, the wrong one dashed.
 
 The field shows `rows` lines and grows to `maxRows`, then scrolls, numbers and text together. On a desktop a long line scrolls sideways; on the phone (below 768 px) it wraps, and its number stays at the top. Code reads from the left also on a page that reads from the right.
 
