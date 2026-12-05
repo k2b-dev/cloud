@@ -1,5 +1,31 @@
 import { type Condition, type Field, type Formula, type ListField, type Rounding, scaleOf } from "./model";
 
+/** Typed tree walks: text literals that resemble JSON references are never field dependencies. */
+export function formulaRefs(f: Formula, out: string[] = []): string[] {
+  if ("ref" in f) out.push(f.ref);
+  else if ("op" in f) {
+    if (f.op === "if") for (const x of [f.cond, f.then, f.else]) formulaRefs(x, out);
+    else for (const x of f.args) formulaRefs(x, out);
+  }
+  return out;
+}
+
+export function conditionRefs(c: Condition): string[] {
+  switch (c.op) {
+    case "draft":
+      return ["state"];
+    case "empty":
+      return [c.ref];
+    case "not":
+      return conditionRefs(c.arg);
+    case "and":
+    case "or":
+      return c.args.flatMap(conditionRefs);
+    default:
+      return c.args.flatMap((operand) => ("text" in operand ? [] : formulaRefs(operand)));
+  }
+}
+
 /** An exact rational. Every formula stays exact until it is rounded once into its target field. */
 type Q = { n: bigint; d: bigint };
 const q = (n: bigint, d = 1n): Q => (d < 0n ? { n: -n, d: -d } : { n, d });

@@ -3797,6 +3797,15 @@
 .k2-ui .k2-virtual-gap {
   pointer-events: none;
 }
+/* The spacer of an app's own table (VirtualTableBody): its height alone, whatever the app's cells draw, also where the
+   app hides its other cells (a phone layout of blocks). */
+.k2-ui .k2-virtual-gap > .k2-virtual-gap-cell {
+  display: table-cell;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none;
+}
 /* Empty skeleton grid tracks have no intrinsic width; let their bars fill the row text track. */
 .k2-ui .k2-virtual-end .k2-row-l1,
 .k2-ui .k2-table-scroll[data-virtual] tr[data-more] .k2-row-l1,
@@ -4889,6 +4898,14 @@
      focus or jump scrolls it (inline-focus-ring.browser.test). */
   clip-path: inset(-4px);
 }
+/* a ghost button that starts a value (`flush`) reaches past the start edge: 8 px with its surface, 11 px with its focus
+   ring; every line it stands in lets it through, also a line around a line */
+.k2-ui .k2-inline:has(.k2-btn[data-flush]) {
+  clip-path: inset(-4px -4px -4px -11px);
+}
+.k2-ui .k2-inline:has(.k2-btn[data-flush]):dir(rtl) {
+  clip-path: inset(-4px -11px -4px -4px);
+}
 .k2-ui .k2-inline > * {
   flex: none;
 }
@@ -4928,6 +4945,8 @@
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-btn {
   align-self: flex-start;
   margin-inline: var(--k2-edge);
+  /* the text edge a `flush` button reaches past (below) */
+  --k2-btn-edge: var(--k2-edge);
 }
 
 /* ── Marks: chip, person, dot, progress — round, they show a state ──────────────────────────────────────────── */
@@ -6031,6 +6050,16 @@
   background: transparent;
   color: var(--k2-muted);
 }
+/* A ghost button with words that starts a value (`flush`): its words stand on the text edge, as the value's text does,
+   and its surface reaches 8 px past them on both sides (1 px border and 7 px padding). 8 px is the gap of a line of
+   chips, so after a chip on the same line it covers nothing, and after a wrap it starts on the edge. A small button
+   (in a bar, a row or `Facts`, below) takes the same 7 px through `--k2-btn-inset`; a button directly in a column
+   stands on the column's text edge (`--k2-btn-edge`). */
+.k2-ui .k2-btn[data-variant="ghost"][data-flush]:not([data-icon-only]) {
+  --k2-btn-inset: 7px;
+  padding-inline: 7px;
+  margin-inline-start: calc(var(--k2-btn-edge, 0px) - 8px);
+}
 .k2-ui .k2-btn[data-variant="text"] {
   height: var(--k2-h-control-small);
   padding: 0 8px;
@@ -6097,7 +6126,8 @@
 }
 .k2-ui :is(:not(.k2-slot) > .k2-bar:not([data-status-row]), [data-slot="status"] > .k2-bar:not([data-status-row]), .k2-bar[data-selecting], .k2-row, .k2-pane[data-detail] > [data-slot="head"] > .k2-bar, .k2-gh, .k2-cells, .k2-facts, .k2-facts-line, .k2-tools) .k2-btn:not([data-variant="text"]) {
   height: var(--k2-h-control-small);
-  padding: 0 8px;
+  /* a `flush` button sets its own inset (above), which this rule would otherwise outweigh */
+  padding: 0 var(--k2-btn-inset, 8px);
   gap: 4px;
   font: var(--k2-t-meta);
   font-weight: 500;
@@ -6555,7 +6585,7 @@
   color: var(--k2-ai);
 }
 .k2-ui .k2-codefield-token[data-kind="string"] {
-  color: var(--k2-ok);
+  color: var(--k2-data-cyan);
 }
 .k2-ui .k2-codefield-token[data-kind="number"] {
   color: var(--k2-warn-ink);
@@ -6566,10 +6596,44 @@
 .k2-ui .k2-codefield-token[data-kind="operator"] {
   color: var(--k2-text-2);
 }
+/* a table's name in green; a string stands apart from it in cyan */
+.k2-ui .k2-codefield-token[data-kind="table"] {
+  color: var(--k2-ok);
+}
 .k2-ui .k2-codefield-token[data-mistake] {
   text-decoration: underline wavy var(--k2-bad);
   text-decoration-skip-ink: none;
   text-underline-offset: 3px;
+}
+/* The field's foot (`foot`): a row inside the frame under a line, in the small type of the interface; of several parts
+   the last stands at the end, as "Zeile 3, Zeichen 14" after "Nur lesen". */
+.k2-ui .k2-codefield-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  border-top: var(--k2-hairline);
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-codefield-foot > :last-child:not(:first-child) {
+  margin-inline-start: auto;
+}
+/* The popup's choices are words of the code, in its mono face; an icon before one says its kind. Its foot (`popup.foot`)
+   stands under them past a line that reaches the popup's edges, and stays in view while the choices scroll. */
+.k2-ui .k2-codefield-options .k2-mi-label {
+  font-family: var(--k2-font-mono);
+}
+.k2-ui .k2-codefield-popfoot {
+  position: sticky;
+  bottom: -4px;
+  flex: none;
+  margin: 4px -4px -4px;
+  padding: 6px 12px 8px;
+  border-top: var(--k2-hairline);
+  background: var(--k2-surface);
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
 }
 /* on the phone the lines wrap, and the type is 16 px, as every field's there (a phone zooms into a smaller one) */
 @media not all and (min-width: 768px) {

@@ -207,6 +207,15 @@ export default function CustomerOverview(props: Props) {
                   { label: "Sprache", value: "Deutsch" },
                   // the kind of the head stands here too: on the phone it gives way to the name
                   { label: "Kundentyp", value: "Privat" },
+                  // a ghost button that starts a value: its words on the text edge of the values above (`flush`)
+                  {
+                    label: "Vollmacht",
+                    value: (
+                      <Button variant="ghost" flush icon="upload">
+                        Datei hinzufügen
+                      </Button>
+                    ),
+                  },
                 ]}
               />
             </Section>

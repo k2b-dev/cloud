@@ -4,6 +4,7 @@ import { suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { automationSuite } from "./automation.suite";
 import { filesSuite } from "./files.suite";
 import { integritySuite } from "./integrity.suite";
+import { noOverlapSuite } from "./no-overlap.suite";
 import { pageSuite } from "./page.suite";
 import { propertySuite } from "./property.suite";
 import { recipeSuite } from "./recipe.suite";
@@ -13,6 +14,7 @@ import { schemaChangeSuite } from "./schema-change.suite";
 import { sumsSuite } from "./sums.suite";
 import { tableLifetimesSuite } from "./table-lifetimes.suite";
 import { trashSuite } from "./trash.suite";
+import { uniqueRulesSuite } from "./unique-rules.suite";
 import { writePathsSuite } from "./write-paths.suite";
 
 // The same suites as engine.test.ts, against released rsql (generated triggers, FTS5, ALTER, import).
@@ -42,6 +44,8 @@ suiteFor("rsql")("Grids engine on rsql", () => {
     );
   }, 10_000);
   rulesSuite(host);
+  noOverlapSuite(host);
+  uniqueRulesSuite(host);
   sumsSuite(host);
   tableLifetimesSuite(host);
   propertySuite(host);

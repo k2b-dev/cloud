@@ -89,6 +89,7 @@ permission-aware services that SSR and CLI code can call directly.
 | `POST /holds` | Manage: create a hold with `{ id, scope, reason }`. |
 | `DELETE /holds/:holdId` | Manage: release it with the JSON body `{ reason }`. |
 | `GET /records` | Read: review expired draft records across the base. |
+| `GET /summary` | Read: the base's periods and active holds, with the review's `records` and `held` counts, as its settings show them. |
 | `POST /destroy` | Manage: remove a reviewed selection from trash. |
 
 Manage on the base permits setting and releasing holds; Cloud administrator
@@ -110,9 +111,15 @@ page limit. Only current table incarnations with an explicit enabled period
 are included. The period starts at deletion; a draft qualifies exactly at its
 expiry instant. Held drafts remain in the list with `held: true`. Each entry
 contains `table`, `tableId`, `recordId`, `revision`, `deletionId`, `deletedAt`,
-`eligibleAt` and `held`; it contains no stored record values. Use the existing
-trash reader to inspect the draft. The response also contains the base's
-`generation`. A cursor keeps the first page's time cutoff; a later page does
+`eligibleAt` and `held`, plus `tableLabel` and `title`. The title is the
+draft's title field, cut to 100 characters so that a page of 1,000 stays within
+one query answer. Without one, it is the table's word for one record and the
+record ID, as in the trash. An entry contains no other stored values. Use the
+existing trash reader to inspect the draft. The response also contains the
+base's `generation`, `records` (the expired drafts of the whole review) and
+`held` (how many of those a hold keeps). The first page counts both in the same
+read and stops at 1,001, which means more than 1,000; the cursor carries the
+first page's counts to the pages after it. A cursor keeps the first page's time cutoff; a later page does
 not include drafts that expired after that cutoff. A generation change returns
 409 and requires starting the review again. Holds and policies remain live
 throughout a review, so a page is not a frozen authorization snapshot.

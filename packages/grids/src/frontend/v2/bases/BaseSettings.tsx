@@ -5,11 +5,12 @@ import { Canvas, createDraft, Dialog, Notice, Pane, UnsavedBar, useLocale, useTo
 import { createSignal, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
-import { type BaseSettingsTab, GRIDS_V2_BASE } from "../paths";
+import { type BaseSettingsTab, GRIDS_V2_BASE, v2Paths } from "../paths";
 import { type BaseLevel, type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHead from "./BaseHead";
 import BaseSettingsDrawing, { type BaseIdentity } from "./BaseSettings.port";
 import { frameBase } from "./frame-base";
+import { type NamedHold, ReleaseHoldDialog, SetHoldDialog } from "./HoldDialogs";
 import { BASE_COLORS, baseColor } from "./identity";
 import { basesMessages } from "./messages";
 
@@ -23,6 +24,8 @@ export type BaseSettingsProps = {
   storage: { used: number; limit: number | null } | null;
   /** What the base keeps and what holds it; `null` when it cannot be read, and on the tab Zugriff. */
   retention: RetentionSummary | null;
+  /** The drafts past their table's period and how many a hold keeps; `null` when they cannot be counted, and on the tab Zugriff. */
+  expired: { records: number; held: number } | null;
   /** The moment the server rendered and the viewer's time zone, for the day a hold was set. */
   now: string;
   timeZone: string;
@@ -46,6 +49,28 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const [identity, setIdentity] = createSignal({ name: stored().name, icon: stored().icon, color: stored().color });
   const name = () => identity().name;
   const [entries, setEntries] = createSignal(props.entries);
+  // what the base keeps, as the server read it; a hold set or released here changes it in place
+  const [retention, setRetention] = createSignal(props.retention);
+  const [expired, setExpired] = createSignal(props.expired);
+  // After a hold changes, the summary and the review's count are read again in one read: which drafts a hold keeps is the
+  // server's to say. Until the answer, the list shows the change; a count that cannot be read says so.
+  // Reads can finish out of order: only the latest one's answer counts, a superseded one is dropped.
+  let reads = 0;
+  const reread = () => {
+    const read = ++reads;
+    return basesApi.retention(stored().id, words()).then(
+      (facts) => {
+        if (read !== reads) return;
+        if (facts.summary) setRetention(facts.summary);
+        setExpired(facts.expired);
+      },
+      () => {
+        if (read === reads) setExpired(null);
+      },
+    );
+  };
+  const [setting, setSetting] = createSignal(false);
+  const [releasing, setReleasing] = createSignal<NamedHold>();
   /** A restore or schema change the page could not take a fresh read for: it says so and offers the reload. */
   const [changedElsewhere, setChangedElsewhere] = createSignal(false);
   const draft = createDraft(identity());
@@ -149,15 +174,48 @@ export default function BaseSettings(props: BaseSettingsProps) {
               savedIcon={identity().icon}
               onChange={change}
               storage={props.storage}
-              retention={props.retention}
+              retention={retention()}
+              expired={expired()}
+              reviewHref={v2Paths.expired(stored().id)}
               now={props.now}
               timeZone={props.timeZone}
               entries={entries()}
               onRemove={remove}
               onEditAccess={editAccess}
+              onSetHold={() => setSetting(true)}
+              onReleaseHold={setReleasing}
             />
           </div>
         </Canvas>
+        <Show when={props.tab === "allgemein" && manages()}>
+          <SetHoldDialog
+            baseId={stored().id}
+            tables={stored().tables}
+            open={setting()}
+            onOpenChange={setSetting}
+            onSet={(hold, table) => {
+              setRetention(
+                (facts) =>
+                  facts && {
+                    ...facts,
+                    holds: [...facts.holds, { id: hold.id, reason: hold.reason, table, since: hold.createdAt, by: t().you }],
+                  },
+              );
+              toast(t().holdSet({ reason: hold.reason }), { status: "ok" });
+              void reread();
+            }}
+          />
+          <ReleaseHoldDialog
+            baseId={stored().id}
+            hold={releasing()}
+            onClose={() => setReleasing(undefined)}
+            onReleased={(hold) => {
+              setRetention((facts) => facts && { ...facts, holds: facts.holds.filter((entry) => entry.id !== hold.id) });
+              toast(t().released({ reason: hold.reason }), { status: "ok" });
+              void reread();
+            }}
+          />
+        </Show>
         <Show when={props.tab === "allgemein"}>
           <UnsavedBar
             draft={draft}

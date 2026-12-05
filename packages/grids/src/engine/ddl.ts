@@ -1,10 +1,12 @@
 import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNameSql } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
+import { noOverlapCode, noOverlapIndexes, noOverlapTriggers, overlapInvalidIds } from "./no-overlap";
 import { either } from "./schema-sql";
 import type { Statement } from "./store";
 import { beginTableLifetime, tableLifetimeDdl } from "./table-lifetimes";
 import { DELETION_ID, restoreAllowed, tombstone, trashTables } from "./trash";
+import { uniqueRuleIndexes, uniqueRuleTriggers } from "./unique-rules";
 
 /** Running numbers are never deleted by a write; only a schema change removing their table drops them (trusted). */
 export const SEQUENCES_KEEP =
@@ -258,6 +260,8 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
   const count = (name: string, where: string) => ({ name, sql: `SELECT count(*) AS n FROM ${T} r WHERE ${where}` });
   const out: { name: string; sql: string }[] = [];
   for (const rule of rowRules(t, "r")) out.push(count(`${t.name} ${rule.code}`, rule.bad));
+  for (const rule of t.rules.noOverlap ?? [])
+    out.push({ name: `${t.name} ${noOverlapCode(rule)}`, sql: `SELECT count(*) AS n FROM (${overlapInvalidIds(t, rule)})` });
   const fin = t.rules.finalise;
   if (fin) {
     const seq = q(fin.sequenceField);
@@ -435,6 +439,8 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   }
 
   out.push(...fileTableTriggers(t));
+  out.push(...noOverlapTriggers(t));
+  out.push(...uniqueRuleTriggers(t));
 
   // Append-only audit with full before/after images, in the same transaction.
   const cols = storedColumns(t);
@@ -517,6 +523,8 @@ export function storedColumns(t: Table): string[] {
 export function tableIndexes(t: Table): string[] {
   return [
     ...fileIndexes(t),
+    ...noOverlapIndexes(t),
+    ...uniqueRuleIndexes(t),
     `CREATE INDEX ${q(`grids_${t.name}_updated_at`)} ON ${q(t.name)} (updated_at)`,
     ...t.fields
       .filter((f) => f.type === "reference" && f.table !== t.name)

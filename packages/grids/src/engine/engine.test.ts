@@ -2,6 +2,7 @@ import { automationSuite } from "./automation.suite";
 import { filesSuite } from "./files.suite";
 import { integritySuite } from "./integrity.suite";
 import { MemoryHost } from "./memory-store";
+import { noOverlapSuite } from "./no-overlap.suite";
 import { pageSuite } from "./page.suite";
 import { propertySuite } from "./property.suite";
 import { recipeSuite } from "./recipe.suite";
@@ -10,11 +11,14 @@ import { schemaChangeSuite } from "./schema-change.suite";
 import { sumsSuite } from "./sums.suite";
 import { tableLifetimesSuite } from "./table-lifetimes.suite";
 import { trashSuite } from "./trash.suite";
+import { uniqueRulesSuite } from "./unique-rules.suite";
 import { writePathsSuite } from "./write-paths.suite";
 
 // The engine against SQLite in process; engine.integration.test.ts runs the same suites against rsql.
 const host = new MemoryHost();
 rulesSuite(host);
+noOverlapSuite(host);
+uniqueRulesSuite(host);
 sumsSuite(host);
 tableLifetimesSuite(host);
 propertySuite(host);
