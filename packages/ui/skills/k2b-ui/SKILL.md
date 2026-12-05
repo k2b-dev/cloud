@@ -198,7 +198,7 @@ place: [primitives](references/primitives.md).
    weight). An accent is colour OR weight, never both; codes use the row
    font, numbers in a column tabular, units the same size, only quiet; icons centre on
    the text. Names: free width first, then `drop` a secondary column, then wrap between words: two lines are the aim, a longer name wraps and is never cut.
-   `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap gap](references/look.md#4-rows-keep-one-height)).
+   `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap](references/look.md#4-rows-keep-one-height)).
 8. **Round is what you press; square is what structures.** Buttons, chips,
    inputs and tiles are round; panes, bands, sections, groups are square.
 9. **Lines and air give the rhythm, in two steps.** The clear line

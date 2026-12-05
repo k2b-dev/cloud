@@ -2,6 +2,7 @@ import PageMenuButton from "@k2b/cloud/ssr/PageMenuButton";
 import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
+import type { Transfer } from "../../v2/transfer-contracts";
 import {
   crowded,
   EMPTY_BASE,
@@ -67,9 +68,15 @@ const view =
   records || rulesTab
     ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined))
     : undefined;
+// the import the address names, read as the server page reads it (the test answers the transfers API)
+const transfer: Transfer | undefined = query.import
+  ? await fetch(`/api/grids/v2/transfers/${query.import}`).then((response) => (response.ok ? response.json() : undefined))
+  : undefined;
+const importing = transfer && { transfer, name: query.name, file: query.file };
 
 performance.mark("grids-render-start");
-render(
+// a test unmounts the page with `__k2GridsDispose()`, as leaving it in Cloud does, to see what still runs after
+const dispose = render(
   () => (
     <LocaleProvider locale="de">
       {base && tableId === "-" && area === "papierkorb" && configTab === "frist" ? (
@@ -118,7 +125,7 @@ render(
       ) : view ? (
         <RecordScreen base={WERKSTATT} timeZone="Europe/Berlin" {...(view as Omit<RecordScreenProps, "base" | "timeZone">)} />
       ) : !baseId ? (
-        <FirstStart templates={templatesFixture} asked={newBaseAsked(query, templatesFixture)} />
+        <FirstStart templates={templatesFixture} asked={newBaseAsked(query, templatesFixture)} importing={importing} />
       ) : base && !tableId ? (
         <BaseHome
           liveCursor={params.has("live") ? "0" : undefined}
@@ -130,6 +137,7 @@ render(
           assistant={{ provider: "assistant", label: "Gustav" }}
           create={params.get("new") === "table"}
           newBase={newBaseAsked(query, templatesFixture)}
+          importing={importing}
         />
       ) : base && settingsTab ? (
         <BaseSettings
@@ -176,6 +184,7 @@ render(
   ),
   host,
 );
+Object.assign(window, { __k2GridsDispose: dispose });
 
 performance.mark("grids-render-end");
 

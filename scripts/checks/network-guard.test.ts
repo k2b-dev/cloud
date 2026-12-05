@@ -19,6 +19,7 @@ const findings = async (source: string, file = "packages/demo/src/outbound.ts", 
             "packages/cloud",
             "packages/assistant",
             "packages/gateway-ops",
+            "packages/gateway",
           ],
         },
       }),
@@ -223,4 +224,11 @@ test("standalone UDP CLI resolves locally while server and other app resolvers s
   expect(await lines(source, "packages/speedtest/src/udp-client.ts")).toEqual([]);
   expect(await lines(source, "packages/speedtest/src/server.ts")).toEqual([1]);
   expect(await lines(source, "packages/demo/src/cli.ts")).toEqual([1]);
+});
+
+test("only the gateway registry transport resolves internal origins without the public-address guard", async () => {
+  const source = 'await Bun.dns.lookup("service.internal");';
+  expect(await lines(source, "packages/gateway/src/upstream.ts")).toEqual([]);
+  expect(await lines(source, "packages/gateway/src/other.ts")).toEqual([1]);
+  expect(await lines(source, "packages/gateway-ops/src/upstream.ts")).toEqual([1]);
 });
