@@ -16,6 +16,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
+import type { Table } from "../engine/model";
 import { titleSql } from "../engine/page";
 import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
 import { type BaseStore, GridsDbError } from "../engine/store";
@@ -71,6 +72,10 @@ export type V2TableSummary = {
   records: number;
   /** Records created at or after the `since` the caller asked about; absent without one. */
   createdSince?: number;
+  /** What one record is called, such as "Rechnung"; absent when the table names none. */
+  recordName?: string;
+  /** In a table that finalises: its records not finalised yet and when the oldest of them was made; absent when none. */
+  unfinalised?: { records: number; since: string };
   changedAt: string | null;
   changedBy: V2Person | null;
 };
@@ -308,12 +313,17 @@ async function baseHome(
   const tables = base.schema.tables;
   const created = (t: string) => (since === undefined ? "NULL" : `(SELECT count(*) FROM ${q(t)} WHERE created_at >= ?)`);
   const latest = (t: string, column: string) => `(SELECT ${column} FROM ${q(t)} ORDER BY updated_at DESC, id DESC LIMIT 1)`;
+  // what waits in a table that finalises: its drafts and the oldest of them, in the same pass as its count
+  const drafts = (t: Table) =>
+    t.rules.finalise
+      ? `(SELECT count(*) FROM ${q(t.name)} WHERE state = 'draft') AS drafts, (SELECT min(created_at) FROM ${q(t.name)} WHERE state = 'draft') AS draft_since`
+      : "NULL AS drafts, NULL AS draft_since";
   const rows = tables.length
     ? await base.store.query(
         tables
           .map(
             (t, i) =>
-              `SELECT ${i} AS i, (SELECT count(*) FROM ${q(t.name)}) AS records, ${created(t.name)} AS created, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by`,
+              `SELECT ${i} AS i, (SELECT count(*) FROM ${q(t.name)}) AS records, ${created(t.name)} AS created, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by, ${drafts(t)}`,
           )
           .join(" UNION ALL "),
         // Stamps are UTC ISO strings (clock), so the bound is one too; an offset in `since` would compare wrongly as text.
@@ -347,6 +357,10 @@ async function baseHome(
         label: t.label,
         records: Number(row?.records ?? 0),
         ...(since === undefined ? {} : { createdSince: Number(row?.created ?? 0) }),
+        ...(t.record ? { recordName: t.record } : {}),
+        ...(Number(row?.drafts ?? 0) > 0 && typeof row?.draft_since === "string"
+          ? { unfinalised: { records: Number(row.drafts), since: row.draft_since } }
+          : {}),
         changedAt: (row?.changed as string | null | undefined) ?? null,
         changedBy: by ? named.get(by)! : null,
       };

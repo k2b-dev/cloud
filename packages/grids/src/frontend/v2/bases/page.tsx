@@ -1,5 +1,5 @@
-import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
-import { Layout } from "@k2b/cloud/ssr";
+import { type AuthContext, getDateConfig, getLocale, getUserBackedActor } from "@k2b/cloud/server";
+import { getDisplayRuntimeContext, Layout, visiblePanelProviders } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../../../config";
 import { gridsLive } from "../../../service/live";
@@ -55,9 +55,15 @@ export const homePage = ssr<AuthContext>(async (c) => {
   if (!base.ok) return ssr.error(c, base.error.status);
   const [entries, bases] = await Promise.all([listBaseAccess(base.data.id), switcherOf(caller)]);
   const members = entries.filter((entry) => entry.principal.type !== "authenticated" && entry.principal.type !== "public").length;
+  // "Neu" asks the first visible assistant that writes code for a page or an automation
+  const user = getUserBackedActor(c) ?? undefined;
+  const assistant = user
+    ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
+    : undefined;
   return () => (
     <Layout c={c} fullWidth ui="v2" title={base.data.name}>
       <BaseHome
+        assistant={assistant ? { provider: assistant.id, label: assistant.label } : undefined}
         base={base.data}
         bases={bases}
         members={members}

@@ -2,6 +2,7 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "./public.port.css";
 @import "./base-home.port.css";
+@import "./grids-base-home.port.css";
 @import "./grids-frame.css";
 @import "./grids-v2-frame.port.css";
 @import "./grids-config.port.css";

@@ -17,7 +17,7 @@ import type { Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { applySchema } from "../engine/schema-change";
 import { type BaseCaller, grantBaseAccess } from "./access";
-import { createBase, deleteBase, openEngine } from "./bases";
+import { createBase, deleteBase, getBase, openEngine } from "./bases";
 import { deliverChanges } from "./changes";
 import { uploadFile } from "./files";
 import { createRecord, deleteRecord, getRecord, nextRecordNumber, recordHistory, reverseRecord, updateRecord } from "./records";
@@ -197,6 +197,21 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(!deleted.ok && deleted.error.code).toBe("FINAL_RECORD");
     expect(!deleted.ok && deleted.error.message).toContain("reversal");
     expect(must(await recordHistory(id, "entries", record, {}, manager)).entries).toHaveLength(2);
+  });
+
+  finalTest("the base home counts a finalising table's drafts and names when the oldest was made", async () => {
+    const id = await base();
+    expect(must(await getBase(id, manager)).tables.find((t) => t.name === "entries")).not.toHaveProperty("unfinalised");
+    const first = must(await createRecord(id, "entries", values, manager)).record;
+    must(await createRecord(id, "entries", values, manager));
+    must(await createRecord(id, "notes", { title: "Notiz" }, manager));
+    const home = must(await getBase(id, manager));
+    expect(home.tables.find((t) => t.name === "entries")?.unfinalised).toEqual({ records: 2, since: String(first.created_at) });
+    // a table that does not finalise has nothing waiting
+    expect(home.tables.find((t) => t.name === "notes")).not.toHaveProperty("unfinalised");
+    const document = await upload(id, "first.pdf");
+    must(await updateRecord(id, "entries", idOf(first), { revision: 0, values: { document }, options: { finalize: true } }, manager));
+    expect(must(await getBase(id, manager)).tables.find((t) => t.name === "entries")?.unfinalised?.records).toBe(1);
   });
 
   finalTest("competing number previews lose atomically; concurrent finalising leaves no gaps", async () => {

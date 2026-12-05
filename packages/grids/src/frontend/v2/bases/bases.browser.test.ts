@@ -84,8 +84,14 @@ describe("Grids v2 › bases", () => {
         "Termine",
       ]);
       expect(await places.getByRole("link", { name: "Rechnungen" }).getAttribute("href")).toBe(`${HOME}/rechnungen`);
-      // "Neu" in the head offers a new table
+      // what waits: the drafts of a table that finalises, with the way to them
+      const waits = tab.getByText("3 Rechnungen sind noch nicht finalisiert, die ersten seit Fr., 27.11.");
+      expect(await waits.isVisible()).toBe(true);
+      expect(await tab.getByRole("link", { name: "Ansehen" }).getAttribute("href")).toBe(`${HOME}/rechnungen?state=draft`);
+      // "Neu" in the head offers a new table, and a page or an automation with the assistant
       await tab.getByRole("button", { name: "Neu", exact: true }).click();
+      expect(await tab.getByRole("menuitem", { name: /Seite oder Automation mit Gustav/ }).isVisible()).toBe(true);
+      await shoot(tab, "bases-home-neu-light-1440");
       await tab.getByRole("menuitem", { name: "Tabelle" }).click();
       await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor();
       await tab.keyboard.press("Escape");
@@ -98,12 +104,27 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
-  test("on the phone a table with nothing new since Monday shows no count; one with new records shows +N", async () => {
+  test("on the phone a table is a row of two lines with its entries at the end, and what waits says it short", async () => {
     const { context, tab, errors } = await openV2(phone, HOME);
     try {
-      const row = (name: string) => tab.locator(".gp-tbl tr").filter({ has: tab.getByRole("link", { name, exact: true }) });
-      await row("Aufträge").locator(".gp-new").waitFor({ state: "visible" });
-      await row("Ersatzteile").locator(".gp-new").waitFor({ state: "hidden" });
+      const row = tab.locator(".bh-list tr").filter({ has: tab.getByRole("link", { name: "Rechnungen", exact: true }) });
+      expect(await row.innerText()).toBe("Rechnungen\n214\nCode von Werkstatt · vor 1 Std.");
+      expect(await tab.getByText("3 Rechnungen noch nicht finalisiert.").isVisible()).toBe(true);
+      expect(await tab.getByText("3 Rechnungen sind noch nicht finalisiert", { exact: false }).isVisible()).toBe(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("at 1024 px the last changes stand under the tables, and nothing scrolls sideways", async () => {
+    const { context, tab, errors } = await openV2({ width: 1024, height: 768, touch: false, name: "1024" }, HOME);
+    try {
+      await shoot(tab, "bases-home-light-1024");
+      const list = await tab.locator(".bh-list").boundingBox();
+      const feed = await tab.locator(".bh-feed").boundingBox();
+      expect(feed!.y).toBeGreaterThanOrEqual(list!.y + list!.height - 1);
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

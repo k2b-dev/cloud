@@ -47,6 +47,8 @@ const BaseSchema = z.object({
       label: z.string(),
       records: z.number(),
       createdSince: z.number().optional(),
+      recordName: z.string().optional(),
+      unfinalised: z.object({ records: z.number(), since: z.string() }).optional(),
       changedAt: z.string().nullable(),
       changedBy: PersonSchema.nullable(),
     }),

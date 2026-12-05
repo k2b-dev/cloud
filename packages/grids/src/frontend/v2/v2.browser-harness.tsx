@@ -83,6 +83,7 @@ render(
           members={4}
           now={FIXTURE_NOW}
           timeZone={FIXTURE_TIME_ZONE}
+          assistant={{ provider: "assistant", label: "Gustav" }}
           create={params.get("new") === "table"}
         />
       ) : base && settingsTab ? (
