@@ -74,6 +74,8 @@ export const basesMessages = i18n.define({
       base: "Base",
       nameHint: "Only those who manage the base can rename it.",
       saveFailed: "The changes could not be saved.",
+      changedElsewhere: "This base changed. Reload the page to see what it holds and keeps now.",
+      reload: "Reload",
       icon: "Icon",
       color: "Colour",
       colorName: ({ color }: { color: string }) =>
@@ -206,6 +208,8 @@ export const basesMessages = i18n.define({
       base: "Base",
       nameHint: "Nur wer die Base verwaltet, kann sie umbenennen.",
       saveFailed: "Die Änderungen ließen sich nicht speichern.",
+      changedElsewhere: "Diese Base hat sich geändert. Lade die Seite neu, um zu sehen, was sie jetzt hält und aufbewahrt.",
+      reload: "Neu laden",
       icon: "Symbol",
       color: "Farbe",
       colorName: ({ color }: { color: string }) =>

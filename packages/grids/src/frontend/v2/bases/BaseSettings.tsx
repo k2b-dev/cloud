@@ -1,6 +1,7 @@
 import { openAccessDialog } from "@k2b/cloud/access/v2";
+import { reloadOnce } from "@k2b/cloud/browser/reload";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
-import { Canvas, createDraft, Dialog, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
+import { Canvas, createDraft, Dialog, Notice, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
@@ -45,6 +46,8 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const [identity, setIdentity] = createSignal({ name: stored().name, icon: stored().icon, color: stored().color });
   const name = () => identity().name;
   const [entries, setEntries] = createSignal(props.entries);
+  /** A restore or schema change the page could not take a fresh read for: it says so and offers the reload. */
+  const [changedElsewhere, setChangedElsewhere] = createSignal(false);
   const draft = createDraft(identity());
   const base = () => ({ ...stored(), ...identity() });
   const change = (key: keyof BaseIdentity, value: string) => {
@@ -109,10 +112,12 @@ export default function BaseSettings(props: BaseSettingsProps) {
               schemaChanges: true,
               refresh: async (signal, reason) => {
                 // What the base holds and keeps is read by the server only (storage from rsql, retention by table): after
-                // a restore or a schema change Allgemein takes a fresh page, unless a change of its own waits unsaved.
+                // a restore or a schema change Allgemein takes a fresh page, unless a change of its own waits unsaved. An
+                // open dialog holds that reload (`reloadOnce` offers it once the dialog closes); a second one in a short
+                // time does not reload again but says so, and the page reads what it can.
                 if (props.tab === "allgemein" && (reason === "restore" || reason === "schema") && !draft.dirty()) {
-                  location.reload();
-                  return;
+                  if (reloadOnce(`grids:settings:${stored().id}`)) return;
+                  setChangedElsewhere(true);
                 }
                 const next = await basesApi.read(stored().id, words(), { signal });
                 const nextIdentity = { name: next.name, icon: next.icon, color: next.color };
@@ -132,6 +137,11 @@ export default function BaseSettings(props: BaseSettingsProps) {
               tab={props.tab}
               grants={entries().length}
             />
+            <Show when={changedElsewhere()}>
+              <Notice tone="warn" primary={{ label: t().reload, icon: "refresh", onClick: () => window.location.reload() }}>
+                {t().changedElsewhere}
+              </Notice>
+            </Show>
             <BaseSettingsDrawing
               tab={props.tab}
               manages={manages()}
