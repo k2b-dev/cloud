@@ -152,17 +152,19 @@ describe("Grids v2 › Frist erreicht", () => {
         // destroyed: struck through, its line says so; refused and stopped: a chip each
         expect(await list.locator("s").allInnerTexts()).toEqual(["Angebot · Küche Lindqvist", "Entwurf · Haus Bergmann"]);
         await list.getByText("Rechnungen · vernichtet").first().waitFor();
-        // the chips are v2 Chips; the same words name why their boxes wait
+        // the chips are v2 Chips with their word alone at every width; the same words name why their boxes wait,
+        // and the row's line says what comes next
         const chips = list.locator('[data-k2-part="Chip"]');
         expect((await chips.allInnerTexts()).map((text) => text.trim())).toEqual([
-          // the phone keeps the word alone, so the title keeps its line
-          view === wide ? "Gesperrt · bleibt" : "Gesperrt",
-          view === wide ? "Geändert · neu prüfen" : "Geändert",
+          "Gesperrt",
+          "Geändert",
           "Abgebrochen",
           "Gesperrt",
           "Gesperrt",
           "Abgebrochen",
         ]);
+        expect(await list.getByText("Rechnungen · bleibt gesperrt").count()).toBe(1);
+        expect(await list.getByText("Aufträge · neu prüfen").count()).toBe(1);
         await bar.waitFor({ state: "hidden" });
         await tab.mouse.move(0, 0);
         await shoot(tab, `frist-04-ergebnis-${view.name}`);

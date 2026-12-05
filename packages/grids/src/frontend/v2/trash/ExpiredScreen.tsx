@@ -81,7 +81,7 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
   /** Why a draft cannot be chosen now, or nothing: a hold keeps it, or this review already sent it (a stopped one goes again). */
   const unavailable = (entry: ExpiredRecord) => {
     const outcome = outcomeOf(entry);
-    if (outcome && !stopped(outcome)) return outcome.ok ? t().expiredGone({ table: entry.tableLabel }) : label(outcome);
+    if (outcome && !stopped(outcome)) return outcome.ok ? t().expiredGone({ table: entry.tableLabel }) : said(outcome).word;
     if (entry.held) return t().heldUnavailable;
     if (chosen().size >= DESTROY_AT_ONCE && !chosen().has(draftKey(entry))) return t().atMost({ count: DESTROY_AT_ONCE });
     return undefined;
@@ -124,6 +124,7 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
       setChosen(new Set<string>());
     } catch (error) {
       const changed = error instanceof TrashError && error.status === 409;
+      // one sentence; the toast's action reloads the list
       toast(changed ? t().reviewChanged : t().destroyFailed, {
         status: "bad",
         action: { label: t().reloadList, onClick: reload },
@@ -159,23 +160,11 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
         : outcome.code === "RECORD_CHANGED" || outcome.status === 404
           ? { word: t().outChanged, more: t().outChangedMore }
           : { word: outcome.status === 503 ? t().outStopped : t().outRefused };
-  const label = (outcome: Outcome) => {
-    const { word, more } = said(outcome);
-    return more ? `${word} · ${more}` : word;
-  };
   const chip = (entry: ExpiredRecord): JSX.Element => {
     const outcome = outcomeOf(entry);
     if (outcome && !outcome.ok) {
-      const { word, more } = said(outcome);
-      // the phone's row keeps the word alone, so the title keeps its line (mockup at 390)
-      return (
-        <Chip status={outcome.status === 503 ? "bad" : "warn"}>
-          {word}
-          <Show when={more}>
-            <span class="gx-chip-more">{` · ${more}`}</span>
-          </Show>
-        </Chip>
-      );
+      // the word alone, so the title keeps its line on the phone; what to do next stands in the row's line
+      return <Chip status={outcome.status === 503 ? "bad" : "warn"}>{said(outcome).word}</Chip>;
     }
     if (!outcome && entry.held) return <Chip icon="lock">{t().heldChip}</Chip>;
     return undefined;
@@ -284,6 +273,10 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                   {(entry) => {
                     const key = draftKey(entry);
                     const gone = () => outcomeOf(entry)?.ok === true;
+                    const next = () => {
+                      const outcome = outcomeOf(entry);
+                      return outcome ? said(outcome).more : undefined;
+                    };
                     return (
                       <Row
                         strong
@@ -293,7 +286,13 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                           gone() ? <s>{entry.title}</s> : entry.title,
                           gone()
                             ? t().expiredGone({ table: entry.tableLabel })
-                            : t().expiredLine({ table: entry.tableLabel, deleted: day(entry.deletedAt), eligible: day(entry.eligibleAt) }),
+                            : next()
+                              ? t().expiredNext({ table: entry.tableLabel, next: next() ?? "" })
+                              : t().expiredLine({
+                                  table: entry.tableLabel,
+                                  deleted: day(entry.deletedAt),
+                                  eligible: day(entry.eligibleAt),
+                                }),
                         ]}
                         select={
                           manages()

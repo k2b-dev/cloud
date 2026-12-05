@@ -110,11 +110,6 @@
   align-items: baseline;
   column-gap: 8px;
 }
-/* the fields of a hold's dialog, one under the other */
-.bs-dlg {
-  display: grid;
-  gap: 16px;
-}
 
 /* the base's sign: the current one in its colour, the others grey; the chosen one ringed */
 .bs-icons,

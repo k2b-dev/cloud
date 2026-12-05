@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, Dialog, Field, Input, Notice, Select, Text, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, on, Show } from "solid-js";
 import type { Hold } from "../../../v2/retention-contracts";
@@ -84,32 +85,27 @@ export function SetHoldDialog(props: SetHoldDialogProps) {
         </>
       }
     >
-      <form
-        class="bs-dlg"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void set();
-        }}
-      >
-        <Field label={t().holdReason} hint={t().holdReasonHint} error={error()} required>
-          <Input
-            value={reason()}
-            maxLength={1000}
-            onInput={(text) => {
-              setReason(text);
-              setError(undefined);
-            }}
-          />
-        </Field>
-        <Field label={t().holdScope}>
-          <Select
-            value={scope()}
-            onChange={setScope}
-            options={[{ value: "", label: t().holdWholeBase }, ...tables().map((table) => ({ value: table.id, label: table.label }))]}
-          />
-        </Field>
-        <Show when={failure()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
-      </form>
+      <Field label={t().holdReason} hint={t().holdReasonHint} error={error()} required>
+        <Input
+          value={reason()}
+          maxLength={1000}
+          onInput={(text) => {
+            setReason(text);
+            setError(undefined);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !isComposingKey(event)) void set();
+          }}
+        />
+      </Field>
+      <Field label={t().holdScope}>
+        <Select
+          value={scope()}
+          onChange={setScope}
+          options={[{ value: "", label: t().holdWholeBase }, ...tables().map((table) => ({ value: table.id, label: table.label }))]}
+        />
+      </Field>
+      <Show when={failure()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
     </Dialog>
   );
 }
@@ -178,26 +174,21 @@ export function ReleaseHoldDialog(props: ReleaseHoldDialogProps) {
         </>
       }
     >
-      <form
-        class="bs-dlg"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void release();
-        }}
-      >
-        <Text>{t().releaseLead}</Text>
-        <Field label={t().holdReason} hint={t().releaseReasonHint} error={error()} required>
-          <Input
-            value={reason()}
-            maxLength={1000}
-            onInput={(text) => {
-              setReason(text);
-              setError(undefined);
-            }}
-          />
-        </Field>
-        <Show when={failure()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
-      </form>
+      <Text>{t().releaseLead}</Text>
+      <Field label={t().holdReason} hint={t().releaseReasonHint} error={error()} required>
+        <Input
+          value={reason()}
+          maxLength={1000}
+          onInput={(text) => {
+            setReason(text);
+            setError(undefined);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !isComposingKey(event)) void release();
+          }}
+        />
+      </Field>
+      <Show when={failure()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
     </Dialog>
   );
 }
