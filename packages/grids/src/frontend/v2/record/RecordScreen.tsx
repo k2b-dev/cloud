@@ -1060,10 +1060,17 @@ export default function RecordScreen(props: RecordScreenProps) {
     );
   };
 
+  // the record's "…": in its head on a wide screen, beside the search of the shell's bar on the phone
+  const recordMenu = () => ({
+    label: t().recordActions,
+    items: [{ label: t().toTable({ table: props.table.name }), icon: "table", href: v2Paths.table(props.base.id, props.table.id) }],
+  });
+
   return (
     <GridsV2Frame
       base={props.base}
       current={props.table.id}
+      menu={recordMenu()}
       live={
         props.liveCursor === undefined || fresh()
           ? undefined
@@ -1126,12 +1133,7 @@ export default function RecordScreen(props: RecordScreenProps) {
                     {t().reverse}
                   </Button>
                 </Show>
-                <Menu
-                  label={t().recordActions}
-                  items={[
-                    { label: t().toTable({ table: props.table.name }), icon: "table", href: v2Paths.table(props.base.id, props.table.id) },
-                  ]}
-                />
+                <Menu hosted label={recordMenu().label} items={recordMenu().items} />
               </>
             }
           />

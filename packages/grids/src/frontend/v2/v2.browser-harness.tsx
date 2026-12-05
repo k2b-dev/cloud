@@ -1,3 +1,4 @@
+import PageMenuButton from "@k2b/cloud/ssr/PageMenuButton";
 import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
@@ -125,3 +126,20 @@ render(
 );
 
 performance.mark("grids-render-end");
+
+// The shell's islands do not load in these pictures. Where the page gives the phone bar its menu "…" (the test marks the
+// shell, as the page's server render does), the shell's own button runs, as its island does on a v2 page in Cloud.
+const pageMenuSlot = document.querySelector(".layout-shell-content[data-page-menu] .layout-header-page-menu");
+if (pageMenuSlot) {
+  const own = document.createElement("span");
+  own.style.display = "contents";
+  pageMenuSlot.replaceWith(own);
+  render(
+    () => (
+      <LocaleProvider locale="de">
+        <PageMenuButton hostsMenu />
+      </LocaleProvider>
+    ),
+    own,
+  );
+}
