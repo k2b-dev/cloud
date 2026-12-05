@@ -1,6 +1,6 @@
 import { Button, Check, Choice, Dialog, Facts, Field, Inline, Input, Text, useLocale, usePhone } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, Show } from "solid-js";
-import { BASE_CREATE_MS } from "../../../v2/create-budget";
+import { BASE_CREATE_MS, BASE_CREATE_WAIT_MS } from "../../../v2/create-budget";
 import { AVAILABLE_TEMPLATE_IDS, type TemplateSummary } from "../../../v2/templates/summaries";
 import { v2Paths } from "../paths";
 import { basesApi } from "./api";
@@ -95,10 +95,10 @@ export default function CreateBaseDialog(props: {
     setError(undefined);
     setFailed(undefined);
     const since = Date.now();
-    // the server holds a create at most this long (its installation deadline and the answer); past it, the answer
-    // will not come, and the base either stands or was never made
+    // the server holds a create at most its budget from receipt; past that and a margin the answer will not come, and
+    // the base either stands or was never made
     const late = new AbortController();
-    const limit = setTimeout(() => late.abort(), BASE_CREATE_MS);
+    const limit = setTimeout(() => late.abort(), BASE_CREATE_WAIT_MS);
     try {
       const base = await basesApi.create(
         name().trim(),
@@ -118,6 +118,8 @@ export default function CreateBaseDialog(props: {
   // Looks through the bases, a page of the API's 1000 after the other, for one of this name that changed since the
   // create began (with the server's budget as room for the clocks): it opens it. None: the create may start again.
   // The look fails: the dialog offers only to look again, never a second create that could make a second base.
+  // A base still installing has no grant yet and does not show; its installation has its own deadline inside the
+  // server's budget (createBase), after which the base is published or removed, so by now it stands or is gone.
   const look = async (asked: { name: string; since: number }) => {
     setUnsure(undefined);
     setFailed(undefined);

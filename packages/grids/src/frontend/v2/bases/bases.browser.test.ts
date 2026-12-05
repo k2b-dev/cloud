@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
-import { BASE_CREATE_MS } from "../../../v2/create-budget";
+import { BASE_CREATE_MS, BASE_CREATE_WAIT_MS } from "../../../v2/create-budget";
 import { EMPTY_BASE, FIXTURE_NOW, WERKSTATT_ACCESS, WERKSTATT_BASE, WERKSTATT_RETENTION } from "../_fixtures/bases";
 import {
   axeViolations,
@@ -950,12 +950,15 @@ describe("Grids v2 › bases", () => {
       }
     }, 60_000);
 
-  test("a create the server never answers ends after the server's own budget; Grids looks whether the base came instead of a second create", async () => {
+  test("a create the server never answers ends after the server's own budget and a margin; Grids looks whether the base came instead of a second create", async () => {
     for (const outcome of ["made", "not made", "look fails"] as const) {
       const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
       try {
         const posts: unknown[] = [];
         let lists = 0;
+        // the server publishes the base only after its own budget, within the dialog's margin
+        let published = false;
+        const madeAt = new Date(Date.parse(FIXTURE_NOW) + BASE_CREATE_MS + 5_000).toISOString();
         await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
           if (route.request().method() === "POST") {
             // the create never answers
@@ -964,20 +967,23 @@ describe("Grids v2 › bases", () => {
           }
           lists += 1;
           if (outcome === "look fails" && lists === 1) return route.fulfill({ status: 503, json: { error: "unavailable" } });
-          const found = outcome === "made" ? [{ ...EMPTY_BASE, name: "Werkstatt", updatedAt: FIXTURE_NOW }] : [];
+          const found = outcome === "made" && published ? [{ ...EMPTY_BASE, name: "Werkstatt", updatedAt: madeAt }] : [];
           return route.fulfill({ status: 200, json: [{ ...WERKSTATT_BASE, name: "Lager" }, ...found] });
         });
-        // the page's clock starts at the fixtures' moment, so the base "made" changed when the create began
+        // the page's clock starts at the fixtures' moment, so the base "made" changed after the create began
         await tab.clock.install({ time: FIXTURE_NOW });
         await tab.getByRole("button", { name: "Leere Base" }).click();
         const dialog = tab.getByRole("dialog", { name: "Neue Base" });
         const name = dialog.getByRole("textbox", { name: "Name" });
         await name.fill("Werkstatt");
         await dialog.getByRole("button", { name: "Anlegen" }).click();
-        await tab.clock.fastForward(BASE_CREATE_MS - 1_000);
-        // within the budget the dialog still waits, and nothing closes it
+        await tab.clock.fastForward(BASE_CREATE_MS + 1_000);
+        // past the server's budget the dialog still waits: the server's clock started later, and its base may still come
         await tab.keyboard.press("Escape");
         await dialog.waitFor({ state: "visible" });
+        expect(lists).toBe(0);
+        published = true;
+        await tab.clock.fastForward(BASE_CREATE_WAIT_MS - BASE_CREATE_MS - 2_000);
         expect(lists).toBe(0);
         await tab.clock.fastForward(1_000);
         if (outcome === "made") {
