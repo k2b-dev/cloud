@@ -110,6 +110,39 @@ export const legacy = () => toast("The pairing could not be cancelled. Choose Pa
   expect(kinds(both)).toEqual(["v2-sentences", "untitled"]);
 });
 
+test("a name that shadows v2's hook, type or toast is no v2 toast: parameters, destructuring, catch and loops", () => {
+  const kinds = (source: string) => checkToastCopySource(file, source, catalogs).map(({ key }) => key.split(" | ")[1]);
+  const two = `"The pairing could not be cancelled. Choose Pair a device again."`;
+  // a parameter named useToast is not v2's hook, so what it returns keeps the v1 rules
+  expect(
+    kinds(`import { useToast } from "@k2b/ui/v2";
+export const legacy = (useToast: () => (text: string) => void) => {
+  const toast = useToast();
+  toast(${two});
+};`),
+  ).toEqual(["untitled"]);
+  // a local type named ShowToast is not v2's
+  expect(
+    kinds(`import { useToast } from "@k2b/ui/v2";
+type ShowToast = (text: string) => void;
+export const legacy = (toast: ShowToast) => toast(${two});`),
+  ).toEqual(["untitled"]);
+  // destructured, caught and looped names shadow v2's toast of the outer scope
+  const shadowed = (inner: string) => `import { useToast } from "@k2b/ui/v2";
+export const Example = () => {
+  const toast = useToast();
+  ${inner}
+};`;
+  expect(kinds(shadowed(`const report = ({ toast }: { toast: (text: string) => void }) => toast(${two});`))).toEqual(["untitled"]);
+  expect(
+    kinds(shadowed(`if (handlers) { const { toast } = handlers; toast(${two}); } else { const [toast] = list; toast(${two}); }`)),
+  ).toEqual(["untitled", "untitled"]);
+  expect(kinds(shadowed(`try { run(); } catch (toast) { toast(${two}); }`))).toEqual(["untitled"]);
+  expect(kinds(shadowed(`for (const toast of handlers) toast(${two});`))).toEqual(["untitled"]);
+  // and outside those scopes the outer toast is v2 again
+  expect(kinds(shadowed(`for (const toast of handlers) toast("Saved"); toast(${two});`))).toEqual(["v2-sentences"]);
+});
+
 test("v2's own parts use v2's toast through ./toast", () => {
   const own = `import { useToast } from "./toast";
 const Example = () => {

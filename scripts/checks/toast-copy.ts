@@ -144,63 +144,56 @@ const option = (call: ts.CallExpression, name: string): ts.Expression | null => 
 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/**
- * The declarations that hold v2's toast in this file, whatever they are called: a binding of `useToast()`, or a
- * parameter or variable typed `ShowToast` (a helper that takes the page's toast), both imported from `@k2b/ui/v2`, or
- * from `./toast` in v2 itself (a part of v2 that reports a failed deed).
- */
-const v2Toasts = (sourceFile: ts.SourceFile, file: string): Set<ts.Node> => {
-  const from = file.startsWith("packages/ui/src/v2/") ? ["@k2b/ui/v2", "./toast"] : ["@k2b/ui/v2"];
-  const imported = new Set<string>();
-  for (const statement of sourceFile.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-    if (!from.includes(statement.moduleSpecifier.text)) continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (!bindings || !ts.isNamedImports(bindings)) continue;
-    for (const element of bindings.elements) {
-      const name = (element.propertyName ?? element.name).text;
-      if (name === "useToast" || name === "ShowToast") imported.add(element.name.text);
-    }
+/** The declaration this binding name makes for `text`: the variable, parameter or destructured element itself. */
+const bound = (name: ts.BindingName, text: string): ts.Node | undefined => {
+  if (ts.isIdentifier(name)) return name.text === text ? name.parent : undefined;
+  for (const element of name.elements) {
+    if (ts.isOmittedExpression(element)) continue;
+    const found = bound(element.name, text);
+    if (found) return found;
   }
-  const declarations = new Set<ts.Node>();
-  if (imported.size === 0) return declarations;
-  const visit = (node: ts.Node): void => {
-    if ((ts.isVariableDeclaration(node) || ts.isParameter(node)) && ts.isIdentifier(node.name)) {
-      const init = node.initializer;
-      const fromHook = !!init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && imported.has(init.expression.text);
-      const typed =
-        !!node.type && ts.isTypeReferenceNode(node.type) && ts.isIdentifier(node.type.typeName) && imported.has(node.type.typeName.text);
-      if (fromHook || typed) declarations.add(node);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return declarations;
+  return undefined;
 };
 
 /**
- * The declaration a name stands for where it is used: the nearest parameter, variable, function or import of that name
- * in the scopes around it, so v1's imported `toast` stays v1 beside a `toast: ShowToast` parameter of another function.
+ * The declaration a name stands for where it is used: the nearest parameter, variable (also destructured, caught or
+ * declared by a loop), function, class or import of that name in the scopes around it. So v1's imported `toast` stays v1
+ * beside a `toast: ShowToast` parameter of another function, and a name that shadows v2's toast is no v2 toast.
  */
 const declarationOf = (name: ts.Identifier): ts.Node | undefined => {
   const text = name.text;
   for (let scope: ts.Node | undefined = name.parent; scope; scope = scope.parent) {
     if (ts.isFunctionLike(scope)) {
-      const parameter = scope.parameters.find((candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === text);
-      if (parameter) return parameter;
+      for (const parameter of scope.parameters) {
+        const found = bound(parameter.name, text);
+        if (found) return found;
+      }
+    } else if (ts.isCatchClause(scope)) {
+      const found = scope.variableDeclaration && bound(scope.variableDeclaration.name, text);
+      if (found) return found;
+    } else if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) {
+      const list = scope.initializer;
+      if (list && ts.isVariableDeclarationList(list))
+        for (const declaration of list.declarations) {
+          const found = bound(declaration.name, text);
+          if (found) return found;
+        }
     }
     if (!ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isModuleBlock(scope) && !ts.isCaseClause(scope) && !ts.isDefaultClause(scope))
       continue;
     for (const statement of scope.statements) {
       if (ts.isVariableStatement(statement)) {
-        const found = statement.declarationList.declarations.find(
-          (candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === text,
-        );
-        if (found) return found;
-      } else if (ts.isFunctionDeclaration(statement) && statement.name?.text === text) return statement;
+        for (const declaration of statement.declarationList.declarations) {
+          const found = bound(declaration.name, text);
+          if (found) return found;
+        }
+      } else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === text)
+        return statement;
       else if (ts.isImportDeclaration(statement)) {
-        const bindings = statement.importClause?.namedBindings;
-        if (statement.importClause?.name?.text === text) return statement.importClause;
+        const clause = statement.importClause;
+        if (clause?.name?.text === text) return clause;
+        const bindings = clause?.namedBindings;
+        if (bindings && ts.isNamespaceImport(bindings) && bindings.name.text === text) return bindings;
         if (bindings && ts.isNamedImports(bindings)) {
           const found = bindings.elements.find((element) => element.name.text === text);
           if (found) return found;
@@ -211,10 +204,37 @@ const declarationOf = (name: ts.Identifier): ts.Node | undefined => {
   return undefined;
 };
 
+/** Where v2's toast is imported from: `@k2b/ui/v2`, or `./toast` inside v2 itself (a part of v2 that reports a deed). */
+const v2Sources = (file: string) => (file.startsWith("packages/ui/src/v2/") ? ["@k2b/ui/v2", "./toast"] : ["@k2b/ui/v2"]);
+
+/** Whether this name, where it is used, is v2's own `exported` (`useToast` or `ShowToast`), also under an alias. */
+const isV2Export = (name: ts.Identifier, exported: "useToast" | "ShowToast", sources: readonly string[]): boolean => {
+  const declaration = declarationOf(name);
+  if (!declaration || !ts.isImportSpecifier(declaration)) return false;
+  const module = declaration.parent.parent.parent.moduleSpecifier;
+  return ts.isStringLiteral(module) && sources.includes(module.text) && (declaration.propertyName ?? declaration.name).text === exported;
+};
+
+/**
+ * Whether a declaration holds v2's toast, whatever it is called: a variable bound to v2's `useToast()`, or a parameter
+ * or variable typed v2's `ShowToast` (a helper that takes the page's toast). The hook and the type are resolved through
+ * their own binding too, so a local `useToast` or `ShowToast` of another origin is none.
+ */
+const holdsV2Toast = (declaration: ts.Node, sources: readonly string[]): boolean => {
+  if (!(ts.isVariableDeclaration(declaration) || ts.isParameter(declaration)) || !ts.isIdentifier(declaration.name)) return false;
+  const init = declaration.initializer;
+  if (init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && isV2Export(init.expression, "useToast", sources))
+    return true;
+  const type = declaration.type;
+  return !!type && ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName) && isV2Export(type.typeName, "ShowToast", sources);
+};
+
 export const checkToastCopySource = (file: string, source: string, catalogs: Catalogs): ToastCopyFinding[] => {
   if (!inScope(file) || !/\btoast\b|\bShowToast\b|\buseToast\b/.test(source)) return [];
   const { sourceFile, findings: unparsed } = parseSource(file, source);
-  const v2 = v2Toasts(sourceFile, file);
+  const sources = v2Sources(file);
+  // only a file that names v2's hook or type can hold v2's toast; the others skip resolving names
+  const mayHoldV2 = /\bShowToast\b|\buseToast\b/.test(source);
   const findings: ToastCopyFinding[] = unparsed.map(({ line = 1, message }) => ({
     file,
     line,
@@ -240,8 +260,8 @@ export const checkToastCopySource = (file: string, source: string, catalogs: Cat
     });
   const visit = (node: ts.Node): void => {
     const callee = ts.isCallExpression(node) && ts.isIdentifier(node.expression) ? node.expression : undefined;
-    const declaration = callee && v2.size > 0 ? declarationOf(callee) : undefined;
-    if (ts.isCallExpression(node) && declaration && v2.has(declaration)) {
+    const declaration = callee && mayHoldV2 ? declarationOf(callee) : undefined;
+    if (ts.isCallExpression(node) && declaration && holdsV2Toast(declaration, sources)) {
       // v2: the message is the title; one sentence
       const message = node.arguments[0];
       const long = message ? resolveText(message, lookup).find((text) => text.kind === "text" && sentences(text.value) > 1) : undefined;
