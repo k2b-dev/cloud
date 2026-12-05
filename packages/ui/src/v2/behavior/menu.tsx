@@ -6,7 +6,7 @@
  */
 
 import { Link } from "@k2b/ssr/nav";
-import type { SlotName } from "@ui-sdk/core";
+import { bindHold, type SlotName } from "@ui-sdk/core";
 import { menu as menuPrimitive } from "@ui-sdk/core/menu";
 import { menuCheckable, menuContextTrigger } from "@ui-sdk/core/renderer";
 import { onCleanup, splitProps } from "solid-js";
@@ -46,7 +46,8 @@ export type MenuLevelParts = {
    * area needs no wrapper element and carries `data-k2-context`. While `skip` says so, the area keeps the browser's own
    * menu and no long press. The area takes none of core's open marks: the thing whose menu is open marks itself
    * (`data-menu-open`), since an area may hold many things, and a row's own `data-open` means that it opens something.
-   * Returns the function that lets go.
+   * A level that presents as a sheet decides that when it binds, and opens the sheet from the area itself; a level
+   * whose presentation changes binds again as a new level. Returns the function that lets go.
    */
   bindContext: (element: HTMLElement, skip?: () => boolean) => () => void;
   /** Whether the menu's popup is on the page: open, or still closing. */
@@ -134,7 +135,39 @@ const entriesHoldStill = (element: HTMLElement) => {
   });
 };
 
-const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
+/**
+ * A context area of a menu that presents as a sheet. Core keeps every menu opened from a context area a popover,
+ * whatever the menu asks for (vercel-labs/ui#1947); a menu opened without a trigger presents as it asks. So the area
+ * opens the menu itself, on the browser's context menu event and on core's own long press (iOS fires no such event),
+ * and never binds core's context slot: its key would make the menu a context menu again.
+ */
+const bindSheetContext = (handle: MenuHandle, element: HTMLElement, skip?: () => boolean) => {
+  const open = (event: Event, by: "keyboard" | "pointer" | "touch") => {
+    if (skip?.() || handle.api.isOpen()) return;
+    void handle.api.show({ event, by, focus: by === "keyboard" ? "first" : "popup" });
+  };
+  const menu = (event: MouseEvent) => {
+    if (skip?.()) return;
+    event.preventDefault();
+    const pointer = event instanceof PointerEvent ? event.pointerType : "mouse";
+    // as core tells them apart: Shift+F10 and the menu key come without the secondary button
+    const keyboard = event.button !== 2 && !event.ctrlKey && pointer !== "touch" && pointer !== "pen";
+    open(event, keyboard ? "keyboard" : pointer === "touch" ? "touch" : "pointer");
+  };
+  element.addEventListener("contextmenu", menu);
+  const unhold = bindHold(element, {
+    keys: [],
+    disabled: () => skip?.() ?? false,
+    onPress: ({ input }) => input === "touch",
+    onHold: ({ event }) => open(event, "touch"),
+  });
+  return () => {
+    element.removeEventListener("contextmenu", menu);
+    unhold();
+  };
+};
+
+const levelParts = (handle: MenuHandle, choices: Choices, sheet: () => boolean = () => false): MenuLevelParts => {
   handle.instance.use(menuCheckable);
   // Core returns the focus to the element that had it as the menu opened, else to the menu's button. Opened by
   // `openAt`, the element it opened against is the open's payload (each open sets its own) and the focus goes there.
@@ -173,6 +206,14 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
     GroupLabel: slotComponent(handle, "group-label", "div"),
     Separator: slotComponent(handle, "separator", "div"),
     bindContext: (element, skip) => {
+      if (sheet()) {
+        element.setAttribute("data-k2-context", "");
+        const unbind = bindSheetContext(handle, element, skip);
+        return () => {
+          unbind();
+          element.removeAttribute("data-k2-context");
+        };
+      }
       handle.instance.use(menuContextTrigger);
       contextAreas += 1;
       // core reads `disabled` when the event comes, so a getter answers for the thing pressed now
@@ -244,5 +285,6 @@ export function useMenuLevels(
   return levelParts(
     usePrimitive(menuPrimitive, () => ({ ...options(), pendingAnnouncement: t().loading, onValueChange })),
     choices,
+    () => options().presentation === "sheet",
   );
 }
