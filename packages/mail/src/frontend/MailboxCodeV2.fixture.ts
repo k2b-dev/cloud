@@ -1,10 +1,11 @@
+import type { CodePageData } from "@k2b/cloud/ssr/code-page";
 import { codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
 import type { MailFolderView } from "../service/messages";
 import type { MailboxCodePageData } from "../service/workspace";
+import type { MailCodeTab } from "./MailboxCodeV2.island";
 import { type MailCodeHistoryState, mailCodeHistoryFixture } from "./MailCodeHistory.fixture";
 import { type MailCodeCatchUpFixtureState, mailCodeCatchUpFixture } from "./MailCodeTools.fixture";
-import type { MailCodeTab } from "./mail-code-head";
 import type { MailSidebarData } from "./mail-sidebar-data";
 
 const folder = (id: string, name: string, role: string, total: number, unread: number): MailFolderView => ({
@@ -56,6 +57,9 @@ export const mailboxCodeV2Sidebar: MailSidebarData = {
   focusNoticeOpen: false,
 };
 
+/** The page's loader names the Code after the mailbox (`owner.title`), as `loadCodePage` does for page.tsx. */
+const mailboxCode = (code: CodePageData): CodePageData => ({ ...code, owner: { ...code.owner, title: "Kontakt" } });
+
 /** The props of the v2 Code page in one of its tabs; the Code itself in one of the shared page's states. */
 export const mailboxCodeV2Props = (options: {
   locale: "de" | "en";
@@ -66,7 +70,7 @@ export const mailboxCodeV2Props = (options: {
 }) => ({
   mailbox: mailboxCodeV2Mailbox(options.locale),
   sidebar: mailboxCodeV2Sidebar,
-  code: codePageFixture(options.code ?? "overview", options.locale, "Kontakt"),
+  code: mailboxCode(codePageFixture(options.code ?? "overview", options.locale, "Kontakt")),
   currentUserEmail: "ada@example.org",
   contactDirectory: DEFAULT_MAIL_CONTACT_DIRECTORY,
   tab: options.tab,

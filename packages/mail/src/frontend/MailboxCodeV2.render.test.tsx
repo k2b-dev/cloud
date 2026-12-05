@@ -6,8 +6,9 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
-// The mailbox's Code page on UI v2 (mockup cloud-dev/m-mail-v2 v2, "06-code"), as the server renders it: Mail's
-// sidebar with this mailbox's Code open, the Code's head with its facts, the tabs as addresses, and the history.
+// The mailbox's automations on UI v2 (mockup cloud-dev/code-ueberall v4, Mail), as the server renders it: Mail's
+// sidebar with "Automationen" open under the mailbox's folders, the shared Code view with its head and tabs, Mail's own
+// tab "Frühere Regeln" at `?history=1`, and the step that processes existing mail as a tab at `?catchUp=1`.
 const root = mkdtempSync(join(tmpdir(), "mail-code-v2-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
@@ -32,32 +33,61 @@ const text = (html: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-test("the head names the mailbox's Code, what it is, and its facts", () => {
+test("the shared head names the mailbox's Code and its place", () => {
+  const html = render({ locale: "de", tab: "history" });
+  expect(html).toMatch(/<h1[^>]*>Code von Kontakt<\/h1>/);
+  expect(html).toMatch(/class="cp-place"[^>]*>Postfach Kontakt</);
+  // the old Mail head is gone: one head, the shared one
+  expect(html).not.toContain("mail-cp ohead");
+  expect(html.match(/class="cp-head"/g)?.length).toBe(1);
+  expect(text(html)).toContain("Automationen");
+});
+
+const tabWords = (html: string) =>
+  [...(html.match(/<nav class="cp-tabs"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "").matchAll(/<a [^>]*>([\s\S]*?)<\/a>/g)].map((tab) =>
+    text(tab[1] ?? ""),
+  );
+const current = (html: string) => html.match(/<nav class="cp-tabs"[\s\S]*?<a href="([^"]*)" aria-current="page"[^>]*>([\s\S]*?)<\/a>/);
+
+test("the platform's five tabs, then Mail's own; ?history=1 opens the retired rules", () => {
+  const html = render({ locale: "de", tab: "history" });
+  const tabs = tabWords(html);
+  expect(tabs.map((tab) => tab.replace(/\s*\d+$/, ""))).toEqual(["Übersicht", "Läufe", "Routen", "Dateien", "Rechte", "Frühere Regeln"]);
+  // Routen always with its number
+  expect(tabs[2]).toMatch(/^Routen \d+$/);
+  const open = current(html);
+  expect(open?.[1]).toBe("/app/mail/Mb4kd2/code?history=1");
+  expect(text(open?.[2] ?? "")).toBe("Frühere Regeln");
+  expect(html).toContain('class="mail-cp cbody"');
+});
+
+test("the plain address opens the overview; Mail's tab waits there without its content", () => {
+  const html = render({ locale: "de", tab: "code" });
+  expect(text(current(html)?.[2] ?? "")).toBe("Übersicht");
+  expect(tabWords(html)).not.toContain("Bestehende Mails verarbeiten");
+  expect(html).toContain('href="/app/mail/Mb4kd2/code?history=1"');
+  expect(html).not.toContain("mail-cp cbody");
+});
+
+test("?catchUp=1 opens the step as a tab while its address is open, without a second title", () => {
+  const html = render({ locale: "de", tab: "catchUp" });
+  const open = current(html);
+  expect(open?.[1]).toBe("/app/mail/Mb4kd2/code?catchUp=1");
+  expect(text(open?.[2] ?? "")).toBe("Bestehende Mails verarbeiten");
+  expect(tabWords(html).at(-1)).toBe("Bestehende Mails verarbeiten");
+  expect(html).not.toContain("mail-code-catchup__back");
+});
+
+test("the sidebar shows the mailboxes, the open one's folders and its automations under them", () => {
   const html = render({ locale: "de", tab: "history" });
   const words = text(html);
-  expect(words).toContain("Code · Kontakt");
-  expect(words).toContain("Automatisierungen dieses Postfachs");
-  expect(words).toContain("zuletzt geändert");
-  for (const label of ["Läufe heute", "Fehler 7 Tage", "Zustand"]) expect(words).toContain(label);
-  expect(words).toContain("Aktiv");
-});
-
-test("the tabs are addresses and the open one is the current page", () => {
-  const html = render({ locale: "de", tab: "history" });
-  expect(html).toMatch(/<a href="\/app\/mail\/Mb4kd2\/code"[^>]*>Code/);
-  expect(html).toContain('href="/app/mail/Mb4kd2/code?catchUp=1"');
-  expect(html).toMatch(/<a href="\/app\/mail\/Mb4kd2\/code\?history=1" aria-current="page"[^>]*>Frühere Regeln/);
-  // the Code tab opens the shared Code page, the catch-up tab its step without a second title
-  expect(render({ locale: "de", tab: "code" })).toMatch(/<a href="\/app\/mail\/Mb4kd2\/code" aria-current="page"/);
-  const catchUp = render({ locale: "de", tab: "catchUp" });
-  expect(catchUp).toMatch(/aria-current="page"[^>]*>Bestehende Mails verarbeiten/);
-  expect(catchUp).not.toContain("mail-code-catchup__back");
-});
-
-test("the sidebar shows the mailboxes, the open one's folders and its Code at the foot", () => {
-  const words = text(render({ locale: "de", tab: "history" }));
-  for (const name of ["Kontakt", "Eingang", "Lieferanten", "Rechnungen", "Mira Solberg", "Code · Kontakt", "Ausgeblendet (1)"])
+  for (const name of ["Kontakt", "Eingang", "Lieferanten", "Rechnungen", "Mira Solberg", "Automationen", "Ausgeblendet (1)"])
     expect(words).toContain(name);
+  expect(words).not.toContain("Code · Kontakt");
+  // "Automationen" stands after the mailbox's own folders and before the next mailbox, as the open place
+  const automations = html.search(/<a [^>]*href="\/app\/mail\/Mb4kd2\/code"[^>]*aria-current="page"/);
+  expect(automations).toBeGreaterThan(html.indexOf("Reklamationen"));
+  expect(automations).toBeLessThan(html.indexOf("Rechnungen"));
 });
 
 test("the history shows each line as time, rule, conversation and outcome, and the earlier runs", () => {
@@ -93,6 +123,14 @@ test("an opened run lists its steps with their errors; an opened entry its reaso
 
 test("the English page has its own words", () => {
   const words = text(render({ locale: "en", tab: "history" }));
-  for (const label of ["Automations of this mailbox", "Runs today", "Errors, 7 days", "Retired rules", "Days in UTC · read-only"])
+  for (const label of [
+    "Code of Kontakt",
+    "Mailbox Kontakt",
+    "Overview",
+    "Rights",
+    "Retired rules",
+    "Automations",
+    "Days in UTC · read-only",
+  ])
     expect(words).toContain(label);
 });
