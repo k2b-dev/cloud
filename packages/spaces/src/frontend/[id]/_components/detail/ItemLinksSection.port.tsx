@@ -47,7 +47,7 @@ const isHttpUrl = (value: string): boolean => {
 export default function ItemLinksSection(props: Props) {
   const t = useSpaceMessages();
   const toast = useToast();
-  const retryToast = createRetryToasts();
+  const retryToast = createRetryToasts(toast);
   const [filled, setFilled] = createSignal<SpaceItemLink[] | null>(null);
   const links = () => filled() ?? props.links;
 
@@ -88,8 +88,7 @@ export default function ItemLinksSection(props: Props) {
     },
     onSuccess: () => props.onChanged(),
     // The picker has closed, so Retry links the captured choice to the same item, and stays until closed.
-    onError: (error, context) =>
-      retryToast(error.message, t.retry, () => context && linkReference.mutate(context.intent), { untilClosed: true }),
+    onError: (error, context) => retryToast(error.message, () => context && linkReference.mutate(context.intent), { keep: true }),
   });
 
   type AddLinkIntent = { itemId: string; link: { url: string; label: string | null } };
@@ -107,7 +106,7 @@ export default function ItemLinksSection(props: Props) {
       props.onChanged();
     },
     // The form has closed, so Retry adds the captured link to the same item, and stays until closed.
-    onError: (error, context) => retryToast(error.message, t.retry, () => context && addLink.mutate(context.intent), { untilClosed: true }),
+    onError: (error, context) => retryToast(error.message, () => context && addLink.mutate(context.intent), { keep: true }),
   });
 
   const removeLink = mutations.create<void, string>({

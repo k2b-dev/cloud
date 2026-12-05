@@ -11,6 +11,9 @@ export type RetryToastOptions = {
 };
 
 /**
+ * The PWA's own Retry toasts, on the v1 toast: the PWA is a v1 app without a v2 page or its toaster (the v2 screens use
+ * `createRetryToasts` of `frontend/lib/feedback`, on the page's v2 toast).
+ *
  * Creates the error toasts with Retry for one component; call it while the component is set up. A toast closes when
  * its Retry starts, so a second failure shows a fresh one. Every toast closes with the component, and a failure that
  * arrives after it is gone shows none, so a Retry never runs against a view that no longer exists.

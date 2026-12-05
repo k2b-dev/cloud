@@ -39,7 +39,7 @@ type ItemListProps = {
 export default function ItemList(props: ItemListProps) {
   const t = useSpaceMessages();
   // The rows render again with every refresh; their Retry toasts belong to the list, so a refresh cannot close them.
-  const retryToast = createRetryToasts();
+  const retryToast = createRetryToasts(props.toast);
   const isListed = (itemId: string) => props.items.some((item) => item.id === itemId);
   const [rows, setRows] = createStore<SpaceItem[]>([]);
   createComputed(() => {
