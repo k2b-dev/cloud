@@ -75,7 +75,6 @@ export type SqlProblemCode =
   | "unknown_function"
   | "ambiguous_column"
   | "syntax"
-  | "same_name"
   | "row_too_large"
   | "timeout"
   | "sql";
@@ -341,14 +340,8 @@ export async function runSql(baseId: string, text: string, caller: BaseCaller): 
         else problem = problemOf(error.message, text, prepared.data, base.schema.tables);
         break;
       }
-      if (rows.length === 0) {
-        columns = page.columns;
-        const twice = columns.find((name, i) => columns.indexOf(name) !== i);
-        if (twice) {
-          problem = { code: "same_name", name: twice };
-          break;
-        }
-      }
+      // SQLite names the columns of the wrapping subquery apart (`name`, `name:1`), so every column has its own key
+      if (rows.length === 0) columns = page.columns;
       for (const record of page.data) {
         const row = columns.map((name) => record[name] ?? null);
         const rowBytes = bytesOf(JSON.stringify(row)) + 1;

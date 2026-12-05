@@ -23,7 +23,6 @@ const Problem = z.object({
     "unknown_function",
     "ambiguous_column",
     "syntax",
-    "same_name",
     "row_too_large",
     "timeout",
     "sql",
