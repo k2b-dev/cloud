@@ -94,10 +94,10 @@ the fields recorded by a type-change migration.
 The first page captures `throughAuditId` and a `binding` for the store object,
 audit floor and latest migration version, read in the same statement. Pass
 both values and the returned exclusive `next` audit-ID cursor to subsequent
-pages. A cursor is invalid across a restore or regeneration, even when the
-new generation's audit head has advanced past the old one. A mismatched
-binding, missing continuation binding or unavailable audit head is refused
-with `range`.
+pages. Any schema change, restore or regeneration invalidates the cursor;
+start again. An old cursor stays invalid even when the new generation's audit
+head has advanced past the old one. A mismatched binding, missing continuation
+binding or unavailable audit head is refused with `range`.
 
 Each page uses one store query, defaults to 100 events and permits at most
 1000, following the platform pagination cap. An empty page retains the

@@ -211,7 +211,7 @@ export function auditImagesSuite(host: Host) {
         );
         expect(new Set(imageReads.map((op) => Number(op.p2)))).toEqual(imageColumns);
         // OPFLAG_TYPEOFARG (128) avoids loading image payloads, including overflow pages. A small JSON response
-        // alone does not establish bounded I/O: IS NOT NULL can load the entire stored value.
+        // alone does not establish bounded I/O: IS NOT NULL can load the stored value, depending on the SQLite version.
         for (const op of imageReads) expect(Number(op.p5) & 128).toBe(128);
       } finally {
         query.mockRestore();
@@ -300,6 +300,33 @@ export function auditImagesSuite(host: Host) {
       await regenerated.update(anna, "entry", id, { body: "Regenerated" });
       expect((await auditImageInventory(regenerated.store)).throughAuditId).toBeGreaterThan(first.throughAuditId);
       await expect(auditImageInventory(regenerated.store, cursor)).rejects.toMatchObject({ code: "range" });
+    });
+
+    test("adding a field between pages invalidates the cursor even when the audit head stays unchanged", async () => {
+      const base = await fresh();
+      await base.insert(anna, "entry", { body: "First" });
+      await base.insert(ben, "entry", { body: "Second" });
+      const first = await auditImageInventory(base.store, { limit: 1 });
+      expect(first.next).toBe(1);
+      await applySchema(
+        base,
+        anna,
+        { version: base.schema.version, tables: [{ ...table, fields: [...table.fields, { name: "note", type: "text" }] }] },
+        { expectVersion: base.schema.version, backupName: `auditimages_field${serial++}` },
+      );
+      await expect(
+        auditImageInventory(base.store, { after: first.next!, throughAuditId: first.throughAuditId, binding: first.binding }),
+      ).rejects.toMatchObject({ code: "range" });
+      const restarted = await auditImageInventory(base.store, { limit: 1 });
+      expect(restarted.throughAuditId).toBe(first.throughAuditId);
+      expect(restarted.binding).not.toBe(first.binding);
+      const tail = await auditImageInventory(base.store, {
+        after: restarted.next!,
+        throughAuditId: restarted.throughAuditId,
+        binding: restarted.binding,
+      });
+      expect(tail.entries.map((entry) => entry.auditId)).toEqual([2]);
+      expect(tail.next).toBeNull();
     });
   });
 }
