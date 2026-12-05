@@ -574,6 +574,8 @@ describe("Grids v2 SQL console", () => {
       const sheet = tab.getByRole("dialog", { name: "Gemerkt" });
       await sheet.waitFor();
       expect(await sheet.getByText("Ersatzteile unter Mindestbestand", { exact: true }).count()).toBe(1);
+      // the sheet's own line says who sees the list; its end does not say it again
+      expect(await sheet.getByText("Nur für dich", { exact: true }).count()).toBe(1);
       await shoot(tab, "sql-saved-390");
       await sheet.getByText("Umsatz je Kunde", { exact: true }).click();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
