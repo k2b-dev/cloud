@@ -915,7 +915,8 @@ describe("Grids v2 retention foundations", () => {
         const actor = { id: `account:${anna.id}` };
         // 500 characters, each 4 or 6 bytes in rsql's JSON: uncut, a page of 1,000 would need 2.5 MB of one 1 MiB answer
         const long = "😀<".repeat(250);
-        for (let n = 0; n <= EXPIRED_COUNT_CAP; n++)
+        // two past the cap, so a count without its limit would read 1,002
+        for (let n = 0; n < EXPIRED_COUNT_CAP + 2; n++)
           await engine.delete(actor, "entry", await engine.insert(actor, "entry", { body: long }));
         expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
         expect((await createHold(id, holdInput(), caller)).ok).toBe(true);
@@ -928,7 +929,7 @@ describe("Grids v2 retention foundations", () => {
         expect({ records: first.data.records, held: first.data.held }).toEqual({ records: 1001, held: 1001 });
         const second = await listExpiredRecords(id, { limit: EXPIRED_COUNT_CAP, after: first.data.next ?? undefined }, caller);
         if (!second.ok) throw new Error(second.error.message);
-        expect(second.data.entries).toHaveLength(1);
+        expect(second.data.entries).toHaveLength(2);
         expect({ records: second.data.records, held: second.data.held, next: second.data.next }).toEqual({
           records: 1001,
           held: 1001,

@@ -213,7 +213,7 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
         print
         head={<Bar start={<Tabs label={t().trash} items={tabs()} />} />}
         status={
-          <Show when={review.data()?.entries.length}>
+          <Show when={review.data()?.entries.length && !moved()}>
             <Bar
               start={
                 <Show when={manages() && free().length}>
@@ -229,142 +229,149 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
           </Show>
         }
       >
+        {/* a page of an earlier review, at its first read or a later one: what it showed no longer counts, and reading it
+            again would only repeat its cursor, so only the first page is offered */}
         <Show
-          when={review.data()}
+          when={!moved()}
           fallback={
-            review.loading() || review.refreshing() ? (
-              <Loading rows={3} lines={2} lead="mark" />
-            ) : moved() ? (
-              <Notice tone="warn" actions={[{ label: t().fromStart, href: v2Paths.expired(props.base.id) }]}>
-                {t().reviewMoved}
-              </Notice>
-            ) : (
-              <Failed
-                text={t().expiredFailed}
-                onRetry={() => {
-                  setEnabled(true);
-                  void review.refresh();
-                }}
-              />
-            )
+            <Notice tone="warn" actions={[{ label: t().fromStart, href: v2Paths.expired(props.base.id) }]}>
+              {t().reviewMoved}
+            </Notice>
           }
         >
-          {(page) => (
-            <Show
-              when={page().entries.length}
-              fallback={
-                <Empty
-                  icon="hourglass-empty"
-                  tone="app"
-                  title={t().expiredEmptyTitle}
-                  text={t().expiredEmpty}
-                  action={{ label: t().toRetention, href: v2Paths.settings(props.base.id) }}
+          <Show
+            when={review.data()}
+            fallback={
+              review.loading() || review.refreshing() ? (
+                <Loading rows={3} lines={2} lead="mark" />
+              ) : (
+                <Failed
+                  text={t().expiredFailed}
+                  onRetry={() => {
+                    setEnabled(true);
+                    void review.refresh();
+                  }}
                 />
-              }
-            >
-              <Show when={reloadFailed()}>
-                <Notice tone="bad" actions={[{ label: t().reloadAgain, onClick: () => void reload() }]}>
-                  {t().reloadFailed}
-                </Notice>
-              </Show>
+              )
+            }
+          >
+            {(page) => (
               <Show
-                when={outcomes().size}
+                when={page().entries.length}
                 fallback={
-                  <Prose>
-                    <Text type="meta">{manages() ? t().expiredHint : t().expiredHintRead}</Text>
-                  </Prose>
+                  <Empty
+                    icon="hourglass-empty"
+                    tone="app"
+                    title={t().expiredEmptyTitle}
+                    text={t().expiredEmpty}
+                    action={{ label: t().toRetention, href: v2Paths.settings(props.base.id) }}
+                  />
                 }
               >
-                <Notice
-                  tone={tally().refused || tally().stopped ? "warn" : "neutral"}
-                  title={t().outcome(tally())}
-                  actions={
-                    tally().stopped
-                      ? [
-                          { label: t().reloadList, onClick: () => void reload() },
-                          // at most 20 at a time, the first in the list; the rest stay stopped for the next attempt
-                          {
-                            label: t().retryStopped({ count: Math.min(tally().stopped, DESTROY_AT_ONCE) }),
-                            onClick: () => void send(stoppedKeys().slice(0, DESTROY_AT_ONCE)),
-                          },
-                        ]
-                      : [{ label: t().reloadList, onClick: () => void reload() }]
+                <Show when={reloadFailed()}>
+                  <Notice tone="bad" actions={[{ label: t().reloadAgain, onClick: () => void reload() }]}>
+                    {t().reloadFailed}
+                  </Notice>
+                </Show>
+                <Show
+                  when={outcomes().size}
+                  fallback={
+                    <Prose>
+                      <Text type="meta">{manages() ? t().expiredHint : t().expiredHintRead}</Text>
+                    </Prose>
                   }
                 >
-                  {[tally().refused ? t().outcomeRefused : "", tally().stopped ? t().outcomeStopped : ""].filter(Boolean).join(" ")}
-                </Notice>
+                  <Notice
+                    tone={tally().refused || tally().stopped ? "warn" : "neutral"}
+                    title={t().outcome(tally())}
+                    actions={
+                      tally().stopped
+                        ? [
+                            { label: t().reloadList, onClick: () => void reload() },
+                            // at most 20 at a time, the first in the list; the rest stay stopped for the next attempt
+                            {
+                              label: t().retryStopped({ count: Math.min(tally().stopped, DESTROY_AT_ONCE) }),
+                              onClick: () => void send(stoppedKeys().slice(0, DESTROY_AT_ONCE)),
+                            },
+                          ]
+                        : [{ label: t().reloadList, onClick: () => void reload() }]
+                    }
+                  >
+                    {[tally().refused ? t().outcomeRefused : "", tally().stopped ? t().outcomeStopped : ""].filter(Boolean).join(" ")}
+                  </Notice>
+                </Show>
+                <List label={t().expired}>
+                  <For each={page().entries}>
+                    {(entry) => {
+                      const key = draftKey(entry);
+                      const gone = () => outcomeOf(entry)?.ok === true;
+                      const next = () => {
+                        const outcome = outcomeOf(entry);
+                        return outcome ? said(outcome).more : undefined;
+                      };
+                      return (
+                        <Row
+                          // a destroyed draft steps back: its title muted, in the row's weight, struck through
+                          strong={!gone()}
+                          value={key}
+                          mark={{ icon: gone() ? "check" : "file-text", color: GRIDS_ACCENT }}
+                          lines={[
+                            gone() ? (
+                              <Text muted>
+                                <s>{entry.title}</s>
+                              </Text>
+                            ) : (
+                              entry.title
+                            ),
+                            gone()
+                              ? t().expiredGone({ table: entry.tableLabel })
+                              : next()
+                                ? t().expiredNext({ table: entry.tableLabel, next: next() ?? "" })
+                                : t().expiredLine({
+                                    table: entry.tableLabel,
+                                    deleted: day(entry.deletedAt),
+                                    eligible: day(entry.eligibleAt),
+                                  }),
+                          ]}
+                          select={
+                            manages()
+                              ? {
+                                  selected: chosen().has(key),
+                                  active: chosen().size > 0,
+                                  unavailable: unavailable(entry),
+                                  onChange: (selected, how) => choose(key, selected, how.range),
+                                }
+                              : undefined
+                          }
+                          end={chip(entry)}
+                        />
+                      );
+                    }}
+                  </For>
+                </List>
+                <Show when={props.after || page().next}>
+                  <Bar
+                    start={
+                      props.after ? (
+                        <Button variant="text" href={v2Paths.expired(props.base.id)}>
+                          {t().first}
+                        </Button>
+                      ) : undefined
+                    }
+                    end={
+                      page().next ? (
+                        <Button variant="text" href={v2Paths.expired(props.base.id, page().next ?? undefined)}>
+                          {t().next}
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                </Show>
               </Show>
-              <List label={t().expired}>
-                <For each={page().entries}>
-                  {(entry) => {
-                    const key = draftKey(entry);
-                    const gone = () => outcomeOf(entry)?.ok === true;
-                    const next = () => {
-                      const outcome = outcomeOf(entry);
-                      return outcome ? said(outcome).more : undefined;
-                    };
-                    return (
-                      <Row
-                        // a destroyed draft steps back: its title muted, in the row's weight, struck through
-                        strong={!gone()}
-                        value={key}
-                        mark={{ icon: gone() ? "check" : "file-text", color: GRIDS_ACCENT }}
-                        lines={[
-                          gone() ? (
-                            <Text muted>
-                              <s>{entry.title}</s>
-                            </Text>
-                          ) : (
-                            entry.title
-                          ),
-                          gone()
-                            ? t().expiredGone({ table: entry.tableLabel })
-                            : next()
-                              ? t().expiredNext({ table: entry.tableLabel, next: next() ?? "" })
-                              : t().expiredLine({
-                                  table: entry.tableLabel,
-                                  deleted: day(entry.deletedAt),
-                                  eligible: day(entry.eligibleAt),
-                                }),
-                        ]}
-                        select={
-                          manages()
-                            ? {
-                                selected: chosen().has(key),
-                                active: chosen().size > 0,
-                                unavailable: unavailable(entry),
-                                onChange: (selected, how) => choose(key, selected, how.range),
-                              }
-                            : undefined
-                        }
-                        end={chip(entry)}
-                      />
-                    );
-                  }}
-                </For>
-              </List>
-              <Show when={props.after || page().next}>
-                <Bar
-                  start={
-                    props.after ? (
-                      <Button variant="text" href={v2Paths.expired(props.base.id)}>
-                        {t().first}
-                      </Button>
-                    ) : undefined
-                  }
-                  end={
-                    page().next ? (
-                      <Button variant="text" href={v2Paths.expired(props.base.id, page().next ?? undefined)}>
-                        {t().next}
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              </Show>
-            </Show>
-          )}
+            )}
+          </Show>
         </Show>
-        <Show when={manages()}>
+        <Show when={manages() && !moved()}>
           <SelectionBar
             count={chosen().size}
             actions={[{ label: t().destroy, icon: "trash-x", onClick: () => void destroy(), busy: sending() }]}

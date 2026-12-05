@@ -54,14 +54,21 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const [expired, setExpired] = createSignal(props.expired);
   // After a hold changes, the summary and the review's count are read again in one read: which drafts a hold keeps is the
   // server's to say. Until the answer, the list shows the change; a count that cannot be read says so.
-  const reread = () =>
-    basesApi.retention(stored().id, words()).then(
+  // Reads can finish out of order: only the latest one's answer counts, a superseded one is dropped.
+  let reads = 0;
+  const reread = () => {
+    const read = ++reads;
+    return basesApi.retention(stored().id, words()).then(
       (facts) => {
+        if (read !== reads) return;
         if (facts.summary) setRetention(facts.summary);
         setExpired(facts.expired);
       },
-      () => setExpired(null),
+      () => {
+        if (read === reads) setExpired(null);
+      },
     );
+  };
   const [setting, setSetting] = createSignal(false);
   const [releasing, setReleasing] = createSignal<NamedHold>();
   /** A restore or schema change the page could not take a fresh read for: it says so and offers the reload. */

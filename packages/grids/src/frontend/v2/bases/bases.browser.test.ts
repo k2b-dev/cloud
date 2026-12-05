@@ -490,6 +490,90 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
+  test("re-reads after two releases that answer in reverse order keep the later one", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      const second = {
+        id: "88888888-8888-4888-8888-888888888888",
+        reason: "Rechtsstreit Lindqvist",
+        since: "2026-12-05T09:00:00.000Z",
+        by: "Anna Roth",
+      };
+      // after the set: both holds; after A's release (answered last): B alone; after B's release: none
+      const answers = [
+        { holds: [...WERKSTATT_RETENTION.holds, second], held: 4 },
+        { holds: [second], held: 2 },
+        { holds: [], held: 0 },
+      ];
+      let reads = 0;
+      let answerA!: () => void;
+      const lateA = new Promise<void>((resolve) => {
+        answerA = resolve;
+      });
+      let deliveredA!: () => void;
+      const deliveredLate = new Promise<void>((resolve) => {
+        deliveredA = resolve;
+      });
+      await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
+        const request = route.request();
+        const method = request.method();
+        if (method === "GET") {
+          const read = reads++;
+          if (read === 1) await lateA;
+          await route.fulfill({
+            json: { summary: { ...WERKSTATT_RETENTION, holds: answers[read]!.holds }, expired: { records: 10, held: answers[read]!.held } },
+          });
+          if (read === 1) deliveredA();
+          return;
+        }
+        return route.fulfill({
+          json:
+            method === "DELETE"
+              ? { released: true }
+              : {
+                  ...(request.postDataJSON() as object),
+                  id: second.id,
+                  baseId: WERKSTATT_BASE.id,
+                  createdAt: second.since,
+                  createdBy: "account:anna",
+                  releasedAt: null,
+                  releasedBy: null,
+                  releaseReason: null,
+                },
+        });
+      });
+      const row = tab.locator(".bs-row").filter({ hasText: "Frist erreicht" });
+      const holds = tab.locator(".bs-holds");
+      await tab.getByRole("button", { name: "Sperre setzen" }).click();
+      const set = tab.getByRole("dialog", { name: "Sperre setzen" });
+      await set.getByRole("textbox", { name: "Grund" }).fill(second.reason);
+      await set.getByRole("button", { name: "Sperre setzen" }).click();
+      await row.getByText("10 Entwürfe · 4 davon gesperrt").waitFor();
+      for (const [name, reason] of [
+        ["Betriebsprüfung 2026", "Prüfung abgeschlossen"],
+        [second.reason, "Vergleich geschlossen"],
+      ]) {
+        await holds.getByRole("button", { name: `Aufheben ${name}` }).click();
+        const dialog = tab.getByRole("dialog", { name: `„${name}“ aufheben?` });
+        await dialog.getByRole("textbox", { name: "Grund" }).fill(reason!);
+        await dialog.getByRole("button", { name: "Aufheben" }).click();
+        await dialog.waitFor({ state: "detached" });
+      }
+      // B's read answered first: no hold, no held draft
+      await row.getByText("10 Entwürfe", { exact: true }).waitFor();
+      answerA();
+      await deliveredLate;
+      await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      // A's late read is superseded: it brings neither B back nor its count
+      expect(await row.getByText("10 Entwürfe", { exact: true }).count()).toBe(1);
+      expect(await holds.getByText(second.reason).count()).toBe(0);
+      expect(reads).toBe(3);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a hold that cannot be set says why in its dialog and keeps what was typed", async () => {
     const { context, tab, errors } = await openV2(wide, SETTINGS);
     try {

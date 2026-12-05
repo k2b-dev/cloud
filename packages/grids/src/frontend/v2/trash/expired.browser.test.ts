@@ -275,6 +275,39 @@ describe("Grids v2 › Frist erreicht", () => {
     }
   }, 60_000);
 
+  test("a later page whose review changed while it was open offers only the first page, also after a reload", async () => {
+    const { context, tab, errors } = await openV2(wide, `${REVIEW}?after=bmV4dA`);
+    try {
+      let reads = 0;
+      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+        const request = route.request();
+        if (new URL(request.url()).pathname === DESTROY) {
+          const body = request.postDataJSON() as Sent;
+          return route.fulfill({ json: { entries: body.items.map((item) => ({ ...item, result: { ok: true } })) } });
+        }
+        reads += 1;
+        // the base changed since this page's cursor
+        return route.fulfill({ status: 409, json: { code: "CONFLICT", message: "The base changed. Start the review again." } });
+      });
+      await pick(tab, "Angebot · Küche Lindqvist");
+      await tab.getByRole("toolbar", { name: "Auswahl" }).getByRole("button", { name: "Vernichten" }).click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Vernichten" }).click();
+      await tab.getByText("1 vernichtet", { exact: true }).waitFor();
+      await tab.getByRole("button", { name: "Liste neu laden" }).click();
+      await tab.getByText("Diese Seite gehört zu einer früheren Prüfung der Base.").waitFor();
+      // the rows it kept are gone, and nothing reads the old cursor again
+      expect(await tab.getByRole("link", { name: "Von vorn" }).getAttribute("href")).toBe(REVIEW);
+      expect(await tab.getByRole("button", { name: "Erneut laden" }).count()).toBe(0);
+      expect(await tab.getByText("Angebot · Küche Lindqvist").count()).toBe(0);
+      expect(await tab.getByRole("toolbar", { name: "Auswahl" }).count()).toBe(0);
+      expect(reads).toBe(1);
+      await expectClean(tab);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a reader sees the drafts without boxes or a way to destroy them", async () => {
     const { context, tab, errors } = await openV2(wide, `${REVIEW}?as=read`);
     try {
