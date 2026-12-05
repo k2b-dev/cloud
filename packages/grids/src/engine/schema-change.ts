@@ -17,7 +17,7 @@ import { conditionRefs, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { overlapInvalidIds } from "./no-overlap";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
-import { checkSchemaStatements, checkSchemaTransaction, either, schemaBatches, sumSql } from "./schema-sql";
+import { checkSchemaStatements, checkSchemaTransaction, either, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
 import { uniqueRuleDuplicates } from "./unique-rules";
@@ -322,7 +322,11 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   // Keep refsum fills ahead of other backfills, as when they ran within the DDL phase.
   const statements = [...drops, ...ddl, ...refsumFills, ...backfill, ...searches, ...indexes, ...triggers];
   checkSchemaStatements(statements);
-  return { next, steps, destructive, touches, retypes, retargets, recheck, statements };
+  const plan = { next, steps, destructive, touches, retypes, retargets, recheck, statements };
+  const scaffold = schemaScaffold(plan);
+  if (statements.length + scaffold.before.length + scaffold.after.length > SQL_TRANSACTION_STATEMENTS)
+    throw new GridsDbError("too many changes for one step; save them in parts", "schema");
+  return plan;
 }
 
 const sequenceRow = (t: Table): Statement => {
@@ -556,6 +560,34 @@ export function assertSchemaPreview(preview: SchemaPreview, opts: { clearFailing
   if (preview.duplicates.length) throw new GridsDbError("values repeat in a field or combination of fields that becomes unique", "unique");
 }
 
+type SchemaWrite = (context: { actor: Actor; at: string; migration: Statement; rows: string }) => Statement;
+
+/** Planning counts the same scaffold that apply uses, including the temporary retarget guard. */
+function schemaScaffold(plan: Pick<Plan, "next" | "retargets">): { before: SchemaWrite[]; after: SchemaWrite[] } {
+  const before: SchemaWrite[] = [
+    ({ actor, at }) => ({ sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, at] }),
+    ({ migration }) => migration,
+  ];
+  if (plan.retargets.length) {
+    // Refuse a trash write after preview in the same writer transaction as the schema change.
+    before.unshift(() => ({
+      sql: `CREATE TRIGGER grids_retarget_trash BEFORE INSERT ON grids_migrations WHEN ${either(plan.retargets.map((r) => `EXISTS (SELECT 1 FROM grids_trash WHERE table_name = ${literal(r.table)} AND json_extract(record, ${literal(`$.${r.field}`)}) IS NOT NULL)`))} BEGIN SELECT RAISE(ABORT, 'grids:trash_schema'); END`,
+    }));
+    before.push(() => ({ sql: "DROP TRIGGER grids_retarget_trash" }));
+  }
+  return {
+    before,
+    after: [
+      () => ({ sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] }),
+      ({ rows }) => ({
+        sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows}) WHERE version = ?`,
+        params: [plan.next.version],
+      }),
+      () => ({ sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" }),
+    ],
+  };
+}
+
 /**
  * Apply a schema change in one transaction. The record of the change goes first and carries a recount of the
  * finalised values and conversions under the writer lock; after the change, the stored rows are counted against the
@@ -611,25 +643,12 @@ export async function applySchema(
     sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised}, 'failed', ${failed})))`,
     params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report(reservedBackup)],
   };
+  const scaffold = schemaScaffold(plan);
+  const context = { actor, at: new Date().toISOString(), migration, rows };
   const statements: Statement[] = [
-    // Refuse a trash write after preview in the same writer transaction as the schema change.
-    ...(plan.retargets.length
-      ? [
-          {
-            sql: `CREATE TRIGGER grids_retarget_trash BEFORE INSERT ON grids_migrations WHEN ${either(plan.retargets.map((r) => `EXISTS (SELECT 1 FROM grids_trash WHERE table_name = ${literal(r.table)} AND json_extract(record, ${literal(`$.${r.field}`)}) IS NOT NULL)`))} BEGIN SELECT RAISE(ABORT, 'grids:trash_schema'); END`,
-          },
-        ]
-      : []),
-    { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
-    migration,
-    ...(plan.retargets.length ? [{ sql: "DROP TRIGGER grids_retarget_trash" }] : []),
+    ...scaffold.before.map((write) => write(context)),
     ...plan.statements,
-    { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] },
-    {
-      sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows}) WHERE version = ?`,
-      params: [plan.next.version],
-    },
-    { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+    ...scaffold.after.map((write) => write(context)),
   ];
   checkSchemaTransaction(statements);
   // The previous backup stays until commit; a failed change never takes its last backup away.

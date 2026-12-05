@@ -355,6 +355,8 @@ export function schemaChangeSuite(host: Host) {
         const planned = SQL_TRANSACTION_STATEMENTS - 5 - (retarget ? 2 : 0);
         const atCap = requested(planned - generated);
         expect(planSchemaChange(base.schema, atCap).statements).toHaveLength(planned);
+        expect(planSchemaChange(base.schema, atCap).destructive).toBe(true);
+        expect((await previewSchema(base, atCap)).version).toBe(base.schema.version + 1);
         const transaction = base.store.transaction.bind(base.store);
         const sizes: number[] = [];
         const meter = spyOn(base.store, "transaction").mockImplementation((statements) => {
@@ -373,9 +375,9 @@ export function schemaChangeSuite(host: Host) {
 
         const refused = await GridsBase.create(host, `sc${n++}`, initial, frozenClock());
         const tooLarge = requested(planned - generated + 1);
-        expect(planSchemaChange(refused.schema, tooLarge).destructive).toBe(true);
         const copy = spyOn(refused.store, "duplicate");
         try {
+          expect(await code(previewSchema(refused, tooLarge))).toBe("schema");
           expect(await code(apply(refused, tooLarge))).toBe("schema");
           expect(refused.schema.version).toBe(1);
           expect(
