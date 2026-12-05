@@ -1,0 +1,23 @@
+import { expect, test } from "bun:test";
+import { type TransferCheck, TransferCheckSchema, TransferErrorCodeSchema, transferErrorCode } from "./transfer-contracts";
+
+test("import checks validate bounded counters, structured sum failures and retained legacy results", () => {
+  expect(TransferCheckSchema.parse({ code: "readable", state: "done", records: 2001 })).toEqual({
+    code: "readable",
+    state: "done",
+    records: 2001,
+  });
+  expect(TransferCheckSchema.safeParse({ code: "readable", state: "done" }).success).toBe(true);
+  expect(TransferCheckSchema.safeParse({ code: "search", state: "running", done: 1000, total: 2001 }).success).toBe(true);
+  for (const done of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1])
+    expect(TransferCheckSchema.safeParse({ code: "search", state: "running", done, total: 2001 }).success).toBe(false);
+  const mismatch = { code: "sum-mismatch", state: "failed", record: "sale/1", field: "total", list: "lines" } satisfies TransferCheck;
+  expect(TransferCheckSchema.parse(mismatch)).toEqual(mismatch);
+  expect(TransferCheckSchema.safeParse({ ...mismatch, list: undefined }).success).toBe(false);
+});
+
+test("public errors are a finite code set and never an exception message", () => {
+  for (const code of TransferErrorCodeSchema.options) expect(transferErrorCode(code)).toBe(code);
+  for (const value of ["Incomplete upload.", "storage_private", "", undefined, new Error("private")])
+    expect(transferErrorCode(value)).toBe("transfer_failed");
+});
