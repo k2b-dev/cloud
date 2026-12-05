@@ -334,6 +334,7 @@ export default function KeyRuleSection(props: Props) {
                     <div class="gr-clause">
                       <Button
                         variant="ghost"
+                        flush
                         icon="plus"
                         onClick={() => setDraft({ when: { field: ruleFields(props.fields)[0]?.id ?? "", op: "empty" } })}
                       >
