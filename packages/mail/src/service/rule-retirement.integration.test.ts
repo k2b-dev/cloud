@@ -219,7 +219,7 @@ suite("Mail rule retirement", () => {
       const statements = await meter.during(() => readRetiredRules(page, mailboxId));
       expect(statements).toHaveLength(1);
       // the meter keeps a statement's first 120 characters
-      expect(statements[0]).toStartWith("SELECT shown.name, last.created_at::text AS \"lastRunAt\"");
+      expect(statements[0]).toStartWith('SELECT shown.name, last.created_at::text AS "lastRunAt"');
     } finally {
       await meter.close();
     }
