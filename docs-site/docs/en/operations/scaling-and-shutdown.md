@@ -16,13 +16,14 @@ service address.
 
 For HTTP requests, the gateway resolves the service hostname on each request
 and rotates between addresses in the resolver's preferred IP family. Concurrent
-requests share a lookup while it is running; completed answers are not cached. It connects to the selected address
-while preserving the service's HTTP Host and HTTPS certificate identity. This
+requests share a lookup while it is running; completed answers are not cached.
+The gateway connects to the selected address while preserving the service's HTTP Host and HTTPS certificate identity. This
 avoids Bun's HTTP address cache retaining a stopped Docker replica. A service
 that returns one virtual address, such as a Kubernetes ClusterIP, still owns
 the distribution behind that address; Cloud has tested Docker DNS, not ClusterIP.
 
-A DNS lookup has a ten-second budget and ends when the client disconnects.
+The gateway waits at most ten seconds for DNS and stops waiting when the client
+disconnects. The system resolver may finish its shared work afterward.
 After a refused or unreachable connection, a bodyless idempotent request may
 make one fresh lookup and one attempt at a different address. POST, PATCH,
 streamed uploads, peer resets, timeouts and HTTP error responses are not
