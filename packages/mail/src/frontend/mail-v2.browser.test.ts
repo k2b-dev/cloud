@@ -379,6 +379,7 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH, 390);
     try {
       const target = row(page, "Holzwerk Brandt");
+      await settled(page);
       const at = await target.boundingBox();
       if (!at) throw new Error("no row");
       // a finger held on the row, as core's long press reads it (Playwright drives touch in WebKit only as a tap)

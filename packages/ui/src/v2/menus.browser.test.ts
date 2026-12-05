@@ -371,6 +371,7 @@ const contextMenuAt = (width: number) => async () => {
       expect(await focused(page)).toBe("Öffnen");
       await page.keyboard.press("ArrowDown");
       expect(await focused(page)).toBe("Duplizieren");
+      await settled(page);
       expect(await rowBoxes(page)).toEqual(before);
       // Escape closes it and gives the focus back to the thing
       await page.keyboard.press("Escape");
