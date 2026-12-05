@@ -209,7 +209,12 @@ export default function TrashScreen(props: TrashScreenProps) {
             <Tabs
               label={t().trash}
               items={[
-                ...(draftsBase() ? [{ label: t().drafts, href: draftsPath(), current: !!props.base }] : []),
+                ...(draftsBase()
+                  ? [
+                      { label: t().drafts, href: draftsPath(), current: !!props.base },
+                      { label: t().expired, href: v2Paths.expired(draftsBase() ?? "") },
+                    ]
+                  : []),
                 { label: t().bases, href: v2Paths.trashBases(undefined, draftsBase(), draftsTable()), current: !props.base },
               ]}
             />

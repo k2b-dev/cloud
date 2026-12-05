@@ -2,6 +2,7 @@ import type { Principal } from "@k2b/cloud/contracts";
 import { hc } from "hono/client";
 import type v2BasesApi from "../../../api/v2-bases";
 import type { BaseColor, V2Base } from "../../../v2/bases";
+import type { HoldInput } from "../../../v2/retention-contracts";
 import type { AVAILABLE_TEMPLATE_IDS } from "../../../v2/templates/summaries";
 
 /** A base as its pages show it: what `GET /api/grids/v2/bases/:id` answers. */
@@ -75,6 +76,22 @@ export const basesApi = {
   update: async (id: string, accessId: string, permission: BaseLevel, words: FailureWords) => {
     const response = await client[":id"].access[":accessId"].$patch({ param: { id, accessId }, json: { permission } });
     if (!response.ok) throw failure(response, words);
+  },
+  setHold: async (id: string, hold: HoldInput, words: FailureWords) => {
+    const response = await client[":id"].retention.holds.$post({ param: { id }, json: hold });
+    if (!response.ok) throw failure(response, words);
+    return response.json();
+  },
+  releaseHold: async (id: string, holdId: string, reason: string, words: FailureWords) => {
+    const response = await client[":id"].retention.holds[":holdId"].$delete({ param: { id, holdId }, json: { reason } });
+    if (!response.ok) throw failure(response, words);
+    return response.json();
+  },
+  /** What the settings show of the base's retention, read again after a hold changes. */
+  retention: async (id: string, words: FailureWords) => {
+    const response = await client[":id"].retention.summary.$get({ param: { id } });
+    if (!response.ok) throw failure(response, words);
+    return response.json();
   },
   revoke: async (id: string, accessId: string, words: FailureWords) => {
     const response = await client[":id"].access[":accessId"].$delete({ param: { id, accessId } });

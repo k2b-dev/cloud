@@ -5,7 +5,7 @@ import { ssr } from "../../../config";
 import { gridsLive } from "../../../service/live";
 import { type BaseCaller, listBaseAccess } from "../../../v2/access";
 import { baseStorage, getBase, listBases } from "../../../v2/bases";
-import { retentionSummary } from "../../../v2/retention";
+import { settingsRetention } from "../../../v2/retention-review";
 import { templateSummaries } from "../../../v2/templates/summaries";
 import { BASE_SETTINGS_TABS, v2Paths } from "../paths";
 import BaseHome from "./BaseHome.island";
@@ -18,7 +18,7 @@ import { basesMessages } from "./messages";
 const SWITCHER_LIMIT = 1000;
 
 /** The bases of the switcher, by name; a failed read leaves the open base alone in it. */
-const switcherOf = async (caller: BaseCaller) => {
+export const switcherOf = async (caller: BaseCaller) => {
   const listed = await listBases(caller, { limit: SWITCHER_LIMIT });
   return listed.ok
     ? listed.data.map(({ id, name, icon, color }) => ({ id, name, icon, color })).sort((a, b) => a.name.localeCompare(b.name))
@@ -98,7 +98,8 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
     listBaseAccess(base.data.id),
     switcherOf(caller),
     general ? baseStorage(base.data.id) : null,
-    general ? retentionSummary(base.data, caller) : null,
+    // the summary and the review's count, as the settings read them again after a hold changes
+    general ? settingsRetention(base.data, caller) : null,
   ]);
   const { t } = basesMessages.resolve([getLocale(c)]);
   return () => (
@@ -110,7 +111,8 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
         tab={tab}
         entries={entries}
         storage={storage}
-        retention={retention}
+        retention={retention?.summary ?? null}
+        expired={retention?.expired ?? null}
         now={new Date().toISOString()}
         timeZone={getDateConfig(c).timeZone ?? "UTC"}
       />

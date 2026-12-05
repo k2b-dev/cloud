@@ -13,6 +13,7 @@ import {
   WERKSTATT_RETENTION,
   WERKSTATT_STORAGE,
 } from "./_fixtures/bases";
+import { expiredFixture, manyExpiredFixture } from "./_fixtures/expired";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
 import { beyondConsole, sqlConsoleFixture } from "./_fixtures/sql";
 import { templatesFixture } from "./_fixtures/templates";
@@ -31,6 +32,7 @@ import { BASE_SETTINGS_TABS, GRIDS_V2_BASE } from "./paths";
 import RecordScreen, { type RecordScreenProps } from "./record/RecordScreen";
 import SqlConsole from "./sql/SqlConsole";
 import TableScreen, { type TableScreenProps } from "./table/TableScreen";
+import ExpiredScreen from "./trash/ExpiredScreen";
 import TrashScreen from "./trash/TrashScreen";
 
 /**
@@ -70,7 +72,25 @@ performance.mark("grids-render-start");
 render(
   () => (
     <LocaleProvider locale="de">
-      {baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
+      {base && tableId === "-" && area === "papierkorb" && configTab === "frist" ? (
+        // `?empty`, `?failed` and `?viele` (more than a page and the limit of 20); `?as=read` for a reader
+        <ExpiredScreen
+          base={base}
+          bases={SWITCHER}
+          page={
+            params.has("failed")
+              ? null
+              : params.has("empty")
+                ? { ...expiredFixture(), entries: [], records: 0, held: 0 }
+                : params.has("viele")
+                  ? manyExpiredFixture()
+                  : expiredFixture()
+          }
+          after={params.get("after") ?? undefined}
+          now={FIXTURE_NOW}
+          timeZone={FIXTURE_TIME_ZONE}
+        />
+      ) : baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
         <TrashScreen
           base={baseId === "papierkorb" ? undefined : base}
           bases={params.has("no-active") ? [] : SWITCHER}
@@ -121,6 +141,7 @@ render(
           // `?stumm`: rsql and the retention tables cannot answer
           storage={params.has("stumm") ? null : WERKSTATT_STORAGE}
           retention={params.has("stumm") ? null : WERKSTATT_RETENTION}
+          expired={params.has("stumm") ? null : { records: 10, held: 2 }}
           now={FIXTURE_NOW}
           timeZone={FIXTURE_TIME_ZONE}
         />
