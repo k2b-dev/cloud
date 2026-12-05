@@ -48,6 +48,8 @@ describe("Regeln", () => {
       // a check every invoice breaks: the dry run counts them and the check cannot be added
       // opening the editor moves nothing in the head: the button stays in its place, only no longer pressable
       const add = tab.getByRole("button", { name: "Regel", exact: true });
+      // the page's main action, as "+ Feld" is on the fields page (mockup cloud/grids-v2-gesamt v3)
+      expect(await add.getAttribute("data-variant")).toBe("primary");
       const heading = tab.getByRole("heading", { level: 1 });
       const before = [await heading.boundingBox(), await add.boundingBox()];
       await add.click();
