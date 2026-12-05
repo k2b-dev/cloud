@@ -21,7 +21,7 @@ import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { getLocalizedRuntimeContext, Layout, loadCodePage, PanelLayout, readPanelContext } from "@k2b/cloud/ssr";
 import { loadAssistantChatContextSnapshot } from "../chat-context";
 import { loadAssistantChatWorkspace } from "../chat-workspace-service";
-import { loadCodeStats, loadManagedCodeRows } from "../code-list";
+import { CODE_STATS_FIRST, loadCodeStats, loadManagedCodeRows } from "../code-list";
 import { catalogPerApp, loadCodePlace } from "../code-place";
 import { type CodeQueryInvoke, hasPersonalCode, loadCodeSummaries } from "../code-summary";
 import { chatCodeVersionRefs, loadCodeVersionCards } from "../code-version-cards";
@@ -89,7 +89,10 @@ export default ssr<AuthContext>(async (c) => {
     ]);
     const ownIds = (own?.items ?? []).map((item) => item.id);
     const managedIds = (managed?.items ?? []).map((item) => item.id);
-    const stats = ownIds.length + managedIds.length ? await loadCodeStats(codeCaller, [...ownIds, ...managedIds], timeZone) : {};
+    // One batch only, so a picture costs Core's overview three reads (managed, days, failures), the budget its limiter
+    // gives one render; own Code first. The browser reads the rest of a long first page after it shows.
+    const first = [...ownIds, ...managedIds].slice(0, CODE_STATS_FIRST);
+    const stats = first.length ? await loadCodeStats(codeCaller, first, timeZone) : {};
     const only = (ids: string[]) => Object.fromEntries(ids.flatMap((id) => (stats[id] ? [[id, stats[id]] as const] : [])));
     return { own, managed: managed ? { ...managed, stats: only(managedIds) } : null, stats: only(ownIds) };
   };

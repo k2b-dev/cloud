@@ -13,8 +13,10 @@ import type { CodeListStatsMap, ManagedCodePage, ManagedCodeRow } from "./fronte
 
 /** Core's overview reads take at most this many Code at once. */
 const STATS_BATCH = 50;
+/** The server's first picture reads stats of this many Code: one batch, three overview reads per render. */
+export const CODE_STATS_FIRST = STATS_BATCH;
 
-/** Runs of 30 days and failures of seven for every Code, read together; a part Core cannot answer stays null. */
+/** Runs of 30 days and failures of seven for every Code, read together; Code of a read that failed are `unavailable`. */
 export const loadCodeStats = async (caller: CapabilityCaller, codeIds: readonly string[], timeZone: string): Promise<CodeListStatsMap> => {
   const ids = [...new Set(codeIds)];
   const batches = Array.from({ length: Math.ceil(ids.length / STATS_BATCH) }, (_, index) =>
@@ -30,12 +32,15 @@ export const loadCodeStats = async (caller: CapabilityCaller, codeIds: readonly 
   );
   const days = new Map(answers.flatMap(([read]) => (read?.items ?? []).map((item) => [item.codeId, item.days] as const)));
   const failures = new Map(answers.flatMap(([, read]) => (read?.items ?? []).map((item) => [item.codeId, item] as const)));
+  // A batch whose read failed is not a batch without runs: its Code say so, and the list offers to read them again.
+  const unavailable = new Set(batches.flatMap((batch, index) => (answers[index]?.every(Boolean) ? [] : batch)));
   return Object.fromEntries(
     ids.map((id) => {
       const failed = failures.get(id);
       return [
         id,
         {
+          ...(unavailable.has(id) ? { unavailable: true as const } : {}),
           days: days.get(id) ?? null,
           failures: failed
             ? {

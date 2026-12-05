@@ -75,7 +75,8 @@ const app = new Hono<AuthContext>()
       return respond(c, fail(err.unavailable("Code you manage could not be loaded. Try again.")));
     }
   })
-  .post("/code-list/stats", v("json", z.object({ codeIds: z.array(z.string().min(1).max(64)).min(1).max(50) })), async (c) =>
+  // A read sent as POST for its list of ids: a read-only credential may send it.
+  .post("/code-list/stats", auth.readOnly, v("json", z.object({ codeIds: z.array(z.string().min(1).max(64)).min(1).max(50) })), async (c) =>
     respond(c, ok(await loadCodeStats(openQuestionsCaller(c), c.req.valid("json").codeIds, getTimeZone(c)))),
   )
   .get("/workspace/sidebar", async (c) => {

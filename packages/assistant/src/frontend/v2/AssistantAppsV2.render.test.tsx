@@ -154,6 +154,38 @@ describe("Code list on v2", () => {
       expect(failed).toContain(part);
   });
 
+  test("Core's newest failure names why only the run the row shows", () => {
+    const fixture = fixtures.myAppsFixture("normal");
+    const failing = fixture.initial!.items.find((item) => item.id === "c_stoff1")!;
+    const shownRun = failing.extras!.runs![0]!.id;
+    const render = (runId: string) =>
+      visible(
+        renderToString(() =>
+          createComponent(LocaleProvider, {
+            locale: "de",
+            get children() {
+              return createComponent(CodeList, {
+                onCreateInChat: () => undefined,
+                userId: "fixture",
+                timeZone: fixtures.FIXTURE_TIME_ZONE,
+                initial: { items: [{ ...failing, extras: { ...failing.extras!, failure: null } }], nextCursor: null },
+                managed: { items: [], nextCursor: null, partial: false, stats: {} },
+                stats: {
+                  c_stoff1: {
+                    days: null,
+                    failures: { failed: 2, latest: { runId, at: "2026-11-14T05:30:00.000Z", reason: "Alter Grund eines anderen Laufs" } },
+                  },
+                },
+              });
+            },
+          }),
+        ),
+      );
+    expect(render(shownRun)).toContain("Alter Grund eines anderen Laufs");
+    // A newer failure than Core's overview knows keeps its own reason or none, never another run's.
+    expect(render("00000000-0000-4000-8000-0000000000ff")).not.toContain("Alter Grund eines anderen Laufs");
+  });
+
   test("the phone's line under the name holds state and last run, the desk's the schedule", () => {
     const html = list("normal");
     expect(html).toMatch(/class="cp-l2 cp-desk"[^>]*>Montags um 07:00/);

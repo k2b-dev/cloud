@@ -23,7 +23,7 @@ const month = Array.from({ length: 30 }, (_, index) => ({
   failed: index === 29 ? 1 : 0,
 }));
 
-test("stats read every Code in batches of 50, once per Code, and a part Core cannot answer stays null", async () => {
+test("stats read every Code in batches of 50, once per Code, and Code of a read that failed are unavailable", async () => {
   const calls: { name: string; codeIds: string[] }[] = [];
   const caller: CapabilityCaller = {
     authorization: "Bearer person",
@@ -65,7 +65,9 @@ test("stats read every Code in batches of 50, once per Code, and a part Core can
       latest: { runId: "00000000-0000-4000-8000-000000000001", at: "2026-11-14T09:00:00.000Z", reason: "Ordner fehlt" },
     },
   });
-  expect(stats[id(55)]).toEqual({ days: month, failures: null });
+  // The second batch's failures did not answer: its Code keep their days and say they are unavailable, never "no failures".
+  expect(stats[id(55)]).toEqual({ unavailable: true, days: month, failures: null });
+  expect(stats[id(3)]?.unavailable).toBeUndefined();
 });
 
 test("a managed Code's row takes its app's name and mark from the runtime when the catalog does not answer", async () => {

@@ -18,9 +18,6 @@ import { assistantV2Messages } from "./assistant-v2-messages";
 
 type Tone = "ok" | "run" | "warn" | "bad" | undefined;
 
-/** One managed page as it was read, with the cursor that read it: "Try again" after a partial answer reads it again. */
-type ManagedRead = { cursor: string | undefined; page: ManagedCodePage };
-
 /**
  * Gustav › Code on v2, ported from the approved mockup cloud-dev/code-ueberall v4, `gustavList()` (`.lbar`,
  * `table.tb.clist` with `colgroup`, group rows, `.mk24`, `.spark`, `.l2.desk`/`.l2.ph`): "Code" and its count with
@@ -50,8 +47,8 @@ export default function AssistantAppsV2(
   const o = createCodeOverview(props, Number.POSITIVE_INFINITY);
 
   // Code of places the person manages: the pages read so far, or null when the first page could not be read.
-  const [managed, setManaged] = createSignal<ManagedRead[] | null | undefined>(
-    props.managed === undefined ? undefined : props.managed === null ? null : [{ cursor: undefined, page: props.managed }],
+  const [managed, setManaged] = createSignal<ManagedCodePage[] | null | undefined>(
+    props.managed === undefined ? undefined : props.managed === null ? null : [props.managed],
   );
   const [managedBusy, setManagedBusy] = createSignal<"idle" | "loading" | "failed">("idle");
   const [stats, setStats] = createSignal<CodeListStatsMap>({
@@ -60,13 +57,13 @@ export default function AssistantAppsV2(
   });
   const addStats = (more: CodeListStatsMap) => setStats((known) => ({ ...known, ...more }));
 
-  const readManaged = async (cursor: string | undefined, replaceLast: boolean) => {
+  // A further page adds to the list; reading from the start replaces it, the only way back from a partial answer.
+  const readManaged = async (cursor: string | undefined) => {
     setManagedBusy("loading");
     try {
       const page = await fetchManagedCode(cursor);
       addStats(page.stats);
-      const pages = managed() ?? [];
-      setManaged([...(replaceLast ? pages.slice(0, -1) : pages), { cursor, page }]);
+      setManaged([...(cursor ? (managed() ?? []) : []), page]);
       setManagedBusy("idle");
     } catch {
       if (managed() === undefined) setManaged(null);
@@ -74,23 +71,39 @@ export default function AssistantAppsV2(
     }
   };
   onMount(() => {
-    if (managed() === undefined) void readManaged(undefined, false);
+    if (managed() === undefined) void readManaged(undefined);
   });
-  const managedRows = () => (managed() ?? []).flatMap((read) => read.page.items);
-  const managedLast = () => managed()?.at(-1)?.page;
+  const managedRows = () => (managed() ?? []).flatMap((page) => page.items);
+  const managedLast = () => managed()?.at(-1);
+  // Core skipped the places of a partial page; reading further pages cannot bring them back, so the notice stays.
+  const managedPartial = () => (managed() ?? []).some((page) => page.partial);
 
-  // Runs and failures of own Code the server did not read (further pages, a list read in the browser), one read per page.
+  // Runs and failures of listed Code the server did not read (further pages, the rest of a long first picture), 50
+  // per read. A read that fails marks its Code unavailable: the list says so and offers to read them again.
   const asked = new Set<string>();
+  const [statsBusy, setStatsBusy] = createSignal(false);
+  const readStats = async (ids: readonly string[]) => {
+    for (const id of ids) asked.add(id);
+    const batches = Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) => ids.slice(index * 50, (index + 1) * 50));
+    await Promise.all(
+      batches.map((batch) =>
+        fetchCodeStats(batch).then(addStats, () =>
+          addStats(Object.fromEntries(batch.map((id) => [id, { days: null, failures: null, unavailable: true as const }]))),
+        ),
+      ),
+    );
+  };
+  const listedIds = () => [...o.items().map((item) => item.id), ...managedRows().map((row) => row.id)];
   createEffect(() => {
-    const missing = o
-      .items()
-      .map((item) => item.id)
-      .filter((id) => !(id in stats()) && !asked.has(id))
-      .slice(0, 50);
-    if (!missing.length) return;
-    for (const id of missing) asked.add(id);
-    void fetchCodeStats(missing).then(addStats, () => undefined);
+    const missing = listedIds().filter((id) => !(id in stats()) && !asked.has(id));
+    if (missing.length) void readStats(missing);
   });
+  const statsUnavailable = () => listedIds().filter((id) => stats()[id]?.unavailable);
+  const retryStats = async () => {
+    setStatsBusy(true);
+    await readStats(statsUnavailable());
+    setStatsBusy(false);
+  };
 
   const when = (iso: string) => dayOrTime(iso, t(), locale(), props.timeZone, o.now());
   const last = (item: CodeOverviewItem) => {
@@ -104,28 +117,40 @@ export default function AssistantAppsV2(
       .filter((automation) => automation.kind === "route" && automation.title)
       .map((automation) => automation.title)
       .join(", ");
+  // Core's newest failure names why only the run the row shows: a newer failure keeps its own reason or none.
+  const overviewReason = (item: CodeOverviewItem) => {
+    const latest = stats()[item.id]?.failures?.latest;
+    const shown = item.extras?.runs?.[0];
+    return latest && shown && latest.runId === shown.id ? latest.reason : null;
+  };
   // v4's words: "Aktiv", "Fehler" with why below, "Pausiert" with its reason, "Entwurf"; colour only for what needs someone.
   const ownState = (item: CodeOverviewItem): { tone: Tone; word: string; why: string | null } => {
     const status: CodeCardStatus = cardStatus(item);
     if (status === "on") return { tone: "ok", word: v2().codeStateActive, why: null };
     if (status === "running") return { tone: "run", word: t().appsStateRunning, why: null };
     if (status === "draft") return { tone: undefined, word: v2().codeStateDraft, why: null };
-    if (status === "failed")
-      return { tone: "bad", word: v2().codeStateFailed, why: item.extras?.failure ?? stats()[item.id]?.failures?.latest?.reason ?? null };
+    if (status === "failed") return { tone: "bad", word: v2().codeStateFailed, why: item.extras?.failure ?? overviewReason(item) };
     if (status === "paused") return { tone: "warn", word: STATE.paused.word(t(), locale(), item.pauseReason), why: null };
     return { tone: status === "deleting" ? undefined : "bad", word: STATE[status].word(t(), locale(), item.pauseReason), why: null };
   };
-  // A place's Code failed when its newest run is its newest failure; Core names why.
+  // A place's Code failed when its newest run is its newest failure; Core names why. Without Core's failures it does not
+  // say "Aktiv": a Code that ran is "Wird geladen" until they come and "Unbekannt" when they cannot.
   const managedState = (row: ManagedCodeRow): { tone: Tone; word: string; why: string | null } => {
     if (row.state === "paused") return { tone: "warn", word: codeStateLabel("paused", locale(), row.pauseReason), why: null };
     if (row.state === "draft") return { tone: undefined, word: v2().codeStateDraft, why: null };
-    const latest = stats()[row.id]?.failures?.latest;
-    if (latest && row.lastRunAt && Date.parse(latest.at) >= Date.parse(row.lastRunAt))
+    if (!row.lastRunAt) return { tone: "ok", word: v2().codeStateActive, why: null };
+    const known = stats()[row.id];
+    if (!known) return { tone: undefined, word: v2().codeStateLoading, why: null };
+    if (known.unavailable || !known.failures) return { tone: undefined, word: v2().codeStateUnknown, why: null };
+    const latest = known.failures.latest;
+    if (latest && Date.parse(latest.at) >= Date.parse(row.lastRunAt))
       return { tone: "bad", word: v2().codeStateFailed, why: latest.reason };
     return { tone: "ok", word: v2().codeStateActive, why: null };
   };
 
-  const managedShown = () => managed() === null || managedRows().length > 0 || Boolean(managedLast()?.partial);
+  // "No Code yet" only after a whole, successful answer without any: an error or a partial answer keeps its notice.
+  const managedComplete = () => Array.isArray(managed()) && !managedPartial();
+  const managedShown = () => managed() === null || managedRows().length > 0 || managedPartial();
   const count = () => o.items().length + managedRows().length;
   const more = () => Boolean(o.page()?.nextCursor || managedLast()?.nextCursor);
   const createWords = () => (
@@ -142,7 +167,7 @@ export default function AssistantAppsV2(
             fallback={<Failed text={`${t().codeLoadFailed} ${t().codeLoadFailedHint}`} onRetry={() => void o.load()} />}
           >
             <Show
-              when={!(o.empty() && managed() !== undefined && managedRows().length === 0 && !managedLast()?.nextCursor)}
+              when={!(o.empty() && managedComplete() && managedRows().length === 0 && !managedLast()?.nextCursor)}
               fallback={
                 // The first project: two example sentences that start a chat, so it is clear how to begin without an IDE.
                 <div class="cp-empty">
@@ -241,8 +266,8 @@ export default function AssistantAppsV2(
                             />
                           )}
                         </For>
-                        <Show when={managed() === null || managedLast()?.partial}>
-                          {/* Places that did not answer: said in words beside the group, with the same read again. */}
+                        <Show when={managed() === null || managedPartial()}>
+                          {/* Places that did not answer: said in words beside the group; "Try again" reads it from the start. */}
                           <tr class="cp-gnote">
                             <td colSpan={5}>
                               <span class="cp-err">{managed() === null ? v2().codeManagedFailed : v2().codeManagedPartial}</span>
@@ -250,13 +275,24 @@ export default function AssistantAppsV2(
                                 variant="text"
                                 icon="refresh"
                                 busy={managedBusy() === "loading"}
-                                onClick={() => void readManaged(managed()?.at(-1)?.cursor, managed() !== null)}
+                                onClick={() => void readManaged(undefined)}
                               >
                                 {v2().codeTryAgain}
                               </Button>
                             </td>
                           </tr>
                         </Show>
+                      </Show>
+                      <Show when={statsUnavailable().length > 0}>
+                        {/* Runs and failures Core could not answer: the rows show "–" and "Unbekannt", this line reads them again. */}
+                        <tr class="cp-gnote">
+                          <td colSpan={5}>
+                            <span class="cp-err">{v2().codeStatsFailed}</span>
+                            <Button variant="text" icon="refresh" busy={statsBusy()} onClick={() => void retryStats()}>
+                              {v2().codeTryAgain}
+                            </Button>
+                          </td>
+                        </tr>
                       </Show>
                     </tbody>
                   </table>
@@ -271,7 +307,7 @@ export default function AssistantAppsV2(
                     busy={o.more() === "loading" || managedBusy() === "loading"}
                     onClick={() => {
                       if (o.page()?.nextCursor) void o.loadMore();
-                      else void readManaged(managedLast()?.nextCursor ?? undefined, false);
+                      else void readManaged(managedLast()?.nextCursor ?? undefined);
                     }}
                   >
                     {o.more() === "failed" || managedBusy() === "failed" ? t().codeLoadMoreFailed : t().codeLoadMore}

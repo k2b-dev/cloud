@@ -21,6 +21,8 @@ export const CodeListStatsSchema = z.object({
       latest: z.object({ runId: z.string(), at: z.string(), reason: z.string().nullable() }).nullable(),
     })
     .nullable(),
+  /** Core could not answer for this Code (a timeout, its rate limit, a refused request): the list offers to read again. */
+  unavailable: z.literal(true).optional(),
 });
 export type CodeListStats = z.infer<typeof CodeListStatsSchema>;
 export const CodeListStatsMapSchema = z.record(z.string(), CodeListStatsSchema);
@@ -45,7 +47,7 @@ export type ManagedCodeRow = z.infer<typeof ManagedCodeRowSchema>;
 export const ManagedCodePageSchema = z.object({
   items: z.array(ManagedCodeRowSchema),
   nextCursor: z.string().nullable(),
-  /** Some places did not answer: the group says so and offers to read this page again. */
+  /** Some places did not answer: the group says so and offers to read the list again from its start. */
   partial: z.boolean(),
   stats: CodeListStatsMapSchema,
 });
@@ -62,7 +64,7 @@ const read = async <T extends z.ZodType>(response: Response, schema: T): Promise
   return schema.parse(await response.json());
 };
 
-/** One page of Code the person manages; `cursor` reads the next page, or the same one again after a partial answer. */
+/** One page of Code the person manages; `cursor` reads the next page, none the first. */
 export const fetchManagedCode = async (cursor?: string): Promise<ManagedCodePage> =>
   read(
     await fetch(`${API}/managed${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, {
@@ -72,7 +74,7 @@ export const fetchManagedCode = async (cursor?: string): Promise<ManagedCodePage
     ManagedCodePageSchema,
   );
 
-/** Runs and failures of the Code a further page of the person's own Code brought. */
+/** Runs and failures of listed Code the first picture did not carry, or could not read. */
 export const fetchCodeStats = async (codeIds: readonly string[]): Promise<CodeListStatsMap> =>
   read(
     await fetch(`${API}/stats`, {
