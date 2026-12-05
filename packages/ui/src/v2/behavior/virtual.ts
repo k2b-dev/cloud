@@ -102,6 +102,12 @@ export const useVirtualPaging = <T>(options: {
 export const VIRTUAL_OVERSCAN = 4;
 // Fetch one phone screen ahead, independent of page size or the speed of the connection.
 export const VIRTUAL_PREFETCH_PX = 600;
+/**
+ * Before a list knows its view (on the server and in the browser's first render, which must draw the same), it draws the
+ * rows that fill this many px by their heights, as VirtualFeed's server render does: taller than the visible area of
+ * almost every screen, so the first picture is full. A spacer stands for the rest; once mounted, the window takes over.
+ */
+export const VIRTUAL_FIRST_VIEW_PX = 1_600;
 
 // The status-height failure owns its compact control and touch target; loading reserves three real rows.
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
@@ -296,8 +302,16 @@ export const useVirtualRows = (options: {
     // The continuation stays in flow after the data spacer, but its estimate belongs to this same engine.
     return Math.max(0, (core?.size() ?? 0) - (options.endHeight?.() ?? 0));
   };
+  /** How many rows the first view holds before the list knows its view: those that start within its height. */
+  const firstView = createMemo(() => {
+    const at = starts();
+    let end = 0;
+    while (end < at.length && at[end]! < VIRTUAL_FIRST_VIEW_PX) end++;
+    return end;
+  });
   const indices = createMemo(() => {
-    if (!enabled() || !mounted()) return Array.from({ length: options.count() }, (_, index) => index);
+    if (!enabled()) return Array.from({ length: options.count() }, (_, index) => index);
+    if (!mounted()) return Array.from({ length: firstView() }, (_, index) => index);
     // A shrinking query/tree updates its rows before the SDK refresh effect. Never expose stale tail indices.
     const count = options.count();
     if (!visible() && !drawn()) return [];
@@ -320,7 +334,14 @@ export const useVirtualRows = (options: {
     return result;
   });
   const tail = () => {
-    if (!enabled() || !mounted() || !(visible() || drawn())) return 0;
+    if (!enabled()) return 0;
+    if (!mounted()) {
+      // the rows after the first view, by the same heights: the server's page has the list's whole scroll height
+      const count = options.count();
+      const end = firstView();
+      return end < count ? starts()[count - 1]! + options.height(count - 1) - starts()[end]! : 0;
+    }
+    if (!(visible() || drawn())) return 0;
     const last = snapshot().findLast((item) => item.index < options.count());
     const reserve = restore() ? restore()!.offset + view().height : 0;
     return Math.max(total(), reserve) - (last ? last.start + last.size : 0);

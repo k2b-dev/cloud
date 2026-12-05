@@ -503,6 +503,7 @@ function Received(props: { data: WebhookTesterData }) {
                 )
               }
               scrollKey="tools-webhooks"
+              restoreKey={`tools-webhooks?${listAddress()}`}
               locale={locale()}
               t={t()}
               href={href}
@@ -883,6 +884,7 @@ function Sent(props: { data: WebhookTesterData }) {
                 )
               }
               scrollKey="tools-webhooks-sent"
+              restoreKey={`tools-webhooks-sent?${query().serialize(state())}`}
               locale={locale()}
               t={t()}
               href={href}

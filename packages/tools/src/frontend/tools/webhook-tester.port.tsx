@@ -1,5 +1,5 @@
 import { Link } from "@k2b/ssr/nav";
-import type { OnNavigate } from "@k2b/ui/v2";
+import { type OnNavigate, VirtualTableBody } from "@k2b/ui/v2";
 import { type Accessor, children, createMemo, createSignal, For, Index, type JSX, Show } from "solid-js";
 import { methodColors } from "../tools-colors";
 import type { WebhookMessages } from "./webhook-messages";
@@ -248,7 +248,12 @@ type TableProps = {
   t: WebhookMessages;
   href: (id: string) => string;
   onOpen: (id: string) => OnNavigate;
+  /** Names the rows shown (the view and its filters): the list comes back to its place under it after a reload or Back. */
+  restoreKey: string;
 };
+
+/** A request's row as drawn: 44 px and its line; on the phone the drawn rows' 59 px scale the rest. */
+const ROW_HEIGHT = 45;
 
 const RequestRow = (props: { log: WebhookLog; table: TableProps }) => {
   const row = createMemo(() => props.table.row(props.log));
@@ -326,6 +331,8 @@ const RequestTable = (props: TableProps) => {
       data-compact={props.mode === "receive" && props.compact ? "" : undefined}
       aria-label={props.label}
       aria-busy={props.waiting > 0 ? "true" : undefined}
+      // the head's row and every request, also those out of view and not in the page
+      aria-rowcount={props.waiting > 0 ? undefined : props.rows.length + 1}
     >
       <thead role="rowgroup">
         <tr role="row">
@@ -363,11 +370,25 @@ const RequestTable = (props: TableProps) => {
           </Show>
         </tr>
       </thead>
-      <tbody role="rowgroup">
-        <Show when={props.waiting === 0} fallback={<Index each={Array.from({ length: props.waiting })}>{() => <LoadingRow />}</Index>}>
-          <For each={props.rows}>{(log) => <RequestRow log={log} table={props} />}</For>
-        </Show>
-      </tbody>
+      {/* only the rows in and near the view are in the page: a WebKit page spent ~5 ms of script, style and layout on
+          each of 100 rows (#4942) */}
+      <Show
+        when={props.waiting === 0}
+        fallback={
+          <tbody role="rowgroup">
+            <Index each={Array.from({ length: props.waiting })}>{() => <LoadingRow />}</Index>
+          </tbody>
+        }
+      >
+        <VirtualTableBody
+          items={props.rows}
+          rowKey={(log) => log.id}
+          row={(log) => <RequestRow log={log()} table={props} />}
+          columns={5}
+          estimate={() => ROW_HEIGHT}
+          restoreKey={props.restoreKey}
+        />
+      </Show>
     </table>
   );
 };

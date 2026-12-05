@@ -184,7 +184,8 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     }
   };
   return (
-    <tbody ref={root} data-k2-part="VirtualTableBody" onKeyDown={tab}>
+    // its role said: an app's phone layout of blocks (`display: block`) takes a table's own roles from it in WebKit
+    <tbody ref={root} role="rowgroup" data-k2-part="VirtualTableBody" onKeyDown={tab}>
       <For each={shown()}>
         {(key) => {
           // a row that left the data keeps its last place and object until it goes

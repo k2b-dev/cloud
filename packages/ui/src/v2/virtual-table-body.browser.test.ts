@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { VIRTUAL_FIRST_VIEW_PX } from "./behavior/virtual";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-behavior/virtual-table.demo";
 
@@ -54,11 +55,20 @@ const scrollTo = async (page: Page, top: number) => {
   await settled(page);
 };
 
-test("the server draws every row of its page, without the window's marks", () => {
-  // 100 records and the group head before the first thousand
-  expect(markup.match(/<tr/g)?.length).toBe(1 + 101 + 1);
+test("the server draws the rows of a first view and one spacer for the rest of its page, without the window's marks", () => {
+  // the page: the group head before the first thousand (34 px) and 100 records (44 px). The first view holds the rows
+  // that start within VIRTUAL_FIRST_VIEW_PX, and the client's first render draws the same (#4942: a page drew each of
+  // its 100 rows before it knew its view).
+  const starts = [0, ...Array.from({ length: 100 }, (_, n) => 34 + 44 * n)];
+  const first = starts.filter((start) => start < VIRTUAL_FIRST_VIEW_PX).length;
+  expect(first).toBeLessThan(101);
+  const body = markup.slice(markup.indexOf('data-k2-part="VirtualTableBody"'));
+  expect(body.slice(0, body.indexOf("</tbody>")).match(/<tr/g)?.length).toBe(first + 1);
+  expect(markup).toContain(`href="#r${first - 2}"`);
+  expect(markup).not.toContain(`href="#r${first - 1}"`);
+  // the spacer keeps the page's whole scroll height: the estimated rows after the first view
+  expect(markup).toContain(`height:${34 + 44 * 100 - starts[first]!}px`);
   expect(markup).not.toContain("data-virtual-index");
-  expect(markup).not.toContain("k2-virtual-gap");
 });
 
 for (const width of [1440, 390])
