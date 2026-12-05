@@ -55,6 +55,12 @@ export type DialogProps = {
    * such as "3 Dateien · 1,5 von 25 MB". Screen readers hear it when it changes.
    */
   status?: JSX.Element;
+  /**
+   * The dialog's main action runs, such as a base being made: until it answers, nothing closes the dialog (Escape,
+   * the close button, a press outside, a swipe), so its result, a new page or an error, has a place to show. The
+   * screen keeps its own Cancel disabled as long.
+   */
+  busy?: boolean;
 };
 
 /** What takes the focus first in a dialog: a field, a link or a button in its content, else an action of its foot. */
@@ -77,12 +83,15 @@ const DialogRoot = (incoming: DialogProps) => {
   const phone = usePhone();
   const dialog = useDialog(() => ({
     open: props.open,
-    onOpenChange: props.onOpenChange,
+    // a busy dialog stays open whatever asks it to close (the close button too); its action's answer closes it
+    onOpenChange: (open: boolean) => {
+      if (open || !props.busy) props.onOpenChange(open);
+    },
     presentation: phone() ? "sheet" : "dialog",
     // core's `dismissible: false` refuses Escape too; Escape still closes, everything else that is refused stays
-    dismissible: props.dismissible !== false,
+    dismissible: props.dismissible !== false && !props.busy,
     onDismissAttempt: (reason) => {
-      if (props.dismissible === false && reason === "escape-key") props.onOpenChange(false);
+      if (props.dismissible === false && !props.busy && reason === "escape-key") props.onOpenChange(false);
     },
   }));
   let body: HTMLElement | undefined;
@@ -114,6 +123,8 @@ const DialogRoot = (incoming: DialogProps) => {
   let watching: { sizes: ResizeObserver; parts: MutationObserver } | undefined;
   // ends what keeps a status change (see keepBox)
   let unkeep: (() => void) | undefined;
+  // the top a dialog keeps once a person works in it (see keepBox); unset while nobody has pressed or typed in it
+  let anchor: number | undefined;
   const stop = () => {
     watching?.sizes.disconnect();
     watching?.parts.disconnect();
@@ -171,15 +182,36 @@ const DialogRoot = (incoming: DialogProps) => {
     const release = () => {
       kept = false;
       if (body) body.style.height = "";
+      if (anchor !== undefined) return hold();
       dialogOf()?.style.removeProperty("margin-top");
       dialogOf()?.style.removeProperty("margin-bottom");
+    };
+    // A dialog a person works in keeps its top as well when its content changes its size, such as a notice of a failed
+    // save above its buttons or the part a choice shows: from the first press or key in it, it is not centred again,
+    // so what stands above the change stays where it is and the dialog grows down, as far as its air under it allows,
+    // and only then up. Content that comes before that (it loads) still centres it. A sheet stands on the window's
+    // bottom and a stage has one size: neither keeps a top.
+    const hold = () => {
+      const box = dialogOf();
+      if (anchor === undefined || kept || !box) return;
+      box.style.marginTop = `${Math.max(32, Math.min(anchor, window.innerHeight - 32 - box.offsetHeight))}px`;
+      box.style.marginBottom = "auto";
+    };
+    const held = new ResizeObserver(hold);
+    const engage = (event: Event) => {
+      const box = dialogOf();
+      if (anchor !== undefined || !box || props.stage || box.getAttribute("data-presentation") === "sheet") return;
+      if (!(event.target instanceof Node) || !box.contains(event.target)) return;
+      // a margin the dialog was given (a kept status change) or the middle it stands in, as layout heights
+      anchor = box.style.marginTop ? Number.parseFloat(box.style.marginTop) : (window.innerHeight - box.offsetHeight) / 2;
+      held.observe(box);
     };
     const fit = (content: HTMLElement, dialog: HTMLElement, at: NonNullable<typeof rest>, grown: number) => {
       const sheet = dialog.getAttribute("data-presentation") === "sheet";
       const view = window.innerHeight;
       // the head and the foot (grown); a centred dialog stood with as much air above as below it
       const frame = at.dialog - at.body + grown;
-      const top = (view - at.dialog) / 2;
+      const top = anchor ?? (view - at.dialog) / 2;
       // the content's room while the dialog keeps its top: a sheet keeps its height, a dialog grows down to its air
       const room = (sheet ? at.dialog : view - 32 - top) - frame;
       // the field that has the focus stays whole in sight: the content keeps room down to its end
@@ -244,6 +276,13 @@ const DialogRoot = (incoming: DialogProps) => {
         pending = 0;
         const box = dialogOf();
         if (!body || !box) return;
+        // a new window centres the dialog again, until the next press or key in it
+        const anchored = anchor !== undefined;
+        anchor = undefined;
+        if (anchored && !kept) {
+          box.style.removeProperty("margin-top");
+          box.style.removeProperty("margin-bottom");
+        }
         if (kept) {
           release();
           rest = { dialog: box.offsetHeight, foot: bar.offsetHeight, body: body.offsetHeight, words: words() };
@@ -258,9 +297,15 @@ const DialogRoot = (incoming: DialogProps) => {
     said.observe(bar, { childList: true, subtree: true, characterData: true });
     window.addEventListener("resize", resized);
     window.visualViewport?.addEventListener("resize", resized);
+    document.addEventListener("pointerdown", engage, true);
+    document.addEventListener("keydown", engage, true);
     unkeep = () => {
       sizes.disconnect();
       said.disconnect();
+      held.disconnect();
+      anchor = undefined;
+      document.removeEventListener("pointerdown", engage, true);
+      document.removeEventListener("keydown", engage, true);
       window.removeEventListener("resize", resized);
       window.visualViewport?.removeEventListener("resize", resized);
       cancelAnimationFrame(pending);
@@ -274,6 +319,7 @@ const DialogRoot = (incoming: DialogProps) => {
       data-wide={props.wide ? "" : undefined}
       data-stage={props.stage ? "" : undefined}
       data-more={more()}
+      aria-busy={props.busy ? "true" : undefined}
       backdrop={{ class: "k2-backdrop" }}
       // the first field takes the focus, not the close button; without one the first action of the foot
       initialFocus={firstFocus}
@@ -293,7 +339,15 @@ const DialogRoot = (incoming: DialogProps) => {
           </div>
           <div class="k2-bar-end">
             {/* it stays on the phone, where other buttons of a head give way: the sheet's one visible way out */}
-            <dialog.Close class="k2-btn" data-variant="ghost" data-icon-only="" data-keep="" aria-label={t().close} title={t().close}>
+            <dialog.Close
+              class="k2-btn"
+              data-variant="ghost"
+              data-icon-only=""
+              data-keep=""
+              aria-label={t().close}
+              title={t().close}
+              disabled={props.busy}
+            >
               <Icon name="x" />
             </dialog.Close>
           </div>

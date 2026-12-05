@@ -267,6 +267,11 @@
 .k2-ui .k2-text[data-mono] {
   font-family: var(--k2-font-mono);
 }
+/* Text icon: a quiet symbol 6 px before the words; no space stands between them, so no line break parts them */
+.k2-ui .k2-text[data-icon] > .k2-icon {
+  margin-inline-end: 6px;
+  vertical-align: -2px;
+}
 .k2-ui > .k2-text,
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-text {
   display: block;
@@ -4740,6 +4745,19 @@
   grid-template-columns: minmax(80px, max-content) minmax(0, max-content);
   column-gap: 0;
 }
+/* Facts lines: a hairline between the rows, unbroken across both columns, never under the last row; 40 px a row */
+.k2-ui .k2-facts[data-lines] {
+  column-gap: 0;
+}
+.k2-ui .k2-facts[data-lines] > .k2-fact-pair > dt {
+  padding-inline-end: 8px;
+}
+.k2-ui .k2-facts[data-lines] > .k2-fact-pair > :is(dt, dd) {
+  padding-block: 10px;
+}
+.k2-ui .k2-facts[data-lines] > .k2-fact-pair + .k2-fact-pair > :is(dt, dd) {
+  border-top: var(--k2-hairline-subtle);
+}
 .k2-ui .k2-facts[data-total][data-fixed] {
   grid-template-columns: 116px minmax(0, max-content);
 }
@@ -4931,6 +4949,10 @@
 .k2-ui .k2-inline[data-wrap] {
   flex-wrap: wrap;
   row-gap: 8px;
+}
+/* Inline loose: things that are each a symbol with its words stand 14 px apart, each pair read as one */
+.k2-ui .k2-inline[data-loose] {
+  column-gap: 14px;
 }
 /* A text that ends the line wraps its words: a sentence longer than the line (a note beside its sign, a phone's column)
    takes the rest of the line beside what stands before it and breaks between its words there, never running past the
@@ -13232,6 +13254,16 @@
   }
   .k2-ui .k2-facts[data-inline] > .k2-fact-pair > :is(dt, dd) {
     padding: 6px 0;
+  }
+  /* stacked, the line stands above a row's label only, not between a label and its value */
+  .k2-ui .k2-facts[data-lines] > .k2-fact-pair > dt {
+    padding-bottom: 0;
+  }
+  .k2-ui .k2-facts[data-lines] > .k2-fact-pair > dd {
+    padding-top: 0;
+  }
+  .k2-ui .k2-facts[data-lines] > .k2-fact-pair + .k2-fact-pair > dd {
+    border-top: 0;
   }
 }
 /* A host that repeats the page's menu "…" in a bar of its own (the Cloud shell's phone bar) marks the v2 scope with

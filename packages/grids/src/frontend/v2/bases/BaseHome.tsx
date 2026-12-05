@@ -5,6 +5,7 @@ import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import { GRIDS_V2_BASE, v2Paths } from "../paths";
 import { type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHomeDrawing from "./BaseHome.port";
+import type { NewBaseAsked } from "./CreateBaseDialog";
 import CreateTableDialog from "./CreateTableDialog";
 import { frameBase } from "./frame-base";
 import { basesMessages } from "./messages";
@@ -22,6 +23,8 @@ export type BaseHomeProps = {
   assistant?: { provider: string; label: string };
   /** The address asks for a new table (`?new=table`, the sidebar's "Neu"): the dialog opens with the page. */
   create?: boolean;
+  /** The address asks for a new base (`?new=base`, the switcher's "Neue Base"): its dialog opens with the page. */
+  newBase?: NewBaseAsked;
   liveCursor?: string;
   since?: string;
 };
@@ -89,6 +92,7 @@ export default function BaseHome(props: BaseHomeProps) {
     <GridsV2Frame
       base={frameBase(base(), t().tables)}
       bases={props.bases}
+      newBase={props.newBase}
       live={
         props.liveCursor === undefined
           ? undefined

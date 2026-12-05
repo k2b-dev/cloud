@@ -10,6 +10,7 @@ import { templateSummaries } from "../../../v2/templates/summaries";
 import { BASE_SETTINGS_TABS, v2Paths } from "../paths";
 import BaseHome from "./BaseHome.island";
 import BaseSettings from "./BaseSettings.island";
+import { newBaseAsked } from "./CreateBaseDialog";
 import FirstStart from "./FirstStart.island";
 import { basesMessages } from "./messages";
 
@@ -36,9 +37,10 @@ export const entryPage = ssr<AuthContext>(async (c) => {
     undefined,
   );
   if (last) return c.redirect(v2Paths.base(last.id), 302);
+  const templates = templateSummaries(getLocale(c));
   return () => (
     <Layout c={c} fullWidth ui="v2" title="Grids">
-      <FirstStart templates={templateSummaries(getLocale(c))} />
+      <FirstStart templates={templates} asked={newBaseAsked(c.req.query(), templates)} />
     </Layout>
   );
 });
@@ -74,6 +76,7 @@ export const homePage = ssr<AuthContext>(async (c) => {
         since={since}
         liveCursor={liveCursor}
         create={c.req.query("new") === "table"}
+        newBase={newBaseAsked(c.req.query(), templateSummaries(getLocale(c)))}
       />
     </Layout>
   );

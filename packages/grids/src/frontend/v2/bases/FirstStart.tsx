@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import type { TemplateSummary } from "../../../v2/templates/summaries";
 import { v2Paths } from "../paths";
 import { trashMessages } from "../trash/messages";
-import CreateBaseDialog from "./CreateBaseDialog";
+import CreateBaseDialog, { type NewBaseAsked } from "./CreateBaseDialog";
 import { baseColor } from "./identity";
 import { basesMessages } from "./messages";
 
@@ -11,14 +11,15 @@ import { basesMessages } from "./messages";
  * Grids v2 for a person without a base, after the recipe `start.tsx` (state `grids`) and mockup
  * cloud-dev/grids-v2-templates-board v5, part 1: no sidebar and no switcher, one line in the middle and the ways to
  * start as cards, the empty base first and then the templates, each in its colour with its tables. A card opens the
- * dialog that makes the base, with its template chosen. There is no overview of bases (decided 29.11.): with a base,
+ * dialog that makes the base, with its template chosen; `asked` opens it with the page, as the address asks
+ * (`?new=base&template=…`), so a reload shows it again. There is no overview of bases (decided 29.11.): with a base,
  * `/app/grids/v2` opens it.
  */
-export default function FirstStart(props: { templates: readonly TemplateSummary[] }) {
+export default function FirstStart(props: { templates: readonly TemplateSummary[]; asked?: NewBaseAsked }) {
   const locale = useLocale();
   const t = () => basesMessages.resolve([locale()]).t;
-  const [creating, setCreating] = createSignal(false);
-  const [template, setTemplate] = createSignal<string>();
+  const [creating, setCreating] = createSignal(props.asked !== undefined);
+  const [template, setTemplate] = createSignal(props.asked?.template);
   const start = (id?: string) => {
     setTemplate(id);
     setCreating(true);

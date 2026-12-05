@@ -503,7 +503,9 @@ describe("Grids v2 › bases", () => {
       expect(calls).toEqual([{ method: "POST", path: "/api/grids/v2/bases", body: { name: "Lager" } }]);
       await tab.getByRole("button", { name: /^Base wechseln/ }).click();
       expect(await tab.getByRole("menuitemradio").allInnerTexts()).toEqual(["Lager", "Werkstatt"]);
+      // the switcher's "Neue Base" leads to the base's home with the dialog in the address, as "Neu › Tabelle" does
       await tab.getByRole("menuitem", { name: "Neue Base" }).click();
+      await tab.waitForURL(`${origin}${EMPTY}?new=base`);
       await tab.getByRole("dialog", { name: "Neue Base" }).waitFor();
       expect(errors).toEqual([]);
     } finally {
@@ -566,40 +568,97 @@ describe("Grids v2 › bases", () => {
     }
   }, 90_000);
 
-  test("Anlegen while its request runs makes one base; a failed create keeps the dialog open with its error and a retry makes it", async () => {
+  test("the address keeps the open dialog and its template: a reload shows it again from either way in, Abbrechen clears it", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      const dialog = tab.getByRole("dialog", { name: "Neue Base" });
+      const choice = dialog.getByRole("radiogroup", { name: "Vorlage" });
+      // the first start's card
+      await tab.getByRole("button", { name: "Inventar" }).click();
+      await tab.waitForURL(`${origin}/app/grids/v2?new=base&template=inventar`);
+      await choice.getByRole("radio", { name: /^Rechnungen/ }).check();
+      await tab.waitForURL(`${origin}/app/grids/v2?new=base&template=rechnungen`);
+      await tab.reload();
+      await dialog.waitFor();
+      expect(await choice.getByRole("radio", { name: /^Rechnungen/ }).isChecked()).toBe(true);
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await tab.waitForURL(`${origin}/app/grids/v2`);
+      await tab.reload();
+      await tab.getByText("Leg deine erste Base an").waitFor();
+      expect(await dialog.count()).toBe(0);
+      // the switcher's way in: the base's home with the dialog in the address
+      await tab.goto(`${origin}${HOME}?new=base`);
+      await dialog.waitFor();
+      expect(await choice.getByRole("radio", { name: /^Leere Base/ }).isChecked()).toBe(true);
+      await choice.getByRole("radio", { name: /^Rechnungen/ }).check();
+      await tab.waitForURL(`${origin}${HOME}?new=base&template=rechnungen`);
+      await tab.reload();
+      await dialog.waitFor();
+      expect(await choice.getByRole("radio", { name: /^Rechnungen/ }).isChecked()).toBe(true);
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      await tab.waitForURL(`${origin}${HOME}`);
+      await tab.reload();
+      await tab.getByRole("button", { name: /^Base wechseln/ }).waitFor();
+      expect(await dialog.count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Anlegen while its request runs makes one base and nothing closes the dialog; a failure moves nothing, a retry makes it", async () => {
     const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
     try {
       const posts: unknown[] = [];
-      let release = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const gate = () => {
+        let resolve = () => {};
+        const promise = new Promise<void>((done) => {
+          resolve = done;
+        });
+        return { promise, resolve };
+      };
+      const gates = [gate(), gate()];
       await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
         posts.push(route.request().postDataJSON());
-        // the first create waits until the test lets it fail; the second one succeeds
-        if (posts.length === 1) {
-          await held;
-          return route.fulfill({ status: 500, json: { error: "failed" } });
-        }
+        // each create waits until the test lets it answer: the first fails, the second succeeds
+        const index = posts.length - 1;
+        await gates[index]?.promise;
+        if (index === 0) return route.fulfill({ status: 500, json: { error: "failed" } });
         return route.fulfill({ status: 200, json: EMPTY_BASE });
       });
       await tab.getByRole("button", { name: "Leere Base" }).click();
       const dialog = tab.getByRole("dialog", { name: "Neue Base" });
-      await dialog.getByRole("textbox", { name: "Name" }).fill("Werkstatt");
+      const name = dialog.getByRole("textbox", { name: "Name" });
+      const cancel = dialog.getByRole("button", { name: "Abbrechen" });
+      const close = dialog.getByRole("button", { name: /^(Schließen|Close)$/ });
       const create = dialog.getByRole("button", { name: "Anlegen" });
+      await name.fill("Werkstatt");
+      const places = async () => Promise.all([name, cancel, create].map(async (part) => await part.boundingBox()));
+      const before = await places();
       await create.click();
       // a second and a double press while the first request runs make no second base
       await create.click({ force: true });
       await create.dblclick({ force: true });
       expect(posts).toHaveLength(1);
-      release();
-      await dialog.getByText("Die Base ließ sich nicht anlegen.").waitFor();
-      // the failure stands above the buttons, not at the name (mockup v5)
-      expect(await dialog.getByRole("alert").innerText()).toContain("Die Base ließ sich nicht anlegen.");
-      await shoot(tab, "bases-new-failed-light-1440");
+      // while it runs, nothing closes the dialog: its result needs it
+      expect(await cancel.isDisabled()).toBe(true);
+      expect(await close.isDisabled()).toBe(true);
+      await tab.keyboard.press("Escape");
+      await tab.mouse.click(8, 8);
       await dialog.waitFor({ state: "visible" });
-      expect(await dialog.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt");
+      gates[0]?.resolve();
+      // the failure is said in the foot, at the buttons (mockup v5), and moves neither the name nor a button
+      await dialog.getByRole("status").getByText("Die Base ließ sich nicht anlegen.").waitFor();
+      await settled(tab);
+      expect(await places()).toEqual(before);
+      await shoot(tab, "bases-new-failed-light-1440");
+      expect(await name.inputValue()).toBe("Werkstatt");
+      // the retry runs as long as the test holds it; Escape leaves the dialog until the new base opens
       await create.click();
+      await tab.keyboard.press("Escape");
+      await dialog.waitFor({ state: "visible" });
+      gates[1]?.resolve();
       await tab.waitForURL(`${origin}${EMPTY}`);
       expect(posts).toEqual([{ name: "Werkstatt" }, { name: "Werkstatt" }]);
       expect(errors).toEqual([]);

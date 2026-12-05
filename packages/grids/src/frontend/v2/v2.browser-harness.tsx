@@ -20,6 +20,7 @@ import { largeTrashFixture, TRASH_TABLE, trashFixture } from "./_fixtures/trash"
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
+import { newBaseAsked } from "./bases/CreateBaseDialog";
 import FirstStart from "./bases/FirstStart";
 import ConfigPending from "./config/ConfigPending";
 import FieldsScreen from "./config/FieldsScreen";
@@ -40,6 +41,8 @@ import TrashScreen from "./trash/TrashScreen";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const params = new URLSearchParams(location.search);
+// what the server page reads from its query, as it reads it
+const query = Object.fromEntries(params);
 const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
 const found = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
 // `?viele`: the base with more tables and longer changes than a screen holds
@@ -95,7 +98,7 @@ render(
       ) : view ? (
         <RecordScreen base={WERKSTATT} timeZone="Europe/Berlin" {...(view as Omit<RecordScreenProps, "base" | "timeZone">)} />
       ) : !baseId ? (
-        <FirstStart templates={templatesFixture} />
+        <FirstStart templates={templatesFixture} asked={newBaseAsked(query, templatesFixture)} />
       ) : base && !tableId ? (
         <BaseHome
           liveCursor={params.has("live") ? "0" : undefined}
@@ -106,6 +109,7 @@ render(
           timeZone={FIXTURE_TIME_ZONE}
           assistant={{ provider: "assistant", label: "Gustav" }}
           create={params.get("new") === "table"}
+          newBase={newBaseAsked(query, templatesFixture)}
         />
       ) : base && settingsTab ? (
         <BaseSettings

@@ -1,4 +1,4 @@
-import { Button, Check, Choice, Dialog, Facts, Field, Icon, Inline, Input, Notice, useLocale, usePhone } from "@k2b/ui/v2";
+import { Button, Check, Choice, Dialog, Facts, Field, Inline, Input, Text, useLocale, usePhone } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, Show } from "solid-js";
 import { AVAILABLE_TEMPLATE_IDS, type TemplateSummary } from "../../../v2/templates/summaries";
 import { v2Paths } from "../paths";
@@ -10,10 +10,37 @@ import { basesMessages } from "./messages";
 const BLANK = "";
 const VIEW_ICONS = { table: "table", tiles: "layout-grid", calendar: "calendar" } as const;
 
+/** What the address asks for: the dialog "Neue Base" open, with a template the dialog offers or the empty base. */
+export type NewBaseAsked = { template?: string };
+
+/**
+ * Reads `?new=base&template=…` (the server page, from its query), so a reload shows the dialog as it was; a template
+ * the dialog does not offer opens the empty base.
+ */
+export const newBaseAsked = (
+  query: { new?: string; template?: string },
+  templates: readonly TemplateSummary[],
+): NewBaseAsked | undefined =>
+  query.new === "base" ? { template: templates.find((entry) => entry.id === query.template)?.id } : undefined;
+
+/** The open dialog and its choice in the address, replaced in place; closed, the address no longer asks for it. */
+const keepAddress = (open: boolean, template: string) => {
+  const url = new URL(location.href);
+  if (!open && url.searchParams.get("new") !== "base") return;
+  if (open) url.searchParams.set("new", "base");
+  else url.searchParams.delete("new");
+  if (open && template) url.searchParams.set("template", template);
+  else url.searchParams.delete("template");
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, "", next);
+};
+
 /**
  * Makes a base and opens it (mockup cloud-dev/grids-v2-templates-board v5, part 2): its name, then empty or one of the
  * templates, with what the chosen template makes and whether it writes its examples. The dialog's sign is the chosen
  * template's. `template` is the choice it opens with, such as a card of the first start; the empty base without it.
+ * The address keeps the open dialog and its choice, so a reload shows it again. While the base is being made nothing
+ * closes the dialog, so the new base opens or the failure shows in it.
  */
 export default function CreateBaseDialog(props: {
   open: boolean;
@@ -27,7 +54,8 @@ export default function CreateBaseDialog(props: {
   const [name, setName] = createSignal("");
   const [chosen, setChosen] = createSignal(props.template ?? BLANK);
   const [examples, setExamples] = createSignal(true);
-  // a missing name stands at its field; a create that failed stands above the buttons (mockup v5)
+  // a missing name stands at its field; a create that failed is said in the foot, at the buttons (mockup v5), where
+  // it moves nothing: short beside them, long on a line above them
   const [error, setError] = createSignal<string>();
   const [failed, setFailed] = createSignal<string>();
   const [saving, setSaving] = createSignal(false);
@@ -42,6 +70,7 @@ export default function CreateBaseDialog(props: {
       },
     ),
   );
+  createEffect(on([() => props.open, chosen], ([open, choice]) => keepAddress(open, choice)));
   const template = () => props.templates.find((entry) => entry.id === chosen());
   const mark = () => {
     const picked = template();
@@ -78,10 +107,14 @@ export default function CreateBaseDialog(props: {
       mark={mark()}
       open={props.open}
       onOpenChange={props.onOpenChange}
+      busy={saving()}
+      status={failed() ? <Text tone="bad">{failed()}</Text> : undefined}
       wide
       foot={
         <>
-          <Button onClick={() => props.onOpenChange(false)}>{t().cancel}</Button>
+          <Button disabled={saving()} onClick={() => props.onOpenChange(false)}>
+            {t().cancel}
+          </Button>
           <Button variant="primary" busy={saving()} onClick={() => void create()}>
             {t().create}
           </Button>
@@ -129,6 +162,8 @@ export default function CreateBaseDialog(props: {
             <>
               <Show when={!phone()}>
                 <Facts
+                  lines
+                  fixedLabels
                   items={[
                     { label: t().tables, value: <Made items={picked().tables.map((name) => ({ name, icon: "table" }))} /> },
                     ...(picked().views.length
@@ -157,7 +192,6 @@ export default function CreateBaseDialog(props: {
             </>
           )}
         </Show>
-        <Show when={failed()}>{(words) => <Notice tone="bad">{words()}</Notice>}</Show>
       </form>
     </Dialog>
   );
@@ -169,15 +203,8 @@ export default function CreateBaseDialog(props: {
  */
 const Made = (props: { items: readonly { name: string; icon?: string }[]; lines?: boolean }) => (
   <Show when={!props.lines} fallback={<For each={props.items}>{(made) => <div>{made.name}</div>}</For>}>
-    <Inline wrap>
-      <For each={props.items}>
-        {(made) => (
-          <Inline>
-            <Show when={made.icon}>{(icon) => <Icon name={icon()} tone="subtle" />}</Show>
-            {made.name}
-          </Inline>
-        )}
-      </For>
+    <Inline wrap loose>
+      <For each={props.items}>{(made) => <Text icon={made.icon}>{made.name}</Text>}</For>
     </Inline>
   </Show>
 );

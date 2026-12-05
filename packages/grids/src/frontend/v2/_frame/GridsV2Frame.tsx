@@ -17,7 +17,7 @@ import {
 import { createSignal, type JSX, Show } from "solid-js";
 import { templateSummaries } from "../../../v2/templates/summaries";
 import type { BaseLink } from "../bases/api";
-import CreateBaseDialog from "../bases/CreateBaseDialog";
+import CreateBaseDialog, { type NewBaseAsked } from "../bases/CreateBaseDialog";
 import { baseColor } from "../bases/identity";
 import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
@@ -48,6 +48,11 @@ export type GridsV2FrameProps = {
    */
   menu?: { label: string; items: readonly MenuEntry[] };
   live?: BaseLive;
+  /**
+   * The address asks for the dialog "Neue Base" (`?new=base`, the switcher's "Neue Base" leads to the base's home with
+   * it): it opens with the page, with its template.
+   */
+  newBase?: NewBaseAsked;
   children: JSX.Element;
 };
 
@@ -121,7 +126,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
     { label: t().table, icon: "table", href: `${v2Paths.base(props.base.id)}?new=table` },
     { label: t().pages, icon: "code", href: `${v2Paths.base(props.base.id)}?new=page` },
   ];
-  const [creating, setCreating] = createSignal(false);
+  const [creating, setCreating] = createSignal(props.newBase !== undefined);
   const others = (): readonly BaseLink[] => props.bases ?? [{ id: props.base.id, name: props.base.name }];
   const search = () => openGlobalSearch({ query: "", scope: { appId: "grids", label: t().app, icon: "ti ti-table" } });
   return (
@@ -156,7 +161,11 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
                           icon: "trash",
                           href: v2Paths.trashBases(undefined, props.base.id),
                         },
-                        { label: basesMessages.resolve([locale()]).t.newBase, icon: "plus", onClick: () => setCreating(true) },
+                        {
+                          label: basesMessages.resolve([locale()]).t.newBase,
+                          icon: "plus",
+                          href: `${v2Paths.base(props.base.id)}?new=base`,
+                        },
                       ]}
                     >
                       <span class="gv-sw">
@@ -190,7 +199,12 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         </Show>
         {props.children}
       </Workspace>
-      <CreateBaseDialog open={creating()} onOpenChange={setCreating} templates={templateSummaries(locale())} />
+      <CreateBaseDialog
+        open={creating()}
+        onOpenChange={setCreating}
+        templates={templateSummaries(locale())}
+        template={props.newBase?.template}
+      />
     </>
   );
 }
