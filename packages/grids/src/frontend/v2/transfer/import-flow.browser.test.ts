@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page, Route } from "playwright";
-import { launchHookMs } from "../../../../../ui/test/browser";
+import { browserName, launchHookMs } from "../../../../../ui/test/browser";
 import { TRANSFER_CHUNK_BYTES, type Transfer } from "../../../v2/transfer-contracts";
 import { EMPTY_BASE, FIXTURE_NOW, WERKSTATT_BASE } from "../_fixtures/bases";
 import {
@@ -73,13 +73,14 @@ const transfers = async (
     const request = route.request();
     const path = new URL(request.url()).pathname.slice("/api/grids/v2/transfers".length);
     const call: Call = { method: request.method(), path };
-    if (request.method() === "PUT") call.bytes = request.postDataBuffer()?.byteLength ?? 0;
+    // WebKit shows a route no Blob body: there the part counts as the size it has to have, and the sizes stay unseen
+    if (request.method() === "PUT") call.bytes = request.postDataBuffer()?.byteLength || undefined;
     else if (request.method() === "POST" && path === "") call.body = request.postDataJSON() as unknown;
     calls.push(call);
     if (opts.hook && (await opts.hook(call, route))) return;
     if (call.method === "POST" && path === "") current = current ?? transferOf();
     else if (call.method === "PUT" && current) {
-      const bytes = current.bytes + (call.bytes ?? 0);
+      const bytes = current.bytes + (call.bytes ?? Math.min(TRANSFER_CHUNK_BYTES, (current.expectedBytes ?? 0) - current.bytes));
       current = { ...current, bytes, nextPart: current.nextPart + 1 };
     } else if (path.endsWith("/finish") && current) current = { ...current, status: "queued", stage: "validate" };
     else if (path.endsWith("/cancel") && current) current = { ...current, status: "cancelled" };
@@ -115,6 +116,42 @@ const READY: Partial<Transfer> = {
   ],
 };
 
+/** A file whose part k holds only the byte k + 1, so each part sent shows which part of the file it is. */
+const fileBytes = (size: number) => {
+  const bytes = Buffer.alloc(size);
+  for (let part = 0; part * TRANSFER_CHUNK_BYTES < size; part++)
+    bytes.fill(part + 1, part * TRANSFER_CHUNK_BYTES, Math.min(size, (part + 1) * TRANSFER_CHUNK_BYTES));
+  return bytes;
+};
+
+/**
+ * What the page hands `fetch` as each part's body, read in the page: its size and its first and last byte. WebKit
+ * shows a route no Blob body, so the bytes are checked where the page sends them, in both engines alike.
+ */
+const recordParts = async (tab: Page) => {
+  const patch = () => {
+    const sent: { url: string; size: number; first: number; last: number }[] = [];
+    Object.assign(window, { __k2Parts: sent });
+    const send = window.fetch.bind(window);
+    const recorded = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const body = init?.body;
+      if (init?.method === "PUT" && body instanceof Blob)
+        void body.arrayBuffer().then((buffer) => {
+          const view = new Uint8Array(buffer);
+          sent.push({ url: new URL(url, location.href).pathname, size: view.length, first: view[0] ?? -1, last: view.at(-1) ?? -1 });
+        });
+      return send(input, init);
+    };
+    Object.defineProperty(window, "fetch", { value: recorded, configurable: true, writable: true });
+  };
+  // the page that stands and every page after it, such as after a reload
+  await tab.addInitScript(patch);
+  await tab.evaluate(patch);
+};
+const partsSent = (tab: Page) =>
+  tab.evaluate(() => (window as unknown as { __k2Parts: { url: string; size: number; first: number; last: number }[] }).__k2Parts);
+
 /** Picks `name` of `bytes` in the file picker that `open` brings up. */
 const pick = async (tab: Page, open: () => Promise<void>, file: { name?: string; bytes?: number } = {}) => {
   const chooser = tab.waitForEvent("filechooser");
@@ -122,7 +159,7 @@ const pick = async (tab: Page, open: () => Promise<void>, file: { name?: string;
   await (await chooser).setFiles({
     name: file.name ?? FILE,
     mimeType: "application/vnd.sqlite3",
-    buffer: Buffer.alloc(file.bytes ?? SIZE, 7),
+    buffer: fileBytes(file.bytes ?? SIZE),
   });
 };
 
@@ -184,6 +221,7 @@ describe("Grids v2 › a new base from a file", () => {
             return false;
           },
         });
+        await recordParts(tab);
         const patches: unknown[] = [];
         await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
           patches.push(route.request().postDataJSON());
@@ -213,6 +251,8 @@ describe("Grids v2 › a new base from a file", () => {
         await expectClean(tab);
         expect(await axeViolations(tab, dialog)).toEqual([]);
         expect(new URL(tab.url()).searchParams.get("name")).toBe("Werkstatt Süd");
+        // read in this page, before the base's page replaces it
+        const sent = await partsSent(tab);
         await box.getByRole("button", { name: "Base öffnen" }).click();
         await tab.waitForURL(`${origin}/app/grids/v2/${EMPTY_BASE.id}`);
         const start = calls.find((call) => call.method === "POST" && call.path === "");
@@ -223,11 +263,19 @@ describe("Grids v2 › a new base from a file", () => {
           fileName: FILE,
           bytes: SIZE,
         });
-        expect(calls.filter((call) => call.method === "PUT").map((call) => [call.path, call.bytes])).toEqual([
-          [`/${ID}/chunks/0`, TRANSFER_CHUNK_BYTES],
-          [`/${ID}/chunks/1`, TRANSFER_CHUNK_BYTES],
-          [`/${ID}/chunks/2`, TRANSFER_CHUNK_BYTES / 2],
-        ]);
+        // each part carries its own bytes of the file, whole, in order
+        const parts = [
+          { url: `/api/grids/v2/transfers/${ID}/chunks/0`, size: TRANSFER_CHUNK_BYTES, first: 1, last: 1 },
+          { url: `/api/grids/v2/transfers/${ID}/chunks/1`, size: TRANSFER_CHUNK_BYTES, first: 2, last: 2 },
+          { url: `/api/grids/v2/transfers/${ID}/chunks/2`, size: TRANSFER_CHUNK_BYTES / 2, first: 3, last: 3 },
+        ];
+        expect(sent.sort((a, b) => a.url.localeCompare(b.url))).toEqual(parts);
+        expect(calls.filter((call) => call.method === "PUT").map((call) => call.path)).toEqual(
+          parts.map((part) => part.url.slice("/api/grids/v2/transfers".length)),
+        );
+        // where the engine shows the route its body, the server got those sizes too
+        if (browserName === "chromium")
+          expect(calls.filter((call) => call.method === "PUT").map((call) => call.bytes)).toEqual(parts.map((part) => part.size));
         expect(calls.filter((call) => call.path.endsWith("/finish")).length).toBe(1);
         expect(patches).toEqual([{ name: "Werkstatt Süd" }]);
         expect(errors).toEqual([]);
@@ -301,6 +349,28 @@ describe("Grids v2 › a new base from a file", () => {
         `/${ID}/chunks/1`,
         `/${ID}/chunks/2`,
       ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a server that does not count the parts it got stops the upload instead of sending on and on", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      const calls = await transfers(tab, {
+        hook: async (call, route) => {
+          if (call.method !== "PUT") return false;
+          // the server answers every part with the transfer as it was before it
+          await route.fulfill({ status: 200, json: transferOf() });
+          return true;
+        },
+      });
+      await pick(tab, fromCard(tab));
+      const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await box.getByRole("status").getByText("Die Verbindung brach ab.", { exact: false }).waitFor();
+      // three parts make the file: no run sends more
+      expect(calls.filter((call) => call.method === "PUT").length).toBe(3);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -399,6 +469,7 @@ describe("Grids v2 › a new base from a file", () => {
     const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
     try {
       const calls = await transfers(tab, { start: transferOf({ bytes: TRANSFER_CHUNK_BYTES, nextPart: 1 }), steps: [READY] });
+      await recordParts(tab);
       await tab.goto(`${origin}/app/grids/v2?import=${ID}&name=Werkstatt%20S%C3%BCd`);
       const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
       await box.getByRole("status").getByText(`Wähle „${FILE}“ noch einmal, damit Grids weiter hochlädt.`).waitFor();
@@ -410,6 +481,11 @@ describe("Grids v2 › a new base from a file", () => {
       await pick(tab, () => box.getByRole("button", { name: "Datei wählen" }).click());
       await box.getByRole("button", { name: "Base öffnen" }).and(tab.locator(":enabled")).waitFor();
       expect(calls.filter((call) => call.method === "PUT").map((call) => call.path)).toEqual([`/${ID}/chunks/1`, `/${ID}/chunks/2`]);
+      // the same file goes on with its own second and third part, not the first again
+      expect((await partsSent(tab)).map(({ size, first, last }) => [size, first, last])).toEqual([
+        [TRANSFER_CHUNK_BYTES, 2, 2],
+        [TRANSFER_CHUNK_BYTES / 2, 3, 3],
+      ]);
       expect(calls.filter((call) => call.method === "POST" && call.path === "").length).toBe(0);
       expect(errors).toEqual([]);
     } finally {

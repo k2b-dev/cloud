@@ -115,8 +115,11 @@ export function createImportFlow(asked?: ImportAsked): { choose: () => Promise<v
       else return;
       if (mine !== run) return;
       setTransfer(current);
+      // a run sends each part of the file at most once; a server that does not count what it got stops the upload
+      let parts = sending ? Math.ceil(sending.size / TRANSFER_CHUNK_BYTES) : 0;
       while (current.status === "uploading" && sending && current.bytes < (current.expectedBytes ?? sending.size)) {
         const from = current.nextPart * TRANSFER_CHUNK_BYTES;
+        if (parts-- <= 0 || from >= sending.size) throw new TransferCallFailed(0);
         current = await importApi.chunk(current.id, current.nextPart, sending.slice(from, from + TRANSFER_CHUNK_BYTES), signal);
         if (mine !== run) return;
         setTransfer(current);
