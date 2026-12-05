@@ -85,9 +85,12 @@ test("the sidebar shows the mailboxes, the open one's folders and its automation
     expect(words).toContain(name);
   expect(words).not.toContain("Code · Kontakt");
   // "Automationen" stands after the mailbox's own folders and before the next mailbox, as the open place
-  const automations = html.search(/<a\b(?=[^>]*href="\/app\/mail\/Mb4kd2\/code")(?=[^>]*aria-current="page")[^>]*>/);
-  expect(automations).toBeGreaterThan(html.indexOf("Reklamationen"));
-  expect(automations).toBeLessThan(html.indexOf("Rechnungen"));
+  const folder = html.indexOf('href="/app/mail/Mb4kd2?folder=Fold06"');
+  expect(folder).toBeGreaterThan(-1);
+  const after = html.slice(folder);
+  const automations = after.search(/<a\b(?=[^>]*href="\/app\/mail\/Mb4kd2\/code")(?=[^>]*aria-current="page")[^>]*>/);
+  expect(automations).toBeGreaterThan(-1);
+  expect(automations).toBeLessThan(after.indexOf('href="/app/mail/Mb7rch"'));
 });
 
 test("the history shows each line as time, rule, conversation and outcome, and the earlier runs", () => {
