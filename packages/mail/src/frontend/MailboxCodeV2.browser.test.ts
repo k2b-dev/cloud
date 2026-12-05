@@ -210,6 +210,7 @@ describe("the mailbox's automations on v2", () => {
           await tab.locator(".cp-head").getByRole("button", { name: "Weitere Aktionen" }).click();
           const entry = tab.getByRole("menuitem", { name: "Bestehende Mails verarbeiten …" });
           await entry.waitFor();
+          await settled(tab);
           await shoot(tab, `code-menu-${width}`);
           expect(await entry.getAttribute("href")).toBe("/app/mail/Mb4kd2/code?catchUp=1");
           await entry.click();

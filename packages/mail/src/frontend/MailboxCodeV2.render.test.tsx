@@ -85,7 +85,7 @@ test("the sidebar shows the mailboxes, the open one's folders and its automation
     expect(words).toContain(name);
   expect(words).not.toContain("Code · Kontakt");
   // "Automationen" stands after the mailbox's own folders and before the next mailbox, as the open place
-  const automations = html.search(/<a [^>]*href="\/app\/mail\/Mb4kd2\/code"[^>]*aria-current="page"/);
+  const automations = html.search(/<a\b(?=[^>]*href="\/app\/mail\/Mb4kd2\/code")(?=[^>]*aria-current="page")[^>]*>/);
   expect(automations).toBeGreaterThan(html.indexOf("Reklamationen"));
   expect(automations).toBeLessThan(html.indexOf("Rechnungen"));
 });
