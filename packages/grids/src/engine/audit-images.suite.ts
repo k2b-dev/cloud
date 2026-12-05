@@ -4,7 +4,7 @@ import { auditImageInventory } from "./audit-images";
 import { GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock } from "./engine.test-fixture";
 import type { Table } from "./model";
-import { applySchema } from "./schema-change";
+import { applySchema, continueAuditAfter, recordRestore } from "./schema-change";
 import type { Host } from "./store";
 import { activeTableIdentity } from "./table-lifetimes";
 
@@ -40,12 +40,22 @@ export function auditImagesSuite(host: Host) {
       ]);
       // New writes are outside this review, including a new successor for a previously terminal event.
       await base.update(anna, "entry", other, { body: "Later private contents" });
-      const second = await auditImageInventory(base.store, { after: first.next!, throughAuditId: first.throughAuditId, limit: 2 });
+      const second = await auditImageInventory(base.store, {
+        after: first.next!,
+        throughAuditId: first.throughAuditId,
+        binding: first.binding,
+        limit: 2,
+      });
       expect(second.entries.map((entry) => entry.auditId)).toEqual([2, 3]);
       expect(second.entries[0]!.successor).toBeNull();
       expect(second.entries[1]!.successor).toEqual({ auditId: 4, at: String(history[2]!.at), operation: "delete" });
       expect(second.next).toBe(3);
-      const tail = await auditImageInventory(base.store, { after: second.next!, throughAuditId: first.throughAuditId, limit: 2 });
+      const tail = await auditImageInventory(base.store, {
+        after: second.next!,
+        throughAuditId: first.throughAuditId,
+        binding: first.binding,
+        limit: 2,
+      });
       expect(tail.entries.map((entry) => entry.auditId)).toEqual([4]);
       expect(tail.entries[0]!.images).toEqual({ before: true, after: true });
       expect(tail.entries[0]!.successor).toBeNull();
@@ -126,10 +136,12 @@ export function auditImagesSuite(host: Host) {
 
     test("empty pages retain provenance and reject invalid or unavailable review bounds before returning a false completion", async () => {
       const base = await fresh();
-      expect(await auditImageInventory(base.store)).toEqual({ complete: true, throughAuditId: 0, entries: [], next: null });
+      const empty = await auditImageInventory(base.store);
+      expect(empty).toMatchObject({ complete: true, throughAuditId: 0, entries: [], next: null });
       await base.insert(anna, "entry", { body: "One" });
-      expect(await auditImageInventory(base.store, { after: 1, throughAuditId: 1 })).toEqual({
+      expect(await auditImageInventory(base.store, { after: 1, throughAuditId: 1, binding: empty.binding })).toEqual({
         complete: true,
+        binding: empty.binding,
         throughAuditId: 1,
         entries: [],
         next: null,
@@ -146,7 +158,9 @@ export function auditImagesSuite(host: Host) {
         { after: 2 },
         { after: 1, throughAuditId: 0 },
       ])
-        await expect(auditImageInventory(base.store, input)).rejects.toMatchObject({ code: "range" });
+        await expect(auditImageInventory(base.store, { binding: empty.binding, ...input })).rejects.toMatchObject({ code: "range" });
+      await expect(auditImageInventory(base.store, { after: 0, throughAuditId: 1 })).rejects.toMatchObject({ code: "range" });
+      await expect(auditImageInventory(base.store, { after: 0 })).rejects.toMatchObject({ code: "range" });
     });
 
     test("one bounded store read per page uses indexed successor probes and never materializes image bodies", async () => {
@@ -168,6 +182,37 @@ export function auditImagesSuite(host: Host) {
         expect(detail).toContain("grids_audit_row");
         expect(detail).toContain("grids_table_lifetimes_audit");
         expect(detail).toMatch(/SEARCH grids_audit USING INTEGER PRIMARY KEY/);
+        const [auditTable] = await base.store.query("SELECT rootpage FROM sqlite_master WHERE type='table' AND name='grids_audit'");
+        // rsql refuses PRAGMA queries. Resolve the physical columns from the exported schema, then inspect the
+        // actual host's bytecode through its transaction endpoint, as with EXPLAIN QUERY PLAN above.
+        const schemaFile = Database.deserialize(await base.store.exportFile());
+        let imageColumns: Set<number>;
+        try {
+          imageColumns = new Set(
+            schemaFile
+              .query<{ cid: number }, []>("SELECT cid FROM pragma_table_info('grids_audit') WHERE name IN ('before','after')")
+              .all()
+              .map((column) => column.cid),
+          );
+        } finally {
+          schemaFile.close();
+        }
+        const [explained] = await base.store.transaction([{ sql: `EXPLAIN ${sql}`, params: [null, 0, 2], mode: "query" }]);
+        const bytecode = explained!.data!;
+        const auditCursors = new Set(
+          bytecode
+            .filter((op) => op.opcode === "OpenRead" && op.p2 === auditTable!.rootpage && Number(op.p3) === 0)
+            .map((op) => Number(op.p1)),
+        );
+        expect(auditCursors.size).toBeGreaterThan(0);
+        expect(imageColumns.size).toBe(2);
+        const imageReads = bytecode.filter(
+          (op) => op.opcode === "Column" && auditCursors.has(Number(op.p1)) && imageColumns.has(Number(op.p2)),
+        );
+        expect(new Set(imageReads.map((op) => Number(op.p2)))).toEqual(imageColumns);
+        // OPFLAG_TYPEOFARG (128) avoids loading image payloads, including overflow pages. A small JSON response
+        // alone does not establish bounded I/O: IS NOT NULL can load the entire stored value.
+        for (const op of imageReads) expect(Number(op.p5) & 128).toBe(128);
       } finally {
         query.mockRestore();
       }
@@ -190,7 +235,12 @@ export function auditImagesSuite(host: Host) {
         expect(page.next).toBe(1000);
         expect(page.throughAuditId).toBe(1001);
         expect(JSON.stringify(page).length).toBeLessThan(1_048_576);
-        const tail = await auditImageInventory(base.store, { after: page.next!, throughAuditId: page.throughAuditId, limit: 1000 });
+        const tail = await auditImageInventory(base.store, {
+          after: page.next!,
+          throughAuditId: page.throughAuditId,
+          binding: page.binding,
+          limit: 1000,
+        });
         expect(query).toHaveBeenCalledTimes(2);
         expect(tail.entries.map((entry) => entry.auditId)).toEqual([1001]);
         expect(tail.next).toBeNull();
@@ -220,6 +270,36 @@ export function auditImagesSuite(host: Host) {
       expect(page.entries[0]!.successor).toMatchObject({ auditId: 2, operation: "update" });
       expect(page.entries[1]!.images).toEqual({ before: false, after: false });
       expect(page.complete).toBe(false);
+      await expect(imported.store.transaction([{ sql: "UPDATE grids_audit SET before=NULL, after=NULL" }])).rejects.toMatchObject({
+        code: "audit_append_only",
+        message: expect.stringContaining("grids:audit_append_only"),
+      });
+    });
+
+    test("continuations reject another object and a restored generation even after its audit head advances", async () => {
+      const base = await fresh();
+      const id = await base.insert(anna, "entry", { body: "Before backup" });
+      const backup = await base.store.duplicate(`auditimages_backup${serial++}`);
+      await base.update(ben, "entry", id, { body: "After backup" });
+      const first = await auditImageInventory(base.store, { limit: 1 });
+      const cursor = { after: first.next!, throughAuditId: first.throughAuditId, binding: first.binding };
+      const copy = await base.store.duplicate(`auditimages_copy${serial++}`);
+      await expect(auditImageInventory(copy, cursor)).rejects.toMatchObject({ code: "range" });
+      await recordRestore(backup, anna, { version: 2, before: 1, backup: base.store.name });
+      await continueAuditAfter(backup, first.throughAuditId, id);
+      const restored = await GridsBase.open(backup, frozenClock());
+      await restored.update(anna, "entry", id, { body: "New generation" });
+      const current = await auditImageInventory(restored.store);
+      expect(current.throughAuditId).toBeGreaterThan(first.throughAuditId);
+      expect(current.complete).toBe(true);
+      await expect(auditImageInventory(restored.store, cursor)).rejects.toMatchObject({ code: "range" });
+      // Generation evidence also invalidates a cursor if a regeneration keeps the store name.
+      await recordRestore(base.store, anna, { version: 2, before: 1, backup: base.store.name });
+      await continueAuditAfter(base.store, first.throughAuditId, id);
+      const regenerated = await GridsBase.open(base.store, frozenClock());
+      await regenerated.update(anna, "entry", id, { body: "Regenerated" });
+      expect((await auditImageInventory(regenerated.store)).throughAuditId).toBeGreaterThan(first.throughAuditId);
+      await expect(auditImageInventory(regenerated.store, cursor)).rejects.toMatchObject({ code: "range" });
     });
   });
 }

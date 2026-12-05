@@ -80,18 +80,28 @@ the next open without replacing existing identities.
 
 ## Inspect retained audit images
 
-`auditImageInventory(store, { after?, throughAuditId?, limit? })` in
+`auditImageInventory(store, { after?, throughAuditId?, binding?, limit? })` in
 `engine/audit-images.ts` reads audit metadata from an already authorized
 store under the service's base lock. It returns image-presence flags, audit
 and record IDs, the event's timestamp and operation, and its table-incarnation
 UUID. An unassigned incarnation is `null`; the reader does not borrow the
-identity of a newer table with the same name. Image contents are omitted.
+identity of a newer table with the same name. Entries are meaningful only
+together with the store object (the base identity and `tableId`); imported
+copies retain UUIDs, so destruction must never key on `tableId` alone.
+Image contents are not loaded. An image may contain a full record or only
+the fields recorded by a type-change migration.
 
-The first page captures `throughAuditId`. Pass that value and the returned
-exclusive `next` audit-ID cursor to subsequent pages against the same object.
+The first page captures `throughAuditId` and a `binding` for the store object,
+audit floor and latest migration version, read in the same statement. Pass
+both values and the returned exclusive `next` audit-ID cursor to subsequent
+pages. A cursor is invalid across a restore or regeneration, even when the
+new generation's audit head has advanced past the old one. A mismatched
+binding, missing continuation binding or unavailable audit head is refused
+with `range`.
+
 Each page uses one store query, defaults to 100 events and permits at most
-1000. An empty page retains the captured head and provenance. A head beyond
-the object's current audit history is refused with `range`.
+1000, following the platform pagination cap. An empty page retains the
+captured head, binding and provenance.
 
 An entry's `successor` identifies the next event for that record in the same
 incarnation, within the captured head. It is `null` when no such event exists
