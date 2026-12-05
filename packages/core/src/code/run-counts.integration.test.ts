@@ -151,14 +151,14 @@ databaseSuite()("Code failure and route counts", () => {
         runId: latestFailureId,
         at: "2026-10-31T10:00:00.000Z",
         outcome: "wall_clock_limit",
-        reason: "Run time limit reached",
+        reason: "Time limit reached",
       },
     };
     const result = await aiCapabilities.queries["code.run.failures"].run({ codeId: code.id, days: 7 }, queryContext(ctx()));
     expect(result).toMatchObject({ ok: true, data: { data: expected } });
     expect(codeRunCountContracts.failures.data.parse(await countCodeRunFailures({ codeId: code.id }, ctx(ids.reader)))).toEqual(expected);
     expect((await countCodeRunFailures({ codeId: code.id, days: 1 }, { ...ctx(), locale: "de" })).latestFailure?.reason).toBe(
-      "Laufzeitlimit erreicht",
+      "Zeitlimit erreicht",
     );
     expect((await countCodeRunFailures({ codeId: code.id, days: 1 }, ctx())).failed).toBe(2);
   });

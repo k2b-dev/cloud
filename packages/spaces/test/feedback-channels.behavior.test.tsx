@@ -1,10 +1,21 @@
 import { afterAll, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ToastOptions } from "@k2b/ui";
+import type { ShowToast } from "@k2b/ui/v2";
 import { createComponent, createRoot } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { SpaceItem } from "../src/contracts";
 import { buttonNamed, installV2Globals, sendDialog } from "./v2-dom";
+
+/** Stands in for the list's v2 toast and keeps what it was asked to show. */
+const listToast = () => {
+  const shown: Array<{ message: string; options?: Parameters<ShowToast>[1] }> = [];
+  const toast: ShowToast = Object.assign(
+    (message: string, options?: Parameters<ShowToast>[1]) => String(shown.push({ message, options })),
+    { dismiss: () => {} },
+  );
+  return { shown, toast };
+};
 
 const now = "2026-10-03T10:00:00.000Z";
 const item: SpaceItem = {
@@ -100,7 +111,7 @@ describe("Spaces feedback channels", () => {
   test("a ticked item confirms itself, and a failed tick offers Retry instead of an error dialog", async () => {
     const { prompts, toast } = await import("@k2b/ui");
     const dialogs = spyOn(prompts, "error").mockResolvedValue(undefined);
-    const successes = spyOn(toast, "success").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
+    const { shown: successes, toast: notify } = listToast();
     const notices: Array<{ message: string; options?: ToastOptions; dismissed: boolean }> = [];
     const errors = spyOn(toast, "error").mockImplementation((message, options) => {
       const notice = { message, options, dismissed: false };
@@ -119,7 +130,6 @@ describe("Spaces feedback channels", () => {
           item,
           spaceId: item.spaceId,
           columns: [],
-          tags: [],
           isSelected: false,
           baseUrl: "/app/spaces/Space1",
           canWrite: true,
@@ -128,6 +138,7 @@ describe("Spaces feedback channels", () => {
           leaving: createLeavingItems<SpaceItem>(),
           list: () => dom.root,
           retryToast: createRetryToasts(),
+          toast: notify,
         }),
       dom.root,
     );
@@ -149,22 +160,16 @@ describe("Spaces feedback channels", () => {
     expect(completions).toEqual([{ completed: true }, { completed: true }]);
     expect(notices).toHaveLength(1);
     // The row stays in the list and shows its new state; only a screen reader is told, because the row may move.
-    expect(successes).not.toHaveBeenCalled();
+    expect(successes).toEqual([]);
     expect(await announcements(dom.document)).toEqual(["Item completed"]);
 
     dispose();
     dialogs.mockRestore();
-    successes.mockRestore();
     errors.mockRestore();
   });
 
   test("a row the filter now hides is confirmed with Undo that reopens the same item", async () => {
-    const { toast } = await import("@k2b/ui");
-    const successes: Array<{ message: string; options?: ToastOptions }> = [];
-    const success = spyOn(toast, "success").mockImplementation((message, options) => {
-      successes.push({ message, options });
-      return { dismiss: () => {}, update: () => {} };
-    });
+    const { shown: successes, toast: notify } = listToast();
     const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow.port");
     const { createRetryToasts } = await import("../src/frontend/lib/feedback");
     const { createLeavingItems } = await import("../src/frontend/[id]/_components/shared/leaving");
@@ -174,7 +179,6 @@ describe("Spaces feedback channels", () => {
           item,
           spaceId: item.spaceId,
           columns: [],
-          tags: [],
           isSelected: false,
           baseUrl: "/app/spaces/Space1",
           canWrite: true,
@@ -184,6 +188,7 @@ describe("Spaces feedback channels", () => {
           leaving: createLeavingItems<SpaceItem>(),
           list: () => dom.root,
           retryToast: createRetryToasts(),
+          toast: notify,
         }),
       dom.root,
     );
@@ -191,20 +196,17 @@ describe("Spaces feedback channels", () => {
     completions.length = 0;
     checkInput(dom.root, "Book the venue")!.click();
     await flush();
-    expect(successes.map((notice) => notice.message)).toEqual(["Item completed"]);
-    const undo = successes[0]!.options?.action;
-    expect(undo?.label).toBe("Undo");
-    if (!undo || !("onClick" in undo)) throw new Error("The success toast has no Undo callback");
+    expect(successes.map((notice) => [notice.message, notice.options?.status])).toEqual([["Item completed", "ok"]]);
+    const undo = successes[0]!.options?.undo;
+    if (!undo) throw new Error("The success toast has no Undo");
 
     dispose();
     // Undo still works once the row is gone, because it names the item itself, and puts it back in its status and place.
     moves.length = 0;
-    undo.onClick();
+    undo();
     await flush();
     expect(completions).toEqual([{ completed: true }]);
     expect(moves).toEqual([{ columnId: item.columnId, rank: "1024", completed: false }]);
-
-    success.mockRestore();
   });
 
   test("a failed create keeps its dialog open with the reason and the Space it was opened for", async () => {

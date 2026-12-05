@@ -1,6 +1,6 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, FilterBar, ListOrder, Notice, Pane, Text } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, FilterBar, ListOrder, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { ItemListResult, SpaceDetail, SpaceItem } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
@@ -60,6 +60,8 @@ export default function ItemsPane(props: Props) {
   const [selectedItemId, setSelectedItemId] = createSignal(props.selectedItemId);
   /** Rows a tick just took out of the list stay a moment, so the list does not empty under the pointer. */
   const leaving = createLeavingItems<SpaceItem>();
+  // The page's toast: a ticked task the filters hide is confirmed there with Undo, after its row has gone.
+  const toast = useToast();
   const pane = () => document.querySelector<HTMLElement>(`[data-k2-workspace] [data-k2-part="Pane"]:not([data-detail])`) ?? undefined;
 
   /** The address of the shown view with other parameters, always on page 1 unless a page is named. */
@@ -207,6 +209,7 @@ export default function ItemsPane(props: Props) {
                 leaving={leaving}
                 host={pane}
                 color={props.space.color}
+                toast={toast}
               />
             </Canvas>
           </Show>

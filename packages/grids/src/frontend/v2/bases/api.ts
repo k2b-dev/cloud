@@ -3,6 +3,7 @@ import { hc } from "hono/client";
 import type v2BasesApi from "../../../api/v2-bases";
 import type { BaseColor, V2Base } from "../../../v2/bases";
 import type { HoldInput } from "../../../v2/retention-contracts";
+import type { AVAILABLE_TEMPLATE_IDS } from "../../../v2/templates/summaries";
 
 /** A base as its pages show it: what `GET /api/grids/v2/bases/:id` answers. */
 export type BaseView = V2Base;
@@ -28,8 +29,20 @@ export const basesApi = {
     if (!response.ok) throw failure(response, words);
     return response.json();
   },
-  create: async (name: string, words: FailureWords) => {
-    const response = await client.index.$post({ json: { name } });
+  /** Makes a base, empty or from a template with or without its examples; the caller manages it. */
+  create: async (
+    name: string,
+    words: FailureWords,
+    from?: { template: (typeof AVAILABLE_TEMPLATE_IDS)[number]; examples: boolean },
+    opts: { signal?: AbortSignal } = {},
+  ) => {
+    const response = await client.index.$post({ json: { name, ...from } }, { init: { signal: opts.signal } });
+    if (!response.ok) throw failure(response, words);
+    return response.json();
+  },
+  /** One page of the bases the caller may read, oldest first, at most 1000 (the API's own bound); `after` the last id. */
+  list: async (words: FailureWords, after?: string) => {
+    const response = await client.index.$get({ query: { limit: "1000", after } });
     if (!response.ok) throw failure(response, words);
     return response.json();
   },

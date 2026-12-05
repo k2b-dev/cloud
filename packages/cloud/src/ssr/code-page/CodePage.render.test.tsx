@@ -142,14 +142,14 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     const page = text("overview");
     expect(page).toContain("Was sie darf");
     expect(page).toContain("Aufgaben anlegen Spaces · Space Logistik");
-    expect(page).toContain("bank.example und status.example aufrufen Internet · nur diese 2 Adressen, nur verschlüsselt");
+    expect(page).toContain("bank.example und status.example aufrufen Internet · nur diese 2 URLs, nur verschlüsselt");
     expect(page).toContain(
       "Läuft als Dienstkonto „Code von info@moebel-beispiel.de“. Ob sie ein Ziel wirklich erreicht, entscheidet, wer das Ziel verwaltet.",
     );
     expect(page).toContain("Sie hat keine eigene Seite und nimmt nichts von außen an.");
-    expect(page).not.toContain("Seiten und Adressen");
+    expect(page).not.toContain("Seiten und Routen");
     const pages = text("with-pages");
-    expect(pages).toContain("Seiten und Adressen");
+    expect(pages).toContain("Seiten und Routen");
     expect(pages).toContain("Rückruf bestätigen");
     expect(pages).toContain("öffentlich");
     expect(pages).toContain("api.buchhaltung-beispiel.de aufrufen Internet · bekommt das Secret „BUCHHALTUNG_TOKEN“");
@@ -224,7 +224,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
         }),
       );
     const member = codePageFixture("with-pages");
-    expect(visibleText(render(member))).toContain("Adresse kopieren");
+    expect(visibleText(render(member))).toContain("URL kopieren");
     // As the loader serves a guest with a Code grant: Core projects no page links, the server no route URLs.
     const guest = codePageFixture("with-pages");
     if (guest.state.kind !== "ready") throw new Error("Expected ready fixture");
@@ -236,7 +236,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     };
     const markup = render(guest);
     expect(visibleText(markup)).toContain("Rückruf bestätigen");
-    expect(visibleText(markup)).not.toContain("Adresse kopieren");
+    expect(visibleText(markup)).not.toContain("URL kopieren");
     expect(markup).not.toContain("/code/c_3mfa");
   });
 
@@ -255,7 +255,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
     const words = renderedText(page, " ");
     expect(words).toContain(locale === "de" ? "Automationen pausiert" : "Automations paused");
     expect(words).toContain(locale === "de" ? "Automationen fortsetzen" : "Resume automations");
-    expect(words).toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+    expect(words).toContain(locale === "de" ? "Seiten und Routen bleiben erreichbar." : "Pages and routes remain reachable.");
     expect(words).toContain(locale === "de" ? "12. Nov. 2026" : "Nov 12, 2026");
     expect(page).toContain('href="/code/c_3mfa/rueckruf"');
     expect(words).not.toContain(
@@ -299,7 +299,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
               ? "Lea Muster paused the automations on"
               : "Automations have been paused since";
       expect(words).toContain(expected);
-      expect(words).toContain(locale === "de" ? "Die Seiten bleiben erreichbar." : "Pages remain reachable.");
+      expect(words).toContain(locale === "de" ? "Seiten und Routen bleiben erreichbar." : "Pages and routes remain reachable.");
       if (who !== "viewer") expect(words).not.toContain(locale === "de" ? "Du hast die Automationen" : "You paused the automations");
       if (who === "hidden") expect(words).not.toContain("Lea Muster");
     }
@@ -330,7 +330,7 @@ describe("Code page: runs (Bild 22)", () => {
           },
         }),
       );
-      expect(visibleText(markup)).toContain(locale === "de" ? "Keine Ausgabe" : "No output");
+      expect(visibleText(markup)).toContain(locale === "de" ? "Kein Log" : "No log");
       expect(markup).not.toContain('class="k2b-run-log__output-toggle"');
       expect(markup).not.toContain('class="k2b-run-log__output"');
       expect(markup).toContain('class="cloud-code__quiet cloud-code__run-empty"');
@@ -355,7 +355,7 @@ describe("Code page: runs (Bild 22)", () => {
         },
       }),
     );
-    expect(visibleText(markup)).not.toContain(locale === "de" ? "Keine Ausgabe" : "No output");
+    expect(visibleText(markup)).not.toContain(locale === "de" ? "Kein Log" : "No log");
     expect(markup).not.toContain("cloud-code__run-empty");
     expect(markup).not.toContain('class="k2b-run-log__output-toggle"');
     expect(markup).not.toContain('class="k2b-run-log__output"');
@@ -410,7 +410,7 @@ describe("Code page: runs (Bild 22)", () => {
       );
     Object.assign(detail.run, { state: "failed", outcome: "wall_clock_limit", endedAt: data.dates.now });
     const failed = visibleText(markup());
-    expect(failed).toContain("Laufzeitlimit erreicht");
+    expect(failed).toContain("Zeitlimit erreicht");
     expect(failed).not.toContain("wall_clock_limit");
     Object.assign(detail.run, { state: "skipped", outcome: "previous_schedule_running" });
     const skipped = visibleText(markup());
@@ -458,16 +458,16 @@ describe("Code page: runs (Bild 22)", () => {
           }),
         ),
       );
-    expect(render()).toContain("Laufzeitlimit erreicht · 2 Ausgabeeinträge konnten nicht aufbewahrt werden.");
+    expect(render()).toContain("Zeitlimit erreicht · 2 Log-Einträge konnten nicht aufbewahrt werden.");
     data.state.permission = "reader";
     const reader = render();
-    const causeAt = reader.indexOf("Laufzeitlimit erreicht");
+    const causeAt = reader.indexOf("Zeitlimit erreicht");
     expect(causeAt).toBeGreaterThan(-1);
-    expect(reader.indexOf("Nur wer diesen Code verwaltet, sieht seine Ausgabe.")).toBeGreaterThan(causeAt);
+    expect(reader.indexOf("Nur wer diesen Code verwaltet, sieht sein Log.")).toBeGreaterThan(causeAt);
     expect(reader).not.toContain("14 Positionen erkannt");
   });
   test.each([
-    ["wall_clock_limit", "Laufzeitlimit erreicht"],
+    ["wall_clock_limit", "Zeitlimit erreicht"],
     ["memory_limit", "Speicherlimit des Runners erreicht"],
     ["stalled", "Runner antwortet nicht mehr"],
     ["lease_lost", "Runner-Verbindung verloren. Prüfe die gespeicherten Aufrufe"],
@@ -504,7 +504,7 @@ describe("Code page: runs (Bild 22)", () => {
     expect(page).not.toContain("lieferungenEintragen");
     expect(page).not.toMatch(/#[0-9a-f]{6}/);
     expect(page).toContain("nach Zeitplan „Alle 15 Minuten“ · Version 4");
-    expect(page).toContain("Ausgabe");
+    expect(page).toMatch(/\bLog\b/);
     expect(page).not.toContain("Was passiert ist");
     expect(html("runs")).toContain('class="k2b-run-log');
     expect(html("runs")).toContain('data-phone="detail"');
@@ -1111,6 +1111,12 @@ describe("Code page loader", () => {
     if (runs.data.state.kind !== "ready") throw new Error("Expected ready page");
     expect(runs.data.state.pages).toEqual(memberPages);
     expect(runs.data.state.routeLinks).toBeUndefined();
+    // The v2 routes tab shows the same route table, so it gets the same projection.
+    const routesTab = await load("reader", "?tab=routes", failedRun, policyCall, checkedManifest, undefined, ["user"], {
+      pages: memberPages,
+    });
+    if (routesTab.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(routesTab.data.state.routeLinks).toEqual(member.data.state.routeLinks);
   });
 
   test("a route whose URL cannot be built is listed without one and leaves the overview standing", () => {

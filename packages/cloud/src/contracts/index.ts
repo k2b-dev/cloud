@@ -14,6 +14,7 @@ export * from "./capability-compatibility";
 export * from "./code-call";
 export * from "./code-internet";
 export * from "./code-owner";
+export { type CodeOwnerAccount, CodeOwnerAccountSchema, codeOwnerAccount } from "./code-owner-account";
 export { CODE_LIST_MAX_ITEMS, type CodeOwnerPages, codeOwnerPages } from "./code-owner-pages";
 export * from "./code-read-model";
 export {
