@@ -20,7 +20,8 @@ export function CodeProjectHidden(props: {
 }) {
   const v = props.text.v;
   const listed = () => props.pages?.pages ?? [];
-  const count = () => (props.pages ? `${listed().length}${props.pages.hasMore ? "+" : ""}` : null);
+  // No pages for this person: no count either, since "0" would claim the Code has none.
+  const count = () => (props.pages && listed().length > 0 ? `${listed().length}${props.pages.hasMore ? "+" : ""}` : null);
   return (
     <div class="cp" data-state="hidden">
       <header class="cp-head cp-head-alone">

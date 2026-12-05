@@ -7,7 +7,6 @@ import { getCapabilityCatalogApp, invokeCapabilityWithDataSchema } from "../../c
 import type { CapabilityCaller } from "../../capabilities/server-invoke";
 import { nameCodeGrantTargets } from "../../code/read-model-targets";
 import { type CloudResourceRef, cloudResourceRefAppId, resolveCapabilityResourceReader } from "../../contracts/capabilities";
-import { codeOwnerPages } from "../../contracts/code-owner-pages";
 import {
   CodeActivityReadModelSchema,
   type CodeRunReadModel,
@@ -56,6 +55,7 @@ import {
   VersionListSchema,
   VersionReadSchema,
 } from "./data";
+import { loadCodeOwnerPages } from "./owner-pages";
 import { nameRecentResults } from "./recent-names";
 import { loadSourceTabInitial } from "./source-tab-load";
 import { type CodeOperationLabel, codeActivationRows, codeTargetsOf, permissionRef, targetKey } from "./targets";
@@ -944,10 +944,11 @@ export const loadCodePage = async (c: Context, options: LoadCodePageOptions): Pr
     code = listed.data.data.items[0];
     if (!code && options.canManageOwner) return { ...base, state: { kind: "none" } };
     if (!code) {
-      // Core lists no Code this person sees. The pages they may open are the owner's navigation links, which Core
-      // authorizes for them; nothing else of the Code is read.
-      const pages = await invoke(coreQuery("code.owner.pages", { owner: ownerRefForList }), codeOwnerPages.data).catch(() => null);
-      return { ...base, state: { kind: "no-access", pages: pages?.ok ? pages.data.data : null } };
+      // Core lists no Code this person sees. The pages they may open are the owner's navigation links, read as the
+      // sidebar reads them (Core authorizes them, within the attention budget); nothing else of the Code is read, and a
+      // slow or failed answer leaves the pages out.
+      const pages = await loadCodeOwnerPages(c, ownerRefForList).catch(() => null);
+      return { ...base, state: { kind: "no-access", pages } };
     }
   } else {
     // Personal Code is read by its ID; Core answers "not found" for Code the person may not see.

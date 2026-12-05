@@ -21,6 +21,13 @@ export type CodeProjectEmptyText = {
 const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /**
+ * The `cld code init` line for a POSIX shell: every value single-quoted, since a title, a type and an ID may hold
+ * spaces, quotes or `$(…)`, and a pasted line must not run anything but the command.
+ */
+export const codeInitCommand = (title: string, ref: { type: string; id: string }) =>
+  `cld code init --title ${quoted(title)} --owner-type ${quoted(ref.type)} --owner-id ${quoted(ref.id)}`;
+
+/**
  * An owner's page before it has Code (mockup cloud-dev/code-ueberall v4, `emptyPage`): the head with the Code's name
  * and its place, and for who manages the owner "Create with <panel>", the app's sentence, its suggestions and the CLI
  * command that creates the Code with an example. Others read the title and the sentence.
@@ -41,7 +48,7 @@ export function CodeProjectEmpty(props: {
   const panel = () => (props.data.canManageOwner ? props.data.editor : null);
   const command = () => {
     const ref = owner().ref;
-    return ref ? `cld code init --title ${quoted(name())} --owner-type ${ref.type} --owner-id ${ref.id}` : null;
+    return ref ? codeInitCommand(name(), ref) : null;
   };
   // k2b gap: a panel cannot be opened with a request; the suggestion goes to the clipboard and the panel opens beside it.
   const suggest = async (suggestion: string, provider: string, label: string) => {

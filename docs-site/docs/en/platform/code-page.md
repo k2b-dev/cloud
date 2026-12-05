@@ -342,10 +342,11 @@ title, the button and the command.
 When a person may not see a resource's Code, the page shows its head with the
 name, the place and the number of pages, the line "Only people who may edit
 the Code see it." with who can give them Edit, and the pages they can open with
-path and **Open**. `loadCodePage` reads these pages from
-`core.code.owner.pages`, the same links Core authorizes for the navigation, and
-nothing else of the Code; without an answer from Core the pages and their
-number stay out. Core does not tell this person whether the automations run,
+path and **Open**. `loadCodePage` reads these pages with `loadCodeOwnerPages`,
+the same links and the same 800 ms budget as the navigation, and nothing else of
+the Code. Core lists an owner's pages only for people with Code rights, so
+someone without them gets no pages; without pages, or without an answer within
+the budget, the list and the number stay out. Core does not tell this person whether the automations run,
 so the page does not say it. An application that keeps its own tabs shows the
 same lines in the overview.
 

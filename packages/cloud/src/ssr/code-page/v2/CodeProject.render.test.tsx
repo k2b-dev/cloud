@@ -15,6 +15,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const { default: CodeProject, checkedTabs } = await import("./CodeProject");
+const { codeInitCommand } = await import("./CodeProjectEmpty");
 const { recentFailures } = await import("../load");
 const { LocaleProvider } = await import("@k2b/ui");
 
@@ -256,6 +257,16 @@ describe("the app's words before the owner has Code (mockup v4 emptyPage)", () =
     expect(other).not.toContain("cld code init");
     expect(other).not.toContain("Mit Gustav anlegen");
   });
+
+  test("the copied cld command passes title, type and ID to a POSIX shell as plain words", () => {
+    const title = "Code von O'Brien $(touch pwned) `id` & Co";
+    const ref = { type: "demo.item; rm", id: "a b $(id) `id` 'x'" };
+    const line = codeInitCommand(title, ref);
+    // The shell prints the words it would hand `cld`, one per line, instead of running it.
+    const shell = Bun.spawnSync(["sh", "-c", line.replace(/^cld code init/, "printf '%s\\n'")]);
+    expect(shell.exitCode).toBe(0);
+    expect(shell.stdout.toString().split("\n").slice(0, -1)).toEqual(["--title", title, "--owner-type", ref.type, "--owner-id", ref.id]);
+  });
 });
 
 describe("a resource's Code the person may not see (mockup v4 noAccessPage)", () => {
@@ -286,6 +297,11 @@ describe("a resource's Code the person may not see (mockup v4 noAccessPage)", ()
     expect(words(markup)).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
     expect(markup).not.toContain('class="cp-facts"');
     expect(markup).not.toContain("cp-hidden-pages");
+    // Core's answer for someone without Code rights is an empty list: no count, no list.
+    const none = html({ data: { ...codePageFixture("no-access"), state: { kind: "no-access", pages: { pages: [], hasMore: false } } } });
+    expect(words(none)).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
+    expect(none).not.toContain('class="cp-facts"');
+    expect(none).not.toContain("cp-hidden-pages");
   });
 
   test("personal Code someone may not see keeps its notice", () => {

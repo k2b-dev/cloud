@@ -130,7 +130,7 @@ describe("Grids v2 › Automationen", () => {
         await tab.getByRole("button", { name: "Ganzen Befehl kopieren" }).click();
         await tab.waitForFunction(() => (window as unknown as { copied: string[] }).copied.length === 2);
         expect(await tab.evaluate(() => (window as unknown as { copied: string[] }).copied[1])).toBe(
-          `cld code init --title 'Code von Werkstatt' --owner-type grids.v2_base --owner-id ${WERKSTATT_BASE.id}`,
+          `cld code init --title 'Code von Werkstatt' --owner-type 'grids.v2_base' --owner-id '${WERKSTATT_BASE.id}'`,
         );
         expect(errors).toEqual([]);
       } finally {

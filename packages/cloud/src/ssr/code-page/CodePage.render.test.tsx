@@ -1400,13 +1400,19 @@ test("a resource Code the person may not see reads only the pages Core lets them
   const origin = spyOn(coreLocation, "coreOrigin").mockResolvedValue("http://core.test");
   const network = spyOn(globalThis, "fetch").mockRejectedValue(new Error("No app calls in fixture"));
   const asked: { capability: string; input: unknown }[] = [];
-  let pagesAnswer = true;
-  const invoke = spyOn(capabilityProvider, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema) => {
+  let pagesAnswer: "pages" | "failed" | "stalled" = "pages";
+  let forwarded: AbortSignal | undefined;
+  const invoke = spyOn(capabilityProvider, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema, options) => {
     asked.push({ capability: invocation.capabilityId, input: invocation.input });
     if (invocation.capabilityId === "code.list")
       return { ok: true, data: capabilityResultSchema(schema).parse({ data: { items: [], nextCursor: null } }) };
-    if (invocation.capabilityId === "code.owner.pages" && pagesAnswer)
+    if (invocation.capabilityId === "code.owner.pages" && pagesAnswer === "pages")
       return { ok: true, data: capabilityResultSchema(schema).parse({ data: pages }) };
+    if (invocation.capabilityId === "code.owner.pages" && pagesAnswer === "stalled") {
+      forwarded = options?.signal;
+      // A Core that never answers, even ignoring cancellation, must not hold the page open.
+      return new Promise<never>(() => {});
+    }
     return unavailable;
   });
   const owner = { ref: { type: "demo.item", id: "fixture" }, title: "Fixture" };
@@ -1417,9 +1423,14 @@ test("a resource Code the person may not see reads only the pages Core lets them
     expect(asked.map((call) => call.capability).filter((id) => id.startsWith("code."))).toEqual(["code.list", "code.owner.pages"]);
     expect(asked.find((call) => call.capability === "code.owner.pages")?.input).toEqual({ owner: owner.ref });
     // Without an answer about the pages, the page leaves them out instead of failing.
-    pagesAnswer = false;
+    pagesAnswer = "failed";
     const without = await (await routes.request("http://example.test/code")).json();
     expect(without.state).toEqual({ kind: "no-access", pages: null });
+    // A stalled answer ends at the navigation budget (as in the sidebar): the page renders without the pages.
+    pagesAnswer = "stalled";
+    const stalled = await (await routes.request("http://example.test/code")).json();
+    expect(stalled.state).toEqual({ kind: "no-access", pages: null });
+    expect(forwarded?.aborted).toBe(true);
   } finally {
     invoke.mockRestore();
     catalog.mockRestore();
