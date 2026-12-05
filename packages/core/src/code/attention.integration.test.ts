@@ -10,7 +10,7 @@ import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/te
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAudit } from "../migrate/core/audit";
 import { migrate as migrateAuth } from "../migrate/core/auth";
-import { CODE_RUN_LATEST_INDEX, migrate as migrateCode } from "../migrate/core/code";
+import { buildCodeRunIndexesInBackground, CODE_RUN_LATEST_INDEX, migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
@@ -235,18 +235,26 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     });
   });
 
-  test("the newest-run index is built after the migration, next to run writes, and a second start keeps it", async () => {
+  test("the newest-run index is built after the migrations, never by one, and a second start keeps it", async () => {
     const index = async () =>
       sql<
         { count: number; valid: boolean }[]
       >`SELECT count(*)::int AS count, coalesce(bool_and(i.indisvalid AND i.indisready), false) AS valid
         FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
         WHERE c.relname=${CODE_RUN_LATEST_INDEX.name} AND i.indrelid='code.runs'::regclass`;
-    // The migration returns before the build: it runs in the background (CONCURRENTLY), never in its transaction.
+    await settleBackgroundIndexBuilds(30_000);
+    await sql`DROP INDEX IF EXISTS code.runs_entrypoint_latest`;
+    // A migration never starts the build: later steps change code.runs under table locks, and a build beside them
+    // deadlocks (CI, #5747). Core starts it after its last step.
+    await migrateCode();
+    expect(await settleBackgroundIndexBuilds(30_000)).toBe(true);
+    expect(await index()).toEqual([{ count: 0, valid: false }]);
+    void buildCodeRunIndexesInBackground();
     expect(await settleBackgroundIndexBuilds(30_000)).toBe(true);
     expect(await index()).toEqual([{ count: 1, valid: true }]);
     // A second start finds the valid index and keeps it: no second index, no rebuild.
     await migrateCode();
+    void buildCodeRunIndexesInBackground();
     expect(await settleBackgroundIndexBuilds(30_000)).toBe(true);
     expect(await index()).toEqual([{ count: 1, valid: true }]);
   });

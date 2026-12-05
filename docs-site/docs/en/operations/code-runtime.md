@@ -332,7 +332,7 @@ Core's Code migration adds the partial index `runs_entrypoint_latest` on
 `code.runs(code_id, entrypoint, created_at DESC)` for runs that are neither
 skipped nor cancelled. `code.automation.list` reads each automation's newest
 result through it, one index step per automation, whatever the run history.
-Core builds the index after its migration with `CREATE INDEX CONCURRENTLY`,
+Core builds the index after its last startup migration with `CREATE INDEX CONCURRENTLY`,
 in the background and outside any transaction: startup does not wait for it,
 and run writes go on while it builds. One replica builds it at a time; a build
 another replica runs is left alone. An invalid leftover of an interrupted build

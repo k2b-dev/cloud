@@ -255,6 +255,12 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await migrateCodeRsqlNamespaces(tx);
     await migrateCodeActivity(tx);
   });
-  // After commit and outside any transaction: run writes go on while it builds; startup never waits for it.
-  void buildConcurrentIndexesInBackground([CODE_RUN_LATEST_INDEX], { db, log: logger("core:code"), purpose: "newest run per automation" });
 };
+
+/**
+ * Starts the `code.runs` background index builds. Core calls it after its last startup migration, never from
+ * `migrate`: later steps (code-scheduling, code-live, code-activity, and another `migrate`) change `code.runs` with
+ * table locks, and a build running beside them deadlocks (it waits for their transactions, they wait for its lock).
+ */
+export const buildCodeRunIndexesInBackground = (db: SQL = sql) =>
+  buildConcurrentIndexesInBackground([CODE_RUN_LATEST_INDEX], { db, log: logger("core:code"), purpose: "newest run per automation" });
