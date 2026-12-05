@@ -50,7 +50,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
         class="k2-seg"
         data-k2-part="SegmentedControl"
         data-wide={props.wide ? "" : undefined}
-        aria-label={field ? undefined : props.label}
+        aria-label={field?.label ? undefined : props.label}
         aria-labelledby={field?.label}
       >
         <For each={props.options}>
@@ -82,7 +82,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
       class="k2-seg"
       data-k2-part="SegmentedControl"
       data-wide={props.wide ? "" : undefined}
-      aria-label={field ? undefined : props.label}
+      aria-label={field?.label ? undefined : props.label}
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
     >
