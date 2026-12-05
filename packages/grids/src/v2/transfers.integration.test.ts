@@ -247,7 +247,7 @@ describe("Grids v2 transfers", () => {
       const result = await getTransfer(imported.id, caller);
       if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
       expect(result.data.status).toBe("ready");
-      expect(result.data.checks).toContainEqual({ code: "readable", state: "done", records: 1 });
+      expect(result.data.checks).toContainEqual({ code: "readable", state: "done", tables: 1, records: 1 });
       expect(result.data.checks).toContainEqual({ code: "search", state: "done", done: 1, total: 1 });
       expect(TransferSchema.safeParse(result.data).success).toBe(true);
       const [input] = await sql<
@@ -277,6 +277,46 @@ describe("Grids v2 transfers", () => {
     },
     60_000,
   );
+
+  transferTest("readable counts empty user tables but excludes trash and audit rows from the record count", async () => {
+    const source = await fixture();
+    const author = { id: `account:${anna.id}` };
+    await applySchema(
+      source.base,
+      author,
+      {
+        ...source.base.schema,
+        tables: [...source.base.schema.tables, { name: "empty", label: "Empty", fields: [], rules: {} }],
+      },
+      { expectVersion: source.base.schema.version, backupName: "empty_table" },
+    );
+    const removed = await source.base.insert(author, "sale", { title: "Removed", lines: [] });
+    await source.base.delete(author, "sale", removed, { expectRevision: 0 });
+    const imported = await beginImport(await source.base.store.exportFile());
+    await runTransfer(imported.id, 1, context());
+    const result = await getTransfer(imported.id, caller);
+    if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
+    created.push(result.data.baseId);
+    expect(result.data.status).toBe("ready");
+    expect(result.data.checks).toContainEqual({ code: "readable", state: "done", tables: 2, records: 1 });
+    expect(result.data.checks).toContainEqual({ code: "search", state: "done", done: 1, total: 1 });
+    expect(TransferSchema.safeParse(result.data).success).toBe(true);
+  });
+
+  transferTest("an empty base reports zero checked tables and records", async () => {
+    const made = await createBase({ name: "Empty import source" }, caller);
+    if (!made.ok) throw new Error(made.error.message);
+    created.push(made.data.id);
+    const source = await openBase(made.data.id, caller, "read");
+    if (!source.ok) throw new Error(source.error.message);
+    const imported = await beginImport(await source.data.store.exportFile());
+    await runTransfer(imported.id, 1, context());
+    const result = await getTransfer(imported.id, caller);
+    if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
+    created.push(result.data.baseId);
+    expect(result.data.checks).toContainEqual({ code: "readable", state: "done", tables: 0, records: 0 });
+    expect(result.data.checks).toContainEqual({ code: "search", state: "done", done: 0, total: 0 });
+  });
 
   transferTest("an interrupted upload resumes only at the next part and retries identical bytes safely", async () => {
     const source = await fixture();
@@ -510,7 +550,7 @@ describe("Grids v2 transfers", () => {
       expect(row?.status).toBe("failed");
       expect(row?.error).toBe(kind === "trigger" ? "foreign_triggers" : "sum_mismatch");
       if (kind === "sum") {
-        expect(row?.checks).toContainEqual({ code: "readable", state: "done", records: 1 });
+        expect(row?.checks).toContainEqual({ code: "readable", state: "done", tables: 1, records: 1 });
         expect(row?.checks).toContainEqual({ code: "sum-mismatch", state: "failed", record: "sale/1", field: "total", list: "lines" });
       }
       const [exists] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases WHERE id=${row!.target_base_id}::uuid`;
@@ -576,7 +616,7 @@ describe("Grids v2 transfers", () => {
         if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
         created.push(result.data.baseId);
         expect(result.data.status).toBe("ready");
-        expect(result.data.checks).toContainEqual({ code: "readable", state: "done", records: 2001 });
+        expect(result.data.checks).toContainEqual({ code: "readable", state: "done", tables: 1, records: 2001 });
       } finally {
         observe.mockRestore();
         clock.mockRestore();

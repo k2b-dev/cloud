@@ -120,7 +120,7 @@ export async function runTransfer(id: string, attempt: number, context: Context,
       code === "sum_mismatch" && details?.record && details.field && details.list
         ? [
             { code: "is-base", state: "done" },
-            { code: "readable", state: "done", records: details.records },
+            { code: "readable", state: "done", tables: details.tables, records: details.records },
             { code: "sums", state: "failed" },
             { code: "sum-mismatch", state: "failed", record: details.record, field: details.field, list: details.list },
           ]
@@ -260,10 +260,10 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
       await file.close();
     }
     if (offset !== Number(row.expected_bytes)) throw new GridsDbError("Incomplete upload.", "upload_incomplete");
-    const { records, searchRecords } = await rebuildTransferFile(input, output, Number(row.max_bytes), signal);
+    const { tables, records, searchRecords } = await rebuildTransferFile(input, output, Number(row.max_bytes), signal);
     const checks: TransferCheck[] = [
       { code: "is-base", state: "done" },
-      { code: "readable", state: "done", records },
+      { code: "readable", state: "done", tables, records },
       { code: "sums", state: "done" },
       { code: "search", state: "running", done: 0, total: searchRecords },
     ];
@@ -302,7 +302,7 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
     ]);
     const completed: TransferCheck[] = [
       { code: "is-base", state: "done" },
-      { code: "readable", state: "done", records },
+      { code: "readable", state: "done", tables, records },
       { code: "sums", state: "done" },
       { code: "search", state: "done", done, total: searchRecords },
     ];

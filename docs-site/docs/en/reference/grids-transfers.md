@@ -110,8 +110,9 @@ machine codes; clients supply localized display text.
 
 New import results include these check details:
 
-- `readable.records` counts active records across the base's user tables. It
-  excludes audit entries, trash snapshots and internal tables.
+- `readable.tables` counts the schema's user tables, including empty tables.
+  `readable.records` counts active records across those tables. These counts
+  exclude internal tables, audit entries and trash snapshots.
 - `search` reports `state: "running"`, `done` and `total` while protected search
   indexes are rebuilt. These counters count records in tables with a search
   index. A successful result has `state: "done"` and `done === total`, including
@@ -120,6 +121,11 @@ New import results include these check details:
   the stored sum field and `list` as its source list. The check compares the
   stored sum with a fresh sum of the list values. It includes identifiers,
   never the record's contents. No base is published on a mismatch.
+
+For example, `{ "code": "readable", "state": "done", "tables": 12,
+"records": 3400 }` lets a client say that 12 tables and 3,400 records were
+checked. A base with no user tables reports both counts as zero. Older results
+can have `records` without `tables`; omit the unknown count in that case.
 
 Intermediate search progress is published at most once per second and at most
 100 times per attempt, at integer percentage boundaries. The initial and final
@@ -150,6 +156,24 @@ uses `sum_mismatch` instead of `import`; incomplete uploaded chunks use
 `upload_incomplete` instead of `import`. Other recognized codes keep their
 spelling. Unknown historical errors are returned as `transfer_failed`;
 exception messages are never returned in `error`.
+
+Check codes identify the check; `state: "failed"` marks a refused check. The
+transfer's top-level `error` supplies its stable failure reason. Job failures
+such as storage outages or a stopped rebuild need not mean that the file
+failed validation: completed checks stay completed, and an interrupted rebuild
+removes unfinished checks rather than declare the file invalid.
+
+| Check code | Meaning |
+| --- | --- |
+| `is-base` | The file is being checked as a Grids base. |
+| `readable` | The user tables and active records were read; counts describe the checked file. |
+| `sums` | Stored list sums were compared with a fresh recount. |
+| `search` | Protected search indexes are being rebuilt, with `done` and `total`. |
+| `sum-mismatch` | A failed list-sum check; `error` is `sum_mismatch` and identifiers name the location. |
+| `foreign-triggers` | A failed executable-schema check; `error` is `foreign_triggers`. |
+
+Clients translate these codes and the error enum themselves. They must not
+parse diagnostic text or infer a new error code from a failed check's name.
 
 | Status | Next action |
 | --- | --- |

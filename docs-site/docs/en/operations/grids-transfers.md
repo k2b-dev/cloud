@@ -10,9 +10,11 @@ updated: 2026-12-05
 
 # Monitor Grids transfers
 
-Transfer clients can read active record counts and search progress from the
-import checks. Retained jobs from earlier versions may have no counters;
-display an unknown count rather than zero.
+Transfer clients can read user-table and active record counts and search
+progress from the import checks. `readable.tables` includes empty user tables;
+internal tables, audit entries and trash snapshots are excluded from the
+counts. Retained jobs may have no counters, or a record count without a table
+count; display an unknown count rather than zero.
 
 Failure codes are a finite enum. A mismatched stored list sum reports
 `sum_mismatch`, and missing or inconsistent upload chunks report
