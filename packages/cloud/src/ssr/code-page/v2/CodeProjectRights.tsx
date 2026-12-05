@@ -7,12 +7,12 @@ import type { CloudResourceRef } from "../../../contracts/capabilities";
 import type { CodeVersionReadModel } from "../../../contracts/code-read-model";
 import { switchOnReady } from "../CodeActivation";
 import { CodeRefusalNotice } from "../CodeRefusalNotice";
-import { CodeSecretsList } from "../CodeSecrets";
 import type { CodePageData, CodePageReady, CodePageTarget, CodePageVersion } from "../data";
 import { personal, withQuery } from "../page-kit";
 import { codeOperationText, codeTargetName } from "../targets";
 import type { CodeProjectText } from "./CodeProject";
 import { codeRoutes } from "./CodeProjectRoutes";
+import { CodeSecretsList } from "./CodeProjectSecrets";
 import { copyText } from "./parts";
 import { type CodeRightsMessages, codeRightsMessages } from "./rights-messages";
 
