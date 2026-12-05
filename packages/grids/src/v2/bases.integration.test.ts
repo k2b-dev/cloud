@@ -168,7 +168,7 @@ describe("Grids v2 base directory", () => {
     expect(peek.ok ? 200 : peek.error.status).toBe(404);
   });
 
-  baseTest("invoice templates publish only when all ordinary writes exist, with no SQL per example", async () => {
+  baseTest("invoice templates publish only when all ordinary example writes exist", async () => {
     const insert = GridsBase.prototype.insert;
     let reservations = 0;
     const installing = spyOn(GridsBase.prototype, "insert").mockImplementation(async function (this: GridsBase, actor, table, values) {
@@ -192,21 +192,21 @@ describe("Grids v2 base directory", () => {
     } finally {
       installing.mockRestore();
     }
+  });
 
+  baseTest.each([
+    [false, 36],
+    [true, 37],
+  ] as const)("invoice template examples=%s uses %s PostgreSQL statements", async (examples, budget) => {
     const meter = await meterSql();
     try {
-      const counts: number[] = [];
-      for (const examples of [false, true]) {
-        const statements = await meter.during(async () => {
-          const result = await createBase({ name: "Statement pin", template: "rechnungen", examples }, anna.caller);
-          if (!result.ok) throw new Error(result.error.message);
-          created.push(result.data.id);
-        });
-        counts.push(statements.length);
-      }
-      console.info("template PostgreSQL statements (without/with examples)", counts);
+      const statements = await meter.during(async () => {
+        const result = await createBase({ name: "Statement pin", template: "rechnungen", examples }, anna.caller);
+        if (!result.ok) throw new Error(result.error.message);
+        created.push(result.data.id);
+      });
       // Only the final response's people read may differ; installation itself never reaches PostgreSQL per row.
-      expect(counts).toEqual([36, 37]);
+      expect(statements).toHaveLength(budget);
     } finally {
       await meter.close();
     }
@@ -216,18 +216,57 @@ describe("Grids v2 base directory", () => {
     let target: string | undefined;
     const insert = spyOn(GridsBase.prototype, "insert").mockImplementation(async function (this: GridsBase) {
       target = this.store.name;
-      throw new GridsDbError("interrupted installation", "unavailable");
+      throw new GridsDbError("private record and schema contents", "schema");
     });
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const result = await createBase({ name: "Failed invoice template", template: "rechnungen", examples: true }, anna.caller);
-      expect(result.ok ? 200 : result.error.status).toBe(503);
+      expect(result).toMatchObject({ ok: false, error: { status: 503, message: "The base could not be created. Try again." } });
       expect(target).toBeDefined();
+      expect(warning.mock.calls.filter(([source]) => source === "[grids:v2-create]")).toHaveLength(1);
+      expect(warning).toHaveBeenCalledWith("[grids:v2-create]", "Base creation failed", {
+        baseId: target,
+        phase: "template_installation",
+        code: "schema",
+        cause: "schema",
+      });
       expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${target!}::uuid`).toHaveLength(0);
       expect(await sql`SELECT base_id FROM grids.v2_base_access WHERE base_id = ${target!}::uuid`).toHaveLength(0);
       const host = new PlatformHost(async () => 1_048_576);
       await expect(GridsBase.open(await host.open(target!), frozenClock())).rejects.toBeInstanceOf(GridsDbError);
     } finally {
       insert.mockRestore();
+      warning.mockRestore();
+    }
+  });
+
+  baseTest("a template storage timeout logs its original cause once and keeps the generic refusal", async () => {
+    const deadline = new AbortController();
+    let target: string | undefined;
+    const original = GridsBase.prototype.insert;
+    const writing = spyOn(GridsBase.prototype, "insert").mockImplementation(async function (this: GridsBase, ...args) {
+      target = this.store.name;
+      deadline.abort(new DOMException("Installation deadline", "TimeoutError"));
+      return original.call(this, ...args);
+    });
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const result = await createBase({ name: "Timed out template", template: "rechnungen", examples: true }, anna.caller, {
+        signal: deadline.signal,
+      });
+      expect(result).toMatchObject({ ok: false, error: { status: 503, message: "The base could not be created. Try again." } });
+      expect(target).toBeDefined();
+      expect(warning.mock.calls.filter(([source]) => source === "[grids:v2-create]")).toHaveLength(1);
+      expect(warning).toHaveBeenCalledWith("[grids:v2-create]", "Base creation failed", {
+        baseId: target,
+        phase: "template_installation",
+        code: "unavailable",
+        cause: "rsql_timeout",
+      });
+      expect(await sql`SELECT id FROM grids.v2_bases WHERE id=${target!}::uuid`).toHaveLength(0);
+    } finally {
+      writing.mockRestore();
+      warning.mockRestore();
     }
   });
 

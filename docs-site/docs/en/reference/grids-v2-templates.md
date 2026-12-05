@@ -5,7 +5,7 @@ section: Reference
 order: 551
 description: Create a Grids v2 base from a typed template, with optional example records.
 tags: [grids, templates]
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # Grids v2 base templates
@@ -33,6 +33,13 @@ returns 503 and removes its unpublished base. If the account may no longer
 create bases when installation is published, the call returns 403 and removes
 the base. Template changes apply to new bases; existing bases keep their
 configuration and records.
+
+Grids errors mapped to the generic 503 response emit one `grids:v2-create`
+warning for operators with the base ID, stable error code and cause, and
+the phase: `initialization` (namespace and schema), `template_installation`
+or `publication`. Known storage causes such as `rsql_timeout` remain visible;
+other failures use their Grids code. Free-form error messages, base names and
+record contents are excluded from this warning.
 
 ## Invoice template
 

@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.81.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.80.0...npm-cloud-v0.81.0) (2026-12-05)
+
+
+### Features
+
+* **cloud:** allow platform-pinned stdlib in Code ([#5606](https://github.com/k2b-dev/cloud/issues/5606)) ([76f7d57](https://github.com/k2b-dev/cloud/commit/76f7d5713007556d14296fe528fa200145db8503))
+* **cloud:** fixtures press context shortcuts through browser/testing ([#5552](https://github.com/k2b-dev/cloud/issues/5552)) ([114d3f7](https://github.com/k2b-dev/cloud/commit/114d3f73380154ad112a329b5f63bd1d07f9e519))
+* **cloud:** generate FileRefs from text through Core ([#5616](https://github.com/k2b-dev/cloud/issues/5616)) ([95d2f79](https://github.com/k2b-dev/cloud/commit/95d2f79556c52023bfef4b73f8c347edac5c3b06))
+* **cloud:** let index builds share one lock across tables, so Mail starts without waiting for them ([#5541](https://github.com/k2b-dev/cloud/issues/5541)) ([b4c4616](https://github.com/k2b-dev/cloud/commit/b4c461668fd20b7e8ff0d7eebb9c7e7226d06e79))
+* **cloud:** list Code pages for an owner resource ([#5594](https://github.com/k2b-dev/cloud/issues/5594)) ([533dc21](https://github.com/k2b-dev/cloud/commit/533dc21a0d58b998968b859871815b63e81617c5))
+* **grids:** a v2 base answers read-only SQL over read views of its tables ([#5663](https://github.com/k2b-dev/cloud/issues/5663)) ([f7c859f](https://github.com/k2b-dev/cloud/commit/f7c859fa1f833718cefc18e46e4cc6be4b81cca6))
+* **grids:** enable FTS protection and finish committed erasures ([#5523](https://github.com/k2b-dev/cloud/issues/5523)) ([54c0ba9](https://github.com/k2b-dev/cloud/commit/54c0ba9d7586b44324a9f2c82e1cfedbfa9e1967))
+* **stdlib:** isComposingKey keeps Enter from submitting during an input method's composition ([#5536](https://github.com/k2b-dev/cloud/issues/5536)) ([f5a9981](https://github.com/k2b-dev/cloud/commit/f5a99812bd6339b90f76f127bd76741bfcf30f40))
+* **ui:** an Inline can wrap, so the people picker keeps its add button inside a narrow field ([#5550](https://github.com/k2b-dev/cloud/issues/5550)) ([dcdaa14](https://github.com/k2b-dev/cloud/commit/dcdaa148ce5df968bac1f30a1ac628006d01ddf8))
+* **ui:** on the phone, a page's one "…" stands in the shell's bar and opens the head's own menu ([#5638](https://github.com/k2b-dev/cloud/issues/5638)) ([dc0edc7](https://github.com/k2b-dev/cloud/commit/dc0edc7bc2b5b86086eb2da2e1c1529bfdb80a4f))
+* **ui:** popups register their custom properties in the page head, so WebKit restyles a page once after its islands mount ([#5677](https://github.com/k2b-dev/cloud/issues/5677)) ([4a2f2c6](https://github.com/k2b-dev/cloud/commit/4a2f2c676d81668e9bf000f3b83aa1f78179d64c))
+* **ui:** toasts, floating bars and the search dialog sit on whole pixels, and the layout measurement reports boxes that do not ([#5611](https://github.com/k2b-dev/cloud/issues/5611)) ([ed973bf](https://github.com/k2b-dev/cloud/commit/ed973bff127d3613a82189680b5a35e7e8242be7))
+* **ui:** v2 shortcuts show as keycaps, also at a menu entry's end ([#4220](https://github.com/k2b-dev/cloud/issues/4220)) ([058baf6](https://github.com/k2b-dev/cloud/commit/058baf689e3763fd05c692359b9c9231bd699d3c))
+* **ui:** v2 VisuallyHidden holds words for assistive technology only ([#5535](https://github.com/k2b-dev/cloud/issues/5535)) ([35b18e5](https://github.com/k2b-dev/cloud/commit/35b18e54025e3c1a40325ece42654da7167d0ed2))
+
+
+### Bug Fixes
+
+* **cloud:** a link between a v1 and a v2 page loads the document instead of swapping ([#5585](https://github.com/k2b-dev/cloud/issues/5585)) ([a1f0870](https://github.com/k2b-dev/cloud/commit/a1f0870e559ee7aa361b53372a7e67201aa21844))
+* **cloud:** a page without notification permission no longer asks the push service on load ([#5631](https://github.com/k2b-dev/cloud/issues/5631)) ([9aab511](https://github.com/k2b-dev/cloud/commit/9aab511e3acbf10db5fca7ec2a775accf3370c42))
+* **cloud:** await fallback reports in page-swap tests ([#5630](https://github.com/k2b-dev/cloud/issues/5630)) ([c14f045](https://github.com/k2b-dev/cloud/commit/c14f045d2a760d205d1b8b24514321e6339632bd))
+* **cloud:** report the phase of a timed-out Code check ([#5639](https://github.com/k2b-dev/cloud/issues/5639)) ([f36a570](https://github.com/k2b-dev/cloud/commit/f36a570a3345f46d3968654e649254f69b2d69bb))
+* **cloud:** retry transient background index failures ([#5528](https://github.com/k2b-dev/cloud/issues/5528)) ([30116f1](https://github.com/k2b-dev/cloud/commit/30116f173095f3a8ca0cfdf65e6ee8f3b659bce3))
+* **cloud:** SQL measurements wait for earlier log writes and count their own ([#5586](https://github.com/k2b-dev/cloud/issues/5586)) ([42dffae](https://github.com/k2b-dev/cloud/commit/42dffae064b076e4ddd01ab1f8434a07c23e184d))
+* **cloud:** the approval card makes no memo outside an owner when a press answers or opens the proposal ([#5587](https://github.com/k2b-dev/cloud/issues/5587)) ([afc3d3a](https://github.com/k2b-dev/cloud/commit/afc3d3a9f3688521d2e481adae2dd091c266013e))
+* **ui:** a hosted workspace hands its menu button and search to the host's bar exactly where that bar shows ([#5617](https://github.com/k2b-dev/cloud/issues/5617)) ([5ea8dc2](https://github.com/k2b-dev/cloud/commit/5ea8dc256b217919e8b45286df727fc600ad558d))
+* **ui:** every app's browser test fails on a memo made outside an owner ([#5480](https://github.com/k2b-dev/cloud/issues/5480)) ([8db0574](https://github.com/k2b-dev/cloud/commit/8db0574a8af85fb19fd56a170829d6c38a3d162b))
+
+
+### Performance Improvements
+
+* **cloud:** stylesheets ship without vendor copies of :is() rules that never apply ([#5648](https://github.com/k2b-dev/cloud/issues/5648)) ([71ca354](https://github.com/k2b-dev/cloud/commit/71ca354a8b1fc6829a71281f74b9283481b650ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ssr bumped from 0.24.0 to 0.24.1
+    * @k2b/ui bumped from 0.68.0 to 0.69.0
+    * @k2b/stdlib bumped from 0.38.0 to 0.39.0
+    * @k2b/editor bumped from 0.17.0 to 0.18.0
+
 ## [0.80.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.79.0...npm-cloud-v0.80.0) (2026-12-04)
 
 

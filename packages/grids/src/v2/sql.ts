@@ -654,6 +654,16 @@ export async function listSaved(baseId: string, caller: BaseCaller, after = 0): 
   return ok(pageOf(rows.map(savedOf), rows[0]?.total ?? after, after));
 }
 
+/** One of the person's saved queries in the base, wherever it stands in their list; another person's is not found. */
+export async function getSaved(baseId: string, id: string, caller: BaseCaller): Promise<Result<SavedSql>> {
+  const owner = await member(baseId, caller);
+  if (!owner.ok) return owner;
+  const [row] = await sql<SavedRow[]>`
+    SELECT id::text, name, sql, rows, updated_at FROM grids.v2_sql_saved
+    WHERE id = ${id}::uuid AND base_id = ${baseId}::uuid AND owner = ${owner.data}`;
+  return row ? ok(savedOf(row)) : fail(err.notFound("Saved query"));
+}
+
 export type SavedInput = { name: string; sql: string; rows?: number | null };
 
 const savedIssue = (input: Partial<SavedInput>) =>

@@ -5,7 +5,7 @@ section: Reference
 order: 547
 description: Recover deleted drafts and bases, and check holds before removal from trash.
 tags: [grids, sqlite, trash, retention]
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 # Grids v2 trash contract
@@ -175,10 +175,13 @@ base lock, using `checkHoldAdmission(baseId, tx, table?)`; refusal returns
 `PURGE_IN_PROGRESS` (409), so a rejected Hold has not taken effect. The
 table check conservatively includes unresolved intents of older incarnations
 with that name. Repeating the same record revision resumes the intent without
-a second audit, but checks the current guard again before removing a saved
-snapshot. An unavailable guard preserves it. If an earlier rsql commit already
-removed the snapshot, retry only records completion; no further content is
-removed. Completed retries return success in the same generation.
+a second authorization audit, but checks the current guard again before removing
+a saved snapshot. A policy or Hold refusal (409) cancels the intent and appends
+a `denied` audit event with the reason and deletion UUID in the same transaction;
+an audit failure rolls back cancellation. An unavailable guard preserves the
+intent for retry. If an earlier rsql commit already removed the snapshot,
+retry only records completion; no further content is removed. Completed
+retries return success in the same generation.
 
 At startup, Grids binds the record-retention decision through
 `installRecordPurgeGuard` and the schema Hold decision through
