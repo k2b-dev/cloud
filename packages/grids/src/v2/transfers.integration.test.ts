@@ -1082,6 +1082,79 @@ describe("Grids v2 transfers", () => {
       expect((await retryTransfer(newer, caller)).ok).toBe(true);
     });
 
+    for (const count of [1, 8])
+      transferTest(`reclaiming ${count} files has the same fixed SQL cost`, async () => {
+        await budget(count * TRANSFER_CHUNK_BYTES);
+        const files: string[] = [];
+        for (let n = 0; n < 2 * count; n++) files.push(await retained());
+        const meter = await meterSql();
+        try {
+          const statements = await meter.during(async () => {
+            expect((await start(caller, count * TRANSFER_CHUNK_BYTES)).ok).toBe(true);
+          });
+          expect(statements).toHaveLength(20);
+          expect(statements.filter((statement) => statement.startsWith("UPDATE grids.v2_transfers"))).toHaveLength(1);
+          expect(statements.filter((statement) => statement.startsWith("DELETE FROM grids.v2_transfer_chunks"))).toHaveLength(1);
+          for (const id of files.slice(0, count)) {
+            expect((await loadTransfer(id))?.status).toBe("expired");
+            expect(await parts(id)).toHaveLength(0);
+          }
+          for (const id of files.slice(count)) {
+            expect((await loadTransfer(id))?.status).toBe("cancelled");
+            expect(await parts(id)).toHaveLength(1);
+          }
+        } finally {
+          await meter.close();
+        }
+      });
+
+    transferTest("reclamation does not lock a newer file outside the needed prefix", async () => {
+      const oldest = await retained();
+      const newer = await retained();
+      await sql`UPDATE grids.v2_transfers SET created_at='2020-01-01T00:00:00Z' WHERE id=${oldest}::uuid`;
+      await sql`UPDATE grids.v2_transfers SET created_at='2020-01-02T00:00:00Z' WHERE id=${newer}::uuid`;
+      let creation: ReturnType<typeof start> | undefined;
+      try {
+        await sql.begin(async (tx) => {
+          const [lock] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid FROM grids.v2_transfers
+            WHERE id=${newer}::uuid FOR UPDATE`;
+          if (!lock) throw new Error("Missing prefix lock fixture");
+          let settled = false;
+          creation = start().finally(() => {
+            settled = true;
+          });
+          const deadline = AbortSignal.timeout(10_000);
+          while (!settled) {
+            deadline.throwIfAborted();
+            const [waiting] = await sql<{ blocked: boolean }[]>`SELECT EXISTS(
+              SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE '%FOR UPDATE%'
+            ) AS blocked`;
+            expect(waiting?.blocked).toBe(false);
+            if (!settled) await Bun.sleep(20);
+          }
+          expect((await creation).ok).toBe(true);
+        });
+      } finally {
+        await creation;
+      }
+      expect((await loadTransfer(oldest))?.status).toBe("expired");
+      expect((await loadTransfer(newer))?.status).toBe("cancelled");
+      expect(await parts(newer)).toHaveLength(1);
+    });
+
+    transferTest("a new export returns 429 without reclaiming cancelled files", async () => {
+      const source = await fixture();
+      const files = [await retained(), await retained()];
+      const before = await Promise.all(files.map((id) => loadTransfer(id)));
+      expect(await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller)).toMatchObject({
+        ok: false,
+        error: { code: "TRANSFER_BUSY", status: 429 },
+      });
+      expect(await Promise.all(files.map((id) => loadTransfer(id)))).toEqual(before);
+      for (const id of files) expect(await parts(id)).toHaveLength(1);
+    });
+
     transferTest("a failed file expires while a running job and another person's cancelled file stay intact", async () => {
       const failed = await retained();
       expect((await retryTransfer(failed, caller)).ok).toBe(true);
@@ -1123,20 +1196,29 @@ describe("Grids v2 transfers", () => {
       expect((await loadTransfer(active.data.id))?.status).toBe("uploading");
     });
 
-    transferTest("concurrent starts reclaim each file once and cannot overcommit the owner's budget", async () => {
-      const old = [await retained(), await retained()];
-      const starts = await Promise.all([start(), start(), start()]);
-      expect(starts.filter((result) => result.ok)).toHaveLength(2);
+    transferTest("concurrent starts respect storage even while an open slot remains", async () => {
+      await budget(2 * TRANSFER_CHUNK_BYTES);
+      const source = await fixture();
+      const exported = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+      if (!exported.ok) throw new Error(exported.error.message);
+      await runTransfer(exported.data.id, 1, context());
+      expect((await loadTransfer(exported.data.id))?.status).toBe("ready");
+      expect(Number((await loadTransfer(exported.data.id))?.reserved_bytes)).toBe(TRANSFER_CHUNK_BYTES);
+      const old = [await retained(), await retained(), await retained()];
+      const starts = await Promise.all([start(caller, 2 * TRANSFER_CHUNK_BYTES), start(caller, 2 * TRANSFER_CHUNK_BYTES)]);
+      expect(starts.filter((result) => result.ok)).toHaveLength(1);
       expect(starts.find((result) => !result.ok)).toMatchObject({ ok: false, error: { code: "TRANSFER_BUSY", status: 429 } });
-      for (const id of old) {
+      for (const id of old.slice(0, 2)) {
         expect((await loadTransfer(id))?.status).toBe("expired");
         expect(Number((await loadTransfer(id))?.reserved_bytes)).toBe(0);
         expect(await parts(id)).toHaveLength(0);
       }
+      expect((await loadTransfer(old[2]!))?.status).toBe("cancelled");
+      expect(await parts(old[2]!)).toHaveLength(1);
       const [usage] = await sql`SELECT sum(reserved_bytes)::int AS bytes,
         count(*) FILTER(WHERE status IN ('uploading','queued','running'))::int AS open
         FROM grids.v2_transfers WHERE owner=${`account:${anna.id}`} AND status<>'expired'`;
-      expect(usage).toEqual({ bytes: 2 * TRANSFER_CHUNK_BYTES, open: 2 });
+      expect(usage).toEqual({ bytes: 4 * TRANSFER_CHUNK_BYTES, open: 1 });
     });
   });
 

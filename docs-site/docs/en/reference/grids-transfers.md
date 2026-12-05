@@ -208,13 +208,17 @@ Ready exports reduce their reservation to their actual stored bytes in the
 same update that marks them ready. Each reservation has a minimum of 1 MiB
 to bound small artifacts too. Failed and cancelled files keep their reservation
 until expiry; successful imports release it immediately. A new import start can
-expire the oldest failed or cancelled transfers of the same person early when
-their space is needed. Retrying an export
-reserves its full source quota again and returns 429 if the owner budget cannot
-cover it. Replaying a creation request key needs no RSQL request. A source quota larger
-than the entire two-base budget returns 413. Exceeding the remaining storage
-or open-slot budget returns 429 with
-`TRANSFER_BUSY`. Finish or retry existing work, or wait for file expiry.
+expire the oldest failed or cancelled transfers of the same principal early
+when their space is needed, only when that frees enough space; otherwise
+nothing expires. Retrying an export reserves its full source quota again and
+returns 429 if the owner budget cannot cover it. Starting an export does not
+expire retained files early. Replaying a creation request key needs no RSQL
+request. A source quota larger than the entire two-base budget returns 413.
+A new import returns 429 with `TRANSFER_BUSY` when both open slots are occupied
+or when its reservation still would not fit after reclaiming all of the
+principal's failed or cancelled transfers. For export starts and retries,
+exceeding the remaining storage or open-slot budget returns the same 429.
+Finish existing work, retry a failed or cancelled transfer, or wait for file expiry.
 
 ## Operate transfer jobs
 
