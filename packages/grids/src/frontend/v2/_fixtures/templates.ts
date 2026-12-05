@@ -1,12 +1,7 @@
 import { type TemplateSummary, templateSummaries } from "../../../v2/templates/summaries";
 
-/**
- * The six templates of the mockup cloud-dev/grids-v2-templates-board v5, for render and browser tests: the invoices as
- * the server has them, the other five as the mockup names them until they exist.
- */
-export const templatesFixture: readonly TemplateSummary[] = [
-  // the template that exists, as the server offers it in German
-  ...templateSummaries("de"),
+/** The templates of the mockup cloud-dev/grids-v2-templates-board v5 as it names them, until the server has them. */
+const mockupOnly: readonly TemplateSummary[] = [
   {
     id: "inventar",
     title: "Inventar",
@@ -79,4 +74,13 @@ export const templatesFixture: readonly TemplateSummary[] = [
       { table: "Aktivitäten", count: 60 },
     ],
   },
+];
+
+/**
+ * The templates for render and browser tests: those the server has, as it offers them in German, then the mockup's
+ * others it does not have yet.
+ */
+export const templatesFixture: readonly TemplateSummary[] = [
+  ...templateSummaries("de"),
+  ...mockupOnly.filter((mockup) => !templateSummaries("de").some((template) => template.id === mockup.id)),
 ];

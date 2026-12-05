@@ -12,6 +12,10 @@ afterAll(stop);
 
 const words = (text: string | null) => (text ?? "").replace(/\s+/g, " ").trim();
 
+/** The option colours of "Art" (the field's `colors`): Annahme blue, Reparatur emerald, Abholung amber, Lieferung violet. */
+const KINDS = { Annahme: "#2563eb", Reparatur: "#047857", Abholung: "#b45309", Lieferung: "#7c3aed" };
+const rgb = (hex: string) => `rgb(${[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(", ")})`;
+
 describe("a real table's views", () => {
   for (const view of [wide, phone])
     for (const variant of ["plain", "worst"] as const)
@@ -51,13 +55,71 @@ describe("a real table's views", () => {
           expect(words(await entry.innerText())).toContain("Mia Lindqvist · Jonas");
           expect(await tab.locator(".gc-week a[href^='/app/grids/v2/werkstatt/termine/']").count()).toBe(8);
           expect(words(await tab.getByRole("group", { name: "Farben" }).innerText())).toBe("Annahme Reparatur Abholung Lieferung");
+          // each kind stands in its option's own colour, in the legend and on its entries (1 Annahme, 2 Abholung, 3 Reparatur)
+          const legend = await tab
+            .getByRole("group", { name: "Farben" })
+            .locator("i")
+            .evaluateAll((all) => all.map((mark) => getComputedStyle(mark).backgroundColor));
+          expect(legend).toEqual(Object.values(KINDS).map(rgb));
+          const accents: string[] = [];
+          for (const id of [1, 2, 3])
+            accents.push(
+              await tab.locator(`.gc-week a[href='/app/grids/v2/werkstatt/termine/${id}']`).evaluate((link) => {
+                const own =
+                  link.closest("[style*='--k2b-calendar-accent']") ?? link.querySelector("[style*='--k2b-calendar-accent']") ?? link;
+                return getComputedStyle(own).getPropertyValue("--k2b-calendar-accent").trim().toLowerCase();
+              }),
+            );
+          expect(accents).toEqual([KINDS.Annahme, KINDS.Abholung, KINDS.Reparatur]);
         } else {
           await tab.locator(".gc-agenda .gc-row").first().waitFor();
           expect(await tab.locator(".gc-agenda .gc-row").count()).toBe(8);
+          // the agenda's dots: the same colours, in time order (Annahme, Abholung, Reparatur)
+          const dots = await tab
+            .locator(".gc-agenda .gc-row .gc-dot")
+            .evaluateAll((all) => all.slice(0, 3).map((dot) => getComputedStyle(dot).backgroundColor));
+          expect(dots).toEqual([KINDS.Annahme, KINDS.Abholung, KINDS.Reparatur].map(rgb));
         }
         await shoot(tab, `grids-v2-view-calendar-light-${view.name}`);
         await expectClean(tab);
         expect(await axeViolations(tab, "[data-k2-workspace]")).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
+  for (const view of [wide, phone])
+    test(`a calendar of loans names each by the item it lends, and by its own number when the item is unknown (${view.name})`, async () => {
+      const { context, tab, errors } = await open(view, "/app/grids/v2/werkstatt/ausleihen/view-calendar?variant=loans");
+      try {
+        const loans = "/app/grids/v2/werkstatt/ausleihen";
+        if (view === wide) {
+          await tab.locator(`.gc-week a[href='${loans}/1']`).waitFor();
+          await shoot(tab, "grids-v2-view-calendar-loans-light-1440");
+          // the entry's words and its link's name both begin with the item, never with the loan's number
+          for (const [id, title] of [
+            [1, "Akkuschrauber"],
+            [2, "Lastenrad"],
+            [3, "Beamer"],
+            [4, "#4"],
+          ] as const) {
+            const entry = tab.locator(`.gc-week a[href='${loans}/${id}']`);
+            expect(words(await entry.innerText()).startsWith(title)).toBe(true);
+            expect(await tab.getByRole("link", { name: new RegExp(`^${title}`) }).getAttribute("href")).toBe(`${loans}/${id}`);
+          }
+        } else {
+          await tab.locator(".gc-agenda .gc-row").first().waitFor();
+          await shoot(tab, "grids-v2-view-calendar-loans-light-390");
+          const rows = await tab.locator(".gc-agenda .gc-row").allInnerTexts();
+          expect(rows.map((row) => ["Akkuschrauber", "Lastenrad", "Beamer", "#4"].find((title) => words(row).includes(title)))).toEqual([
+            "Akkuschrauber",
+            "Lastenrad",
+            "Beamer",
+            "#4",
+          ]);
+        }
+        await expectClean(tab);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

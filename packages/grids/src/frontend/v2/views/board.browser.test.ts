@@ -167,6 +167,65 @@ describe("a board of tiles", () => {
       }
     }, 90_000);
 
+  // the option's own colour (the field's `colors`, light) in the column's head, the phone's strip and the card's menu;
+  // an option without one is grey: open plain, in work blue, in review amber, done emerald, blocked red
+  const DOTS = {
+    Offen: "rgb(113, 113, 122)",
+    "In Arbeit": "rgb(37, 99, 235)",
+    Prüfung: "rgb(180, 83, 9)",
+    Erledigt: "rgb(4, 120, 87)",
+    Blockiert: "rgb(220, 38, 38)",
+  };
+
+  test("each column's dot is its option's own colour, in the head, the phone's strip and the card's menu", async () => {
+    const engine = await boardEngine("aufgaben");
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(view, "/app/grids/v2/projekte/aufgaben/view-board", (tab) =>
+        serveBoard(tab, engine, "aufgaben"),
+      );
+      try {
+        await tab.locator(".gb-card").first().waitFor();
+        await settled(tab);
+        const heads = await tab
+          .locator(".gb-col")
+          .evaluateAll((all) =>
+            all.map((col) => [col.getAttribute("aria-label"), getComputedStyle(col.querySelector(".gb-colh .gb-dot")!).backgroundColor]),
+          );
+        expect(Object.fromEntries(heads)).toEqual(DOTS);
+        if (view === phone) {
+          const strip = await tab
+            .locator(".gb-strip [role=tab]")
+            .evaluateAll((all) =>
+              all.map((chip) => [chip.getAttribute("title"), getComputedStyle(chip.querySelector(".gb-dot")!).backgroundColor]),
+            );
+          expect(Object.fromEntries(strip)).toEqual(DOTS);
+        } else {
+          const link = tab.getByRole("link", { name: "Navigation umbauen", exact: true });
+          if (browserName === "webkit") await link.click({ button: "right" });
+          else {
+            await link.focus();
+            await tab.keyboard.press("Shift+F10");
+          }
+          await tab.getByRole("menuitemradio", { name: /Prüfung/ }).waitFor();
+          await settled(tab);
+          const items = await tab
+            .getByRole("menuitemradio")
+            .evaluateAll((all) =>
+              all.map((item) => [
+                item.querySelector(".k2-mi-label, [data-part=label]")?.textContent?.trim() ?? item.textContent?.replace(/\d+/g, "").trim(),
+                item.querySelector(".k2-mi-dot") ? getComputedStyle(item.querySelector(".k2-mi-dot")!).backgroundColor : null,
+              ]),
+            );
+          expect(Object.fromEntries(items)).toEqual(DOTS);
+          await tab.keyboard.press("Escape");
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
   test("a dragged card changes its record at the revision it was read with, and stands in its new column", async () => {
     const engine = await boardEngine("aufgaben");
     const calls: { path: string; body: unknown }[] = [];
