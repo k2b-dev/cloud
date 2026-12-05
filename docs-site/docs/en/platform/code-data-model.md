@@ -177,6 +177,7 @@ check current permissions in Core's Code service.
 | `core.code.list` | Optional `owner`, `cursor`, `limit` (1–20) | Visible Code items with `permission` and `nextCursor` |
 | `core.code.read` | `codeId` | `code` (including database bytes, limit and availability) and `permission` |
 | `core.code.owner.pages` | `owner: { type, id }` resource ref | At most 50 member pages from the active checked version, with current Code and owner access, plus `hasMore`; see [owner-page navigation](/en/docs/platform/code-page#list-a-resources-code-pages) |
+| `core.code.owner.account` | `owner: { type, id }` resource ref | One account identity or `null`, requiring current Manage on the owner; target grants remain the target app's responsibility. See [Code account lookup](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account). |
 | `core.code.version.read` | `codeId`, `versionId`, optional `content`, `offset`, `length` | Version metadata and optional text chunk |
 | `core.code.run.list` | `codeId`, optional `cursor`, `limit` (1–50) | Run metadata and `nextCursor` |
 | `core.code.run.read` | `codeId`, `runId`, optional numeric `cursor`, `content`, `offset`, `length` | Run metadata; editor-only `contents` |
