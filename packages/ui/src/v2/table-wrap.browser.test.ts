@@ -8,8 +8,9 @@ import type {} from "../../test/v2-table-wrap.client";
 
 // `Table` column `wrap` breaks between words and is never cut (test/v2-table-wrap.client.tsx): a long note shows every
 // word on as many lines as it needs, one word wider than the column breaks inside it and stays in the column, and the
-// other cells stay on the first line. Before, the column stopped at three lines and cut the rest.
-// `TABLE_WRAP_SHOTS=<dir>` keeps pictures at 1440 and 390, before (the three-line cut) and after.
+// other cells stay on the first line. Without a `rest` column the note takes the rest of the row, so at 1440 it needs
+// few lines and the amount stands at the end. Before, the column kept its 160 px beside an empty rest, stopped at three
+// lines and cut the rest. `TABLE_WRAP_SHOTS=<dir>` keeps pictures at 1440 and 390, before and after.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
@@ -89,16 +90,43 @@ for (const width of [1440, 390])
     try {
       await open(page);
       const [long, word, short] = await notes(page);
-      // the long note takes more than the three lines the column used to stop at, and every word shows
-      expect(long!.lines).toBeGreaterThan(3);
+      const wide = width >= 1024;
+      // wide, the note takes the free width of the row and needs few lines; narrow, it takes more than the three lines the
+      // column used to stop at; every word shows
+      if (wide) expect(long!.lines).toBeLessThanOrEqual(3);
+      else expect(long!.lines).toBeGreaterThan(3);
       expect(long).toMatchObject({ broken: [], outside: false, hidden: false, inRow: true, firstLine: true });
       // one word wider than the column breaks inside it and stays in the column
-      expect(word!.lines).toBeGreaterThan(1);
+      if (wide) expect(word!.lines).toBe(1);
+      else expect(word!.lines).toBeGreaterThan(1);
       expect(word).toMatchObject({ outside: false, hidden: false, inRow: true, firstLine: true });
       expect(short).toMatchObject({ lines: 1, broken: [], outside: false, hidden: false, inRow: true, firstLine: true });
+      // the amount keeps its 128 px at the end of the row, its figures ending where its head's word ends
+      const amount = await page.evaluate(() => {
+        const table = document.querySelector(".k2-table")!.getBoundingClientRect();
+        const end = (element: Element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          return Math.max(...Array.from(range.getClientRects(), (rect) => rect.right));
+        };
+        const cell = document.querySelector(".k2-table tbody tr td:last-child")!;
+        const box = cell.getBoundingClientRect();
+        return {
+          width: Math.round(box.width),
+          atEdge: Math.abs(box.right - table.right) <= 1,
+          withHead: Math.abs(end(cell) - end(document.querySelector(".k2-table th:last-child")!)) <= 1,
+        };
+      });
+      expect(amount).toEqual({ width: 128, atEdge: true, withHead: true });
       if (shots) {
         mkdirSync(shots, { recursive: true });
         await page.screenshot({ path: join(shots, `table-wrap-after-light-${width}.png`) });
+        // before: the note kept its 160 px and the amount took the rest, and the note stopped at three lines
+        await page.evaluate(() => {
+          const cols = document.querySelectorAll<HTMLElement>(".k2-table col");
+          cols[1]!.style.width = "160px";
+          cols[2]!.style.removeProperty("width");
+        });
         await page.addStyleTag({ content: cutAtThree });
         await settled(page);
         await page.screenshot({ path: join(shots, `table-wrap-before-light-${width}.png`) });

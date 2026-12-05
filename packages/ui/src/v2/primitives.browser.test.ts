@@ -549,15 +549,16 @@ describe("v2 primitives keep the numbers of the mockup", () => {
             cells,
             cut: cut.scrollWidth > cut.clientWidth,
             // a column that wraps shows every word (table-wrap.browser.test.ts measures it word by word)
-            wrap: { lines: Math.round(wrap.getBoundingClientRect().height / 20) > 1, whole: wrap.scrollHeight <= wrap.clientHeight + 1 },
+            wrap: wrap.scrollHeight <= wrap.clientHeight + 1,
             chip: [chip.height > shown.height, clipsBelow ? chip.top >= shown.top && chip.bottom <= shown.bottom : true],
           };
         });
         expect(table.chip).toEqual([true, true]);
-        expect(table.heads.slice(0, -1)).toEqual([260, 180, 300, 140]);
-        expect(table.heads.at(-1)!).toBeGreaterThanOrEqual(120);
+        // the note wraps, so it takes the rest of the row (its 300 px are its least); the amount keeps its 120 px
+        expect([table.heads[0], table.heads[1], table.heads[3], table.heads[4]]).toEqual([260, 180, 140, 120]);
+        expect(table.heads[2]!).toBeGreaterThanOrEqual(300);
         expect(table.cut).toBe(true);
-        expect(table.wrap).toEqual({ lines: true, whole: true });
+        expect(table.wrap).toBe(true);
         expect(table.cells[1]).toBe(heights.row);
       } finally {
         await page.close();

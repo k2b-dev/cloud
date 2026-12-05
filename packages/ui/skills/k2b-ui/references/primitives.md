@@ -804,7 +804,8 @@ breaks between words and is never cut; the row grows with it), `drop` (leaves on
 `href` stays in the address there; offer another order on the phone in the
 page itself if it needs one. The last column takes the rest, unless one
 column has `rest` (the name, so a quiet "Geändert" after it keeps its
-width at the end); then every other column keeps its width, the rest
+width at the end) or, without one, a column has `wrap` (the first such
+column takes the rest, so its text needs few lines); then every other column keeps its width, the rest
 column's own `width` is its least, and a place narrower than all widths
 together scrolls sideways instead of squeezing a column. Chips,
 `Progress`, text buttons are fine in cells. `open(row) => { href } | {

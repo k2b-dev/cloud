@@ -2,7 +2,8 @@ import { render } from "solid-js/web";
 import { Pane, Section, Table, Workspace } from "../src/v2";
 
 // A table with column widths and one column that wraps (src/v2/table-wrap.browser.test.ts): a note far longer than three
-// lines, one word wider than the whole column, and a short note. The columns fit a window of 390 px too.
+// lines, one word wider than the whole column, and a short note. No column is `rest`, so the note takes the rest of the
+// row; the columns fit a window of 390 px too.
 
 declare global {
   interface Window {
@@ -33,8 +34,8 @@ render(
             rows={orders}
             columns={[
               { title: "Auftrag", cell: (row) => row.code, width: { fixed: 88 } },
-              { title: "Notiz", cell: (row) => row.note, width: { min: 160, default: 176 }, wrap: true },
-              { title: "Betrag", cell: (row) => row.sum, align: "end" },
+              { title: "Notiz", cell: (row) => row.note, width: { min: 120, default: 160 }, wrap: true },
+              { title: "Betrag", cell: (row) => row.sum, width: { fixed: 128 }, align: "end" },
             ]}
           />
         </Section>
