@@ -1,18 +1,16 @@
-import { type CodeCheckedVersionManifest, type CodePageLinks, codeOwnPath, matchCodeRoute, type User } from "@k2b/cloud/contracts";
+import {
+  type CodeCheckedVersionManifest,
+  type CodePageLinks,
+  type CodePageViewer,
+  canDescribeCodePages,
+  codeOwnPath,
+  matchCodeRoute,
+} from "@k2b/cloud/contracts";
 
 import type { CodePermission } from "./contracts";
 
-/** A current Code read's person and permission, including batched reads without a synthetic session. */
-export type CodePageViewer = {
-  codeId: string;
-  person: Pick<User, "id" | "profile"> | null;
-  permission: CodePermission | null;
-};
-
-/** Shared with background recipient selection, which must not admit guests either. */
-export const canDescribeCodePages = (viewer: CodePageViewer | null | undefined, minimumPermission: CodePermission = "reader"): boolean =>
-  viewer?.person?.profile === "user" &&
-  (viewer.permission === "editor" || (minimumPermission === "reader" && viewer.permission === "reader"));
+// The rule lives in the public contract, so the Code page's route links follow the same check as these page links.
+export { type CodePageViewer, canDescribeCodePages };
 
 /**
  * The authorized page selection for every version read, SSR page and chat handoff. Missing viewers and guests

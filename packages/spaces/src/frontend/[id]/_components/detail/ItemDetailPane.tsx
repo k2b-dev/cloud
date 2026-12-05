@@ -492,7 +492,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     mutation: ({ itemId, wormholeId, claim }, context) =>
       transferThroughWormhole({ sourceSpaceId: spaceId, itemId, wormholeId, claim, signal: context.abortSignal, locale: locale() }),
     onSuccess: (result) => {
-      showWormholeTransferToast(result, locale());
+      showWormholeTransferToast(result, toast, locale());
       open(baseHref());
     },
     onError: (error) => {

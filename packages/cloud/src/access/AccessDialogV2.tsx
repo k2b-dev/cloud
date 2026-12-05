@@ -308,9 +308,11 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
         : rowsProps.rows.filter((row, index) => index < SECTION_ROWS || state.mark(row) !== null || revealed() === row.key),
     );
     return (
-      <For each={shown().map((row) => row.key)}>
-        {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRow row={row()} />}</Show>}
-      </For>
+      <List>
+        <For each={shown().map((row) => row.key)}>
+          {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRow row={row()} />}</Show>}
+        </For>
+      </List>
     );
   };
   const more = (id: string, rows: readonly DraftRow[]) =>
