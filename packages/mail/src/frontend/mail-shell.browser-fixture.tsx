@@ -1,7 +1,4 @@
-import { LocaleProvider } from "@k2b/ui";
-import type { ComponentProps } from "solid-js";
 import { scaleMailboxData } from "../../test/fixtures/mail-folder-scale.browser-fixture";
-import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
 import type { ConversationDraftSummary, ConversationView, MailActivityKind, MailWorkspacePreference, SenderIdentity } from "../contracts";
 import { mailFolderNames } from "../folder-names";
 import { readMailEventsFilter } from "../mail-events-route";
@@ -12,9 +9,7 @@ import type { MailboxListView, MailboxPageData, MailListItem } from "../service/
 import { mailTestFolder, mailTestRow } from "./_components/mail-list-test-fixtures";
 import { logFixtureItems } from "./_components/mail-rule-history-fixtures";
 import { summaryState } from "./_components/mail-summary-fixtures";
-import { readMailUserPreferencesFromCookieHeader } from "./_components/mail-user-preferences";
-import { readMailWorkspacePreferences } from "./_components/mail-workspace-preferences";
-import MailWorkspace from "./MailWorkspace.island";
+import type { MailSidebarData } from "./mail-sidebar-data";
 
 export const MAIL_SHELL_NOW = "2026-10-14T10:00:00.000Z";
 /** `?identity=1`: the mailbox can send as its support address, so Reply opens a draft without asking for a sender. */
@@ -224,7 +219,7 @@ export const mailboxes = [
   ["Box004", "Example projects"],
   ["Box005", "Example hidden"],
 ].map(([id, name]) => ({ ...mailbox(id!, name!), receivingAddress: `${id?.toLowerCase()}@example.test` as string | null }));
-export const sidebar: ComponentProps<typeof MailWorkspace>["sidebar"] = {
+export const sidebar: Pick<MailSidebarData, "mailboxes" | "pinnedMailboxIds" | "hiddenMailboxIds"> = {
   mailboxes,
   pinnedMailboxIds: ["Box002", "Box001"],
   hiddenMailboxIds: ["Box005"],
@@ -829,40 +824,4 @@ export function mailboxList(url: URL, largeMailbox = false): MailboxListView {
     assignedGroups,
     listTitle,
   };
-}
-
-export default function MailShellFixture(props: {
-  source: string;
-  largeMailbox?: boolean;
-  locale?: "en" | "de";
-  theme: "light" | "dark";
-  /** The list share and seen hints the fixture server stored for this browser. */
-  storedWorkspace?: Partial<MailWorkspacePreference>;
-  /** `?notice=1` until the fixture server stored the person's click on "Got it". */
-  focusNoticeOpen?: boolean;
-  /** The request's cookies: Mail's browser preferences, such as the reply box's place, as Mail's SSR page reads them. */
-  cookieHeader?: string | null;
-}) {
-  const url = new URL(props.source, "http://mail.example.test");
-  const locale = props.locale ?? "en";
-  const data = mailboxData(url, props.storedWorkspace, props.largeMailbox);
-  return (
-    <LocaleProvider locale={locale}>
-      <MailWorkspace
-        now={MAIL_SHELL_NOW}
-        data={data}
-        requestPath={props.source}
-        currentUserId="user-1"
-        currentUserEmail="reader@example.test"
-        contactDirectory={DEFAULT_MAIL_CONTACT_DIRECTORY}
-        cloudUrl="https://cloud.example"
-        dateConfig={{ locale, timeZone: "UTC" }}
-        initialPreferences={readMailWorkspacePreferences(props.cookieHeader ?? "")}
-        initialUserPreferences={readMailUserPreferencesFromCookieHeader("", data.mailbox.id)}
-        initialTheme={props.theme}
-        calendarIntegrationAvailable={false}
-        sidebar={{ ...sidebar, focusNoticeOpen: props.focusNoticeOpen ?? false }}
-      />
-    </LocaleProvider>
-  );
 }
