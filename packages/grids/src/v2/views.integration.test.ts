@@ -13,7 +13,7 @@ import { resolveView, viewScreen } from "../frontend/v2/views/page";
 import { movedValues } from "../frontend/v2/views/view-records";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
-import { createBase, deleteBase, openEngine } from "./bases";
+import { createBase, deleteBase, getBase, openEngine } from "./bases";
 import { actorIdOf } from "./people";
 import { createRecord, updateRecord } from "./records";
 import { retentionSchemaHoldGuard } from "./retention-guard";
@@ -116,6 +116,19 @@ describe("Grids v2 views and display", () => {
     );
     return { id: base.id, version };
   };
+
+  baseTest("the base home names the view a table opens with: its first one, and a calendar only with a date", async () => {
+    const { id, version } = await workshop();
+    const opens = async (table: string) => must(await getBase(id, anna.caller)).tables.find((t) => t.name === table);
+    expect(await opens("teile")).not.toHaveProperty("view");
+    must(await createView(id, "teile", { name: "Lieferungen", kind: "calendar", config: {} }, anna.caller));
+    must(await createView(id, "teile", { name: "Katalog", kind: "tiles", config: {} }, anna.caller));
+    expect((await opens("teile"))?.view).toBe("calendar");
+    // a table without a date has no day to put a record on, so its calendar opens as a table
+    must(await addTable(id, { version, name: "Notizen" }, anna.caller));
+    must(await createView(id, "notizen", { name: "Kalender", kind: "calendar", config: {} }, anna.caller));
+    expect(await opens("notizen")).not.toHaveProperty("view");
+  });
 
   baseTest("views are saved for everyone with Read; Write changes them, Manage the display", async () => {
     const { id } = await workshop();

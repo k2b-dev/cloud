@@ -24,6 +24,8 @@ type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
  * length of a change a base holds up to three times its size.
  */
 const backupOf = (id: string, version: string) => `${id}:backup:${version}`;
+/** Active base + previous backup + the new backup during a change: the existing three-copy storage budget. */
+export const BASE_OBJECTS_MAX = 3;
 
 /**
  * The object a restore attempt builds for generation `generation`: unique per attempt, so an attempt that lost its
@@ -104,6 +106,49 @@ export class PlatformHost implements Host {
   ) {}
   private database(id: string, signal?: AbortSignal) {
     return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id, { signal }));
+  }
+  /** Called under the directory lock before a destructive schema change creates its backup. */
+  async hasBackupCapacity(
+    id: string,
+    object: string,
+    version: string,
+    signal = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs),
+  ): Promise<boolean> {
+    // A failed attempt can leave this exact version's copy; duplicate() replaces it rather than adding an object.
+    const replacing = backupOf(object, version);
+    const names = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { limit: BASE_OBJECTS_MAX + 1, signal }));
+    return names.filter((name) => name !== replacing).length < BASE_OBJECTS_MAX;
+  }
+
+  /** Cleanup logs only a bounded listing count; byte accounting belongs to explicit operator inspection. */
+  async backupCounts(id: string, current: string, signal: AbortSignal) {
+    const listed = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { limit: 200, signal }));
+    return { backupCopies: listed.filter((name) => name !== current).length, backupCopiesComplete: listed.length < 200 };
+  }
+
+  /** Bounded operator accounting, using the cleanup listing and deadline; completeness flags distinguish lower bounds. */
+  async backupUsage(id: string, current: string, signal: AbortSignal) {
+    const listed = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { limit: 200, signal }));
+    const copies = listed.filter((name) => name !== current);
+    let bytes = 0;
+    let inspected = 0;
+    for (const name of copies) {
+      try {
+        signal.throwIfAborted();
+        const db = await this.database(name, signal);
+        const overview = await transport(async () => unwrap(await db.overview.get(), "unavailable"));
+        bytes += overview.storage.used_bytes;
+        inspected++;
+      } catch {
+        break;
+      }
+    }
+    return {
+      backupCopies: copies.length,
+      backupCopiesComplete: listed.length < 200,
+      backupBytes: bytes,
+      backupBytesComplete: listed.length < 200 && inspected === copies.length,
+    };
   }
   /** `signal` ends every request of the store, for work with a deadline of its own. */
   async open(id: string, signal = this.signal): Promise<BaseStore> {

@@ -51,6 +51,24 @@ const preview = (over: Partial<SchemaPreview>): SchemaPreview => ({
 
 describe("fields screen store", () => {
   for (const locale of ["de", "en"]) {
+    test(`backup capacity has its own ${locale} refusal and sends no reload or automatic retry`, async () => {
+      const words = v2Messages.resolve([locale]).t;
+      const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ code: "BASE_BACKUP_CAPACITY" }, { status: 409 }));
+      try {
+        const store = apiFieldsStore(
+          "base",
+          "kunden",
+          () => words,
+          () => locale,
+        );
+        expect(await store.save(7, stored.fields, [])).toEqual({ ok: false, reason: words.backupCapacity });
+        expect(words.backupCapacity).not.toBe(words.changedMeanwhile);
+        expect(words.backupCapacity).toContain(locale === "de" ? "Cloud-Administration" : "Cloud administrator");
+        expect(fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        fetch.mockRestore();
+      }
+    });
     test(`a preservation hold has its own ${locale} refusal, without a retry or stale-schema message`, async () => {
       const words = v2Messages.resolve([locale]).t;
       const fetch = spyOn(globalThis, "fetch")

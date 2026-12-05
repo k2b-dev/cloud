@@ -61,6 +61,19 @@ purge intent before touching storage. A failed removal retains
 restore is then refused, and repeating purge with the same deletion UUID
 finishes cleanup. `PURGE_PENDING` (409) asks for another bounded cleanup turn;
 each turn removes at most 20 storage copies within five seconds.
+The existing minute maintenance tick also resumes committed base-purge intents
+after a 30-second grace period. Each pass visits at most 12 bases (one minute
+divided by the five-second page budget), skipping bases locked by another
+replica or a manual retry. A partial purge waits until the next minute.
+Failures persist `purge_failures` and `purge_retry_at` on `grids.v2_bases`;
+retries back off from one minute to at most one hour. The
+`grids:v2-purge-sweep` warning includes the base ID, failure count, error code,
+error name and message, and next attempt. If retry state cannot be committed,
+a separate warning identifies the base and the pass continues with later bases.
+Maintenance quiesce finishes the current bounded page and leaves later bases
+untouched; shutdown drains the pass.
+Completion removes the grants and reports owner deletion in the same directory
+transaction. Recovery continues the accepted intent without authorizing a new purge.
 Hold mutations reject a started purge under the same base-row lock.
 Audit metadata, historical contents and backups remain after record removal.
 History keeps the previous values and referenced files under ordinary Read
@@ -100,6 +113,35 @@ unrelated copies. Cleanup does not advance past that batch while the Hold
 lasts. The `grids:v2-backup-cleanup` warning reports the base ID and refusal
 or failure code when cleanup is deferred. Holds now cover restore and backup
 cleanup; retention deadlines for backups follow separately.
+
+Deferred cleanup warnings expose `backupCopies` and `backupCopiesComplete`,
+excluding the active object. This is one listing of at most 200 objects within
+the existing cleanup deadline; it performs no per-copy storage-size requests.
+Cloud administrators can inspect copy counts and bytes through
+`GET /api/grids/admin/v2/bases/:baseId/backup-usage`, including for trashed bases
+or when the v2 preview is disabled. The response adds `activeHolds` and
+`maxObjects` (3), `backupBytes` and `backupBytesComplete`. Byte accounting runs
+only for this explicit inspection, within five seconds and at most 200 listed
+objects. A false completeness flag means the corresponding value is a lower
+bound; zero measured bytes with `backupBytesComplete: false` is not zero usage.
+The report takes no base lock and is a live inventory, so concurrent writes,
+restores or cleanup may change the objects while it reads them. Completeness
+describes coverage of that listing, not a frozen snapshot.
+Base Manage alone does not grant this operator access. Invalid base IDs return 400.
+
+Destructive schema changes reserve space for their new backup under the base
+lock. The existing budget is three full objects: the active base, its previous
+backup and the new backup during a change. If retained copies would exceed that
+budget, the change returns `BASE_BACKUP_CAPACITY` (409) before creating another
+copy or changing data. A retry of the same failed backup version may replace
+its existing copy. Additions and label edits remain available. Existing copies
+above the budget are preserved; the bound refuses further growth through
+destructive schema changes, including when copies remain for reasons other than
+a Hold. Fields and rules show a localized capacity message directing the person
+to a Cloud administrator who can review kept copies and preservation Holds.
+The capacity listing shares the existing five-second cleanup deadline.
+A refused capacity check also
+tries cleanup after releasing the lock; if it frees space, repeat the change.
 
 Trash lifecycle markers contain only record identity, revision and deletion
 stamps; historical record images remain separately stored.

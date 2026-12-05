@@ -96,8 +96,16 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
   let body = "";
   let pseudoElement = "";
   let positive = false;
-  // an inner part of a primitive is never in a wrapper: its place needs no wrapper's place beside it
-  const part = nodes.some((node) => node.type === "class" && context.parts.has(node.value));
+  // an inner part of a primitive is never in a wrapper: its place needs no wrapper's place beside it. `:where(.part)`,
+  // one compound that keeps the part's weight out of a selector, names it too.
+  const names = (node: Node): boolean =>
+    (node.type === "class" && context.parts.has(node.value)) ||
+    (node.type === "pseudo" &&
+      node.value.toLowerCase() === ":where" &&
+      node.nodes.length === 1 &&
+      (node.nodes[0] as Selector).nodes.every((inner) => inner.type !== "combinator") &&
+      (node.nodes[0] as Selector).nodes.some(names));
+  const part = nodes.some(names);
   const inWrapper = (place: string) => (part ? "" : `:where(:not(${WRAPPER}>*),${WRAPPER}${place}>*)`);
   for (const node of nodes) {
     if (node.type === "comment") continue;

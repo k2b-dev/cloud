@@ -7,6 +7,7 @@ import { ShortIdSchema } from "../contracts";
 import { gridsService } from "../service";
 import { projectPublicIds, resolvePublicId } from "../service/public-resources";
 import { getRecordEventDeliveryFailure } from "../service/record-event-delivery-failures";
+import { getBaseBackupUsage } from "../v2/bases";
 import { validateAccessLevelForResource } from "./access";
 import { apiMessages } from "./messages";
 import { currentActorUserId, gateAt } from "./permissions";
@@ -58,6 +59,39 @@ export const createAdminApi = (deps: AdminApiDeps = {}) => {
 
   return new Hono<AuthContext>()
     .use(requireAdmin)
+    .get(
+      "/v2/bases/:baseId/backup-usage",
+      describeRoute({
+        tags: ["Grids:Admin"],
+        summary: "Inspect retained Grids v2 base copies and storage as a Cloud administrator",
+        responses: {
+          200: jsonResponse(
+            z.object({
+              backupCopies: z.number().int().nonnegative(),
+              backupCopiesComplete: z.boolean(),
+              backupBytes: z.number().nonnegative(),
+              backupBytesComplete: z.boolean(),
+              activeHolds: z.number().int().nonnegative(),
+              maxObjects: z.number().int().positive(),
+            }),
+            "Bounded copy inventory; incomplete values are lower bounds",
+          ),
+          400: jsonResponse(ErrorResponseSchema, "Invalid base ID"),
+          403: jsonResponse(ErrorResponseSchema, "Cloud administrator required"),
+          404: jsonResponse(ErrorResponseSchema, "Base not found"),
+          503: jsonResponse(ErrorResponseSchema, "Storage is unavailable"),
+        },
+      }),
+      v("param", z.object({ baseId: z.string().uuid() })),
+      async (c) =>
+        respond(
+          c,
+          await getBaseBackupUsage(c.req.valid("param").baseId, {
+            actor: c.get("actor"),
+            accessSubject: c.get("accessSubject"),
+          }),
+        ),
+    )
     .get(
       "/bases/:baseId/record-event-failures",
       describeRoute({

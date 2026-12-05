@@ -9,17 +9,19 @@ import {
   type Principal,
   userFromActor,
 } from "@k2b/cloud/server";
-import { audit, logger } from "@k2b/cloud/services";
+import { audit, backgroundWork, logger } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { icons } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
+import type { Table } from "../engine/model";
 import { titleSql } from "../engine/page";
 import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
 import { type BaseStore, GridsDbError } from "../engine/store";
 import type { DeletionStamp } from "../engine/trash";
+import { displayOf } from "../frontend/v2/views/view-model";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { serviceMessagesFor } from "../service/messages";
 import {
@@ -41,7 +43,7 @@ import {
   wakeChanges,
 } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
-import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { attemptObject, BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { baseTemplate, installTemplate, type TemplateId } from "./templates";
 import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
@@ -71,6 +73,12 @@ export type V2TableSummary = {
   records: number;
   /** Records created at or after the `since` the caller asked about; absent without one. */
   createdSince?: number;
+  /** What one record is called, such as "Rechnung"; absent when the table names none. */
+  recordName?: string;
+  /** In a table that finalises: its records not finalised yet and when the oldest of them was made; absent when none. */
+  unfinalised?: { records: number; since: string };
+  /** How the table opens when its first view shows tiles or a calendar; absent for a table, as it opens most often. */
+  view?: "tiles" | "calendar";
   changedAt: string | null;
   changedBy: V2Person | null;
 };
@@ -87,6 +95,17 @@ export type V2Activity = {
 };
 
 const lit = (value: string) => `'${value.replace(/'/g, "''")}'`;
+
+/**
+ * How a table opens, as its page decides (frontend/v2/views/page.tsx): the kind of its first view; a calendar without
+ * a begin in the table's display opens as a table.
+ */
+const openingView = (t: Table, kind: unknown, display: unknown): Pick<V2TableSummary, "view"> => {
+  if (kind === "tiles") return { view: "tiles" };
+  if (kind !== "calendar") return {};
+  const stored = typeof display === "string" ? (JSON.parse(display) as unknown) : null;
+  return displayOf(t, stored).calendar.start ? { view: "calendar" } : {};
+};
 
 /** Entries of the base's activity on its home; the full history is the record's Verlauf (slice 7). */
 const ACTIVITY = 5;
@@ -306,14 +325,25 @@ async function baseHome(
   { since, activity }: { since?: string; activity?: false },
 ): Promise<Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">> {
   const tables = base.schema.tables;
-  const created = (t: string) => (since === undefined ? "NULL" : `(SELECT count(*) FROM ${q(t)} WHERE created_at >= ?)`);
   const latest = (t: string, column: string) => `(SELECT ${column} FROM ${q(t)} ORDER BY updated_at DESC, id DESC LIMIT 1)`;
+  // One pass over each table counts its records, those made since `since` and, in a table that finalises, what waits
+  // there: its drafts and when the oldest of them was made.
+  const counts = (t: Table) => {
+    const created = since === undefined ? "NULL" : "count(*) FILTER (WHERE created_at >= ?)";
+    const drafts = t.rules.finalise
+      ? "count(*) FILTER (WHERE state = 'draft') AS drafts, min(created_at) FILTER (WHERE state = 'draft') AS draft_since"
+      : "NULL AS drafts, NULL AS draft_since";
+    return `(SELECT count(*) AS records, ${created} AS created, ${drafts} FROM ${q(t.name)}) AS n`;
+  };
+  // how the table opens: its first view's kind, and its display, which a calendar needs for its begin
+  const opens = (t: Table) =>
+    `(SELECT kind FROM grids_views WHERE table_name = ${lit(t.name)} ORDER BY id LIMIT 1) AS view_kind, (SELECT value FROM grids_meta WHERE key = ${lit(`display:${t.name}`)}) AS display`;
   const rows = tables.length
     ? await base.store.query(
         tables
           .map(
             (t, i) =>
-              `SELECT ${i} AS i, (SELECT count(*) FROM ${q(t.name)}) AS records, ${created(t.name)} AS created, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by`,
+              `SELECT ${i} AS i, n.records, n.created, n.drafts, n.draft_since, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by, ${opens(t)} FROM ${counts(t)}`,
           )
           .join(" UNION ALL "),
         // Stamps are UTC ISO strings (clock), so the bound is one too; an offset in `since` would compare wrongly as text.
@@ -347,6 +377,11 @@ async function baseHome(
         label: t.label,
         records: Number(row?.records ?? 0),
         ...(since === undefined ? {} : { createdSince: Number(row?.created ?? 0) }),
+        ...(t.record ? { recordName: t.record } : {}),
+        ...(Number(row?.drafts ?? 0) > 0 && typeof row?.draft_since === "string"
+          ? { unfinalised: { records: Number(row.drafts), since: row.draft_since } }
+          : {}),
+        ...openingView(t, row?.view_kind, row?.display),
         changedAt: (row?.changed as string | null | undefined) ?? null,
         changedBy: by ? named.get(by)! : null,
       };
@@ -504,6 +539,7 @@ type TrashBaseRow = {
   deleted_by: string;
   deletion_id: string;
   purge_started_at: Date | null;
+  purge_started_by: string | null;
   object: string | null;
 };
 const trashBase = (row: TrashBaseRow, permission: Exclude<PermissionLevel, "none">): TrashBase => ({
@@ -662,16 +698,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
       const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
       if (!row) return ok();
       if (row.deletion_id !== input.deletionId || !row.purge_started_at) throw new GridsDbError("trash entry changed", "changed");
-      if (!(await host.purgePage(id, AbortSignal.timeout(CLEANUP_MS))))
-        return fail({
-          code: "PURGE_PENDING",
-          status: 409,
-          message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
-        });
-      await publishBaseTrash(tx, id, input.deletionId, "purge");
-      await codeOwnerDeleted(tx, { type: "grids.v2_base", id });
-      await removeDirectoryRows(id, caller, tx);
-      return ok();
+      return finishBasePurge(tx, row, caller);
     });
     placements.delete(id);
     wakeChanges();
@@ -696,8 +723,125 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
   return openEngine(id);
 };
 
+/** The schema service owns the base lock from this admission check through the backup and change. */
+export async function checkBaseBackupCapacity(id: string, object: string, version: string): Promise<Result<void>> {
+  if (await host.hasBackupCapacity(id, object, version, AbortSignal.timeout(CLEANUP_MS))) return ok();
+  cleanupLog.warn("Destructive schema change refused: backup capacity exhausted", { baseId: id, maxObjects: BASE_OBJECTS_MAX });
+  return fail({
+    code: "BASE_BACKUP_CAPACITY",
+    status: 409,
+    message: "Kept base copies fill the backup budget. A Cloud administrator can review the kept copies and preservation holds.",
+  });
+}
+
+/** Live operator inventory of retained copies, including trashed bases; never blocks base writes for storage inspection. */
+export async function getBaseBackupUsage(id: string, caller: BaseCaller) {
+  if (caller.actor.kind !== "user" || caller.actor.sessionKind === "app" || !caller.actor.user.roles.includes("admin"))
+    return fail(err.forbidden("Inspecting backup storage needs a Cloud administrator."));
+  if (!UUID.test(id)) return fail(err.notFound("Base"));
+  try {
+    const [row] = await sql<{ object: string | null }[]>`SELECT object FROM grids.v2_bases WHERE id=${id}::uuid`;
+    if (!row) return fail(err.notFound("Base"));
+    const [holds] = await sql<{ active_holds: number }[]>`SELECT count(*)::integer AS active_holds
+        FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND released_at IS NULL`;
+    const usage = await host.backupUsage(id, row.object ?? id, AbortSignal.timeout(CLEANUP_MS));
+    return ok({ ...usage, activeHolds: holds!.active_holds, maxObjects: BASE_OBJECTS_MAX });
+  } catch (error) {
+    if (error instanceof GridsDbError) return fail(err.unavailable("Backup storage cannot be inspected right now. Try again."));
+    throw error;
+  }
+}
+
 /** How long a cleanup may hold its base: it runs at the end of a change's request, which waits for it. */
 const CLEANUP_MS = 5_000;
+
+/** Same minute budget as the existing orphan-maintenance tick, with one cleanup deadline per base. */
+export const PURGE_SWEEP_MS = 60_000;
+export const PURGE_SWEEP_BASES = PURGE_SWEEP_MS / CLEANUP_MS;
+/** Let an interactive purge finish within the existing storage statement budget before recovering it. */
+export const PURGE_SWEEP_GRACE_MS = GRIDS_RSQL_BUDGETS.statementMs;
+const purgeLog = logger("grids:v2-purge-sweep");
+
+/** The caller owns the directory lock for this entire page, including owner notification and grant removal. */
+async function finishBasePurge(tx: TransactionSQL, row: TrashBaseRow, caller?: BaseCaller): Promise<Result<void>> {
+  if (!(await host.purgePage(row.id, AbortSignal.timeout(CLEANUP_MS))))
+    return fail({
+      code: "PURGE_PENDING",
+      status: 409,
+      message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
+    });
+  await publishBaseTrash(tx, row.id, row.deletion_id, "purge");
+  await codeOwnerDeleted(tx, { type: "grids.v2_base", id: row.id });
+  await removeDirectoryRows(row.id, caller, tx);
+  if (!caller)
+    await audit.record(
+      {
+        action: "grids.v2_base.purge",
+        outcome: "allowed",
+        actor: {
+          uid: row.purge_started_by ?? undefined,
+          userId:
+            row.purge_started_by?.startsWith("account:") && UUID.test(row.purge_started_by.slice(8))
+              ? row.purge_started_by.slice(8)
+              : undefined,
+        },
+        target: { type: "grids_v2_base", id: row.id },
+        metadata: { deletionId: row.deletion_id, resumed: true },
+      },
+      tx,
+    );
+  return ok();
+}
+
+/** Resume only already-authorized intents. Competing replicas and manual retries share the same row lock. */
+export async function sweepPendingBasePurges(probes: { skipped?: (id: string) => void } = {}): Promise<void> {
+  const due = sql`deleted_at IS NOT NULL AND purge_started_at IS NOT NULL
+    AND coalesce(purge_retry_at, purge_started_at + ${PURGE_SWEEP_GRACE_MS} * interval '1 millisecond') <= now()`;
+  const candidates = await sql<{ id: string }[]>`SELECT id FROM grids.v2_bases WHERE ${due}
+    ORDER BY coalesce(purge_retry_at, purge_started_at), id LIMIT ${PURGE_SWEEP_BASES}`;
+  for (const { id } of candidates) {
+    if (backgroundWork.paused()) return;
+    try {
+      await sql.begin(async (tx) => {
+        const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.v2_bases WHERE id=${id}::uuid AND ${due} FOR UPDATE SKIP LOCKED`;
+        if (!row) {
+          probes.skipped?.(id);
+          return;
+        }
+        try {
+          // Keep the outer row lock even if SQL completion fails after external storage removal.
+          const result = await tx.savepoint(() => finishBasePurge(tx, row));
+          if (!result.ok)
+            await tx`UPDATE grids.v2_bases SET purge_failures=0, purge_retry_at=now() + ${PURGE_SWEEP_MS} * interval '1 millisecond'
+            WHERE id=${id}::uuid`;
+          placements.delete(id);
+        } catch (error) {
+          const [retry] = await tx<{ purge_failures: number; purge_retry_at: Date }[]>`UPDATE grids.v2_bases
+        SET purge_failures=purge_failures+1,
+          purge_retry_at=now() + least(3600000, ${PURGE_SWEEP_MS} * power(2, least(purge_failures, 6))) * interval '1 millisecond'
+        WHERE id=${id}::uuid AND purge_started_at IS NOT NULL RETURNING purge_failures, purge_retry_at`;
+          if (retry)
+            purgeLog.warn("Interrupted base purge failed; retry scheduled", {
+              baseId: id,
+              failures: retry.purge_failures,
+              retryAt: retry.purge_retry_at.toISOString(),
+              code: error instanceof GridsDbError ? error.code : "unavailable",
+              name: error instanceof Error ? error.name : typeof error,
+              message: error instanceof Error ? error.message : String(error),
+            });
+        }
+      });
+      wakeChanges();
+    } catch (error) {
+      purgeLog.warn("Interrupted base purge could not save retry state; the next pass retries", {
+        baseId: id,
+        code: error instanceof GridsDbError ? error.code : "unavailable",
+        name: error instanceof Error ? error.name : typeof error,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
 
 /**
  * After a change of a base, the copies it no longer needs go, best effort: a cleanup that fails never turns a
@@ -744,7 +888,8 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
           caller,
         );
         if (!allowed.ok) {
-          cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: allowed.error.code });
+          const usage = await host.backupCounts(id, row.object ?? id, signal);
+          cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: allowed.error.code, ...usage });
           return;
         }
         if (selection) {

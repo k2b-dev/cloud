@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { audit } from "@k2b/cloud/services";
-import { RsqlTransportError } from "@k2b/cloud/services/rsql";
+import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -12,6 +12,7 @@ import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { createAdminApi } from "../api/admin";
 import v2BasesApi from "../api/v2-bases";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
@@ -23,8 +24,8 @@ import * as lifetimes from "../engine/table-lifetimes";
 import { activeTableIdentity, tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
-import { cleanBaseBackups, createBase, deleteBase, getTrashedBase, openBase, purgeBase, restoreBackup } from "./bases";
-import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { cleanBaseBackups, createBase, deleteBase, getBaseBackupUsage, getTrashedBase, openBase, purgeBase, restoreBackup } from "./bases";
+import { BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory, restoreRecord } from "./records";
 import { createHold, getRetentionPolicy, listHolds, listRetentionPolicies, releaseHold, setRetentionPolicy } from "./retention";
 import type { RetentionPolicyInput } from "./retention-contracts";
@@ -142,7 +143,16 @@ describe("Grids v2 retention foundations", () => {
     try {
       await cleanBaseBackups(id);
       expect(warning.mock.calls).toEqual([
-        ["[grids:v2-backup-cleanup]", "Backup cleanup deferred", { baseId: id, code: "PURGE_GUARD_UNAVAILABLE" }],
+        [
+          "[grids:v2-backup-cleanup]",
+          "Backup cleanup deferred",
+          {
+            baseId: id,
+            code: "PURGE_GUARD_UNAVAILABLE",
+            backupCopies: copies.length,
+            backupCopiesComplete: true,
+          },
+        ],
       ]);
       warning.mockClear();
       installPurgeGuard(retentionBackupHoldGuard);
@@ -246,6 +256,108 @@ describe("Grids v2 retention foundations", () => {
     expect((await createHold(id, { ...held, id: testUuid() }, caller)).ok).toBe(true);
     await cleanBaseBackups(id);
     expect(await host.copies(id)).toContain(partial.name);
+  });
+
+  retentionTest("table Holds expose retained bytes and bound new backups by the existing three-object budget", async () => {
+    setSystemTime(new Date("2026-12-05T12:00:00Z"));
+    const id = await fixture();
+    const host = new PlatformHost(async () => 64 * 1024 * 1024);
+    const held = await createHold(
+      id,
+      {
+        ...holdInput(),
+        scope: { type: "table", table: "entry", tableId: identity(id, "entry") },
+      },
+      caller,
+    );
+    if (!held.ok) throw new Error(held.error.message);
+    const originalUsage = host.backupUsage.bind(host);
+    const usage = spyOn(PlatformHost.prototype, "backupUsage");
+    const counts = spyOn(PlatformHost.prototype, "backupCounts");
+    try {
+      expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
+      expect((await removeTable(id, "other", { version: 3 }, caller)).ok).toBe(true);
+      expect(usage).not.toHaveBeenCalled();
+      expect(counts).toHaveBeenCalledTimes(1);
+      const opened = await openBase(id, caller, "admin");
+      if (!opened.ok) throw new Error(opened.error.message);
+      const copies = await host.copies(id);
+      expect(copies).toHaveLength(BASE_OBJECTS_MAX - 1);
+      const measured = await host.backupUsage(id, opened.data.store.name, AbortSignal.timeout(5000));
+      expect(measured).toMatchObject({ backupCopies: 2, backupCopiesComplete: true, backupBytesComplete: true });
+      expect(measured.backupBytes).toBeGreaterThan(0);
+      expect(await getBaseBackupUsage(id, caller)).toMatchObject({ ok: false, error: { status: 403 } });
+      const operator = callerOf({ ...anna, roles: ["admin"] });
+      expect(await getBaseBackupUsage(id, operator)).toMatchObject({
+        ok: true,
+        data: { ...measured, activeHolds: 1, maxObjects: BASE_OBJECTS_MAX },
+      });
+      expect(await getBaseBackupUsage(testUuid(), operator)).toMatchObject({ ok: false, error: { status: 404 } });
+      const inspecting = Promise.withResolvers<void>();
+      const finishInspection = Promise.withResolvers<void>();
+      usage.mockImplementationOnce(async (...args) => {
+        inspecting.resolve();
+        await finishInspection.promise;
+        return originalUsage(...args);
+      });
+      const inspection = getBaseBackupUsage(id, operator);
+      try {
+        await inspecting.promise;
+        await sql.begin(async (tx) => {
+          expect(await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
+        });
+      } finally {
+        finishInspection.resolve();
+        await inspection;
+      }
+      const reportApi = createAdminApi({
+        requireAdmin: async (c, next) => {
+          c.set("actor", operator.actor);
+          c.set("accessSubject", operator.accessSubject);
+          await next();
+        },
+      });
+      const report = await reportApi.request(`/v2/bases/${id}/backup-usage`);
+      expect(report.status).toBe(200);
+      expect(await report.json()).toMatchObject({ ...measured, activeHolds: 1, maxObjects: BASE_OBJECTS_MAX });
+      const offline = spyOn(connectRsql(GRIDS_RSQL_BUDGETS), "database").mockRejectedValueOnce(new RsqlTransportError("rsql_unavailable"));
+      try {
+        expect(await host.backupUsage(id, opened.data.store.name, AbortSignal.timeout(5000))).toEqual({
+          backupCopies: 2,
+          backupCopiesComplete: true,
+          backupBytes: 0,
+          backupBytesComplete: false,
+        });
+      } finally {
+        offline.mockRestore();
+      }
+      const badReport = await reportApi.request("/v2/bases/not-an-id/backup-usage");
+      expect(badReport.status).toBe(400);
+      // Additions still work at capacity and create no full-base backup.
+      expect((await addTable(id, { version: 4, name: "more" }, caller)).ok).toBe(true);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        expect(await removeTable(id, "more", { version: 5 }, caller)).toMatchObject({
+          ok: false,
+          error: { code: "BASE_BACKUP_CAPACITY", status: 409 },
+        });
+        expect(await host.copies(id)).toEqual(copies);
+      }
+      const active = await openBase(id, caller, "admin");
+      if (!active.ok) throw new Error(active.error.message);
+      expect(active.data.schema.version).toBe(5);
+      expect(active.data.schema.tables.map((table) => table.name)).toContain("more");
+      // Reusing the exact name of a failed attempt replaces a copy and does not spend another slot.
+      expect(await host.hasBackupCapacity(id, active.data.store.name, "v4")).toBe(true);
+      await expect(host.hasBackupCapacity(id, active.data.store.name, "v4", AbortSignal.abort())).rejects.toThrow();
+      expect((await releaseHold(id, held.data.id, { reason: "Preservation completed" }, caller)).ok).toBe(true);
+      await cleanBaseBackups(id);
+      expect((await removeTable(id, "more", { version: 5 }, caller)).ok).toBe(true);
+      expect(await host.copies(id)).toHaveLength(1);
+    } finally {
+      usage.mockRestore();
+      counts.mockRestore();
+      setSystemTime();
+    }
   });
 
   retentionTest("a Hold on a recreated table does not hold a copy of only its old incarnation", async () => {

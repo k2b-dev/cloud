@@ -2,7 +2,7 @@ import PageMenuButton from "@k2b/cloud/ssr/PageMenuButton";
 import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
+import { crowded, EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
 import { beyondConsole, sqlConsoleFixture } from "./_fixtures/sql";
 import { largeTrashFixture, TRASH_TABLE, trashFixture } from "./_fixtures/trash";
@@ -30,7 +30,9 @@ const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const params = new URLSearchParams(location.search);
 const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
-const stored = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
+const found = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
+// `?viele`: the base with more tables and longer changes than a screen holds
+const stored = found && params.has("viele") ? crowded(found) : found;
 const base = stored && params.get("as") === "read" ? { ...stored, permission: "read" as const } : stored;
 const settingsTab = tableId === "einstellungen" ? BASE_SETTINGS_TABS.find((tab) => tab === (area ?? "allgemein")) : undefined;
 const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefined;
@@ -91,6 +93,7 @@ render(
           members={4}
           now={FIXTURE_NOW}
           timeZone={FIXTURE_TIME_ZONE}
+          assistant={{ provider: "assistant", label: "Gustav" }}
           create={params.get("new") === "table"}
         />
       ) : base && settingsTab ? (

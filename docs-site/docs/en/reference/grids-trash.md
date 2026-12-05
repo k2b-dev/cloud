@@ -234,6 +234,11 @@ Each call removes at most 20 storage copies from a page of 200, within the
 existing five-second cleanup budget. `PURGE_PENDING` (409) means that storage
 remains; repeat with the same deletion UUID. A storage failure returns 503 and
 leaves the same intent available for retry.
+The minute maintenance tick resumes committed base intents after a 30-second
+grace, at most 12 bases per pass, under the same row lock as manual retries.
+Failure count and retry time are durable; backoff grows from one minute to
+one hour. The `grids:v2-purge-sweep` warning exposes failures and the next retry.
+Only completion reports owner deletion and removes directory grants.
 
 Delete, restore and purge are distinguishable in history and use the existing
 durable change delivery. A purge never releases a record ID for reuse. Exports

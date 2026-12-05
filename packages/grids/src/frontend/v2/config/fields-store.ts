@@ -99,6 +99,7 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
     const code = codeOf(await response.json().catch(() => undefined));
     if (code === "BASE_RESTORING") return { ok: false, reason: t().baseRestoring, retry: true };
     if (code === "PURGE_HELD") return { ok: false, reason: held };
+    if (code === "BASE_BACKUP_CAPACITY") return { ok: false, reason: t().backupCapacity };
     return { ok: false, reason: refusal(response) };
   };
   const refusal = (response: { status: number }) => {
