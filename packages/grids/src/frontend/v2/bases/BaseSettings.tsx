@@ -4,6 +4,7 @@ import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { Canvas, createDraft, Dialog, Notice, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
+import { exportFileName } from "../../../v2/transfer-contracts";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import { type BaseSettingsTab, GRIDS_V2_BASE, v2Paths } from "../paths";
 import ExportTransferDialog from "../transfer/ExportTransferDialog";
@@ -195,7 +196,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
           base={{
             name: stored().name,
             sign: { icon: stored().icon, color: baseColor(stored().color) },
-            fileName: `${stored().name}.sqlite`,
+            fileName: exportFileName(stored().name, props.now),
             bytes: props.storage?.used ?? null,
             tables: stored().tables.length,
             filesBytes: props.storage?.files ?? 0,

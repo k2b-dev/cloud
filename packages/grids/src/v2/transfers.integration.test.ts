@@ -246,10 +246,13 @@ describe("Grids v2 transfers", () => {
       if (!first.ok || !duplicate.ok) throw new Error("No export");
       expect((await loadTransfer(first.data.id))?.subject).toEqual(caller.accessSubject);
       expect(duplicate.data.id).toBe(first.data.id);
+      expect(first.data.fileName).toBe(`transfer-fixture-${first.data.createdAt.slice(0, 10)}.sqlite`);
+      expect(duplicate.data.fileName).toBe(first.data.fileName);
       await runTransfer(first.data.id, 1, context());
       await runTransfer(first.data.id, 1, context());
       const download = await downloadTransfer(first.data.id, caller, new AbortController().signal);
       if (!download.ok) throw new Error(download.error.message);
+      expect(download.data.fileName).toBe(first.data.fileName);
       const bytes = new Uint8Array(await new Response(download.data.body).arrayBuffer());
       expect(bytes.byteLength).toBe(download.data.bytes);
       expect(() => checkTransferFile(bytes)).not.toThrow();
@@ -1436,19 +1439,19 @@ describe("Grids v2 transfers", () => {
   });
 
   transferTest(
-    "authenticated API imports enforce credential scope and reject an oversized streamed request",
+    "authenticated transfers enforce scope, bound uploads and name the streamed export",
     async () => {
       const accountId = crypto.randomUUID();
       await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${accountId}::uuid,'Transfer API fixture','standalone')`;
       await writeKey("grids.v2_preview", true);
       await invalidateSettingsCache(["grids.v2_preview"]);
       try {
-        const request = async (scopes: string[], path: string, method: string, body: string | Uint8Array) => {
+        const request = async (scopes: string[], path: string, method: string, body?: string | Uint8Array) => {
           const token = await serviceAccountCredentials.createApiToken({ serviceAccountId: accountId, name: "Transfer fixture", scopes });
           if (!token.ok) throw new Error(token.error.message);
           return router.request(`/api/grids/v2/transfers${path}`, {
             method,
-            body: typeof body === "string" ? body : new Uint8Array(body),
+            body: body === undefined ? undefined : typeof body === "string" ? body : new Uint8Array(body),
             headers: {
               authorization: `Bearer ${token.data.token}`,
               "content-type": typeof body === "string" ? "application/json" : "application/octet-stream",
@@ -1467,6 +1470,24 @@ describe("Grids v2 transfers", () => {
         expect((await request(["grids:write"], `/${id}/chunks/0`, "PUT", new Uint8Array(TRANSFER_CHUNK_BYTES + 1))).status).toBe(413);
         expect(Number((await loadTransfer(id))?.bytes)).toBe(0);
         expect((await request(["grids:write"], `/${id}/cancel`, "POST", "{}")).status).toBe(200);
+        const source = await fixture();
+        const grant = await grantBaseAccess({
+          baseId: source.id,
+          principal: { type: "service_account", serviceAccountId: accountId },
+          permission: "read",
+          caller,
+        });
+        if (!grant.ok) throw new Error(grant.error.message);
+        const exported = await request(["grids:write"], "", "POST", JSON.stringify({ kind: "export", key: testUuid(), baseId: source.id }));
+        expect(exported.status).toBe(200);
+        const transfer = TransferSchema.parse(await exported.json());
+        const filename = `transfer-fixture-${transfer.createdAt.slice(0, 10)}.sqlite`;
+        expect(transfer.fileName).toBe(filename);
+        await runTransfer(transfer.id, 1, context());
+        const downloaded = await request(["grids:read"], `/${transfer.id}/download`, "GET");
+        expect(downloaded.status).toBe(200);
+        expect(downloaded.headers.get("content-disposition")).toBe(`attachment; filename="${filename}"; filename*=UTF-8''${filename}`);
+        expect((await downloaded.arrayBuffer()).byteLength).toBeGreaterThan(0);
       } finally {
         await writeKey("grids.v2_preview", false);
         await invalidateSettingsCache(["grids.v2_preview"]);

@@ -1,4 +1,9 @@
+import { slugify } from "@k2b/stdlib";
 import { z } from "zod";
+
+/** The export's creation day in UTC; retries keep the stored filename. */
+export const exportFileName = (name: string, createdAt: string | Date): string =>
+  `${slugify(name) || "base"}-${new Date(createdAt).toISOString().slice(0, 10)}.sqlite`;
 
 /** An artifact chunk has the same ceiling as an ordinary rsql response. Uploads and downloads never buffer a base. */
 export const TRANSFER_CHUNK_BYTES = 1_048_576;

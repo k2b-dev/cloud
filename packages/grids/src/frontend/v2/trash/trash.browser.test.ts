@@ -90,6 +90,15 @@ describe("Grids v2 trash", () => {
         try {
           expect(await tab.getByText(page.entries[0]!.name, { exact: true }).count()).toBe(1);
           expect(calls).toEqual([]);
+          if (motif === "trash-records") {
+            const selector = await tab.getByRole("button", { name: "Rechnungen", exact: true }).boundingBox();
+            const count = await tab.getByText("12 Entwürfe", { exact: true }).boundingBox();
+            expect(selector).not.toBeNull();
+            expect(count).not.toBeNull();
+            expect(count!.x - selector!.x - selector!.width).toBeGreaterThanOrEqual(0);
+            expect(count!.x - selector!.x - selector!.width).toBeLessThanOrEqual(24);
+            expect(Math.abs(count!.y + count!.height / 2 - selector!.y - selector!.height / 2)).toBeLessThan(3);
+          }
           expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
           expect(await tab.getByRole("button", { name: "Aktualisieren", exact: true }).count()).toBe(0);
           expect(

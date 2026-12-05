@@ -35,9 +35,19 @@ The dialog checks progress every two seconds for up to the two-minute
 snapshot timeout. If preparation takes longer, choose **Check progress**.
 A failed attempt offers **Try again**. An interrupted request keeps the same
 intent, and closing the dialog stops progress requests without cancelling
-the export. Reopening it lets you check the same export again. Once ready,
-the filename and size come from the completed export; **Download** streams
-it directly, and the adjacent save action can copy it to a Cloud file provider.
+the export. Once ready,
+**Download** streams the file directly. Its name uses the base's lowercase
+slug and the export's UTC creation date, for example
+`werkstatt-2026-11-30.sqlite`. Retries keep that name. The dialog uses the
+job's filename as soon as preparation starts, and its size once ready.
+Reopening the dialog checks the job again. **Export again** prepares a fresh
+snapshot after edits. An expired file starts a new export; a refused download
+refreshes the job so you can recover. If the export exceeds your transfer
+budget, ask an administrator to check the storage limits before trying again.
+
+The adjacent save action can copy the file to a Cloud file provider; that
+action holds the file in browser memory.
+
 The size shown before preparation is the base's current storage use.
 
 
