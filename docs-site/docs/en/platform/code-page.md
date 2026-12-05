@@ -271,7 +271,11 @@ and `?catchUp=1`. `menu` adds the application's own entries to **…** under its
 heading, after **Pause automations**, **Run an automation now …**, **Copy
 pull command** and **Copy link**. `context` replaces the line under the name,
 which otherwise names the owner's type and name, for example with
-`"Mailbox Contact · contact@print.example"`.
+`"Mailbox Contact · contact@print.example"`. When there is no Code to show (none
+yet, no access, Core cannot answer), the application's tabs stay: the head
+shows the name, the context line and the `menu` entries only, the bar shows
+**Overview** with the Code's notice and the application's tabs, and an open
+application tab keeps its content and its place.
 
 **Rights** shows, in this order: a version that waits for a decision, with what
 it changes against the running one and the shared approval that switches it on
