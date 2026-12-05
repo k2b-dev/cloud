@@ -1,0 +1,6 @@
+### The Code page built route URLs in the browser instead of taking them from the page-link rule
+
+- **What happened:** The Code overview offered Copy address for every route and built the URL in the browser from the Code ID and the route path. Core's page links follow `canDescribeCodePages`, which gives route URLs only to a signed-in member who may read or change the Code; the copy button did not follow it, so a viewer outside that rule could still copy a private route's URL.
+- **Root cause:** The page link and the copied URL came from two places. Core projected page links with its rule; the browser derived every other route URL itself with `codeOwnPath`, without a rule.
+- **Error class:** Authorization copies: a second path decides what a viewer may receive without the owner's rule.
+- **Guard:** The rule now lives in `@k2b/cloud/contracts` and Core re-exports it. The Code page loader projects `routeLinks` with it, and the overview copies only those. `CodePage.render.test.tsx` loads the overview as a member, as a guest and without a person, against a manifest with a private page, a private download and an input route. It fails when the serialized payload for anyone but the member contains any `/code/<id>` URL, and when the overview shows Copy address without a projected URL.
