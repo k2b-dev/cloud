@@ -74,6 +74,7 @@ const ICONS: Partial<Record<SqlFieldInfo["kind"], string>> = {
 export default function SqlEditor(props: SqlEditorProps) {
   let area: HTMLTextAreaElement | undefined;
   let probe: HTMLSpanElement | undefined;
+  let drawing: HTMLPreElement | undefined;
   const [caret, setCaret] = createSignal(0);
   const [focused, setFocused] = createSignal(false);
   const [choices, setChoices] = createSignal<{ start: number; table: string | null; items: Completion[] } | null>(null);
@@ -105,6 +106,19 @@ export default function SqlEditor(props: SqlEditorProps) {
       .reduce((sum, line) => sum + line.length + 1, 0);
     const offset = starts + [...(props.text.split("\n")[p.line - 1] ?? "")].slice(0, p.column - 1).join("").length;
     return tokens().find((t) => t.start === offset && t.kind !== "space") ?? null;
+  });
+  // the drawn words line by line, each line with its number: a token across lines (a block comment, a string) is cut
+  // at each line's end, so a line that wraps on a narrow screen keeps its number at its start
+  const rows = createMemo(() => {
+    const out: { text: string; cls: string | undefined; squig: boolean }[][] = [[]];
+    const bad = wrong();
+    for (const part of drawn())
+      part.token.text.split("\n").forEach((piece, index) => {
+        if (index > 0) out.push([]);
+        if (piece) out[out.length - 1]!.push({ text: piece, cls: part.cls, squig: bad === part.token });
+      });
+    while (out.length < 3) out.push([]);
+    return out;
   });
   onMount(() => {
     if (probe) setCharWidth(probe.getBoundingClientRect().width / 10 || 7.5);
@@ -190,7 +204,13 @@ export default function SqlEditor(props: SqlEditorProps) {
     const open = choices();
     if (!open) return undefined;
     const place = positionOf(props.text, open.start);
-    return { left: `${38 + (place.column - 1) * charWidth()}px`, top: `${8 + place.line * 21 + 2}px` };
+    // under the word's own line: on a narrow screen a long line wraps, so the word may stand lower in its line
+    const row = drawing?.children[place.line - 1] as HTMLElement | undefined;
+    const width = Math.max(row?.clientWidth ?? 0, charWidth());
+    const x = (place.column - 1) * charWidth();
+    const wrapped = row && row.offsetHeight > 21 ? Math.floor(x / width) : 0;
+    const top = (row ? row.offsetTop : 8 + (place.line - 1) * 21) + (wrapped + 1) * 21 + 2;
+    return { left: `${38 + x - wrapped * width}px`, top: `${top}px` };
   };
 
   return (
@@ -199,23 +219,23 @@ export default function SqlEditor(props: SqlEditorProps) {
         0000000000
       </span>
       <div class="sq-lines">
-        <div class="sq-gutter" aria-hidden="true">
-          <For each={Array.from({ length: Math.max(lines(), 3) }, (_, i) => i + 1)}>
-            {(n) => <span classList={{ ln: true, err: props.problem?.line === n }}>{n}</span>}
-          </For>
-        </div>
         <div class="sq-code">
-          <pre class="code" aria-hidden="true">
-            <For each={drawn()}>
-              {(part) => (
-                <Show when={part.cls || wrong() === part.token} fallback={part.token.text}>
-                  <span class={part.cls} classList={{ squig: wrong() === part.token }}>
-                    {part.token.text}
-                  </span>
-                </Show>
+          <pre class="code" aria-hidden="true" ref={drawing}>
+            <For each={rows()}>
+              {(row, index) => (
+                <span class="sq-row" classList={{ err: props.problem?.line === index() + 1 }} data-n={index() + 1}>
+                  <For each={row}>
+                    {(piece) => (
+                      <Show when={piece.cls || piece.squig} fallback={piece.text}>
+                        <span class={piece.cls} classList={{ squig: piece.squig }}>
+                          {piece.text}
+                        </span>
+                      </Show>
+                    )}
+                  </For>
+                </span>
               )}
             </For>
-            {"\n"}
           </pre>
           <textarea
             ref={(element) => {
@@ -227,7 +247,6 @@ export default function SqlEditor(props: SqlEditorProps) {
             spellcheck={false}
             autocapitalize="off"
             autocomplete="off"
-            wrap="off"
             rows={Math.max(lines(), 3)}
             value={props.text}
             onInput={(event) => {

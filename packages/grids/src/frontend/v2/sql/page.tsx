@@ -5,6 +5,7 @@ import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase, listBases, openEngine } from "../../../v2/bases";
 import { listRuns, listSaved } from "../../../v2/sql";
+import { v2Messages } from "../messages";
 import { firstText } from "./model";
 import SqlConsole from "./SqlConsole.island";
 import { sqlTables } from "./tables";
@@ -36,7 +37,8 @@ export default ssr<AuthContext>(async (c) => {
     ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
     : undefined;
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={base.data.name}>
+    // on the phone the shell's bar names the page, as the table pages do, and carries the page's one "…"
+    <Layout c={c} fullWidth ui="v2" headTitle="page" title={v2Messages.resolve([getLocale(c)]).t.sqlConsole}>
       <SqlConsole
         base={base.data}
         bases={bases.ok ? bases.data.map(({ id, name, icon, color }) => ({ id, name, icon, color })) : []}

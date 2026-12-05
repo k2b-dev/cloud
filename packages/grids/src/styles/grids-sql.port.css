@@ -92,7 +92,7 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--k2-blue) 14%, transparent);
 }
 /* the page's type would reach the text area and its drawing as form controls; both keep the editor's figures */
-.sq .sq-ed :is(.code, .sq-input, .sq-probe, .ln) {
+.sq .sq-ed :is(.code, .sq-input, .sq-probe) {
   font-family: var(--k2-font-mono);
   font-size: 12.5px;
   line-height: 21px;
@@ -104,24 +104,38 @@
   pointer-events: none;
 }
 .sq-lines {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
-  padding: 8px 0;
+  padding: 8px 0 8px 38px;
   max-height: calc(18 * 21px + 16px);
   overflow: auto;
 }
-.sq-gutter {
-  display: flex;
-  flex-direction: column;
+/* each drawn line carries its number in the 38px gutter, at the line's start also when the line wraps */
+/* the drawing never takes a pointer: its numbered lines lie above the text area, which takes every click */
+.sq-ed .code {
+  pointer-events: none;
 }
-.sq-ed .ln {
-  color: var(--k2-n400);
-  text-align: right;
+/* the drawn lines and their words keep the drawing's figures, whatever reaches a span on the page */
+.sq .sq-ed .code :is(.sq-row, .sq-row span) {
+  font: inherit;
+}
+.sq-ed .sq-row {
+  display: block;
+  position: relative;
+  min-height: 21px;
+}
+.sq-ed .sq-row::before {
+  content: attr(data-n);
+  position: absolute;
+  top: 0;
+  left: -38px;
+  width: 38px;
+  box-sizing: border-box;
   padding-right: 12px;
+  text-align: right;
+  color: var(--k2-n400);
   user-select: none;
   font-variant-numeric: tabular-nums;
 }
-.sq-ed .ln.err {
+.sq-ed .sq-row.err::before {
   color: var(--k2-bad);
   font-weight: 500;
 }
@@ -822,6 +836,12 @@
   }
   .sq-ed {
     margin: 0 16px;
+  }
+  /* on the phone a long line wraps in the editor, the drawing and the text area alike (mockup 390) */
+  .sq .sq-ed :is(.code, .sq-input) {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-width: 0;
   }
   .sq-cap {
     margin: 0 16px 10px;

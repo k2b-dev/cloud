@@ -31,6 +31,9 @@ afterAll(stopV2Browser);
 
 const laptop: View = { width: 1024, height: 768, touch: false, name: "1024" };
 const CONSOLE = `/app/grids/v2/${WERKSTATT_BASE.id}/-/sql`;
+/** The page as Cloud serves it: on the phone the shell's bar names the page and carries its one "…" (`page.tsx`). */
+const openConsole = (view: View, address: string, configure: (tab: Page) => Promise<void>) =>
+  openV2(view, address, configure, { title: "SQL-Konsole", headTitle: "page" }, { pageMenu: true });
 type Call = { method: string; path: string; body: unknown };
 
 /** Stands in for the console's API: a query with `json_each` is cut, one naming the table "kunde" fails. */
@@ -72,7 +75,7 @@ describe("Grids v2 SQL console", () => {
   test("the first render is whole: the open saved query, the tables, no loading and no call", async () => {
     for (const view of [wide, phone]) {
       let calls: Call[] = [];
-      const { context, tab, errors } = await openV2(view, CONSOLE, async (tab) => {
+      const { context, tab, errors } = await openConsole(view, CONSOLE, async (tab) => {
         calls = await serve(tab);
       });
       try {
@@ -93,7 +96,7 @@ describe("Grids v2 SQL console", () => {
   test("running shows the rows in the order written, with their types, and keeps the run in the history", async () => {
     for (const view of [wide, laptop, phone]) {
       let calls: Call[] = [];
-      const { context, tab, errors } = await openV2(view, CONSOLE, async (tab) => {
+      const { context, tab, errors } = await openConsole(view, CONSOLE, async (tab) => {
         calls = await serve(tab);
       });
       try {
@@ -118,7 +121,7 @@ describe("Grids v2 SQL console", () => {
   }, 30_000);
 
   test("⌘↵ runs; an error names its place, underlines it and inserts the name meant", async () => {
-    const { context, tab, errors } = await openV2(wide, `${CONSOLE}?draft`, async (tab) => {
+    const { context, tab, errors } = await openConsole(wide, `${CONSOLE}?draft`, async (tab) => {
       await serve(tab);
     });
     try {
@@ -126,7 +129,7 @@ describe("Grids v2 SQL console", () => {
       await editor(tab).press("ControlOrMeta+Enter");
       const alert = tab.locator(".sq-err");
       await expect(alert.innerText()).resolves.toContain("Zeile 3, Zeichen 27: Die Tabelle „kunde“ gibt es nicht.");
-      expect(await tab.locator(".sq-ed .ln.err").innerText()).toBe("3");
+      expect(await tab.locator(".sq-ed .sq-row.err").getAttribute("data-n")).toBe("3");
       expect(await tab.locator(".sq-ed .squig").innerText()).toBe("kunde");
       await shoot(tab, "sql-error-1440");
       await alert.getByRole("button", { name: "Einsetzen", exact: true }).click();
@@ -139,7 +142,7 @@ describe("Grids v2 SQL console", () => {
   }, 30_000);
 
   test("a result over 1 MB says it is cut and draws the first 1,000 rows", async () => {
-    const { context, tab, errors } = await openV2(wide, `${CONSOLE}?draft`, async (tab) => {
+    const { context, tab, errors } = await openConsole(wide, `${CONSOLE}?draft`, async (tab) => {
       await serve(tab);
     });
     try {
@@ -156,7 +159,7 @@ describe("Grids v2 SQL console", () => {
   }, 30_000);
 
   test("typing a name after an alias offers the fields of its table", async () => {
-    const { context, tab, errors } = await openV2(wide, CONSOLE, async (tab) => {
+    const { context, tab, errors } = await openConsole(wide, CONSOLE, async (tab) => {
       await serve(tab);
     });
     try {
@@ -177,7 +180,7 @@ describe("Grids v2 SQL console", () => {
   }, 30_000);
 
   test("a query is saved under a name, deleted and brought back; a run of the history loads without running", async () => {
-    const { context, tab, errors } = await openV2(wide, `${CONSOLE}?draft`, async (tab) => {
+    const { context, tab, errors } = await openConsole(wide, `${CONSOLE}?draft`, async (tab) => {
       await serve(tab);
     });
     try {
@@ -210,7 +213,7 @@ describe("Grids v2 SQL console", () => {
 
   test("the worst case keeps its shape: long names wrap or end in …, the page never scrolls sideways", async () => {
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await openV2(view, `${CONSOLE}?worst`, async (tab) => {
+      const { context, tab, errors } = await openConsole(view, `${CONSOLE}?worst`, async (tab) => {
         await serve(tab);
       });
       try {
@@ -237,15 +240,9 @@ describe("Grids v2 SQL console", () => {
   }, 30_000);
 
   test("on the phone the side opens from the bar's menu as a sheet", async () => {
-    const { context, tab, errors } = await openV2(
-      phone,
-      CONSOLE,
-      async (tab) => {
-        await serve(tab);
-      },
-      undefined,
-      { pageMenu: true },
-    );
+    const { context, tab, errors } = await openConsole(phone, CONSOLE, async (tab) => {
+      await serve(tab);
+    });
     try {
       await tab.getByRole("button", { name: "SQL-Konsole", exact: true }).click();
       await tab.getByRole("menuitem", { name: "Gemerkt", exact: true }).click();

@@ -1,6 +1,19 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
-import { type Action, Button, Canvas, Icon, Menu, type MenuEntry, Nav, type NavGroup, Notice, useLocale, Workspace } from "@k2b/ui/v2";
+import {
+  type Action,
+  Button,
+  Canvas,
+  Icon,
+  Menu,
+  type MenuEntry,
+  Nav,
+  type NavGroup,
+  type NavItem,
+  Notice,
+  useLocale,
+  Workspace,
+} from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
 import type { BaseLink } from "../bases/api";
 import CreateBaseDialog from "../bases/CreateBaseDialog";
@@ -91,22 +104,15 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
             })),
           },
         ]),
+  ];
+  // at the foot of the navigation: the base's SQL console above its trash (mockup cloud-dev/grids-v2-gesamt v3)
+  const foot = (): NavItem[] => [
+    { label: t().sqlConsole, icon: "terminal-2", href: v2Paths.sql(props.base.id), current: props.current === SQL },
     {
-      items: [
-        // the base's SQL console above its trash (mockup cloud-dev/grids-v2-gesamt v3, sql.html)
-        {
-          label: t().sqlConsole,
-          icon: "terminal-2",
-          href: v2Paths.sql(props.base.id),
-          current: props.current === SQL,
-        },
-        {
-          label: trashMessages.resolve([locale()]).t.trash,
-          icon: "trash",
-          href: v2Paths.trash(props.base.id),
-          current: props.current === TRASH,
-        },
-      ],
+      label: trashMessages.resolve([locale()]).t.trash,
+      icon: "trash",
+      href: v2Paths.trash(props.base.id),
+      current: props.current === TRASH,
     },
   ];
   // what can be made in the base: a table, a Code page (slices 4 and 10 wire them)
@@ -120,7 +126,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
   return (
     <>
       {/* on the phone the base's heading names the group of its home */}
-      <V2WorkspaceNavigation label={props.base.name} groups={groups()} menu={props.menu} />
+      <V2WorkspaceNavigation label={props.base.name} groups={groups()} foot={foot()} menu={props.menu} />
       <Workspace
         sidebar={
           <>
@@ -168,6 +174,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
               actions={[{ label: t().searchGrids, icon: "search", onClick: search }]}
               primary={{ label: t().newIn({ name: props.base.name }), icon: "plus", items: create() }}
               groups={groups().map((group, index) => (index === 0 ? { ...group, label: undefined } : group))}
+              foot={foot()}
             />
           </>
         }
