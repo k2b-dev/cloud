@@ -925,12 +925,14 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
  * What a base holds in rsql and its own budget, as its namespace reports them, for a caller already checked; `limit` is
  * `null` where rsql sets none. `null` while rsql cannot answer: the settings say so instead of failing.
  */
-export const baseStorage = async (id: string): Promise<{ used: number; limit: number | null } | null> => {
+export const baseStorage = async (id: string): Promise<{ used: number; limit: number | null; files: number } | null> => {
   try {
     const store = await baseStore(id);
     if (!store) return null;
     const { used, quota } = await baseUsage(store.name);
-    return { used, limit: quota > 0 ? quota : null };
+    // Published, hash-deduplicated headers only: never load file chunks or count an unfinished upload.
+    const [files] = await store.query("SELECT coalesce(sum(size), 0) AS bytes FROM grids_files");
+    return { used, limit: quota > 0 ? quota : null, files: Number(files!.bytes) };
   } catch (error) {
     if (!(error instanceof GridsDbError)) throw error;
     log.warn("The base's storage could not be read", { baseId: id, code: error.code });

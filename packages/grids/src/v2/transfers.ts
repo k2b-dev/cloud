@@ -18,6 +18,7 @@ import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase
 import { actorIdOf } from "./people";
 import { GRIDS_RSQL_BUDGETS } from "./platform-store";
 import {
+  exportFileName,
   IMPORT_PUBLISH_MS,
   TRANSFER_CHUNK_BYTES,
   TRANSFER_KEEP_MS,
@@ -221,7 +222,11 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
     }
     const source =
       input.kind === "export"
-        ? (await tx<{ name: string }[]>`SELECT name FROM grids.v2_bases WHERE id=${input.baseId}::uuid AND deleted_at IS NULL`)[0]
+        ? (
+            await tx<
+              { name: string; created_at: Date }[]
+            >`SELECT name,now() AS created_at FROM grids.v2_bases WHERE id=${input.baseId}::uuid AND deleted_at IS NULL`
+          )[0]
         : undefined;
     if (input.kind === "export" && !source) return fail(err.notFound("Base"));
     const name = input.kind === "import" ? input.name : source!.name;
@@ -229,7 +234,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
       (owner,subject,actor_id,actor_user_id,request_key,kind,source_base_id,target_base_id,name,file_name,max_bytes,expected_bytes,reserved_bytes,status,stage,expires_at)
       VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${actorIdOf(caller.actor)},${userFromActor(caller.actor)?.id ?? null}::uuid,
         ${input.key}::uuid,${input.kind},${input.kind === "export" ? input.baseId : null}::uuid,
-        ${input.kind === "import" ? crypto.randomUUID() : null}::uuid,${name},${input.kind === "import" ? input.fileName : `${name}.sqlite`},
+        ${input.kind === "import" ? crypto.randomUUID() : null}::uuid,${name},${input.kind === "import" ? input.fileName : exportFileName(name, source!.created_at)},
         ${maxBytes},${input.kind === "import" ? input.bytes : null},${reservation},${input.kind === "import" ? "uploading" : "queued"},${input.kind === "import" ? "upload" : "snapshot"},
         now() + ${TRANSFER_KEEP_MS} * interval '1 millisecond')
       ON CONFLICT(owner,request_key) DO NOTHING RETURNING *`;

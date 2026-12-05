@@ -25,6 +25,7 @@ const worst = [
 ];
 export const trashFixture = (bases = false, permission: "read" | "write" | "admin" = "admin", extreme = false): TrashView => ({
   next: null,
+  ...(!bases ? { total: extreme ? worst.length : names.length, totalCapped: false } : {}),
   entries: (extreme ? worst : names).map(
     (name, index): TrashEntry => ({
       id: bases ? `0192f5a0-0000-7000-8000-${String(index + 1).padStart(12, "0")}` : String(index + 1),
@@ -54,6 +55,8 @@ export const largeTrashFixture = (after = 0): TrashView => {
   const template = trashFixture().entries[0]!;
   return {
     next: after + 100 < 1000 ? String(after + 100) : null,
+    total: 1000,
+    totalCapped: false,
     entries: Array.from({ length: 100 }, (_, index) => ({
       ...template,
       id: String(after + index + 1),
@@ -65,6 +68,8 @@ export const largeTrashFixture = (after = 0): TrashView => {
 /** API fixture at the same raw boundary as the real service; names survive a confirming read. */
 export const rawTrashFixture = (page: TrashView) => ({
   next: page.next,
+  total: page.total,
+  totalCapped: page.totalCapped,
   people: Object.fromEntries(page.entries.filter((entry) => entry.person).map((entry) => [entry.deletedBy, entry.person])),
   entries: page.entries.map((entry) => {
     const deletion = { deletionId: "0192f5a0-0000-7000-8000-000000000099", deletedAt: entry.deletedAt, deletedBy: entry.deletedBy };

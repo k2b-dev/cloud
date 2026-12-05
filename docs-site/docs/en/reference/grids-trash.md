@@ -13,7 +13,12 @@ updated: 2026-12-05
 The Grids v2 delete endpoints move drafts and bases to the trash. Open
 **Trash** in the base sidebar to list deleted drafts, choose their table and
 restore them. The **Drafts** and **Deleted bases** tabs switch between the
-two lists. The drafts tab keeps table selection in a menu below it.
+two lists. The drafts tab keeps table selection in a menu below it and shows the selected
+table's draft total. The list response adds `total` and `totalCapped`, independent
+of its page cursor. Totals are exact up to the platform pagination cap of 1,000;
+above it, `total: 1000, totalCapped: true` means more than 1,000. Counting reads
+at most 1,001 trash headers, never the saved records. The total and page are
+separate reads, so concurrent changes can make them differ briefly.
 **Deleted bases** remains reachable when no active base remains; the drafts tab
 is then hidden. Each entry names who deleted it and
 when. Manage grants access to **Remove from trash** for drafts and

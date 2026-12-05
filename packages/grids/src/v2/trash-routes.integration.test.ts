@@ -126,6 +126,24 @@ describe("Grids v2 trash HTTP", () => {
     expect((await request("admin", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision })).status).toBe(404);
   });
 
+  routeTest("draft totals span pages, include an empty cursor page and follow restoration", async () => {
+    const item = await fixture();
+    const second = must(await createRecord(item.base, "entries", { title: "Second draft" }, caller));
+    must(await deleteRecord(item.base, "entries", String(second.record.id), { revision: 0 }, caller));
+    const first = await request("read", `${item.path}?limit=1`);
+    expect(first.status).toBe(200);
+    const page = await first.json();
+    expect(page).toMatchObject({ total: 2, totalCapped: false, entries: [expect.anything()] });
+    const next = await request("read", `${item.path}?limit=1&after=${encodeURIComponent(page.next)}`);
+    expect(await next.json()).toMatchObject({ total: 2, totalCapped: false });
+    expect((await request("write", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision })).status).toBe(200);
+    const empty = await request(
+      "read",
+      `${item.path}?after=${Buffer.from(JSON.stringify([`record:${item.base}:entries`, 999999])).toString("base64url")}`,
+    );
+    expect(await empty.json()).toMatchObject({ total: 1, totalCapped: false, entries: [], next: null });
+  });
+
   routeTest("restore refusals carry the configured rule message separately from stable codes", async () => {
     const item = await fixture();
     const engine = must(await openEngine(item.base));

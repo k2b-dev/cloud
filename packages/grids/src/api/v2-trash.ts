@@ -108,7 +108,12 @@ const v2TrashApi = new Hono<AuthContext>()
     "/bases/:id/tables/:table/records",
     info(
       "List trashed drafts in a base's selected table (Read), paginated",
-      z.object({ entries: z.array(TrashedRecord), next: z.string().nullable() }),
+      z.object({
+        entries: z.array(TrashedRecord),
+        next: z.string().nullable(),
+        total: z.number().int().min(0).max(1000).describe("Count across all pages, capped at the platform pagination limit (1000)"),
+        totalCapped: z.boolean().describe("True when more drafts exist than the reported total"),
+      }),
     ),
     v("param", Table),
     v("query", Page),
