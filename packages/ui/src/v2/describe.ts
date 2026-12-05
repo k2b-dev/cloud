@@ -660,8 +660,13 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   // The filled action of a floating bar (SelectionBar, UnsavedBar) acts on what is chosen or changed, not on the page: it
   // stands beside the page's own main action on purpose.
   const floating = ".k2-selbar, .k2-unsaved";
+  // A SplitButton is one action: the button of its menu takes the main way's look, so only the main way counts.
+  const menuOfSplit = (button: Element) => {
+    const split = button.closest("[data-k2-part='SplitButton']");
+    return !!split && split.querySelector("[data-k2-part='Button']") !== button;
+  };
   const allPrimaries = [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'], .k2-fab")].filter(
-    (button) => !button.closest(floating),
+    (button) => !button.closest(floating) && !menuOfSplit(button),
   );
   const shownPrimaries = allPrimaries.filter((button) => (options.layout ? !hidden(button) : !button.classList.contains("k2-fab")));
   const bySurface = new Map<Element, Element[]>([[root, []]]);

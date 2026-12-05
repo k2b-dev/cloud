@@ -288,4 +288,6 @@ export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, te
 export type { Action, FourActions, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
 export { UnsavedBar, type UnsavedBarProps, type UnsavedChanges } from "./unsaved-bar";
 export { VirtualList, type VirtualListProps, type VirtualListRender } from "./virtual-list";
+// The body of an app's own <table> for unbounded rows: the same engine as VirtualList, the app's markup.
+export { VirtualTableBody, type VirtualTableBodyProps } from "./virtual-table-body";
 export { readWidthCookie, type WidthPersistence } from "./width-cookie";

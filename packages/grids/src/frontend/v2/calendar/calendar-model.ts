@@ -1,3 +1,6 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
+import { dataColor } from "@k2b/ui/v2";
+
 /**
  * One record as an entry of a calendar view (slice 8): the fields "Darstellung › Kalender" chose, read by the server.
  * Begin and end are points in time with their offset; the colour is the colour of the "Farbe nach" choice.
@@ -7,7 +10,10 @@ export type CalendarEntry = {
   title: string;
   /** The further fields in one line, such as "Mia Lindqvist · Jonas". */
   meta: string;
+  /** The colour as hex, for the calendar, which draws hex and lightens it on a dark page itself. */
   color: string;
+  /** Its option's palette name, when the colour is one: the legend and the agenda draw its token (`dotColor`). */
+  tone?: CapabilityResourceColor;
   start: string;
   /** Absent when the table chose no end: the entry is a point in time. */
   end?: string;
@@ -40,3 +46,9 @@ export const agendaDays = (entries: readonly CalendarEntry[], timeZone: string) 
   }
   return [...days].map(([day, list]) => ({ day, entries: list }));
 };
+
+/**
+ * The colour of a dot of the legend or the agenda: an option's token (`--k2-data-<name>`), which takes its light step
+ * on a dark page, as its chip does; the plain hex otherwise.
+ */
+export const dotColor = (mark: { color: string; tone?: CapabilityResourceColor }) => (mark.tone ? dataColor(mark.tone) : mark.color);

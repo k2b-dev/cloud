@@ -180,10 +180,19 @@ export function valueText(field: Field, value: unknown, words: ValueWords): stri
 }
 
 /**
- * A record's title: its first running number, text or reference that holds something, in the order of the fields;
- * without one, "<record> <id>".
+ * A record's title: the referenced record's title when the table's display names its records by a reference
+ * (`titleField`) and that title is known; else its first running number, text or reference that holds something, in
+ * the order of the fields; without one, "<record> <id>".
  */
-export const recordTitle = (table: ViewTable, row: Row, titles: Record<string, Record<string, string>>) => {
+export const recordTitle = (
+  table: ViewTable,
+  row: Row,
+  titles: Record<string, Record<string, string>>,
+  titleField: string | null = null,
+) => {
+  const chosen = titleField === null ? undefined : table.fields.find((field) => field.name === titleField);
+  const named = chosen?.type === "reference" ? titles[chosen.name]?.[String(row[chosen.name])] : undefined;
+  if (named) return named;
   for (const field of table.fields) {
     const value = row[field.name];
     if (value === null || value === undefined || value === "") continue;
