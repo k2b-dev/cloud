@@ -6,6 +6,7 @@ import { gridsLive } from "../../../service/live";
 import { type BaseCaller, listBaseAccess } from "../../../v2/access";
 import { baseStorage, getBase, listBases } from "../../../v2/bases";
 import { settingsRetention } from "../../../v2/retention-review";
+import { startBaseCode } from "../code/code-nav";
 import { BASE_SETTINGS_TABS, v2Paths } from "../paths";
 import BaseHome from "./BaseHome.island";
 import BaseSettings from "./BaseSettings.island";
@@ -48,6 +49,7 @@ export const entryPage = ssr<AuthContext>(async (c) => {
  */
 export const homePage = ssr<AuthContext>(async (c) => {
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const code = startBaseCode(c, c.req.param("baseId") ?? "");
   const liveCursor = await gridsLive.cursor();
   const dateConfig = getDateConfig(c);
   const now = new Date();
@@ -55,6 +57,7 @@ export const homePage = ssr<AuthContext>(async (c) => {
   const base = await getBase(c.req.param("baseId") ?? "", caller, { since });
   if (!base.ok) return ssr.error(c, base.error.status);
   const [entries, bases] = await Promise.all([listBaseAccess(base.data.id), switcherOf(caller)]);
+  const nav = await code.settle(base.data.permission === "admin");
   const members = entries.filter((entry) => entry.principal.type !== "authenticated" && entry.principal.type !== "public").length;
   // "Neu" asks the first visible assistant that writes code for a page or an automation
   const user = getUserBackedActor(c) ?? undefined;
@@ -73,6 +76,7 @@ export const homePage = ssr<AuthContext>(async (c) => {
         since={since}
         liveCursor={liveCursor}
         create={c.req.query("new") === "table"}
+        code={nav}
       />
     </Layout>
   );
@@ -86,6 +90,7 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
   const tab = BASE_SETTINGS_TABS.find((entry) => entry === (c.req.param("tab") ?? "allgemein"));
   if (!tab) return ssr.error(c, 404);
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const code = startBaseCode(c, c.req.param("baseId") ?? "");
   const liveCursor = await gridsLive.cursor();
   const base = await getBase(c.req.param("baseId") ?? "", caller);
   if (!base.ok) return ssr.error(c, base.error.status);
@@ -97,6 +102,7 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
     // the summary and the review's count, as the settings read them again after a hold changes
     general ? settingsRetention(base.data, caller) : null,
   ]);
+  const nav = await code.settle(base.data.permission === "admin");
   const { t } = basesMessages.resolve([getLocale(c)]);
   return () => (
     <Layout c={c} fullWidth ui="v2" title={t.settingsOf({ base: base.data.name })}>
@@ -111,6 +117,7 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
         expired={retention?.expired ?? null}
         now={new Date().toISOString()}
         timeZone={getDateConfig(c).timeZone ?? "UTC"}
+        code={nav}
       />
     </Layout>
   );

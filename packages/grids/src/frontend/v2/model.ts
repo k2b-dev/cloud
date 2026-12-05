@@ -101,8 +101,15 @@ export type Base = {
   /** The base's own colour; without one its sign takes the app's colour. */
   color?: string;
   groups: { label: string; places: Place[] }[];
-  pages: Place[];
+  /** The base's Code as the sidebar's group "Seiten" shows it; absent when the person does not see it. */
+  code?: BaseCode;
 };
+
+/**
+ * A base's Code in the sidebar: its pages (Core's selection, home first, at most 50) and "Automationen", the Code page,
+ * with a dot while the Code needs someone.
+ */
+export type BaseCode = { attention: boolean; pages: { title: string; href: string }[] };
 
 /** A saved view of a table: its kind, its name, how many records it shows. */
 export type View = { id: string; name: string; kind: "table" | "tiles" | "calendar"; count: number };

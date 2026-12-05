@@ -133,7 +133,6 @@ export const BOARD_BASES: Record<"aufgaben" | "deals", Base> = {
         ],
       },
     ],
-    pages: [],
   },
   deals: {
     id: "vertrieb",
@@ -151,7 +150,6 @@ export const BOARD_BASES: Record<"aufgaben" | "deals", Base> = {
         ],
       },
     ],
-    pages: [],
   },
 };
 

@@ -5,11 +5,18 @@ import GridsV2Frame, { SQL } from "../_frame/GridsV2Frame";
 import type { BaseLink, BaseView } from "../bases/api";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
+import type { BaseCode } from "../model";
 import { sqlMessages } from "./messages";
 import type { SqlConsoleData } from "./model";
 import SqlWorkspace, { type Side } from "./SqlConsole.port";
 
-export type SqlConsoleProps = { base: BaseView; bases: readonly BaseLink[]; data: SqlConsoleData };
+export type SqlConsoleProps = {
+  base: BaseView;
+  bases: readonly BaseLink[];
+  data: SqlConsoleData;
+  /** The base's Code for the sidebar (`startBaseCode`); absent when the person does not see it. */
+  code?: BaseCode;
+};
 
 /**
  * A base's SQL console: the base's frame with the console's drawing in its Canvas (`SqlConsole.port.tsx`). On the
@@ -31,7 +38,7 @@ export default function SqlConsole(props: SqlConsoleProps) {
   ];
   return (
     <GridsV2Frame
-      base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables)}
+      base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables, props.code)}
       bases={props.bases}
       current={SQL}
       menu={{ label: t().title, items: phoneMenu() }}

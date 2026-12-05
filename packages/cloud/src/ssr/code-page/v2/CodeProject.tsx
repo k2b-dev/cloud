@@ -16,6 +16,7 @@ import { followCodeRuns } from "../code-live";
 import type { CodeChatBinding, CodePageData, CodePageReady, CodePageTab } from "../data";
 import { type PageText, personal, usePageText, withQuery } from "../page-kit";
 import { createRunAction } from "../run-action";
+import { CodeProjectEmpty, type CodeProjectEmptyText } from "./CodeProjectEmpty";
 import { CodeProjectFiles } from "./CodeProjectFiles";
 import { CodeProjectOverview, chooseChat } from "./CodeProjectOverview";
 import { CodeProjectRoutes, codeRoutes } from "./CodeProjectRoutes";
@@ -45,6 +46,14 @@ export type CodeProjectTab = {
 /** The app's own entries in "…", under the app's heading, such as "Postfach Kontakt". */
 export type CodeProjectMenu = { title: string; items: MenuItem[] };
 
+/**
+ * The app's own note under the facts, for what only the owner app knows, such as the Code's account missing access to
+ * the owner itself; one deed at its end.
+ */
+export type CodeProjectNotice = { tone: "bad" | "warn"; icon: string; text: string; action: { label: string; onClick: () => void } };
+
+export type { CodeProjectEmptyText };
+
 type CodeProjectProps = {
   data: CodePageData;
   /** Shown at the end of the overview, such as the owner app's own part. */
@@ -53,6 +62,10 @@ type CodeProjectProps = {
   tabs?: CodeProjectTab[];
   /** The app's own entries in "…", after the platform's. */
   menu?: CodeProjectMenu;
+  /** The app's own note in the head, after the platform's. */
+  notice?: CodeProjectNotice;
+  /** Before the owner has Code: what Code brings here and what to ask for, in the app's words. */
+  empty?: CodeProjectEmptyText;
 };
 
 /**
@@ -71,7 +84,17 @@ export default function CodeProject(props: CodeProjectProps) {
   return (
     <Switch>
       <Match when={props.data.state.kind === "ready" && (props.data.state as CodePageReady)}>
-        {(state) => <Ready data={props.data} state={state()} text={all} footer={props.footer} tabs={props.tabs} menu={props.menu} />}
+        {(state) => (
+          <Ready
+            data={props.data}
+            state={state()}
+            text={all}
+            footer={props.footer}
+            tabs={props.tabs}
+            menu={props.menu}
+            notice={props.notice}
+          />
+        )}
       </Match>
       <Match when={props.data.state.kind === "no-access"}>
         <div class="cp">
@@ -79,9 +102,7 @@ export default function CodeProject(props: CodeProjectProps) {
         </div>
       </Match>
       <Match when={props.data.state.kind === "none"}>
-        <div class="cp">
-          <Empty icon="code" title={text.t().emptyCodeTitle({ name: props.data.owner.title })} text={null} />
-        </div>
+        <CodeProjectEmpty data={props.data} text={all} empty={props.empty} />
       </Match>
       <Match when={true}>
         <div class="cp">
@@ -109,6 +130,7 @@ function Ready(props: {
   footer?: JSX.Element;
   tabs?: CodeProjectTab[];
   menu?: CodeProjectMenu;
+  notice?: CodeProjectNotice;
 }) {
   const t = props.text.t;
   const v = props.text.v;
@@ -258,6 +280,18 @@ function Ready(props: {
         </div>
         <Facts state={state()} data={props.data} text={props.text} live={live} />
         <Problem state={state()} data={props.data} text={props.text} onActivate={activate} />
+        <Show when={props.notice}>
+          {(notice) => (
+            <p class="cp-problem" data-tone={notice().tone}>
+              <i class={`ti ti-${notice().icon}`} aria-hidden="true" />
+              <span>{notice().text}</span>
+              <button type="button" class="cp-link" onClick={() => notice().action.onClick()}>
+                {notice().action.label}
+                <span aria-hidden="true"> ›</span>
+              </button>
+            </p>
+          )}
+        </Show>
         <nav class="cp-tabs" aria-label={v().tabsLabel} ref={tabBar}>
           {tabs().map((tab) => (
             <a href={tab.href} aria-current={current() === tab.id ? "page" : undefined}>

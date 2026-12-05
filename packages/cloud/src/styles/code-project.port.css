@@ -1026,6 +1026,71 @@ a.cp-rrow:hover {
   color: var(--k2-blue-ink);
 }
 
+/* ── before the owner has Code (code-ueberall v4 `emptyPage`: `.chead` alone, `.emptyx`, `.sugg`) ── */
+.cp-head-alone {
+  padding-bottom: 18px;
+}
+.cp-new {
+  padding: 28px 24px;
+  max-width: 760px;
+}
+.cp-new h2 {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-new > p {
+  margin-top: 6px;
+  color: var(--k2-n600);
+  max-width: 62ch;
+}
+.cp-new-sugg {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--k2-line);
+}
+.cp-new-sugg li + li {
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.cp-new-sugg button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 0;
+  border: 0;
+  background: none;
+  color: var(--k2-text);
+  text-align: left;
+  cursor: pointer;
+}
+.cp-new-sugg button > .ti {
+  color: var(--k2-ai);
+  font-size: 16px;
+  flex: none;
+}
+.cp-new-sugg button > .cp-go {
+  margin-left: auto;
+  color: var(--k2-n400);
+}
+.cp-new-sugg button:hover > span {
+  color: var(--k2-n950);
+  text-decoration: underline;
+  text-decoration-color: var(--k2-n300);
+  text-underline-offset: 3px;
+}
+.cp-new > p.cp-new-cli {
+  margin-top: 18px;
+  color: var(--k2-n500);
+}
+.cp-new-cli .cp-mono {
+  color: var(--k2-n800);
+  overflow-wrap: anywhere;
+}
+
 /* ── the list of all Code projects (Gustav › Code) ── */
 .cp-bar {
   display: flex;
@@ -1180,6 +1245,9 @@ a.cp-rrow:hover {
   }
   .cp-empty {
     padding: 40px 16px;
+  }
+  .cp-new {
+    padding: 20px 16px;
   }
   .cp-runs {
     display: flex;
