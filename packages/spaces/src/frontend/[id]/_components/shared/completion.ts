@@ -1,4 +1,5 @@
-import { announce, type ShowToast } from "@k2b/ui/v2";
+import { announce } from "@k2b/ui";
+import type { ShowToast } from "@k2b/ui/v2";
 import { apiClient } from "@/api/client";
 import type { SpaceItem } from "@/contracts";
 import { readResponseError } from "../../../lib/response";

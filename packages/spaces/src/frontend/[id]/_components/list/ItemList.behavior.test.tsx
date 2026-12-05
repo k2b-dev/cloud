@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, jest, setSystemTime, spyOn, test } from 
 import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
+import { installV2Globals } from "../../../../../test/v2-dom";
 import type { ItemGroupBy, SpaceColumn, SpaceItem, SpaceTag } from "../../../../contracts";
 import { COLLAPSE_MS, createLeavingItems, LEAVE_DELAY_MS, type LeavingItems } from "../shared/leaving";
 import { SPACES_DATA_INVALIDATED_EVENT, type SpacesDataInvalidation } from "../workspace/workspace-events";
@@ -86,6 +87,8 @@ const mount = async (
   options: { groupBy?: ItemGroupBy; tags?: SpaceTag[]; groupCounts?: Record<string, number> } = {},
 ) => {
   dom = createDomTestHarness();
+  // the list's v2 toast reads its text with the DOM's NodeFilter
+  installV2Globals(dom);
   refreshFails = false;
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
@@ -163,10 +166,10 @@ const titles = () => [...dom.root.querySelectorAll(".sl-it .sl-t")].map((element
 /** The groups of the ported list (space-list.port.css): a section with its head; the head's first words name it. */
 const sectionsNow = () => [...dom.root.querySelectorAll<HTMLElement>("section.sl-grp")];
 const nameOf = (section: Element) => section.querySelector("h3")?.firstChild?.textContent ?? null;
-/** The Undo of the open toast; a closing toast stays in the document for its animation. */
+/** The Undo of the page's open v2 toast. */
 const undoButton = () =>
-  [...document.querySelectorAll<HTMLButtonElement>(".k2b-toast__action")].find(
-    (button) => button.textContent === "Undo" && !button.closest("[data-closing]"),
+  [...document.querySelectorAll<HTMLButtonElement>('.k2-toast[data-type="success"] button')].find(
+    (button) => button.textContent?.trim() === "Undo",
   ) ?? null;
 
 // Mockup v6: a task's round tick leads its row (#4656) and is the only tick; an event leads with its mark and has none.

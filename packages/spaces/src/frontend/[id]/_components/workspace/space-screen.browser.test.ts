@@ -286,11 +286,21 @@ describe("a Space on v2", () => {
         }
       }, 60_000);
 
-  // The confirmation is the page's v2 toast with Undo, not the old toast: it belongs to the list, so it stays while the
-  // ticked row leaves.
+  // A ticked task the list no longer shows leaves its row; the page's v2 toast confirms it with Undo, not the old toast,
+  // and belongs to the list, so it stays while the row goes.
   for (const view of [wide, phone])
     test(`${view.name}: a task is ticked off by the tick at the start of its row, and the page's toast offers Undo`, async () => {
-      const { context, tab, errors, seen } = await open(view, "/app/spaces/Space1?view=list");
+      let ticked = false;
+      const { context, tab, errors, seen } = await open(view, "/app/spaces/Space1?view=list", "usual", {
+        api: (url) => {
+          if (url.pathname.endsWith("/items/Item01/completed")) ticked = true;
+          if (!ticked || url.pathname !== "/api/spaces/workspace/view") return undefined;
+          // the list shows open tasks only, so its refresh no longer has the ticked one
+          const { itemsResult } = spaceScreenProps(url.searchParams.get("href") ?? "").state;
+          const items = itemsResult.items.filter((entry) => entry.id !== "Item01");
+          return { kind: "list", currentView: "list", itemsResult: { ...itemsResult, items, total: items.length } };
+        },
+      });
       try {
         await tab.getByRole("checkbox", { name: "Clear out shelf B" }).click();
         const toast = tab.locator('.k2-toast[data-type="success"]');
