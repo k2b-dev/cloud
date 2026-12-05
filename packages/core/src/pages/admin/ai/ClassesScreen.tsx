@@ -106,23 +106,28 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
     if (!isAiModelClass(slot) || !usage) return null;
     return usage.find((entry) => entry.class === slot) ?? { class: slot, calls: 0, cost: 0 };
   };
-  const money = (value: number) =>
+  /** An amount in the accounting unit; while the unit is unknown no amount is shown, never a guessed currency. */
+  const money = (value: number, unit: string) =>
     new Intl.NumberFormat(locale(), {
-      ...(data().unit.length === 3 ? { style: "currency", currency: data().unit } : {}),
+      ...(unit.length === 3 ? { style: "currency", currency: unit } : {}),
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
-    }).format(value) + (data().unit.length === 3 ? "" : ` ${data().unit}`);
+    }).format(value) + (unit.length === 3 ? "" : ` ${unit}`);
   const cost = (slot: AiModelSlot) => {
     const value = classUsage(slot)?.cost;
-    return value === null || value === undefined ? "–" : money(value);
+    const unit = data().unit;
+    return value === null || value === undefined || !unit ? "–" : money(value, unit);
   };
+  /** The calls or the accounting unit could not be read: the figures that need them stay "–" and the list says so. */
+  const figuresFailed = () => data().classUsage === null || data().unit === null;
   /** Input and output price per million tokens, the unit once at the end: "0,04 / 0,15 €". */
   const price = (slot: AiModelSlot) => {
     const found = find(assigned(slot));
     const pricing = found ? (found.variant.pricing ?? found.model.pricing) : null;
-    if (!pricing) return "–";
+    const unit = data().unit;
+    if (!pricing || !unit) return "–";
     const plain = new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(pricing.inputPerMillion);
-    return `${plain} / ${money(pricing.outputPerMillion)}`;
+    return `${plain} / ${money(pricing.outputPerMillion, unit)}`;
   };
   /** One value: the model with its provider quiet (a provider problem in red), a missing class in orange with its way out. */
   const modelCell = (slot: AiModelSlot, desktop: boolean): JSX.Element => {
@@ -196,6 +201,11 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
               <Notice tone="bad">{t().clsNoneAtAll}</Notice>
             </Show>
           </Show>
+          <Show when={figuresFailed()}>
+            <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => window.location.reload() }]}>
+              {t().clsFiguresFailed}
+            </Notice>
+          </Show>
           <Table
             label={aiSectionLabel(locale(), "classes")}
             rows={rows()}
@@ -210,7 +220,7 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
             phone={(slot) => ({
               // slot for #4208/#4223 (DP): the slot's mark in AI_COLOR leads the phone row
               lines: [aiSlotLabel(t(), slot), modelCell(slot, false)],
-              time: classUsage(slot) ? cost(slot) : undefined,
+              time: classUsage(slot) && data().unit ? cost(slot) : undefined,
             })}
             columns={[
               {

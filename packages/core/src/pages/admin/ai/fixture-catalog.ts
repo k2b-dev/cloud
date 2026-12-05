@@ -22,7 +22,8 @@ export type AiCatalogFixtureState =
   | "conflict"
   | "listfail"
   | "saving"
-  | "orphan";
+  | "orphan"
+  | "unitfail";
 
 const ADMIN = "11111111-1111-4111-8111-111111111111";
 
@@ -148,7 +149,7 @@ export const classesFixture = (input: AiFixtureInput): AiClassesData => {
             { class: "thorough", calls: 1204, cost: 9.75 },
             { class: "maximum", calls: 86, cost: 0.71 },
           ],
-    unit: "EUR",
+    unit: input.state === "unitfail" ? null : "EUR",
   };
 };
 

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -265,6 +265,20 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
     expect(byClass).toEqual({ fast: counted!.fast, balanced: counted!.balanced });
     expect((data.classUsage ?? []).reduce((sum, entry) => sum + (entry.cost ?? 0), 0)).toBeCloseTo(counted!.cost, 9);
     expect(data.unit).toBe("EUR");
+  }, 60_000);
+
+  test("an accounting unit that cannot be read stays unknown, never a guessed currency", async () => {
+    const { index, overview: read } = await overview();
+    const config = spyOn(aiQuotas, "config").mockRejectedValue(new Error("cost_config unreadable"));
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const data = await loadAiClasses(index, read, parseAiAreaQuery({}));
+      // the calls are still read; only the unit is missing, so the page can show the calls and no amounts
+      expect({ unit: data.unit, calls: data.classUsage !== null }).toEqual({ unit: null, calls: true });
+    } finally {
+      config.mockRestore();
+      logged.mockRestore();
+    }
   }, 60_000);
 });
 

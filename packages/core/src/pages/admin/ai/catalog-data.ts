@@ -42,7 +42,10 @@ export const loadAiClasses = async (index: AiCatalogIndex, overview: AiAdminOver
       console.error("[admin/ai] class usage failed", error);
       return null;
     }),
-    aiQuotas.config().catch(() => null),
+    aiQuotas.config().catch((error: unknown) => {
+      console.error("[admin/ai] accounting unit failed", error);
+      return null;
+    }),
   ]);
   const assignment = details && details !== failed ? (details.find((entry) => entry.slot === query.slot) ?? null) : null;
   return {
@@ -54,7 +57,8 @@ export const loadAiClasses = async (index: AiCatalogIndex, overview: AiAdminOver
     detailFailed: details === failed,
     /** `null` when the calls could not be read; a class without calls has no entry. */
     classUsage,
-    unit: config?.unit ?? "EUR",
+    /** `null` when the accounting unit could not be read: then the page shows no amounts, never a guessed currency. */
+    unit: config?.unit ?? null,
   };
 };
 

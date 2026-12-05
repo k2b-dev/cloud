@@ -188,6 +188,19 @@ test("every class shows its model with provider, effort, price and its calls and
   expect(errors).toEqual([]);
 });
 
+test("an accounting unit that cannot be read shows no amounts and offers to read again", async () => {
+  await goto("sec=classes&state=unitfail");
+  await main().getByText("Calls and costs could not be read.").waitFor();
+  await main().getByRole("button", { name: "Try again" }).waitFor();
+  const cells = await classRow("Fast")
+    .locator("td")
+    .evaluateAll((list) => list.map((cell) => cell.textContent?.trim() ?? ""));
+  // the calls stay, the price and the cost stay empty: no amount in a guessed currency
+  expect({ price: cells[3], calls: cells[4], cost: cells[5] }).toEqual({ price: "–", calls: "3,412", cost: "–" });
+  expect(await main().getByRole("table").first().innerText()).not.toMatch(/€|EUR/);
+  expect(errors).toEqual([]);
+});
+
 // k2b-ui gap: virtual Table (MW, #4211); until it lands a list that can grow shows its first 100 rows and a search.
 test("a provider with 1,000 models is ready at once with its first 100, a search in the address, and every model reachable", async () => {
   // the rows of the provider's models table ("1003 models"), not those of the providers beside it
