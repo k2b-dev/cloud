@@ -1,3 +1,4 @@
+import { dates } from "@k2b/stdlib";
 import { Button, type ShowToast } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import type { CodePageRun } from "../data";
@@ -84,6 +85,17 @@ export const runDuration = (run: Pick<CodePageRun, "startedAt" | "endedAt">, loc
   if (ms < 60_000) return `${(ms / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
   const minutes = Math.floor(ms / 60_000);
   return `${minutes} min ${Math.round((ms % 60_000) / 1000)} s`;
+};
+
+/**
+ * Whether a moment fell on the page's today or yesterday in its time zone: by calendar days, never by 24 hours, since
+ * the day of a clock change has 23 or 25 of them.
+ */
+export const relativeDay = (iso: string, now: string, timeZone: string): "today" | "yesterday" | null => {
+  const context = { timeZone };
+  const key = dates.formatDateKey(iso, context);
+  if (key === dates.formatDateKey(now, context)) return "today";
+  return key === dates.formatDateKey(dates.addDays(new Date(now), -1, context), context) ? "yesterday" : null;
 };
 
 /** "29.11. 8:00": a run's day and time, short, as every row writes it. */

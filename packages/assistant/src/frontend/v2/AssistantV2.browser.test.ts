@@ -451,10 +451,14 @@ type AiConversationLike = ReturnType<typeof fixtureConversations>[number];
 const codeProjectOf = (url: URL) => {
   const tab = url.searchParams.get("tab");
   const chosen = url.searchParams.get("state") as CodePageFixtureState | null;
-  // `?runs=` takes the runs tab's month of mockup v4 (`runs.fixture.ts`); `?pick=failed` opens today's failed run.
+  // `?runs=` takes the runs tab's month of mockup v4 (`runs.fixture.ts`); `?pick=failed` opens today's failed run,
+  // and `?filter=failed` lists only failures, as the loader reads the address.
   const month = url.searchParams.get("runs") as RunsFixtureVariant | null;
   const data = month
-    ? codeRunsFixture(month, url.searchParams.get("pick") === "failed" ? { run: "failed" } : {})
+    ? codeRunsFixture(month, {
+        ...(url.searchParams.get("pick") === "failed" ? { run: "failed" as const } : {}),
+        ...(url.searchParams.get("filter") === "failed" ? { filter: "failed" as const } : {}),
+      })
     : codePageFixture(chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : "personal"));
   const personal = codePageFixture("personal");
   // As the server says it: a run named in the address is the phone's second step.
@@ -949,7 +953,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
         contentType: "image/svg+xml",
         body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b0b0c"/><text x="16" y="21" text-anchor="middle" font-family="Onest, system-ui, sans-serif" font-size="14" font-weight="600" fill="#ffffff">C</text></svg>',
       });
-    // The runs tab's next page of Core's 50, from the "huge" month of `runs.fixture.ts`.
+    // The runs tab's next page of Core's 50, from the long month of `runs.fixture.ts` its cursor names.
     if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.run.list") {
       const { input } = route.request().postDataJSON() as { input: { cursor: string; limit: number } };
       return route.fulfill({ json: { data: codeRunsPage(input.cursor, input.limit) } });
@@ -1886,6 +1890,38 @@ describe("Assistant on v2", () => {
         return { href: row.getAttribute("href") ?? "", top: Math.round(box.top), height: Math.round(box.height) };
       }),
     );
+  /** The runs list's own scroller: the list on wide screens, the page on the phone. */
+  const runsScroller = (pane: Locator) =>
+    pane.locator(".cp-rtable").evaluateHandle((table) => {
+      let at = table.parentElement;
+      while (at && !(/(auto|scroll)/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight)) at = at.parentElement;
+      return at ?? document.scrollingElement ?? document.documentElement;
+    });
+  /** The first run row whose top stands in the runs scroller's view: its link. */
+  const firstRunInView = () => {
+    const table = document.querySelector('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"] .cp-rtable');
+    let at = table?.parentElement ?? null;
+    while (at && !(/(auto|scroll)/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight)) at = at.parentElement;
+    const top = at ? at.getBoundingClientRect().top : 0;
+    const row = [...(table?.querySelectorAll<HTMLAnchorElement>(".cp-rr") ?? [])].find((link) => link.getBoundingClientRect().top >= top);
+    return row?.getAttribute("href") ?? null;
+  };
+  /** Waits until the list's first row in view is `place`, and names the row it stands at when it never gets there. */
+  const standsAt = async (page: Page, place: string | null) => {
+    await page.waitForFunction(`(${firstRunInView})() === ${JSON.stringify(place)}`).catch(() => undefined);
+    expect(await page.evaluate(firstRunInView)).toBe(place);
+  };
+  /** Resolves once the page has asked Core for `count` pages of runs; the test's deadline bounds it. */
+  const runPagesReach = (page: Page, calls: string[], count: number) =>
+    new Promise<void>((resolve) => {
+      const check = () => {
+        if (calls.filter((call) => call.includes("/queries/core/code.run.list")).length < count) return;
+        page.off("requestfinished", check);
+        resolve();
+      };
+      page.on("requestfinished", check);
+      check();
+    });
   /** Plays one Code run hint through the page's live handlers, as Core's stream would send it. */
   const runHint = (page: Page, data: { runId: string; state: string; at: string }) =>
     page.evaluate(async (event) => {
@@ -1979,7 +2015,7 @@ describe("Assistant on v2", () => {
       await page.waitForURL(/[?&]run=/);
       await pane.locator(".cp-rdet h2").waitFor();
       await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
-      await page.locator('[data-k2-part="Back"]').click();
+      await page.locator('[data-k2-part="Back"]').getByRole("link", { name: "Läufe" }).click();
       await page.waitForURL((url) => !url.searchParams.has("run"));
       await pane.locator(".cp-rr").first().waitFor();
       expect(errors).toEqual([]);
@@ -2017,6 +2053,103 @@ describe("Assistant on v2", () => {
       await context.close();
     }
   }, 60_000);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: Fehler with no failure among the newest 50 runs loads on to the first one, on the second page`, async () => {
+      // The month's facts: the server's page holds no failure, Core's second page the refused run.
+      const failure = (run: { state: string }) => run.state === "failed" || run.state === "cancelled";
+      const quiet = codeRunsFixture("quiet");
+      expect(quiet.state.kind === "ready" && quiet.state.runs?.items.some(failure)).toBe(false);
+      expect(codeRunsPage("quiet:50").items.some((run) => run.firstRefusedCallOrdinal)).toBe(true);
+      // The list loads on while pages add nothing and gives up after ten such pages in a row.
+      let expected = 0;
+      for (let cursor: string | null = "quiet:50", match = 0; cursor; ) {
+        const next = codeRunsPage(cursor);
+        expected++;
+        if (next.items.some(failure)) match = expected;
+        if (expected - match >= 10) break;
+        cursor = next.nextCursor;
+      }
+      expect(expected).toBeLessThan(23);
+      const { context, page, errors, unanswered, calls } = await open(
+        view,
+        "/app/assistant/code/c_woche1?tab=runs&runs=quiet&filter=failed",
+        {
+          open: false,
+          now: RUNS_NOW,
+        },
+      );
+      const pages = () => calls.filter((call) => call.includes("/queries/core/code.run.list")).length;
+      try {
+        const pane = runsPane(page);
+        const first = pane.locator(".cp-rr").first();
+        await first.waitFor();
+        expect(await first.locator(".cp-why").textContent()).toBe("Ein Aufruf wurde abgelehnt.");
+        // It loads on while it finds nothing, and gives up by itself before the whole history (24 pages).
+        await runPagesReach(page, calls, expected);
+        await settled(page);
+        const seen = pages();
+        expect(seen).toBe(expected);
+        const older = pane.getByRole("button", { name: "Ältere Läufe laden" });
+        await older.waitFor();
+        // The person can still go on.
+        const loaded = page.waitForResponse((response) => response.url().endsWith("/queries/core/code.run.list"));
+        await older.click();
+        await loaded;
+        expect(pages()).toBe(seen + 1);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: after three pages, a reload and the way back from an older run return to the same row`, async () => {
+      const { context, page, errors, unanswered, calls } = await open(view, "/app/assistant/code/c_woche1?tab=runs&runs=huge", {
+        open: false,
+        now: RUNS_NOW,
+      });
+      const pages = () => calls.filter((call) => call.includes("/queries/core/code.run.list")).length;
+      try {
+        const pane = runsPane(page);
+        await pane.locator(".cp-rr").first().waitFor();
+        await settled(page);
+        const scroller = await runsScroller(pane);
+        // Scrolled a view at a time, as a person does, until the end of the loaded runs brings the third page.
+        while (pages() < 3) {
+          await scroller.evaluate((element) => element.scrollBy(0, Math.round(element.clientHeight * 0.9)));
+          await settled(page);
+        }
+        await runPagesReach(page, calls, 3);
+        await settled(page);
+        expect(pages()).toBeGreaterThanOrEqual(3);
+        const before = pages();
+        // A place among the third page's runs, well before the end.
+        await scroller.evaluate((element) => element.scrollTo({ top: Math.round(element.scrollHeight * 0.7) }));
+        await settled(page);
+        const place = await page.evaluate(firstRunInView);
+        expect(place).toMatch(/[?&]run=/);
+        await page.reload();
+        await page.waitForSelector('body[data-ready="true"]');
+        // The three pages load again, then the list stands at its place.
+        await standsAt(page, place);
+        expect(pages()).toBeGreaterThanOrEqual(2 * before);
+        // An older run's detail, then Back: the list stands where it stood.
+        await pane.locator(`.cp-rr[href="${place}"]`).click();
+        await page.waitForURL(/[?&]run=/);
+        await pane.locator(".cp-rdet h2").waitFor();
+        await page.goBack();
+        await page.waitForURL((url) => !url.searchParams.has("run"));
+        await standsAt(page, place);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
 
   for (const view of [phone, wide])
     test(`${view.name}: a live run that ends or starts moves no row and changes no row's height`, async () => {
@@ -2100,7 +2233,7 @@ describe("Assistant on v2", () => {
             // title was, in the bar's row, and the page starts below it. The harness keeps Layout's chain for this.
             const bar = await page.locator(".layout-header").boundingBox();
             const back = await page.locator('[data-k2-part="Back"]').boundingBox();
-            expect(await page.locator(".layout-header-title").isVisible()).toBe(false);
+            await page.locator(".layout-header-title").waitFor({ state: "hidden" });
             expect(back && bar && Math.abs(back.y - bar.y) <= 1 && back.y + back.height <= bar.y + bar.height + 1).toBe(true);
           }
           const head = pane.locator(".cp-head");

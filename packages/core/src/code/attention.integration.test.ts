@@ -7,16 +7,20 @@ import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
+import { migrate as migrateAppEvents } from "../migrate/core/app-events";
 import { migrate as migrateAudit } from "../migrate/core/audit";
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
+import { migrate as migrateScheduling } from "../migrate/core/code-scheduling";
 import { migrate as migrateVersions } from "../migrate/core/code-versions";
+import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
 import { clearCodeAttentionCache, listCodeAttention, readCodeSummary } from "./attention";
 import { listCodeAutomations } from "./automations";
+import { listCodeRunsWithEvents } from "./events";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { countCodeRunDays, countOwnCodeRuns, createCode, createCodeVersion, insertCodeRun, listCodeRuns, readCode } from "./store";
@@ -87,11 +91,15 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     await migrateAppApproval();
     await migrateSettings();
     await migrateAudit();
+    // `code.run.list` also reads the Code's event deliveries and their admission receipts.
+    await migrateEvents();
+    await migrateAppEvents();
     await migrateCode();
     await migratePolicy();
     await migrateApprovals();
     await migrateVersions();
     await migrateActivation();
+    await migrateScheduling();
     for (const [name, id] of Object.entries(ids))
       await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${id}::uuid,${name},'local','user',${name === "admin"})`;
     const originalCatalog = catalog.getCapabilityCatalogApp;
@@ -313,7 +321,7 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     }
   });
 
-  test("lists one Code's runs in pages of 50 with a cursor, each page one statement beyond reading the Code", async () => {
+  test("code.run.list lists one Code's runs in pages of 50 with a cursor, each page two statements beyond reading the Code", async () => {
     managed.add("box-pages");
     const { code, versionId } = await mailboxCode("box-pages");
     const first = await finishedRun(code.id, versionId, "succeeded", new Date("2026-10-31T11:00:00.000Z"));
@@ -324,13 +332,15 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     const meter = await meterSql();
     try {
       const read = await meter.during(() => readCode(code.id, ctx(ids.manager)));
-      const pages: Awaited<ReturnType<typeof listCodeRuns>>[] = [];
+      const pages: Awaited<ReturnType<typeof listCodeRunsWithEvents>>[] = [];
       let cursor: string | undefined;
       do {
+        // The query service behind `code.run.list`: the page of runs, then the Code's open event deliveries (at most 20).
         const statements = await meter.during(async () => {
-          pages.push(await listCodeRuns({ codeId: code.id, limit: 50, ...(cursor ? { cursor } : {}) }, ctx(ids.manager)));
+          pages.push(await listCodeRunsWithEvents({ codeId: code.id, limit: 50, ...(cursor ? { cursor } : {}) }, ctx(ids.manager)));
         });
-        expect(statements.length - read.length).toBe(1);
+        expect(statements.length - read.length).toBe(2);
+        expect(statements.filter((statement) => statement.startsWith("SELECT delivery.id,"))).toHaveLength(1);
         cursor = pages.at(-1)!.nextCursor ?? undefined;
       } while (cursor);
       expect(pages.map((page) => page.items.length)).toEqual([50, 50, 20]);

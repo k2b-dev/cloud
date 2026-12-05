@@ -1,12 +1,13 @@
 import { documentNavigate } from "@k2b/ssr/nav";
 import { prompts } from "@k2b/ui";
 import { Button, Menu, useToast, VirtualTableBody } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { openPanel } from "../../../browser/panel";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
 import { isCodeOutputLogEntry, isCodeOutputStepEntry } from "../../../code/output-window";
 import { CODE_LIST_MAX_ITEMS } from "../../../contracts/code-owner-pages";
 import type { CodeLive } from "../CodeLiveStrip";
+import { refusalNote } from "../CodeRefusalNotice";
 import {
   type CodePageCall,
   type CodePageData,
@@ -17,17 +18,27 @@ import {
   RunListSchema,
   StartSchema,
 } from "../data";
-import { withQuery } from "../page-kit";
+import { personal, withQuery } from "../page-kit";
 import { codeOperationText } from "../targets";
 import type { CodeProjectText } from "./CodeProject";
 import { CodeRunChart } from "./CodeRunChart";
-import { Empty, runDuration, runStateWord, runTone, triggerWord } from "./parts";
+import { Empty, relativeDay, runDuration, runStateWord, runTone, triggerWord } from "./parts";
 import { type CodeRunsMessages, codeRunsMessages } from "./runs-messages";
 
 const failedRun = (run: Pick<CodePageRun, "state">) => run.state === "failed" || run.state === "cancelled";
 const liveRun = (run: Pick<CodePageRun, "state">) => run.state === "running" || run.state === "queued";
 const triggerOf = (kind: "schedule" | "manual" | "event" | "route" | undefined): CodePageRun["trigger"] =>
   kind === "schedule" ? "schedule" : kind === "event" ? "event" : kind === "route" ? "path" : "manual";
+
+/**
+ * The runs this document saw running or waiting. Such a run keeps its one-line row when it ends, also after the page
+ * reads it again: the open run's end refreshes the page, and the refresh mounts the list anew, so the memory lives
+ * beside it. Only the browser writes it (the server renders each request fresh); it holds one document's live runs.
+ */
+const seenLive = new Set<string>();
+
+/** The error of an older page that did not load, for the continuation the list hands to `VirtualTableBody`. */
+const OLDER_FAILED = new Error("Older runs could not be loaded.");
 
 /** A run's local day as `YYYY-MM-DD` in the page's time zone: the key of its group. */
 const dayKey = (iso: string, timeZone: string) =>
@@ -41,8 +52,8 @@ type Entry =
   | { kind: "day"; key: string; label: string; count: number | null }
   | { kind: "run"; key: string; run: CodePageRun; name: string; day: string; href: string; current: boolean; why: string | null };
 
-/** The mockup's heights: a day's head 41 px, a run 32 px, 50 px with its reason. */
-const estimate = (entry: Entry) => (entry.kind === "day" ? 41 : entry.why ? 50 : 32);
+/** The mockup's heights: a day's head 41 px, a run 32 px, 52 px with its reason line (2 + 18 px). */
+const estimate = (entry: Entry) => (entry.kind === "day" ? 41 : entry.why ? 52 : 32);
 
 /**
  * Runs (mockup cloud-dev/code-ueberall v4 `runs()`): the chart of 30 days on top, then the runs by day on the left as
@@ -99,10 +110,13 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
   const listed = createMemo(() =>
     all().filter(({ run }) => (filter() === "all" || failedRun(run)) && (automation() === undefined || run.entrypoint === automation())),
   );
+  createEffect(() => {
+    for (const { run } of all()) if (liveRun(run)) seenLive.add(run.id);
+  });
   const selected = () => props.state.run?.run.id ?? null;
-  /** The switch's numbers are exact only when the server's page held every run; they then stay as they are. */
-  const exact = props.state.runs?.nextCursor === null;
-  const count = (which: "all" | "failed") => (exact ? all().filter(({ run }) => which === "all" || failedRun(run)).length : null);
+  /** The switch's numbers stand once every run is loaded: on the server's page, or after the last page came. */
+  const exact = () => cursor() === null;
+  const count = (which: "all" | "failed") => (exact() ? all().filter(({ run }) => which === "all" || failedRun(run)).length : null);
   const query = (patch: Record<string, string | undefined>) =>
     withQuery(props.data.href, {
       tab: "runs",
@@ -118,10 +132,11 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
       : run.firstRefusedCallOrdinal
         ? r().refusedReason
         : runStateWord(run.state, v());
-  const dayLabel = (key: string) => {
-    const now = new Date(props.data.dates.now);
-    if (key === dayKey(now.toISOString(), timeZone())) return r().today;
-    if (key === dayKey(new Date(now.getTime() - 86_400_000).toISOString(), timeZone())) return r().yesterday;
+  /** "Heute", "Gestern" or "Do., 03.12.": the head of the day a run started on (`key`, its `dayKey`). */
+  const dayLabel = (iso: string, key: string) => {
+    const near = relativeDay(iso, props.data.dates.now, timeZone());
+    if (near === "today") return r().today;
+    if (near === "yesterday") return r().yesterday;
     return new Intl.DateTimeFormat(props.text.locale(), { timeZone: "UTC", weekday: "short", day: "2-digit", month: "2-digit" }).format(
       new Date(`${key}T12:00:00Z`),
     );
@@ -140,7 +155,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
     let day: string | undefined;
     for (const { run, known } of rows) {
       const key = dayKey(run.createdAt, timeZone());
-      const label = dayLabel(key);
+      const label = dayLabel(run.createdAt, key);
       if (key !== day) {
         day = key;
         out.push({
@@ -158,7 +173,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
         day: label,
         href: runHref(run),
         current: run.id === selected(),
-        why: known && failedRun(run) ? reason(run) : null,
+        why: known && failedRun(run) && !seenLive.has(run.id) ? reason(run) : null,
       });
     }
     return out;
@@ -171,18 +186,34 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
       coreQuery("code.run.list", { codeId: props.state.code.id, limit: CODE_LIST_MAX_ITEMS, cursor: cursor() }),
       RunListSchema,
     ).catch(() => null);
-    setLoading(false);
-    if (!result?.ok) return setFailed(true);
-    const numbers = new Map(props.state.versions.map((version) => [version.id, version.number]));
-    const known = new Set(loaded().map((run) => run.id));
-    setExtra([
-      ...extra(),
-      ...result.data.data.items
-        .filter((run) => !known.has(run.id))
-        .map((run) => ({ ...run, versionNumber: numbers.get(run.versionId) ?? null })),
-    ]);
-    setCursor(result.data.data.nextCursor);
+    // One step: the list's end sees the page end and its rows together, so a page that adds no listed row counts as one.
+    batch(() => {
+      setLoading(false);
+      if (!result?.ok) return setFailed(true);
+      const numbers = new Map(props.state.versions.map((version) => [version.id, version.number]));
+      const known = new Set(loaded().map((run) => run.id));
+      setExtra([
+        ...extra(),
+        ...result.data.data.items
+          .filter((run) => !known.has(run.id))
+          .map((run) => ({ ...run, versionNumber: numbers.get(run.versionId) ?? null })),
+      ]);
+      setCursor(result.data.data.nextCursor);
+    });
   };
+  // The list's continuation: the body loads the next page near the end, and after a reload or Back the pages up to
+  // the stored place. A filter that matches nothing loaded yet keeps loading too, so an older match stays reachable.
+  const paging = {
+    hasMore: () => cursor() !== null,
+    loadingMore: loading,
+    error: () => (failed() ? OLDER_FAILED : null),
+    loadMore: more,
+  };
+  /** The sentence while a filter matches none of the loaded runs and older ones exist. */
+  const noneLoaded = () =>
+    filter() === "failed"
+      ? r().noneLoadedFailed
+      : r().noneLoadedAutomation({ name: automationOf(automation())?.title ?? automation() ?? "" });
   const automationItems = () =>
     (props.state.automations ?? [])
       .filter((entry) => !entry.isNew)
@@ -234,7 +265,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
                 )}
               </Show>
               <div class="cp-rscroll">
-                <Show when={listed().length > 0} fallback={<p class="cp-none">{t().runsFilterEmpty}</p>}>
+                <Show when={listed().length > 0 || cursor()} fallback={<p class="cp-none">{t().runsFilterEmpty}</p>}>
                   {/* One column: each run is one link over its whole row (mockup `a.rr`), its reason inside it. */}
                   <table class="cp-rtable" aria-label={r().listLabel} aria-rowcount={cursor() ? -1 : undefined}>
                     <VirtualTableBody
@@ -245,10 +276,14 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
                       estimate={estimate}
                       restoreKey={`code-runs:${props.state.code.id}:${filter()}:${automation() ?? ""}`}
                       row={(entry) => <RunEntry entry={entry()} text={props.text} r={r()} />}
+                      paging={paging}
                     />
                     <Show when={cursor()}>
                       <tbody>
-                        <RunsEdge onNear={() => !failed() && void more()}>
+                        <RunsEdge empty={listed().length === 0}>
+                          <Show when={listed().length === 0}>
+                            <span class="cp-rnone">{noneLoaded()}</span>
+                          </Show>
                           <Show when={failed()}>
                             <span class="cp-rw" role="alert">
                               {t().olderFailed}
@@ -341,23 +376,17 @@ function RunEntry(props: { entry: Entry; text: CodeProjectText; r: CodeRunsMessa
   );
 }
 
-/** The end of a list that has more pages: it asks for the next one each time it comes within reach of the view. */
-function RunsEdge(props: { onNear: () => void; children: JSX.Element }) {
-  let row: HTMLTableRowElement | undefined;
-  onMount(() => {
-    const root = row?.closest(".cp-rscroll");
-    if (!row || !root || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((seen) => seen.some((entry) => entry.isIntersecting) && props.onNear(), {
-      root,
-      rootMargin: "0px 0px 240px 0px",
-    });
-    observer.observe(row);
-    onCleanup(() => observer.disconnect());
-  });
+/**
+ * The end of a list that has more pages, with its button and the retry: `VirtualTableBody` loads the next page by
+ * itself as the view nears it. `empty`: no loaded run matches the filter, so no line separates it from the head.
+ */
+function RunsEdge(props: { empty: boolean; children: JSX.Element }) {
   return (
-    <tr ref={row}>
+    <tr>
       <td>
-        <div class="cp-rmore">{props.children}</div>
+        <div class="cp-rmore" data-empty={props.empty ? "" : undefined}>
+          {props.children}
+        </div>
       </td>
     </tr>
   );
@@ -449,10 +478,9 @@ function RunDetail(props: {
   const name = () => automation()?.title ?? run().title ?? run().entrypoint;
   const day = () => {
     const at = new Date(run().createdAt);
-    const now = new Date(props.data.dates.now);
-    const key = dayKey(at.toISOString(), timeZone());
-    if (key === dayKey(now.toISOString(), timeZone())) return props.r.today;
-    if (key === dayKey(new Date(now.getTime() - 86_400_000).toISOString(), timeZone())) return props.r.yesterday;
+    const near = relativeDay(run().createdAt, props.data.dates.now, timeZone());
+    if (near === "today") return props.r.today;
+    if (near === "yesterday") return props.r.yesterday;
     return new Intl.DateTimeFormat(props.text.locale(), {
       timeZone: timeZone(),
       weekday: "short",
@@ -475,6 +503,12 @@ function RunDetail(props: {
     if (liveRun(run())) return run().state === "queued" ? props.r.queuedText : props.r.liveText;
     if (run().state === "skipped") return model?.reason ?? props.r.skippedText;
     return model?.title ?? props.r.doneText;
+  };
+  /** After a refused call, who can give the right and that the next run tries again, as the refusal notice says it. */
+  const next = () => {
+    const refusal = props.detail.refusal;
+    if (!failedRun(run()) || !refusal) return null;
+    return refusalNote(refusal, personal(props.data) ? null : props.data.owner.title, props.state.code.serviceAccountHandle ?? null, t());
   };
   const did = () => (failedRun(run()) || liveRun(run()) ? [] : (words()?.untilThen.items ?? []));
   const log = () => {
@@ -511,12 +545,10 @@ function RunDetail(props: {
           <div class="cp-hacts">
             <Show when={failedRun(run()) && props.state.permission === "editor" && props.data.editor}>
               {(panel) => (
-                // Gustav's own deed in plum, as in v4 (`data-k2b-primary="ai"`): the AI role, apart from the page's one primary.
-                <span class="k2-ui cp-ai" data-k2b-primary="ai">
-                  <Button variant="primary" icon="sparkles" onClick={() => openPanel(panel().provider)}>
-                    {v().clarifyWith({ name: panel().label })}
-                  </Button>
-                </span>
+                // Secondary: plum is the colour of `variant="primary"`, and the head's "Mit Gustav bearbeiten" is the page's one.
+                <Button icon="sparkles" onClick={() => openPanel(panel().provider)}>
+                  {v().clarifyWith({ name: panel().label })}
+                </Button>
               )}
             </Show>
             <Show when={canRerun()}>
@@ -556,6 +588,14 @@ function RunDetail(props: {
         <p class="cp-what">
           <Show when={failedRun(run())} fallback={happened()}>
             <span class="cp-rsn">{happened()}</span>
+            <Show when={next()}>
+              {(note) => (
+                <>
+                  {" "}
+                  <span class="cp-hn">{note()}</span>
+                </>
+              )}
+            </Show>
           </Show>
         </p>
         <Show when={did().length > 0}>

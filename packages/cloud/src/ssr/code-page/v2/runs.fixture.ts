@@ -26,6 +26,8 @@ export type RunsFixtureVariant =
   | "usual"
   /** 1,170 runs over 90 days in pages of 50: the list keeps only the rows in view and loads on. */
   | "huge"
+  /** As huge, but the newest page of 50 holds no failure: the first one stands on the second page. */
+  | "quiet"
   /** As usual, with a page open right now (a run that started at 10:29). */
   | "live"
   /** Worst case: long names, every failure kind, a page that cannot load more. */
@@ -59,7 +61,8 @@ const makeRuns = (variant: RunsFixtureVariant): CodePageRun[] => {
     seed = (seed * 1103515245 + 12345) % 2147483648;
     return seed / 2147483648;
   };
-  const days = variant === "huge" ? 90 : 30;
+  const long = variant === "huge" || variant === "quiet";
+  const days = long ? 90 : 30;
   const out: CodePageRun[] = [];
   const add = (back: number, hour: number, minute: number, shape: Shape, extra: Partial<CodePageRun> = {}) => {
     if (back === 0 && hour * 60 + minute > 10 * 60 + 30) return;
@@ -81,20 +84,22 @@ const makeRuns = (variant: RunsFixtureVariant): CodePageRun[] => {
   };
   for (let back = days - 1; back >= 0; back--) {
     const weekday = new Date(at(back, 12, 0)).getUTCDay();
-    if (back === 0) add(0, 8, 0, SCHEDULE, { state: "failed", outcome: "failed", firstRefusedCallOrdinal: 2, endedAt: at(0, 8, 0, 4_200) });
+    const refused = variant === "quiet" ? 5 : 0;
+    if (back === refused)
+      add(back, 8, 0, SCHEDULE, { state: "failed", outcome: "failed", firstRefusedCallOrdinal: 2, endedAt: at(back, 8, 0, 4_200) });
     else if (back === 11) add(11, 8, 0, SCHEDULE, { state: "failed", outcome: "wall_clock_limit", endedAt: at(11, 8, 0, 60_000) });
     else if (variant === "worst" && back === 3)
       add(3, 8, 0, SCHEDULE, { state: "cancelled", outcome: "lease_lost", endedAt: at(3, 8, 0, 9_100) });
     else if (variant === "worst" && back === 4)
       add(4, 8, 0, SCHEDULE, { state: "skipped", outcome: "previous_schedule_running", startedAt: null, endedAt: null });
     else add(back, 8, 0, SCHEDULE);
-    const pages = weekday === 0 ? 0 : variant === "huge" ? 8 + Math.floor(next() * 7) : Math.floor(next() * 2);
+    const pages = weekday === 0 ? 0 : long ? 8 + Math.floor(next() * 7) : Math.floor(next() * 2);
     for (let page = 0; page < pages; page++) add(back, 8 + Math.floor(next() * 9), Math.floor(next() * 60), PAGE);
     if (weekday !== 0 && next() < 0.2) add(back, 9 + Math.floor(next() * 8), Math.floor(next() * 60), FORM);
   }
   out.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.id.localeCompare(b.id));
   // "usual" and "worst" are one page: Core's 50, the newest.
-  return variant === "huge" ? out : out.slice(0, 50);
+  return long ? out : out.slice(0, 50);
 };
 
 /** Runs per Berlin day of the 30 days up to the fixture's Saturday, as Core's `code.run.days` counts them. */
@@ -176,7 +181,14 @@ const detailOf = (run: CodePageRun): NonNullable<CodePageReady["run"]> => {
     nextCallCursor: null,
     input: null,
     inputTooLarge: false,
-    refusal: null,
+    refusal: failedToday
+      ? {
+          kind: "target_refused",
+          runId: run.id,
+          versionId: run.versionId,
+          call: { capability: "mail.draft.create", title: "Entwurf anlegen", target: null },
+        }
+      : null,
     consoleOutput: failedToday
       ? log(run, [
           [104, "Lauf gestartet · Zeitplan"],
@@ -253,7 +265,7 @@ export const codeRunsFixture = (
     code: { ...base.state.code, id: "c_8f2k1m", title: "Angebote nachfassen" },
     automations: AUTOMATIONS(variant === "worst"),
     operationLabels: LABELS,
-    runs: { items, nextCursor: all.length > 50 ? `p:50` : null },
+    runs: { items, nextCursor: all.length > 50 ? `${variant}:50` : null },
     runDays: runDays(all),
     run: chosen ? detailOf(chosen) : null,
     runSelected: options.step === true,
@@ -264,10 +276,11 @@ export const codeRunsFixture = (
   return { ...base, href: RUNS_HREF, tab: "runs", dates: { ...base.dates, now: RUNS_NOW }, state };
 };
 
-/** The page of runs after `cursor` ("p:<offset>"), as Core's `code.run.list` answers it for the "huge" month. */
+/** The page of runs after `cursor` ("<variant>:<offset>"), as Core's `code.run.list` answers it for a long month. */
 export const codeRunsPage = (cursor: string, limit = 50) => {
-  const all = makeRuns("huge");
-  const from = Number(cursor.slice(2));
+  const [variant, offset] = cursor.split(":") as [RunsFixtureVariant, string];
+  const all = makeRuns(variant);
+  const from = Number(offset);
   const items = all.slice(from, from + limit);
-  return { items, nextCursor: from + limit < all.length ? `p:${from + limit}` : null };
+  return { items, nextCursor: from + limit < all.length ? `${variant}:${from + limit}` : null };
 };

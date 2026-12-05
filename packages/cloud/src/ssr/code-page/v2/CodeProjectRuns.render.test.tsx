@@ -15,6 +15,9 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const { default: CodeProject, codeProjectPane } = await import("./CodeProject");
 const { LocaleProvider } = await import("@k2b/ui");
+// `parts` and the page fixture bring JSX: they load after the plugin, as the page does.
+const { relativeDay } = await import("./parts");
+const { codePageFixture } = await import("../code-page.fixture");
 
 const html = (data: CodePageData) =>
   withoutComments(
@@ -74,7 +77,11 @@ describe("the v2 runs tab (mockup v4)", () => {
     expect(words(part(detail, 'class="cp-dfacts"', "</p>"))).toBe(
       "Fehlgeschlagen Heute, 08:00 Zeitplan: täglich um 8:00 Dauer 4,2 s Version 6",
     );
-    expect(words(part(detail, 'class="cp-what"', "</p>"))).toBe("Kein Zugriff mehr auf das Postfach Vertrieb.");
+    // The reason, then what the refusal notice says may happen: for a service account, its handle for the target's editor.
+    expect(words(part(detail, 'class="cp-what"', "</p>"))).toBe(
+      "Kein Zugriff mehr auf das Postfach Vertrieb. Wer das Ziel verwaltet, fügt das Dienstkonto im Rechte-Editor des Ziels mit der Kennung code-7k2q9m4xwt hinzu. Der nächste Lauf versucht es erneut.",
+    );
+    expect(detail).toContain('<span class="cp-hn">');
     const calls = [...detail.matchAll(/<div class="cp-call">(.*?)<\/div>/g)].map((match) => words(match[1]!));
     expect(calls).toEqual([
       "+1,12 s Zeilen lesen · Grids · Vertrieb › Angebote 14 Zeilen",
@@ -83,6 +90,14 @@ describe("the v2 runs tab (mockup v4)", () => {
     expect(words(detail)).toContain("Aufrufe 2");
     expect(words(detail)).toContain("Log 08:00:00.104 Lauf gestartet · Zeitplan");
     expect(detail).toMatch(/<div data-tone="bad"><span class="cp-tm">08:00:03\.871<\/span><span>Entwurf für Bad Oswald: abgelehnt/);
+  });
+
+  test("personal Code: after a refused call, whoever manages the target can give the right to you", () => {
+    const data = codeRunsFixture("usual", { run: "failed" });
+    const markup = html({ ...data, owner: codePageFixture("personal").owner });
+    expect(words(part(markup, 'class="cp-what"', "</p>"))).toBe(
+      "Kein Zugriff mehr auf das Postfach Vertrieb. Wer das Ziel verwaltet, kann dir das Recht geben. Der nächste Lauf versucht es erneut.",
+    );
   });
 
   test("names the time limit as v4 does", () => {
@@ -103,6 +118,47 @@ describe("the v2 runs tab (mockup v4)", () => {
     const heads = rows(markup).filter((row) => row.startsWith("#"));
     expect(heads[0]).toMatch(/^# Heute \d+$/);
     expect(heads.at(-1)).toMatch(/^# \S+ \S+$/);
+  });
+
+  test("a filter that matches none of the first page says so and keeps the way to older runs", () => {
+    const data = codeRunsFixture("quiet", { filter: "failed" });
+    expect(runs(data).some((run) => run.state === "failed" || run.state === "cancelled")).toBe(false);
+    const markup = html(data);
+    expect(rows(markup)).toEqual([]);
+    expect(markup).toContain('aria-rowcount="-1"');
+    expect(words(part(markup, 'class="cp-rmore"', "</td>"))).toBe("Keine Fehler in den geladenen Läufen. Ältere Läufe laden");
+    expect(markup).toContain('class="cp-rmore" data-empty=""');
+    expect(markup).not.toContain("Kein Lauf in dieser Ansicht.");
+    const automation = html(codeRunsFixture("quiet", { automation: "unbekannt" }));
+    expect(words(part(automation, 'class="cp-rmore"', "</td>"))).toBe(
+      "Keine Läufe von unbekannt in den geladenen Läufen. Ältere Läufe laden",
+    );
+  });
+
+  test("Heute and Gestern are calendar days in the page's zone, also on the days the clock changes", () => {
+    const berlin = "Europe/Berlin";
+    // Mo 30.03.2026 00:30 CEST, after the 23-hour Sunday: 24 hours earlier is still Saturday.
+    expect(relativeDay("2026-03-29T10:00:00.000Z", "2026-03-29T22:30:00.000Z", berlin)).toBe("yesterday");
+    expect(relativeDay("2026-03-28T20:00:00.000Z", "2026-03-29T22:30:00.000Z", berlin)).toBeNull();
+    // So 25.10.2026 23:30 CET, the 25-hour day: 24 hours earlier is still that Sunday.
+    expect(relativeDay("2026-10-24T10:00:00.000Z", "2026-10-25T22:30:00.000Z", berlin)).toBe("yesterday");
+    expect(relativeDay("2026-10-24T22:30:00.000Z", "2026-10-25T22:30:00.000Z", berlin)).toBe("today");
+    // The list's heads and the run's facts read the same days.
+    for (const [now, at, head] of [
+      ["2026-03-29T22:30:00.000Z", "2026-03-29T10:00:00.000Z", "Gestern"],
+      ["2026-10-25T22:30:00.000Z", "2026-10-24T10:00:00.000Z", "Gestern"],
+    ] as const) {
+      const data = codeRunsFixture("usual");
+      if (data.state.kind !== "ready" || !data.state.run) throw new Error("Expected a ready fixture with a run");
+      const run = { ...runs(data)[0]!, createdAt: at, startedAt: at, endedAt: at };
+      const markup = html({
+        ...data,
+        dates: { ...data.dates, now, timeZone: berlin },
+        state: { ...data.state, runs: { items: [run], nextCursor: null }, run: { ...data.state.run, run } },
+      });
+      expect(rows(markup)[0]).toBe(`# ${head} 1`);
+      expect(words(part(markup, 'class="cp-dfacts"', "</p>"))).toContain(`${head}, `);
+    }
   });
 
   test("a live run says läuft in its duration's place and has no reason line", () => {

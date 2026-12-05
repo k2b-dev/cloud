@@ -21,7 +21,7 @@ import { CodeProjectOverview, chooseChat } from "./CodeProjectOverview";
 import { CodeProjectRoutes, codeRoutes } from "./CodeProjectRoutes";
 import { CodeProjectRuns } from "./CodeProjectRuns";
 import { type CodeProjectMessages, codeProjectMessages } from "./messages";
-import { copyText, Empty } from "./parts";
+import { copyText, Empty, relativeDay } from "./parts";
 
 /** Pause and resume return only the new state; the page loads again to show it. */
 const ChangedSchema = z.object({ state: z.string() });
@@ -509,8 +509,8 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
   };
   // "heute 8:00", "gestern 8:00", "02.12. 8:00": as the mockup writes the newest failure.
   const when = (iso: string) => {
-    const yesterday = props.text.day(new Date(Date.parse(props.data.dates.now) - 86_400_000).toISOString());
-    const day = props.text.today(iso) ? v().chartToday : props.text.day(iso) === yesterday ? v().yesterday : props.text.day(iso);
+    const near = relativeDay(iso, props.data.dates.now, props.data.dates.timeZone ?? "UTC");
+    const day = near === "today" ? v().chartToday : near === "yesterday" ? v().yesterday : props.text.day(iso);
     return `${day} ${props.text.time(iso)}`;
   };
   return (

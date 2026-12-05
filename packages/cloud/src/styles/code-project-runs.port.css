@@ -105,10 +105,13 @@
 }
 
 /* ── the list: a table of one column, a day's head and its runs ── */
+/* Separate borders without spacing: each line belongs to its own row, so a head is 41 px and a run 32 px in every engine
+   (collapsed lines are shared and rounded apart), and a place restored by its offset finds the same row. */
 .cp-rtable {
   width: 100%;
   table-layout: fixed;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .cp-rtable td {
   padding: 0;
@@ -192,11 +195,21 @@
 }
 .cp-rmore {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 4px 12px;
   padding: 10px 16px;
   border-top: 1px solid var(--k2-line-subtle);
+}
+/* no loaded run matches the filter: the sentence stands right under the list's head, the button under it */
+.cp-rmore[data-empty] {
+  border-top: 0;
+}
+.cp-rnone {
+  flex-basis: 100%;
+  color: var(--k2-n500);
+  text-align: center;
 }
 
 /* ── the chosen run ── */
@@ -272,6 +285,9 @@
 .cp-rsn {
   color: var(--k2-bad);
   font-weight: 500;
+}
+.cp-hn {
+  color: var(--k2-n600);
 }
 .cp-did {
   margin-top: 6px;
