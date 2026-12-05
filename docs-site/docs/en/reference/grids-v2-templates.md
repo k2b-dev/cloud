@@ -66,6 +66,24 @@ Example email addresses use `example.invalid`. Examples follow the same
 formula, reference, rule and audit paths as ordinary records; the creator is
 recorded as their actor. They can be edited or removed like other drafts.
 
+## Inventory template
+
+`inventar` creates Items, Movements and Loans. Items have a name, optional photo,
+category and location. Movements record an item, date, old and new locations,
+an optional person and a note. They record location changes; the item's current
+location is edited separately.
+
+A loan links an item with an optional person, required start and end dates,
+and a return date. The end cannot precede the start; a same-day loan is allowed.
+Only one loan with an empty return date may exist per item, regardless of its
+planned dates. Entering a return date releases the item for another open loan.
+
+The saved views are item tiles configured for photos, an item table and a loan
+calendar. The base gets an amber archive sign. Optional examples contain three
+items, two movements and three loans with fixed December 2026 dates, including
+one returned loan. Example photos and people are left empty. No borrower or
+counter Code page, automation or extra access grant is installed.
+
 ## Declare and describe a template
 
 The application owns the typed TypeScript declarations in
