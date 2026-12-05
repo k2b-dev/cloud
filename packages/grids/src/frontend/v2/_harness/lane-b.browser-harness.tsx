@@ -1,5 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
-import { Empty, ListOrder, Pane } from "@k2b/ui/v2";
+import { Button, Empty, ListOrder, Pane } from "@k2b/ui/v2";
 import { createSignal, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
@@ -65,10 +65,17 @@ const ExportScreen = () => {
         base={exportFixture(transfer)}
         open={open()}
         onOpenChange={setOpen}
-        onDownload={(options) => {
-          document.body.dataset.download = JSON.stringify(options);
-          setOpen(false);
-        }}
+        action={
+          <Button
+            variant="primary"
+            onClick={() => {
+              document.body.dataset.download = "sqlite";
+              setOpen(false);
+            }}
+          >
+            Herunterladen
+          </Button>
+        }
       />
     </Behind>
   );

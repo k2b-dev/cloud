@@ -29,6 +29,7 @@ export type V2Record = { record: Row; people: Record<string, V2Person> };
 /** A record after a write: the names come with reads, so a write costs Postgres only its permission check. */
 export type V2Written = { record: Row };
 export type TrashRecord = TrashedRow & { people: Record<string, V2Person>; purgeStartedAt: string | null };
+export type TrashRecordsPage = TrashPage<TrashRecord> & { total: number; totalCapped: boolean };
 /** A refusal; a record someone changed meanwhile comes back as it is now. */
 export type RecordRefusal = ServiceError & { current?: Row; details?: GridsErrorDetails };
 /** Options for the same atomic update that stores the fields; a number preview never reserves a number. */
@@ -408,7 +409,7 @@ export const listTrashedRecords = async (
   table: string,
   input: TrashPageInput,
   caller: BaseCaller,
-): Promise<Result<TrashPage<TrashRecord>, RecordRefusal>> => {
+): Promise<Result<TrashRecordsPage, RecordRefusal>> => {
   const page = trashPage(input, `record:${baseId}:${table}`);
   if (!page.ok) return page;
   const { after, limit } = page.data;
@@ -418,8 +419,10 @@ export const listTrashedRecords = async (
   if (!opened.ok) return opened;
   try {
     const rows = await opened.data.base.listTrashed(table, { after, limit });
+    const count = await opened.data.base.countTrashed(table);
     const { names, pending } = await trashContext(baseId, opened.data.table, rows);
     return ok({
+      ...count,
       entries: rows.map((row) => {
         const people: Record<string, V2Person> = {};
         for (const id of personIds(opened.data.table, [row.record, { created_by: row.deletion.deletedBy }]))

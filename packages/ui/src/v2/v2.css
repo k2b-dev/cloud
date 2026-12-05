@@ -1187,6 +1187,15 @@
 .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-bar:last-child {
   border-bottom: 0;
 }
+/* A toolbar or status row that stands under a pane's head in a row of its own (a status that does not join the head's
+   block) draws no line: the head's line above it parts the head, and the rows or the column heads after it draw
+   theirs. The same for a bar that stands first in the column right under the head. Only a bar of tabs keeps its line,
+   the one under its tabs. (Grids trash: "da ist wieder eine horizontale linie zu viel".) Its weight (0,7,0) outweighs the
+   phone list's closing line (0,6,0, below) without a further `:has()`. */
+.k2-ui .k2-slot[data-slot="head"] + .k2-slot[data-slot="status"] > :is(.k2-bar, .k2-fbar):not(:has(.k2-tabs)),
+.k2-ui [data-slot="head"] + .k2-scroll > .k2-bar:first-child:not(:has(.k2-tabs)) {
+  border-bottom: 0;
+}
 /* A pane's head and its toolbar are one block (look rule 30, Valentin 27.11.: "diese Border weg und die Gap bissle
    weniger groß"). The pane hands its toolbar (StatusRow, FilterBar) to its head's bar, which stands it between its
    start and its end: the bar stays one box with one line under it, and the order of the Tab key is the order on the
@@ -4221,6 +4230,8 @@
    together (set by the table), so it scrolls sideways instead of squeezing a column */
 .k2-ui .k2-table[data-rest] {
   --k2-table-least: 0px;
+  /* without columns that drop, the narrow pane's least is the same (set by the table otherwise) */
+  --k2-table-least-narrow: var(--k2-table-least);
   width: 100%;
   min-width: max(100%, var(--k2-table-least));
 }
@@ -13609,7 +13620,9 @@
   container: k2-pane k2-host / inline-size;
 }
 @container k2-pane (max-width: 479px) {
-  /* The phone list has no column head, so the toolbar keeps the block's one closing line. */
+  /* The phone list has no column head, so the toolbar keeps the block's one closing line. A toolbar in a row of its own
+     under the head keeps none: the rule for it above outweighs this one (no further `:has()` here, which would widen
+     what a change deep in the page restyles). */
   .k2-ui .k2-scroll:has(> .k2-table-scroll:where([data-phone])) > .k2-bar:where([data-status-row]),
   .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-bar:last-child {
     border-bottom: var(--k2-hairline);
@@ -13635,6 +13648,11 @@
   .k2-ui .k2-table [data-drop],
   .k2-ui .k2-cgrip {
     display: none;
+  }
+  /* the columns that drop leave with their widths (their `<col>` too), so the cells after them keep theirs and the
+     table's least is the width of the columns that stay */
+  .k2-ui .k2-table[data-rest] {
+    min-width: max(100%, var(--k2-table-least-narrow));
   }
   .k2-ui .k2-cells {
     grid-auto-flow: row;

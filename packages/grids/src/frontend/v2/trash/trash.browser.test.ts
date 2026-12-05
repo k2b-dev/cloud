@@ -43,7 +43,11 @@ const serve = async (tab: Page, initial: TrashView, answer?: (call: Call) => { s
     if (response) return route.fulfill(response);
     if (call.method === "GET") return route.fulfill({ json: rawTrashFixture(page) });
     const id = call.path.split("/").at(-1) === "restore" ? call.path.split("/").at(-2) : call.path.split("/").at(-1);
-    page = { ...page, entries: page.entries.filter((entry) => entry.id !== id) };
+    page = {
+      ...page,
+      total: page.total === undefined || page.totalCapped ? page.total : page.total - 1,
+      entries: page.entries.filter((entry) => entry.id !== id),
+    };
     return route.fulfill({ json: null });
   });
   return calls;
@@ -56,6 +60,21 @@ const purge = async (tab: Page, name: string, base = false) => {
 };
 
 describe("Grids v2 trash", () => {
+  test("the draft count comes from the server total, never the number of loaded rows", async () => {
+    const { context, tab } = await openV2(wide, RECORDS, async (tab) => {
+      await serve(tab, { ...trashFixture(), total: 1000, totalCapped: true });
+    });
+    try {
+      await tab.getByText("12 Entwürfe", { exact: true }).waitFor();
+      await row(tab, trashFixture().entries[0]!.name)
+        .getByRole("button", { name: /^Wiederherstellen:/ })
+        .click();
+      await tab.getByText("Mehr als 1.000 Entwürfe", { exact: true }).waitFor();
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("initial data, long names, missing people and both trash lists fit the shell at 1440, 1024 and 390", async () => {
     for (const view of [wide, { ...wide, width: 1024, name: "1024" }, phone]) {
       for (const [address, motif] of [
@@ -71,6 +90,15 @@ describe("Grids v2 trash", () => {
         try {
           expect(await tab.getByText(page.entries[0]!.name, { exact: true }).count()).toBe(1);
           expect(calls).toEqual([]);
+          if (motif === "trash-records") {
+            const selector = await tab.getByRole("button", { name: "Rechnungen", exact: true }).boundingBox();
+            const count = await tab.getByText("12 Entwürfe", { exact: true }).boundingBox();
+            expect(selector).not.toBeNull();
+            expect(count).not.toBeNull();
+            expect(count!.x - selector!.x - selector!.width).toBeGreaterThanOrEqual(0);
+            expect(count!.x - selector!.x - selector!.width).toBeLessThanOrEqual(24);
+            expect(Math.abs(count!.y + count!.height / 2 - selector!.y - selector!.height / 2)).toBeLessThan(3);
+          }
           expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
           expect(await tab.getByRole("button", { name: "Aktualisieren", exact: true }).count()).toBe(0);
           expect(
