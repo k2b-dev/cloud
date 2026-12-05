@@ -87,7 +87,7 @@ export const ExpiredRecordSchema = ReviewedRecordSchema.extend({
   deletedAt: Stamp,
   eligibleAt: Stamp,
   held: z.boolean(),
-  /** The table's label and the draft's name, as the trash names it (its first text or number with a value, else the table's record word and its id). */
+  /** The table's label and the draft's name: its title field (cut as titles are), else the table's word for one record and its number. */
   tableLabel: z.string(),
   title: z.string(),
 });

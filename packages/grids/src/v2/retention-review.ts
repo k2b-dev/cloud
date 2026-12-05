@@ -4,6 +4,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
+import { titleSql } from "../engine/page";
 import { GridsDbError } from "../engine/store";
 import { activeTableIdentities } from "../engine/table-lifetimes";
 import { type BaseCaller, basePermission } from "./access";
@@ -20,6 +21,7 @@ import {
 } from "./retention-contracts";
 
 const DAY_MS = 86_400_000;
+const lit = (value: string) => `'${value.replace(/'/g, "''")}'`;
 const log = logger("grids:v2-retention-review");
 const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
 const Cursor = z
@@ -72,28 +74,27 @@ export async function listExpiredRecords(
       FROM grids.v2_retention_policies p WHERE p.base_id=${base}::uuid AND p.table_id=ANY(${[...identities.values()]}::uuid[])
         AND p.minimum_days IS NOT NULL`;
     const at = after?.at ?? new Date().toISOString();
-    // A draft is named as the trash names it: by its table's first text or number field that holds a value. The
-    // paths are read in the same query, so a page needs no read per record; field names are schema identifiers.
     const tables = new Map(engine.schema.tables.map((table) => [identities.get(table.name), table]));
+    // A draft is named as Grids names a record elsewhere (`titleSql`: its title field, a text cut short), read from the
+    // image the trash keeps in the same query, so a page needs no read per record.
+    const titled = engine.schema.tables.flatMap((table) => {
+      const title = titleSql(table, (field) => `json_extract(d.record, ${lit(`$."${field}"`)})`);
+      return title ? [`WHEN ${lit(table.name)} THEN ${title}`] : [];
+    });
+    const title = titled.length ? `CASE d.table_name ${titled.join(" ")} END` : "NULL";
     const scope = policies.map((policy) => ({
       tableId: policy.table_id,
       days: policy.minimum_days,
       cutoff: new Date(Date.parse(at) - policy.minimum_days * DAY_MS).toISOString(),
       held: policy.held,
-      titles: (tables.get(policy.table_id)?.fields ?? [])
-        .filter((field) => field.type === "text" || field.type === "sequence")
-        .map((field) => `$."${field.name}"`),
     }));
     // Metadata only: a thousand references fit the existing query-byte budget even when record bodies are large.
     const rows = await engine.store.query(
       `WITH policies AS (SELECT
         json_extract(value,'$.tableId') AS table_id, json_extract(value,'$.cutoff') AS cutoff,
-        json_extract(value,'$.days') AS days, json_extract(value,'$.held') AS held,
-        json_extract(value,'$.titles') AS titles FROM json_each(?))
+        json_extract(value,'$.days') AS days, json_extract(value,'$.held') AS held FROM json_each(?))
       SELECT d.table_name,t.id AS table_id,d.row_id,d.revision,d.deletion_id,d.deleted_at,p.days,p.held,
-        (SELECT json_extract(d.record,n.value) FROM json_each(p.titles) n
-          WHERE json_type(d.record,n.value) IN ('integer','real') OR json_extract(d.record,n.value)<>''
-          ORDER BY n.key LIMIT 1) AS title
+        ${title} AS title
       FROM grids_trash d JOIN grids_table_lifetimes t ON t.name=d.table_name AND t.last_audit_id IS NULL
       JOIN policies p ON p.table_id=t.id WHERE d.deleted_at<=p.cutoff
         AND (d.table_name,d.row_id)>(?,?) ORDER BY d.table_name,d.row_id LIMIT ?`,
@@ -112,7 +113,11 @@ export async function listExpiredRecords(
         eligibleAt: new Date(Date.parse(String(row.deleted_at)) + Number(row.days) * DAY_MS).toISOString(),
         held: Boolean(row.held),
         tableLabel: label,
-        title: row.title === null || row.title === undefined ? `${table?.record ?? label} ${row.row_id}` : String(row.title),
+        // without words, as in the trash: the table's word for one record and its number
+        title:
+          (typeof row.title === "string" && row.title.trim()) || typeof row.title === "number"
+            ? String(row.title)
+            : `${table?.record ?? label} ${row.row_id}`,
       };
     });
     const last = entries.at(-1);
