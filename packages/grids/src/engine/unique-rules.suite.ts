@@ -1,12 +1,13 @@
-import { describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase, importBase } from "./base";
 import { anna, frozenClock } from "./engine.test-fixture";
 import type { BaseSchema, TableRules } from "./model";
 import { parseSchema, TABLE_FIELDS_MAX } from "./schema";
 import { applySchema, previewSchema } from "./schema-change";
+import { checkSchemaStatements, SQL_STATEMENT_BYTES } from "./schema-sql";
 import type { Host } from "./store";
-import { uniqueRuleConflict } from "./unique-rules";
+import { uniqueRuleConflict, uniqueRuleTriggers } from "./unique-rules";
 
 const compound: TableRules = {
   unique: [{ name: "supplier_number", fields: ["supplier", "number"], message: "A supplier's number must be unique." }],
@@ -85,7 +86,9 @@ export function uniqueRulesSuite(host: Host) {
         },
       ]);
       const plan = explained!.data!;
-      expect(plan.map((row) => row.detail).join(" ")).toContain("grids_unique_index_entries_open_loan");
+      const details = plan.map((row) => row.detail).join(" ");
+      expect(details).toMatch(/SEARCH o(?: EXISTS)? USING INDEX grids_unique_index_entries_open_loan \(supplier=\?\)/);
+      expect(details).not.toContain("USE TEMP B-TREE");
     });
 
     test("direct SQL cannot replace a conflicting record or bypass the partial predicate", async () => {
@@ -209,7 +212,16 @@ export function uniqueRulesSuite(host: Host) {
     });
 
     test("100 unique rules keep one trigger pair and allow adding a field; unchanged rules are not previewed again", async () => {
-      const base = await fresh({ unique: Array.from({ length: 100 }, (_, i) => ({ ...compound.unique![0]!, name: `key_${i}` })) });
+      const base = await fresh({
+        unique: Array.from({ length: 100 }, (_, i) => ({ ...compound.unique![0]!, name: `key_${i}` })),
+        // The extra predicates force the generated recheck/trigger expressions past rsql's depth limit
+        // with a linear OR chain. The rules' flat SELECT bodies still fit in a single trigger statement.
+        checks: Array.from({ length: 100 }, (_, i) => ({
+          name: `check_${i}`,
+          when: { op: "empty", ref: "returned" },
+          message: "Keep the entry open.",
+        })),
+      });
       await base.insert(anna, "entries", { supplier: "A", number: "1" });
       const next = {
         ...base.schema,
@@ -220,11 +232,59 @@ export function uniqueRulesSuite(host: Host) {
         await applySchema(base, anna, next, { expectVersion: 1, backupName: "many_rules" });
         const sql = tx.mock.calls.flatMap(([statements]) => statements.map((statement) => statement.sql));
         expect(sql.filter((sql) => sql.startsWith("CREATE TRIGGER") && sql.includes("grids_unique_trigger_"))).toHaveLength(2);
+        expect(Math.max(...sql.map((sql) => Buffer.byteLength(sql)))).toBeLessThanOrEqual(SQL_STATEMENT_BYTES);
         expect(sql.filter((sql) => sql.includes("GROUP BY"))).toHaveLength(0);
       } finally {
         tx.mockRestore();
       }
       await expect(base.insert(anna, "entries", { supplier: "A", number: "1" })).rejects.toMatchObject({ code: "unique" });
+    });
+
+    test("100 conditional unique rules pin the 64 KiB preflight boundary and refuse oversized SQL before storage", async () => {
+      const withPadding = (size: number): BaseSchema =>
+        schema({
+          unique: Array.from({ length: 100 }, (_, i) => ({
+            ...compound.unique![0]!,
+            name: `key_${i}`,
+            when: { op: "eq", args: [{ ref: "supplier" }, { text: "x".repeat(size) }] },
+          })),
+        });
+      const triggerBytes = (size: number) =>
+        Math.max(...uniqueRuleTriggers(withPadding(size).tables[0]!).map(({ sql }) => Buffer.byteLength(sql)));
+      const fixed = triggerBytes(0);
+      const perCharacter = triggerBytes(1) - fixed;
+      const padding = Math.floor((SQL_STATEMENT_BYTES - fixed) / perCharacter);
+      expect(padding).toBeGreaterThan(0);
+      expect(padding + 1).toBeLessThanOrEqual(500); // the condition text contract, not an unrestricted SQL fixture
+      expect(triggerBytes(padding)).toBeLessThanOrEqual(SQL_STATEMENT_BYTES);
+      expect(triggerBytes(padding + 1)).toBeGreaterThan(SQL_STATEMENT_BYTES);
+      expect(() => checkSchemaStatements(uniqueRuleTriggers(withPadding(padding).tables[0]!))).not.toThrow();
+      expect(() => checkSchemaStatements(uniqueRuleTriggers(withPadding(padding + 1).tables[0]!))).toThrow(
+        expect.objectContaining({ code: "schema" }),
+      );
+      // The text ceiling is one preflight budget, not a promise that every schema below it fits
+      // SQLite's other resource limits. Exercise the live path with the same 100 short predicates.
+      const base = await GridsBase.create(host, `unique_limit${n++}`, withPadding(1), frozenClock());
+      const row = { supplier: "x", number: "1" };
+      await base.insert(anna, "entries", row);
+      await expect(base.insert(anna, "entries", row)).rejects.toMatchObject({ code: "unique" });
+      const create = spyOn(host, "create");
+      const transaction = spyOn(base.store, "transaction");
+      const duplicate = spyOn(base.store, "duplicate");
+      try {
+        const oversized = withPadding(padding + 1);
+        await expect(GridsBase.create(host, `unique_over${n++}`, oversized, frozenClock())).rejects.toMatchObject({ code: "schema" });
+        expect(create).not.toHaveBeenCalled();
+        await expect(applySchema(base, anna, oversized, { expectVersion: 1, backupName: "unique_over" })).rejects.toMatchObject({
+          code: "schema",
+        });
+        expect(transaction).not.toHaveBeenCalled();
+        expect(duplicate).not.toHaveBeenCalled();
+      } finally {
+        create.mockRestore();
+        transaction.mockRestore();
+        duplicate.mockRestore();
+      }
     });
 
     test("import refuses existing duplicate tuples even when the file never had their index", async () => {
