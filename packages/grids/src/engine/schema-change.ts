@@ -15,6 +15,7 @@ import {
 } from "./ddl";
 import { conditionRefs, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
+import { overlapInvalidIds } from "./no-overlap";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
 import { checkSchemaStatements, checkSchemaTransaction, either, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
@@ -209,6 +210,8 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
           old.rules.unique?.some((rule) => rule.fields.includes(fname) || (rule.when && conditionRefs(rule.when).includes(fname)))
         )
           throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
+        if (old.rules.noOverlap?.some((rule) => rule.when && conditionRefs(rule.when).includes(fname)))
+          throw new GridsDbError(`${fname} is used by an overlap condition; disable the rule before changing its type`, "schema");
         steps.push({ kind: "change_type", table: name, field: fname });
         structural.add(name);
         touches.push({ table: name, field: fname });
@@ -360,6 +363,17 @@ const finalisedTouches = (current: BaseSchema, plan: Plan) =>
     .filter((x) => x !== null);
 
 /** Rules of the new table that the stored rows can already be checked against (fields that exist with that type). */
+function changedOverlap(current: Table, next: Table): NonNullable<Table["rules"]["noOverlap"]> {
+  return (next.rules.noOverlap ?? []).filter(
+    (rule) =>
+      !current.rules.noOverlap?.some((before) => sameShape(before, rule)) ||
+      [rule.start, rule.end].some((name) => {
+        const before = current.fields.find((field) => field.name === name),
+          after = next.fields.find((field) => field.name === name);
+        return before?.type === "date" && after?.type === "date" && !!before.time !== !!after.time;
+      }),
+  );
+}
 function checkableNow(current: Table, next: Table): Table {
   const was = fieldsOf(current);
   const fields = next.fields.filter((f) => was.get(f.name)?.type === f.type && stored(current, was.get(f.name)!));
@@ -374,12 +388,19 @@ function checkableNow(current: Table, next: Table): Table {
   const rev = next.rules.reversal;
   const reversal =
     rev && names.has("reverses_id") && names.has(rev.invert.list) && rev.negate.every((name) => names.has(name)) ? rev : undefined;
-  return { ...next, fields, rules: { checks, finalise, reversal } };
+  const noOverlap = changedOverlap(current, next).filter((rule) =>
+    [rule.reference, rule.start, rule.end, ...(rule.when ? conditionRefs(rule.when) : [])].every(
+      (name) => names.has(name) || (name === "state" && !!current.rules.finalise),
+    ),
+  );
+  return { ...next, fields, rules: { checks, finalise, reversal, noOverlap } };
 }
 const violationSql = (t: Table, draft = false) => {
   // Before the first finalisation rule, state and finalisation stamps have no physical columns yet.
   const checkable = draft ? { ...t, rules: { ...t.rules, finalise: undefined } } : t;
   const bad = rowRules(checkable, "r", draft ? "draft" : undefined).map((rule) => rule.bad);
+  const overlaps = (t.rules.noOverlap ?? []).map((rule) => overlapInvalidIds(t, rule));
+  for (const sql of overlaps) bad.push(`r.id IN (${sql})`);
   if (draft && t.rules.finalise) bad.push(`r.${q(t.rules.finalise.sequenceField)} IS NOT NULL`);
   const required = draft ? [] : (t.rules.finalise?.requires ?? []);
   if (required.length) bad.push(`r.state = 'final' AND ${either(required.map((name) => `r.${q(name)} IS NULL`))}`);
@@ -532,7 +553,13 @@ export async function applySchema(
   const failed = opts.clearFailing
     ? "0"
     : sumSql(plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`));
-  const rows = sumSql(plan.recheck.map((t) => `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(t)})`));
+  const rows = sumSql(
+    plan.recheck.map((t) => {
+      const old = base.schema.tables.find((before) => before.name === t.name)!;
+      const checked = { ...t, rules: { ...t.rules, noOverlap: changedOverlap(old, t) } };
+      return `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(checked)})`;
+    }),
+  );
   const report = (backup: string | null) => JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
   // Memory uses the requested name; rsql prefixes source + '__'; platform prefixes source + ':backup:'.
   // Reserve the longest spelling before copying, so a request-budget refusal creates no backup.

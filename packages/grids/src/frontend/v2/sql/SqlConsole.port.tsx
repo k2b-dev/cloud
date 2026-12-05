@@ -815,6 +815,9 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           place={t().place}
           typeOf={typeOf}
           tableWord={t().table}
+          fieldsOf={t().fieldsOf}
+          names={t().names}
+          namesKeys={t().namesKeys}
           onRun={() => void run()}
           ref={(handle) => {
             editor = handle;

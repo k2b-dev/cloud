@@ -1,8 +1,11 @@
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import type { Row } from "../../../engine/base";
 import { type Field, scaleOf } from "../../../engine/model";
 import { cursorOf, type Page, type PageCursor, type PageQuery, PER_GROUP_MAX } from "../../../engine/page";
+import { optionColor } from "../bases/identity";
 import { v2Paths } from "../paths";
-import { CHOICE_COLORS, choiceColor, type RecordsContext, valueText } from "./view-records";
+import { choiceTone } from "../record-values";
+import { type RecordsContext, valueText } from "./view-records";
 
 /**
  * A board (mockup `cloud/grids-v2-templates-board` v5, parts 3 and 4): the tiles of a view in columns, one for each
@@ -39,9 +42,10 @@ export type BoardCard = {
 export type BoardColumn = {
   key: string | null;
   label: string;
-  /** Its option's colour (a menu's dot), and its place in the palette (`CHOICE_COLORS`) for the board's own dots; none is grey. */
+  /** Its option's own colour (the dot in the card's menu); grey without one. */
   color: string;
-  tone?: number;
+  /** The same colour as its palette name, for the board's own dots (`data-tone`); none is grey. */
+  tone?: CapabilityResourceColor;
   count: number;
   /** The sum of the display's sum field over all records of the column, raw; absent without a sum field. */
   sum?: number;
@@ -63,6 +67,7 @@ const fieldOf = (ctx: Pick<RecordsContext, "table">, name: string | null) =>
   name ? ctx.table.fields.find((f) => f.name === name) : undefined;
 const AMOUNT = new Set<Field["type"]>(["integer", "decimal", "money", "sum", "refsum"]);
 const NO_COLOR = "#71717a";
+const colorOf = (tone: CapabilityResourceColor | undefined) => (tone ? { color: optionColor(tone), tone } : { color: NO_COLOR });
 
 /**
  * A value on a card or in a column's head, as dense as the mockup writes it: a day of this year without its year
@@ -161,8 +166,7 @@ export function boardOf(
       return {
         key,
         label: key ?? labels.without(field ? field.label || field.name : query.group),
-        color: key === null || !options.includes(key) ? NO_COLOR : choiceColor(field, key),
-        ...(key !== null && options.includes(key) ? { tone: options.indexOf(key) % CHOICE_COLORS.length } : {}),
+        ...colorOf(key !== null && options.includes(key) && field ? choiceTone(field, key) : undefined),
         count,
         ...(sumField ? { sum: group?.sums[sumField.name] ?? 0 } : {}),
         cards: own.map((entry) => entry.card),

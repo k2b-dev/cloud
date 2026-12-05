@@ -168,7 +168,11 @@ export class PlatformHost implements Host {
     return new PlatformBase(id, db, this);
   }
   /** Only the engine's rebuilt SQLite file reaches this fresh, private object. */
-  async importFile(id: string, file: Uint8Array | ReadableStream<Uint8Array>): Promise<BaseStore> {
+  async importFile(
+    id: string,
+    file: Uint8Array | ReadableStream<Uint8Array>,
+    onSearchRows?: (records: number) => Promise<void>,
+  ): Promise<BaseStore> {
     const body =
       file instanceof ReadableStream
         ? file
@@ -226,7 +230,7 @@ export class PlatformHost implements Host {
               SELECT r.id, b.bytes + length(CAST(${expression("r")} AS BLOB)) FROM batch b
               JOIN ${q(table.name)} r ON r.id = (SELECT min(id) FROM ${q(table.name)} WHERE id > b.id)
               WHERE b.bytes < ? LIMIT ${PAGE_MAX}
-            ) SELECT max(id) AS last FROM batch`,
+            ) SELECT max(id) AS last, count(*) AS records FROM batch`,
             [after, GRIDS_QUERY_BYTES],
           );
           if (range?.last === null) break;
@@ -238,6 +242,11 @@ export class PlatformHost implements Host {
               params: [after, range.last],
             },
           ]);
+          if (onSearchRows) {
+            if (typeof range.records !== "number" || !Number.isSafeInteger(range.records) || range.records < 1 || range.records > PAGE_MAX)
+              throw new GridsDbError("the imported search count is invalid", "import");
+            await onSearchRows(range.records);
+          }
           after = range.last;
         }
       }

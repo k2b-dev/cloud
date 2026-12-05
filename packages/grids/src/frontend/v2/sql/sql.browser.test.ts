@@ -117,6 +117,10 @@ describe("Grids v2 SQL console", () => {
         );
         // the first face of each list, without the quotes only Chromium writes
         expect(faces.map((face) => face.split(",")[0]!.replaceAll('"', ""))).toEqual(["Geist Mono", "Geist Mono", "Geist Mono"]);
+        // the base's tables in their own colour; the field's foot, inside its frame, says it only reads and where the caret is
+        expect(await tab.locator('.sq-ed .k2-codefield-token[data-kind="table"]').allInnerTexts()).toEqual(["rechnungen", "kunden"]);
+        const foot = tab.locator(".sq-ed .k2-codefield .k2-codefield-foot");
+        expect(await foot.locator("span").allInnerTexts()).toEqual(["Nur lesen", "Zeile 1, Zeichen 1"]);
         expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
         expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
         expect(calls).toEqual([]);
@@ -196,6 +200,30 @@ describe("Grids v2 SQL console", () => {
     }
   }, 30_000);
 
+  test("a table's name stands in its colour also quoted or in other letters; a quoted keyword or another name does not", async () => {
+    const { context, tab, errors } = await openConsole(wide, CONSOLE, async (tab) => {
+      await serve(tab);
+    });
+    try {
+      await editor(tab).fill('SELECT "select", r.nr FROM "rechnungen" AS r JOIN Kunden AS k ON k.id = r.kunde');
+      const tables = tab.locator('.sq-ed .k2-codefield-token[data-kind="table"]');
+      await tab.waitForFunction(() => document.querySelectorAll('.sq-ed .k2-codefield-token[data-kind="table"]').length === 2);
+      expect(await tables.allInnerTexts()).toEqual(['"rechnungen"', "Kunden"]);
+      // a quoted name is a name, never a keyword
+      expect(await tab.locator('.sq-ed .k2-codefield-token[data-kind="keyword"]').allInnerTexts()).toEqual([
+        "SELECT",
+        "FROM",
+        "AS",
+        "JOIN",
+        "AS",
+        "ON",
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
   test("typing a name after an alias offers the fields of its table", async () => {
     const { context, tab, errors } = await openConsole(wide, CONSOLE, async (tab) => {
       await serve(tab);
@@ -208,6 +236,11 @@ describe("Grids v2 SQL console", () => {
       const list = tab.getByRole("listbox");
       await list.waitFor();
       expect(await list.getByRole("option").first().innerText()).toContain("brutto");
+      // each name with its field type's symbol, and under them whose fields they are and the keys
+      expect(await list.getByRole("option").first().locator(".k2-icon").getAttribute("data-name")).toBe("currency-euro");
+      const foot = tab.locator('[data-k2-part="CodeField.popup"] .k2-codefield-popfoot');
+      expect(await foot.innerText()).toBe("Felder von rechnungen · ↵ einsetzen · Esc schließen");
+      expect(await list.getAttribute("aria-describedby")).toBe(await foot.getAttribute("id"));
       await shoot(tab, "sql-complete-1440");
       await area.press("Enter");
       expect(await area.inputValue()).toEndWith("AND r.brutto");
