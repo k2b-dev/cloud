@@ -277,7 +277,19 @@ shows the name, the context line and the `menu` entries only, the bar shows
 **Overview** with the Code's notice and the application's tabs, and an open
 application tab keeps its content and its place.
 
-The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
+Load the data for `CodeProject` with `ui: "v2"` in the options of
+`loadCodePage`. **Runs** then lists the runs by day in pages of 50, Core's
+largest page, and loads the next page as the end of the list comes near; only
+the rows in view are in the page, so a long history stays fast. Each run is one
+row with its time, automation, trigger and duration, and a failed run names
+its reason below. Core's sentence about a run is read only for the chosen run,
+so the page costs the same for any number of runs. **All** and **Failures**
+show their numbers once every run is loaded, and **+ Filter** narrows the list
+to one automation. A run that is still running says so in its duration's
+place. On a phone the list stands alone and a chosen run is its own screen
+with a way back.
+
+The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
 shows the versions, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
