@@ -765,7 +765,8 @@ shows the members as one stack of faces with "+n" and the same line as v1.
 `AccessList` from the same entry takes the same props and an optional `label`
 and lists the grants in full, one row each: the face, the name, what it is
 ("Person", "Group", "Service account · code-werkstatt-7f3a") and its strongest
-level. Use it where a settings page shows who has access as a list. Like the
+level. Use it where a settings page shows who has access as a list: its rows
+stand flush with the column around them, with small faces (`List flush`). Like the
 summary, it leaves out API keys and denials. In the v2 dialog, summary and
 list, people and agents show their avatar; groups, Code's accounts, API keys
 and the audiences show a mark in their kind's colour.

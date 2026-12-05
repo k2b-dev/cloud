@@ -3,7 +3,7 @@ import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { Canvas, createDraft, Dialog, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
-import GridsV2Frame from "../_frame/GridsV2Frame";
+import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import { type BaseSettingsTab, GRIDS_V2_BASE } from "../paths";
 import { type BaseLevel, type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHead from "./BaseHead";
@@ -22,7 +22,8 @@ export type BaseSettingsProps = {
   storage: { used: number; limit: number | null } | null;
   /** What the base keeps and what holds it; `null` when it cannot be read, and on the tab Zugriff. */
   retention: RetentionSummary | null;
-  /** The viewer's time zone, for the day a hold was set. */
+  /** The moment the server rendered and the viewer's time zone, for the day a hold was set. */
+  now: string;
   timeZone: string;
   liveCursor?: string;
 };
@@ -98,6 +99,8 @@ export default function BaseSettings(props: BaseSettingsProps) {
     <GridsV2Frame
       base={frameBase(base(), t().tables)}
       bases={props.bases}
+      // the settings stand under the base's home: its entry "Übersicht" is the current one
+      current={OVERVIEW}
       live={
         props.liveCursor === undefined
           ? undefined
@@ -131,6 +134,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
               onChange={change}
               storage={props.storage}
               retention={props.retention}
+              now={props.now}
               timeZone={props.timeZone}
               entries={entries()}
               onRemove={remove}

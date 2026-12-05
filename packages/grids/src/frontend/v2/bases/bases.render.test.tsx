@@ -9,7 +9,7 @@ const { default: FirstStart } = await import("./FirstStart.island.tsx");
 const { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE, WERKSTATT_RETENTION, WERKSTATT_STORAGE } =
   await import("../_fixtures/bases");
 const home = { bases: SWITCHER, members: 4, now: FIXTURE_NOW, timeZone: FIXTURE_TIME_ZONE };
-const settings = { storage: WERKSTATT_STORAGE, retention: WERKSTATT_RETENTION, timeZone: FIXTURE_TIME_ZONE };
+const settings = { storage: WERKSTATT_STORAGE, retention: WERKSTATT_RETENTION, now: FIXTURE_NOW, timeZone: FIXTURE_TIME_ZONE };
 const { LocaleProvider } = await import("@k2b/ui");
 
 // The base pages as the server renders them: the first HTML holds the head, the tables or the settings' fields, with
@@ -85,8 +85,26 @@ describe("Grids v2 › bases on the server", () => {
     expect(html).toContain("Base löschen");
     // what the server read stands in the first HTML, in the viewer's time zone
     expect(html).toContain("24 MB von 1 GB");
-    expect(html).toContain("seit 27.11.2026 von Anna Roth");
+    expect(html).toContain("seit 27.11. von Anna Roth");
     expect(html).toMatch(/aria-pressed="true"[^>]*aria-label="Orange"/);
+  });
+
+  test("a hold of another year says its year; the year is the viewer's, also at its turn", () => {
+    const at = (now: string, since: string) =>
+      render(() =>
+        createComponent(BaseSettings, {
+          base: WERKSTATT_BASE,
+          bases: SWITCHER,
+          tab: "allgemein",
+          entries: WERKSTATT_ACCESS,
+          ...settings,
+          now,
+          retention: { ...WERKSTATT_RETENTION, holds: WERKSTATT_RETENTION.holds.map((hold) => ({ ...hold, since })) },
+        }),
+      );
+    expect(at("2027-01-04T09:00:00.000Z", "2026-11-27T08:15:00.000Z")).toContain("seit 27.11.2026 von Anna Roth");
+    // 23:30 UTC on New Year's Eve is already the new year in Berlin: the same year as a January now, so no year
+    expect(at("2027-01-04T09:00:00.000Z", "2026-12-31T23:30:00.000Z")).toContain("seit 01.01. von Anna Roth");
   });
 
   test("a reader gets no danger zone", () => {

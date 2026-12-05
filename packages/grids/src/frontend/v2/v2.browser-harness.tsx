@@ -108,6 +108,7 @@ render(
           // `?stumm`: rsql and the retention tables cannot answer
           storage={params.has("stumm") ? null : WERKSTATT_STORAGE}
           retention={params.has("stumm") ? null : WERKSTATT_RETENTION}
+          now={FIXTURE_NOW}
           timeZone={FIXTURE_TIME_ZONE}
         />
       ) : area === "konfiguration" && config && configTab === "regeln" ? (

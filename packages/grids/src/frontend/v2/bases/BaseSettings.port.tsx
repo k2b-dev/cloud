@@ -22,7 +22,8 @@ export type BaseSettingsDrawingProps = {
   /** What the base holds and its own budget; `null` while it cannot be read. */
   storage: { used: number; limit: number | null } | null;
   retention: RetentionSummary | null;
-  /** The viewer's time zone, for the day a hold was set. */
+  /** The moment the server rendered and the viewer's time zone: a hold set this year says its day without the year. */
+  now: string;
   timeZone: string;
   entries: AccessEntry[];
   onRemove: () => void;
@@ -53,8 +54,15 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
   const tone = (color: string) => (BASE_COLORS.find((entry) => entry === color) ? `bs-c-${color}` : "");
   const bytes = (value: number) => text.pprintBytes(value, { mode: "si", locale: locale() });
   const period = (days: number) => (days % YEAR === 0 ? t().periodYears({ years: days / YEAR }) : t().periodDays({ days }));
+  const yearOf = (at: string) => new Intl.DateTimeFormat("en", { year: "numeric", timeZone: props.timeZone }).format(new Date(at));
+  // a day of this year as the mockup writes it ("02.12."), any other with its year
   const day = (at: string) =>
-    new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit", year: "numeric", timeZone: props.timeZone }).format(new Date(at));
+    new Intl.DateTimeFormat(locale(), {
+      day: "2-digit",
+      month: "2-digit",
+      year: yearOf(at) === yearOf(props.now) ? undefined : "numeric",
+      timeZone: props.timeZone,
+    }).format(new Date(at));
 
   const section = (title: JSX.Element, lead: string | undefined, rows: JSX.Element, extra?: { danger?: boolean; end?: JSX.Element }) => (
     <section class="bs-sec" data-danger={extra?.danger ? "" : undefined}>

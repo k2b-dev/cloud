@@ -107,6 +107,7 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
         entries={entries}
         storage={storage}
         retention={retention}
+        now={new Date().toISOString()}
         timeZone={getDateConfig(c).timeZone ?? "UTC"}
       />
     </Layout>

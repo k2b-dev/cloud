@@ -31,7 +31,7 @@ export function AccessListV2(props: AccessSummaryProps & { label?: string }) {
     return entry.serviceAccountHandle ? `${kind} · ${entry.serviceAccountHandle}` : kind;
   };
   return (
-    <List label={props.label}>
+    <List label={props.label} flush>
       <For each={rows()}>
         {(entry) => {
           const name = () => principalLabel(entry, locale());
@@ -39,7 +39,7 @@ export function AccessListV2(props: AccessSummaryProps & { label?: string }) {
             <Row
               {...principalFace(entry.principal, name(), entry)}
               lines={kindLine(entry) ? [name(), kindLine(entry)] : [name()]}
-              end={<Text type="meta">{summary.levelOf(entry)}</Text>}
+              end={<Text type="row">{summary.levelOf(entry)}</Text>}
             />
           );
         }}

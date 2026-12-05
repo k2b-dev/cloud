@@ -306,7 +306,7 @@ describe("Grids v2 › bases", () => {
       const page = await tab.locator(".bs").innerText();
       expect(page).toContain("24 MB von 1 GB");
       expect(page).toContain("Rechnungen und Zahlungen 10 Jahre · 4 Tabellen ohne Frist");
-      expect(page).toContain("Betriebsprüfung 2026 · alle Tabellen · seit 27.11.2026 von Anna Roth");
+      expect(page).toContain("Betriebsprüfung 2026 · alle Tabellen · seit 27.11. von Anna Roth");
       // the stored sign first, the common ones after it, the whole catalogue behind "…"
       const icons = tab.getByRole("group", { name: "Symbol" });
       expect(
@@ -355,6 +355,31 @@ describe("Grids v2 › bases", () => {
         ]);
         expect(await tab.locator(".bs h2").allInnerTexts()).toEqual(["Wer Zugriff hat5", "Was die Stufen dürfen"]);
         expect(await tab.locator(".bs").innerText()).toContain("Tabellen und Felder einrichten, Zugriff, Base löschen");
+        // as the mockup: the rows stand flush with the section's column, small faces, the level in the row's ink
+        const look = await list.evaluate((element) => {
+          const column = element.parentElement!.getBoundingClientRect();
+          const first = element.querySelector(".k2-row")!;
+          const face = first.querySelector(".k2-row-lead > .k2-av")!.getBoundingClientRect();
+          const level = first.querySelector(".k2-row-end")!;
+          return {
+            face: Math.round(face.width),
+            left: Math.round(face.left - column.left),
+            end: Math.round(column.right - level.getBoundingClientRect().right),
+            ink: getComputedStyle(level.querySelector(".k2-text")!).color === getComputedStyle(first.querySelector(".k2-row-title")!).color,
+          };
+        });
+        expect(look).toEqual({ face: 22, left: 0, end: 0, ink: true });
+        // on the phone the tab's count is whole: the tabs' fade (the last 15 % of their row) lies past tabs that fit
+        if (view === phone) {
+          const count = await tab.getByRole("link", { name: /^Zugriff/ }).evaluate((link) => {
+            const nav = link.closest("nav")!.getBoundingClientRect();
+            return Math.round(nav.left + nav.width * 0.85 - link.getBoundingClientRect().right);
+          });
+          expect(count).toBeGreaterThan(0);
+        }
+        // the settings stand under the base's home: its entry is the current one
+        if (view === wide)
+          expect(await tab.getByRole("link", { name: "Übersicht", exact: true }).getAttribute("aria-current")).toBe("page");
         expect(errors).toEqual([]);
       } finally {
         await context.close();
