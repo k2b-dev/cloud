@@ -1,7 +1,7 @@
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { finaliseColumns, searchDdl, storedColumns, systemColumns, tableSupport, tableTriggers } from "./ddl";
-import { conditionSql, FormulaError } from "./formula";
+import { conditionSql, FormulaError, formulaRefs } from "./formula";
 import { type BaseSchema, type Condition, type Field, type Formula, type ListField, stored, type Table } from "./model";
 import { GridsDbError } from "./store";
 
@@ -83,6 +83,19 @@ export const TableRulesSchema = z
       .optional(),
     checks: z
       .array(z.object({ name, when: boundedCondition, message: z.string().max(500) }).strict())
+      .max(100)
+      .optional(),
+    unique: z
+      .array(
+        z
+          .object({
+            name,
+            fields: z.array(name).min(1).max(STORED_TABLE_FIELDS_MAX),
+            when: boundedCondition.optional(),
+            message: z.string().max(500),
+          })
+          .strict(),
+      )
       .max(100)
       .optional(),
     search: z.array(name).max(500).optional(),
@@ -208,15 +221,6 @@ const reserved = new Set([...systemColumns, "state", "finalised_at", "finalised_
 const numeric = (f: Field | ListField | undefined) => !!f && ["integer", "decimal", "money", "sum", "refsum"].includes(f.type);
 const duplicate = (names: string[]) => names.find((n, i) => names.indexOf(n) !== i);
 
-function formulaRefs(f: Formula, out: string[] = []): string[] {
-  if ("ref" in f) out.push(f.ref);
-  else if ("op" in f) {
-    if (f.op === "if") for (const x of [f.cond, f.then, f.else]) formulaRefs(x, out);
-    else for (const x of f.args) formulaRefs(x, out);
-  }
-  return out;
-}
-
 /**
  * Exact rationals have no size bound of their own (stdlib decimal review): a formula or rule tree
  * is at most 8 levels deep (as Grids formulas today) and 64 nodes large. With constants of at most
@@ -320,11 +324,21 @@ function meaningIssue(schema: BaseSchema): string | null {
     if (t.rules.search?.some((n) => !field(n))) return `${t.name} searches an unknown field`;
     if ((t.rules.checks ?? []).some((c) => tooLarge(c.when))) return `${t.name} rule is too large`;
     if (!fin && (t.rules.checks ?? []).some((c) => usesDraft(c.when))) return `${t.name} uses a draft condition without finalisation`;
-    const dupRule = duplicate((t.rules.checks ?? []).map((c) => c.name));
+    for (const rule of t.rules.unique ?? []) {
+      if (duplicate(rule.fields)) return `${t.name} rule ${rule.name} repeats a field`;
+      for (const name of rule.fields) {
+        const f = field(name);
+        if (!f || !stored(t, f) || ["list", "file", "app", "longtext"].includes(f.type) || (f.type === "person" && f.multiple))
+          return `${t.name} rule ${rule.name} needs stored scalar fields: ${name}`;
+      }
+      if (rule.when && tooLarge(rule.when)) return `${t.name} rule ${rule.name} is too large`;
+      if (rule.when && !fin && usesDraft(rule.when)) return `${t.name} uses a draft condition without finalisation`;
+    }
+    const dupRule = duplicate([...(t.rules.checks ?? []), ...(t.rules.unique ?? [])].map((c) => c.name));
     if (dupRule) return `${t.name} rule ${dupRule} twice`;
     try {
-      for (const c of t.rules.checks ?? [])
-        conditionSql(c.when, t.fields, (name) => {
+      for (const c of [...(t.rules.checks ?? []), ...(t.rules.unique ?? []).filter((c) => c.when)])
+        conditionSql(c.when!, t.fields, (name) => {
           const referenced = field(name);
           if (referenced && !stored(t, referenced)) throw new FormulaError(`rule ${c.name} cannot use non-stored field ${name}`);
           return name;
@@ -343,5 +357,5 @@ function meaningIssue(schema: BaseSchema): string | null {
     ),
   ]);
   const clash = duplicate(objects);
-  return clash ? `${clash} is generated twice` : null;
+  return clash ? `generated schema object ${clash} collides; rename the table, field or rule` : null;
 }
