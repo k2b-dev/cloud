@@ -103,9 +103,7 @@ for (const width of [1440, 390])
       // the middle and the end: each window bounded, contiguous, and the last record with its place in the table
       await scrollTo(page, Math.round(geometry.scrollHeight / 2));
       expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
-      // the end as it stands now: the rows measured on the way refine the scale of those not drawn yet (on the phone
-      // 58 px rows against an estimate of 44), so the height read above can lie short of it
-      await scrollTo(page, await page.locator(".vt-scroll").evaluate((element) => element.scrollHeight));
+      await scrollTo(page, geometry.scrollHeight);
       await page.getByRole("link", { name: "Row 9999", exact: true }).waitFor();
       expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
       const indices = await rows(page).evaluateAll((all) => all.map((row) => Number(row.dataset.virtualIndex)));
