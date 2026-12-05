@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn } from "bun:test";
 import * as scratchFs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -1041,6 +1041,105 @@ describe("Grids v2 transfers", () => {
     expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
   });
 
+  describe("import storage reclamation", () => {
+    const start = (owner = caller, bytes = TRANSFER_CHUNK_BYTES) =>
+      createTransfer({ kind: "import", key: testUuid(), name: "Reclamation", fileName: "base.sqlite", bytes }, owner);
+    const retained = async (owner = caller) => {
+      const made = await start(owner);
+      if (!made.ok) throw new Error(made.error.message);
+      expect((await uploadTransferChunk(made.data.id, 0, new Uint8Array(TRANSFER_CHUNK_BYTES), owner)).ok).toBe(true);
+      expect((await cancelTransfer(made.data.id, owner)).ok).toBe(true);
+      return made.data.id;
+    };
+    const parts = (id: string) => sql`SELECT part FROM grids.v2_transfer_chunks WHERE transfer_id=${id}::uuid`;
+    const budget = async (bytes: number) => {
+      await writeKey("grids.v2_base_bytes", bytes);
+      await invalidateSettingsCache(["grids.v2_base_bytes"]);
+    };
+
+    beforeEach(async () => {
+      setSystemTime(new Date("2020-01-03T00:00:00Z"));
+      if (database) await budget(TRANSFER_CHUNK_BYTES);
+    });
+    afterEach(async () => {
+      setSystemTime();
+      if (database) await budget(1024 ** 3);
+    });
+
+    transferTest("a new import expires only the oldest cancelled file needed and deletes its parts", async () => {
+      const oldest = await retained();
+      const newer = await retained();
+      await sql`UPDATE grids.v2_transfers SET created_at='2020-01-01T00:00:00Z' WHERE id=${oldest}::uuid`;
+      await sql`UPDATE grids.v2_transfers SET created_at='2020-01-02T00:00:00Z' WHERE id=${newer}::uuid`;
+      expect((await start()).ok).toBe(true);
+      expect(await loadTransfer(oldest)).toMatchObject({ status: "expired", error: "artifact_expired" });
+      expect(Number((await loadTransfer(oldest))?.reserved_bytes)).toBe(0);
+      expect(await parts(oldest)).toHaveLength(0);
+      expect((await sql`SELECT expires_at<=now() AS expired FROM grids.v2_transfers WHERE id=${oldest}::uuid`)[0]!.expired).toBe(true);
+      expect((await retryTransfer(oldest, caller)).ok).toBe(false);
+      expect((await loadTransfer(newer))?.status).toBe("cancelled");
+      expect(await parts(newer)).toHaveLength(1);
+      expect((await retryTransfer(newer, caller)).ok).toBe(true);
+    });
+
+    transferTest("a failed file expires while a running job and another person's cancelled file stay intact", async () => {
+      const failed = await retained();
+      expect((await retryTransfer(failed, caller)).ok).toBe(true);
+      // The all-zero upload is not a SQLite base and fails through the real worker path.
+      await runTransfer(failed, 2, context());
+      expect((await loadTransfer(failed))?.status).toBe("failed");
+      const running = await start();
+      if (!running.ok) throw new Error(running.error.message);
+      await sql`UPDATE grids.v2_transfers SET status='running' WHERE id=${running.data.id}::uuid`;
+      const other = await retained(actor(ben));
+      const beforeRunning = await loadTransfer(running.data.id);
+      const beforeOther = await loadTransfer(other);
+      expect((await start()).ok).toBe(true);
+      expect(await loadTransfer(failed)).toMatchObject({ status: "expired", error: "artifact_expired" });
+      expect(Number((await loadTransfer(failed))?.reserved_bytes)).toBe(0);
+      expect(await parts(failed)).toHaveLength(0);
+      expect(await loadTransfer(running.data.id)).toEqual(beforeRunning);
+      expect(await loadTransfer(other)).toEqual(beforeOther);
+      expect(await parts(other)).toHaveLength(1);
+    });
+
+    transferTest("insufficient reclaimable space returns the same error and preserves every retryable part", async () => {
+      await budget(2 * TRANSFER_CHUNK_BYTES);
+      const active = await start(caller, 1.5 * TRANSFER_CHUNK_BYTES);
+      if (!active.ok) throw new Error(active.error.message);
+      const cancelled = await retained();
+      const before = await loadTransfer(cancelled);
+      await budget(TRANSFER_CHUNK_BYTES);
+      expect(await start()).toMatchObject({
+        ok: false,
+        error: {
+          code: "TRANSFER_BUSY",
+          status: 429,
+          message: "Your transfer storage or open-job budget is full. Finish or retry an existing transfer first.",
+        },
+      });
+      expect(await loadTransfer(cancelled)).toEqual(before);
+      expect(await parts(cancelled)).toHaveLength(1);
+      expect((await loadTransfer(active.data.id))?.status).toBe("uploading");
+    });
+
+    transferTest("concurrent starts reclaim each file once and cannot overcommit the owner's budget", async () => {
+      const old = [await retained(), await retained()];
+      const starts = await Promise.all([start(), start(), start()]);
+      expect(starts.filter((result) => result.ok)).toHaveLength(2);
+      expect(starts.find((result) => !result.ok)).toMatchObject({ ok: false, error: { code: "TRANSFER_BUSY", status: 429 } });
+      for (const id of old) {
+        expect((await loadTransfer(id))?.status).toBe("expired");
+        expect(Number((await loadTransfer(id))?.reserved_bytes)).toBe(0);
+        expect(await parts(id)).toHaveLength(0);
+      }
+      const [usage] = await sql`SELECT sum(reserved_bytes)::int AS bytes,
+        count(*) FILTER(WHERE status IN ('uploading','queued','running'))::int AS open
+        FROM grids.v2_transfers WHERE owner=${`account:${anna.id}`} AND status<>'expired'`;
+      expect(usage).toEqual({ bytes: 2 * TRANSFER_CHUNK_BYTES, open: 2 });
+    });
+  });
+
   transferTest("an owner has two open slots and a two-base artifact budget; other owners keep their slots", async () => {
     const create = (user: BaseCaller, bytes = 512) =>
       createTransfer({ kind: "import", key: testUuid(), name: "Budget", fileName: "budget.sqlite", bytes }, user);
@@ -1051,8 +1150,8 @@ describe("Grids v2 transfers", () => {
     expect(full.every((r) => r.ok)).toBe(true);
     for (const result of results) if (result.ok) await cancelTransfer(result.data.id, caller);
     for (const result of full) if (result.ok) await cancelTransfer(result.data.id, actor(ben));
-    // Cancelled files keep their reservation even though no open slot is occupied.
-    expect((await create(actor(ben))).ok).toBe(false);
+    // A new import can atomically replace a cancelled file when it needs the retained space.
+    expect((await create(actor(ben))).ok).toBe(true);
   });
 
   transferTest("dispatch serves another owner before the first owner's second job", async () => {

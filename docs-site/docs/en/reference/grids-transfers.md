@@ -207,7 +207,9 @@ their announced input size; running exports reserve the source namespace quota.
 Ready exports reduce their reservation to their actual stored bytes in the
 same update that marks them ready. Each reservation has a minimum of 1 MiB
 to bound small artifacts too. Failed and cancelled files keep their reservation
-until expiry; successful imports release it immediately. Retrying an export
+until expiry; successful imports release it immediately. A new import start can
+expire the oldest failed or cancelled transfers of the same person early when
+their space is needed. Retrying an export
 reserves its full source quota again and returns 429 if the owner budget cannot
 cover it. Replaying a creation request key needs no RSQL request. A source quota larger
 than the entire two-base budget returns 413. Exceeding the remaining storage

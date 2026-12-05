@@ -11,7 +11,7 @@ import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, type TransferCheck, transferErrorCode } from "./transfer-contracts";
 import { REBUILD_MS, rebuildTransferFile, TransferRebuildError } from "./transfer-rebuild";
 import { sweepTransferFiles, withTransferFiles } from "./transfer-scratch";
-import { loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
+import { expireTransfer, loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
 
 const log = logger("grids:v2-transfers");
 /** Overall install: create, stream import, configure, protected search rebuild/completion and reopen/verify. */
@@ -321,12 +321,7 @@ export async function reconcileTransfers(signal = new AbortController().signal, 
     signal.throwIfAborted();
     if (backgroundWork.paused()) return;
     // Both changes commit together: a failed cleanup remains eligible for the next recovery tick.
-    await sql.begin(async (tx) => {
-      const [changed] = await tx<{ id: string }[]>`UPDATE grids.v2_transfers
-        SET status='expired',error='artifact_expired',reserved_bytes=0,updated_at=now()
-        WHERE id=${row.id}::uuid AND status=${row.status} AND expires_at<=${now} RETURNING id`;
-      if (changed) await tx`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${changed.id}::uuid`;
-    });
+    await sql.begin((tx) => expireTransfer(row, now, tx));
   }
   await sql`UPDATE grids.v2_transfers SET recoveries=recoveries+1,
     status=CASE WHEN recoveries+1>=${TRANSFER_MAX_RECOVERIES} THEN 'failed' ELSE 'queued' END,

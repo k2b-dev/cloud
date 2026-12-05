@@ -83,6 +83,16 @@ export const transferView = (row: TransferRow): Transfer => ({
 export const loadTransfer = async (id: string, db: SQL = sql): Promise<TransferRow | undefined> =>
   uuid.test(id) ? (await db<TransferRow[]>`SELECT * FROM grids.v2_transfers WHERE id=${id}::uuid`)[0] : undefined;
 
+/** Use inside a transaction; early expiry (no cutoff) requires the caller to lock the selected row. */
+export async function expireTransfer(row: Pick<TransferRow, "id" | "status">, cutoff: Date | null, tx: SQL): Promise<void> {
+  const [changed] = await tx<{ id: string }[]>`UPDATE grids.v2_transfers
+    SET status='expired',error='artifact_expired',reserved_bytes=0,
+      expires_at=CASE WHEN ${cutoff}::timestamptz IS NULL THEN least(expires_at,now()) ELSE expires_at END,updated_at=now()
+    WHERE id=${row.id}::uuid AND status=${row.status}
+      AND (${cutoff}::timestamptz IS NULL AND status IN ('failed','cancelled') OR expires_at<=${cutoff}) RETURNING id`;
+  if (changed) await tx`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${changed.id}::uuid`;
+}
+
 /** Only the requesting principal sees a transfer, and exporting requires its current Read grant too. */
 export async function authorizedTransfer(id: string, caller: BaseCaller, db: SQL = sql): Promise<Result<TransferRow>> {
   if (!hasPermission(scopeCap(caller.actor), "read")) return fail(err.notFound("Transfer"));
@@ -176,12 +186,34 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
       count(*) FILTER(WHERE status IN ('uploading','queued','running'))::int AS open,
       coalesce(sum(reserved_bytes),0)::text AS bytes FROM grids.v2_transfers
       WHERE owner=${ownerOf(caller)} AND reserved_bytes>0 AND expires_at>now() AND status<>'expired'`;
-    if (!usage || usage.open >= TRANSFER_OWNER_SLOTS || Number(usage.bytes) + reservation > TRANSFER_OWNER_SLOTS * bytes)
-      return fail({
+    const busy = () =>
+      fail({
         code: "TRANSFER_BUSY",
         status: 429,
         message: "Your transfer storage or open-job budget is full. Finish or retry an existing transfer first.",
       });
+    if (!usage || usage.open >= TRANSFER_OWNER_SLOTS) return busy();
+    const needed = Number(usage.bytes) + reservation - TRANSFER_OWNER_SLOTS * bytes;
+    if (needed > 0) {
+      if (input.kind !== "import") return busy();
+      // The owner lock also serializes retries. Lock candidates until their chunks and the new intent commit.
+      // Positive reservations bound this set by the owner's retained-artifact budget / minimum chunk size.
+      const candidates = await tx<
+        Pick<TransferRow, "id" | "status" | "reserved_bytes">[]
+      >`SELECT id,status,reserved_bytes FROM grids.v2_transfers
+        WHERE owner=${ownerOf(caller)} AND status IN ('failed','cancelled') AND reserved_bytes>0 AND expires_at>now()
+        ORDER BY created_at,id FOR UPDATE`;
+      const reclaim: typeof candidates = [];
+      let available = 0;
+      for (const candidate of candidates) {
+        reclaim.push(candidate);
+        available += Number(candidate.reserved_bytes);
+        if (available >= needed) break;
+      }
+      // Preserve retryable files when reclaiming them would still not admit the new import.
+      if (available < needed) return busy();
+      for (const candidate of reclaim) await expireTransfer(candidate, null, tx);
+    }
     const source =
       input.kind === "export"
         ? (await tx<{ name: string }[]>`SELECT name FROM grids.v2_bases WHERE id=${input.baseId}::uuid AND deleted_at IS NULL`)[0]
