@@ -902,4 +902,82 @@ describe("Grids v2 › a new base from a file", () => {
       await context.close();
     }
   }, 30_000);
+
+  test("a retry in doubt holds back another file until a read settles it, and closing then stops the job it started", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      let retried = false;
+      let readDropped = false;
+      const calls = await transfers(tab, {
+        steps: [{ status: "failed", error: "transfer_failed", checks: [{ code: "is-base", state: "failed" }] }, RUNNING],
+        // the read after the lost retry fails too, so the retry stays in doubt
+        hook: async (call, route) => {
+          if (call.path.endsWith("/retry")) retried = true;
+          if (!retried || readDropped || call.method !== "GET") return false;
+          readDropped = true;
+          await route.abort("connectionreset");
+          return true;
+        },
+        lose: (call) => call.path.endsWith("/retry"),
+      });
+      await pick(tab, fromCard(tab));
+      const box = tab.getByRole("dialog", { name: "Import abgebrochen" });
+      await box.getByRole("button", { name: "Erneut versuchen" }).click();
+      await box.getByRole("status").getByText("Grids konnte den Import nicht neu starten. Versuche es noch einmal.").waitFor();
+      // the server may run the job again: no other file starts beside it
+      await box.getByRole("button", { name: "Andere Datei" }).and(tab.locator(":disabled")).waitFor();
+      // "Erneut versuchen" reads the transfer in doubt instead of sending a second retry, and follows the job it finds
+      await box.getByRole("button", { name: "Erneut versuchen" }).click();
+      const running = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await running.getByRole("button", { name: "Abbrechen" }).click();
+      await tab.getByRole("dialog").waitFor({ state: "hidden" });
+      expect(calls.filter((call) => call.path.endsWith("/retry")).length).toBe(1);
+      expect(calls.filter((call) => call.path.endsWith("/cancel")).length).toBe(1);
+      expect(calls.filter((call) => call.method === "POST" && call.path === "").length).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("leaving the page while closing waits for the server writes nothing and reads no more", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      const reading = gate();
+      let refused = false;
+      let heldRead = false;
+      const calls = await transfers(tab, {
+        steps: [RUNNING, CHECKED, CHECKED, CHECKED, CHECKED, CHECKED, CHECKED, CHECKED],
+        hook: async (call, route) => {
+          // the cancel is refused, and the read that follows waits until the page is gone
+          if (call.path.endsWith("/cancel")) {
+            refused = true;
+            await route.fulfill({ status: 409, json: { error: "Conflict" } });
+            return true;
+          }
+          if (refused && !heldRead && call.method === "GET") {
+            heldRead = true;
+            await reading.promise;
+          }
+          return false;
+        },
+      });
+      await pick(tab, fromCard(tab));
+      const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await box.getByText(READ).waitFor();
+      await box.getByRole("button", { name: "Abbrechen" }).click();
+      for (let waited = 0; !heldRead && waited < 5_000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(heldRead).toBe(true);
+      await tab.evaluate(() => (window as unknown as { __k2GridsDispose: () => void }).__k2GridsDispose());
+      const reads = calls.filter((call) => call.method === "GET").length;
+      // the read answers that the job still runs: the page that is gone does not follow it
+      reading.release();
+      // fixed wait: proves an absence; more than two of the flow's 1 s poll intervals pass without a read
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
+      expect(calls.filter((call) => call.method === "GET").length).toBe(reads);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
 });

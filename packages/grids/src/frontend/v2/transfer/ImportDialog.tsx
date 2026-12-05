@@ -24,8 +24,10 @@ export type ImportDialogProps = {
   status?: JSX.Element;
   /** Something runs that must answer before the dialog closes (stopping the import, naming the base). */
   busy?: boolean;
-  /** A start or a retry waits for its answer: "Erneut versuchen" and the choice of a file wait with it. */
+  /** A start or a retry is not settled yet, or a retry is in doubt: the choice of another file waits. */
   pending?: boolean;
+  /** A retry waits for its outcome: "Erneut versuchen" shows it works and takes no second press. */
+  retrying?: boolean;
 };
 
 /** The checks of the import job in the order it reports them. */
@@ -167,7 +169,7 @@ export default function ImportDialog(props: ImportDialogProps) {
                     </Button>
                   }
                 >
-                  <Button variant="primary" disabled={props.busy} busy={props.pending} onClick={() => props.onRetry?.()}>
+                  <Button variant="primary" disabled={props.busy} busy={props.retrying} onClick={() => props.onRetry?.()}>
                     {t().retry}
                   </Button>
                 </Show>
@@ -186,7 +188,7 @@ export default function ImportDialog(props: ImportDialogProps) {
               </Button>
             }
           >
-            <Button variant="primary" disabled={props.busy} busy={props.pending} onClick={() => props.onRetry?.()}>
+            <Button variant="primary" disabled={props.busy} busy={props.retrying} onClick={() => props.onRetry?.()}>
               {t().retry}
             </Button>
           </Show>
