@@ -37,7 +37,7 @@ import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
-import { Empty, PlaceholderValue } from "./states";
+import { Empty, HeldValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
@@ -1513,16 +1513,14 @@ export const Cells = /* @__PURE__ */ Object.assign(
             <i class="ti ti-chevron-right k2-icon k2-cell-go" aria-hidden="true" />
           </Show>
           <span class="k2-cell-value">
-            <Show when={!props.loading} fallback={<PlaceholderValue>{props.value}</PlaceholderValue>}>
-              {props.value}
-            </Show>
+            <HeldValue loading={props.loading}>{props.value}</HeldValue>
             <Show when={props.trend}>{(trend) => <Spark {...trend()} />}</Show>
           </span>
           <Show when={meta() !== undefined}>
             <span class="k2-cell-meta">
-              <Show when={!props.loading} fallback={<PlaceholderValue said={false}>{meta()}</PlaceholderValue>}>
+              <HeldValue loading={props.loading} said={false}>
                 {meta()}
-              </Show>
+              </HeldValue>
             </span>
           </Show>
         </div>
