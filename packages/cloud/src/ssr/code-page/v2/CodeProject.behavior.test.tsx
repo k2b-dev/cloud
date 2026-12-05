@@ -4,6 +4,7 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../ui/test/dom";
 import { capabilityResultSchema } from "../../../contracts/capabilities";
 import { codePageFixture } from "../code-page.fixture";
+import { linkedRoutes } from "../launch";
 
 const load = async () => {
   const dom = createDomTestHarness();
@@ -435,3 +436,55 @@ test.skipIf(isServer)(
     }
   },
 );
+
+test.skipIf(isServer)("“Copy URL” on the routes tab copies a route under /code/ of this Code; a bad path has no button", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, live } = modules!;
+  const base = codePageFixture("overview", "en");
+  if (base.state.kind !== "ready") throw new Error("Expected ready fixture");
+  const route = (entrypoint: string, method: string, path: string) => ({
+    entrypoint,
+    kind: "route" as const,
+    route: { method, path, public: true },
+    cron: null,
+    isNew: false,
+    lastRun: null,
+  });
+  const automations = [route("import", "POST", "/code/import"), route("odd", "POST", "/../x")];
+  const routeLinks = { base: `/code/${base.state.code.id}`, items: linkedRoutes(base.state.code.id, automations) };
+  const data = { ...base, tab: "routes" as const, state: { ...base.state, automations, routeLinks } };
+  const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+  delegateEvents(["click"]);
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, { data });
+        },
+      }),
+    dom.root,
+  );
+  const written: string[] = [];
+  // The DOM harness brings its own navigator: the clipboard goes on after mounting.
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (value: string) => void written.push(value) },
+  });
+  try {
+    await tick();
+    // Copy URL lives on the routes tab (the overview lists only pages); a labelled icon button counts the same.
+    const copies = [...dom.document.querySelectorAll("button")].filter(
+      (button) => button.textContent?.trim() === "Copy URL" || button.getAttribute("aria-label") === "Copy URL",
+    );
+    expect(copies).toHaveLength(1);
+    copies[0]!.click();
+    await tick();
+    expect(written).toHaveLength(1);
+    expect(new URL(written[0]!).pathname).toBe(`/code/${base.state.code.id}/code/import`);
+  } finally {
+    dispose();
+    follow.mockRestore();
+    dom.cleanup();
+  }
+});

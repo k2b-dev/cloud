@@ -118,7 +118,9 @@ cannot be built is listed without Copy URL. Core's server-only `describeCodePage
 { id: versionId, manifest })` in `packages/core/src/code/page-links.ts`
 is the single selection for the Code page and version handoffs. It returns
 `{ versionId, homeUrl, pages: [{ entrypoint, title, path, isRoot, href }] }`;
-`homeUrl` is null when no route qualifies. Only the first matching GET entry
+`homeUrl` is null when no route qualifies. Each `href` is the checked route
+path appended under `/code/<id>`, so a page at `/code/import` opens at
+`/code/<id>/code/import`; a page whose URL cannot be built is left out. Only the first matching GET entry
 for an address can qualify: an earlier ALL or parameter route can hide a later
 page. `title` is the declared title or null; each caller localizes a missing
 root title using its request locale, and otherwise displays the path. Authorize the Code and

@@ -1,4 +1,4 @@
-import { type CodePageLinks, CodeRouteSchema } from "../../contracts/code-routes";
+import { type CodePageLinks, codeRouteHref } from "../../contracts/code-routes";
 import type { CodePageAutomation, CodePageReady } from "./data";
 import type { PageText } from "./page-kit";
 import { describeCodeTiming } from "./schedule";
@@ -39,12 +39,9 @@ export const routeTitle = (automation: CodePageAutomation, text: Pick<PageText, 
 
 /**
  * A route's URL under its Code. The checked path is always relative to the Code (`/code/import` is a route of that
- * name, not another address), so it is appended, never resolved. Null when the path is not a checked route path.
+ * name, not another address), so it is appended, never resolved. Null when the path cannot be built.
  */
-export const routeHref = (codeId: string, automation: CodePageAutomation): string | null => {
-  const path = automation.route!.path;
-  return CodeRouteSchema.shape.path.safeParse(path).success ? `/code/${encodeURIComponent(codeId)}${path}` : null;
-};
+export const routeHref = (codeId: string, automation: CodePageAutomation): string | null => codeRouteHref(codeId, automation.route!.path);
 
 /** When an automation runs, in words: the read model's sentence, else the schedule, never its stable name. */
 export const timing = (automation: CodePageAutomation, text: PageText): string => {
