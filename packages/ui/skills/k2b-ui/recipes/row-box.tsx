@@ -101,13 +101,7 @@ function Positions(props: { rows: Position[]; onRows: (rows: Position[]) => void
     // no placeholder: the column's head (or, stacked, the cell's label) names an amount, and a narrow cell has no
     // room for a word in it
     cell: (row, index) => (
-      <Input
-        label={label}
-        inputMode="decimal"
-        align="end"
-        value={row[field]}
-        onInput={(value) => set(index(), field, value)}
-      />
+      <Input label={label} inputMode="decimal" align="end" value={row[field]} onInput={(value) => set(index(), field, value)} />
     ),
   });
   const columns: RowBoxColumn<Position>[] = [
