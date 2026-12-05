@@ -84,6 +84,25 @@ test("a v2 toast's message is its title: one sentence passes, a second sentence 
   expect(checkToastCopySource(file, v1, catalogs).map(({ key }) => key.split(" | ")[1])).toEqual(["untitled"]);
 });
 
+test("v2's toast is known by where it comes from, not by its name: a useToast() binding or a ShowToast parameter", () => {
+  const kinds = (source: string) => checkToastCopySource(file, source, catalogs).map(({ key }) => key.split(" | ")[1]);
+  // a helper that takes the page's toast, under any name: a dynamic message is fine, a second sentence is a finding
+  const helper = (name: string, message: string) => `import type { ShowToast } from "@k2b/ui/v2";
+export const createRetryToasts = (${name}: ShowToast) => (text: string) => ${name}(${message}, { status: "bad" });`;
+  expect(kinds(helper("show", "text"))).toEqual([]);
+  expect(kinds(helper("toast", "text"))).toEqual([]);
+  expect(kinds(helper("show", `"Saved. The list could not be refreshed."`))).toEqual(["v2-sentences"]);
+  // a binding of useToast() under another name, also through an alias of the import
+  const bound = `import { useToast as usePageToast } from "@k2b/ui/v2";
+const Example = () => {
+  const notify = usePageToast();
+  notify("Password changed. You are signed out everywhere else.", { status: "ok" });
+};`;
+  expect(kinds(bound)).toEqual(["v2-sentences"]);
+  // a ShowToast of somewhere else is no v2 toast
+  expect(kinds(`import type { ShowToast } from "./toast";\nconst f = (show: ShowToast) => show("Saved. Twice.");`)).toEqual([]);
+});
+
 test("v2's own parts use v2's toast through ./toast", () => {
   const own = `import { useToast } from "./toast";
 const Example = () => {

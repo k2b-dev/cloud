@@ -145,43 +145,43 @@ const option = (call: ts.CallExpression, name: string): ts.Expression | null => 
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /**
- * Whether `toast` in this file is v2's: a binding of `useToast()` imported from `@k2b/ui/v2`, or from `./toast` in v2
- * itself (a part of v2 that reports a failed deed).
+ * The names that hold v2's toast in this file, whatever they are called: a binding of `useToast()`, or a parameter or
+ * variable typed `ShowToast` (a helper that takes the page's toast), both imported from `@k2b/ui/v2`, or from `./toast`
+ * in v2 itself (a part of v2 that reports a failed deed).
  */
-const v2Toast = (sourceFile: ts.SourceFile, file: string): boolean => {
+const v2Toasts = (sourceFile: ts.SourceFile, file: string): Set<string> => {
   const from = file.startsWith("packages/ui/src/v2/") ? ["@k2b/ui/v2", "./toast"] : ["@k2b/ui/v2"];
-  const imported = sourceFile.statements.some(
-    (statement) =>
-      ts.isImportDeclaration(statement) &&
-      ts.isStringLiteral(statement.moduleSpecifier) &&
-      from.includes(statement.moduleSpecifier.text) &&
-      !!statement.importClause?.namedBindings &&
-      ts.isNamedImports(statement.importClause.namedBindings) &&
-      statement.importClause.namedBindings.elements.some((element) => element.name.text === "useToast"),
-  );
-  if (!imported) return false;
-  let bound = false;
+  const imported = new Set<string>();
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    if (!from.includes(statement.moduleSpecifier.text)) continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      const name = (element.propertyName ?? element.name).text;
+      if (name === "useToast" || name === "ShowToast") imported.add(element.name.text);
+    }
+  }
+  const names = new Set<string>();
+  if (imported.size === 0) return names;
   const visit = (node: ts.Node): void => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === "toast" &&
-      node.initializer &&
-      ts.isCallExpression(node.initializer) &&
-      ts.isIdentifier(node.initializer.expression) &&
-      node.initializer.expression.text === "useToast"
-    )
-      bound = true;
-    if (!bound) ts.forEachChild(node, visit);
+    if ((ts.isVariableDeclaration(node) || ts.isParameter(node)) && ts.isIdentifier(node.name)) {
+      const init = node.initializer;
+      const fromHook = !!init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && imported.has(init.expression.text);
+      const typed =
+        !!node.type && ts.isTypeReferenceNode(node.type) && ts.isIdentifier(node.type.typeName) && imported.has(node.type.typeName.text);
+      if (fromHook || typed) names.add(node.name.text);
+    }
+    ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return bound;
+  return names;
 };
 
 export const checkToastCopySource = (file: string, source: string, catalogs: Catalogs): ToastCopyFinding[] => {
-  if (!inScope(file) || !/\btoast\b/.test(source)) return [];
+  if (!inScope(file) || !/\btoast\b|\bShowToast\b|\buseToast\b/.test(source)) return [];
   const { sourceFile, findings: unparsed } = parseSource(file, source);
-  const v2 = v2Toast(sourceFile, file);
+  const v2 = v2Toasts(sourceFile, file);
   const findings: ToastCopyFinding[] = unparsed.map(({ line = 1, message }) => ({
     file,
     line,
@@ -206,7 +206,7 @@ export const checkToastCopySource = (file: string, source: string, catalogs: Cat
       message,
     });
   const visit = (node: ts.Node): void => {
-    if (v2 && toastCall(node) && ts.isIdentifier(node.expression)) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && v2.has(node.expression.text)) {
       // v2: the message is the title; one sentence
       const message = node.arguments[0];
       const long = message ? resolveText(message, lookup).find((text) => text.kind === "text" && sentences(text.value) > 1) : undefined;
