@@ -269,6 +269,31 @@ test("the form's reset puts back the value the select began with, shown and sent
 });
 
 // (6) A behaviour that cannot load leaves a visible state and no unhandled error; the next press asks again.
+// A Field without a label gives a Select its error alone: the Select keeps its own name, also once its behaviour took
+// the trigger's place (the live trigger lost it, so a chosen select in a rule editor had no name any more).
+test("a select named by itself in a field without a label keeps its name and its error when the behaviour takes over", async () => {
+  await withPage(async (page) => {
+    const stufe = trigger(page, "Stufe");
+    const said = () =>
+      stufe.evaluate((element) => ({
+        invalid: element.getAttribute("aria-invalid"),
+        described: (element.getAttribute("aria-describedby") ?? "")
+          .split(" ")
+          .map((id) => document.getElementById(id)?.textContent?.trim())
+          .join(" "),
+      }));
+    const error = { invalid: "true", described: "Wähle eine andere Stufe." };
+    expect(await said()).toEqual(error);
+    await stufe.click();
+    await page.locator(listbox).waitFor();
+    await page.locator(`${listbox} [role="option"]`, { hasText: "Zwei" }).click();
+    await page.locator(listbox).waitFor({ state: "hidden" });
+    expect(await live(page, "Stufe")).toBe(true);
+    expect(await stufe.innerText()).toBe("Zwei");
+    expect(await said()).toEqual(error);
+  });
+});
+
 test("a behaviour that cannot load says so on the field, and the next press asks for it again", async () => {
   let requests = 0;
   await withPage(

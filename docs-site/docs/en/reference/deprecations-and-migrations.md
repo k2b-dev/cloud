@@ -18,7 +18,9 @@ addresses stay valid: `?tab=versions` opens Files with the versions and
 `?tab=secrets` opens Rights with the secrets, so saved links, notifications and
 bookmarks keep working. `CodePageTab` keeps both values. The v1 `CodePage`
 keeps its tabs and opens `?tab=routes` and `?tab=rights` as its overview and
-secrets. Nothing needs migrating. See
+secrets. On UI v2, **Review approval** and the note of a version that waits for
+an administrator now open Rights, where the approval stands, instead of the
+versions. Nothing needs migrating. See
 [Show Code as a project on UI v2](/en/docs/platform/code-page#show-code-as-a-project-on-ui-v2).
 
 ## Assistant storage distinguishes person and account owners

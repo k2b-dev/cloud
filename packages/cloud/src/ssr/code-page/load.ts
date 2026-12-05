@@ -14,9 +14,11 @@ import {
   type CodeVersionReadModel,
   CodeVersionReadModelSchema,
 } from "../../contracts/code-read-model";
+import { canDescribeCodePages, codeOwnPath } from "../../contracts/code-routes";
 import { cloudResourcePageHref } from "../../contracts/resource-pages";
 import { sql } from "../../runtime/clients";
 import { auth, getDateConfig, getLocale, isAppSessionActor } from "../../server";
+import { readCodeOwnerAccount } from "../../server/code-owner-account";
 import { CORE_SETTINGS } from "../../services/settings/core-settings";
 import { type CodePeopleViewer, codePersonName, secretSetter, visiblePersonIds } from "../../shared/code-people";
 import { visiblePanelProviders } from "../app-navigation";
@@ -54,6 +56,7 @@ import {
   VersionListSchema,
   VersionReadSchema,
 } from "./data";
+import { linkedRoutes } from "./launch";
 import { nameRecentResults } from "./recent-names";
 import { loadSourceTabInitial } from "./source-tab-load";
 import { type CodeOperationLabel, codeActivationRows, codeTargetsOf, permissionRef, targetKey } from "./targets";
@@ -266,7 +269,8 @@ export const describeOperations = async (
           : undefined;
       // Hints carry no input/result. Templates requiring values use the same localized title with a state word.
       const done = past && !/[{}]/.test(past) ? past : `${entry.title} · ${locale.startsWith("de") ? "erledigt" : "done"}`;
-      return [operation, { title: entry.title, app: app.data.appName ?? null, running: `${entry.title} …`, done }] as const;
+      const kind = app.data.manifest.queries.some((candidate) => candidate.localId === localId) ? "query" : "action";
+      return [operation, { title: entry.title, app: app.data.appName ?? null, running: `${entry.title} …`, done, kind }] as const;
     }),
   );
   return Object.fromEntries(entries.filter((entry) => entry !== null));
@@ -359,6 +363,7 @@ const loadReady = async (
 ): Promise<CodePageReady> => {
   const catalog = catalogCache(getLocale(c), requestAuthority(c));
   const code = listed;
+  const user = c.get("user");
   const [versionsResult, runsResult, attentionResult, automationResult, chatBinding] = await Promise.all([
     invoke(coreQuery("code.version.list", { codeId: code.id, limit: PAGE }), VersionListSchema),
     invoke(coreQuery("code.run.list", { codeId: code.id, limit: RUN_STRIP }), RunListSchema),
@@ -410,8 +415,10 @@ const loadReady = async (
       : null;
   // The newest run that ended; "skipped" and "cancelled" are not a run's result.
   const lastRun = runs?.find((run) => run.state === "succeeded" || run.state === "failed") ?? null;
-  // Only a failed run with a recorded target refusal raises the notice; editors read that one call once at Core.
-  const lastRefused = tab === "overview" && lastRun?.state === "failed" && lastRun.firstRefusedCallOrdinal ? lastRun : null;
+  // Only a failed run with a recorded target refusal raises the notice; editors read that one call once at Core. The
+  // rights tab marks the refused right with it.
+  const lastRefused =
+    (tab === "overview" || tab === "rights") && lastRun?.state === "failed" && lastRun.firstRefusedCallOrdinal ? lastRun : null;
   // The page shows versions in words; the source difference stays in the code tab and in `cld code diff`.
   const [runCalls, olderActive, olderSelected, lastRead] = await Promise.all([
     selectedRunId ? loadCodeRunCallsForDetail(invoke, code.id, selectedRunId, getLocale(c)) : Promise.resolve(null),
@@ -685,6 +692,12 @@ const loadReady = async (
     ? { version: selectedVersion, comparison: null, staleComparison: false, internet: null, files: [], permissions: [] }
     : null;
   const secrets = (tab === "secrets" || tab === "rights") && code.permission === "editor" ? await loadSecrets() : null;
+  // "Give access" on the rights tab proposes the Code account in the refused target's access dialog. At most one Core
+  // lookup per page: only a person who manages the owner, only for a target refusal; a failure offers the handle.
+  const account =
+    tab === "rights" && code.permission === "editor" && options.canManageOwner && ownerRef && refusal?.call?.target
+      ? await readCodeOwnerAccount(ownerRef, callerOf(c)).catch(() => null)
+      : undefined;
 
   // The Code in words: Core's read models carry every sentence the page shows about versions, runs and effects.
   const proposalReceipt =
@@ -858,8 +871,20 @@ const loadReady = async (
     versionSelected: tab === "versions" && Boolean(versionParam && uuid.safeParse(versionParam).success),
     sourceTab: tab === "code" ? sourceTab : null,
     runDays: tab === "runs" ? runDays : undefined,
+    // Route URLs come from this one projection, under Core's page-link selection (`canDescribeCodePages`).
+    routeLinks:
+      (tab === "overview" || tab === "routes") && automations
+        ? canDescribeCodePages({
+            codeId: code.id,
+            person: user ? { id: user.id, profile: user.profile } : null,
+            permission: code.permission,
+          })
+          ? { base: codeOwnPath(code.id, "/").replace(/\/$/, ""), items: linkedRoutes(code.id, automations) }
+          : null
+        : undefined,
     fileCount: activeManifest?.fileCount ?? null,
     failures: recentFailures(runs, Boolean(runsResult.ok && runsResult.data.data.nextCursor), new Date()),
+    ...(account === undefined ? {} : { account }),
     recentReaders,
     ...(chatBinding === undefined ? {} : { chatBinding }),
   };
