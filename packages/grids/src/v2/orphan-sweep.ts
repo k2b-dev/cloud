@@ -10,7 +10,9 @@ let active: Promise<unknown> | null = null;
 const tick = () => {
   if (backgroundWork.paused() || active) return;
   active = sweepPendingBasePurges()
-    .then(() => sweepOrphanObjects())
+    .then(() => {
+      if (!backgroundWork.paused()) return sweepOrphanObjects();
+    })
     .catch((error) => {
       log.warn("Grids v2 maintenance failed; the next tick retries", {
         error: error instanceof Error ? error.message : String(error),

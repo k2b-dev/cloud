@@ -9,7 +9,7 @@ import {
   type Principal,
   userFromActor,
 } from "@k2b/cloud/server";
-import { audit, logger } from "@k2b/cloud/services";
+import { audit, backgroundWork, logger } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { icons } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
@@ -714,7 +714,13 @@ async function finishBasePurge(tx: TransactionSQL, row: TrashBaseRow, caller?: B
       {
         action: "grids.v2_base.purge",
         outcome: "allowed",
-        actor: { uid: row.purge_started_by ?? undefined },
+        actor: {
+          uid: row.purge_started_by ?? undefined,
+          userId:
+            row.purge_started_by?.startsWith("account:") && UUID.test(row.purge_started_by.slice(8))
+              ? row.purge_started_by.slice(8)
+              : undefined,
+        },
         target: { type: "grids_v2_base", id: row.id },
         metadata: { deletionId: row.deletion_id, resumed: true },
       },
@@ -724,37 +730,52 @@ async function finishBasePurge(tx: TransactionSQL, row: TrashBaseRow, caller?: B
 }
 
 /** Resume only already-authorized intents. Competing replicas and manual retries share the same row lock. */
-export async function sweepPendingBasePurges(): Promise<void> {
+export async function sweepPendingBasePurges(probes: { skipped?: (id: string) => void } = {}): Promise<void> {
   const due = sql`deleted_at IS NOT NULL AND purge_started_at IS NOT NULL
     AND coalesce(purge_retry_at, purge_started_at + ${PURGE_SWEEP_GRACE_MS} * interval '1 millisecond') <= now()`;
   const candidates = await sql<{ id: string }[]>`SELECT id FROM grids.v2_bases WHERE ${due}
     ORDER BY coalesce(purge_retry_at, purge_started_at), id LIMIT ${PURGE_SWEEP_BASES}`;
   for (const { id } of candidates) {
-    await sql.begin(async (tx) => {
-      const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.v2_bases WHERE id=${id}::uuid AND ${due} FOR UPDATE SKIP LOCKED`;
-      if (!row) return;
-      try {
-        // Keep the outer row lock even if SQL completion fails after external storage removal.
-        const result = await tx.savepoint(() => finishBasePurge(tx, row));
-        if (!result.ok)
-          await tx`UPDATE grids.v2_bases SET purge_failures=0, purge_retry_at=now() + ${PURGE_SWEEP_MS} * interval '1 millisecond'
+    if (backgroundWork.paused()) return;
+    try {
+      await sql.begin(async (tx) => {
+        const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.v2_bases WHERE id=${id}::uuid AND ${due} FOR UPDATE SKIP LOCKED`;
+        if (!row) {
+          probes.skipped?.(id);
+          return;
+        }
+        try {
+          // Keep the outer row lock even if SQL completion fails after external storage removal.
+          const result = await tx.savepoint(() => finishBasePurge(tx, row));
+          if (!result.ok)
+            await tx`UPDATE grids.v2_bases SET purge_failures=0, purge_retry_at=now() + ${PURGE_SWEEP_MS} * interval '1 millisecond'
             WHERE id=${id}::uuid`;
-        placements.delete(id);
-      } catch (error) {
-        const [retry] = await tx<{ purge_failures: number; purge_retry_at: Date }[]>`UPDATE grids.v2_bases
+          placements.delete(id);
+        } catch (error) {
+          const [retry] = await tx<{ purge_failures: number; purge_retry_at: Date }[]>`UPDATE grids.v2_bases
         SET purge_failures=purge_failures+1,
           purge_retry_at=now() + least(3600000, ${PURGE_SWEEP_MS} * power(2, least(purge_failures, 6))) * interval '1 millisecond'
         WHERE id=${id}::uuid AND purge_started_at IS NOT NULL RETURNING purge_failures, purge_retry_at`;
-        if (retry)
-          purgeLog.warn("Interrupted base purge failed; retry scheduled", {
-            baseId: id,
-            failures: retry.purge_failures,
-            retryAt: retry.purge_retry_at.toISOString(),
-            code: error instanceof GridsDbError ? error.code : "unavailable",
-          });
-      }
-    });
-    wakeChanges();
+          if (retry)
+            purgeLog.warn("Interrupted base purge failed; retry scheduled", {
+              baseId: id,
+              failures: retry.purge_failures,
+              retryAt: retry.purge_retry_at.toISOString(),
+              code: error instanceof GridsDbError ? error.code : "unavailable",
+              name: error instanceof Error ? error.name : typeof error,
+              message: error instanceof Error ? error.message : String(error),
+            });
+        }
+      });
+      wakeChanges();
+    } catch (error) {
+      purgeLog.warn("Interrupted base purge could not save retry state; the next pass retries", {
+        baseId: id,
+        code: error instanceof GridsDbError ? error.code : "unavailable",
+        name: error instanceof Error ? error.name : typeof error,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 }
 

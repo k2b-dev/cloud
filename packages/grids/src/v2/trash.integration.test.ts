@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { audit } from "@k2b/cloud/services";
+import { processQuiesce } from "@k2b/cloud/services/runtime-quiesce";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok, type Result } from "@k2b/stdlib";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
@@ -465,22 +466,31 @@ describe("Grids v2 trash services", () => {
       expect(await sql`SELECT id FROM auth.access WHERE id IN ${sql(grants.map((grant) => grant.access_id))}`).toHaveLength(0);
       expect(await sql`SELECT id FROM events.outbox WHERE kind='code_owner_deleted' AND payload->>'id'=${id}`).toHaveLength(1);
       expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_base.purge'`).toHaveLength(1);
+      expect(
+        (await sql`SELECT actor_user_id FROM audit.events WHERE target_id=${id} AND action='grids.v2_base.purge'`)[0]!.actor_user_id,
+      ).toBe(manager.accessSubject.type === "user" ? manager.accessSubject.userId : null);
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
       installPurgeGuard();
     }
   });
 
-  trashTest("purge maintenance bounds each pass, skips locked bases and persists failure backoff", async () => {
+  const pendingPurges = async (count: number) => {
     const ids: string[] = [];
-    for (let i = 0; i < PURGE_SWEEP_BASES + 1; i++) {
+    for (let i = 0; i < count; i++) {
       const id = testUuid();
       ids.push(id);
       await sql`INSERT INTO grids.v2_bases(id,name,deleted_at,deletion_id,deleted_by,purge_started_at,purge_started_by)
         VALUES(${id}::uuid,'Recovery budget',now(),${testUuid()}::uuid,'fixture',now() - interval '1 hour','fixture')`;
     }
+    return ids;
+  };
+
+  trashTest("purge maintenance bounds each pass, skips locked bases and persists failure backoff", async () => {
+    const ids = await pendingPurges(PURGE_SWEEP_BASES + 1);
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
+    const skipped = Promise.withResolvers<void>();
     const page = spyOn(PlatformHost.prototype, "purgePage").mockImplementation(async () => {
       entered.resolve();
       await release.promise;
@@ -489,7 +499,12 @@ describe("Grids v2 trash services", () => {
     const first = sweepPendingBasePurges();
     try {
       await entered.promise;
-      const second = sweepPendingBasePurges();
+      const second = sweepPendingBasePurges({
+        skipped: (id) => {
+          if (id === ids[0]) skipped.resolve();
+        },
+      });
+      await skipped.promise;
       release.resolve();
       await Promise.all([first, second]);
       // No overlap can claim a row while the other transaction holds it; failed rows are deferred durably.
@@ -497,7 +512,8 @@ describe("Grids v2 trash services", () => {
         { id: string; purge_failures: number; deferred: boolean }[]
       >`SELECT id,purge_failures,purge_retry_at > now() AS deferred
         FROM grids.v2_bases WHERE id IN ${sql(ids)}`;
-      expect(rows.filter((row) => row.purge_failures > 0).length).toBeLessThanOrEqual(PURGE_SWEEP_BASES);
+      expect(rows.filter((row) => row.purge_failures > 0)).toHaveLength(PURGE_SWEEP_BASES);
+      expect(rows.find((row) => row.id === ids.at(-1))).toMatchObject({ purge_failures: 0, deferred: null });
       expect(rows.filter((row) => row.purge_failures > 0).every((row) => row.purge_failures === 1 && row.deferred)).toBe(true);
       const failed = rows.find((row) => row.purge_failures === 1)!;
       await sql`UPDATE grids.v2_bases SET purge_retry_at=now() - interval '1 second' WHERE id=${failed.id}::uuid`;
@@ -507,6 +523,68 @@ describe("Grids v2 trash services", () => {
       release.resolve();
       await first;
       page.mockRestore();
+      await sql`DELETE FROM grids.v2_bases WHERE id IN ${sql(ids)}`;
+    }
+  });
+
+  trashTest("maintenance pause during a purge page leaves every later base untouched", async () => {
+    const ids = await pendingPurges(3);
+    const page = spyOn(PlatformHost.prototype, "purgePage").mockImplementation(async () => {
+      await processQuiesce.quiesce();
+      throw new GridsDbError("offline", "unavailable");
+    });
+    try {
+      await sweepPendingBasePurges();
+      expect(page).toHaveBeenCalledTimes(1);
+      const rows = await sql<
+        { id: string; purge_failures: number; purge_retry_at: Date | null }[]
+      >`SELECT id,purge_failures,purge_retry_at FROM grids.v2_bases WHERE id IN ${sql(ids)} ORDER BY purge_started_at,id`;
+      expect(rows[0]!.purge_failures).toBe(1);
+      expect(rows.slice(1).map((row) => [row.purge_failures, row.purge_retry_at])).toEqual([
+        [0, null],
+        [0, null],
+      ]);
+    } finally {
+      await processQuiesce.resume();
+      page.mockRestore();
+      await sql`DELETE FROM grids.v2_bases WHERE id IN ${sql(ids)}`;
+    }
+  });
+
+  trashTest("a failed retry-state write is visible and does not strand later bases in the pass", async () => {
+    const ids = await pendingPurges(3);
+    await sql`UPDATE grids.v2_bases SET name='Retry write failure' WHERE id=${ids[0]}::uuid`;
+    await sql`CREATE FUNCTION grids.test_purge_retry_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.name = 'Retry write failure' THEN RAISE EXCEPTION 'retry state unavailable'; END IF;
+        RETURN NEW;
+      END $$`.simple();
+    await sql`CREATE TRIGGER test_purge_retry_failure BEFORE UPDATE ON grids.v2_bases
+      FOR EACH ROW EXECUTE FUNCTION grids.test_purge_retry_failure()`.simple();
+    const page = spyOn(PlatformHost.prototype, "purgePage").mockRejectedValue(new GridsDbError("storage offline", "unavailable"));
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await sweepPendingBasePurges();
+      expect(page).toHaveBeenCalledTimes(3);
+      const rows = await sql<
+        { id: string; purge_failures: number }[]
+      >`SELECT id,purge_failures FROM grids.v2_bases WHERE id IN ${sql(ids)} ORDER BY purge_started_at,id`;
+      expect(rows.map((row) => row.purge_failures)).toEqual([0, 1, 1]);
+      expect(warning.mock.calls).toContainEqual([
+        "[grids:v2-purge-sweep]",
+        "Interrupted base purge could not save retry state; the next pass retries",
+        expect.objectContaining({ baseId: ids[0], name: expect.any(String), message: "retry state unavailable" }),
+      ]);
+      expect(warning.mock.calls).toContainEqual([
+        "[grids:v2-purge-sweep]",
+        "Interrupted base purge failed; retry scheduled",
+        expect.objectContaining({ baseId: ids[1], code: "unavailable", name: "Error", message: "storage offline" }),
+      ]);
+    } finally {
+      page.mockRestore();
+      warning.mockRestore();
+      await sql`DROP TRIGGER test_purge_retry_failure ON grids.v2_bases`.simple();
+      await sql`DROP FUNCTION grids.test_purge_retry_failure()`.simple();
       await sql`DELETE FROM grids.v2_bases WHERE id IN ${sql(ids)}`;
     }
   });

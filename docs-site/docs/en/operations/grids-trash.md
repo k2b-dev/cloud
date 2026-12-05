@@ -67,8 +67,11 @@ divided by the five-second page budget), skipping bases locked by another
 replica or a manual retry. A partial purge waits until the next minute.
 Failures persist `purge_failures` and `purge_retry_at` on `grids.v2_bases`;
 retries back off from one minute to at most one hour. The
-`grids:v2-purge-sweep` warning includes the base ID, failure count, error code
-and next attempt. Maintenance quiesce pauses this work and shutdown drains it.
+`grids:v2-purge-sweep` warning includes the base ID, failure count, error code,
+error name and message, and next attempt. If retry state cannot be committed,
+a separate warning identifies the base and the pass continues with later bases.
+Maintenance quiesce finishes the current bounded page and leaves later bases
+untouched; shutdown drains the pass.
 Completion removes the grants and reports owner deletion in the same directory
 transaction. Recovery continues the accepted intent without authorizing a new purge.
 Hold mutations reject a started purge under the same base-row lock.
