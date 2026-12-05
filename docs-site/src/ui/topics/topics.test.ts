@@ -73,6 +73,7 @@ describe("topic pages", () => {
     expect(topic?.parts).toEqual([
       "List",
       "VirtualList",
+      "VirtualTableBody",
       "Row",
       "NowLine",
       "Table",

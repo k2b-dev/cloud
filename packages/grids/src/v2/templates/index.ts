@@ -3,12 +3,19 @@ import { FILE_CHUNK } from "../../engine/files";
 import { GridsDbError } from "../../engine/store";
 import { receiptsTemplate } from "./belege";
 import type { BaseTemplate } from "./model";
+import { projectsTemplate } from "./projekte";
 import { invoicesTemplate } from "./rechnungen";
 
 export { type TemplateId, type TemplateSummary, templateSummaries } from "./summaries";
 
 export const baseTemplate = (id: string, locale: string): BaseTemplate | undefined =>
-  id === "rechnungen" ? invoicesTemplate(locale) : id === "belege" ? receiptsTemplate(locale) : undefined;
+  id === "rechnungen"
+    ? invoicesTemplate(locale)
+    : id === "projekte"
+      ? projectsTemplate(locale)
+      : id === "belege"
+        ? receiptsTemplate(locale)
+        : undefined;
 
 /** Ordinary engine writes enforce formulas, references, rules and creator audit stamps on the private base. */
 export async function installTemplate(base: GridsBase, actor: Actor, template: BaseTemplate, examples: boolean) {

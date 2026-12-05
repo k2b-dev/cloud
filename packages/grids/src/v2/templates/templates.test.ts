@@ -50,7 +50,8 @@ test("the template picker bundles for browsers without the installation engine o
       );
       expect(summary.rules).toHaveLength(ruleCount);
       for (const table of template.schema.tables)
-        for (const check of table.rules.checks ?? []) expect(summary.rules).toContain(check.message);
+        for (const rule of [...(table.rules.checks ?? []), ...(table.rules.unique ?? []), ...(table.rules.noOverlap ?? [])])
+          expect(summary.rules).toContain(rule.message);
     }
   expect(baseTemplate("unknown-template", "de")).toBeUndefined();
   expect(templateSummaries("en").find((summary) => summary.id === "belege")?.sign.icon).toBe("paperclip");

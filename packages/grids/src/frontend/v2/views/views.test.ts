@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import type { Table } from "../../../engine/model";
 import { codeOf } from "../table/query";
 import { canonical, configOf, defaultDisplay, displayIssue, displayOf, viewQuery } from "./view-model";
@@ -15,7 +16,17 @@ const parts: Table = {
     { name: "foto", label: "Foto", type: "file" },
     { name: "bestand", label: "Bestand", type: "integer" },
     { name: "preis", label: "Preis", type: "money", currency: "EUR" },
-    { name: "lagerort", label: "Lagerort", type: "select", options: ["Regal A", "Regal B", "Keller, hinten"] },
+    {
+      name: "lagerort",
+      label: "Lagerort",
+      type: "select",
+      options: ["Regal A", "Regal B", "Keller, hinten"],
+      // pairs: an object key stays ASCII (the ascii-identifiers rule)
+      colors: Object.fromEntries<CapabilityResourceColor>([
+        ["Regal B", "emerald"],
+        ["Keller, hinten", "amber"],
+      ]),
+    },
     { name: "lieferung", label: "Lieferung", type: "date" },
     { name: "annahme", label: "Annahme", type: "date", time: true },
     { name: "monteur", label: "Monteur", type: "person" },
@@ -124,12 +135,13 @@ describe("records as tiles and calendar entries", () => {
     expect(tileOf({ id: 8 }, ctx).title).toBe("#8");
   });
 
-  test("an entry begins at its date, takes its choice's colour and is a point in time without an end", () => {
+  test("an entry begins at its date, takes its option's own colour and is a point in time without an end", () => {
     expect(entryOf(row, ctx)).toEqual({
       id: "7",
       title: "Bremsbelag Shimano B01S",
       meta: "SH-B01S · 0",
-      color: "#008f4c",
+      // the option's own colour (emerald), not a colour by its place among the options
+      color: "#047857",
       start: "2026-12-03T09:00:00Z",
       revision: 3,
       href: "/app/grids/v2/00000000-0000-4000-8000-000000000001/ersatzteile/7",
@@ -137,7 +149,13 @@ describe("records as tiles and calendar entries", () => {
     expect(entryOf({ ...row, annahme: null }, ctx)).toBeNull();
     const day = entryOf({ ...row, lieferung: "2026-12-04" }, { ...ctx, display: defaultDisplay(parts) });
     expect(day?.allDay).toBe(true);
-    expect(legendOf(ctx).map((entry) => entry.label)).toEqual(["Regal A", "Regal B", "Keller, hinten"]);
+    expect(legendOf(ctx)).toEqual([
+      { label: "Regal A", color: "#71717a" },
+      { label: "Regal B", color: "#047857" },
+      { label: "Keller, hinten", color: "#b45309" },
+    ]);
+    // an option without a colour is grey
+    expect(entryOf({ ...row, lagerort: "Regal A" }, ctx)?.color).toBe("#71717a");
   });
 
   test("values read in the page's language", () => {
