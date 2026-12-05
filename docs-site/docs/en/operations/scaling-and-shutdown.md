@@ -29,6 +29,21 @@ make one fresh lookup and one attempt at a different address. POST, PATCH,
 streamed uploads, peer resets, timeouts and HTTP error responses are not
 retried. Existing request deadlines cover both attempts.
 
+## Known limits during replica replacement
+
+Fresh resolution removes the runtime cache delay, but Docker DNS can briefly
+return a stopped container while its network detaches. A connect may first be
+refused, then stall on the same address. The gateway retries the refusal under
+the rules above; it does not replay a timeout with unknown delivery.
+
+A Docker/Core test with probes every 50 ms measured 137/0/0 failed probes and
+a nine-second cache outage before the fix. After the fix, an instrumented
+three-switch series measured 1/0/1 failed probes, each at the two-second client
+deadline, while other probes continued succeeding. Both failures started after
+container termination but before Docker stop completed; that interval measured
+203/301/265 ms. A short preference for another address after a refusal is
+[tracked separately](https://github.com/k2b-dev/cloud/issues/5752).
+
 Publish only ready replicas in service DNS and remove retiring addresses
 before stopping them. Drain accepted work before termination: a request that
 already reached a stopping process or a response stream can still fail.
