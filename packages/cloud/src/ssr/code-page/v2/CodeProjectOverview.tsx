@@ -2,7 +2,7 @@ import { useToast, VisuallyHidden } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import { missingCodeChat } from "../CodeChatBinding";
 import type { CodeLive } from "../CodeLiveStrip";
-import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageReady, CodePageRun } from "../data";
+import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageLatestRun, CodePageReady, CodePageRun } from "../data";
 import { opensPage, pagesReachable, routeTitle, timing } from "../launch";
 import { personal, sentence, withQuery } from "../page-kit";
 import type { CodeProjectText } from "./CodeProject";
@@ -43,7 +43,44 @@ export function CodeProjectOverview(props: {
     return live ? { ...run, state: live.state } : run;
   };
   const recent = (): CodePageRun[] => (props.state.runs?.items ?? []).slice(0, RECENT).map(withLive);
-  const reason = (run: CodePageRun) => (run.state === "failed" ? (props.state.words?.runs[run.id]?.reason ?? null) : null);
+  // Why a run failed: its words when the page read them, else the sentence Core gave with its automation's newest run.
+  const reason = (run: Pick<CodePageRun, "id" | "state">) =>
+    run.state === "failed"
+      ? (props.state.words?.runs[run.id]?.reason ??
+        (props.state.automations ?? []).flatMap((automation) =>
+          automation.latestRun !== "unavailable" && automation.latestRun?.id === run.id ? [automation.latestRun.reason] : [],
+        )[0] ??
+        null)
+      : null;
+  /**
+   * An automation's newest run: Core's answer at load, or a run of it that started or ended since (live). Undefined is
+   * a page that never asked Core; it reads like an answer that did not come.
+   */
+  const latest = (automation: CodePageAutomation): CodePageLatestRun | null | "unavailable" => {
+    // Null: it never ran; undefined: nobody asked Core.
+    const known = automation.latestRun === undefined ? "unavailable" : automation.latestRun;
+    // Only what happened since the page loaded: the live list starts with the loaded runs, which Core's answer covers.
+    const loaded = new Map((props.state.runs?.items ?? []).map((run) => [run.id, run.state]));
+    const live = props.live
+      .runs()
+      .find(
+        (run) =>
+          run.entrypoint === automation.entrypoint &&
+          run.state !== "skipped" &&
+          run.state !== "cancelled" &&
+          loaded.get(run.id) !== run.state,
+      );
+    const answer = known === "unavailable" ? null : known;
+    if (!live || (answer && Date.parse(live.createdAt) < Date.parse(answer.createdAt))) return known;
+    const ended = answer?.id === live.id ? answer : null;
+    return {
+      id: live.id,
+      state: live.state === "succeeded" || live.state === "failed" || live.state === "running" ? live.state : "queued",
+      createdAt: live.createdAt,
+      endedAt: ended?.endedAt ?? null,
+      reason: ended?.reason ?? null,
+    };
+  };
   const when = (iso: string) => dayTime(iso, props.data.dates.now, props.text);
   const next = (automation: CodePageAutomation) =>
     automation.nextRunAt ? props.text.moment(automation.nextRunAt) : automation.kind === "event" ? v().nextEvent : v().nextNone;
@@ -164,10 +201,16 @@ export function CodeProjectOverview(props: {
               <tbody>
                 <For each={automations()}>
                   {(automation) => {
-                    const last = () => (automation.lastRun ? withLive(automation.lastRun) : null);
-                    const why = () => {
+                    const last = () => latest(automation);
+                    const ran = () => {
                       const run = last();
-                      return run && Date.parse(props.data.dates.now) - Date.parse(run.createdAt) <= FRESH_MS ? reason(run) : null;
+                      return run === "unavailable" ? null : run;
+                    };
+                    const why = () => {
+                      const run = ran();
+                      return run && Date.parse(props.data.dates.now) - Date.parse(run.createdAt) <= FRESH_MS
+                        ? (run.reason ?? reason(run))
+                        : null;
                     };
                     return (
                       <tr data-two={why() ? "" : undefined}>
@@ -177,12 +220,24 @@ export function CodeProjectOverview(props: {
                         </td>
                         <td class="cp-hp">{timing(automation, props.text)}</td>
                         <td>
-                          <Show when={last()} fallback={<span class="cp-muted">{v().lastNone}</span>}>
+                          <Show
+                            when={ran()}
+                            fallback={<span class="cp-muted">{last() === "unavailable" ? v().lastUnavailable : v().lastNone}</span>}
+                          >
                             {(run) => (
                               <span class="cp-state" data-tone={lastTone(run().state)}>
-                                {run().state === "running" || run().state === "queued"
-                                  ? runWord(run().state, v()).toLowerCase()
-                                  : when(run().createdAt)}
+                                <Show
+                                  when={run().state === "running" || run().state === "queued"}
+                                  fallback={
+                                    <>
+                                      {/* The dot's colour says how it ended; words say it to everyone. */}
+                                      <VisuallyHidden>{runStateWord(run().state, v())}, </VisuallyHidden>
+                                      {when(run().createdAt)}
+                                    </>
+                                  }
+                                >
+                                  {runWord(run().state, v()).toLowerCase()}
+                                </Show>
                               </span>
                             )}
                           </Show>

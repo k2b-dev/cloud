@@ -1956,14 +1956,16 @@ describe("Assistant on v2", () => {
               }),
             );
             expect(offBaseline).toEqual([]);
-            // The tables stay in the main column; none runs under the side column.
+            // The tables stay in the main column: inside their section, and never under the side column beside it.
             const overflowing = await pane.locator(".cp-main .cp-tb").evaluateAll((tables) =>
               tables.flatMap((table) => {
                 const section = table.closest<HTMLElement>(".cp-sec")!;
+                const box = table.getBoundingClientRect();
                 const edge = section.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(section).paddingRight);
-                return table.getBoundingClientRect().right > edge + 1
-                  ? [table.closest(".cp-sec")?.querySelector("h2")?.textContent ?? ""]
-                  : [];
+                // The side column stands beside the main one on wider panes and below it on the phone.
+                const side = table.closest(".cp-cols")?.querySelector<HTMLElement>(".cp-ctx")?.getBoundingClientRect();
+                const beside = side !== undefined && side.left >= section.getBoundingClientRect().right - 1;
+                return box.right > edge + 1 || (beside && box.right > side.left) ? [section.querySelector("h2")?.textContent ?? ""] : [];
               }),
             );
             expect(overflowing).toEqual([]);
@@ -1973,6 +1975,16 @@ describe("Assistant on v2", () => {
             const scrolls = await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1);
             expect(scrolls).toBe(true);
             expect(await pane.locator(".cp-rrow:visible").count()).toBeGreaterThan(0);
+            // Each run's day and time stand whole, apart from its trigger (no "14.11. 13:45Zeitplan").
+            const crowdedRuns = await pane.locator(".cp-rleft .cp-rrow:visible").evaluateAll((rows) =>
+              rows.flatMap((row) => {
+                const time = row.querySelector<HTMLElement>(".cp-rt")!;
+                const trigger = row.querySelector<HTMLElement>(".cp-rg")!;
+                const gap = trigger.getBoundingClientRect().left - time.getBoundingClientRect().right;
+                return time.scrollWidth > time.clientWidth || gap < 8 ? [`${time.textContent}|${trigger.textContent}`] : [];
+              }),
+            );
+            expect(crowdedRuns).toEqual([]);
             // The chart above the list: one bar per day of the last 30 days; a day says its numbers on keyboard focus.
             expect(await pane.locator(".cp-day").count()).toBe(30);
             await pane.locator(".cp-day").last().focus();

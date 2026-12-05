@@ -300,21 +300,38 @@ describe("CodeProject overview (code-ueberall v4)", () => {
     expect(words(automations)).toContain("Automationen 2");
     expect(words(automations)).toContain("Automation Auslöser Letzter Lauf Nächster Lauf");
     // NOW is 14.11. 13:49 in Berlin; the newest run started four minutes before.
-    expect(words(automations)).toContain("Trägt neue Lieferavise ein alle 15 Minuten heute 13:45");
+    // The dot's colour says how the run ended; a hidden word says it to screen readers too.
+    expect(words(automations)).toContain("Trägt neue Lieferavise ein alle 15 Minuten Erfolgreich, heute 13:45");
+    expect(automations).toMatch(/<span class="cp-state" data-tone="ok"><span[^>]*>Erfolgreich, <\/span>heute 13:45<\/span>/);
     expect(words(automations)).toContain("Schickt die Wochenübersicht in den Space Logistik montags um 07:00 noch keiner");
     const paused = section(html({ data: codePageFixture("paused") }), "Automationen");
     expect(words(paused)).toContain("pausiert");
   });
 
-  test("a fresh failed last run says why under its automation, an older one does not", () => {
+  test("a fresh failed last run says why under its automation, from Core's answer, an older one does not", () => {
     const failed = state.runs!.items.find((run) => run.state === "failed")!;
     const first = state.automations![0]!;
-    const fresh = section(html({ data: ready({ automations: [{ ...first, lastRun: failed }] }) }), "Automationen");
+    // Newer than every loaded run of that automation, as Core's answer is at load (the loaded runs also seed the live list).
+    const latest = {
+      id: failed.id,
+      state: "failed" as const,
+      createdAt: "2026-11-14T12:48:00.000Z",
+      endedAt: null,
+      reason: "Limit erreicht",
+    };
+    // The page read no words for this run (it only reads the newest finished one); Core's sentence still stands.
+    const unread = { ...state.words!, runs: {} };
+    const fresh = section(html({ data: ready({ automations: [{ ...first, latestRun: latest }], words: unread }) }), "Automationen");
     expect(fresh).toContain("<tr data-two");
-    expect(words(fresh)).toContain(state.words!.runs[failed.id]!.reason!);
-    const old = { ...failed, createdAt: "2026-11-10T07:00:00.000Z" };
-    const stale = section(html({ data: ready({ automations: [{ ...first, lastRun: old }] }) }), "Automationen");
+    expect(words(fresh)).toContain("Limit erreicht");
+    expect(words(fresh)).toContain("Fehlgeschlagen, heute");
+    const old = { ...latest, createdAt: "2026-11-10T07:00:00.000Z" };
+    const stale = section(html({ data: ready({ automations: [{ ...first, latestRun: old }] }) }), "Automationen");
     expect(stale).not.toContain("data-two");
+    // Without Core's answer the row says so instead of "none yet".
+    const unknown = section(html({ data: ready({ automations: [{ ...first, latestRun: "unavailable" }] }) }), "Automationen");
+    expect(words(unknown)).toContain("nicht verfügbar");
+    expect(words(unknown)).not.toContain("noch keiner");
   });
 
   test("Letzte Läufe: five runs, each with day and time, name, trigger and duration in its own column", () => {

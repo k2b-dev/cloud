@@ -4,6 +4,8 @@ import { coreSettings } from "@k2b/cloud/services";
 import { z } from "zod";
 import type { CodeContext } from "./access";
 import { CodeIdSchema, codeQueryContracts } from "./contracts";
+import { codeReadModelMessages } from "./read-model/messages";
+import { describeRunFailure } from "./read-model/run";
 import { codeScheduleRequestKey } from "./scheduling";
 import { CODE_SCHEDULE_TICK_RETENTION_MS } from "./scheduling-contracts";
 import { codeRunScheduler, codeScheduleId } from "./scheduling-runtime";
@@ -30,12 +32,17 @@ export const CodeAutomationSchema = z
     nextRunAt: z.iso.datetime().nullable(),
     /** Null nextRunAt is not proof that no run is planned when the scheduler could not answer. */
     nextRunState: z.enum(["planned", "none", "unavailable"]).optional(),
-    /** Its newest run that did something; skipped ticks and cancelled starts are not results. */
+    /**
+     * Its newest run that did something; skipped ticks and cancelled starts are not results. A failed one carries why,
+     * in the caller's language, as `code.run.words` says it.
+     */
     lastRun: z
       .object({
+        id: z.uuid(),
         state: z.enum(["queued", "running", "succeeded", "failed"]),
         createdAt: z.iso.datetime(),
         endedAt: z.iso.datetime().nullable(),
+        reason: z.string().nullable(),
       })
       .strict()
       .nullable(),
@@ -92,9 +99,16 @@ export async function listCodeAutomations(
   const manifest = CodeCheckedVersionManifestSchema.safeParse(version?.manifest);
   if (!manifest.success) return none;
   const runs = await sql<
-    { id: string; entrypoint: string; state: "queued" | "running" | "succeeded" | "failed"; created_at: Date; ended_at: Date | null }[]
+    {
+      id: string;
+      entrypoint: string;
+      state: "queued" | "running" | "succeeded" | "failed";
+      created_at: Date;
+      ended_at: Date | null;
+      outcome: string | null;
+    }[]
   >`
-    SELECT DISTINCT ON (entrypoint) id, entrypoint, state, created_at, ended_at FROM code.runs
+    SELECT DISTINCT ON (entrypoint) id, entrypoint, state, created_at, ended_at, outcome FROM code.runs
     WHERE code_id=${code.id} AND state NOT IN ('skipped','cancelled') ORDER BY entrypoint, created_at DESC`;
   const lastRun = new Map(runs.map((run) => [run.entrypoint, run]));
 
@@ -130,6 +144,7 @@ export async function listCodeAutomations(
       );
   }
   const defaultTimeZone = await coreSettings.get<string>("app.timezone");
+  const { locale } = codeReadModelMessages.resolve(context.locale ? [context.locale] : []);
   const items = manifest.data.entrypoints.map((entry): CodeAutomation => {
     const run = lastRun.get(entry.entrypoint);
     return {
@@ -145,7 +160,15 @@ export async function listCodeAutomations(
         : code.state === "active" && entry.kind === "schedule" && !entry.at
           ? "unavailable"
           : "none",
-      lastRun: run ? { state: run.state, createdAt: run.created_at.toISOString(), endedAt: run.ended_at?.toISOString() ?? null } : null,
+      lastRun: run
+        ? {
+            id: run.id,
+            state: run.state,
+            createdAt: run.created_at.toISOString(),
+            endedAt: run.ended_at?.toISOString() ?? null,
+            reason: run.state === "failed" ? describeRunFailure(run.outcome, locale) : null,
+          }
+        : null,
       missingTargets: run && targetForRun.has(run.id) ? [targetForRun.get(run.id)!] : [],
     };
   });
