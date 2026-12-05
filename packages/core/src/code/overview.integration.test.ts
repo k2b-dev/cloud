@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
-import { appRegistry, capabilityRegistry, sql, startProcessSync } from "@k2b/cloud";
+import { appRegistry, capabilityRegistry, redis, sql, startProcessSync } from "@k2b/cloud";
 import { migrateCloudCapabilities } from "@k2b/cloud/capabilities/store";
 import { codeOverviewContracts, type User } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, CodeOverviewError, codeOverview } from "@k2b/cloud/server";
@@ -30,8 +30,9 @@ import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
 import { CodeRequestError } from "./requests";
 
 const fixed = new Date("2026-10-31T12:00:00Z");
-const manager = "11111111-1111-4111-8111-111111111111";
-const other = "22222222-2222-4222-8222-222222222222";
+// Test Valkey is shared across concurrent suites; each run owns its person keys.
+const manager = crypto.randomUUID();
+const other = crypto.randomUUID();
 const user = (id: string): User => ({
   id,
   uid: id,
@@ -76,6 +77,8 @@ suiteFor(
     peak = 0;
   let slow = false;
   let delayed = false;
+  let gapFailure = false;
+  let gapFailureReads = 0;
   beforeAll(async () => {
     database = await useFreshDatabase("core_code_overview");
     await migrateAuth();
@@ -116,6 +119,10 @@ suiteFor(
       inFlight++;
       peak = Math.max(peak, inFlight);
       try {
+        if (gapFailure && owner.ref.type === "fixture0.item") {
+          gapFailureReads++;
+          throw new access.CodeOwnerUnavailableError("fixture0");
+        }
         if (slow && owner.ref.type === "fixture1.item")
           await new Promise<void>((resolve, reject) => {
             const timer = setTimeout(resolve, 2000);
@@ -256,6 +263,35 @@ suiteFor(
       apps.mockRestore();
     }
   }, 20_000);
+
+  test("provider failures beyond an unresolved gap do not mark the returned prefix partial", async () => {
+    const original = services.usableAppIds;
+    const apps = spyOn(services, "usableAppIds").mockImplementation(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 620));
+      return original(...args);
+    });
+    slow = true;
+    gapFailure = true;
+    gapFailureReads = 0;
+    try {
+      const page = await listManagedOverviewCode({}, context());
+      expect(gapFailureReads).toBeGreaterThan(0);
+      expect(page.items).toEqual([]);
+      expect(page.nextCursor).toBeString();
+      expect(page.partial).toBe(false);
+      expect(inFlight).toBe(0);
+      slow = false;
+      gapFailure = false;
+      apps.mockRestore();
+      const continued = await listManagedOverviewCode({ cursor: page.nextCursor! }, context());
+      expect(continued.items).toHaveLength(50);
+      expect(continued.partial).toBe(false);
+    } finally {
+      slow = false;
+      gapFailure = false;
+      apps.mockRestore();
+    }
+  });
 
   test("an undecided app-access probe leaves a visible partial result without admitting its rows", async () => {
     const apps = spyOn(services, "usableAppIds").mockImplementation(async (_authority, _apps, options) => {
@@ -456,14 +492,23 @@ suiteFor(
       const page = await codeOverview.managed({}, caller);
       expect(page.items).toHaveLength(50);
       expect((await codeOverview.days({ codeIds: [personal[0]!], timeZone: "Europe/Berlin" }, caller)).items).toHaveLength(1);
+      expect((await codeOverview.failures({ codeIds: [personal[0]!] }, caller)).items[0]!.failed).toBe(2);
       // Bad cursors do not spend the valid caller's page allowance.
       for (let i = 0; i < 4; i++)
         await expect(codeOverview.managed({ cursor: "invalid" }, caller)).rejects.toMatchObject({ status: 400, code: "BAD_INPUT" });
-      await codeOverview.managed({}, caller);
-      await codeOverview.managed({}, caller);
+      // Three complete renders share nine requests across all three read routes.
+      for (let render = 0; render < 2; render++) {
+        await codeOverview.managed({}, caller);
+        await codeOverview.days({ codeIds: [personal[0]!], timeZone: "Europe/Berlin" }, caller);
+        await codeOverview.failures({ codeIds: [personal[0]!] }, caller);
+      }
       const limited = await codeOverview.managed({}, caller).catch((error: unknown) => error);
       expect(limited).toMatchObject({ status: 429, code: "RATE_LIMITED", retryAfterMs: 6000 });
-      if (!(limited instanceof CodeOverviewError)) throw new Error("Expected the managed page rate limit");
+      await expect(codeOverview.days({ codeIds: [personal[0]!], timeZone: "Europe/Berlin" }, caller)).rejects.toMatchObject({
+        status: 429,
+      });
+      await expect(codeOverview.failures({ codeIds: [personal[0]!] }, caller)).rejects.toMatchObject({ status: 429 });
+      if (!(limited instanceof CodeOverviewError)) throw new Error("Expected the shared overview rate limit");
       setSystemTime(new Date(fixed.getTime() + limited.retryAfterMs!));
       expect((await codeOverview.managed({}, caller)).items).toHaveLength(50);
       current = context(other).authority;
@@ -487,7 +532,7 @@ suiteFor(
       throw failure;
     });
     const role = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
-    const authority = spyOn(auth, "getAuthority").mockReturnValue(context().authority);
+    const authority = spyOn(auth, "getAuthority").mockReturnValue(context(crypto.randomUUID()).authority);
     try {
       const routes = new Hono<AuthContext>().route("/api/code/overview", createCodeOverviewRoutes());
       const caller = { transport: async (request: Request) => routes.fetch(request) };
@@ -499,6 +544,7 @@ suiteFor(
         [new access.CodeDataError("BAD_INPUT", "Use a supported time zone."), 400, "BAD_INPUT"],
         [new Error("private server message"), 500, "code_overview_failed"],
       ] as const) {
+        authority.mockReturnValue(context(crypto.randomUUID()).authority);
         failure = error;
         const result = await codeOverview.days(input, caller).catch((error: unknown) => error);
         expect(result).toBeInstanceOf(CodeOverviewError);
@@ -513,6 +559,27 @@ suiteFor(
       }
     } finally {
       service.mockRestore();
+      role.mockRestore();
+      authority.mockRestore();
+    }
+  });
+
+  test("all overview routes return retryable 503 when the shared limiter is unavailable", async () => {
+    const role = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
+    const authority = spyOn(auth, "getAuthority").mockReturnValue(context(crypto.randomUUID()).authority);
+    const send = spyOn(redis, "send").mockRejectedValue(new Error("private Valkey failure"));
+    try {
+      const routes = new Hono<AuthContext>().route("/api/code/overview", createCodeOverviewRoutes());
+      const caller = { transport: async (request: Request) => routes.fetch(request) };
+      for (const result of [
+        () => codeOverview.managed({}, caller),
+        () => codeOverview.days({ codeIds: [personal[0]!], timeZone: "Europe/Berlin" }, caller),
+        () => codeOverview.failures({ codeIds: [personal[0]!] }, caller),
+      ])
+        await expect(result()).rejects.toMatchObject({ status: 503, code: "code_overview_unavailable", retryAfterMs: 3000 });
+      expect(send).toHaveBeenCalledTimes(3);
+    } finally {
+      send.mockRestore();
       role.mockRestore();
       authority.mockRestore();
     }

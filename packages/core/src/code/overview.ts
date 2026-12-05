@@ -148,7 +148,7 @@ export async function listManagedOverviewCode(raw: z.input<typeof codeOverviewCo
   }
 }
 
-/** Validate before charging the managed-page limiter; the service rechecks it for direct callers. */
+/** Validate before charging the overview limiter; the service rechecks it for direct callers. */
 export async function managedOverviewAfter(cursor: string | undefined, viewerId: string): Promise<string | null> {
   if (!cursor) return null;
   try {
@@ -255,7 +255,7 @@ async function admitManagedCandidates(
 ) {
   const items: ManagedItem[] = [];
   const resolved = new Set<string>();
-  let partial = false;
+  const skipped = new Set<string>();
   type Provider = { appId: string; rows: typeof rows; next: number; signal?: AbortSignal };
   const byApp = new Map<string, Provider>();
   for (const row of rows.slice(0, CODE_LIST_MAX_ITEMS)) {
@@ -305,7 +305,7 @@ async function admitManagedCandidates(
             const row = provider.rows[provider.next++]!;
             if (ownerSignal.aborted || slowApps.has(provider.appId)) {
               slowApps.add(provider.appId);
-              partial = true;
+              skipped.add(row.id);
               resolved.add(row.id);
               continue;
             }
@@ -336,7 +336,7 @@ async function admitManagedCandidates(
               if (signal.aborted) break;
               slowApps.add(provider.appId);
               resolved.add(row.id);
-              partial = true;
+              skipped.add(row.id);
             }
           }
         }
@@ -349,5 +349,9 @@ async function admitManagedCandidates(
   const through = gap < 0 ? rows.length : gap;
   const last = rows[through - 1]?.id;
   // Results beyond an unresolved gap are retried on the next page, never duplicated or skipped.
-  return { items: last ? items.filter((item) => item.codeId <= last) : [], partial, resolved: through };
+  return {
+    items: last ? items.filter((item) => item.codeId <= last) : [],
+    partial: last !== undefined && rows.slice(0, through).some((row) => skipped.has(row.id)),
+    resolved: through,
+  };
 }

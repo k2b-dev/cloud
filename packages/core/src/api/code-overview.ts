@@ -8,10 +8,10 @@ import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codePerson 
 import { countOverviewFailures, countOverviewRunDays, listManagedOverviewCode, managedOverviewAfter } from "../code/overview";
 import { CodeRequestError } from "../code/requests";
 
-// Three 800-ms page budgets fit in three seconds, leaving room for SSR,
-// Load more and retry. Wait two windows because rejected attempts are counted too.
-const managedWindowSecs = 3;
-const managedRateLimit = ratelimit({ id: "code-overview-managed", limit: 3, windowSecs: managedWindowSecs });
+// One rendered overview sends managed + days + failures: nine requests allow
+// three renders in three seconds. Wait two windows because rejected attempts count too.
+const overviewWindowSecs = 3;
+const overviewRateLimit = ratelimit({ id: "code-overview", limit: 9, windowSecs: overviewWindowSecs });
 const log = logger("core:code-overview");
 
 /** Root viewer transport, so Core can check independent owners without exchanging a capability invocation. */
@@ -42,11 +42,15 @@ export function createCodeOverviewRoutes() {
           if (!parsed.success) throw new CodeDataError("BAD_INPUT", "Invalid Code overview input.");
           if (name === "managed") {
             await managedOverviewAfter(codeOverviewContracts.managed.input.parse(parsed.data).cursor, person.id);
-            const rate = await managedRateLimit.check(`user:${person.id}`);
-            if (rate.limited) {
-              c.header("Retry-After", String(managedWindowSecs + Math.ceil(rate.resetIn / 1000)));
-              return c.json({ code: "RATE_LIMITED", message: "Code overview is busy. Retry after the indicated delay." }, 429);
-            }
+          }
+          const rate = await overviewRateLimit.check(`user:${person.id}`).catch(() => null);
+          if (!rate) {
+            c.header("Retry-After", String(overviewWindowSecs));
+            return c.json({ code: "code_overview_unavailable", message: "Code overview is unavailable. Retry the read." }, 503);
+          }
+          if (rate.limited) {
+            c.header("Retry-After", String(overviewWindowSecs + Math.ceil(rate.resetIn / 1000)));
+            return c.json({ code: "RATE_LIMITED", message: "Code overview is busy. Retry after the indicated delay." }, 429);
           }
           const result = await service(parsed.data, {
             authority,

@@ -212,7 +212,10 @@ share a provider catalog and resource answer within this request, and stop at
 the overview's 800 ms budget. Each provider has reserved concurrency so a slow
 app cannot occupy every slot. Pages with more than eight providers divide the
 owner budget between provider waves; each provider gets at most 400 ms.
-Provider errors, slow providers and undecided app-access checks set `partial`.
+Provider errors and slow providers set `partial` when rows are skipped at or
+before the progress cursor. Rows beyond an unresolved gap are retried on the
+next page without changing this page's `partial` state. Undecided app-access
+checks also set `partial`.
 Show a written notice beside the group and a retry that repeats the same input
 cursor, including when that page has no rows. The progress cursor independently
 allows reading further pages. Healthy-provider rows remain available.
@@ -226,7 +229,7 @@ Their owner permission checks use the same request-local caches, concurrency
 limit and 800 ms budget. An unavailable owner fails the read so the host can
 show an error and retry, rather than returning incomplete run statistics.
 `days` uses the shell's `normalizeTimeZone` rule: Intl-recognized IANA names and
-aliases are canonicalized, including UTC and legacy names. Numeric offsets and
+aliases are accepted in Intl's spelling, including UTC and legacy names. Numeric offsets and
 unrecognized names are rejected as `BAD_INPUT`. It returns 30 local calendar days through today for every Code, oldest first,
 including zero days. Succeeded runs and failed or cancelled runs have separate
 counts; unfinished and skipped runs count as neither. `failures` counts failed
@@ -239,10 +242,16 @@ These are read-only POST routes at `/api/code/overview/managed`, `/days` and
 or child-Query callback. Core's existing root invocation path checks every
 owner with a target-bound invocation; owner apps never receive a person's
 cookie or reusable token. The one-child limit inside a capability invocation
-is unchanged. The managed route allows three requests per person per three-second
-sliding window using the existing Valkey limiter. Invalid cursors do not spend
+is unchanged. All three routes share a nine-request allowance per person per
+three-second sliding window using the existing Valkey limiter. One rendered
+overview sends three requests (`managed`, `days`, `failures`), so the allowance
+fits three complete renders. Invalid cursors do not spend
 that allowance. Overload returns 429 with a `Retry-After` that allows the counted
-attempts to expire before retrying.
+attempts to expire before retrying. An unavailable limiter returns retryable 503
+with `Retry-After`.
+For 50 resource Codes without direct Code grants, those three reads perform
+50 + 50 + 50 owner checks. The managed read can check up to 100 candidates across
+two batches, raising the maximum for a rendered overview to 200 owner calls.
 `CodeOverviewError` from `@k2b/cloud/server` exposes `status`, `code` and optional
 `retryAfterMs`: restart a managed list after a cursor `BAD_INPUT` (400), wait
 before retrying a 429, and offer retry for unavailable or timed-out reads
