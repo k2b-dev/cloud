@@ -1,5 +1,8 @@
 import { i18n } from "@k2b/stdlib";
 
+/** A count of the review as the server gives it: it stops at 1,001 (`EXPIRED_COUNT_CAP` + 1), which reads "more than 1,000". */
+const counted = (count: number, more: string, locale: string) => (count > 1000 ? more : count.toLocaleString(locale));
+
 /** Words of the v2 pages of a base: the first base, the base's home and its settings. */
 export const basesMessages = i18n.define({
   baseLocale: "en",
@@ -130,6 +133,30 @@ export const basesMessages = i18n.define({
       holdAllTables: "all tables",
       holdSince: ({ date, by }: { date: string; by: string }) => (by ? `since ${date} by ${by}` : `since ${date}`),
       moreHolds: "More holds apply.",
+      expiredRow: "Period reached",
+      expiredValue: ({ records, held }: { records: number; held: number }) =>
+        `${counted(records, "More than 1,000", "en")} ${records === 1 ? "draft" : "drafts"}${held ? ` · ${counted(held, "more than 1,000", "en")} of them held` : ""}`,
+      noExpired: "No draft",
+      review: "Review and destroy",
+      // setting and releasing a hold
+      setHold: "Set hold",
+      holdReason: "Reason",
+      holdReasonHint: "It names the hold, such as “Tax audit 2026”.",
+      holdReasonMissing: "The hold needs a reason.",
+      holdScope: "Applies to",
+      holdWholeBase: "All tables",
+      holdFailed: "The hold could not be set.",
+      holdSet: ({ reason }: { reason: string }) => `“${reason}” applies now.`,
+      you: "you",
+      releaseHold: "Release",
+      releaseHoldOf: ({ reason }: { reason: string }) => `Release “${reason}”`,
+      releaseTitle: ({ reason }: { reason: string }) => `Release “${reason}”?`,
+      releaseLead:
+        "Then Grids may destroy what has reached its period, once someone confirms it. The hold stays in the history with your reason.",
+      releaseReasonHint: "Why the hold ends, such as “Audit closed”.",
+      releaseReasonMissing: "Say why the hold ends.",
+      releaseFailed: "The hold could not be released.",
+      released: ({ reason }: { reason: string }) => `“${reason}” is released.`,
       retentionUnknown: "Cannot be read right now.",
       toTrashLead: "It then lies in the trash. Finalised records stay until the end of their retention period.",
       accessLead: "Everyone here sees every table of the base. Access applies to the whole base only.",
@@ -263,6 +290,29 @@ export const basesMessages = i18n.define({
       holdAllTables: "alle Tabellen",
       holdSince: ({ date, by }: { date: string; by: string }) => (by ? `seit ${date} von ${by}` : `seit ${date}`),
       moreHolds: "Weitere Sperren gelten.",
+      expiredRow: "Frist erreicht",
+      expiredValue: ({ records, held }: { records: number; held: number }) =>
+        `${counted(records, "Mehr als 1.000", "de-DE")} ${records === 1 ? "Entwurf" : "Entwürfe"}${held ? ` · ${counted(held, "mehr als 1.000", "de-DE")} davon gesperrt` : ""}`,
+      noExpired: "Kein Entwurf",
+      review: "Prüfen und vernichten",
+      setHold: "Sperre setzen",
+      holdReason: "Grund",
+      holdReasonHint: "Er ist der Name der Sperre, etwa „Betriebsprüfung 2026“.",
+      holdReasonMissing: "Die Sperre braucht einen Grund.",
+      holdScope: "Gilt für",
+      holdWholeBase: "Alle Tabellen",
+      holdFailed: "Die Sperre ließ sich nicht setzen.",
+      holdSet: ({ reason }: { reason: string }) => `„${reason}“ gilt jetzt.`,
+      you: "dir",
+      releaseHold: "Aufheben",
+      releaseHoldOf: ({ reason }: { reason: string }) => `„${reason}“ aufheben`,
+      releaseTitle: ({ reason }: { reason: string }) => `„${reason}“ aufheben?`,
+      releaseLead:
+        "Danach darf Grids vernichten, was seine Frist erreicht hat, sobald es jemand bestätigt. Die Sperre bleibt im Verlauf, mit deinem Grund.",
+      releaseReasonHint: "Warum die Sperre endet, etwa „Prüfung abgeschlossen“.",
+      releaseReasonMissing: "Sag, warum die Sperre endet.",
+      releaseFailed: "Die Sperre ließ sich nicht aufheben.",
+      released: ({ reason }: { reason: string }) => `„${reason}“ ist aufgehoben.`,
       retentionUnknown: "Gerade nicht lesbar.",
       toTrashLead: "Sie liegt danach im Papierkorb. Finalisierte Datensätze bleiben bis zum Ende ihrer Aufbewahrungsfrist.",
       accessLead: "Alle hier sehen jede Tabelle der Base. Rechte gibt es nur für die ganze Base.",

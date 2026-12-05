@@ -6,6 +6,7 @@ import { Button, Input, Menu, useLocale } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import type { BaseSettingsTab } from "../paths";
+import type { NamedHold } from "./HoldDialogs";
 import { BASE_COLORS } from "./identity";
 import { basesMessages } from "./messages";
 
@@ -22,12 +23,19 @@ export type BaseSettingsDrawingProps = {
   /** What the base holds and its own budget; `null` while it cannot be read. */
   storage: { used: number; limit: number | null } | null;
   retention: RetentionSummary | null;
+  /** The drafts past their table's period and how many a hold keeps; `null` while they cannot be counted. */
+  expired: { records: number; held: number } | null;
+  /** Where they are reviewed: the trash's tab "Frist erreicht". */
+  reviewHref: string;
   /** The moment the server rendered and the viewer's time zone: a hold set this year says its day without the year. */
   now: string;
   timeZone: string;
   entries: AccessEntry[];
   onRemove: () => void;
   onEditAccess: () => void;
+  /** Those who manage the base set a hold and release one; the dialogs belong to the screen. */
+  onSetHold: () => void;
+  onReleaseHold: (hold: NamedHold) => void;
 };
 
 /** The icons beside the current one, as the mockup shows them (its package is "archive" in Cloud's catalogue); the rest are behind "…". */
@@ -186,22 +194,49 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
               {row(t().periods, periodsLine(facts()))}
               {row(
                 t().holds,
-                <Show when={facts().holds.length} fallback={t().noHolds}>
-                  <span class="bs-holds">
-                    <For each={facts().holds}>
-                      {(hold) => (
-                        <span>
-                          <b>{hold.reason}</b>
-                          {` · ${hold.table ?? t().holdAllTables} · ${t().holdSince({ date: day(hold.since), by: hold.by })}`}
-                        </span>
-                      )}
-                    </For>
-                    <Show when={facts().more}>
-                      <span>{t().moreHolds}</span>
-                    </Show>
-                  </span>
-                </Show>,
+                <span class="bs-with">
+                  <Show when={facts().holds.length} fallback={<span>{t().noHolds}</span>}>
+                    <span class="bs-holds">
+                      <For each={facts().holds}>
+                        {(hold) => (
+                          <span class="bs-hold">
+                            <span>
+                              <b id={`bs-hold-${hold.id}`}>{hold.reason}</b>
+                              {` · ${hold.table ?? t().holdAllTables} · ${t().holdSince({ date: day(hold.since), by: hold.by })}`}
+                            </span>
+                            <Show when={props.manages}>
+                              <Button variant="text" about={`bs-hold-${hold.id}`} onClick={() => props.onReleaseHold(hold)}>
+                                {t().releaseHold}
+                              </Button>
+                            </Show>
+                          </span>
+                        )}
+                      </For>
+                      <Show when={facts().more}>
+                        <span>{t().moreHolds}</span>
+                      </Show>
+                    </span>
+                  </Show>
+                  <Show when={props.manages}>
+                    <Button icon="lock" onClick={props.onSetHold}>
+                      {t().setHold}
+                    </Button>
+                  </Show>
+                </span>,
                 t().holdsLead,
+              )}
+              {row(
+                t().expiredRow,
+                <Show when={props.expired} fallback={t().retentionUnknown}>
+                  {(expired) => (
+                    <span class="bs-with">
+                      <span>{expired().records ? t().expiredValue(expired()) : t().noExpired}</span>
+                      <Show when={props.manages && expired().records}>
+                        <Button href={props.reviewHref}>{t().review}</Button>
+                      </Show>
+                    </span>
+                  )}
+                </Show>,
               )}
             </>
           )}

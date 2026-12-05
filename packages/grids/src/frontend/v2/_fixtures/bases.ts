@@ -26,9 +26,26 @@ export const WERKSTATT_BASE: BaseView = {
   createdAt: "2026-11-02T08:00:00.000Z",
   updatedAt: "2026-11-30T09:28:00.000Z",
   tables: [
-    { name: "auftraege", label: "Aufträge", records: 128, createdSince: 14, changedAt: "2026-11-30T09:28:00.000Z", changedBy: JONAS },
-    { name: "kunden", label: "Kunden", records: 342, createdSince: 5, changedAt: "2026-11-29T15:40:00.000Z", changedBy: SAMI },
     {
+      id: "a1111111-1111-4111-8111-111111111111",
+      name: "auftraege",
+      label: "Aufträge",
+      records: 128,
+      createdSince: 14,
+      changedAt: "2026-11-30T09:28:00.000Z",
+      changedBy: JONAS,
+    },
+    {
+      id: "a2222222-2222-4222-8222-222222222222",
+      name: "kunden",
+      label: "Kunden",
+      records: 342,
+      createdSince: 5,
+      changedAt: "2026-11-29T15:40:00.000Z",
+      changedBy: SAMI,
+    },
+    {
+      id: "a3333333-3333-4333-8333-333333333333",
       name: "rechnungen",
       label: "Rechnungen",
       records: 214,

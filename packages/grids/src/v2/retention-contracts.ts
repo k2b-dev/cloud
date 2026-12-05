@@ -60,18 +60,46 @@ export const HoldPageInputSchema = RetentionPageInputSchema.extend({
 });
 export type HoldPageInput = z.input<typeof HoldPageInputSchema>;
 export type RetentionPage<T> = { entries: T[]; next: string | null };
+/**
+ * Where the review's counts stop: the API's page maximum (`RetentionPageInputSchema`). A count of one more means "more than
+ * 1,000", so a large trash is never counted whole.
+ */
+export const EXPIRED_COUNT_CAP = 1000;
 
 /** What a base keeps and what holds it, as sentences of its settings (`retentionSummary`). */
-export type RetentionSummary = {
+export const RetentionSummarySchema = z.object({
   /** The tables with a period, by their labels, grouped by period, the longest first. */
-  periods: { days: number; tables: string[] }[];
+  periods: z.array(z.object({ days: z.number().int().positive(), tables: z.array(z.string()) })),
   /** How many tables keep their records without a period. */
-  without: number;
+  without: z.number().int().nonnegative(),
   /** The holds in force, the oldest first; `table` is absent for a hold on the whole base. */
-  holds: { id: string; reason: string; table?: string; since: string; by: string }[];
+  holds: z.array(z.object({ id: z.string(), reason: z.string(), table: z.string().optional(), since: z.string(), by: z.string() })),
   /** More holds apply than the summary names. */
-  more: boolean;
-};
+  more: z.boolean(),
+});
+export type RetentionSummary = z.infer<typeof RetentionSummarySchema>;
+
+/** The count of a base's review as its settings name it: drafts past their period and the held ones, up to the cap + 1. */
+export const ExpiredCountSchema = z.object({
+  records: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(EXPIRED_COUNT_CAP + 1),
+  held: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(EXPIRED_COUNT_CAP + 1),
+});
+export type ExpiredCount = z.infer<typeof ExpiredCountSchema>;
+
+/** What a base's settings show of its retention, read together; each part `null` while it cannot be read. */
+export const SettingsRetentionSchema = z.object({
+  summary: RetentionSummarySchema.nullable(),
+  expired: ExpiredCountSchema.nullable(),
+});
+export type SettingsRetention = z.infer<typeof SettingsRetentionSchema>;
 
 const RecordId = z.string().regex(/^[1-9][0-9]{0,15}$/);
 export const ReviewedRecordSchema = z
@@ -87,6 +115,9 @@ export const ExpiredRecordSchema = ReviewedRecordSchema.extend({
   deletedAt: Stamp,
   eligibleAt: Stamp,
   held: z.boolean(),
+  /** The table's label and the draft's name: its title field (cut as titles are), else the table's word for one record and its number. */
+  tableLabel: z.string(),
+  title: z.string(),
 });
 export type ExpiredRecord = z.infer<typeof ExpiredRecordSchema>;
 /** Same maximum selection as physical purge/backup cleanup; each item still rechecks its guard. */
