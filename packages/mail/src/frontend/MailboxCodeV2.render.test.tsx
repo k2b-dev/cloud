@@ -57,7 +57,7 @@ test("the platform's five tabs, then Mail's own; ?history=1 opens the retired ru
   expect(tabs[2]).toMatch(/^Routen \d+$/);
   const open = current(html);
   expect(open?.[1]).toBe("/app/mail/Mb4kd2/code?history=1");
-  expect(text(open?.[2] ?? "")).toBe("Frühere Regeln");
+  expect(text(open?.[2] ?? "")).toBe("Frühere Regeln 5");
   expect(html).toContain('class="mail-cp cbody"');
   // its count is the number of retired rules, on every tab
   expect(tabs.at(-1)).toBe("Frühere Regeln 5");

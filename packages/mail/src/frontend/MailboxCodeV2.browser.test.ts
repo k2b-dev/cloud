@@ -135,7 +135,7 @@ describe("the mailbox's automations on v2", () => {
           expect(await tab.locator(".cp-head").count()).toBe(1);
           expect(await tab.locator(".cp-head h1").textContent()).toBe("Code von Kontakt");
           // Mail's tab is open and in view, also where the tabs scroll sideways on the phone
-          expect(await openTab(tab).textContent()).toBe("Frühere Regeln");
+          expect(await openTab(tab).textContent()).toMatch(/^Frühere Regeln\s*5$/);
           const [bar, current] = await Promise.all([tab.locator(".cp-tabs").boundingBox(), openTab(tab).boundingBox()]);
           expect(bar && current && current.x >= bar.x && current.x + current.width <= bar.x + bar.width + 1).toBe(true);
           // the history starts at the head's edge (code-ueberall v4 .sx: 24, phone 16)
@@ -174,7 +174,7 @@ describe("the mailbox's automations on v2", () => {
         await tab.waitForURL(/entry=/);
         await tab.waitForSelector('body[data-ready="true"]');
         expect(await tab.locator('.mail-cp .hrow[aria-expanded="true"]').count()).toBe(1);
-        expect(await openTab(tab).textContent()).toBe("Frühere Regeln");
+        expect(await openTab(tab).textContent()).toMatch(/^Frühere Regeln\s*5$/);
       } finally {
         await context.close();
       }

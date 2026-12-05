@@ -191,7 +191,8 @@ suite("Mail rule retirement", () => {
     try {
       const statements = await meter.during(() => readRetiredRules(page, mailboxId));
       expect(statements).toHaveLength(1);
-      expect(statements[0]).toContain("FROM mail.workflow_profile");
+      // the meter keeps a statement's first 120 characters
+      expect(statements[0]).toStartWith("SELECT COALESCE(names.name, workflow.name) AS name");
     } finally {
       await meter.close();
     }
