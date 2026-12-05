@@ -341,10 +341,12 @@ describe("Grids v2 SQL console", () => {
       });
       try {
         await runButton(tab).click();
-        await tab.locator(".sq-tbl tbody tr").first().waitFor();
+        // the result's own table: while the run lasts, a placeholder table of the same class stands in its place
+        const rows = tab.getByRole("region", { name: "Ergebnis", exact: true }).locator("tbody tr");
+        await rows.nth(1).waitFor();
         const sideways = await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expect(sideways).toBe(0);
-        const cell = await tab.locator(".sq-tbl tbody tr").nth(1).locator("td").nth(2).boundingBox();
+        const cell = await rows.nth(1).locator("td").nth(2).boundingBox();
         expect(cell?.width).toBeLessThanOrEqual(481);
         await shoot(tab, `sql-worst-${view.name}`);
         if (view === wide) {
