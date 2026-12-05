@@ -502,10 +502,15 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
             icons={{ status: "circle-dot", app: "apps" }}
             results={codes ? t().codeCount({ n: codes.total }) : undefined}
           />
-          {/* k2b-ui gap: Hero figure (#4360); the count of automations and owners is the statement */}
+          {/* k2b-ui gap: Hero figure (#4360). The list's count leads and is never cut. The open reports (first: they ask
+              for action) and the owners are figures beside it; each stands whole or gives way whole where the row is
+              narrow (maintainer, 05.12.) */}
           <StatusRow
-            lead={codes ? (codes.total ? t().allSub({ n: codes.total, p: codes.owners }) : t().noneYet) : t().sectionLabel({ s: "code" })}
-            facts={summary?.reports ? [{ value: summary.reports, after: t().openReports({ n: summary.reports }) }] : undefined}
+            lead={codes ? (codes.total ? t().codeCount({ n: codes.total }) : t().noneYet) : t().sectionLabel({ s: "code" })}
+            facts={[
+              ...(summary?.reports ? [{ value: summary.reports, after: t().openReports({ n: summary.reports }) }] : []),
+              ...(codes?.total ? [{ value: codes.owners, after: t().ownersWord({ n: codes.owners }) }] : []),
+            ]}
           />
         </>
       }
