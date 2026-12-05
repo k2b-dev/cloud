@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import { appRegistry, capabilityRegistry, sql, startProcessSync } from "@k2b/cloud";
 import { migrateCloudCapabilities } from "@k2b/cloud/capabilities/store";
 import { codeOverviewContracts, type User } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, codeOverview } from "@k2b/cloud/server";
+import { type AuthContext, auth, CodeOverviewError, codeOverview } from "@k2b/cloud/server";
 import { requireOAuthMutationScope } from "@k2b/cloud/server/middleware/auth";
 import { requireInvocation } from "@k2b/cloud/server/middleware/invocation";
 import {
@@ -23,8 +23,10 @@ import { migrate as migrateRailPreferences } from "../migrate/core/rail-preferen
 import { migrate as migrateRailShortcuts } from "../migrate/core/rail-shortcuts";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
+import * as overview from "./overview";
 import { countOverviewFailures, countOverviewRunDays, listManagedOverviewCode } from "./overview";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
+import { CodeRequestError } from "./requests";
 
 const fixed = new Date("2026-10-31T12:00:00Z");
 const manager = "11111111-1111-4111-8111-111111111111";
@@ -58,7 +60,8 @@ const context = (id = manager): access.CodeContext => ({
   locale: "en",
 });
 const personal = Array.from({ length: 50 }, (_, i) => `c_p${String(i).padStart(4, "0")}`);
-const managed = Array.from({ length: 55 }, (_, i) => `c_m${String(i).padStart(4, "0")}`);
+// Put every slow-app candidate first to catch starvation behind ID ordering.
+const managed = Array.from({ length: 55 }, (_, i) => `c_${i % 3 === 1 ? "a" : "m"}${String(i).padStart(4, "0")}`);
 
 suiteFor(
   "database",
@@ -66,18 +69,34 @@ suiteFor(
   "valkey",
 )("Code overview grouped reads and private owner discovery", () => {
   let database: Awaited<ReturnType<typeof useFreshDatabase>>;
+  let runtime: Awaited<ReturnType<typeof startProcessSync>>;
   let owner: ReturnType<typeof spyOn<typeof access, "readCodeOwner">>;
   let inFlight = 0,
     peak = 0;
   let slow = false;
   beforeAll(async () => {
-    setSystemTime(fixed);
     database = await useFreshDatabase("core_code_overview");
     await migrateAuth();
     await migrateSettings();
     await migrateRailPreferences();
     await migrateRailShortcuts();
     await migrateCode();
+    bindProcessApplicationId("core");
+    runtime = await startProcessSync({ application: "core" });
+    for (let i = 0; i < 3; i++)
+      await appRegistry().upsert({
+        key: `apps/fixture${i}`,
+        value: {
+          id: `fixture${i}`,
+          name: "Fixture",
+          icon: "ti ti-box",
+          description: "Fixture",
+          routes: [],
+          baseUrl: "http://fixture.invalid",
+          access: { kind: "signedIn" },
+        },
+      });
+    setSystemTime(fixed);
     for (const id of [manager, other]) await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${id}::uuid,${id},'local','user')`;
     for (const id of personal)
       await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,created_by) VALUES(${id},'person',${manager}::uuid,${id},${manager}::uuid)`;
@@ -88,7 +107,8 @@ suiteFor(
       await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id) VALUES(${id},'resource',${`fixture${i % 3}.item`},${`private-${i}`},${`Secret ${i}`},${sa!.id}::uuid)`;
     }
     owner = spyOn(access, "readCodeOwner").mockImplementation(async (owner, ctx) => {
-      expect(ctx.authority.actor).toEqual(context().authority.actor);
+      expect(ctx.authority.actor.kind).toBe("user");
+      if (ctx.authority.accessSubject.type === "user" && ctx.authority.accessSubject.userId === other) return null;
       expect(ctx.authority.accessSubject).toEqual(context().authority.accessSubject);
       if (owner.kind !== "resource") return null;
       inFlight++;
@@ -117,6 +137,8 @@ suiteFor(
   afterAll(async () => {
     owner?.mockRestore();
     setSystemTime();
+    await runtime?.stop();
+    clearProcessApplicationId();
     await database?.drop();
   });
 
@@ -127,8 +149,8 @@ suiteFor(
       const statements = await meter.during(async () => {
         page = await listManagedOverviewCode({}, context());
       });
-      expect(statements).toHaveLength(1);
-      expect(page!.items).toHaveLength(48);
+      expect(statements).toHaveLength(2);
+      expect(page!.items).toHaveLength(50);
       expect(page!.nextCursor).toBeString();
       expect(page!.nextCursor).not.toContain(managed[49]!);
       expect(page!.partial).toBe(false);
@@ -136,7 +158,7 @@ suiteFor(
       expect(JSON.stringify(page)).not.toContain('private-2"');
       expect(JSON.stringify(page)).not.toContain('Secret 1"');
       expect(peak).toBeLessThanOrEqual(8);
-      expect((await listManagedOverviewCode({ cursor: page!.nextCursor! }, context())).items).toHaveLength(5);
+      expect((await listManagedOverviewCode({ cursor: page!.nextCursor! }, context())).items).toHaveLength(3);
       await expect(listManagedOverviewCode({ cursor: page!.nextCursor! }, context(other))).rejects.toThrow("cursor");
     } finally {
       await meter.close();
@@ -150,12 +172,58 @@ suiteFor(
       const page = await listManagedOverviewCode({}, context());
       expect(performance.now() - start).toBeLessThan(1100);
       expect(page.partial).toBe(true);
+      expect(page.nextCursor).toBeNull();
       expect(page.items.every((item) => item.owner.type !== "fixture1.item")).toBe(true);
-      const fast = managed.slice(0, 50).filter((_id, index) => index % 3 !== 1 && index !== 2);
+      const fast = managed
+        .map((id, index) => ({ id, index }))
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .slice(0, 50)
+        .filter(({ index }) => index % 3 !== 1 && index !== 2)
+        .map(({ id }) => id);
       expect(page.items.map((item) => item.codeId)).toEqual(fast);
       expect(inFlight).toBe(0);
     } finally {
       slow = false;
+    }
+  });
+
+  test("a person with no managed Code gets one empty result with ten or five hundred candidates", async () => {
+    await sql`UPDATE code.codes SET state='deleting' WHERE id=ANY(${sql.array(managed, "text")})`;
+    try {
+      for (const count of [10, 500]) {
+        await sql`INSERT INTO auth.service_accounts(name,kind,title,handle)
+          SELECT 'code:fixture0.item:hidden-'||g,'code','Fixture','code-'||lpad((10000+g)::text,10,'0') FROM generate_series(1,${count}) g`;
+        await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id)
+          SELECT 'c_h'||lpad(g::text,5,'0'),'resource','fixture0.item','hidden-'||g,'Hidden',sa.id
+          FROM generate_series(1,${count}) g JOIN auth.service_accounts sa ON sa.name='code:fixture0.item:hidden-'||g`;
+        expect(await listManagedOverviewCode({}, context(other))).toEqual({ items: [], nextCursor: null, partial: false });
+        await sql`DELETE FROM code.codes WHERE id LIKE 'c_h%'`;
+        await sql`DELETE FROM auth.service_accounts WHERE name LIKE 'code:fixture0.item:hidden-%'`;
+      }
+    } finally {
+      await sql`DELETE FROM code.codes WHERE id LIKE 'c_h%'`;
+      await sql`DELETE FROM auth.service_accounts WHERE name LIKE 'code:fixture0.item:hidden-%'`;
+      await sql`UPDATE code.codes SET state='draft' WHERE id=ANY(${sql.array(managed, "text")})`;
+    }
+  });
+
+  test("app-entry permission filters candidates before an owner reader sees them", async () => {
+    const app = {
+      id: "fixture2",
+      name: "Fixture",
+      icon: "ti ti-box",
+      description: "Fixture",
+      routes: [],
+      baseUrl: "http://fixture.invalid",
+    };
+    await appRegistry().upsert({ key: "apps/fixture2", value: { ...app, access: { kind: "roles", roles: ["admin"] } } });
+    owner.mockClear();
+    try {
+      const page = await listManagedOverviewCode({}, context());
+      expect(page.items.map((item) => item.codeId)).toEqual(managed.filter((_id, index) => index % 3 !== 2 && index !== 1).sort());
+      expect(owner.mock.calls.every(([owner]) => owner.kind !== "resource" || owner.ref.type !== "fixture2.item")).toBe(true);
+    } finally {
+      await appRegistry().upsert({ key: "apps/fixture2", value: { ...app, access: { kind: "signedIn" } } });
     }
   });
 
@@ -177,7 +245,9 @@ suiteFor(
     slow = true;
     try {
       const start = performance.now();
-      await expect(countOverviewRunDays({ codeIds: admitted, timeZone: "UTC" }, context())).rejects.toThrow();
+      await expect(countOverviewRunDays({ codeIds: admitted, timeZone: "Europe/Berlin" }, context())).rejects.toMatchObject({
+        status: 504,
+      });
       expect(performance.now() - start).toBeLessThan(1100);
       expect(inFlight).toBe(0);
     } finally {
@@ -217,10 +287,11 @@ suiteFor(
     } finally {
       await meter.close();
     }
-    await expect(countOverviewRunDays({ codeIds: personal, timeZone: "UTC" }, context(other))).rejects.toThrow("Code not found");
-    await expect(countOverviewRunDays({ codeIds: [...personal, "c_overflow"], timeZone: "UTC" }, context())).rejects.toThrow();
+    await expect(countOverviewRunDays({ codeIds: personal, timeZone: "Europe/Berlin" }, context(other))).rejects.toThrow("Code not found");
+    await expect(countOverviewRunDays({ codeIds: [...personal, "c_overflow"], timeZone: "Europe/Berlin" }, context())).rejects.toThrow();
     await expect(countOverviewRunDays({ codeIds: personal, timeZone: "Mars/Olympus" }, context())).rejects.toThrow("time zone");
-    expect(await countOverviewRunDays({ codeIds: [], timeZone: "UTC" }, context())).toEqual({ items: [] });
+    await expect(countOverviewRunDays({ codeIds: personal, timeZone: "+01:00" }, context())).rejects.toThrow("time zone");
+    expect(await countOverviewRunDays({ codeIds: [], timeZone: "Europe/Berlin" }, context())).toEqual({ items: [] });
   });
 
   test("query planner can use the existing history index and additive managed-candidate index", async () => {
@@ -245,9 +316,11 @@ suiteFor(
   test("direct reader shares use the same permission decision and revocation as ordinary Code reads", async () => {
     const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${other}::uuid,'read') RETURNING id`;
     await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${personal[0]!},${grant!.id}::uuid)`;
-    expect((await countOverviewRunDays({ codeIds: [personal[0]!], timeZone: "UTC" }, context(other))).items).toHaveLength(1);
+    expect((await countOverviewRunDays({ codeIds: [personal[0]!], timeZone: "Europe/Berlin" }, context(other))).items).toHaveLength(1);
     await sql`DELETE FROM code.shares WHERE access_id=${grant!.id}::uuid`;
-    await expect(countOverviewRunDays({ codeIds: [personal[0]!], timeZone: "UTC" }, context(other))).rejects.toThrow("Code not found");
+    await expect(countOverviewRunDays({ codeIds: [personal[0]!], timeZone: "Europe/Berlin" }, context(other))).rejects.toThrow(
+      "Code not found",
+    );
   });
 
   test("fifty seven-day summaries share C1's query and return the newest failure reason", async () => {
@@ -291,14 +364,54 @@ suiteFor(
           return routes.fetch(request);
         },
       };
-      expect((await codeOverview.managed({}, caller)).items).toHaveLength(48);
-      expect((await codeOverview.days({ codeIds: [personal[0]!], timeZone: "UTC" }, caller)).items).toHaveLength(1);
+      const page = await codeOverview.managed({}, caller);
+      expect(page.items).toHaveLength(50);
+      expect((await codeOverview.days({ codeIds: [personal[0]!], timeZone: "Europe/Berlin" }, caller)).items).toHaveLength(1);
+      await expect(codeOverview.managed({}, caller)).rejects.toMatchObject({ status: 429, code: "RATE_LIMITED", retryAfterMs: 1000 });
+      current = context(other).authority;
+      await expect(codeOverview.managed({ cursor: page.nextCursor! }, caller)).rejects.toMatchObject({ status: 400, code: "BAD_INPUT" });
+      current = context().authority;
       expect((await codeOverview.failures({ codeIds: [personal[0]!] }, caller)).items[0]!.failed).toBe(2);
       current = { ...current, credentialKind: "oauth", scopes: ["read"] };
-      expect((await codeOverview.days({ codeIds: [personal[0]!], timeZone: "UTC" }, caller)).items).toHaveLength(1);
+      expect((await codeOverview.days({ codeIds: [personal[0]!], timeZone: "Europe/Berlin" }, caller)).items).toHaveLength(1);
       current = { ...current, credentialKind: "invocation", scopes: ["read"] };
       await expect(codeOverview.managed({}, caller)).rejects.toThrow("unavailable");
     } finally {
+      role.mockRestore();
+      authority.mockRestore();
+    }
+  });
+
+  test("overview HTTP errors retain read status, retry metadata and safe wording", async () => {
+    let failure: Error = new CodeRequestError("code_request_timeout", 504);
+    const service = spyOn(overview, "countOverviewRunDays").mockImplementation(async () => {
+      throw failure;
+    });
+    const role = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
+    const authority = spyOn(auth, "getAuthority").mockReturnValue(context().authority);
+    try {
+      const routes = new Hono<AuthContext>().route("/api/code/overview", createCodeOverviewRoutes());
+      const caller = { transport: async (request: Request) => routes.fetch(request) };
+      const input = { codeIds: [personal[0]!], timeZone: "Europe/Berlin" };
+      for (const [error, status, code] of [
+        [new CodeRequestError("code_request_timeout", 504), 504, "code_request_timeout"],
+        [new access.CodeOwnerUnavailableError("fixture"), 503, "code_owner_unavailable"],
+        [Object.assign(new Error("private PG message"), { errno: "22023" }), 400, "BAD_INPUT"],
+        [new Error("private server message"), 500, "code_overview_failed"],
+      ] as const) {
+        failure = error;
+        const result = await codeOverview.days(input, caller).catch((error: unknown) => error);
+        expect(result).toBeInstanceOf(CodeOverviewError);
+        expect(result).toMatchObject({ status, code });
+        const response = await routes.request("/api/code/overview/days", { method: "POST", body: JSON.stringify(input) });
+        expect(response.status).toBe(status);
+        const body = await response.text();
+        expect(body).not.toContain("private");
+        expect(body).not.toContain("command");
+        expect(body).not.toContain("write");
+      }
+    } finally {
+      service.mockRestore();
       role.mockRestore();
       authority.mockRestore();
     }
@@ -309,9 +422,7 @@ suiteFor(
     // Identity keys use the database clock. Dated chart fixtures above stay frozen;
     // this transport benchmark has no time-dependent expected data.
     setSystemTime();
-    bindProcessApplicationId("core");
     const originalJwks = process.env.CLOUD_IDENTITY_JWKS_ORIGIN;
-    const runtime = await startProcessSync({ application: "core" });
     const servers: ReturnType<typeof Bun.serve>[] = [];
     const identity = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: createIdentityPublicRoutes().fetch });
     process.env.CLOUD_IDENTITY_JWKS_ORIGIN = identity.url.origin;
@@ -404,7 +515,7 @@ suiteFor(
       const denied = await listManagedOverviewCode({}, context());
       refused = "NOT_FOUND";
       const missing = await listManagedOverviewCode({}, context());
-      expect(denied.items).toHaveLength(49);
+      expect(denied.items).toHaveLength(50);
       expect(missing.items).toEqual(denied.items);
       expect(denied.partial).toBe(false);
       expect(missing.partial).toBe(false);
@@ -417,12 +528,10 @@ suiteFor(
     } finally {
       for (const server of servers) await server.stop(true);
       await identity.stop(true);
-      await runtime.stop();
       if (originalJwks === undefined) delete process.env.CLOUD_IDENTITY_JWKS_ORIGIN;
       else process.env.CLOUD_IDENTITY_JWKS_ORIGIN = originalJwks;
       clearIdentityKeyCachesForTest();
       clearInvocationVerifierCachesForTest();
-      clearProcessApplicationId();
       setSystemTime(fixed);
     }
   }, 30_000);

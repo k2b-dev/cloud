@@ -1,11 +1,17 @@
 import { CAPABILITY_MAX_REQUEST_BYTES, codeOverviewContracts } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, getLocale, jsonResponse, middleware } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, jsonResponse, middleware, ratelimit } from "@k2b/cloud/server";
+import { logger } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { z } from "zod";
-import { type CodeContext, CodeDataError } from "../code/access";
+import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codePerson } from "../code/access";
 import { countOverviewFailures, countOverviewRunDays, listManagedOverviewCode } from "../code/overview";
-import { codeAuthoringFailure } from "./code-authoring";
+import { CodeRequestError } from "../code/requests";
+
+// An 800-ms page may spend at most one owner-fan-out budget per person per
+// second: floor(1000/800)=1. The existing Valkey limiter bounds repeated loads.
+const managedRateLimit = ratelimit({ id: "code-overview-managed", limit: Math.floor(1000 / 800), windowSecs: 1 });
+const log = logger("core:code-overview");
 
 /** Root viewer transport, so Core can check independent owners without exchanging a capability invocation. */
 export function createCodeOverviewRoutes() {
@@ -30,6 +36,14 @@ export function createCodeOverviewRoutes() {
         try {
           const authority = auth.getAuthority(c);
           if (authority.credentialKind === "invocation") throw new CodeDataError("FORBIDDEN", "A top-level viewer credential is required.");
+          const person = codePerson({ authority });
+          if (name === "managed") {
+            const rate = await managedRateLimit.check(`user:${person.id}`);
+            if (rate.limited) {
+              c.header("Retry-After", String(Math.max(1, Math.ceil(rate.resetIn / 1000))));
+              return c.json({ code: "RATE_LIMITED", message: "Code overview is busy. Retry after the indicated delay." }, 429);
+            }
+          }
           const parsed = contract.input.safeParse(await c.req.json().catch(() => null));
           if (!parsed.success) throw new CodeDataError("BAD_INPUT", "Invalid Code overview input.");
           const result = await service(parsed.data, {
@@ -40,8 +54,19 @@ export function createCodeOverviewRoutes() {
           });
           return c.json(contract.data.parse(result));
         } catch (error) {
-          const failure = codeAuthoringFailure(error);
-          return c.json(failure.body, failure.status);
+          if (error instanceof Error && (("errno" in error && error.errno === "22023") || ("code" in error && error.code === "22023")))
+            return c.json({ code: "BAD_INPUT", message: "Use an IANA time zone supported by this installation." }, 400);
+          if (error instanceof CodeRequestError)
+            return c.json({ code: error.code, message: "Code overview timed out. Retry the read." }, error.status);
+          if (error instanceof CodeDataError)
+            return c.json(
+              { code: error.code, message: error.message },
+              error.code === "FORBIDDEN" ? 403 : error.code === "NOT_FOUND" ? 404 : 400,
+            );
+          if (error instanceof CodeOwnerUnavailableError)
+            return c.json({ code: "code_owner_unavailable", message: "Code overview is unavailable. Retry the read." }, 503);
+          log.error("Code overview read failed", { error: error instanceof Error ? error.message : "Unknown error" });
+          return c.json({ code: "code_overview_failed", message: "Code overview is unavailable. Retry the read." }, 500);
         }
       },
     );

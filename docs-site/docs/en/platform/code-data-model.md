@@ -188,26 +188,33 @@ const caller = {
 };
 const managed = await codeOverview.managed({}, caller);
 const codeIds = managed.items.map((item) => item.codeId);
-const days = await codeOverview.days({ codeIds, timeZone: "Europe/Berlin" }, caller);
+// timeZone is the person's resolved zone from Intl.supportedValuesOf("timeZone").
+const days = await codeOverview.days({ codeIds, timeZone }, caller);
 const failures = await codeOverview.failures({ codeIds }, caller);
 ```
 
-`managed` checks at most 50 resource-Code candidates per page. Core returns a
+`managed` fills a response with up to 50 admitted rows within 800 ms, reading
+candidates in batches of 50 after filtering for apps the person may use. Core returns a
 row only after the owner's canonical reader confirms Manage under this person.
 The result includes the Code title, owner reference and current owner title,
 state, pause reason, active version ID and latest run timestamp. Personal,
 application-owned and deleting Code are excluded. Explicit Code shares alone
 do not make an owner managed. Missing and refused owners both produce no row.
 
-Follow `nextCursor` until it is null, including after an empty page. The cursor
-is encrypted and bound to the person; it contains no readable hidden Code ID.
-There is no total or hidden-owner count. Owner reads run with concurrency 8,
+SSR loads only the first response. Offer a visible **Load more** action for
+`nextCursor`; never loop through all pages during SSR. An empty result has
+`nextCursor: null` and `partial: false`. The cursor is encrypted and bound to
+the person. It preserves Code ID order, not a snapshot: changes to Code or
+permissions are rechecked, and restarting the list includes earlier insertions.
+Owner reads run with concurrency at most 8 and at most 2 per provider,
 share a provider catalog and resource answer within this request, and stop at
 the overview's 800 ms budget. Each provider has reserved concurrency so a slow
 app cannot occupy every slot. Pages with more than eight providers divide the
-owner budget between provider waves. On a slow or unavailable provider, other admitted
-rows remain available and `partial` is true. Show a written notice beside the
-group and a retry that repeats the same page. Request cancellation still
+owner budget between provider waves. If a nonempty result is incomplete,
+`partial` is true and `nextCursor` is null, so unchecked candidates are not
+skipped. Show a written notice beside the group and a retry that repeats the
+same input cursor. All admitted healthy-provider rows from the candidate batch
+remain available. Request cancellation still
 cancels the read; it is not returned as a partial success.
 
 `days` and `failures` accept up to 50 Code IDs, using the same read permissions
@@ -216,7 +223,8 @@ Code. Every requested Code must be readable; otherwise the whole read fails.
 Their owner permission checks use the same request-local caches, concurrency
 limit and 800 ms budget. An unavailable owner fails the read so the host can
 show an error and retry, rather than returning incomplete run statistics.
-`days` returns 30 local calendar days through today for every Code, oldest first,
+`days` accepts only zones from `Intl.supportedValuesOf("timeZone")`; numeric
+offsets and POSIX strings are rejected as `BAD_INPUT`. It returns 30 local calendar days through today for every Code, oldest first,
 including zero days. Succeeded runs and failed or cancelled runs have separate
 counts; unfinished and skipped runs count as neither. `failures` counts failed
 or cancelled runs in the last seven rolling days and returns the newest
@@ -228,7 +236,12 @@ These are read-only POST routes at `/api/code/overview/managed`, `/days` and
 or child-Query callback. Core's existing root invocation path checks every
 owner with a target-bound invocation; owner apps never receive a person's
 cookie or reusable token. The one-child limit inside a capability invocation
-is unchanged. Failed HTTP reads reject and require visible retry feedback.
+is unchanged. The managed route allows one request per person per second,
+using the existing Valkey limiter. Overload returns 429 with `Retry-After`.
+`CodeOverviewError` from `@k2b/cloud/server` exposes `status`, `code` and optional
+`retryAfterMs`: restart a managed list after a cursor `BAD_INPUT` (400), wait
+before retrying a 429, and offer retry for unavailable or timed-out reads
+(503/504). Other failed HTTP reads also require visible recovery feedback.
 
 ### Read individual Code data
 
