@@ -168,6 +168,7 @@ import { resolveChatFileLink } from "./chat-file-link";
 import { revealChatDelivery } from "./chat-sidebar-layout";
 import { chatSidebarMessages } from "./chat-sidebar-messages";
 import { AssistantCodeDecisionEntry } from "./code-decision-deferred";
+import type { CodeListStatsMap, ManagedCodePage } from "./code-list-v4";
 import type { CodeOverviewPage } from "./code-overview";
 import { AssistantCodeVersionCard } from "./code-version-card-deferred";
 import { createCodeVersionCardStore } from "./code-version-card-store";
@@ -301,6 +302,10 @@ export type AssistantWorkspaceProps = {
     has: boolean;
     open: boolean;
     page?: CodeOverviewPage | null;
+    /** Beside the list's first page: Code of places the person manages (null when Core could not list it). */
+    managed?: ManagedCodePage | null;
+    /** Beside the list's first page: runs of 30 days and failures of seven of the person's own Code, by Code. */
+    stats?: CodeListStatsMap;
     /** One personal Code, at /app/assistant/code/<codeId>, rendered with the shared Code page. */
     detail?: CodePageData;
   };
