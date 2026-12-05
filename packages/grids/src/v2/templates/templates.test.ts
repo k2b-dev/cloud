@@ -7,6 +7,33 @@ import { templatesSuite } from "./templates.suite";
 
 templatesSuite(new MemoryHost());
 
+test("appointment examples fill a working week with at most two concurrent bookings", () => {
+  const template = baseTemplate("termine", "de")!;
+  expect(template.examples.filter((example) => example.table === "ressourcen")).toHaveLength(4);
+  const bookings = template.examples
+    .filter((example) => example.table === "buchungen")
+    .map(({ values }) => {
+      if (typeof values.beginn !== "string" || typeof values.ende !== "string") throw new Error("Example booking needs times");
+      return { start: values.beginn, end: values.ende, kind: values.art };
+    });
+  expect(bookings).toHaveLength(10);
+  expect([...new Set(bookings.map((booking) => booking.start.slice(0, 10)))]).toEqual([
+    "2026-11-30",
+    "2026-12-01",
+    "2026-12-02",
+    "2026-12-03",
+    "2026-12-04",
+  ]);
+  expect(new Set(bookings.map((booking) => booking.kind)).size).toBe(4);
+  for (const booking of bookings) {
+    expect(booking.end.slice(0, 10)).toBe(booking.start.slice(0, 10));
+    // The fixed example week is UTC+1 in Europe/Berlin: 07:00–16:00 UTC is 08:00–17:00 local.
+    expect(booking.start.slice(11) >= "07:00:00Z").toBe(true);
+    expect(booking.end.slice(11) <= "16:00:00Z").toBe(true);
+    expect(bookings.filter((other) => other.start <= booking.start && other.end > booking.start).length).toBeLessThanOrEqual(2);
+  }
+});
+
 test("the template picker bundles for browsers without the installation engine or example records", async () => {
   const bundle = await Bun.build({ entrypoints: [import.meta.dir + "/summaries.ts"], target: "browser" });
   expect(bundle.success).toBe(true);

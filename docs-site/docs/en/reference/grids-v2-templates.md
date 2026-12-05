@@ -84,16 +84,20 @@ The template installs no Gantt page, Code or automation.
 
 `termine` creates Resources and Bookings. A resource has a name and optional
 description. A booking has a required resource, begin and end with time, a
-purpose and an optional person. The no-overlap rule requires the end to be
-after the begin and rejects overlapping bookings for the same resource.
+purpose, a kind and an optional person. Kinds are Meeting, Workshop, Maintenance
+and External, with their own option colors. The no-overlap rule requires the end
+to be after the begin and rejects overlapping bookings for the same resource.
 A booking may begin at the preceding booking's end. Different resources can
 be booked at the same time.
 
 The saved views are a weekly booking calendar and a booking table. Calendar
-entries use the purpose as their title and show the resource beneath it.
-The base has a cyan calendar sign. Optional examples contain two rooms and
-four bookings with fixed December 2026 dates, including adjacent bookings
-and simultaneous bookings on different resources. Example people are empty.
+entries use the purpose as their title, show the resource beneath it, and take
+their color and legend from the kind. The table includes the Kind column.
+The base has a cyan calendar sign. Optional examples contain a meeting room,
+workshop, van and projector, with ten bookings from Monday 30 November to Friday
+4 December 2026, between 08:00 and 17:00 in Europe/Berlin. At most two examples
+run at the same time. Example people are empty. These fixed examples are not
+shifted to the current week when a base is created later.
 The template installs no booking Code page, automation or extra access grant.
 
 ## Declare and describe a template
