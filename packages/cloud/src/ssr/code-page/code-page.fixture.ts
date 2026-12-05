@@ -13,6 +13,7 @@ import type {
   CodePageVersion,
   CodePageWords,
 } from "./data";
+import { linkedRoutes } from "./launch";
 import { sourceTabFixture } from "./source-tab.fixture";
 
 /**
@@ -500,7 +501,9 @@ const ready = (overrides: Partial<CodePageReady> = {}, words: Partial<CodePageWo
     },
     ...overrides,
   };
-  return base;
+  // As the loader projects them for a signed-in member; a state may set its own.
+  if ("routeLinks" in overrides || !base.automations) return base;
+  return { ...base, routeLinks: { base: `/code/${base.code.id}`, items: linkedRoutes(base.code.id, base.automations) } };
 };
 /** Version 5 is ready and still off: the approval card above the situation, its new trigger marked. */
 const withProposal = (status: CodePageVersion["status"], extra: Partial<CodePageVersion> = {}): Partial<CodePageReady> => {

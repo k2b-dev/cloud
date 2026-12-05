@@ -508,6 +508,12 @@ export type CodePageReady = {
   sourceTab?: CodeSourceTabInitial | null;
   /** Only on the runs tab: runs per local day for its chart, oldest first; null when Core could not count them. */
   runDays?: CodePageRunDay[] | null;
+  /**
+   * Only on the overview and the routes tab: the route URLs this viewer may be given, one per route of the running
+   * version (pages also open through their `pageLink`), and the routes' base. Null when the page-link selection
+   * (`canDescribeCodePages`) gives this viewer no route URLs.
+   */
+  routeLinks?: { base: string; items: { entrypoint: string; href: string }[] } | null;
   /** How many files the running version has; null without one or when its metadata could not be read. */
   fileCount?: number | null;
   /**
