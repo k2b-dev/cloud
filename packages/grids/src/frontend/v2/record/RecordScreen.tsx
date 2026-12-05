@@ -527,7 +527,14 @@ export default function RecordScreen(props: RecordScreenProps) {
   const reread = () => {
     if (!draft.dirty()) void refreshCurrentPath();
   };
-  const save = async () => {
+  /**
+   * One write at a time: the bar and the phone's foot both save, and a second press while the first write runs waits
+   * for it instead of writing again (a new record would otherwise be created twice). What changed meanwhile stays in
+   * the draft for the next save.
+   */
+  let writing: ReturnType<typeof write> | undefined;
+  const save = () => (writing ??= write().finally(() => (writing = undefined)));
+  const write = async () => {
     const current = prepare();
     if (!current) return false;
     try {

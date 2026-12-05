@@ -295,6 +295,20 @@ test("the form's reset puts back the value the select began with, shown and sent
   });
 });
 
+test("a required select with several values stays valid through the form's reset before anyone opens it", async () => {
+  await withPage(async (page) => {
+    // the single selects carry their name on this input; the one with several values sends its entries instead
+    const holds = page.locator('#form input[data-slot="select-form-input"]:not([name])');
+    const sentAll = () => page.locator("#form").evaluate((form: HTMLFormElement) => new FormData(form).getAll("pflicht"));
+    expect(await live(page, "Pflicht")).toBe(false);
+    expect(await holds.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(true);
+    await page.locator("#form").evaluate((form: HTMLFormElement) => form.reset());
+    expect(await holds.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(true);
+    expect(await trigger(page, "Pflicht").innerText()).toBe("USt, PDF");
+    expect(await sentAll()).toEqual(["pdf", "ust"]);
+  }, held().route);
+});
+
 // (6) A behaviour that cannot load leaves a visible state and no unhandled error; the next press asks again.
 test("a behaviour that cannot load says so on the field, and the next press asks for it again", async () => {
   let requests = 0;

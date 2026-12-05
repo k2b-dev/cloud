@@ -436,6 +436,41 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("on the phone the foot and the bar save one new record: a second press while the first write runs makes no second", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding = false;
+    const { context, tab, errors } = await openV2(phone, `${TABLE}/neu`, (tab) =>
+      serveWerkstatt(tab, own.engine, calls, async () => {
+        if (holding) await held;
+      }),
+    );
+    try {
+      await tab.locator("#gv-f-datum").fill("01.12.2026");
+      await tab.locator("#gv-f-datum").press("Tab");
+      await tab.locator('[data-gv-field="kunde"] button').first().click();
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      holding = true;
+      await tab.locator('[data-slot="foot"]').getByRole("button", { name: "Speichern" }).click();
+      await tab.waitForFunction(() => document.querySelector('[data-slot="foot"] [aria-busy="true"]') !== null);
+      // the write is held at the server; the bar's own Speichern is pressed meanwhile
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      holding = false;
+      release();
+      await tab.waitForURL(/\/rechnungen\/\d+$/);
+      await tab.getByRole("heading", { level: 1, name: "Haus Bergmann" }).waitFor();
+      expect(calls.map((call) => call.method)).toEqual(["POST"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a new record follows the base once it is stored: a change of someone else reads the record again", async () => {
     const own = await werkstattEngine();
     const calls: Calls = [];

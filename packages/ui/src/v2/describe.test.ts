@@ -229,6 +229,17 @@ describe("describeV2", () => {
     expect(outline(line + head("Finalisieren") + foot("Finalisieren"))).not.toContain("primary buttons");
     // another action in the foot is a second primary
     expect(outline(head("Finalisieren") + foot("Senden"))).toContain('- 2 primary buttons ("Finalisieren", "Senden")');
+    // one head button has one twin: a second foot primary of the same words still counts
+    const twoFeet = outline(head("Finalisieren") + foot("Finalisieren") + foot("Finalisieren"));
+    expect(twoFeet).toContain('- 2 primary buttons ("Finalisieren", "Finalisieren")');
+    // the whole label decides, not its shortened start
+    const long = (kind: string) => `Abrechnung finalisieren: ${kind}`;
+    expect(outline(head(long("Rechnung")) + foot(long("Gutschrift")))).toContain("- 2 primary buttons");
+    expect(outline(head(long("Rechnung")) + foot(long("Rechnung")))).not.toContain("primary buttons");
+    // a foot in another pane is no twin of this head
+    const pane = (inner: string) => `<section class="k2-pane" data-k2-part="Pane">${inner}</section>`;
+    expect(outline(pane(head("Finalisieren")) + pane(foot("Finalisieren")))).toContain("- 2 primary buttons");
+    expect(outline(pane(head("Finalisieren") + foot("Finalisieren")))).not.toContain("primary buttons");
   });
 
   test("counts the primary action per surface: an open dialog has its own beside the page's", () => {

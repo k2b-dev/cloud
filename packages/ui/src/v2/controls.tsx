@@ -858,7 +858,9 @@ export const Select = (incoming: SelectProps) => {
             name={props.multiple ? undefined : (props.name ?? field?.name)}
             ref={(element) => {
               input = element;
-              element.defaultValue = props.multiple ? "" : (props.value ?? "");
+              // with several values the entries carry the form's data; this input only holds whether any is chosen, so
+              // a reset keeps the choice the label and the entries still show
+              element.defaultValue = props.multiple ? selectValues(props).join(",") : (props.value ?? "");
             }}
             value={props.multiple ? selectValues(props).join(",") : (props.value ?? "")}
             required={field?.required}

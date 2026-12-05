@@ -36,7 +36,7 @@ render(
             ]}
           />
         </Field>
-        <Field label="Pflicht" name="pflicht">
+        <Field label="Pflicht" name="pflicht" required>
           <Select
             multiple
             placeholder="Feld wählen"
