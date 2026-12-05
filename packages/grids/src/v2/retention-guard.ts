@@ -56,19 +56,18 @@ export const retentionBackupHoldGuard: PurgeGuard = async (target, { tx, caller 
  * Permanent deletion of a trashed base, under the purge's base lock after its Manage check. It removes every object and
  * table incarnation, so any active Hold of the base blocks it. Each set period of an incarnation the inventory still
  * holds, in the base or a backup, must have run since the base's deletion; null keeps that table's content. A table
- * without a policy does not hold the base back. An incomplete inventory refuses.
+ * without a policy does not hold the base back. An incomplete inventory refuses. Policies outlive their tables, so
+ * they are read per bounded inventory page, never all of a base's history at once.
  */
 export const retentionBasePurgeGuard: PurgeGuard = async (target, { tx, caller }) => {
   if (target.kind !== "base" || !("deletion" in target) || !caller || !Stamp.safeParse(target.deletion.deletedAt).success)
     return unavailable();
-  const [state] = await tx<{ held: boolean; policies: { table_id: string; minimum_days: number | null }[] }[]>`SELECT
+  const [state] = await tx<{ held: boolean; policies: boolean }[]>`SELECT
     EXISTS (SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid AND released_at IS NULL) AS held,
-    coalesce((SELECT jsonb_agg(jsonb_build_object('table_id', table_id, 'minimum_days', minimum_days))
-      FROM grids.v2_retention_policies WHERE base_id=${target.baseId}::uuid), '[]'::jsonb) AS policies`;
+    EXISTS (SELECT 1 FROM grids.v2_retention_policies WHERE base_id=${target.baseId}::uuid) AS policies`;
   if (!state) return unavailable();
   if (state.held) return fail({ code: "PURGE_HELD", message: "A preservation hold prevents permanently deleting this base.", status: 409 });
-  if (!state.policies.length) return ok();
-  const policies = new Map(state.policies.map((policy) => [policy.table_id.toLowerCase(), policy.minimum_days]));
+  if (!state.policies) return ok();
   let longest = 0;
   let after: string | undefined;
   do {
@@ -79,17 +78,19 @@ export const retentionBasePurgeGuard: PurgeGuard = async (target, { tx, caller }
       do {
         const tables = await object.tables({ after: tableAfter });
         if (!tables.complete) return unavailable();
-        for (const table of tables.entries) {
-          const id = table.id.toLowerCase();
-          if (!policies.has(id)) continue;
-          const days = policies.get(id);
-          if (days === null)
+        if (tables.entries.length) {
+          const ids = tables.entries.map((table) => table.id.toLowerCase());
+          const [page] = await tx<{ disabled: boolean; longest: number | null }[]>`SELECT
+            coalesce(bool_or(minimum_days IS NULL), false) AS disabled, max(minimum_days) AS longest
+            FROM grids.v2_retention_policies WHERE base_id=${target.baseId}::uuid AND table_id=ANY(${ids}::uuid[])`;
+          if (!page) return unavailable();
+          if (page.disabled)
             return fail({
               code: "RETENTION_POLICY_REQUIRED",
               message: "A table of this base keeps its records without a retention period that permits destruction.",
               status: 409,
             });
-          longest = Math.max(longest, days ?? 0);
+          longest = Math.max(longest, page.longest ?? 0);
         }
         tableAfter = tables.next ?? undefined;
       } while (tableAfter);

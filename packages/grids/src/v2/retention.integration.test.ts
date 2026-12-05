@@ -683,31 +683,93 @@ describe("Grids v2 retention foundations", () => {
     },
   );
 
-  retentionTest(
-    "a removed table's period still holds the base while a backup keeps its content, and a disabled period keeps it for good",
-    async () => {
-      installRetentionGuards();
+  /**
+   * A base whose "loans" table only a kept backup still holds: the table came after the newest backup, and a restore of
+   * that backup made it the active base, while the generation with "loans" became the kept backup.
+   */
+  const loansOnlyInBackup = async (minimumDays: number | null) => {
+    const id = await fixture();
+    expect((await removeTable(id, "third", { version: 2 }, caller)).ok).toBe(true);
+    expect((await addTable(id, { version: 3, name: "loans" }, caller)).ok).toBe(true);
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const loans = await activeTableIdentity(opened.data.store, "loans");
+    expect((await setRetentionPolicy(id, "loans", { tableId: loans, revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+    if (minimumDays !== 30)
+      expect((await setRetentionPolicy(id, "loans", { tableId: loans, revision: 1, minimumDays }, caller)).ok).toBe(true);
+    expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({ ok: true });
+    const restored = await openBase(id, caller, "admin");
+    if (!restored.ok) throw new Error(restored.error.message);
+    // the active base's own catalog, with its removed tables too, no longer knows the incarnation
+    expect((await tableLifetimes(restored.data.store)).entries.map((table) => table.id)).not.toContain(loans);
+    return id;
+  };
+
+  retentionTest("a period of a table that only a kept backup holds keeps the base until it has run", async () => {
+    installRetentionGuards();
+    try {
+      const id = await loansOnlyInBackup(30);
+      const { input, deletedAt } = await trashBase(id);
+      setSystemTime(new Date(deletedAt + 30 * 86_400_000 - 1));
+      expect(await purgeBase(id, input, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING", status: 409 } });
+      setSystemTime(new Date(deletedAt + 30 * 86_400_000));
+      expect((await purgeBase(id, input, caller)).ok).toBe(true);
+      expect(await getTrashedBase(id, caller)).toMatchObject({ ok: false, error: { status: 404 } });
+    } finally {
+      unbind();
+      setSystemTime();
+    }
+  });
+
+  retentionTest("a disabled period of a table that only a kept backup holds keeps the base for good", async () => {
+    installRetentionGuards();
+    try {
+      const id = await loansOnlyInBackup(null);
+      const { input } = await trashBase(id);
+      expect(await purgeBase(id, input, caller)).toMatchObject({
+        ok: false,
+        error: { code: "RETENTION_POLICY_REQUIRED", status: 409 },
+      });
+    } finally {
+      unbind();
+    }
+  });
+
+  retentionTest("an inventory that fails or is incomplete refuses with 503 and starts no purge", async () => {
+    installRetentionGuards();
+    const started = async (id: string) =>
+      (await sql<{ started: Date | null }[]>`SELECT purge_started_at AS started FROM grids.v2_bases WHERE id=${id}::uuid`)[0]?.started;
+    try {
+      const id = await fixture();
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      const failing = await trashBase(id);
+      const offline = spyOn(PlatformHost.prototype, "contents").mockRejectedValueOnce(new GridsDbError("Storage offline", "unavailable"));
       try {
-        const kept = await fixture();
-        expect((await setPolicy(kept, "third", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
-        // the removal's backup keeps the table's records
-        expect((await removeTable(kept, "third", { version: 2 }, caller)).ok).toBe(true);
-        const removed = await trashBase(kept);
-        expect(await purgeBase(kept, removed.input, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING" } });
-        const disabled = await fixture();
-        expect((await setPolicy(disabled, "other", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
-        expect((await setPolicy(disabled, "other", { revision: 1, minimumDays: null }, caller)).ok).toBe(true);
-        const off = await trashBase(disabled);
-        expect(await purgeBase(disabled, off.input, caller)).toMatchObject({
+        expect(await purgeBase(id, failing.input, caller)).toMatchObject({
           ok: false,
-          error: { code: "RETENTION_POLICY_REQUIRED", status: 409 },
+          error: { code: "PURGE_GUARD_UNAVAILABLE", status: 503 },
         });
       } finally {
-        unbind();
-        setSystemTime();
+        offline.mockRestore();
       }
-    },
-  );
+      expect(await started(id)).toBeNull();
+      expect((await restoreTrashedBase(id, failing.input, caller)).ok).toBe(true);
+      // a base whose incarnation catalog is only partly attributed cannot say which periods apply
+      const opened = await openBase(id, caller, "admin");
+      if (!opened.ok) throw new Error(opened.error.message);
+      await opened.data.store.transaction([{ sql: "UPDATE grids_meta SET value='0' WHERE key='table_lifetimes'" }]);
+      const partial = await trashBase(id);
+      setSystemTime(new Date(partial.deletedAt + 2 * 86_400_000));
+      expect(await purgeBase(id, partial.input, caller)).toMatchObject({
+        ok: false,
+        error: { code: "PURGE_GUARD_UNAVAILABLE", status: 503 },
+      });
+      expect(await started(id)).toBeNull();
+    } finally {
+      unbind();
+      setSystemTime();
+    }
+  });
 
   retentionTest("a base without holds or periods is deleted at once, decided in one statement without an inventory", async () => {
     installRetentionGuards();

@@ -175,11 +175,13 @@ UUIDs, so a Hold on another table does not block the change.
 
 The runtime also installs `retentionBaseGuard` through `installPurgeGuard`.
 Permanent deletion of a trashed base takes `retentionBasePurgeGuard`: one
-statement reads active Holds and the base's policies, and any active Hold refuses.
-Only when policies exist does it walk the content inventory of the base and its
-backups. Each listed incarnation with a policy must have passed its period since
-the base's deletion stamp, and a disabled period refuses. An incomplete
-inventory refuses with `PURGE_GUARD_UNAVAILABLE` (503). Backup operations take
+statement reads whether the base has active Holds and any policy, and any active
+Hold refuses. Only when policies exist does it walk the content inventory of the
+base and its backups, reading the policies of each bounded page of incarnations
+by their UUIDs, since policies outlive their tables. Each listed incarnation with
+a policy must have passed its period since the base's deletion stamp, and a
+disabled period refuses. An incomplete or failing inventory refuses with
+`PURGE_GUARD_UNAVAILABLE` (503) before any purge intent. Backup operations take
 `retentionBackupHoldGuard`.
 Holds cover restore and backup cleanup under the same base lock and transaction
 as Hold changes. An active base or table Hold refuses restoring the whole base.
