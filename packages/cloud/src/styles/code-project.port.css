@@ -535,7 +535,7 @@
 .cp-ov .cp-sec p {
   margin-top: 8px;
 }
-.cp-more {
+.cp-all {
   margin-left: auto;
   display: inline-flex;
   gap: 4px;
@@ -545,7 +545,7 @@
   font-weight: 500;
   white-space: nowrap;
 }
-.cp-more:hover {
+.cp-all:hover {
   color: var(--k2-n950);
 }
 .cp-ov .cp-prose {

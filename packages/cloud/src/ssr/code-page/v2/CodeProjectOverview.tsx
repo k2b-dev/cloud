@@ -79,7 +79,7 @@ export function CodeProjectOverview(props: {
               {(label) => <span class="cp-c">{label()}</span>}
             </Show>
             <Show when={editor()}>
-              <a class="cp-more" href={withQuery(props.data.href, { tab: "code" })}>
+              <a class="cp-all" href={withQuery(props.data.href, { tab: "code" })}>
                 {v().allFiles}
                 <span aria-hidden="true">›</span>
               </a>
@@ -92,7 +92,7 @@ export function CodeProjectOverview(props: {
             <h2>
               {v().pagesHead}
               <span class="cp-c">{pages().length}</span>
-              <a class="cp-more" href={withQuery(props.data.href, { tab: "routes" })}>
+              <a class="cp-all" href={withQuery(props.data.href, { tab: "routes" })}>
                 {v().allRoutes({ count: routes().length })}
                 <span aria-hidden="true">›</span>
               </a>
@@ -201,7 +201,7 @@ export function CodeProjectOverview(props: {
         <section class="cp-sec">
           <h2>
             {v().recentTitle}
-            <a class="cp-more" href={withQuery(props.data.href, { tab: "runs" })}>
+            <a class="cp-all" href={withQuery(props.data.href, { tab: "runs" })}>
               {v().allRuns}
               <span aria-hidden="true">›</span>
             </a>
@@ -244,7 +244,7 @@ export function CodeProjectOverview(props: {
           <h2>
             {v().runsAsTitle}
             <Show when={editor()}>
-              <a class="cp-more" href={withQuery(props.data.href, { tab: "rights" })}>
+              <a class="cp-all" href={withQuery(props.data.href, { tab: "rights" })}>
                 {v().tabRights}
                 <span aria-hidden="true">›</span>
               </a>

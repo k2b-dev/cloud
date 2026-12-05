@@ -1845,7 +1845,8 @@ describe("Assistant on v2", () => {
   for (const view of [phone, narrow, wide, large])
     for (const tab of ["overview", "runs", "code", "versions"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
-        const address = tab === "overview" ? "/app/assistant/code/c_woche1" : `/app/assistant/code/c_woche1?tab=${tab}`;
+        // The overview shows a Code with a page, two automations and a database, so pages, last runs and quota all stand.
+        const address = tab === "overview" ? "/app/assistant/code/c_woche1?state=with-pages" : `/app/assistant/code/c_woche1?tab=${tab}`;
         const { context, page, errors, unanswered } = await open(view, address, { open: false });
         try {
           // Ported from mockup code-projekte v21 `#detail`, `#runs`, `#files` (head from code-ueberall v4): the tinted head, its facts and the tabs.
@@ -1881,6 +1882,15 @@ describe("Assistant on v2", () => {
               }),
             );
             expect(crowded).toEqual([]);
+            // "Alle … ›" ends on the section's content edge, as the mockup's `.more` does (no style of another part on it).
+            const offEdge = await pane.locator(".cp-sec h2 .cp-all").evaluateAll((links) =>
+              links.flatMap((link) => {
+                const section = link.closest<HTMLElement>(".cp-sec")!;
+                const edge = section.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(section).paddingRight);
+                return Math.abs(link.getBoundingClientRect().right - edge) > 1 ? [link.textContent ?? ""] : [];
+              }),
+            );
+            expect(offEdge).toEqual([]);
           }
           if (tab === "runs") {
             // The list and the chosen run each scroll in themselves; the page itself does not scroll.
