@@ -796,7 +796,8 @@ export const aiCapabilities = defineCapabilities({
     },
     "code.owner.pages": {
       title: "List an owner's Code pages",
-      description: "Read bounded member-page navigation for one resource's active Code with the caller's current Code rights.",
+      description:
+        "Read bounded member-page navigation (titles and paths) for one resource's active Code when the caller may read the resource.",
       ...codeOwnerPages,
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => readCodeOwnerPages(input, ctx)),
