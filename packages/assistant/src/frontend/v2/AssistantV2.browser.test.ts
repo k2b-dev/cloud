@@ -1916,7 +1916,16 @@ describe("Assistant on v2", () => {
           // The chosen run beside the list: its automation, then what happened, its calls and its log.
           await pane.getByRole("heading", { level: 2, name: "Offene Angebote prüfen" }).waitFor();
           expect(await pane.locator(".cp-rdet h3").allTextContents()).toEqual(["Was passiert ist", "Aufrufe2", "Log"]);
-        } else expect(await pane.locator(".cp-rdet").isVisible()).toBe(false);
+        } else {
+          await pane.locator(".cp-rdet").waitFor({ state: "hidden" });
+          // Today's failed run opened by its address: the phone's second screen (mockup v4 after a tap on the row).
+          await page.goto(`${ORIGIN}/app/assistant/code/c_woche1?tab=runs&runs=usual&pick=failed&run=today`);
+          await page.waitForSelector('body[data-ready="true"]');
+          await pane.getByRole("heading", { level: 2, name: "Offene Angebote prüfen" }).waitFor();
+          await settled(page);
+          await shoot(page, "390-code-runs-v4-run");
+          expect(await pane.locator(".cp-call").count()).toBe(2);
+        }
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
@@ -1932,8 +1941,7 @@ describe("Assistant on v2", () => {
       await pane.locator(".cp-rr").first().click();
       await page.waitForURL(/[?&]run=/);
       await pane.locator(".cp-rdet h2").waitFor();
-      await shoot(page, "390-code-runs-v4-run");
-      expect(await pane.locator(".cp-rlist").isVisible()).toBe(false);
+      await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
       await pane.locator(".cp-back").click();
       await page.waitForURL((url) => !url.searchParams.has("run"));
       await pane.locator(".cp-rr").first().waitFor();
