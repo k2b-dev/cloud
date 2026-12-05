@@ -5,6 +5,7 @@ import type { LiveViewer } from "@k2b/cloud/events";
 import { createAppEventTestHarness, createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
+import { get as settingsGet } from "@k2b/cloud/services/settings";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -194,6 +195,38 @@ describe("Grids v2 base directory", () => {
     }
   });
 
+  baseTest(
+    "appointment examples use the creation clock and creator zone, with the app zone as fallback",
+    async () => {
+      const previous = await settingsGet<string>("app.timezone");
+      const now = "2027-07-11T22:30:00.000Z";
+      await writeKey("app.timezone", "Pacific/Auckland");
+      await invalidateSettingsCache(["app.timezone"]);
+      try {
+        for (const fixture of [
+          { timeZone: "Europe/Berlin", start: "2027-07-12T07:00:00Z" },
+          { timeZone: "America/New_York", start: "2027-07-05T13:00:00Z" },
+          { timeZone: undefined, start: "2027-07-11T21:00:00Z" },
+        ]) {
+          const made = await createBase(
+            { name: "Appointment creation week", template: "termine", examples: true },
+            { ...anna.caller, timeZone: fixture.timeZone },
+            { clock: () => now },
+          );
+          if (!made.ok) throw new Error(made.error.message);
+          created.push(made.data.id);
+          const engine = await openEngine(made.data.id);
+          if (!engine.ok) throw new Error(engine.error.message);
+          expect(await engine.data.get("buchungen", 1)).toMatchObject({ beginn: fixture.start, created_at: now });
+        }
+      } finally {
+        await writeKey("app.timezone", previous);
+        await invalidateSettingsCache(["app.timezone"]);
+      }
+    },
+    30_000,
+  );
+
   baseTest.each([
     [false, 36],
     [true, 37],
@@ -343,7 +376,8 @@ describe("Grids v2 base directory", () => {
         const specification = await generateSpecs(v2Router);
         const requestBody = specification.paths?.["/api/grids/v2/bases"]?.post?.requestBody;
         expect(JSON.stringify(requestBody)).toContain(`"enum":${JSON.stringify(templateSummaries("en").map((t) => t.id))}`);
-        expect((await call({ name: "Unavailable template", template: "unknown-template" })).status).toBe(400);
+        for (const template of ["unknown-template", "crm"])
+          expect((await call({ name: "Unavailable template", template })).status).toBe(400);
         expect(await sql`SELECT id FROM grids.v2_bases WHERE name = 'Unavailable template'`).toHaveLength(0);
         const response = await call({ name: "Invoices from HTTP", template: "rechnungen", examples: false });
         expect(response.status).toBe(200);

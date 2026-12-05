@@ -34,7 +34,7 @@ for (const viewport of [wide, phone])
     test(`the installed appointment ${kind} shows purposes, resources and times (${viewport.name})`, async () => {
       const template = appointmentsTemplate("de");
       const engine = await GridsBase.create(new MemoryHost(), "termine", template.schema, () => FIXTURE_NOW);
-      await installTemplate(engine, { id: "account:template-creator" }, template, true);
+      await installTemplate(engine, { id: "account:template-creator" }, template, true, { now: FIXTURE_NOW, timeZone: "Europe/Berlin" });
       const table = engine.table("buchungen");
       const shown = viewTable(table, engine.schema.tables, 1, true);
       const displayRows = await engine.store.query("SELECT value FROM grids_meta WHERE key = ?", ["display:buchungen"]);

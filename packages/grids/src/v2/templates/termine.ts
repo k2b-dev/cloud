@@ -81,22 +81,22 @@ export function appointmentsTemplate(locale: string): BaseTemplate {
         ["van", t.exampleResource3, t.exampleDescription3],
         ["projector", t.exampleResource4, t.exampleDescription4],
       ].map(([key, name, beschreibung]) => ({ key: key!, table: "ressourcen", values: { name: name!, beschreibung: beschreibung! } })),
-      // Fixed examples for the initially shown week in the frozen browser clock (Europe/Berlin, UTC+1).
+      // Monday to Friday of the creation week, in the creator's local time.
       ...[
-        ["room1", "2026-11-30T08:00:00Z", "2026-11-30T09:30:00Z", t.examplePurpose1, t.meeting],
-        ["room2", "2026-11-30T10:00:00Z", "2026-11-30T12:00:00Z", t.examplePurpose2, t.workshop],
-        ["van", "2026-12-01T07:00:00Z", "2026-12-01T09:00:00Z", t.examplePurpose3, t.external],
-        ["projector", "2026-12-01T09:30:00Z", "2026-12-01T11:00:00Z", t.examplePurpose4, t.meeting],
-        ["room2", "2026-12-02T08:00:00Z", "2026-12-02T10:00:00Z", t.examplePurpose5, t.maintenance],
-        ["room1", "2026-12-02T13:00:00Z", "2026-12-02T15:00:00Z", t.examplePurpose6, t.meeting],
-        ["room1", "2026-12-03T07:30:00Z", "2026-12-03T09:00:00Z", t.examplePurpose7, t.meeting],
-        ["van", "2026-12-03T12:00:00Z", "2026-12-03T14:00:00Z", t.examplePurpose8, t.external],
-        ["room2", "2026-12-04T08:00:00Z", "2026-12-04T09:30:00Z", t.examplePurpose9, t.workshop],
-        ["room1", "2026-12-04T08:00:00Z", "2026-12-04T09:30:00Z", t.examplePurpose10, t.meeting],
-      ].map(([resource, beginn, ende, zweck, art], index) => ({
+        { resource: "room1", day: 0, from: "09:00", to: "10:30", purpose: t.examplePurpose1, kind: t.meeting },
+        { resource: "room2", day: 0, from: "11:00", to: "13:00", purpose: t.examplePurpose2, kind: t.workshop },
+        { resource: "van", day: 1, from: "08:00", to: "10:00", purpose: t.examplePurpose3, kind: t.external },
+        { resource: "projector", day: 1, from: "10:30", to: "12:00", purpose: t.examplePurpose4, kind: t.meeting },
+        { resource: "room2", day: 2, from: "09:00", to: "11:00", purpose: t.examplePurpose5, kind: t.maintenance },
+        { resource: "room1", day: 2, from: "14:00", to: "16:00", purpose: t.examplePurpose6, kind: t.meeting },
+        { resource: "room1", day: 3, from: "08:30", to: "10:00", purpose: t.examplePurpose7, kind: t.meeting },
+        { resource: "van", day: 3, from: "13:00", to: "15:00", purpose: t.examplePurpose8, kind: t.external },
+        { resource: "room2", day: 4, from: "09:00", to: "10:30", purpose: t.examplePurpose9, kind: t.workshop },
+        { resource: "room1", day: 4, from: "09:00", to: "10:30", purpose: t.examplePurpose10, kind: t.meeting },
+      ].map(({ resource, day, from, to, purpose, kind }, index) => ({
         key: `booking${index + 1}`,
         table: "buchungen",
-        values: { ressource: { record: resource! }, beginn: beginn!, ende: ende!, zweck: zweck!, art: art! },
+        values: { ressource: { record: resource }, beginn: { day, time: from }, ende: { day, time: to }, zweck: purpose, art: kind },
       })),
     ],
   };

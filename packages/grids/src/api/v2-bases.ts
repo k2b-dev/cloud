@@ -3,6 +3,7 @@ import {
   type AuthContext,
   auth,
   getLocale,
+  getTimeZone,
   jsonResponse,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   respond,
@@ -137,7 +138,7 @@ const v2BasesApi = new Hono<AuthContext>()
           c,
           await createBase(
             input,
-            { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+            { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c), timeZone: getTimeZone(c) },
             { signal: c.req.raw.signal },
           ),
         );

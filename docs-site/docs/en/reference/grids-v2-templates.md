@@ -101,22 +101,24 @@ The template installs no Gantt page, Code or automation.
 ## Appointment planning template
 
 `termine` creates Resources and Bookings. A resource has a name and optional
-description. A booking has a required resource, begin and end with time, a
-purpose, a kind and an optional person. Kinds are Meeting, Workshop, Maintenance
+description. A booking has a required resource, start and end with time, a
+purpose, a type and an optional person. Types are Meeting, Workshop, Maintenance
 and External, with their own option colors. The no-overlap rule requires the end
-to be after the begin and rejects overlapping bookings for the same resource.
+to be after the start and rejects overlapping bookings for the same resource.
 A booking may begin at the preceding booking's end. Different resources can
 be booked at the same time.
 
 The saved views are a weekly booking calendar and a booking table. Calendar
 entries use the purpose as their title, show the resource beneath it, and take
-their color and legend from the kind. The table includes the Kind column and
-sorts bookings by begin, earliest first.
+their color and legend from the type. The table includes the Type column and
+sorts bookings by start, earliest first.
 The base has a cyan calendar sign. Optional examples contain a meeting room,
-workshop, van and projector, with ten bookings from Monday 30 November to Friday
-4 December 2026, between 08:00 and 17:00 in Europe/Berlin. At most two examples
-run at the same time. Example people are empty. These fixed examples are not
-shifted to the current week when a base is created later.
+workroom, van and projector, with ten bookings from Monday to Friday of the
+creation week, between 08:00 and 17:00 in the creator's time zone (the application
+time zone when none is supplied). Each booking's day is resolved separately,
+including its daylight saving offset. This is the week the calendar opens,
+also when the base is created on a weekend. At most two examples run at once.
+Example people are empty. Installed dates do not move on later visits.
 The template installs no booking Code page, automation or extra access grant.
 
 ## Declare and describe a template
@@ -126,6 +128,8 @@ The application owns the typed TypeScript declarations in
 and optional examples. Example references name an earlier example key; the
 installer resolves the actual record ID. Optional `exampleFiles` declare named
 file bytes; an example's `{ file: key }` value attaches one to a file field.
+For timed dates, `{ day: 0, time: "09:00" }` means Monday at 09:00 in the
+creation week and time zone; the installer resolves it to a stored UTC instant.
 The installer stores these files only when examples are requested. A template
 installs without example records by default. Each template's acceptance suite
 exercises Memory and rsql, its rules, single-query table pages and export/import.

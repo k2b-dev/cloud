@@ -4,6 +4,7 @@ import { GridsBase } from "../../engine/base";
 import { frozenClock } from "../../engine/engine.test-fixture";
 import { FILE_CHUNK } from "../../engine/files";
 import { MemoryHost } from "../../engine/memory-store";
+import { tablePage } from "../../engine/page";
 import { baseTemplate, installTemplate } from ".";
 import { receiptsTemplate } from "./belege";
 import { AVAILABLE_TEMPLATE_IDS, templateSummaries } from "./summaries";
@@ -11,32 +12,72 @@ import { templatesSuite } from "./templates.suite";
 
 templatesSuite(new MemoryHost());
 
-test("appointment examples fill a working week with at most two concurrent bookings", () => {
-  const template = baseTemplate("termine", "de")!;
-  expect(template.examples.filter((example) => example.table === "ressourcen")).toHaveLength(4);
-  const bookings = template.examples
-    .filter((example) => example.table === "buchungen")
-    .map(({ values }) => {
-      if (typeof values.beginn !== "string" || typeof values.ende !== "string") throw new Error("Example booking needs times");
-      return { start: values.beginn, end: values.ende, kind: values.art };
+for (const fixture of [
+  {
+    timeZone: "Europe/Berlin",
+    now: "2026-12-13T22:30:00.000Z",
+    days: ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"],
+    first: "2026-12-07T08:00:00Z",
+  },
+  {
+    timeZone: "Europe/Berlin",
+    now: "2027-07-11T22:30:00.000Z",
+    days: ["2027-07-12", "2027-07-13", "2027-07-14", "2027-07-15", "2027-07-16"],
+    first: "2027-07-12T07:00:00Z",
+  },
+  // Creation is after the Sunday clock change, while each example day was still UTC+1.
+  {
+    timeZone: "Europe/Berlin",
+    now: "2027-03-28T10:00:00.000Z",
+    days: ["2027-03-22", "2027-03-23", "2027-03-24", "2027-03-25", "2027-03-26"],
+    first: "2027-03-22T08:00:00Z",
+  },
+  {
+    timeZone: "Africa/Cairo",
+    now: "2027-04-30T10:00:00.000Z",
+    days: ["2027-04-26", "2027-04-27", "2027-04-28", "2027-04-29", "2027-04-30"],
+    first: "2027-04-26T07:00:00Z",
+  },
+])
+  test(`appointment examples fill the creation week in ${fixture.timeZone} at ${fixture.now}`, async () => {
+    const template = baseTemplate("termine", "de")!;
+    const base = await GridsBase.create(new MemoryHost(), "appointments", template.schema, () => fixture.now);
+    await installTemplate(base, { id: "account:template-creator" }, template, true, { now: fixture.now, timeZone: fixture.timeZone });
+    expect((await tablePage(base, "ressourcen", {})).rows).toHaveLength(4);
+    const bookings = (await tablePage(base, "buchungen", { sort: { field: "beginn", direction: "asc" } })).rows.map((row) => {
+      if (typeof row.beginn !== "string" || typeof row.ende !== "string") throw new Error("Example booking needs times");
+      return { start: row.beginn, end: row.ende, resource: row.ressource, kind: row.art };
     });
-  expect(bookings).toHaveLength(10);
-  expect([...new Set(bookings.map((booking) => booking.start.slice(0, 10)))]).toEqual([
-    "2026-11-30",
-    "2026-12-01",
-    "2026-12-02",
-    "2026-12-03",
-    "2026-12-04",
-  ]);
-  expect(new Set(bookings.map((booking) => booking.kind)).size).toBe(4);
-  for (const booking of bookings) {
-    expect(booking.end.slice(0, 10)).toBe(booking.start.slice(0, 10));
-    // The fixed example week is UTC+1 in Europe/Berlin: 07:00–16:00 UTC is 08:00–17:00 local.
-    expect(booking.start.slice(11) >= "07:00:00Z").toBe(true);
-    expect(booking.end.slice(11) <= "16:00:00Z").toBe(true);
-    expect(bookings.filter((other) => other.start <= booking.start && other.end > booking.start).length).toBeLessThanOrEqual(2);
-  }
-});
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: fixture.timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    const local = (instant: string) => {
+      const p = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(({ type, value }) => [type, value]));
+      return { day: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
+    };
+    expect(bookings).toHaveLength(10);
+    expect(bookings[0]?.start).toBe(fixture.first);
+    expect([...new Set(bookings.map((booking) => local(booking.start).day))]).toEqual(fixture.days);
+    expect(new Set(bookings.map((booking) => booking.kind)).size).toBe(4);
+    expect(bookings.map((booking) => local(booking.start).minutes)).toEqual([540, 660, 480, 630, 540, 840, 510, 780, 540, 540]);
+    for (const booking of bookings) {
+      const start = local(booking.start);
+      const end = local(booking.end);
+      expect(end.day).toBe(start.day);
+      expect(start.minutes).toBeGreaterThanOrEqual(8 * 60);
+      expect(end.minutes).toBeLessThanOrEqual(17 * 60);
+      expect(booking.start < booking.end).toBe(true);
+      const concurrent = bookings.filter((other) => other.start <= booking.start && other.end > booking.start);
+      expect(concurrent.length).toBeLessThanOrEqual(2);
+      expect(concurrent.filter((other) => other.resource === booking.resource)).toHaveLength(1);
+    }
+  });
 
 test("the template picker bundles for browsers without the installation engine or example records", async () => {
   const bundle = await Bun.build({ entrypoints: [import.meta.dir + "/summaries.ts"], target: "browser" });

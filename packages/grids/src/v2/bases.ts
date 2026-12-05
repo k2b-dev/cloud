@@ -11,7 +11,8 @@ import {
 } from "@k2b/cloud/server";
 import { audit, backgroundWork, logger } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
-import { icons } from "@k2b/cloud/shared";
+import { get as settingsGet } from "@k2b/cloud/services/settings";
+import { icons, normalizeTimeZone } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
 import { app } from "../config";
@@ -409,7 +410,7 @@ async function baseHome(
 export const createBase = async (
   input: { name: string; template?: TemplateId; examples?: boolean },
   caller: BaseCaller,
-  opts: { signal?: AbortSignal } = {},
+  opts: { signal?: AbortSignal; clock?: () => string } = {},
 ): Promise<Result<V2Base>> => {
   const name = cleanName(input.name);
   if (!name.ok) return name;
@@ -455,10 +456,28 @@ export const createBase = async (
           opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline,
         )
       : host;
-    const engine = await GridsBase.create(installationHost, created.data.id, template?.schema ?? { version: 1, tables: [] }, clock);
+    const creationClock = opts.clock ?? clock;
+    const now = creationClock();
+    const engine = await GridsBase.create(installationHost, created.data.id, template?.schema ?? { version: 1, tables: [] }, creationClock);
     if (template) {
       phase = "template_installation";
-      await installTemplate(engine, { id: actorIdOf(caller.actor) }, template, input.examples === true);
+      const weekDates =
+        input.examples === true &&
+        template.examples.some(({ values }) =>
+          Object.values(values).some((value) => value !== null && typeof value === "object" && "day" in value),
+        );
+      await installTemplate(
+        engine,
+        { id: actorIdOf(caller.actor) },
+        template,
+        input.examples === true,
+        weekDates
+          ? {
+              now,
+              timeZone: caller.timeZone ?? normalizeTimeZone(await settingsGet<string>("app.timezone"), "UTC"),
+            }
+          : undefined,
+      );
       phase = "publication";
       const published = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
         if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
