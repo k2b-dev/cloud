@@ -941,7 +941,13 @@ describe("Mail on the v2", () => {
         scroll.scrollTop = 600;
         return scroll.scrollHeight;
       }, pane);
-      await page.waitForFunction((pane) => document.querySelector(pane)?.hasAttribute("data-head-rolled"), pane);
+      // the line fades in over 140 ms once the head has rolled away; settled() may sample before that fade has begun
+      // (a slow runner caught it at opacity 0.5), so the test waits for its own end state
+      await page.waitForFunction((pane) => {
+        const root = document.querySelector(pane);
+        const line = root?.querySelector(".k2-ohead-line");
+        return Boolean(root?.hasAttribute("data-head-rolled") && line && getComputedStyle(line).opacity === "1");
+      }, pane);
       await settled(page);
       const line = await page.evaluate((pane) => {
         const root = document.querySelector<HTMLElement>(pane)!;
