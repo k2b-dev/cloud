@@ -75,7 +75,8 @@ const transfer: Transfer | undefined = query.import
 const importing = transfer && { transfer, name: query.name, file: query.file };
 
 performance.mark("grids-render-start");
-render(
+// a test unmounts the page with `__k2GridsDispose()`, as leaving it in Cloud does, to see what still runs after
+const dispose = render(
   () => (
     <LocaleProvider locale="de">
       {base && tableId === "-" && area === "papierkorb" && configTab === "frist" ? (
@@ -183,6 +184,7 @@ render(
   ),
   host,
 );
+Object.assign(window, { __k2GridsDispose: dispose });
 
 performance.mark("grids-render-end");
 
