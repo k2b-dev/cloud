@@ -1283,7 +1283,10 @@ type KeyedTable<T> = {
   current?: string;
   /** Rows of a group follow one another under a tinted group row of 36 px (no frame: it would cut the columns). */
   group?: (row: T) => TableGroup;
-  /** Rows in levels, such as folders and their files (not with `group`). */
+  /**
+   * Rows in levels, such as folders and their files (not with `group`). The table is then a treegrid that also takes the
+   * focus itself and hands it to its stop row (`table.focus()`, a test's `getByRole("treegrid").press("ArrowDown")`).
+   */
   tree?: TableTree<T>;
   /** A row unfolds in place to show more of it, such as an article's stock per warehouse (not with `tree`); see `TableExpand`. */
   expand?: TableExpand<T>;
@@ -2244,6 +2247,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     }
     rowElements.get(rowKey)?.focus();
   };
+  // a press of the mouse or a finger that focuses the table itself, for the length of that press's task
+  let pressed = false;
   // New rows from the app (a refetch, another order) move row elements; a moved element loses the focus. The focused
   // key is noted before the rows change and gets the focus back once they are drawn.
   createComputed(
@@ -2699,6 +2704,24 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           aria-rowcount={virtualized() ? (continuation()?.hasMore() || morePositions().length > 0 ? -1 : items().length + 1) : undefined}
           role={treeConfig() ? "treegrid" : undefined}
           data-tree={treeConfig() ? "" : undefined}
+          // A treegrid takes the focus itself too, out of the order of the Tab key, and hands it to its stop row: a
+          // script's `table.focus()` or a test's `getByRole("treegrid").press("ArrowDown")` reaches the rows' keys. A
+          // press on the table outside its rows (a column head) hands it on without scrolling. The handlers stand
+          // always and ask for the tree when they run: a signal read for a handler here would make the table again.
+          tabindex={treeConfig() ? -1 : undefined}
+          onMouseDown={() => {
+            pressed = true;
+            setTimeout(() => {
+              pressed = false;
+            });
+          }}
+          onFocus={(event: FocusEvent) => {
+            const stop = tabStop();
+            if (!treeConfig() || event.target !== event.currentTarget || stop === undefined) return;
+            // a press outside the rows hands on without scrolling, to a stop in the window: the place being read stays
+            if (pressed) rowElements.get(stop)?.focus({ preventScroll: true });
+            else focusRow(stop);
+          }}
         >
           <Show when={sized()}>
             <colgroup>
