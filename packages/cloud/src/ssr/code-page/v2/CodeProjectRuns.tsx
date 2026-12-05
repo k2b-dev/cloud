@@ -515,11 +515,12 @@ function RunDetail(props: {
           <div class="cp-hacts">
             <Show when={failedRun(run()) && props.state.permission === "editor" && props.data.editor}>
               {(panel) => (
-                // Secondary: the head's "Edit with Gustav" stays the page's one primary action. k2b-ui gap: v2 Button has no quiet
-                // AI variant (plum sign and words, no fill), which this action would take.
-                <Button icon="sparkles" onClick={() => openPanel(panel().provider)}>
-                  {v().clarifyWith({ name: panel().label })}
-                </Button>
+                // Gustav's own deed in plum, as in v4 (`data-k2b-primary="ai"`): the AI role, apart from the page's one primary.
+                <span class="k2-ui cp-ai" data-k2b-primary="ai">
+                  <Button variant="primary" icon="sparkles" onClick={() => openPanel(panel().provider)}>
+                    {v().clarifyWith({ name: panel().label })}
+                  </Button>
+                </span>
               )}
             </Show>
             <Show when={canRerun()}>
