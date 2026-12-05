@@ -17,3 +17,8 @@
   `Cells.Cell` and `Figures` use it. The browser test
   `packages/ui/src/v2/loading-node.browser.test.ts` switches `loading` on, off
   and on again for node values in `Facts` and `Cells.Cell`.
+- **Second gap:** The held slot has no box of its own (`display: contents`).
+  The shared layout measurement counted a text only when its parent element
+  had a box, so every held value dropped out of the type-role check. It now
+  measures such a text in the nearest box around it and takes visibility from
+  its own element.
