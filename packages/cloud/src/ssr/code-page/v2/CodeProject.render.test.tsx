@@ -232,21 +232,23 @@ describe("CodeProject head", () => {
 });
 
 describe("route table", () => {
-  // One per copy button: the overview's button says it, the routes tab's icon button names it in `aria-label`.
-  const copies = (markup: string) => (markup.match(/aria-label="URL kopieren"|>\s*URL kopieren\s*</g) ?? []).length;
-  test("Copy URL appears only for routes with a projected URL, on the overview and the routes tab", () => {
+  // One per copy button: the routes tab's icon button names it in `aria-label` (its `title` repeats it).
+  const copies = (markup: string) => (markup.match(/aria-label="URL kopieren"/g) ?? []).length;
+  // The approved overview (mockup code-ueberall v4) lists only the pages people open; every route, and Copy URL with it,
+  // is on the routes tab. The overview's own tests pin that side.
+  test("Copy URL is on the routes tab, for each public route with a projected URL", () => {
     const state = ready().state as CodePageReady;
     const routes = (state.automations ?? []).filter((item) => item.kind === "route" && item.route && !item.isNew);
+    const open = routes.filter((item) => item.route!.public);
     expect(state.routeLinks?.items.length).toBe(routes.length);
-    // The overview copies every route; the routes tab copies public routes (pages open, downloads download).
-    const expected = { overview: routes.length, routes: routes.filter((item) => item.route!.public).length };
-    for (const tab of ["overview", "routes"] as const) {
-      expect(copies(html({ data: ready({}, { tab }) }))).toBe(expected[tab]);
-      // Without projected URLs the routes still stand, with no copy and no route URL.
-      const none = html({ data: ready({ routeLinks: null }, { tab }) });
-      expect(copies(none)).toBe(0);
-      for (const route of routes) expect(words(none.replaceAll("<wbr>", ""))).toContain(route.route!.path);
-    }
+    expect(open.length).toBeGreaterThan(0);
+    expect(open.length).toBeLessThan(routes.length);
+    // Members' pages open and downloads download; only routes anyone may call are copied.
+    expect(copies(html({ data: ready({}, { tab: "routes" }) }))).toBe(open.length);
+    // Without projected URLs the routes still stand, with no copy and no route URL.
+    const none = html({ data: ready({ routeLinks: null }, { tab: "routes" }) });
+    expect(copies(none)).toBe(0);
+    for (const route of routes) expect(words(none.replaceAll("<wbr>", ""))).toContain(route.route!.path);
   });
 });
 

@@ -881,6 +881,16 @@ describe("Code page loader", () => {
     examples: { state: "none", passed: 0, total: 0, summary: "Keine Beispiele", explanation: "", items: [] },
     notices: { items: [], more: 0, moreText: null },
   });
+  /** The Code's account as Core's owner lookup answers it, for "Give access" on the rights tab. */
+  const codeAccount = {
+    principal: { type: "service_account" as const, serviceAccountId: "30000000-0000-4000-8000-000000000001" },
+    status: "active" as const,
+    display: {
+      displayName: "Code von info@",
+      serviceAccountKind: "code" as const,
+      serviceAccountDescription: "Dienstkonto eines Postfachs",
+    },
+  };
   /** Core as the page reads it; every other app answers with an error, so any call to one would show. */
   /** A policy refusal before the target refusal, as Core lists calls one per read. */
   const policyCall = {
@@ -915,6 +925,8 @@ describe("Code page loader", () => {
         };
       if (capabilityId === "code.run.list") return { items: [run], nextCursor: null };
       if (capabilityId === "code.run.routes") return { items: [{ entrypoint: "home", calls: 12, failed: 1 }], truncated: false };
+      if (capabilityId === "code.owner.account") return { account: codeAccount };
+      if (capabilityId === "code.secret.list") return { items: [], nextCursor: null };
       if (capabilityId === "code.run.read")
         return {
           run,
@@ -1312,6 +1324,37 @@ describe("Code page loader", () => {
       kind: "target_refused",
       call: { capability: "spaces.task.create", target: { ref: space } },
     });
+  });
+
+  test("the rights tab looks the Code account up at most once, only for an owner manager after a target refusal", async () => {
+    const lookups = (calls: string[]) => calls.filter((call) => call === "code.owner.account").length;
+    // A person request with its cookie, as the lookup accepts only root person requests.
+    const rights = await load("editor", "?tab=rights", failedRun, policyCall, manifest, "Pacific/Auckland");
+    expect(lookups(rights.coreCalls)).toBe(1);
+    expect(rights.appCalls).toEqual([]);
+    if (rights.data.state.kind !== "ready") throw new Error(`Expected a ready page, got ${rights.data.state.kind}`);
+    expect(rights.data.state.refusal?.call?.target?.ref).toEqual(space);
+    expect(rights.data.state.account).toEqual(codeAccount);
+    // Every other tab, a reader, and a run without a target refusal ask nothing.
+    for (const query of ["", "?tab=runs", "?tab=routes", "?tab=code"])
+      expect(lookups((await load("editor", query, failedRun, policyCall, manifest, "Pacific/Auckland")).coreCalls)).toBe(0);
+    expect(lookups((await load("reader", "?tab=rights", failedRun, policyCall, manifest, "Pacific/Auckland")).coreCalls)).toBe(0);
+    const succeeded = await load(
+      "editor",
+      "?tab=rights",
+      { ...failedRun, state: "succeeded", outcome: "succeeded" },
+      policyCall,
+      manifest,
+      "Pacific/Auckland",
+    );
+    expect(lookups(succeeded.coreCalls)).toBe(0);
+    if (succeeded.data.state.kind !== "ready") throw new Error("Expected a ready page");
+    expect(succeeded.data.state).not.toHaveProperty("account");
+    // A request without the person's own credentials is refused before Core is asked; the tab keeps the handle.
+    const bare = await load("editor", "?tab=rights");
+    expect(lookups(bare.coreCalls)).toBe(0);
+    if (bare.data.state.kind !== "ready") throw new Error("Expected a ready page");
+    expect(bare.data.state.account).toBeNull();
   });
 
   test("a successful run whose refused call the code caught raises no notice and reads nothing more", async () => {

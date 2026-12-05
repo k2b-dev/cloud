@@ -293,6 +293,55 @@ shows the name, the context line and the `menu` entries only, the bar shows
 **Overview** with the Code's notice and the application's tabs, and an open
 application tab keeps its content and its place.
 
+**Rights** shows, in this order: a version that waits for a decision, flat in
+its section, with a sentence, what it changes against the running one and, in
+one row, **Switch on version n** and **See changes** (a version that waits for
+an administrator says so instead of offering the switch); whose rights the Code
+runs with (the service account and its handle, or the person and the Code ID); what the active
+version may do, grouped into **Read** and **Change**; who sees and edits the
+Code, who opens its pages and its public routes; and the secrets. The head
+leads to it: **Review approval**, the page's primary on every tab while a version
+waits (on Rights only when Rights offers no switch of its own), and the note of
+a version that waits for an administrator open **Rights**, and its tab carries
+a dot while a version waits (amber) or a run was refused at a target (red). That refusal also shows as a
+note in the head on every tab, naming the target and the failed run when the
+page loaded them, with a link to **Rights**. There the refused right says
+**Access missing** and offers one way on: **Give access** when the application
+handles that target's access, else **Who manages it** to the target's page,
+else **Copy handle** for a resource's Code, else **See run**. Secrets stand as
+flat rows with **Replace** and **Add secret** under them.
+
+An application offers **Give access** for its own resources with `access`:
+
+```tsx
+import { openAccessDialog } from "@k2b/cloud/access/v2";
+import type { CodeProjectAccess } from "@k2b/cloud/ssr/code-project";
+
+const access: CodeProjectAccess = {
+  types: ["store.shelf"],
+  open: ({ target, account }) =>
+    openAccessDialog({
+      resourceName: "Shelf",
+      target,
+      pendingEntries: [{ ...account, permission: "write" }],
+      loadEntries: (signal) => loadShelfAccess(target.id, signal),
+      grantAccess: grantShelfAccess,
+      updateAccess: updateShelfAccess,
+      revokeAccess: revokeShelfAccess,
+    }),
+};
+```
+
+Pass it as `<CodeProject access={access} … />`. `open` receives the refused
+`target`, the refused `operation` and the Code `account` (principal and display)
+and chooses the level the operation needs. The dialog shows the account as an
+unsaved change; only **Save** grants it, and the page loads again after a save.
+On the rights tab `loadCodePage` reads that account with
+[`readCodeOwnerAccount`](../identity/code-service-account-handles.md) at most
+once, only for a person who manages the owner and only after a target refusal;
+without it, for a disabled account or for a type the application does not
+list, the right offers the next way on.
+
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
