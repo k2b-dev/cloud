@@ -1,11 +1,13 @@
 import { createComponent, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import * as actions from "../skills/k2b-ui/recipes/actions";
+import * as codeField from "../skills/k2b-ui/recipes/code-field";
 import * as content from "../skills/k2b-ui/recipes/content";
 import * as conversations from "../skills/k2b-ui/recipes/conversations";
 import * as detailSheet from "../skills/k2b-ui/recipes/detail-sheet";
 import * as dialogForm from "../skills/k2b-ui/recipes/dialog-form";
 import * as dialogs from "../skills/k2b-ui/recipes/dialogs";
+import * as factsTotalSign from "../skills/k2b-ui/recipes/facts-total-sign";
 import * as files from "../skills/k2b-ui/recipes/files";
 import * as filteredTable from "../skills/k2b-ui/recipes/filtered-table";
 import * as form from "../skills/k2b-ui/recipes/form";
@@ -39,6 +41,7 @@ type Recipe = { default: (props: Record<string, never>) => JSX.Element; states?:
 
 const recipes: Record<string, Recipe> = {
   "actions.tsx": actions,
+  "code-field.tsx": codeField,
   "content.tsx": content,
   "conversations.tsx": conversations,
   "detail-sheet.tsx": detailSheet,
@@ -60,6 +63,7 @@ const recipes: Record<string, Recipe> = {
   "record-groups.tsx": recordGroups,
   "record-scroll.tsx": recordScroll,
   "row-box.tsx": rowBox,
+  "facts-total-sign.tsx": factsTotalSign,
   "settings.tsx": settings,
   "record.tsx": record,
   "settings-page.tsx": settingsPage,

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { resolve } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
@@ -56,9 +57,12 @@ describe("Grids v2 SQL console", () => {
   const carla = person(testUuid(), "Carla");
   const created: string[] = [];
   let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+  // the query check's program lies in the package's assets, whatever directory the runner starts in
+  const previousAppDir = process.env.APP_DIR;
 
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
+    process.env.APP_DIR = resolve(import.meta.dir, "../..");
     database = await useMigratedDatabase("grids_v2_sql");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
@@ -75,6 +79,8 @@ describe("Grids v2 SQL console", () => {
     if (!testInfra.database || !testInfra.rsql) return;
     for (const id of created) await deleteBase(id, anna.caller).catch(() => undefined);
     clearProcessApplicationId();
+    if (previousAppDir === undefined) delete process.env.APP_DIR;
+    else process.env.APP_DIR = previousAppDir;
     await database?.drop();
   });
 

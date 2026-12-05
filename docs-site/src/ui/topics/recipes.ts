@@ -1,10 +1,12 @@
 import { createComponent, type JSX } from "solid-js";
 import * as actions from "../../../../packages/ui/skills/k2b-ui/recipes/actions";
+import * as codeField from "../../../../packages/ui/skills/k2b-ui/recipes/code-field";
 import * as content from "../../../../packages/ui/skills/k2b-ui/recipes/content";
 import * as conversations from "../../../../packages/ui/skills/k2b-ui/recipes/conversations";
 import * as detailSheet from "../../../../packages/ui/skills/k2b-ui/recipes/detail-sheet";
 import * as dialogForm from "../../../../packages/ui/skills/k2b-ui/recipes/dialog-form";
 import * as dialogs from "../../../../packages/ui/skills/k2b-ui/recipes/dialogs";
+import * as factsTotalSign from "../../../../packages/ui/skills/k2b-ui/recipes/facts-total-sign";
 import * as files from "../../../../packages/ui/skills/k2b-ui/recipes/files";
 import * as filteredTable from "../../../../packages/ui/skills/k2b-ui/recipes/filtered-table";
 import * as form from "../../../../packages/ui/skills/k2b-ui/recipes/form";
@@ -59,6 +61,7 @@ const RECIPE_LOCALE = "de";
 /** Every recipe by its file name without `.tsx`. A new recipe file is one line here; a test fails on a missing one. */
 export const recipes = {
   actions,
+  "code-field": codeField,
   content,
   conversations,
   "detail-sheet": detailSheet,
@@ -81,6 +84,7 @@ export const recipes = {
   "record-groups": recordGroups,
   "record-scroll": recordScroll,
   "row-box": rowBox,
+  "facts-total-sign": factsTotalSign,
   "settings-page": settingsPage,
   settings,
   start,
