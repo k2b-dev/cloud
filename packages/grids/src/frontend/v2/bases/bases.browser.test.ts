@@ -796,7 +796,11 @@ describe("Grids v2 › bases", () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await openV2(view, "/app/grids/v2");
       try {
-        const calls = await api(tab, () => ({ json: EMPTY_BASE }));
+        const calls = await api(tab, ({ body }) =>
+          body !== null && typeof body === "object" && "template" in body && body.template === "inventar"
+            ? { status: 400, json: {} }
+            : { json: EMPTY_BASE },
+        );
         const cards = tab.getByRole("list", { name: "Wege zum Start" }).getByRole("button");
         // the empty base, then every template in the order the page gets them
         expect((await cards.allInnerTexts()).map((text) => text.split("\n")[0])).toEqual([
@@ -810,7 +814,7 @@ describe("Grids v2 › bases", () => {
         expect(await choice.getByRole("radio", { name: /^Inventar/ }).isChecked()).toBe(true);
         const examples = dialog.getByRole("switch", { name: "Mit Beispieldaten" });
         expect(await examples.isChecked()).toBe(true);
-        expect(await dialog.innerText()).toContain("24 Gegenstände, 40 Bewegungen und 6 Ausleihen");
+        expect(await dialog.innerText()).toContain("3 Gegenstände, 2 Bewegungen und 3 Ausleihen");
         // the facts of what it makes stand on a computer; the phone's sheet keeps to the choice
         expect(await dialog.getByText("Je Gegenstand nur eine offene Ausleihe").count()).toBe(view === wide ? 1 : 0);
         await dialog.getByRole("textbox", { name: "Name" }).fill("Werkstatt-Lager");
@@ -822,18 +826,20 @@ describe("Grids v2 › bases", () => {
         await choice.getByRole("radio", { name: /^Rechnungen/ }).check();
         expect(await dialog.innerText()).toContain("3 Kunden, 4 Rechnungen und 2 Zahlungen");
         await shoot(tab, `bases-new-invoices-light-${view.name}`);
-        // a template the server does not have yet (the mockup's Inventar) asks nothing and says it failed, as the
-        // server's 400 would
+        // A server refusal keeps the dialog open; another template can still be created.
         await choice.getByRole("radio", { name: /^Inventar/ }).check();
         await dialog.getByRole("button", { name: "Anlegen" }).click();
         await dialog.getByText("Die Base ließ sich nicht anlegen.").waitFor();
-        expect(calls).toEqual([]);
+        expect(calls).toEqual([
+          { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "inventar", examples: true } },
+        ]);
         await choice.getByRole("radio", { name: /^Rechnungen/ }).check();
         await dialog.getByText("Mit Beispieldaten").click();
         expect(await examples.isChecked()).toBe(false);
         await dialog.getByRole("button", { name: "Anlegen" }).click();
         await tab.waitForURL(`${origin}${EMPTY}`);
         expect(calls).toEqual([
+          { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "inventar", examples: true } },
           { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "rechnungen", examples: false } },
         ]);
         expect(errors).toEqual([]);
