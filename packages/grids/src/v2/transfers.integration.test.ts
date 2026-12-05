@@ -227,6 +227,17 @@ describe("Grids v2 transfers", () => {
     "exports and imports a real rsql snapshot once, with sums, history and search intact",
     async () => {
       const source = await fixture();
+      const attachment = new Uint8Array([1, 2, 3]);
+      const sha256 = new Bun.CryptoHasher("sha256").update(attachment).digest("hex");
+      const fileActor = { id: `account:${anna.id}` };
+      await source.base.stageFileChunk(fileActor, { sha256, n: 0, bytes: attachment, maxBytes: attachment.byteLength });
+      await source.base.publishFile(fileActor, {
+        uploadId: (await source.base.readFileUpload(sha256))!.uploadId,
+        sha256,
+        type: "application/pdf",
+        size: attachment.byteLength,
+        chunks: 1,
+      });
       const key = testUuid();
       const [first, duplicate] = await Promise.all([
         createTransfer({ kind: "export", key, baseId: source.id }, caller),
@@ -259,6 +270,10 @@ describe("Grids v2 transfers", () => {
       const opened = await openBase(result.data.baseId, caller, "read");
       if (!opened.ok) throw new Error(opened.error.message);
       expect((await opened.data.get("sale", 1))?.total).toBe(1550);
+      expect(await opened.data.store.query("SELECT size FROM grids_files WHERE sha256 = ?", [sha256])).toEqual([{ size: 3 }]);
+      expect(await opened.data.store.query("SELECT hex(data) AS bytes FROM grids_file_chunks WHERE sha256 = ?", [sha256])).toEqual([
+        { bytes: "010203" },
+      ]);
       expect(await opened.data.store.query("SELECT count(*) AS n FROM grids_audit")).toEqual([{ n: 1 }]);
       expect(await opened.data.store.query("SELECT count(*) AS n FROM sale_search WHERE sale_search MATCH ?", ["sound"])).toEqual([
         { n: 1 },

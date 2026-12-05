@@ -11,6 +11,8 @@ export const trashMessages = i18n.define({
       bases: "Deleted bases",
       records: "Deleted drafts",
       drafts: "Drafts",
+      draftCount: ({ count, more }: { count: string; more: boolean }) =>
+        more ? `More than ${count} drafts` : `${count} ${count === "1" ? "draft" : "drafts"}`,
       table: "Table",
       restore: "Restore",
       purge: "Delete permanently",
@@ -101,6 +103,8 @@ export const trashMessages = i18n.define({
       bases: "Gelöschte Bases",
       records: "Gelöschte Entwürfe",
       drafts: "Entwürfe",
+      draftCount: ({ count, more }: { count: string; more: boolean }) =>
+        more ? `Mehr als ${count} Entwürfe` : `${count} ${count === "1" ? "Entwurf" : "Entwürfe"}`,
       table: "Tabelle",
       restore: "Wiederherstellen",
       purge: "Endgültig löschen",

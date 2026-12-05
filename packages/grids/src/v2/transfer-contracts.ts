@@ -2,6 +2,8 @@ import { z } from "zod";
 
 /** An artifact chunk has the same ceiling as an ordinary rsql response. Uploads and downloads never buffer a base. */
 export const TRANSFER_CHUNK_BYTES = 1_048_576;
+/** Export snapshot timeout, shared by the connection and one browser progress-check window. */
+export const TRANSFER_EXPORT_MS = 120_000;
 /** Promotion must reach its final update within 30 s. GC also covers its bounded update, idle and commit windows. */
 export const IMPORT_PUBLISH_MS = 30_000;
 export const IMPORT_GC_GRACE_MS = 4 * IMPORT_PUBLISH_MS;

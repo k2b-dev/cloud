@@ -59,6 +59,9 @@ describe("Grids v2 › bases", () => {
       for (const [address, name] of pages) {
         const { context, tab, errors } = await openV2(view, address);
         try {
+          if (address === SETTINGS && view.touch) {
+            await tab.getByText("334 MB von 1 GB · Dateien 310 MB", { exact: true }).scrollIntoViewIfNeeded();
+          }
           await shoot(tab, `${name}-light-${view.name}`);
           await expectClean(tab);
           // k2b-ui gap: a v2 `Section` heads itself with h3 and v2 has no h2 between it and a page's own h1 (axe's
@@ -319,7 +322,7 @@ describe("Grids v2 › bases", () => {
       const headings = await tab.locator(".bs h2").allInnerTexts();
       expect(headings).toEqual(["Base", "Speicher", "Aufbewahrung", "Gefahrenbereich"]);
       const page = await tab.locator(".bs").innerText();
-      expect(page).toContain("24 MB von 1 GB");
+      expect(page).toContain("334 MB von 1 GB · Dateien 310 MB");
       expect(page).toContain("Rechnungen und Zahlungen 10 Jahre · 4 Tabellen ohne Frist");
       expect(page).toContain("Betriebsprüfung 2026 · alle Tabellen · seit 27.11. von Anna Roth");
       // the stored sign first, the common ones after it, the whole catalogue behind "…"

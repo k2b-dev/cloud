@@ -24,6 +24,23 @@ base grant. Audit preserves the requesting `actor` identity separately.
 
 ## Export a base
 
+In a base's **Settings → General**, **Export** prepares a SQLite download.
+Attachments are already in that file; there is no separate ZIP download.
+Access rights stay with the installation. The settings show the base's total
+storage use and, separately, the size of its published attachments, counted
+once per content hash. Unfinished uploads are excluded from the attachment
+figure; attachment storage is already part of total storage use.
+
+The dialog checks progress every two seconds for up to the two-minute
+snapshot timeout. If preparation takes longer, choose **Check progress**.
+A failed attempt offers **Try again**. An interrupted request keeps the same
+intent, and closing the dialog stops progress requests without cancelling
+the export. Reopening it lets you check the same export again. Once ready,
+the filename and size come from the completed export; **Download** streams
+it directly, and the adjacent save action can copy it to a Cloud file provider.
+The size shown before preparation is the base's current storage use.
+
+
 Send `POST /api/grids/v2/transfers` with a fresh UUID `key`:
 
 ```json

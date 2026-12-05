@@ -29,8 +29,8 @@ export type ExportBase = {
   /** The name of the file the download gets, such as `werkstatt-2026-11-30.sqlite`. */
   fileName: string;
   /** The size of the database file in bytes. */
-  bytes: number;
+  bytes: number | null;
   tables: number;
-  /** The size of the base's files in bytes; 0 when it has none, and the choice to add them stays away. */
+  /** The size of attachments already included in the SQLite file. */
   filesBytes: number;
 };

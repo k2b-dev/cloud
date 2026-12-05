@@ -55,7 +55,7 @@ export default function TrashScreen(props: TrashScreenProps) {
     source,
     initial: { source: source(), data: props.page },
     enabled,
-    load: (_source, { abortSignal }) =>
+    load: (_source, { abortSignal }): Promise<TrashView> =>
       props.base && !props.table
         ? Promise.resolve({ entries: [], next: null })
         : props.base && props.table
@@ -228,6 +228,16 @@ export default function TrashScreen(props: TrashScreenProps) {
               <Menu label={t().table} disabled={!props.base.tables.length} items={tableItems()}>
                 {props.base.tables.find((table) => table.name === props.table?.name)?.label ?? t().table}
               </Menu>
+            }
+            end={
+              <Show when={items.data()?.total !== undefined}>
+                <Text type="meta">
+                  {t().draftCount({
+                    count: (items.data()?.total ?? 0).toLocaleString(locale()),
+                    more: items.data()?.totalCapped ?? false,
+                  })}
+                </Text>
+              </Show>
             }
           />
         ) : undefined

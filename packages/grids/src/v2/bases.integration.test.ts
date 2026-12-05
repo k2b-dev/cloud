@@ -168,6 +168,50 @@ describe("Grids v2 base directory", () => {
     expect(peek.ok ? 200 : peek.error.status).toBe(404);
   });
 
+  baseTest("storage sums published file headers once per hash without reading chunks or unfinished uploads", async () => {
+    const made = await createBase({ name: "File sizes" }, anna.caller);
+    if (!made.ok) throw new Error(made.error.message);
+    created.push(made.data.id);
+    const store = await new PlatformHost(async () => 1_048_576).open(made.data.id);
+    const base = await GridsBase.open(store, frozenClock());
+    const actor = { id: `account:${anna.user.id}` };
+    const bytes = new Uint8Array([1, 2, 3]);
+    const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    await base.stageFileChunk(actor, { sha256, n: 0, bytes, maxBytes: 3 });
+    await base.publishFile(actor, {
+      uploadId: (await base.readFileUpload(sha256))!.uploadId,
+      sha256,
+      type: "application/pdf",
+      size: 3,
+      chunks: 1,
+    });
+    const unfinished = new Uint8Array([4, 5]);
+    await base.stageFileChunk(actor, {
+      sha256: new Bun.CryptoHasher("sha256").update(unfinished).digest("hex"),
+      n: 0,
+      bytes: unfinished,
+      maxBytes: 2,
+    });
+    const opening = spyOn(PlatformHost.prototype, "open").mockResolvedValue(store);
+    const query = spyOn(store, "query");
+    const meter = await meterSql();
+    try {
+      let storage: Awaited<ReturnType<typeof baseStorage>> = null;
+      expect(
+        await meter.during(async () => {
+          storage = await baseStorage(made.data.id);
+        }),
+      ).toHaveLength(1);
+      expect(storage).toMatchObject({ files: 3, used: expect.any(Number) });
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(query.mock.calls[0]?.[0]).toBe("SELECT coalesce(sum(size), 0) AS bytes FROM grids_files");
+    } finally {
+      query.mockRestore();
+      opening.mockRestore();
+      await meter.close();
+    }
+  });
+
   baseTest("invoice templates publish only when all ordinary example writes exist", async () => {
     const insert = GridsBase.prototype.insert;
     let reservations = 0;
@@ -865,7 +909,7 @@ describe("Grids v2 base directory", () => {
           read.storage = await baseStorage(id);
         }),
       ).toHaveLength(1);
-      expect(read.storage).toEqual({ used: expect.any(Number), limit: Number(await app.settings.get("grids.v2_base_bytes")) });
+      expect(read.storage).toEqual({ used: expect.any(Number), limit: Number(await app.settings.get("grids.v2_base_bytes")), files: 0 });
       expect(read.storage?.used).toBeGreaterThan(0);
     } finally {
       await meter.close();
