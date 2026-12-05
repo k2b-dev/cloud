@@ -21,6 +21,8 @@ export type KeyDraft =
 export const RULES_PER_KIND = 100;
 /** As the engine: a rule's name. */
 const NAME = /^[a-z][a-z0-9_]{0,62}$/;
+/** As the engine: a rule's message has at most this many characters (`engine/schema.ts`, `key-rules-model.test.ts`). */
+export const MESSAGE_MAX = 500;
 
 /** Every rule name of a table: checks, uniqueness and overlap rules share one set of names. */
 export const ruleNames = (rules: TableRules) => [
@@ -32,8 +34,9 @@ export const ruleNames = (rules: TableRules) => [
 /** Fields that can form a key: one stored value per record that compares (no list, file, app, long text or people). */
 export const keyFields = (fields: readonly Field[]) => [
   ...ruleFields(fields).filter(
-    // a sum over a list is stored; a sum over the records that point here is worked out on read
-    (field) => field.type !== "sum" || fields.some((other) => other.type === "list" && other.id === field.from),
+    // a sum over a list is stored; a sum over the records that point here is worked out on read. A sum names what it
+    // adds up by its label, as the screens show it (`v2/schema-map.ts`): the list's, or the other table's
+    (field) => field.type !== "sum" || fields.some((other) => other.type === "list" && other.name === field.from),
   ),
   ...fields.filter((field) => field.type === "person" && !field.multiple),
 ];
@@ -124,12 +127,16 @@ export const nameProblem = (name: string, rules: TableRules, original?: string):
   return ruleNames(rules).some((taken) => taken === name && taken !== original) ? "nameTaken" : undefined;
 };
 
+/** What is wrong with a message before the base is asked: it is longer than the engine keeps. */
+export const messageProblem = (message: string): "messageTooLong" | undefined =>
+  message.trim().length > MESSAGE_MAX ? "messageTooLong" : undefined;
+
 /** Where a draft is incomplete: its fields; the condition is checked as a clause by the tab. */
 export const keyFieldsReady = (draft: KeyDraft) =>
   draft.kind === "unique" ? draft.fields.length > 0 : draft.reference !== "" && draft.start !== "" && draft.end !== "";
 
 /** The part of the editor a refusal of the base belongs to. */
-export type RefusalPlace = "name" | "fields" | "when";
+export type RefusalPlace = "name" | "reference" | "fields" | "when";
 /** The words of a refusal, by the key of the tab's catalog and the field it names. */
 export type RefusalAt = {
   at: RefusalPlace;
@@ -159,7 +166,7 @@ export const refusalAt = (code: string | undefined, message: string | undefined,
   const text = (message ?? "").replace(/^invalid schema: /, "");
   if (/ rule [a-z0-9_]+ twice$/.test(text)) return { at: "name", key: "nameTaken" };
   if (/^generated schema object .* collides/.test(text)) return { at: "name", key: "nameCollides" };
-  if (/ needs a reference field$/.test(text)) return { at: "fields", key: "needsReference" };
+  if (/ needs a reference field$/.test(text)) return { at: "reference", key: "needsReference" };
   if (/ needs two distinct dates/.test(text)) return { at: "fields", key: "needsDates" };
   if (/ repeats a field$/.test(text)) return { at: "fields", key: "repeatsField" };
   const scalar = / needs stored scalar fields: ([a-z0-9_]+)$/.exec(text);

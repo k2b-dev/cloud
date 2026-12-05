@@ -45,6 +45,9 @@ export const rulesMessages = i18n.define({
       not: "not",
       draft: "not finalised",
       notANumber: "This is not a number.",
+      valueTooLong: ({ max }: { max: string }) => `At most ${max} characters.`,
+      valueNumber: "At most 15 digits before the decimal point and 12 after it.",
+      messageTooLong: ({ max }: { max: string }) => `At most ${max} characters.`,
       // finalising
       finalise: "Finalising",
       finaliseIntro: "A new record is not final. Whoever finalises it locks it. After that it can only be corrected with a reversal.",
@@ -99,7 +102,7 @@ export const rulesMessages = i18n.define({
       overlapDays: "The first and the last day both count.",
       name: "Name",
       nameHint: "Lowercase letters, digits and _, starting with a letter. Records and the API name the rule by it.",
-      convertHint: "Delete the rule before you convert one of its fields.",
+      convertHint: "Delete the rule before you convert one of its fields or a field of its condition.",
       uniqueSentence: ({ fields, when }: { fields: string; when?: string }) =>
         when ? `If ${when}, then only once: ${fields}` : `Only once: ${fields}`,
       overlapSentence: ({ reference, start, end, when }: { reference: string; start: string; end: string; when?: string }) =>
@@ -163,6 +166,9 @@ export const rulesMessages = i18n.define({
       not: "nicht",
       draft: "nicht finalisiert",
       notANumber: "Das ist keine Zahl.",
+      valueTooLong: ({ max }: { max: string }) => `Höchstens ${max} Zeichen.`,
+      valueNumber: "Höchstens 15 Stellen vor dem Komma und 12 danach.",
+      messageTooLong: ({ max }: { max: string }) => `Höchstens ${max} Zeichen.`,
       finalise: "Finalisieren",
       finaliseIntro:
         "Ein neuer Datensatz ist nicht final. Wer ihn finalisiert, sperrt ihn. Danach lässt er sich nur noch mit einem Storno korrigieren.",
@@ -216,7 +222,7 @@ export const rulesMessages = i18n.define({
       overlapDays: "Der erste und der letzte Tag zählen beide mit.",
       name: "Name",
       nameHint: "Kleinbuchstaben, Ziffern und _, am Anfang ein Buchstabe. Datensätze und die API nennen die Regel so.",
-      convertHint: "Lösche die Regel, bevor du eines ihrer Felder umwandelst.",
+      convertHint: "Lösche die Regel, bevor du eines ihrer Felder oder ein Feld ihrer Bedingung umwandelst.",
       uniqueSentence: ({ fields, when }: { fields: string; when?: string }) =>
         when ? `Wenn ${when}, dann nur einmal: ${fields}` : `Nur einmal: ${fields}`,
       overlapSentence: ({ reference, start, end, when }: { reference: string; start: string; end: string; when?: string }) =>

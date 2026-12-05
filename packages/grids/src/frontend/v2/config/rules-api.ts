@@ -67,8 +67,14 @@ export const rulesApi = {
         { param: { id: base, table }, json: { version, rules } },
         { init: { signal } },
       );
-      if (!response.ok) return await refusalOf(response);
+      // an aborted dry run answers nothing, also when it was aborted while its body was read (a refusal included)
+      if (!response.ok) {
+        const refused = await refusalOf(response);
+        signal?.throwIfAborted();
+        return refused;
+      }
       const preview = await response.json();
+      signal?.throwIfAborted();
       const own = preview.violations.filter((entry) => entry.table === table);
       // records beyond the first that repeat a key of the table (a unique field or a uniqueness rule)
       const repeats = preview.duplicates.filter((entry) => entry.table === table).reduce((sum, entry) => sum + entry.values, 0);

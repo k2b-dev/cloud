@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { TableRules } from "../../../engine/model";
+import type { BaseSchema, TableRules } from "../../../engine/model";
+import { TableRulesSchema } from "../../../engine/schema";
+import { fieldsOfTable } from "../../../v2/schema-map";
 import type { Field } from "../model";
 import {
   canOverlap,
@@ -7,6 +9,8 @@ import {
   endFields,
   keyDraftOf,
   keyFields,
+  MESSAGE_MAX,
+  messageProblem,
   nameProblem,
   newKeyDraft,
   refusalAt,
@@ -14,23 +18,53 @@ import {
   withKeyRule,
   withoutKeyRule,
 } from "./key-rules-model";
+import { VALUE_TEXT_MAX, valueProblem } from "./rules-model";
 
 // The uniqueness and overlap rules as the tab "Regeln" edits them: which fields fit, a draft and the rule it stores,
 // one set of names for all three kinds, and a refusal of the base at the part of the rule it is about.
 
-const fields: Field[] = [
-  { id: "kunde", name: "Kunde", type: "reference", table: "Kunden" },
-  { id: "beginn", name: "Beginn", type: "date", time: true },
-  { id: "ende", name: "Ende", type: "date", time: true },
-  { id: "tag", name: "Tag", type: "date" },
-  { id: "nummer", name: "Nummer", type: "text" },
-  { id: "notiz", name: "Notiz", type: "longtext" },
-  { id: "leute", name: "Leute", type: "person", multiple: true },
-  { id: "chef", name: "Chef", type: "person" },
-  { id: "zeilen", name: "Zeilen", type: "list", columns: [], maxItems: 10 },
-  { id: "summe", name: "Summe", type: "sum", from: "zeilen", of: "betrag" },
-  { id: "bezahlt", name: "Bezahlt", type: "sum", from: "zahlungen", of: "betrag" },
-];
+// the fields as the screens get them: mapped from a base schema (`v2/schema-map.ts`), so a sum names its list and
+// the other table by their labels, as in the running app
+const schema: BaseSchema = {
+  version: 1,
+  tables: [
+    { name: "kunden", label: "Kunden", fields: [{ name: "name", label: "Name", type: "text" }], rules: {} },
+    {
+      name: "termine",
+      label: "Termine",
+      fields: [
+        { name: "kunde", label: "Kunde", type: "reference", table: "kunden" },
+        { name: "beginn", label: "Beginn", type: "date", time: true },
+        { name: "ende", label: "Ende", type: "date", time: true },
+        { name: "tag", label: "Tag", type: "date" },
+        { name: "nummer", label: "Nummer", type: "text" },
+        { name: "notiz", label: "Notiz", type: "longtext" },
+        { name: "leute", label: "Leute", type: "person", multiple: true },
+        { name: "chef", label: "Chef", type: "person" },
+        {
+          name: "zeilen",
+          label: "Positionen",
+          type: "list",
+          maxItems: 10,
+          fields: [{ name: "betrag", label: "Betrag", type: "money", currency: "EUR" }],
+        },
+        { name: "summe", label: "Summe", type: "sum", list: "zeilen", of: "betrag", currency: "EUR" },
+        { name: "bezahlt", label: "Bezahlt", type: "refsum", table: "zahlungen", ref: "termin", of: "betrag", currency: "EUR" },
+      ],
+      rules: {},
+    },
+    {
+      name: "zahlungen",
+      label: "Zahlungen",
+      fields: [
+        { name: "termin", label: "Termin", type: "reference", table: "termine" },
+        { name: "betrag", label: "Betrag", type: "money", currency: "EUR" },
+      ],
+      rules: {},
+    },
+  ],
+};
+const fields: Field[] = fieldsOfTable(schema, "termine");
 const rules: TableRules = {
   checks: [{ name: "regel_1", when: { op: "empty", ref: "nummer" }, message: "A" }],
   unique: [{ name: "nummer_einmal", fields: ["nummer"], message: "B" }],
@@ -39,6 +73,8 @@ const rules: TableRules = {
 
 describe("fields a rule can take", () => {
   test("a key takes one stored value per record: no long text, list, several people or sum over other records", () => {
+    // the sum over the list "Positionen" is stored; the sum over the payments that point here is not
+    expect(fields.find((field) => field.id === "summe")).toMatchObject({ type: "sum", from: "Positionen" });
     expect(keyFields(fields).map((field) => field.id)).toEqual(["kunde", "beginn", "ende", "tag", "nummer", "summe", "chef"]);
   });
   test("a period ends with another date of the same time setting", () => {
@@ -127,5 +163,40 @@ describe("a refusal of the base at its part of the rule", () => {
     expect(refusalAt("SCHEMA_UNIQUE", "duplicate", "unique")).toEqual({ at: "fields", key: "keyRepeatsSaved" });
     expect(refusalAt("SCHEMA_SCHEMA_ROWS", "rows", "noOverlap")).toEqual({ at: "fields", key: "overlapsSaved" });
     expect(refusalAt("VALIDATION_FAILED", "Invalid request", "unique")).toBeUndefined();
+  });
+});
+
+describe("the engine's limits, said before the base is asked", () => {
+  const check = (message: string, value: { text: string } | { const: string }) =>
+    TableRulesSchema.safeParse({
+      checks: [{ name: "regel_1", when: { op: "eq", args: [{ ref: "nummer" }, value] }, message }],
+    }).success;
+  test("a message of more characters than the engine keeps is refused at the field, as the engine would", () => {
+    expect(MESSAGE_MAX).toBe(500);
+    expect(messageProblem("a".repeat(MESSAGE_MAX))).toBeUndefined();
+    expect(check("a".repeat(MESSAGE_MAX), { text: "x" })).toBe(true);
+    expect(messageProblem("a".repeat(MESSAGE_MAX + 1))).toBe("messageTooLong");
+    expect(check("a".repeat(MESSAGE_MAX + 1), { text: "x" })).toBe(false);
+  });
+  test("a typed text or number the engine would not take is refused at the value", () => {
+    const text = (value: string) => valueProblem({ field: "nummer", op: "eq", value }, fields);
+    expect(text("a".repeat(VALUE_TEXT_MAX))).toBeUndefined();
+    expect(check("A", { text: "a".repeat(VALUE_TEXT_MAX) })).toBe(true);
+    expect(text("a".repeat(VALUE_TEXT_MAX + 1))).toBe("valueTooLong");
+    expect(check("A", { text: "a".repeat(VALUE_TEXT_MAX + 1) })).toBe(false);
+    const amount = (value: string) => valueProblem({ field: "summe", op: "gt", value }, fields);
+    for (const [value, taken] of [
+      ["123456789012345.123456789012", true],
+      ["-1.5", true],
+      ["1234567890123456", false],
+      ["1.1234567890123", false],
+      ["12.", false],
+    ] as const) {
+      expect(amount(value) === undefined).toBe(taken);
+      expect(check("A", { const: value })).toBe(taken);
+    }
+    // a field compared with another field, or a clause without a value, has nothing typed to check
+    expect(valueProblem({ field: "summe", op: "gt", other: "bezahlt" }, fields)).toBeUndefined();
+    expect(valueProblem({ field: "nummer", op: "empty" }, fields)).toBeUndefined();
   });
 });

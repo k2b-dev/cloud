@@ -1,5 +1,19 @@
 import { protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
-import { Button, Canvas, Check, createDraft, Dialog, Input, Menu, Pane, Select, TagsInput, UnsavedBar, useLocale } from "@k2b/ui/v2";
+import {
+  Button,
+  Canvas,
+  Check,
+  createDraft,
+  Dialog,
+  Field as FieldOf,
+  Input,
+  Menu,
+  Pane,
+  Select,
+  TagsInput,
+  UnsavedBar,
+  useLocale,
+} from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { TableRules } from "../../../engine/model";
 import GridsV2Frame from "../_frame/GridsV2Frame";
@@ -24,6 +38,8 @@ import {
   ruleCondition,
   ruleFields,
   sentence,
+  VALUE_TEXT_MAX,
+  valueProblem,
 } from "./rules-model";
 import SetRow from "./SetRow";
 import { configOnPhone } from "./wide-note";
@@ -106,7 +122,12 @@ export default function RulesScreen(props: RulesScreenProps) {
   };
   const ready = () => {
     const open = editing();
-    return open !== undefined && complete(open.draft.then) && (open.draft.when === undefined || complete(open.draft.when));
+    return (
+      open !== undefined &&
+      complete(open.draft.then) &&
+      valueProblem(open.draft.then, fields()) === undefined &&
+      (open.draft.when === undefined || (complete(open.draft.when) && valueProblem(open.draft.when, fields()) === undefined))
+    );
   };
   // the dry run follows the clauses (a message changes no record's answer)
   const clauses = createMemo(() => {
@@ -151,7 +172,7 @@ export default function RulesScreen(props: RulesScreenProps) {
   const startEdit = (name: string) => {
     const check = checks().find((entry) => entry.name === name);
     const shape = check && draftOf(check.when);
-    if (!check || !shape) return;
+    if (!check || !shape || locked()) return;
     setKeyEditing(undefined);
     setEditing({ name, draft: { ...shape, message: check.message }, isNew: false });
   };
@@ -266,29 +287,43 @@ export default function RulesScreen(props: RulesScreenProps) {
 
   const title = () => tv().configTitle({ table: props.config.name });
   const id = (part: string) => `gr-${props.config.id}-${part}`;
-  const busy = () => editing() !== undefined || keyEditing() !== undefined || draft.dirty();
+  /** A rule of any kind is in the making: no other one opens until it is saved or cancelled. */
+  const locked = () => editing() !== undefined || keyEditing() !== undefined;
+  const busy = () => locked() || draft.dirty();
+  /** The head's "Regel", where a new rule was started: the focus goes back there once the rule is saved or cancelled. */
+  const focusAdd = () => document.getElementById(id("add"))?.querySelector<HTMLElement>("button")?.focus();
   const ruleCount = () => checks().length + keyCount("unique") + keyCount("noOverlap");
 
-  /** One clause: a field, how it compares, and a typed value or another field of the same kind. */
-  const ClauseRow = (row: { label: string; clause: Clause; onChange: (clause: Clause) => void }) => {
+  /**
+   * One clause: a field, how it compares, and a typed value or another field of the same kind. What the base said
+   * about the clause (`error`) stands at its field; a typed value the engine would not take, at the value.
+   */
+  const ClauseRow = (row: { label: string; clause: Clause; error?: string; onChange: (clause: Clause) => void }) => {
     const chosen = () => field(row.clause.field);
     const comparing = () => !["empty", "filled"].includes(row.clause.op);
     const others = () => ruleFields(fields()).filter((entry) => entry.id !== row.clause.field && kindOf(entry) === kindOf(chosen()));
+    // the engine's limits of a typed value, said at the value before the base is asked
+    const valueWords = () => {
+      const problem = valueProblem(row.clause, fields());
+      return problem === "valueTooLong" ? t().valueTooLong({ max: number(VALUE_TEXT_MAX) }) : problem ? t().valueNumber : undefined;
+    };
     const opLabel = (op: ClauseOp) =>
       ({ empty: t().empty, filled: t().filled, eq: t().is, ne: t().isNot, lt: t().lt, lte: t().lte, gt: t().gt, gte: t().gte })[op];
     return (
       <div class="gr-clause">
         <span class="gr-word">{row.label}</span>
         <span class="gr-sel">
-          <Select
-            label={`${row.label}: ${t().field}`}
-            options={ruleFields(fields()).map((entry) => ({ value: entry.id, label: entry.name }))}
-            value={row.clause.field}
-            onChange={(name) => {
-              const ops = opsOf(field(name));
-              row.onChange({ field: name, op: ops.includes(row.clause.op) ? row.clause.op : "filled" });
-            }}
-          />
+          <FieldOf error={row.error}>
+            <Select
+              label={`${row.label}: ${t().field}`}
+              options={ruleFields(fields()).map((entry) => ({ value: entry.id, label: entry.name }))}
+              value={row.clause.field}
+              onChange={(name) => {
+                const ops = opsOf(field(name));
+                row.onChange({ field: name, op: ops.includes(row.clause.op) ? row.clause.op : "filled" });
+              }}
+            />
+          </FieldOf>
         </span>
         <span class="gr-sel gr-op">
           <Select
@@ -312,20 +347,22 @@ export default function RulesScreen(props: RulesScreenProps) {
               when={chosen()?.type === "select" && chosen()}
               fallback={
                 <span class="gr-sel gr-val">
-                  <Input
-                    label={`${row.label}: ${t().typedValue}`}
-                    value={
-                      numberField(chosen())
-                        ? (row.clause.value ?? "").replace(".", (1.5).toLocaleString(locale()).charAt(1))
-                        : (row.clause.value ?? "")
-                    }
-                    inputMode={numberField(chosen()) ? "decimal" : undefined}
-                    onInput={(text) => {
-                      // a number is kept with a point, as the engine reads its constants
-                      const value = numberField(chosen()) ? text.trim().replace(/\s/g, "").replace(",", ".") : text;
-                      row.onChange({ ...row.clause, value: numberField(chosen()) && !/^-?\d*(\.\d*)?$/.test(value) ? "" : value });
-                    }}
-                  />
+                  <FieldOf error={valueWords()}>
+                    <Input
+                      label={`${row.label}: ${t().typedValue}`}
+                      value={
+                        numberField(chosen())
+                          ? (row.clause.value ?? "").replace(".", (1.5).toLocaleString(locale()).charAt(1))
+                          : (row.clause.value ?? "")
+                      }
+                      inputMode={numberField(chosen()) ? "decimal" : undefined}
+                      onInput={(text) => {
+                        // a number is kept with a point, as the engine reads its constants
+                        const value = numberField(chosen()) ? text.trim().replace(/\s/g, "").replace(",", ".") : text;
+                        row.onChange({ ...row.clause, value: numberField(chosen()) && !/^-?\d*(\.\d*)?$/.test(value) ? "" : value });
+                      }}
+                    />
+                  </FieldOf>
                 </span>
               }
             >
@@ -375,24 +412,27 @@ export default function RulesScreen(props: RulesScreenProps) {
               // the button keeps its place while a rule is in the making (no layout shift), only pressable then; it
               // offers the kinds of rule, each with what it does
               actions={
-                <Menu
-                  label={t().addRule}
-                  icon="plus"
-                  disabled={editing() !== undefined || keyEditing() !== undefined}
-                  items={[
-                    {
-                      label: t().addCheck,
-                      icon: "checkbox",
-                      description: checks().length >= RULES_PER_KIND ? t().capReached({ count: number(RULES_PER_KIND) }) : t().addCheckHint,
-                      disabled: checks().length >= RULES_PER_KIND,
-                      onClick: startNew,
-                    },
-                    kindEntry("unique", t().addUnique, t().addUniqueHint, "key"),
-                    kindEntry("noOverlap", t().addOverlap, t().addOverlapHint, "calendar-time"),
-                  ]}
-                >
-                  {t().addRule}
-                </Menu>
+                <span class="gr-add" id={id("add")}>
+                  <Menu
+                    label={t().addRule}
+                    icon="plus"
+                    disabled={locked()}
+                    items={[
+                      {
+                        label: t().addCheck,
+                        icon: "checkbox",
+                        description:
+                          checks().length >= RULES_PER_KIND ? t().capReached({ count: number(RULES_PER_KIND) }) : t().addCheckHint,
+                        disabled: checks().length >= RULES_PER_KIND,
+                        onClick: startNew,
+                      },
+                      kindEntry("unique", t().addUnique, t().addUniqueHint, "key"),
+                      kindEntry("noOverlap", t().addOverlap, t().addOverlapHint, "calendar-time"),
+                    ]}
+                  >
+                    {t().addRule}
+                  </Menu>
+                </span>
               }
             />
             <div class="gs-tset gr-tset">
@@ -437,7 +477,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                                   label={t().ruleActions({ message: check.message })}
                                   items={[
                                     ...(draftOf(check.when)
-                                      ? [{ label: t().edit, icon: "pencil", onClick: () => startEdit(check.name) }]
+                                      ? [{ label: t().edit, icon: "pencil", disabled: locked(), onClick: () => startEdit(check.name) }]
                                       : []),
                                     { label: t().remove, icon: "trash", onClick: () => void remove(check.name, check.message) },
                                   ]}
@@ -559,6 +599,8 @@ export default function RulesScreen(props: RulesScreenProps) {
                         if (next) setEditing(undefined);
                         setKeyEditing(next);
                       }}
+                      locked={locked()}
+                      focusAdd={focusAdd}
                       save={(next) => store(next)}
                       remove={(of, name, message) => void removeKey(of, name, message)}
                       problem={(reason) => setProblem(reason ? t()[reason] : undefined)}

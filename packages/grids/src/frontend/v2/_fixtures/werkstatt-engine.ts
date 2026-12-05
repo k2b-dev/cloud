@@ -1,7 +1,8 @@
 import type { Page as Tab } from "playwright";
+import { RulesChangeSchema } from "../../../api/v2-tables";
 import { GridsBase, type Row } from "../../../engine/base";
 import { MemoryHost } from "../../../engine/memory-store";
-import type { BaseSchema, TableRules } from "../../../engine/model";
+import type { BaseSchema } from "../../../engine/model";
 import { type PageQuery, tablePage, tableTitles } from "../../../engine/page";
 import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
@@ -278,7 +279,10 @@ export async function rulesProps(engine: GridsBase, path: string) {
 
 /** The rules API of a table, by the engine: a dry run, and the save as a new schema version (as `v2/tables.ts`). */
 export async function rulesAnswer(engine: GridsBase, method: string, table: string, preview: boolean, body: unknown) {
-  const { version, rules } = body as { version: number; rules: TableRules };
+  // as `api/v2-tables.ts`: a request outside the transport contract (a message too long, say) is refused as input
+  const request = RulesChangeSchema.safeParse(body);
+  if (!request.success) return { status: 400, json: { code: "VALIDATION_FAILED", message: "Invalid request" } };
+  const { version, rules } = request.data;
   // as `v2/tables.ts`: a version the base has moved past is a conflict
   if (version !== engine.schema.version) return { status: 409, json: { code: "CONFLICT", message: "changed" } };
   const next: BaseSchema = { ...engine.schema, tables: engine.schema.tables.map((t) => (t.name === table ? { ...t, rules } : t)) };

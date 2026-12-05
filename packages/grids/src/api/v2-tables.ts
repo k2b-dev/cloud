@@ -93,7 +93,8 @@ export const FieldsChangeSchema = z
   .object({ version: Version, fields: z.array(FieldSchema).max(STORED_TABLE_FIELDS_MAX), clearFailing: z.boolean().optional() })
   .strict();
 const TableNameSchema = z.object({ version: Version, name: label, recordName: z.string().trim().max(200).nullish() }).strict();
-const RulesChangeSchema = z.object({ version: Version, rules: TableRulesSchema }).strict();
+/** A change of a table's rules as the screens send it (also the test fixture's request check). */
+export const RulesChangeSchema = z.object({ version: Version, rules: TableRulesSchema }).strict();
 const RulesConfigSchema = z.object({ id: z.string(), schemaVersion: z.number(), rules: TableRulesSchema });
 
 const StepKind = z.enum([
