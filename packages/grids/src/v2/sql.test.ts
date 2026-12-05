@@ -251,6 +251,33 @@ test("a check that cannot start says why, not only that the base cannot be read"
   }
 });
 
+test("a check that prints without end on stderr keeps only the start of it and still ends in its bound", async () => {
+  // a program in the place of the worker that writes to stderr until it is stopped
+  const program = join(tmpdir(), `grids-sql-check-loud-${crypto.randomUUID()}.js`);
+  await Bun.write(program, `const { writeSync } = require("node:fs"); const chunk = "x".repeat(65536); for (;;) writeSync(2, chunk);`);
+  try {
+    const plain = prepareSql(invoicesSchema.tables, "SELECT number FROM invoice");
+    if (!plain.ok) throw new Error("the text prepares");
+    const started = performance.now();
+    const outcome = await admitSql(
+      "SELECT number FROM invoice",
+      plain.data,
+      invoicesSchema.tables,
+      checkInProcess(AbortSignal.timeout(20_000), program),
+    ).then(
+      (admitted) => (admitted.ok ? "admitted" : admitted.error.code),
+      (error: Error) => error.message,
+    );
+    // the check stops reading after the start and lets the stream go, so the program ends on its next write, long
+    // before the bound; reading all of it would hold it until the bound and answer too_complex
+    expect(outcome).toStartWith("the query check ended with ");
+    expect(outcome.length).toBeLessThan(600);
+    expect(performance.now() - started).toBeLessThan(SQL_CHECK_MS);
+  } finally {
+    await unlink(program);
+  }
+});
+
 test("the production bundle of the check answers without the source tree", async () => {
   const bundle = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../assets/sql-check.worker.js")], target: "bun" });
   expect(bundle.success).toBe(true);
