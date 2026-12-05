@@ -4371,6 +4371,21 @@
   font-weight: 400;
   color: var(--k2-subtle);
 }
+/* A group head kept while its rows load again belongs to the old result: its words, count and action keep their
+   place unseen and out of reach, under one bar as wide as they are, so nothing moves and nothing old is read. A
+   table with a grid keeps the head sticky; the bar starts on its text edge. */
+.k2-ui .k2-group-row[data-held] {
+  position: relative;
+  visibility: hidden;
+}
+.k2-ui .k2-group-row[data-held] > .k2-skel[data-over] {
+  visibility: visible;
+  inset-inline: 0;
+  width: auto;
+}
+.k2-ui .k2-table[data-grid] tr[data-group] > td > .k2-group-row[data-held] > .k2-skel[data-over] {
+  inset-inline: var(--k2-edge);
+}
 .k2-ui .k2-table[data-grid] td .k2-av {
   width: 20px;
   height: 20px;
