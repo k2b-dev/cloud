@@ -548,7 +548,8 @@ describe("v2 primitives keep the numbers of the mockup", () => {
             heads,
             cells,
             cut: cut.scrollWidth > cut.clientWidth,
-            wrapLines: Math.round(wrap.getBoundingClientRect().height / 20),
+            // a column that wraps shows every word (table-wrap.browser.test.ts measures it word by word)
+            wrap: { lines: Math.round(wrap.getBoundingClientRect().height / 20) > 1, whole: wrap.scrollHeight <= wrap.clientHeight + 1 },
             chip: [chip.height > shown.height, clipsBelow ? chip.top >= shown.top && chip.bottom <= shown.bottom : true],
           };
         });
@@ -556,7 +557,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
         expect(table.heads.slice(0, -1)).toEqual([260, 180, 300, 140]);
         expect(table.heads.at(-1)!).toBeGreaterThanOrEqual(120);
         expect(table.cut).toBe(true);
-        expect(table.wrapLines).toBe(3);
+        expect(table.wrap).toEqual({ lines: true, whole: true });
         expect(table.cells[1]).toBe(heights.row);
       } finally {
         await page.close();

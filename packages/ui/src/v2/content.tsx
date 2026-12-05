@@ -1250,7 +1250,10 @@ export type Column<T> = {
    * column is exactly that wide; cut text never widens it.
    */
   width?: ColumnWidth;
-  /** A text column that may wrap to at most three lines; the row grows, every other cell stays on its first line. */
+  /**
+   * A text column that wraps between words and is never cut; only a word wider than the column breaks inside it. The row
+   * grows with its longest text, every other cell stays on its first line.
+   */
   wrap?: boolean;
   /**
    * The column takes the rest of the row, such as the name, so a quiet column after it ("Geändert") keeps its width
