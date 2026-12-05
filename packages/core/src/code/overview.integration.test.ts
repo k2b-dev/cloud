@@ -527,7 +527,8 @@ suiteFor(
     const servers: ReturnType<typeof Bun.serve>[] = [];
     const identity = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: createIdentityPublicRoutes().fetch });
     process.env.CLOUD_IDENTITY_JWKS_ORIGIN = identity.url.origin;
-    let calls = 0;
+    // Cancelled HTTP can still reach the receiver; count only the signed page request.
+    const calls = new Map<string, number>();
     let refused: "FORBIDDEN" | "NOT_FOUND" | undefined;
     let boundary = false;
     try {
@@ -544,7 +545,9 @@ suiteFor(
             schemaHash: manifest.queries[0]!.schemaHash,
           })),
           async (c) => {
-            calls++;
+            const requestId = c.get("actor").delegation?.requestId;
+            expect(requestId).toBeString();
+            if (requestId) calls.set(requestId, (calls.get(requestId) ?? 0) + 1);
             expect(c.get("actor")).toMatchObject({ kind: "user", user: { id: manager } });
             expect(c.get("accessSubject")).toEqual(context().authority.accessSubject);
             expect(c.get("actor").delegation?.parentInvocationId).toBeUndefined();
@@ -582,11 +585,10 @@ suiteFor(
       const meter = await meterSql();
       try {
         const statements = await meter.during(async () => {
-          calls = 0;
-          const page = await listManagedOverviewCode({}, context());
+          const page = await listManagedOverviewCode({}, { ...context(), requestId: "overview-meter" });
           expect(page.partial).toBe(false);
           expect(page.items).toHaveLength(50);
-          expect(calls).toBe(50);
+          expect(calls.get("overview-meter")).toBe(50);
         });
         expect(statements.filter((statement) => statement.startsWith("SELECT c.*,"))).toHaveLength(1);
         // Includes BEGIN/COMMIT and statement_timeout: 1 candidate read,
@@ -600,35 +602,6 @@ suiteFor(
       } finally {
         await meter.close();
       }
-      const samples: number[] = [];
-      let incompleteSamples = 0;
-      for (let i = 0; i < 20; i++) {
-        calls = 0;
-        const start = performance.now();
-        const page = await listManagedOverviewCode({}, context());
-        const elapsed = performance.now() - start;
-        expect(elapsed).toBeLessThan(1100);
-        if (page.partial || page.items.length < 50) {
-          incompleteSamples++;
-          continue;
-        }
-        samples.push(elapsed);
-        expect(page.items).toHaveLength(50);
-        expect(calls).toBe(50);
-      }
-      expect(samples.length).toBeGreaterThan(0);
-      samples.sort((a, b) => a - b);
-      console.info(
-        "overview VM complete root issuance, receiver verification and HTTP fixture",
-        JSON.stringify({
-          p50: samples[Math.ceil(samples.length * 0.5) - 1],
-          p95: samples[Math.ceil(samples.length * 0.95) - 1],
-          completeSamples: samples.length,
-          incompleteSamples,
-          ownerCalls: 50,
-          apps: 3,
-        }),
-      );
       refused = "FORBIDDEN";
       const denied = await listManagedOverviewCode({}, context());
       refused = "NOT_FOUND";
@@ -651,23 +624,22 @@ suiteFor(
           SELECT 'c_b'||lpad(g::text,5,'0'),'resource','fixture'||(g%3)||'.item','boundary-'||g,'Boundary',sa.id
           FROM generate_series(1,101) g JOIN auth.service_accounts sa ON sa.name='code:fixture'||(g%3)||'.item:boundary-'||g`;
         boundary = true;
-        calls = 0;
         const worst = await meterSql();
         let nextCursor: string | null = null;
         try {
           const statements = await worst.during(async () => {
-            const page = await listManagedOverviewCode({}, context());
+            const page = await listManagedOverviewCode({}, { ...context(), requestId: "overview-worst" });
             expect(page.items).toEqual([]);
             expect(page.partial).toBe(false);
             expect(page.nextCursor).toBeString();
             nextCursor = page.nextCursor;
           });
-          expect(calls).toBe(100);
+          expect(calls.get("overview-worst")).toBe(100);
           expect(statements.filter((statement) => statement.startsWith("SELECT c.*,"))).toHaveLength(2);
           // Worst page: 2 candidate batches + 100 × 10 Core broker/history
           // + 100 × 2 fixture-owner revalidation, including transaction control.
           expect(statements).toHaveLength(1202);
-          console.info("overview bounded worst page SQL", statements.length, "owner calls", calls);
+          console.info("overview bounded worst page SQL", statements.length, "owner calls", calls.get("overview-worst"));
         } finally {
           await worst.close();
         }
@@ -680,6 +652,37 @@ suiteFor(
         await sql`DELETE FROM auth.service_accounts WHERE name LIKE 'code:fixture%.item:boundary-%'`;
         await sql`UPDATE code.codes SET state='draft' WHERE id=ANY(${sql.array(managed, "text")})`;
       }
+      // Measure last: aborted samples may finish receiver audit work after their response.
+      refused = undefined;
+      const samples: number[] = [];
+      let incompleteSamples = 0;
+      for (let i = 0; i < 20; i++) {
+        const requestId = `overview-sample-${i}`;
+        const start = performance.now();
+        const page = await listManagedOverviewCode({}, { ...context(), requestId });
+        const elapsed = performance.now() - start;
+        expect(elapsed).toBeLessThan(1100);
+        if (page.partial || page.items.length < 50) {
+          incompleteSamples++;
+          continue;
+        }
+        samples.push(elapsed);
+        expect(page.items).toHaveLength(50);
+        expect(calls.get(requestId)).toBe(50);
+      }
+      expect(samples.length).toBeGreaterThan(0);
+      samples.sort((a, b) => a - b);
+      console.info(
+        "overview VM complete root issuance, receiver verification and HTTP fixture",
+        JSON.stringify({
+          p50: samples[Math.ceil(samples.length * 0.5) - 1],
+          p95: samples[Math.ceil(samples.length * 0.95) - 1],
+          completeSamples: samples.length,
+          incompleteSamples,
+          ownerCalls: 50,
+          apps: 3,
+        }),
+      );
     } finally {
       for (const server of servers) await server.stop(true);
       await identity.stop(true);
