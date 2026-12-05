@@ -32,7 +32,7 @@ const cssLists = (): string[][] => {
         if (pseudo.value !== ":has") return;
         const named = (pseudo.nodes as Selector[]).flatMap((argument) => {
           const text = String(argument).trim();
-          const match = text.match(/\.k2-row-lead > \.([a-z0-9-]+)$/);
+          const match = text.match(/:where\(\.k2-row-lead\) > \.([a-z0-9-]+)$/);
           return match ? [match[1]!] : [];
         });
         // one part alone (`:has(> .k2-row-lead > .k2-tick)`) asks for that part, not whether the lead holds anything

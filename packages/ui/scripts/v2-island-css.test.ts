@@ -111,6 +111,11 @@ describe("transparentIslands", () => {
     expect(transparentIslands(".k2-lead ~ .k2-x{x:1}", parts)).toBe(`.k2-lead~.k2-x,\n.k2-lead~${W}>.k2-x{x:1}`);
     // its place among its siblings skips empty wrappers, but it never needs a wrapper's place
     expect(transparentIslands(".k2-row > .k2-lead:last-child{x:1}", parts)).toBe(`.k2-row>.k2-lead:nth-last-child(1 of :not(${E})){x:1}`);
+    // a part in `:where()` (its weight kept out) is still the part; a list of selectors in `:where()` or `:is()` is not
+    expect(transparentIslands(".k2-row:has(> :where(.k2-lead) > .k2-x){x:1}", parts)).toBe(
+      `.k2-row:has(>:where(.k2-lead)>.k2-x,>:where(.k2-lead)>${W}>.k2-x){x:1}`,
+    );
+    expect(transparentIslands(".k2-row:has(> :where(.k2-lead, .k2-x) > .k2-y){x:1}", parts)).toContain(`>${W}>:where(.k2-lead,.k2-x)`);
   });
 
   test("an :is() or :where() whose every selector names something never matches the wrapper itself", () => {
