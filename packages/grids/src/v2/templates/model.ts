@@ -1,6 +1,6 @@
 import type { BaseSchema } from "../../engine/model";
-import type { DisplaySettings } from "../../frontend/v2/config/display-model";
 import type { ViewKind } from "../../frontend/v2/views/view-kind";
+import type { V2Display } from "../../frontend/v2/views/view-model";
 import type { TemplateId, TemplateSummary } from "./summaries";
 
 export type ExampleValue = string | number | boolean | null | { record: string } | Record<string, string | number | boolean | null>[];
@@ -10,7 +10,7 @@ export type BaseTemplate = {
   id: TemplateId;
   sign: TemplateSummary["sign"];
   schema: BaseSchema;
-  displays: { table: string; value: Omit<DisplaySettings, "recordName"> }[];
+  displays: { table: string; value: V2Display }[];
   views: { table: string; name: string; kind: ViewKind; config: { query?: string; columns?: string[] } }[];
   examples: TemplateExample[];
 };

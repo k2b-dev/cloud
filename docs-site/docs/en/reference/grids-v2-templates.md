@@ -80,6 +80,22 @@ writes. The base has a violet folder sign. Optional examples contain one office
 move project, four tasks and three dependencies with fixed December 2026 dates.
 The template installs no Gantt page, Code or automation.
 
+## Appointment planning template
+
+`termine` creates Resources and Bookings. A resource has a name and optional
+description. A booking has a required resource, begin and end with time, a
+purpose and an optional person. The no-overlap rule requires the end to be
+after the begin and rejects overlapping bookings for the same resource.
+A booking may begin at the preceding booking's end. Different resources can
+be booked at the same time.
+
+The saved views are a weekly booking calendar and a booking table. Calendar
+entries use the purpose as their title and show the resource beneath it.
+The base has a cyan calendar sign. Optional examples contain two rooms and
+four bookings with fixed December 2026 dates, including adjacent bookings
+and simultaneous bookings on different resources. Example people are empty.
+The template installs no booking Code page, automation or extra access grant.
+
 ## Declare and describe a template
 
 The application owns the typed TypeScript declarations in

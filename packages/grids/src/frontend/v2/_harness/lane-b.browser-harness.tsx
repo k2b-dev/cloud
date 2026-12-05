@@ -20,6 +20,7 @@ import { WERKSTATT } from "../_fixtures/werkstatt";
 import CalendarScreen from "../calendar/CalendarScreen";
 import DisplayScreen from "../config/DisplayScreen";
 import { viewTable } from "../record-values";
+import TableScreen, { type TableScreenProps } from "../table/TableScreen";
 import TilesScreen from "../tiles/TilesScreen";
 import ExportDialog from "../transfer/ExportDialog";
 import ImportDialog from "../transfer/ImportDialog";
@@ -274,9 +275,21 @@ const RealCalendarPage = () => (
 const boardView: ViewScreenProps | undefined =
   screen === "view-board" ? await fetch(`/__grids-board${location.search}`).then((response) => response.json()) : undefined;
 
+// Template acceptance serves the installed base's calendar and table through the same screen components.
+const templateView: { kind: "calendar"; props: ViewScreenProps } | { kind: "table"; props: TableScreenProps } | undefined =
+  screen === "view-template" ? await fetch(`/__grids-template${location.search}`).then((response) => response.json()) : undefined;
+
 const screens: Record<string, () => JSX.Element> = {
   "view-tiles": () => <RealTilesPage />,
   "view-board": () => (boardView ? <ViewScreen {...boardView} /> : <Empty icon="alert-circle" text="No board" />),
+  "view-template": () =>
+    templateView?.kind === "table" ? (
+      <TableScreen {...templateView.props} />
+    ) : templateView ? (
+      <ViewScreen {...templateView.props} />
+    ) : (
+      <Empty icon="alert-circle" text="No template view" />
+    ),
   "view-calendar": () => <RealCalendarPage />,
   darstellung: () => (
     <DisplayScreen base={WERKSTATT} config={displayConfig} settings={displaySettings} preview={displayPreview} views={2} onChange={keep} />

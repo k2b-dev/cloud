@@ -5,9 +5,11 @@ import { tablePage } from "../../engine/page";
 import type { Host } from "../../engine/store";
 import { baseTemplate, installTemplate } from ".";
 import { projectsSuite } from "./projekte.suite";
+import { appointmentsSuite } from "./termine.suite";
 
 export function templatesSuite(host: Host) {
   projectsSuite(host);
+  appointmentsSuite(host);
   describe(`base templates on ${host.kind}`, () => {
     const actor = { id: "account:template-creator" };
     let serial = 0;
