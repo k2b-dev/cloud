@@ -376,6 +376,11 @@ The primitives draw two lines. Do not add your own.
   edge. When a table follows a head block or `StatusRow` directly, its
   column labels belong to that block: no line above them, one below.
   A phone list without column labels keeps the toolbar's closing line.
+- A toolbar or status row in a row of its own under a head (a `Pane status`
+  that is not a `StatusRow` or `FilterBar`, or a `Bar` first in the column)
+  draws no line: the head's line parts the head, the rows and column heads
+  after it draw theirs. Only a bar of tabs keeps the line under its tabs.
+  `describeV2` reports such a line.
 - Air carries the same hierarchy, measured **text edge to text edge**:
   last row text bottom → head text top is at least **1.5 ×** the median
   row text bottom → next row text top; head text bottom → first row text
