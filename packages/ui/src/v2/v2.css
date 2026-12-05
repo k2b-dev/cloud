@@ -10349,6 +10349,12 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+/* a way to another task at the start of the foot gives its place to the status while the status has words; the
+   phone's sheet leaves it out (its foot holds only the buttons) */
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status:not([data-empty])) > .k2-dialog-aside,
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-dialog-aside {
+  display: none;
+}
 .k2-ui .k2-dialog-status {
   flex: 1 0 auto;
   min-width: 0;
@@ -10356,6 +10362,11 @@
   font: var(--k2-t-row);
   color: var(--k2-muted);
   overflow-wrap: anywhere;
+}
+/* words in a Text (a failure in its tone) wrap as plain words do, never cut as a bar's start cuts its text */
+.k2-ui .k2-dialog-status > .k2-text {
+  overflow: visible;
+  white-space: normal;
 }
 .k2-ui .k2-dialog > .k2-slot > .k2-bar {
   border-bottom: 0;

@@ -805,6 +805,8 @@ describe("Grids v2 › bases", () => {
           "Termine",
           "Projekte",
           "Kontakte und Deals",
+          // the way from an exported file stands last (mockup v5)
+          "Aus einer Datei",
         ]);
         await shoot(tab, `bases-start-templates-light-${view.name}`);
         await tab.getByRole("button", { name: "Inventar" }).click();

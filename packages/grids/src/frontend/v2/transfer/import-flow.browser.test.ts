@@ -1,0 +1,440 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Page, Route } from "playwright";
+import { launchHookMs } from "../../../../../ui/test/browser";
+import { TRANSFER_CHUNK_BYTES, type Transfer } from "../../../v2/transfer-contracts";
+import { EMPTY_BASE, FIXTURE_NOW, WERKSTATT_BASE } from "../_fixtures/bases";
+import {
+  axeViolations,
+  buildV2Browser,
+  expectClean,
+  openV2,
+  origin,
+  phone,
+  shoot,
+  startV2Browser,
+  stopV2Browser,
+  v2BuildMs,
+  wide,
+} from "../v2.browser-fixture";
+
+// A new base from a file (mockup cloud-dev/grids-v2-templates-board v5, parts 1 and 2; the dialog of grids-v2-neu
+// v20, part 7) in a real browser: the first start's card and the foot of "Neue Base" open the file picker, the file
+// goes up in parts, the dialog follows the checks and opens the base under the name typed meanwhile. The test stands
+// in for /api/grids/v2/transfers and checks what the page sends.
+
+beforeAll(buildV2Browser, v2BuildMs);
+beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
+afterAll(stopV2Browser);
+
+const HOME = `/app/grids/v2/${WERKSTATT_BASE.id}`;
+const ID = "5b7f3c1e-8d2a-4f6b-9c0d-1e2f3a4b5c6d";
+const FILE = "werkstatt-2026-11-30.sqlite";
+// two whole parts and a half one
+const SIZE = 2 * TRANSFER_CHUNK_BYTES + TRANSFER_CHUNK_BYTES / 2;
+const dialog = '[role="dialog"]';
+
+const transferOf = (over: Partial<Transfer> = {}): Transfer => ({
+  id: ID,
+  kind: "import",
+  status: "uploading",
+  stage: "upload",
+  attempt: 1,
+  fileName: FILE,
+  bytes: 0,
+  maxBytes: 100 * TRANSFER_CHUNK_BYTES,
+  expectedBytes: SIZE,
+  nextPart: 0,
+  checks: [],
+  baseId: null,
+  error: null,
+  createdAt: FIXTURE_NOW,
+  expiresAt: "2026-12-07T09:40:00.000Z",
+  ...over,
+});
+
+type Call = { method: string; path: string; body?: unknown; bytes?: number };
+
+/**
+ * The transfers API as the test answers it: the upload grows part by part, finishing queues the checks, and each read
+ * after that moves one step of `steps` on. `hook` answers a call itself first (a failure, a held request).
+ */
+const transfers = async (
+  tab: Page,
+  opts: {
+    start?: Transfer;
+    steps?: Partial<Transfer>[];
+    hook?: (call: Call, route: Route) => Promise<boolean> | boolean;
+  } = {},
+) => {
+  const calls: Call[] = [];
+  let current = opts.start;
+  const steps = [...(opts.steps ?? [])];
+  await tab.route(`${origin}/api/grids/v2/transfers**`, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.slice("/api/grids/v2/transfers".length);
+    const call: Call = { method: request.method(), path };
+    if (request.method() === "PUT") call.bytes = request.postDataBuffer()?.byteLength ?? 0;
+    else if (request.method() === "POST" && path === "") call.body = request.postDataJSON() as unknown;
+    calls.push(call);
+    if (opts.hook && (await opts.hook(call, route))) return;
+    if (call.method === "POST" && path === "") current = current ?? transferOf();
+    else if (call.method === "PUT" && current) {
+      const bytes = current.bytes + (call.bytes ?? 0);
+      current = { ...current, bytes, nextPart: current.nextPart + 1 };
+    } else if (path.endsWith("/finish") && current) current = { ...current, status: "queued", stage: "validate" };
+    else if (path.endsWith("/cancel") && current) current = { ...current, status: "cancelled" };
+    else if (path.endsWith("/retry") && current) current = { ...current, status: "queued", error: null, checks: [] };
+    else if (call.method === "GET" && current && current.status !== "uploading") {
+      const step = steps.shift();
+      if (step) current = { ...current, ...step };
+    }
+    if (!current) return route.fulfill({ status: 404, json: { error: "Not found" } });
+    return route.fulfill({ status: 200, json: current });
+  });
+  return calls;
+};
+
+const RUNNING: Partial<Transfer> = { status: "running", checks: [{ code: "is-base", state: "running" }] };
+const CHECKED: Partial<Transfer> = {
+  status: "running",
+  checks: [
+    { code: "is-base", state: "done" },
+    { code: "readable", state: "done" },
+    { code: "sums", state: "running" },
+  ],
+};
+const READY: Partial<Transfer> = {
+  status: "ready",
+  stage: "done",
+  baseId: EMPTY_BASE.id,
+  checks: [
+    { code: "is-base", state: "done" },
+    { code: "readable", state: "done" },
+    { code: "sums", state: "done" },
+    { code: "search", state: "done" },
+  ],
+};
+
+/** Picks `name` of `bytes` in the file picker that `open` brings up. */
+const pick = async (tab: Page, open: () => Promise<void>, file: { name?: string; bytes?: number } = {}) => {
+  const chooser = tab.waitForEvent("filechooser");
+  await open();
+  await (await chooser).setFiles({
+    name: file.name ?? FILE,
+    mimeType: "application/vnd.sqlite3",
+    buffer: Buffer.alloc(file.bytes ?? SIZE, 7),
+  });
+};
+
+const fromCard = (tab: Page) => () => tab.getByRole("button", { name: "Aus einer Datei" }).click();
+
+describe("Grids v2 › a new base from a file", () => {
+  test("the first start's last card and the foot of “Neue Base” open the file picker; the phone keeps the card only", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      const cards = tab.getByRole("list", { name: "Wege zum Start" }).getByRole("listitem");
+      expect(await cards.last().innerText()).toContain("Aus einer Datei");
+      expect(await cards.last().innerText()).toContain("Eine exportierte Base (.sqlite)");
+      const chooser = tab.waitForEvent("filechooser");
+      await fromCard(tab)();
+      expect((await chooser).isMultiple()).toBe(false);
+      await tab.goto(`${origin}${HOME}?new=base`);
+      const create = tab.getByRole("dialog", { name: "Neue Base" });
+      await create.waitFor();
+      const link = create.getByRole("button", { name: "Aus einer Datei" });
+      // the link stands at the start of the foot, left of the buttons
+      const [start, cancel] = await Promise.all([link.boundingBox(), create.getByRole("button", { name: "Abbrechen" }).boundingBox()]);
+      expect(start && cancel && start.x < cancel.x && Math.abs(start.y + start.height / 2 - (cancel.y + cancel.height / 2)) < 1).toBe(true);
+      const second = tab.waitForEvent("filechooser");
+      await link.click();
+      await second;
+      // the dialog "Neue Base" makes way for the import and takes its address with it
+      await create.waitFor({ state: "hidden" });
+      expect(new URL(tab.url()).searchParams.get("new")).toBeNull();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    const small = await openV2(phone, `${HOME}?new=base`);
+    try {
+      await small.tab.getByRole("dialog", { name: "Neue Base" }).waitFor();
+      await small.tab.getByRole("button", { name: "Aus einer Datei" }).waitFor({ state: "hidden" });
+      await small.tab.goto(`${origin}/app/grids/v2`);
+      const cards = small.tab.getByRole("list", { name: "Wege zum Start" }).getByRole("listitem");
+      expect(await cards.last().innerText()).toContain("Exportierte Base");
+      expect(small.errors).toEqual([]);
+    } finally {
+      await small.context.close();
+    }
+  }, 60_000);
+
+  test("sends the file in parts, follows the checks and opens the base under the name typed meanwhile", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, "/app/grids/v2");
+      try {
+        // the last part waits until the test lets it go, so the dialog shows the upload under way
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const calls = await transfers(tab, {
+          steps: [RUNNING, CHECKED, READY],
+          hook: async (call) => {
+            if (call.method === "PUT" && call.path.endsWith("/chunks/2")) await held;
+            return false;
+          },
+        });
+        const patches: unknown[] = [];
+        await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+          patches.push(route.request().postDataJSON());
+          return route.fulfill({ status: 200, json: { ...EMPTY_BASE, name: "Werkstatt Süd" } });
+        });
+        await pick(tab, fromCard(tab));
+        const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+        await box.waitFor();
+        const steps = box.locator(".gt-checks li");
+        await steps
+          .first()
+          .getByText(/Grids lädt die Datei hoch \(2,\d+ MB von 2,62 MB\)\./)
+          .waitFor();
+        await shoot(tab, `import-uploading-light-${view.name}`);
+        expect(await box.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt (Kopie)");
+        expect(await box.getByRole("button", { name: "Base öffnen" }).isDisabled()).toBe(true);
+        // the address names the import, so a reload finds it
+        expect(new URL(tab.url()).searchParams.get("import")).toBe(ID);
+        await box.getByRole("textbox", { name: "Name" }).fill("Werkstatt Süd");
+        release();
+        await steps.first().getByText("Die Datei ist hochgeladen.").waitFor();
+        await box.getByText("Alle Datensätze und Verweise sind lesbar.").waitFor();
+        await shoot(tab, `import-checking-light-${view.name}`);
+        await box.getByText("Grids baut die Suche auf.").waitFor();
+        expect(await box.getByRole("button", { name: "Base öffnen" }).isDisabled()).toBe(false);
+        await shoot(tab, `import-ready-light-${view.name}`);
+        await expectClean(tab);
+        expect(await axeViolations(tab, dialog)).toEqual([]);
+        expect(new URL(tab.url()).searchParams.get("name")).toBe("Werkstatt Süd");
+        await box.getByRole("button", { name: "Base öffnen" }).click();
+        await tab.waitForURL(`${origin}/app/grids/v2/${EMPTY_BASE.id}`);
+        const start = calls.find((call) => call.method === "POST" && call.path === "");
+        expect(start?.body).toEqual({
+          kind: "import",
+          key: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          name: "Werkstatt (Kopie)",
+          fileName: FILE,
+          bytes: SIZE,
+        });
+        expect(calls.filter((call) => call.method === "PUT").map((call) => [call.path, call.bytes])).toEqual([
+          [`/${ID}/chunks/0`, TRANSFER_CHUNK_BYTES],
+          [`/${ID}/chunks/1`, TRANSFER_CHUNK_BYTES],
+          [`/${ID}/chunks/2`, TRANSFER_CHUNK_BYTES / 2],
+        ]);
+        expect(calls.filter((call) => call.path.endsWith("/finish")).length).toBe(1);
+        expect(patches).toEqual([{ name: "Werkstatt Süd" }]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
+  test("an unchanged name opens the base without renaming it", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      await transfers(tab, { steps: [READY] });
+      let patched = 0;
+      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+        patched += 1;
+        return route.fulfill({ status: 200, json: EMPTY_BASE });
+      });
+      await pick(tab, fromCard(tab));
+      const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await box.getByRole("button", { name: "Base öffnen" }).and(tab.locator(":enabled")).click();
+      await tab.waitForURL(`${origin}/app/grids/v2/${EMPTY_BASE.id}`);
+      expect(patched).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("closing while the file goes up stops the import and takes it out of the address", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      const calls = await transfers(tab, {
+        hook: async (call) => call.method === "PUT" && call.path.endsWith("/chunks/1"),
+      });
+      await pick(tab, fromCard(tab));
+      const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await box.getByText("Grids lädt die Datei hoch (1,05 MB von 2,62 MB).").waitFor();
+      await box.getByRole("button", { name: "Abbrechen" }).click();
+      await box.waitFor({ state: "hidden" });
+      expect(calls.filter((call) => call.path.endsWith("/cancel")).length).toBe(1);
+      expect(new URL(tab.url()).searchParams.get("import")).toBeNull();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a dropped connection pauses the upload; “Erneut versuchen” goes on from the part the server has", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      let dropped = false;
+      const calls = await transfers(tab, {
+        steps: [READY],
+        hook: async (call, route) => {
+          if (call.method !== "PUT" || !call.path.endsWith("/chunks/1") || dropped) return false;
+          dropped = true;
+          await route.abort("connectionreset");
+          return true;
+        },
+      });
+      await pick(tab, fromCard(tab));
+      const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await box.getByRole("status").getByText("Die Verbindung brach ab. Grids lädt weiter, wo es stand.").waitFor();
+      await shoot(tab, "import-connection-light-1440");
+      await box.getByRole("button", { name: "Erneut versuchen" }).click();
+      await box.getByRole("button", { name: "Base öffnen" }).and(tab.locator(":enabled")).waitFor();
+      expect(calls.filter((call) => call.method === "PUT").map((call) => call.path)).toEqual([
+        `/${ID}/chunks/0`,
+        `/${ID}/chunks/1`,
+        `/${ID}/chunks/1`,
+        `/${ID}/chunks/2`,
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("a start the server refuses says why in Grids' own words; a full slot may try again with the same key", async () => {
+    for (const [status, words, again] of [
+      [413, "Die Datei ist größer, als eine Base sein darf.", false],
+      [429, "Es laufen schon zwei deiner Übertragungen. Versuche es, wenn eine fertig ist.", true],
+      [500, "Der Import ließ sich nicht abschließen.", true],
+    ] as const) {
+      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+      try {
+        let refused = false;
+        const calls = await transfers(tab, {
+          steps: [READY],
+          hook: async (call, route) => {
+            if (call.method !== "POST" || call.path !== "" || refused) return false;
+            refused = true;
+            await route.fulfill({ status, json: { error: "server words that never show" } });
+            return true;
+          },
+        });
+        await pick(tab, fromCard(tab));
+        const box = tab.getByRole("dialog", { name: "Import abgebrochen" });
+        await box.getByText(words).waitFor();
+        expect(await box.getByText("Grids hat nichts angelegt.").count()).toBe(1);
+        expect(await box.getByText("server words", { exact: false }).count()).toBe(0);
+        await box.getByRole("button", { name: "Andere Datei" }).waitFor();
+        if (!again) {
+          expect(await box.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+          await box.locator('[data-slot="foot"]').getByRole("button", { name: "Schließen" }).click();
+          await box.waitFor({ state: "hidden" });
+        } else {
+          await box.getByRole("button", { name: "Erneut versuchen" }).click();
+          await tab
+            .getByRole("dialog", { name: "Neue Base aus einer Datei" })
+            .getByRole("button", { name: "Base öffnen" })
+            .and(tab.locator(":enabled"))
+            .waitFor();
+          const starts = calls.filter((call) => call.method === "POST" && call.path === "");
+          expect(starts.length).toBe(2);
+          expect((starts[0]?.body as { key: string }).key).toBe((starts[1]?.body as { key: string }).key);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a failed import says why from its code, never the code; one that may work again runs again", async () => {
+    for (const [code, words, again] of [
+      ["foreign_triggers", "Jemand hat die Datei außerhalb von Grids verändert.", false],
+      ["import", "Grids kann die Datei nicht als Base lesen.", false],
+      ["rsql_limit", "Der Import ließ sich nicht abschließen.", true],
+    ] as const) {
+      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+      try {
+        const failed: Partial<Transfer> = {
+          status: "failed",
+          error: code,
+          checks:
+            code === "foreign_triggers"
+              ? [{ code: "foreign-triggers", state: "failed" }]
+              : [
+                  { code: "is-base", state: "done" },
+                  { code: "readable", state: "failed" },
+                ],
+        };
+        const calls = await transfers(tab, { steps: [RUNNING, failed, READY] });
+        await pick(tab, fromCard(tab));
+        const box = tab.getByRole("dialog", { name: "Import abgebrochen" });
+        await box.getByText(words).waitFor();
+        if (code === "foreign_triggers") await shoot(tab, "import-failed-light-1440");
+        expect(await box.getByText(code, { exact: true }).count()).toBe(0);
+        if (!again) expect(await box.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+        else {
+          await box.getByRole("button", { name: "Erneut versuchen" }).click();
+          await tab
+            .getByRole("dialog", { name: "Neue Base aus einer Datei" })
+            .getByRole("button", { name: "Base öffnen" })
+            .and(tab.locator(":enabled"))
+            .waitFor();
+          expect(calls.filter((call) => call.path.endsWith("/retry")).length).toBe(1);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("after a reload the upload waits for its file: another file is refused, the same one goes on where it stopped", async () => {
+    const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+    try {
+      const calls = await transfers(tab, { start: transferOf({ bytes: TRANSFER_CHUNK_BYTES, nextPart: 1 }), steps: [READY] });
+      await tab.goto(`${origin}/app/grids/v2?import=${ID}&name=Werkstatt%20S%C3%BCd`);
+      const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+      await box.getByRole("status").getByText(`Wähle „${FILE}“ noch einmal, damit Grids weiter hochlädt.`).waitFor();
+      await shoot(tab, "import-refile-light-1440");
+      expect(await box.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt Süd");
+      await box.locator(".gt-checks li").first().getByText("Grids lädt die Datei hoch (1,05 MB von 2,62 MB).").waitFor();
+      await pick(tab, () => box.getByRole("button", { name: "Datei wählen" }).click(), { name: "andere.sqlite" });
+      await box.getByRole("status").getByText(`Das ist nicht „${FILE}“. Wähle diese Datei.`).waitFor();
+      await pick(tab, () => box.getByRole("button", { name: "Datei wählen" }).click());
+      await box.getByRole("button", { name: "Base öffnen" }).and(tab.locator(":enabled")).waitFor();
+      expect(calls.filter((call) => call.method === "PUT").map((call) => call.path)).toEqual([`/${ID}/chunks/1`, `/${ID}/chunks/2`]);
+      expect(calls.filter((call) => call.method === "POST" && call.path === "").length).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("after a reload during the checks the dialog follows them on, on the first start and on a base's home", async () => {
+    for (const address of [`/app/grids/v2?import=${ID}`, `${HOME}?import=${ID}`]) {
+      const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
+      try {
+        await transfers(tab, { start: transferOf({ ...CHECKED, bytes: SIZE, nextPart: 3 }), steps: [CHECKED, READY] });
+        await tab.goto(`${origin}${address}`);
+        const box = tab.getByRole("dialog", { name: "Neue Base aus einer Datei" });
+        await box.locator(".gt-checks li").first().getByText("Die Datei ist hochgeladen.").waitFor();
+        await box.getByRole("button", { name: "Base öffnen" }).and(tab.locator(":enabled")).waitFor();
+        expect(await box.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt (Kopie)");
+        // closing a ready import closes only the dialog: the base stays
+        await box.locator('[data-slot="foot"]').getByRole("button", { name: "Schließen" }).click();
+        await box.waitFor({ state: "hidden" });
+        expect(new URL(tab.url()).searchParams.get("import")).toBeNull();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 30_000);
+});
