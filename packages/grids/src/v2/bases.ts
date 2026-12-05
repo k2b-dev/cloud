@@ -43,7 +43,7 @@ import {
   wakeChanges,
 } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
-import { attemptObject, BASE_OBJECTS_MAX, baseBytes, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { attemptObject, BASE_OBJECTS_MAX, baseUsage, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { baseTemplate, installTemplate, type TemplateId } from "./templates";
 import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
@@ -908,14 +908,15 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
     });
 
 /**
- * What a base holds in rsql, as its namespace reports it, and the operator's limit per base (`grids.v2_base_bytes`), for
- * a caller already checked. `null` while rsql cannot answer: the settings say so instead of failing.
+ * What a base holds in rsql and its own budget, as its namespace reports them, for a caller already checked; `limit` is
+ * `null` where rsql sets none. `null` while rsql cannot answer: the settings say so instead of failing.
  */
-export const baseStorage = async (id: string): Promise<{ used: number; limit: number } | null> => {
+export const baseStorage = async (id: string): Promise<{ used: number; limit: number | null } | null> => {
   try {
     const store = await baseStore(id);
-    const [used, limit] = await Promise.all([baseBytes(store.name), app.settings.get("grids.v2_base_bytes")]);
-    return { used, limit: Number(limit) };
+    if (!store) return null;
+    const { used, quota } = await baseUsage(store.name);
+    return { used, limit: quota > 0 ? quota : null };
   } catch (error) {
     if (!(error instanceof GridsDbError)) throw error;
     log.warn("The base's storage could not be read", { baseId: id, code: error.code });

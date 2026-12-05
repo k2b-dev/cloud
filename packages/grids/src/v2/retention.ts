@@ -10,9 +10,9 @@ import { GridsDbError } from "../engine/store";
 import { activeTableIdentity } from "../engine/table-lifetimes";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission } from "./access";
-import { baseStore } from "./bases";
+import { baseStore, type V2Base } from "./bases";
 import { checkHoldAdmission } from "./hold-admission";
-import { actorIdOf } from "./people";
+import { actorIdOf, people } from "./people";
 import {
   type Hold,
   type HoldInput,
@@ -27,6 +27,7 @@ import {
   type RetentionPolicy,
   type RetentionPolicyInput,
   RetentionPolicyInputSchema,
+  type RetentionSummary,
   RetentionTableSchema,
 } from "./retention-contracts";
 
@@ -290,4 +291,49 @@ export async function releaseHold(baseId: string, id: string, input: ReleaseHold
     );
     return ok(holdView(row));
   });
+}
+
+/** The holds a summary names; more stand behind `more`. */
+const SUMMARY_HOLDS = 5;
+/** Every table has at most one policy; a base holds at most this many tables (the API's page cap). */
+const SUMMARY_POLICIES = 1000;
+
+/**
+ * What a base keeps and what holds it, for its settings: the tables by their period, how many have none, and the holds
+ * in force with who set them. Five statements: the policies and the holds (each with its authorization) and the
+ * names. `null` when the caller may not read it or the read fails.
+ */
+export async function retentionSummary(base: V2Base, caller: BaseCaller): Promise<RetentionSummary | null> {
+  const [policies, holds] = await Promise.all([
+    listRetentionPolicies(base.id, { limit: SUMMARY_POLICIES }, caller),
+    listHolds(base.id, { status: "active", limit: SUMMARY_HOLDS }, caller),
+  ]);
+  if (!policies.ok || !holds.ok) return null;
+  const labelOf = new Map(base.tables.map((table) => [table.name, table.label]));
+  const daysOf = new Map(policies.data.entries.map((policy) => [policy.table, policy.minimumDays]));
+  // the tables of a period in the base's order
+  const byDays = new Map<number, string[]>();
+  for (const table of base.tables) {
+    const days = daysOf.get(table.name);
+    if (days) byDays.set(days, [...(byDays.get(days) ?? []), table.label]);
+  }
+  const kept = [...byDays.values()].reduce((sum, tables) => sum + tables.length, 0);
+  const names = await people(holds.data.entries.map((hold) => hold.createdBy));
+  return {
+    periods: [...byDays].sort(([a], [b]) => b - a).map(([days, tables]) => ({ days, tables })),
+    without: base.tables.length - kept,
+    holds: holds.data.entries.map((hold) => {
+      const by = names.get(hold.createdBy);
+      return {
+        id: hold.id,
+        reason: hold.reason,
+        // a table the base no longer has keeps its stored name
+        ...(hold.scope.type === "table" ? { table: labelOf.get(hold.scope.table) ?? hold.scope.table } : {}),
+        since: hold.createdAt,
+        // someone Cloud no longer knows is left out rather than shown as an id
+        by: by && by.name !== by.id ? by.name : "",
+      };
+    }),
+    more: holds.data.next !== null,
+  };
 }

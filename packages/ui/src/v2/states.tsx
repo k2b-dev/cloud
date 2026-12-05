@@ -34,8 +34,13 @@ export type EmptyProps = EmptyCommon &
          */
         tone?: "bad" | "warn";
         illustration?: never;
-        title?: never;
-        titleLevel?: never;
+        /**
+         * A few words above the sentence where the state fills a place on its own, such as a task the phone leaves to a
+         * computer (`Pane wideOnly`); a heading for assistive technology. A state in a list or a dense column has none.
+         */
+        title?: string;
+        /** The title's heading level, as with an illustration. */
+        titleLevel?: 2 | 3 | 4;
       }
     | {
         /**

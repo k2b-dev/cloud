@@ -60,3 +60,15 @@ export const HoldPageInputSchema = RetentionPageInputSchema.extend({
 });
 export type HoldPageInput = z.input<typeof HoldPageInputSchema>;
 export type RetentionPage<T> = { entries: T[]; next: string | null };
+
+/** What a base keeps and what holds it, as sentences of its settings (`retentionSummary`). */
+export type RetentionSummary = {
+  /** The tables with a period, by their labels, grouped by period, the longest first. */
+  periods: { days: number; tables: string[] }[];
+  /** How many tables keep their records without a period. */
+  without: number;
+  /** The holds in force, the oldest first; `table` is absent for a hold on the whole base. */
+  holds: { id: string; reason: string; table?: string; since: string; by: string }[];
+  /** More holds apply than the summary names. */
+  more: boolean;
+};

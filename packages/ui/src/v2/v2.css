@@ -5991,6 +5991,11 @@
   border-color: var(--k2-primary-edge, var(--k2-primary));
   color: var(--k2-primary-ink);
 }
+/* a framed deed that destroys (`Button danger`), as a DangerZone's: its words and edge in the colour of wrong */
+.k2-ui .k2-btn[data-danger]:not([data-variant]) {
+  color: var(--k2-bad);
+  border-color: color-mix(in srgb, var(--k2-bad) 22%, var(--k2-surface));
+}
 /* the agreeing button of a question before a deed that destroys (Dialog.confirm danger): the colour of wrong */
 .k2-ui .k2-btn[data-variant="primary"][data-danger] {
   background: var(--k2-bad);
@@ -9405,6 +9410,22 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+  }
+  /* with a title (`Pane wideOnly` with a note): sign, title, sentence and the way out in the middle of the column */
+  .k2-ui .k2-wide-note > .k2-state:has(> .k2-state-title) {
+    align-items: center;
+    max-width: none;
+    padding: 48px 24px;
+    text-align: center;
+  }
+  .k2-ui .k2-wide-note > .k2-state > .k2-state-title {
+    margin-top: 4px;
+    font: var(--k2-t-row);
+    font-weight: 600;
+  }
+  .k2-ui .k2-wide-note > .k2-state:has(> .k2-state-title) > .k2-state-text {
+    max-width: 340px;
+    color: var(--k2-text-2);
   }
   .k2-ui .k2-btn[data-wide-only] {
     display: none;

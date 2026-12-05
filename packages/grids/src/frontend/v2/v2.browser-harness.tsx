@@ -2,7 +2,17 @@ import PageMenuButton from "@k2b/cloud/ssr/PageMenuButton";
 import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { crowded, EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } from "./_fixtures/bases";
+import {
+  crowded,
+  EMPTY_BASE,
+  FIXTURE_NOW,
+  FIXTURE_TIME_ZONE,
+  SWITCHER,
+  WERKSTATT_ACCESS,
+  WERKSTATT_BASE,
+  WERKSTATT_RETENTION,
+  WERKSTATT_STORAGE,
+} from "./_fixtures/bases";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
 import { largeTrashFixture, TRASH_TABLE, trashFixture } from "./_fixtures/trash";
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
@@ -95,6 +105,10 @@ render(
           bases={SWITCHER}
           tab={settingsTab}
           entries={WERKSTATT_ACCESS}
+          // `?stumm`: rsql and the retention tables cannot answer
+          storage={params.has("stumm") ? null : WERKSTATT_STORAGE}
+          retention={params.has("stumm") ? null : WERKSTATT_RETENTION}
+          timeZone={FIXTURE_TIME_ZONE}
         />
       ) : area === "konfiguration" && config && configTab === "regeln" ? (
         <ConfigPending base={WERKSTATT} config={config} tab="regeln" />

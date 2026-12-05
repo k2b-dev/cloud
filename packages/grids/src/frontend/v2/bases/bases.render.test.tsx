@@ -6,8 +6,10 @@ import "../../_components/ssr-test-plugin";
 const { default: BaseHome } = await import("./BaseHome.island.tsx");
 const { default: BaseSettings } = await import("./BaseSettings.island.tsx");
 const { default: FirstStart } = await import("./FirstStart.island.tsx");
-const { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } = await import("../_fixtures/bases");
+const { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE, WERKSTATT_RETENTION, WERKSTATT_STORAGE } =
+  await import("../_fixtures/bases");
 const home = { bases: SWITCHER, members: 4, now: FIXTURE_NOW, timeZone: FIXTURE_TIME_ZONE };
+const settings = { storage: WERKSTATT_STORAGE, retention: WERKSTATT_RETENTION, timeZone: FIXTURE_TIME_ZONE };
 const { LocaleProvider } = await import("@k2b/ui");
 
 // The base pages as the server renders them: the first HTML holds the head, the tables or the settings' fields, with
@@ -74,13 +76,17 @@ describe("Grids v2 › bases on the server", () => {
 
   test("the settings render the head of v20 with the grants counted, and the name for who manages", () => {
     const html = render(() =>
-      createComponent(BaseSettings, { base: WERKSTATT_BASE, bases: SWITCHER, tab: "allgemein", entries: WERKSTATT_ACCESS }),
+      createComponent(BaseSettings, { base: WERKSTATT_BASE, bases: SWITCHER, tab: "allgemein", entries: WERKSTATT_ACCESS, ...settings }),
     );
     expect(html).toContain("<h1>Werkstatt</h1>");
     expect(html).toContain('aria-current="page">Allgemein');
     expect(html).toMatch(/Zugriff<em>5<\/em>/);
     expect(html).toContain('value="Werkstatt"');
     expect(html).toContain("Base löschen");
+    // what the server read stands in the first HTML, in the viewer's time zone
+    expect(html).toContain("24 MB von 1 GB");
+    expect(html).toContain("seit 27.11.2026 von Anna Roth");
+    expect(html).toMatch(/aria-pressed="true"[^>]*aria-label="Orange"/);
   });
 
   test("a reader gets no danger zone", () => {
@@ -90,6 +96,7 @@ describe("Grids v2 › bases on the server", () => {
         bases: SWITCHER,
         tab: "allgemein",
         entries: WERKSTATT_ACCESS,
+        ...settings,
       }),
     );
     expect(html).toContain("Nur wer die Base verwaltet, kann sie umbenennen.");

@@ -24,10 +24,28 @@ import * as lifetimes from "../engine/table-lifetimes";
 import { activeTableIdentity, tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
-import { cleanBaseBackups, createBase, deleteBase, getBaseBackupUsage, getTrashedBase, openBase, purgeBase, restoreBackup } from "./bases";
+import {
+  cleanBaseBackups,
+  createBase,
+  deleteBase,
+  getBase,
+  getBaseBackupUsage,
+  getTrashedBase,
+  openBase,
+  purgeBase,
+  restoreBackup,
+} from "./bases";
 import { BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory, restoreRecord } from "./records";
-import { createHold, getRetentionPolicy, listHolds, listRetentionPolicies, releaseHold, setRetentionPolicy } from "./retention";
+import {
+  createHold,
+  getRetentionPolicy,
+  listHolds,
+  listRetentionPolicies,
+  releaseHold,
+  retentionSummary,
+  setRetentionPolicy,
+} from "./retention";
 import type { RetentionPolicyInput } from "./retention-contracts";
 import { retentionBackupHoldGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./retention-guard";
 import { defineRetentionSchema } from "./retention-schema";
@@ -125,6 +143,45 @@ describe("Grids v2 retention foundations", () => {
   const getPolicy = (baseId: string, table: string, caller: BaseCaller) => getRetentionPolicy(baseId, identity(baseId, table), caller);
   const setPolicy = (baseId: string, table: string, input: Omit<RetentionPolicyInput, "tableId">, caller: BaseCaller) =>
     setRetentionPolicy(baseId, table, { ...input, tableId: identity(baseId, table) }, caller);
+
+  retentionTest(
+    "the settings' summary groups periods, counts tables without one and names who set each hold, in five statements",
+    async () => {
+      const id = await fixture();
+      expect((await setPolicy(id, "other", { revision: 0, minimumDays: 3650 }, caller)).ok).toBe(true);
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 3650 }, caller)).ok).toBe(true);
+      // a period taken back leaves its table without one
+      expect((await setPolicy(id, "third", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+      expect((await setPolicy(id, "third", { revision: 1, minimumDays: null }, caller)).ok).toBe(true);
+      const onBase = { ...holdInput(), reason: "Audit 2026" };
+      const onTable = { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId: identity(id, "entry") } };
+      expect((await createHold(id, onBase, caller)).ok).toBe(true);
+      expect((await createHold(id, onTable, caller)).ok).toBe(true);
+      const base = await getBase(id, caller);
+      if (!base.ok) throw new Error(base.error.message);
+      const read: { summary?: Awaited<ReturnType<typeof retentionSummary>> } = {};
+      const meter = await meterSql();
+      try {
+        expect(
+          await meter.during(async () => {
+            read.summary = await retentionSummary(base.data, caller);
+          }),
+        ).toHaveLength(5);
+      } finally {
+        await meter.close();
+      }
+      expect(read.summary).toEqual({
+        periods: [{ days: 3650, tables: ["entry", "other"] }],
+        without: 1,
+        holds: [
+          { id: onBase.id, reason: "Audit 2026", since: expect.any(String), by: anna.displayName },
+          { id: onTable.id, reason: "Preserve the case", table: "entry", since: expect.any(String), by: anna.displayName },
+        ],
+        more: false,
+      });
+      expect(await retentionSummary(base.data, callerOf(outsider))).toBeNull();
+    },
+  );
 
   retentionTest("backup operations fail closed without their production guard", async () => {
     const id = await fixture();

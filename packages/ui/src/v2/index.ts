@@ -191,6 +191,7 @@ export {
   type TileStat,
   Tiles,
   type TilesProps,
+  type WideOnlyNote,
   Workspace,
   WorkspaceLayout,
   type WorkspaceLayoutProps,
