@@ -66,6 +66,20 @@ Example email addresses use `example.invalid`. Examples follow the same
 formula, reference, rule and audit paths as ordinary records; the creator is
 recorded as their actor. They can be edited or removed like other drafts.
 
+## Contacts and deals template
+
+`crm` creates Companies, Contacts, Deals and Activities. Contact email addresses
+are unique when supplied. Deals link to a company and optional contact and keep
+a phase, EUR value, probability in percent, weighted value and closing date.
+The weighted value is the value multiplied by the probability divided by 100,
+rounded to cents. Activities link to deals or contacts and have a date and time.
+
+The saved views are a deal board grouped by phase, an activity calendar and a
+deal table. The board sums weighted values per phase. The base has an orange
+users sign. Optional examples contain two companies, two contacts, three
+deals and two activities, using fixed December 2026 dates and invented addresses
+at `example.invalid`. No pipeline report, Code page or automation is installed.
+
 ## Declare and describe a template
 
 The application owns the typed TypeScript declarations in
