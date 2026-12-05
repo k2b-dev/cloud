@@ -1,5 +1,5 @@
 import type { CodeOwnerAccount } from "@k2b/cloud/contracts";
-import type { CodePageData, CodePageReady } from "@k2b/cloud/ssr/code-page";
+import type { CodePageData } from "@k2b/cloud/ssr/code-page";
 import { codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import type { BaseCode } from "../model";
 import { v2Paths } from "../paths";
@@ -27,6 +27,8 @@ const werkstattTarget = {
   own: true,
   href: v2Paths.base(WERKSTATT_BASE.id),
 };
+
+type CodePageReady = Extract<CodePageData["state"], { kind: "ready" }>;
 
 /** The newest run was refused when it changed a record of Werkstatt: the account has no Edit on its own base. */
 const refusedAtWerkstatt = (state: CodePageReady): CodePageReady => ({
