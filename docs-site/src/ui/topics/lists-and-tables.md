@@ -178,7 +178,7 @@ With `virtual`, cells are made only for mounted rows. Declare `virtual.lines: 2`
 
 ### Trees
 
-Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a table's `tree` (rows whose children stand under them). Both are one Tab stop with the keys of the tree pattern; on the phone a table shows its top level.
+Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a table's `tree` (rows whose children stand under them). Both are one Tab stop with the keys of the tree pattern; on the phone a table shows its top level. The table itself takes the focus too and hands it on to its stop row, so `table.focus()` in a script and a test that presses keys on the table (`getByRole("treegrid").press("ArrowDown")`) reach the rows; a press of the mouse or a finger outside the rows, such as on a column head, hands the focus on without scrolling, so the place being read stays.
 
 <Props of="NavTree NavTreeNode TableTree" />
 
