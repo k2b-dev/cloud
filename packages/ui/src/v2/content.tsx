@@ -85,7 +85,7 @@ export type TextProps = {
   title?: string;
   /**
    * A symbol before the words, in the quiet tone and 6 px from them, such as the kind of a table or view in a list of
-   * names: the symbol and its words are one thing, which a wrapping line never parts.
+   * names: the symbol and its words are one thing, which a wrapping line never parts. Read once, when the Text is made.
    */
   icon?: string;
   /** The words. */
@@ -100,24 +100,29 @@ const weightClass = { medium: "k2-medium", strong: "k2-strong" } as const;
  * block that carries the text edge itself; anywhere else (a bar, a row, a sentence) it runs inline, and in a bar it is
  * cut to one line with "…". The stylesheet decides by place, so text passed as data behaves the same.
  */
-export const Text = (props: TextProps) => (
-  <Dynamic
-    component={props.href ? "a" : "span"}
-    href={props.href}
-    target={props.href && props.newTab ? "_blank" : undefined}
-    rel={props.href && props.newTab ? "noopener" : undefined}
-    title={props.title}
-    class={`k2-text${props.type ? ` ${typeClass[props.type]}` : ""}${props.weight ? ` ${weightClass[props.weight]}` : ""}${props.muted ? " k2-muted" : ""}${props.href ? " k2-link" : ""}`}
-    data-k2-part="Text"
-    data-type={props.type}
-    data-tone={props.tone}
-    data-mono={props.mono ? "" : undefined}
-    data-icon={props.icon ? "" : undefined}
-  >
-    <Show when={props.icon}>{(icon) => <Icon name={icon()} tone="subtle" />}</Show>
-    {props.children}
-  </Dynamic>
-);
+export const Text = (props: TextProps) => {
+  // without an icon the words are the only child, as they always were: the server sets no markers in them (an icon is
+  // read once, when the Text is made)
+  const icon = props.icon;
+  const content = icon === undefined ? () => props.children : () => [<Icon name={icon} tone="subtle" />, props.children];
+  return (
+    <Dynamic
+      component={props.href ? "a" : "span"}
+      href={props.href}
+      target={props.href && props.newTab ? "_blank" : undefined}
+      rel={props.href && props.newTab ? "noopener" : undefined}
+      title={props.title}
+      class={`k2-text${props.type ? ` ${typeClass[props.type]}` : ""}${props.weight ? ` ${weightClass[props.weight]}` : ""}${props.muted ? " k2-muted" : ""}${props.href ? " k2-link" : ""}`}
+      data-k2-part="Text"
+      data-type={props.type}
+      data-tone={props.tone}
+      data-mono={props.mono ? "" : undefined}
+      data-icon={icon ? "" : undefined}
+    >
+      {content()}
+    </Dynamic>
+  );
+};
 
 /**
  * A hit of a search inside words, such as the letters of a row's title that match what was searched: a quiet tint
