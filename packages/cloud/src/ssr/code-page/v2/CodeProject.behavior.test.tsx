@@ -215,3 +215,40 @@ test.skipIf(isServer)("the menu holds the platform's deeds, then the app's own u
   }
   expect(processed).toBe(0);
 });
+
+test.skipIf(isServer)("the version switcher in Files leads to all versions, after the file choices", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, live } = modules!;
+  const data = codePageFixture("code", "en");
+  const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+  delegateEvents(["click"]);
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, { data });
+        },
+      }),
+    dom.root,
+  );
+  try {
+    await tick();
+    const switcher = [...dom.root.querySelectorAll<HTMLElement>(".cp-fbar button")].find((node) =>
+      node.textContent?.includes("Version 4 · on"),
+    );
+    if (!switcher) throw new Error("Missing version switcher");
+    switcher.click();
+    await tick();
+    const entries = [...dom.document.querySelectorAll<HTMLElement>("[role=menuitemradio], [role=menuitem]")];
+    const labels = entries.map((node) => node.textContent?.trim() ?? "");
+    expect(labels[0]).toBe("Version 4 · on");
+    expect(labels.at(-1)).toBe("All versions");
+    expect(entries.at(-1)?.getAttribute("href")).toBe("/app/mail/Mb4kd2/code?tab=versions");
+  } finally {
+    dispose();
+    await dom.settlePopupTimers();
+    follow.mockRestore();
+    dom.cleanup();
+  }
+});

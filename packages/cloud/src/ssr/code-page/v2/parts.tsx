@@ -106,3 +106,11 @@ export function RunRow(props: { run: CodePageRun; href: string; current?: boolea
     </a>
   );
 }
+
+/** "heute 8:00", "gestern 8:00", "02.12. 8:00": a moment as the mockup writes the newest failure and each last run. */
+export const dayTime = (iso: string, now: string, text: CodeProjectText) => {
+  const v = text.v();
+  const yesterday = text.day(new Date(Date.parse(now) - 86_400_000).toISOString());
+  const day = text.today(iso) ? v.chartToday : text.day(iso) === yesterday ? v.yesterday : text.day(iso);
+  return `${day} ${text.time(iso)}`;
+};

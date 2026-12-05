@@ -1841,7 +1841,7 @@ describe("Assistant on v2", () => {
   }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
-    for (const tab of ["overview", "runs", "code"] as const)
+    for (const tab of ["overview", "runs", "code", "versions"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
         const address = tab === "overview" ? "/app/assistant/code/c_woche1" : `/app/assistant/code/c_woche1?tab=${tab}`;
         const { context, page, errors, unanswered } = await open(view, address, { open: false });
@@ -1860,7 +1860,7 @@ describe("Assistant on v2", () => {
             const label = (text: string | null) => (text ?? "").replace(/\s*\d+$/, "");
             expect((await tabs.locator("a").allTextContents()).map(label)).toEqual(["Übersicht", "Läufe", "Routen", "Dateien", "Rechte"]);
             expect(label(await tabs.locator('a[aria-current="page"]').textContent())).toBe(
-              { overview: "Übersicht", runs: "Läufe", code: "Dateien" }[tab],
+              { overview: "Übersicht", runs: "Läufe", code: "Dateien", versions: "Dateien" }[tab],
             );
             // Gustav's deed is plum in every app.
             const edit = head.getByRole("button", { name: "Mit Gustav bearbeiten" });
@@ -1869,6 +1869,16 @@ describe("Assistant on v2", () => {
           if (tab === "overview") {
             await pane.getByRole("heading", { level: 2, name: /Letzte Läufe/ }).waitFor();
             expect(await pane.locator(".cp-cmd").textContent()).toContain("cld code pull");
+            // Each last run's day and time stand whole in their column, apart from its name (no "07:00Zeitplan").
+            const crowded = await pane.locator(".cp-orr").evaluateAll((rows) =>
+              rows.flatMap((row) => {
+                const time = row.querySelector<HTMLElement>(".cp-ot")!;
+                const name = row.querySelector<HTMLElement>(".cp-on")!;
+                const gap = name.getBoundingClientRect().left - time.getBoundingClientRect().right;
+                return time.scrollWidth > time.clientWidth || gap < 8 ? [`${time.textContent}|${name.textContent}`] : [];
+              }),
+            );
+            expect(crowded).toEqual([]);
           }
           if (tab === "runs") {
             // The list and the chosen run each scroll in themselves; the page itself does not scroll.
@@ -1884,6 +1894,11 @@ describe("Assistant on v2", () => {
           if (tab === "code") {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();
             expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
+          }
+          if (tab === "versions") {
+            // All versions live under the files' bar, its switcher named after them.
+            await pane.locator(".cp-versions .cp-fbar").getByText("Alle Versionen").waitFor();
+            await pane.locator(".cp-versions .cloud-code__md").waitFor();
           }
           expect(await layoutProblems(page)).toEqual([]);
           expect(errors).toEqual([]);
