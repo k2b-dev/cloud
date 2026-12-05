@@ -1888,7 +1888,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `disabled`, `color` (the data colour of what it stands for, such as an
   area of a notebook: a dot in the symbol's place, or the symbol in that
   colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
-  given, anything else leaves the entry neutral), `meta` (a quiet note at the end, such as a count),
+  given, anything else leaves the entry neutral), `accent` (a palette
+  name such as `"violet"`: the words and the symbol of the one entry that
+  stands apart, such as making something with the assistant, at 4.5:1 on
+  the menu and on a marked entry, light and dark; `danger` and `disabled`
+  take its place), `meta` (a quiet note at the end, such as a count),
   `keys` (the keys that do the same, at the end: `menuKeys("mod+d")` draws
   keycaps, ⌘ D on a Mac and Strg + D elsewhere, and brings the keycaps' code
   along; the markup holds both keyboards' caps, and `keyboardPlatformScript` in

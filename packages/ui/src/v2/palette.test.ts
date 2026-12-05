@@ -38,6 +38,27 @@ describe("the data palette", () => {
     }
   });
 
+  test("a menu entry's accent words keep 4.5:1 on the menu and on a marked entry, light and dark, for every colour", () => {
+    // the entry's colour: the theme's step, this share of it, the rest the ink (`.k2-mi[data-accent]` in v2.css)
+    const SHARE = 0.92;
+    // the menu (`--k2-surface`) and a marked entry (`--k2-n100`), light and dark
+    const light = [SURFACE_LIGHT, rgbOf("#f4f4f5")!];
+    const dark = [SURFACE_DARK, rgbOf("#20242a")!];
+    expect(css).toContain("\n  --k2-n100: #f4f4f5;");
+    expect(css).toContain("\n    --k2-n100: #20242a;");
+    for (const name of dataColors) {
+      expect(css).toContain(
+        `.k2-ui .k2-mi[data-accent="${name}"] {\n  color: color-mix(in srgb, ${dataColor(name)} ${Math.round(SHARE * 100)}%, var(--k2-ink-mix));\n}`,
+      );
+      const words = mix(rgbOf(dataColorTones[name].light)!, SHARE, BLACK);
+      const wordsDark = mix(rgbOf(dataColorTones[name].dark)!, SHARE, WHITE);
+      for (const ground of light) expect([name, contrast(words, ground) >= 4.5]).toEqual([name, true]);
+      for (const ground of dark) expect([name, contrast(wordsDark, ground) >= 4.5]).toEqual([name, true]);
+    }
+    // the tone alone would not keep it: rose on a marked entry is 4.3:1
+    expect(contrast(rgbOf(dataColorTones.rose.light)!, light[1]!)).toBeLessThan(4.5);
+  });
+
   test("a stored name or its tone's hex is the palette colour; anything else is none", () => {
     expect(dataColorOf("emerald")).toBe("emerald");
     expect(dataColorOf(" Emerald ")).toBe("emerald");

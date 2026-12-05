@@ -23,6 +23,7 @@ import { custom, Icon } from "./marks";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { PageLayer } from "./page-layer";
+import { type DataColor, isDataColor } from "./palette";
 import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { useToast } from "./toast";
@@ -49,6 +50,12 @@ export type MenuItem = {
    * entry's name stays its words.
    */
   color?: string;
+  /**
+   * A palette colour for the entry's words and symbol, for the one entry that stands apart from the deeds around it,
+   * such as starting something with the assistant. The words keep 4.5:1 on the menu and on a marked entry, light and
+   * dark. It takes the place of `color` on the symbol; `danger` and `disabled` take its place.
+   */
+  accent?: DataColor;
   /** The deed; a returned Promise keeps the menu open and the entry busy until it settles. */
   onClick?: () => unknown;
   /** The page the entry opens, as a link. */
@@ -567,7 +574,10 @@ const itemOf = (entry: MenuEntry): MenuItem => (entry === "separator" || isSecti
 export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Element }) => {
   // an icon takes the entry's colour where it is one (a value that is no colour leaves it neutral); without an icon a
   // dot stands in its place
-  const tinted = () => (props.item.icon !== undefined && safeColor(props.item.color) !== undefined ? props.item.color : undefined);
+  const tinted = () =>
+    props.item.icon !== undefined && props.item.accent === undefined && safeColor(props.item.color) !== undefined
+      ? props.item.color
+      : undefined;
   return (
     <>
       <Show when={props.lead}>
@@ -651,6 +661,11 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
     class: "k2-mi",
     get "data-danger"() {
       return props.item.danger ? "" : undefined;
+    },
+    // a name of the palette only: anything else leaves the entry in the menu's colours
+    get "data-accent"() {
+      const accent = props.item.accent;
+      return accent !== undefined && isDataColor(accent) ? accent : undefined;
     },
     get disabled() {
       return props.item.disabled;
