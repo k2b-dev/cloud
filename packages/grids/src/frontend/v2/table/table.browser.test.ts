@@ -94,6 +94,31 @@ const place = (tab: Page) =>
     );
     return { offset: scroller.scrollTop, index: Number(first?.dataset.virtualIndex) };
   });
+/** Waits until the pane's offset stays the same across two reads 200 ms apart. */
+const still = (tab: Page) =>
+  tab.waitForFunction(
+    () => {
+      const scroller = document.querySelector<HTMLElement>(".gv-tbl")?.closest<HTMLElement>(".k2-scroll");
+      if (!scroller) return false;
+      const now = String(scroller.scrollTop);
+      const same = scroller.dataset.testTop === now;
+      scroller.dataset.testTop = now;
+      return same;
+    },
+    undefined,
+    { polling: 200 },
+  );
+/** Waits until a drawn row stands at the top of the pane's view, under the sticky column head. */
+const covered = (tab: Page) =>
+  tab.waitForFunction(() => {
+    const scroller = document.querySelector<HTMLElement>(".gv-tbl")?.closest<HTMLElement>(".k2-scroll");
+    if (!scroller) return false;
+    const top = scroller.getBoundingClientRect().top + 34;
+    return [...scroller.querySelectorAll<HTMLElement>("[data-virtual-index]")].some((row) => {
+      const box = row.getBoundingClientRect();
+      return box.top <= top + 1 && box.bottom > top;
+    });
+  });
 /** The WCAG contrast of each coloured chip's words to its ground in the table, as the browser paints both. */
 const chipContrasts = (tab: Page) =>
   table(tab)
@@ -753,6 +778,23 @@ describe("Tabelle", () => {
     const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden", wide, own.engine);
     try {
       await tab.waitForFunction(() => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === 100);
+      // 1,100 rows loaded and the view past the first 1,000 of them: the place a reload comes back to
+      for (let rows = 200; rows <= 1100; rows += 100) {
+        await tab.getByRole("button", { name: / weitere$/ }).click();
+        await tab.waitForFunction((count) => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === count, rows);
+      }
+      // near the place, then the last 100 px with the wheel, as a person scrolls: in Chromium the window can miss a lone
+      // jump of the offset after pages were appended until the next scroll comes (an engine matter of its own)
+      await table(tab).evaluate((element) => {
+        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 1050 * 44 - 100;
+      });
+      await table(tab).hover();
+      await tab.mouse.wheel(0, 100);
+      // read the place once the scroll stands still (WebKit scrolls smoothly) and a drawn row stands at the top of the view
+      await still(tab);
+      await covered(tab);
+      const there = await place(tab);
+      expect(there.index).toBeGreaterThan(1000);
       await tab.evaluate(() => {
         const state = history.state as { gridsTable: { key: string; rows: number } };
         history.replaceState({ ...state, gridsTable: { ...state.gridsTable, rows: 2400 } }, "");
@@ -764,7 +806,10 @@ describe("Tabelle", () => {
       await tab.reload();
       // 2,400 of the 2,500 customers stand again: the 100 after them are still to load
       await tab.getByRole("button", { name: "100 weitere" }).waitFor();
+      await covered(tab);
       expect(asked.map((body) => body.limit)).toEqual([1000, 1000, 300]);
+      // the same place: the offset and the first row in view
+      expect(await place(tab)).toEqual(there);
       expect(await held(tab)).toBe(2400);
       expect(await tab.evaluate(() => (history.state as { gridsTable: { rows: number } }).gridsTable.rows)).toBe(2400);
       expect(errors).toEqual([]);
