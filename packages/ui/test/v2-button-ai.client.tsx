@@ -1,0 +1,61 @@
+import { render } from "solid-js/web";
+import { Bar, Button, Pane, Section, Text, Workspace } from "../src/v2";
+
+// A failed run on a Code page (cloud-dev/code-ueberall v4, `runDetail()`): the head keeps the page's one primary action,
+// and the run offers the assistant's deed, "Mit Gustav klären", in plum beside its framed "Erneut ausführen".
+
+declare global {
+  interface Window {
+    __k2Mounted?: boolean;
+  }
+}
+
+const root = document.getElementById("root");
+if (!root) throw new Error("button-ai: #root is missing");
+render(
+  () => (
+    <Workspace
+      head={
+        <Bar
+          start={<Text type="body">Rechnungen sortieren</Text>}
+          end={
+            <Button variant="primary" icon="sparkles">
+              Mit Gustav bearbeiten
+            </Button>
+          }
+        />
+      }
+    >
+      <Pane label="Läufe">
+        <Section title="Lauf vom 5. Dez., 14:02">
+          <Bar
+            start={<Text type="meta">Fehlgeschlagen nach 4 s</Text>}
+            end={
+              <>
+                <Button variant="ai" icon="sparkles">
+                  Mit Gustav klären
+                </Button>
+                <Button icon="refresh">Erneut ausführen</Button>
+              </>
+            }
+          />
+          {/* a toggle of the assistant that is on, and the assistant's deed in an app's own floating toolbar */}
+          <Bar
+            end={
+              <Button variant="ai" icon="sparkles" pressed>
+                Vorschläge von Gustav
+              </Button>
+            }
+          />
+          <div class="k2-floatbar">
+            <Button variant="ai" icon="sparkles">
+              Gustav fragen
+            </Button>
+          </div>
+        </Section>
+      </Pane>
+    </Workspace>
+  ),
+  root,
+);
+window.__k2Mounted = true;
