@@ -55,7 +55,8 @@ suite("mail baseline schema", () => {
       await migrate();
       await migrate();
       expect(await sql`SELECT key FROM settings.entries WHERE key = 'mail.ui_v2_pilot'`).toHaveLength(0);
-      expect(await sql<{ value: string }[]>`SELECT value FROM settings.entries WHERE key = 'mail.cleanup_test'`).toEqual([{ value: "keep-value" }]);
+      const [kept] = await sql<{ value: string }[]>`SELECT value FROM settings.entries WHERE key = 'mail.cleanup_test'`;
+      expect(kept?.value).toBe("keep-value");
     } finally {
       await sql`DELETE FROM settings.entries WHERE key IN ('mail.ui_v2_pilot', 'mail.cleanup_test')`;
     }
