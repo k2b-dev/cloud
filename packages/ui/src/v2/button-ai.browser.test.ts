@@ -74,6 +74,7 @@ for (const theme of ["light", "dark"] as const)
         const resting = await look(floating);
         expect(resting).toEqual({ fill: plum, edge: plum, words: white, sign: white, contrast: expect.any(Number) });
         await floating.hover();
+        await settled(page);
         expect((await look(floating)).fill).toBe(plum);
         // the head's primary stays the page's one primary action: the plum deeds beside it are no second
         expect(await describeV2Page(page, "#root")).not.toContain("primary buttons");
