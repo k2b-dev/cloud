@@ -478,9 +478,20 @@ const codeProjectOf = (url: URL) => {
           runSelected: url.searchParams.has("run"),
           fileCount: 4,
           failures: { count: failed?.length ?? 0, latest: failed?.[0] ? { id: failed[0].id, createdAt: failed[0].createdAt } : null },
+          // Rights names what the Code may do with the registry's words, and lists its secrets (none here).
+          ...(tab === "rights"
+            ? {
+                operationLabels: {
+                  "mail.conversation.tag": { title: "Unterhaltungen markieren", app: "Mail", kind: "action" as const },
+                  "mail.conversation.assign": { title: "Unterhaltungen zuweisen", app: "Mail", kind: "action" as const },
+                  "spaces.task.create": { title: "Aufgabe erstellen", app: "Spaces", kind: "action" as const },
+                },
+                secrets: data.state.secrets ?? { items: [], more: false, selected: null, notice: null, latest: null },
+              }
+            : {}),
         }
       : data.state;
-  return { ...data, owner: personal.owner, href: url.pathname, state };
+  return { ...data, ...(tab === "rights" ? { tab: "rights" as const } : {}), owner: personal.owner, href: url.pathname, state };
 };
 
 const propsOf = (scene: Scene, url: URL) => {
@@ -1935,6 +1946,37 @@ describe("Assistant on v2", () => {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();
             expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
           }
+          expect(await layoutProblems(page)).toEqual([]);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+  for (const view of [phone, wide])
+    for (const state of ["refused", "approval"] as const)
+      test(`${view.name}: Rights shows what the Code runs as and may do, ${state === "refused" ? "a refused right" : "the approval"}, who sees it and secrets`, async () => {
+        const { context, page, errors, unanswered } = await open(view, `/app/assistant/code/c_woche1?tab=rights&state=${state}`, {
+          open: false,
+        });
+        try {
+          // Ported from mockup code-ueberall v4 `rights()`: titled sections, rights grouped, the state on the right.
+          const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+          await pane.locator(".cp-rx").waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-code-rights-${state}`);
+          const titles = await pane.locator(".cp-sx h2").allTextContents();
+          expect(titles).toEqual([
+            ...(state === "approval" ? ["Freigabe"] : []),
+            "Läuft als",
+            "Was der Code darf",
+            "Wer den Code sieht",
+            "Secrets",
+          ]);
+          const rights = pane.getByRole("navigation", { name: "Bereiche des Codes" }).locator('a[href$="?tab=rights"]');
+          expect(await rights.locator(".cp-dot").getAttribute("data-tone")).toBe(state === "approval" ? "warn" : "bad");
+          if (state === "refused") expect(await pane.locator('.cp-grant[data-refused=""]').textContent()).toContain("Zugriff fehlt");
           expect(await layoutProblems(page)).toEqual([]);
           expect(errors).toEqual([]);
           expect(unanswered).toEqual([]);

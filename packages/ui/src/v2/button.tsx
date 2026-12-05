@@ -70,6 +70,12 @@ type ButtonBase = {
   menu?: boolean;
   /** The button leads further, to a page with more: a chevron to the right after the label. */
   forward?: boolean;
+  /**
+   * A `ghost` button with words that starts a value, such as "Datei hinzufügen" alone in a record's value or
+   * "Hinzufügen" after a field's chips: its words stand on the text edge, as the value's text does, and its surface
+   * reaches 8 px past them on both sides (the gap of a line of chips, so after a chip it covers nothing).
+   */
+  flush?: boolean;
   /** The deed cannot be taken now: dimmed, and pressed no time; say why in the sentence beside it, or in `reason`. */
   disabled?: boolean;
   /**
@@ -319,6 +325,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       data-wide-only={props.wideOnly ? "" : undefined}
       data-danger={props.danger ? "" : undefined}
       data-closes={props.closes ? "" : undefined}
+      data-flush={props.flush ? "" : undefined}
     >
       <>
         <Show when={avatar()} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>

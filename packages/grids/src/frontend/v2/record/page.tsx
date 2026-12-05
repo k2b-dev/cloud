@@ -47,7 +47,9 @@ export default ssr<AuthContext>(async (c) => {
         })
       : [],
   );
-  const title = view.data.record ? recordTitle(table, view.data.record, titles) : t.newRecordTitle({ record: table.recordName });
+  const title = view.data.record
+    ? recordTitle(table, view.data.record, titles, view.data.titleField)
+    : t.newRecordTitle({ record: table.recordName });
   return () => (
     <Layout c={c} fullWidth ui="v2" title={`${title} · ${table.name}`}>
       <RecordScreen
@@ -56,6 +58,7 @@ export default ssr<AuthContext>(async (c) => {
         record={view.data.record}
         start={start}
         titles={view.data.titles}
+        titleField={view.data.titleField}
         people={view.data.people}
         history={view.data.history}
         changes={view.data.changes}

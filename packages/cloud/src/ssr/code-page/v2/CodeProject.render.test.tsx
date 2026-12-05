@@ -231,7 +231,7 @@ describe("CodeProject head", () => {
   });
 });
 
-describe("the app's words (mockup v4 emptyPage, attention note)", () => {
+describe("the app's words before the owner has Code (mockup v4 emptyPage)", () => {
   const empty = { text: "Mit Code bekommt das Postfach eigene Regeln.", suggestions: ["Sortiere Rechnungen", "Antworte auf Anfragen"] };
 
   test("before the owner has Code: title, the app's sentence, its suggestions and the command for who manages it", () => {
@@ -249,22 +249,6 @@ describe("the app's words (mockup v4 emptyPage, attention note)", () => {
     expect(other).not.toContain("Sortiere Rechnungen");
     expect(other).not.toContain("cld code init");
     expect(other).not.toContain("Mit Gustav anlegen");
-  });
-
-  test("the app's note stands in a ready head under the platform's, with its one deed", () => {
-    const action = { label: "Zugriff geben", onClick: () => {} };
-    const markup = html({ data: ready(), notice: { tone: "bad", icon: "alert-triangle", text: "Der Code darf nicht senden.", action } });
-    const head = markup.slice(0, markup.indexOf("</header>"));
-    expect(head).toContain('<p class="cp-problem" data-tone="bad">');
-    expect(words(head)).toContain("Der Code darf nicht senden. Zugriff geben ›");
-    expect(head.indexOf("cp-problem")).toBeLessThan(head.indexOf('class="cp-tabs"'));
-    // without Code there is no head to carry it
-    expect(
-      html({
-        data: codePageFixture("empty"),
-        notice: { tone: "bad", icon: "alert-triangle", text: "Der Code darf nicht senden.", action },
-      }),
-    ).not.toContain("Der Code darf nicht senden.");
   });
 });
 

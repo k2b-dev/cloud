@@ -277,6 +277,50 @@ shows the name, the context line and the `menu` entries only, the bar shows
 **Overview** with the Code's notice and the application's tabs, and an open
 application tab keeps its content and its place.
 
+**Rights** shows, in this order: a version that waits for a decision, with what
+it changes against the running one and the shared approval that switches it on
+or says it waits for an administrator; whose rights the Code runs with (the
+service account and its handle, or the person and the Code ID); what the active
+version may do, grouped into **Read** and **Change**; who sees and edits the
+Code, who opens its pages and its public routes; and the secrets. The head
+leads to it: **Review approval** and the note of a version that waits for an
+administrator open **Rights**, and its tab carries a dot while a version waits
+(amber) or a run was refused at a target (red). That refusal also shows as a
+note in the head on every tab, **Access missing**, with a link to **Rights**.
+There the refused right says **Access missing**. For a resource's Code it
+offers **Copy handle**, so whoever manages the target can add the account in
+its access dialog, or **Give access** when the application handles that
+target's access:
+
+```tsx
+import { openAccessDialog } from "@k2b/cloud/access/v2";
+import type { CodeProjectAccess } from "@k2b/cloud/ssr/code-project";
+
+const access: CodeProjectAccess = {
+  types: ["store.shelf"],
+  open: ({ target, account }) =>
+    openAccessDialog({
+      resourceName: "Shelf",
+      target,
+      pendingEntries: [{ ...account, permission: "write" }],
+      loadEntries: (signal) => loadShelfAccess(target.id, signal),
+      grantAccess: grantShelfAccess,
+      updateAccess: updateShelfAccess,
+      revokeAccess: revokeShelfAccess,
+    }),
+};
+```
+
+Pass it as `<CodeProject access={access} … />`. `open` receives the refused
+`target`, the refused `operation` and the Code `account` (principal and display)
+and chooses the level the operation needs. The dialog shows the account as an
+unsaved change; only **Save** grants it, and the page loads again after a save.
+On the rights tab `loadCodePage` reads that account with
+[`readCodeOwnerAccount`](../identity/code-service-account-handles.md) at most
+once, only for a person who manages the owner and only after a target refusal;
+without it, for a disabled account or for a type the application does not
+list, the right offers the handle.
+
 `empty` fills the page before the resource has Code. Its `text` says in one or
 two sentences what Code brings this kind of resource; its optional
 `suggestions` are requests in the application's words. The page adds the title
@@ -286,19 +330,10 @@ command that creates the Code with an example. A click on a suggestion copies
 it and opens the panel; the panel cannot yet receive the request itself.
 Without `empty` the page shows the title, the button and the command.
 
-`notice` puts one line of the application into the head, under the facts, such
-as a missing grant the Code needs on the resource. It has a `tone` (`"bad"` or
-`"warn"`), a Tabler `icon`, the `text` and one `action` (`label`,
-`onClick`). The page shows it only while the Code is ready; the application
-decides when it applies. Grids, for example, offers **Give access** when the
-Code's account has no Edit on its base, and opens the base's access dialog with
-that grant proposed (`pendingEntries`); the person reviews it and saves.
-
 ```tsx
 <CodeProject
   data={props.code}
   empty={{ text: "Code gives an inventory its own pages and automations.", suggestions: ["Warn me when stock runs low"] }}
-  notice={props.missing ? { tone: "bad", icon: "alert-triangle", text: props.missing, action: { label: "Give access", onClick: props.grant } } : undefined}
 />
 ```
 
