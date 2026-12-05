@@ -212,6 +212,8 @@ export type TriggerProps = {
   floats?: boolean;
   /** A deed for a wide screen only: on the phone it is not there (the app keeps it elsewhere, such as in its foot). As `Button wideOnly`. */
   wideOnly?: boolean;
+  /** A `ghost` button with words that starts a value: its words stand on the text edge. As `Button flush`. */
+  flush?: boolean;
 } & (
   | {
       /** The words on the button; a chevron follows them. They are its name (a `Menu` can put a `name` before them). */
@@ -902,6 +904,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-menu={iconOnly() || props.fab ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
         data-wide-only={props.wideOnly ? "" : undefined}
+        data-flush={props.flush ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
         data-grouping={props.grouping ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}

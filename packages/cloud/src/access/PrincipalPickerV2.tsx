@@ -106,6 +106,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
         <Popover
           title={props.label}
           variant="ghost"
+          flush
           icon={props.single && props.value.length > 0 ? "pencil" : "plus"}
           open={open()}
           onOpenChange={setOpen}
