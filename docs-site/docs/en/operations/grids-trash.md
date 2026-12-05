@@ -61,6 +61,16 @@ purge intent before touching storage. A failed removal retains
 restore is then refused, and repeating purge with the same deletion UUID
 finishes cleanup. `PURGE_PENDING` (409) asks for another bounded cleanup turn;
 each turn removes at most 20 storage copies within five seconds.
+The existing minute maintenance tick also resumes committed base-purge intents
+after a 30-second grace period. Each pass visits at most 12 bases (one minute
+divided by the five-second page budget), skipping bases locked by another
+replica or a manual retry. A partial purge waits until the next minute.
+Failures persist `purge_failures` and `purge_retry_at` on `grids.v2_bases`;
+retries back off from one minute to at most one hour. The
+`grids:v2-purge-sweep` warning includes the base ID, failure count, error code
+and next attempt. Maintenance quiesce pauses this work and shutdown drains it.
+Completion removes the grants and reports owner deletion in the same directory
+transaction. Recovery continues the accepted intent without authorizing a new purge.
 Hold mutations reject a started purge under the same base-row lock.
 Audit metadata, historical contents and backups remain after record removal.
 History keeps the previous values and referenced files under ordinary Read

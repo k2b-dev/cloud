@@ -25,10 +25,13 @@ import {
   listTrashedBases,
   openBase,
   openEngine,
+  PURGE_SWEEP_BASES,
+  PURGE_SWEEP_GRACE_MS,
   purgeBase,
   restoreBackup,
   restoreTrashedBase,
   sweepOrphanObjects,
+  sweepPendingBasePurges,
   updateBase,
 } from "./bases";
 import { v2CapabilityQueries } from "./capabilities";
@@ -419,6 +422,93 @@ describe("Grids v2 trash services", () => {
       { action: string }[]
     >`SELECT action FROM audit.events WHERE target_id=${id} AND action LIKE 'grids.v2_base.purge%' ORDER BY action`;
     expect(audit.map((entry) => entry.action)).toEqual(["grids.v2_base.purge", "grids.v2_base.purge_started"]);
+  });
+
+  trashTest("maintenance resumes an interrupted purge after grace and completes owner and grant cleanup once", async () => {
+    const { id } = await fresh();
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
+      VALUES(${`code:grids.v2_base:${id}`},'code','code-8k2q9m4xwt','Purge recovery fixture') RETURNING id`;
+    try {
+      must(
+        await grantBaseAccess({
+          baseId: id,
+          principal: { type: "service_account", serviceAccountId: account!.id },
+          permission: "write",
+          caller: manager,
+        }),
+      );
+      const grants = await sql<{ access_id: string }[]>`SELECT access_id FROM grids.v2_base_access WHERE base_id=${id}::uuid`;
+      must(await deleteBase(id, manager));
+      const { deletion } = must(await getTrashedBase(id, manager));
+      installPurgeGuard(async () => ok());
+      const page = spyOn(PlatformHost.prototype, "purgePage").mockImplementation(async () => {
+        // Simulate process interruption after one external delete, before directory completion.
+        const [copy] = await host.copies(id);
+        if (copy) await host.remove(copy, { backup: false });
+        throw new GridsDbError("interrupted", "unavailable");
+      });
+      try {
+        expect(status(await purgeBase(id, { deletionId: deletion.deletionId }, manager))).toBe(503);
+      } finally {
+        page.mockRestore();
+      }
+      installPurgeGuard(async () => {
+        throw new Error("A committed intent must not be reauthorized");
+      });
+      await sweepPendingBasePurges();
+      expect(status(await getTrashedBase(id, manager))).toBe(200);
+      await sql`UPDATE grids.v2_bases SET purge_started_at=now() - ${PURGE_SWEEP_GRACE_MS + 1} * interval '1 millisecond' WHERE id=${id}::uuid`;
+      await Promise.all([sweepPendingBasePurges(), sweepPendingBasePurges()]);
+      await sweepPendingBasePurges();
+      expect(status(await getTrashedBase(id, manager))).toBe(404);
+      expect(await host.copies(id)).toEqual([]);
+      expect(await sql`SELECT id FROM auth.access WHERE id IN ${sql(grants.map((grant) => grant.access_id))}`).toHaveLength(0);
+      expect(await sql`SELECT id FROM events.outbox WHERE kind='code_owner_deleted' AND payload->>'id'=${id}`).toHaveLength(1);
+      expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_base.purge'`).toHaveLength(1);
+    } finally {
+      await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
+      installPurgeGuard();
+    }
+  });
+
+  trashTest("purge maintenance bounds each pass, skips locked bases and persists failure backoff", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < PURGE_SWEEP_BASES + 1; i++) {
+      const id = testUuid();
+      ids.push(id);
+      await sql`INSERT INTO grids.v2_bases(id,name,deleted_at,deletion_id,deleted_by,purge_started_at,purge_started_by)
+        VALUES(${id}::uuid,'Recovery budget',now(),${testUuid()}::uuid,'fixture',now() - interval '1 hour','fixture')`;
+    }
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const page = spyOn(PlatformHost.prototype, "purgePage").mockImplementation(async () => {
+      entered.resolve();
+      await release.promise;
+      throw new GridsDbError("offline", "unavailable");
+    });
+    const first = sweepPendingBasePurges();
+    try {
+      await entered.promise;
+      const second = sweepPendingBasePurges();
+      release.resolve();
+      await Promise.all([first, second]);
+      // No overlap can claim a row while the other transaction holds it; failed rows are deferred durably.
+      const rows = await sql<
+        { id: string; purge_failures: number; deferred: boolean }[]
+      >`SELECT id,purge_failures,purge_retry_at > now() AS deferred
+        FROM grids.v2_bases WHERE id IN ${sql(ids)}`;
+      expect(rows.filter((row) => row.purge_failures > 0).length).toBeLessThanOrEqual(PURGE_SWEEP_BASES);
+      expect(rows.filter((row) => row.purge_failures > 0).every((row) => row.purge_failures === 1 && row.deferred)).toBe(true);
+      const failed = rows.find((row) => row.purge_failures === 1)!;
+      await sql`UPDATE grids.v2_bases SET purge_retry_at=now() - interval '1 second' WHERE id=${failed.id}::uuid`;
+      await sweepPendingBasePurges();
+      expect((await sql`SELECT purge_failures FROM grids.v2_bases WHERE id=${failed.id}::uuid`)[0]!.purge_failures).toBe(2);
+    } finally {
+      release.resolve();
+      await first;
+      page.mockRestore();
+      await sql`DELETE FROM grids.v2_bases WHERE id IN ${sql(ids)}`;
+    }
   });
 
   trashTest("content inventory pages preserve removed incarnations and expose unknown backup provenance", async () => {
