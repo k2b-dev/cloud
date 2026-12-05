@@ -1,11 +1,12 @@
 import { i18n } from "@k2b/stdlib";
 import type { BaseColor } from "../bases";
+import { receiptSummary } from "./belege-texts";
 import { inventorySummary } from "./inventar-texts";
 import { projectSummary } from "./projekte-texts";
 
 export type TemplateId = "rechnungen" | "inventar" | "belege" | "termine" | "projekte" | "crm";
 /** Available in both the picker and the create-base transport contract. */
-export const AVAILABLE_TEMPLATE_IDS = ["rechnungen", "projekte", "inventar"] as const satisfies readonly TemplateId[];
+export const AVAILABLE_TEMPLATE_IDS = ["rechnungen", "projekte", "belege", "inventar"] as const satisfies readonly TemplateId[];
 export type TemplateSummary = {
   id: TemplateId;
   title: string;
@@ -107,6 +108,7 @@ export const invoiceTexts = (locale: string) => messages.resolve([locale]).t;
 export function templateSummaries(locale: string): TemplateSummary[] {
   const t = invoiceTexts(locale);
   const summaries: Record<(typeof AVAILABLE_TEMPLATE_IDS)[number], TemplateSummary> = {
+    belege: receiptSummary(locale),
     inventar: inventorySummary(locale),
     projekte: projectSummary(locale),
     rechnungen: {

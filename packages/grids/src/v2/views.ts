@@ -44,7 +44,7 @@ const VIEW_ID = /^[1-9][0-9]{0,15}$/;
 
 // --- the base file -------------------------------------------------------------------------------------------------
 
-const displayKey = (table: string) => `display:${table}`;
+export const displayKey = (table: string) => `display:${table}`;
 
 /** A table's views and display in one statement. */
 export async function readTableViews(base: GridsBase, t: Table): Promise<V2TableViews> {
