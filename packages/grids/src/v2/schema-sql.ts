@@ -43,9 +43,14 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
     deleted_by: "text",
     purge_started_at: "timestamp with time zone",
     purge_started_by: "text",
+    purge_failures: "integer DEFAULT 0 NOT NULL",
+    purge_retry_at: "timestamp with time zone",
     initializing_at: "timestamp with time zone",
   });
   await createIndexes(sql, "grids.v2_bases", [{ name: "v2_bases_trash", definition: "(id) WHERE deleted_at IS NOT NULL" }]);
+  await createIndexes(sql, "grids.v2_bases", [
+    { name: "v2_bases_purge_retry", definition: "(purge_retry_at, purge_started_at, id) WHERE purge_started_at IS NOT NULL" },
+  ]);
   await createIndexes(sql, "grids.v2_bases", [
     { name: "v2_bases_initializing", definition: "(initializing_at, id) WHERE initializing_at IS NOT NULL" },
   ]);

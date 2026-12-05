@@ -9,11 +9,11 @@ import {
   type Principal,
   userFromActor,
 } from "@k2b/cloud/server";
-import { audit, logger } from "@k2b/cloud/services";
+import { audit, backgroundWork, logger } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { icons } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import type { Table } from "../engine/model";
@@ -539,6 +539,7 @@ type TrashBaseRow = {
   deleted_by: string;
   deletion_id: string;
   purge_started_at: Date | null;
+  purge_started_by: string | null;
   object: string | null;
 };
 const trashBase = (row: TrashBaseRow, permission: Exclude<PermissionLevel, "none">): TrashBase => ({
@@ -697,16 +698,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
       const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
       if (!row) return ok();
       if (row.deletion_id !== input.deletionId || !row.purge_started_at) throw new GridsDbError("trash entry changed", "changed");
-      if (!(await host.purgePage(id, AbortSignal.timeout(CLEANUP_MS))))
-        return fail({
-          code: "PURGE_PENDING",
-          status: 409,
-          message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
-        });
-      await publishBaseTrash(tx, id, input.deletionId, "purge");
-      await codeOwnerDeleted(tx, { type: "grids.v2_base", id });
-      await removeDirectoryRows(id, caller, tx);
-      return ok();
+      return finishBasePurge(tx, row, caller);
     });
     placements.delete(id);
     wakeChanges();
@@ -762,6 +754,94 @@ export async function getBaseBackupUsage(id: string, caller: BaseCaller) {
 
 /** How long a cleanup may hold its base: it runs at the end of a change's request, which waits for it. */
 const CLEANUP_MS = 5_000;
+
+/** Same minute budget as the existing orphan-maintenance tick, with one cleanup deadline per base. */
+export const PURGE_SWEEP_MS = 60_000;
+export const PURGE_SWEEP_BASES = PURGE_SWEEP_MS / CLEANUP_MS;
+/** Let an interactive purge finish within the existing storage statement budget before recovering it. */
+export const PURGE_SWEEP_GRACE_MS = GRIDS_RSQL_BUDGETS.statementMs;
+const purgeLog = logger("grids:v2-purge-sweep");
+
+/** The caller owns the directory lock for this entire page, including owner notification and grant removal. */
+async function finishBasePurge(tx: TransactionSQL, row: TrashBaseRow, caller?: BaseCaller): Promise<Result<void>> {
+  if (!(await host.purgePage(row.id, AbortSignal.timeout(CLEANUP_MS))))
+    return fail({
+      code: "PURGE_PENDING",
+      status: 409,
+      message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
+    });
+  await publishBaseTrash(tx, row.id, row.deletion_id, "purge");
+  await codeOwnerDeleted(tx, { type: "grids.v2_base", id: row.id });
+  await removeDirectoryRows(row.id, caller, tx);
+  if (!caller)
+    await audit.record(
+      {
+        action: "grids.v2_base.purge",
+        outcome: "allowed",
+        actor: {
+          uid: row.purge_started_by ?? undefined,
+          userId:
+            row.purge_started_by?.startsWith("account:") && UUID.test(row.purge_started_by.slice(8))
+              ? row.purge_started_by.slice(8)
+              : undefined,
+        },
+        target: { type: "grids_v2_base", id: row.id },
+        metadata: { deletionId: row.deletion_id, resumed: true },
+      },
+      tx,
+    );
+  return ok();
+}
+
+/** Resume only already-authorized intents. Competing replicas and manual retries share the same row lock. */
+export async function sweepPendingBasePurges(probes: { skipped?: (id: string) => void } = {}): Promise<void> {
+  const due = sql`deleted_at IS NOT NULL AND purge_started_at IS NOT NULL
+    AND coalesce(purge_retry_at, purge_started_at + ${PURGE_SWEEP_GRACE_MS} * interval '1 millisecond') <= now()`;
+  const candidates = await sql<{ id: string }[]>`SELECT id FROM grids.v2_bases WHERE ${due}
+    ORDER BY coalesce(purge_retry_at, purge_started_at), id LIMIT ${PURGE_SWEEP_BASES}`;
+  for (const { id } of candidates) {
+    if (backgroundWork.paused()) return;
+    try {
+      await sql.begin(async (tx) => {
+        const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.v2_bases WHERE id=${id}::uuid AND ${due} FOR UPDATE SKIP LOCKED`;
+        if (!row) {
+          probes.skipped?.(id);
+          return;
+        }
+        try {
+          // Keep the outer row lock even if SQL completion fails after external storage removal.
+          const result = await tx.savepoint(() => finishBasePurge(tx, row));
+          if (!result.ok)
+            await tx`UPDATE grids.v2_bases SET purge_failures=0, purge_retry_at=now() + ${PURGE_SWEEP_MS} * interval '1 millisecond'
+            WHERE id=${id}::uuid`;
+          placements.delete(id);
+        } catch (error) {
+          const [retry] = await tx<{ purge_failures: number; purge_retry_at: Date }[]>`UPDATE grids.v2_bases
+        SET purge_failures=purge_failures+1,
+          purge_retry_at=now() + least(3600000, ${PURGE_SWEEP_MS} * power(2, least(purge_failures, 6))) * interval '1 millisecond'
+        WHERE id=${id}::uuid AND purge_started_at IS NOT NULL RETURNING purge_failures, purge_retry_at`;
+          if (retry)
+            purgeLog.warn("Interrupted base purge failed; retry scheduled", {
+              baseId: id,
+              failures: retry.purge_failures,
+              retryAt: retry.purge_retry_at.toISOString(),
+              code: error instanceof GridsDbError ? error.code : "unavailable",
+              name: error instanceof Error ? error.name : typeof error,
+              message: error instanceof Error ? error.message : String(error),
+            });
+        }
+      });
+      wakeChanges();
+    } catch (error) {
+      purgeLog.warn("Interrupted base purge could not save retry state; the next pass retries", {
+        baseId: id,
+        code: error instanceof GridsDbError ? error.code : "unavailable",
+        name: error instanceof Error ? error.name : typeof error,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
 
 /**
  * After a change of a base, the copies it no longer needs go, best effort: a cleanup that fails never turns a
