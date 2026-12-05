@@ -2134,8 +2134,9 @@ status row above it never move.
   replaces `rows` with two `ListGroup` heads and five rows;
   `groups={[{ rows: 2, head: "section" }]}` reserves a `Section` head,
   its two rows and its bottom spacing and line. It stands where the
-  result will stand; a `Table` takes `loading` itself and retains existing
-  group heads and their row counts during later loads. Reserved controls
+  result will stand; a `Table` takes `loading` itself and keeps the place
+  of existing group heads and their row counts during later loads, each
+  head a blank bar (its words, count and action unseen). Reserved controls
   take no focus, and loading is announced once.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Erneut versuchen". Only for data that never
