@@ -52,7 +52,9 @@ const withPage = async (
     if (live) {
       // the test's own bundle holds the fixture, its secret too: marked, so the search for leaks passes it by
       const bundle = await page.addScriptTag({ content: client });
-      await bundle.evaluate((element) => element.setAttribute("data-test-bundle", ""));
+      await bundle.evaluate((element) => {
+        if (element instanceof Element) element.setAttribute("data-test-bundle", "");
+      });
       await page.waitForFunction(() => window.__k2Hydrated === true);
     }
     await settled(page);
