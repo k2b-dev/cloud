@@ -4874,6 +4874,14 @@
      focus or jump scrolls it (inline-focus-ring.browser.test). */
   clip-path: inset(-4px);
 }
+/* a ghost button that starts a value (`flush`) reaches past the start edge: 8 px with its surface, 11 px with its focus
+   ring */
+.k2-ui .k2-inline:has(> .k2-btn[data-flush]) {
+  clip-path: inset(-4px -4px -4px -11px);
+}
+.k2-ui .k2-inline:has(> .k2-btn[data-flush]):dir(rtl) {
+  clip-path: inset(-4px -11px -4px -4px);
+}
 .k2-ui .k2-inline > * {
   flex: none;
 }
@@ -6010,6 +6018,13 @@
   border-color: transparent;
   background: transparent;
   color: var(--k2-muted);
+}
+/* A ghost button with words that starts a value (`flush`): its words stand on the text edge, as the value's text does,
+   and its surface reaches 8 px past them on both sides (1 px border and 7 px padding). 8 px is the gap of a line of
+   chips, so after a chip on the same line it covers nothing, and after a wrap it starts on the edge. */
+.k2-ui .k2-btn[data-variant="ghost"][data-flush]:not([data-icon-only]) {
+  padding-inline: 7px;
+  margin-inline-start: -8px;
 }
 .k2-ui .k2-btn[data-variant="text"] {
   height: var(--k2-h-control-small);
