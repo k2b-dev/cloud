@@ -20,6 +20,7 @@ import {
   shoot,
   startV2Browser,
   stopV2Browser,
+  type View,
   v2BuildMs,
   wide,
 } from "../v2.browser-fixture";
@@ -28,6 +29,7 @@ beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
+const laptop: View = { width: 1024, height: 768, touch: false, name: "1024" };
 const CONSOLE = `/app/grids/v2/${WERKSTATT_BASE.id}/-/sql`;
 type Call = { method: string; path: string; body: unknown };
 
@@ -89,7 +91,7 @@ describe("Grids v2 SQL console", () => {
   }, 30_000);
 
   test("running shows the rows in the order written, with their types, and keeps the run in the history", async () => {
-    for (const view of [wide, phone]) {
+    for (const view of [wide, laptop, phone]) {
       let calls: Call[] = [];
       const { context, tab, errors } = await openV2(view, CONSOLE, async (tab) => {
         calls = await serve(tab);

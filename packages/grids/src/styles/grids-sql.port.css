@@ -508,6 +508,11 @@
   padding: 6px 18px 0;
   margin-bottom: 8px;
 }
+/* the side's three tabs stand as close as in the mockup (18px), so they keep one row in the narrow side */
+.sq .sq-seg [data-k2-part="Tabs"],
+.sq .sq-seg [data-k2-part="Tabs"] > div {
+  gap: 18px;
+}
 .sq-find {
   margin: 0 12px 6px;
 }
@@ -760,6 +765,39 @@
   background: none;
   color: inherit;
   font: 400 11px/1 var(--k2-font-mono);
+}
+
+/* ── under 1180 px: a narrower side, and the assistant's button keeps only its sign (its name stays for a reader) ── */
+@media (max-width: 1180px) {
+  .sq {
+    grid-template-columns: minmax(0, 1fr) 230px;
+  }
+  .sq-seg {
+    padding: 6px 14px 0;
+  }
+  /* the three tabs keep their row (mockup gap 14px), and a table's two names their room */
+  .sq .sq-seg [data-k2-part="Tabs"],
+  .sq .sq-seg [data-k2-part="Tabs"] > div {
+    gap: 14px;
+  }
+  .sq-tree .tb {
+    padding: 0 12px 0 8px;
+  }
+  .sq-tree .tb .mono {
+    font-size: 11px;
+  }
+  .sq .sq-ai .sq-ai-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sq .sq-ai > [data-k2-part="Button"] {
+    gap: 0;
+    padding: 0 9px;
+  }
 }
 
 /* ── the phone: one column, the side behind the bar's "…", the run button at the foot ── */

@@ -751,7 +751,7 @@ export default function SqlConsole(props: SqlConsoleProps) {
                 {(assistant) => (
                   <span class="k2-ui sq-ai sq-wide" data-k2b-primary="ai">
                     <Button icon="sparkles" onClick={ask}>
-                      {t().askWith({ name: assistant().label })}
+                      <span class="sq-ai-name">{t().askWith({ name: assistant().label })}</span>
                     </Button>
                   </span>
                 )}
