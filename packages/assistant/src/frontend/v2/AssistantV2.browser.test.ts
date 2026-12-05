@@ -1824,6 +1824,9 @@ describe("Assistant on v2", () => {
           await pane.locator('a.cp-ttl[href$="/code"]:visible').evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
         ).toEqual(["/app/grids/b_werk01/code", "/app/mail/mb_kont1/code"]);
         await pane.locator(".cp-ttl:visible", { hasText: "Code von Messe Frühjahr" }).waitFor();
+        await pane.getByText("Version 4 wartet auf Freigabe", { exact: true }).waitFor();
+        const orders = pane.getByRole("link", { name: "Bestellungen", exact: true });
+        if (view !== phone) expect(await orders.getAttribute("href")).toBe("/code/c_werk01/orders");
         if (view === phone) {
           // On the phone the shell's bar holds the one search; "Mit Gustav anlegen" is the list's one main action.
           expect(await page.locator(".k2-fab:visible").count()).toBe(0);

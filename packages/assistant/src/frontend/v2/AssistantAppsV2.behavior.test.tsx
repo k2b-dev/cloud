@@ -31,6 +31,8 @@ const row = (id: string, title: string, lastRunAt: string | null = "2026-11-14T0
   href: null,
   state: "active",
   pauseReason: null,
+  waitingVersion: null,
+  pages: [],
   lastRunAt,
 });
 const page = (items: ManagedCodeRow[], more: Partial<ManagedCodePage> = {}): ManagedCodePage => ({

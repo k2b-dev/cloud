@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CloudResourceRefSchema } from "./capabilities";
 import { CODE_LIST_MAX_ITEMS } from "./code-owner-pages";
+import { CodePageLinksSchema } from "./code-routes";
 
 const codeId = z.string().regex(/^c_[a-z0-9]{4,16}$/);
 export const CodeOverviewIdsSchema = z.array(codeId).max(CODE_LIST_MAX_ITEMS);
@@ -28,6 +29,10 @@ export const codeOverviewContracts = {
                 state: z.enum(["draft", "active", "paused"]),
                 pauseReason: z.string().nullable(),
                 activeVersionId: z.uuid().nullable(),
+                /** Newest undecided, unexpired approval newer than the active version. */
+                waitingVersion: z.number().int().positive().nullable(),
+                /** Active, non-revoked private pages, selected like owner navigation. Links grant no admission. */
+                pages: z.array(CodePageLinksSchema.shape.pages.element.pick({ title: true, href: true })).max(CODE_LIST_MAX_ITEMS),
                 lastRunAt: z.iso.datetime().nullable(),
               })
               .strict(),

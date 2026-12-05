@@ -197,7 +197,12 @@ const failures = await codeOverview.failures({ codeIds }, caller);
 at most two candidate batches of 50 after filtering for apps the person may use. Core returns a
 row only after the owner's canonical management read confirms Manage under this person.
 The result includes the Code title, owner reference and current owner title,
-state, pause reason, active version ID and latest run timestamp. Personal,
+state, pause reason, active version ID, latest run timestamp, `waitingVersion`
+(the newest undecided, unexpired approval version newer than the active version,
+or null), and `pages` (up to 50 title/link pairs). Pages follow owner navigation: private,
+static GET pages of the checked, non-revoked active version, home first; active Code
+and Code paused manually retain their pages. Other pauses and drafts return no pages.
+These fields use the same candidate statement and current owner-management check. Personal,
 application-owned and deleting Code are excluded. Explicit Code shares alone
 do not make an owner managed. Missing and refused owners both produce no row.
 
@@ -384,7 +389,9 @@ allow" answers are untouched.
   the last 30 days and pages. A second group, **Other Code you manage**, lists
   Code of places the person manages (Core's `codeOverview.managed` read) with
   the place's app mark and name, and each row opens that place's Code page. A
-  Code shows **Failed** with Core's reason when its newest run failed. When
+  waiting version says **Version N is awaiting approval**, and its pages link
+  directly to the running Code. A Code shows **Failed** with Core's reason when
+  its newest run failed. When
   some places do not answer, the group says so and offers to read again; the
   person's own Code stays visible. The sidebar shows the entry only when `core.code.list` with the person as
   owner returns an item; when Core cannot answer, the entry stays so the list

@@ -154,6 +154,18 @@ describe("Code list on v2", () => {
       expect(failed).toContain(part);
   });
 
+  test.each([
+    ["de", "Version 4 wartet auf Freigabe"],
+    ["en", "Version 4 is awaiting approval"],
+  ] as const)("managed Code carries its waiting version and page links in %s", (locale, waiting) => {
+    const html = list("normal", locale);
+    expect(visible(html)).toContain(waiting);
+    expect(html).toMatch(/href="\/code\/c_werk01\/orders"[^>]*>Bestellungen</);
+    expect(html).toMatch(/href="\/code\/c_werk01\/archive"[^>]*>Archiv</);
+    expect(count(html, waiting)).toBe(1);
+    expect(visible(html)).not.toContain("Version 0");
+  });
+
   test("Core's newest failure names why only the run the row shows", () => {
     const fixture = fixtures.myAppsFixture("normal");
     const failing = fixture.initial!.items.find((item) => item.id === "c_stoff1")!;

@@ -262,7 +262,21 @@ export default function AssistantAppsV2(
                               state={managedState(row)}
                               last={row.lastRunAt ? when(row.lastRunAt) : t().appsNoRun}
                               stats={stats()[row.id]}
-                              pages=""
+                              waitingVersion={row.waitingVersion}
+                              pages={
+                                row.pages.length ? (
+                                  <For each={row.pages}>
+                                    {(page, index) => (
+                                      <>
+                                        <Show when={index() > 0}>, </Show>
+                                        <a href={page.href} title={page.title ?? page.href}>
+                                          {page.title ?? page.href}
+                                        </a>
+                                      </>
+                                    )}
+                                  </For>
+                                ) : null
+                              }
                             />
                           )}
                         </For>
@@ -349,7 +363,8 @@ function CodeRow(props: {
   state: { tone: Tone; word: string; why: string | null };
   last: string;
   stats: CodeListStats | undefined;
-  pages: string;
+  pages: JSX.Element;
+  waitingVersion?: number | null;
   /** The row before the next group draws that group's section line. */
   end?: boolean;
 }) {
@@ -374,6 +389,7 @@ function CodeRow(props: {
               )}
             </Show>
             <div class="cp-l2 cp-desk">{props.meta}</div>
+            <Show when={props.waitingVersion}>{(number) => <div class="cp-l2">{v2().codeWaitingVersion({ number: number() })}</div>}</Show>
             <div class="cp-l2 cp-ph">
               {state()}
               <span class="cp-muted"> · {props.last}</span>

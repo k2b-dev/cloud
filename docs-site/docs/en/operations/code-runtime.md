@@ -369,3 +369,11 @@ needed. Alarm turns share Code's per-source and per-owner daily reference
 limits; owner counters include both. Existing Code budget settings therefore
 also cap scheduled chat messages. See [Chat alarms](/en/docs/ai/chat-alarms) for
 limits, queue holds, archive behavior and recovery after downtime.
+
+## Managed Code overview fields
+
+The managed Code overview also returns each admitted Code's `waitingVersion`
+(number or null) and up to 50 active page title/link pairs in `pages`.
+Deploy Core and consumers together so their overview response schemas agree.
+The extra fields use the existing candidate statement; they add no SQL or
+owner-provider calls per batch.
