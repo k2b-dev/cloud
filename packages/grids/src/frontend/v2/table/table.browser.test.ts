@@ -762,7 +762,8 @@ describe("Tabelle", () => {
         if (request.method() === "POST" && request.url().endsWith("/query")) asked.push(request.postDataJSON());
       });
       await tab.reload();
-      await tab.waitForFunction(() => (history.state as { gridsTable?: { rows: number } } | null)?.gridsTable?.rows === 2400);
+      // 2,400 of the 2,500 customers stand again: the 100 after them are still to load
+      await tab.getByRole("button", { name: "100 weitere" }).waitFor();
       expect(asked.map((body) => body.limit)).toEqual([1000, 1000, 300]);
       expect(await held(tab)).toBe(2400);
       expect(await tab.evaluate(() => (history.state as { gridsTable: { rows: number } }).gridsTable.rows)).toBe(2400);
