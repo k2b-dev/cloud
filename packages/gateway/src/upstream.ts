@@ -50,21 +50,26 @@ export const fetchUpstream = async (target: URL, init: BunFetchRequestInit, requ
   const alternatives = addresses.filter((address) => address !== refusedAddresses.get(target.origin)?.address);
   const candidates = alternatives.length ? alternatives : addresses;
   const address = candidates[requestIndex % candidates.length]!;
-  const send = (address: string) => {
+  const send = async (address: string) => {
     const pinned = new URL(target);
     pinned.hostname = isIP(address) === 6 ? `[${address}]` : address;
-    return fetch(pinned.href, {
-      ...init,
-      // Bun uses serverName for both SNI and certificate verification, rather
-      // than the pinned IP or the HTTP Host field. Never disable verification.
-      ...(target.protocol === "https:" ? { tls: { ...init.tls, serverName: hostname } } : {}),
-    });
+    try {
+      return await fetch(pinned.href, {
+        ...init,
+        // Bun uses serverName for both SNI and certificate verification, rather
+        // than the pinned IP or the HTTP Host field. Never disable verification.
+        ...(target.protocol === "https:" ? { tls: { ...init.tls, serverName: hostname } } : {}),
+      });
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? error.code : undefined;
+      if (typeof code === "string" && CONNECT_ERRORS.has(code)) rememberRefusal(target.origin, address);
+      throw error;
+    }
   };
   try {
     return await send(address);
   } catch (error) {
     const code = error instanceof Error && "code" in error ? error.code : undefined;
-    if (typeof code === "string" && CONNECT_ERRORS.has(code)) rememberRefusal(target.origin, address);
     if (
       signal?.aborted ||
       init.body ||
