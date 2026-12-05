@@ -149,6 +149,12 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A ghost button with words that starts a value stands with its words on the text edge (`Button flush`, `Menu flush`):
 // one attribute every `Button` and every `Menu` trigger writes. Measured 05.12.2026 on main 582e129804: 77 923 bytes,
 // with it 78 015 (92 more); the reserve stays.
+// On the phone a context menu is a sheet (`Menu.Context`, a part of every `Menu`): the area answers the long press,
+// Shift+F10 and the context menu key itself, opens one menu at a time and gives the focus back to its row, and the
+// sheet's head names the deed and the thing. No panel and no sheet module come along (core loads its sheet apart).
+// Loading the phone's binding later would drop a long press right after the page went live. Measured 05.12.2026 on
+// main c22f5fd26e: 78 015 bytes, with it 80 005 (1 990 more: 1 305 the binding, 685 the menu's level per presentation
+// and its head); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -165,7 +171,8 @@ const leanBudget =
   52 +
   209 +
   90 +
-  92;
+  92 +
+  1_990;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

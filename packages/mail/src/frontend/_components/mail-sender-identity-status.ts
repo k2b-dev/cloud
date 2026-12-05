@@ -21,6 +21,8 @@ export const mailSenderIdentityStatusMessages = i18n.define({
       noIdentity: "It has no sender identity. Add one and verify it.",
       openSenderSettings: "Open sender settings",
       askAdmin: "Someone with Manage access to the mailbox can fix this in its settings.",
+      /** Both parts in one sentence, for a toast (one sentence) to a person who cannot fix it. */
+      cannotSendAskAdmin: "This mailbox cannot send yet; someone with Manage access can fix this in its settings.",
       chooseSentFolder: "Choose Sent folder",
     },
     de: {
@@ -40,6 +42,8 @@ export const mailSenderIdentityStatusMessages = i18n.define({
       noIdentity: "Es hat keine Absenderidentität. Füge eine hinzu und bestätige sie.",
       openSenderSettings: "Absendereinstellungen öffnen",
       askAdmin: "Eine Person mit Verwaltungszugriff auf das Postfach kann das in den Postfacheinstellungen beheben.",
+      cannotSendAskAdmin:
+        "Aus diesem Postfach kann noch nicht gesendet werden; eine Person mit Verwaltungszugriff kann das in den Postfacheinstellungen beheben.",
       chooseSentFolder: "Ordner für gesendete E-Mails wählen",
     },
   },

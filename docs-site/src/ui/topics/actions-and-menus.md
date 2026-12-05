@@ -88,7 +88,7 @@ An entry can also open a `panel`, such as a `DatePicker`, as its next step: `pan
 
 ### Menu.Context
 
-The same menu on the thing itself: a right-click or a long press at the pointer, Shift+F10 or the context menu key at the thing. It adds no wrapper, so a `Row` stays a child of its `List`.
+The same menu on the thing itself: a right-click or a long press at the pointer, Shift+F10 or the context menu key at the thing. On the phone it opens as a sheet, like every menu there, by a long press or by the menu key; with `title` and `label`, the sheet names the deed and the thing in its head, such as "Status ändern" over the card's title. It adds no wrapper, so a `Row` stays a child of its `List`.
 
 <Props of="Menu.Context" />
 

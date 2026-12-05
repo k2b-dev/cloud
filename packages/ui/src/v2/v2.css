@@ -8639,6 +8639,28 @@
   outline: none;
   box-shadow: inset 0 -2px 0 var(--k2-blue);
 }
+/* The links after the views (`Tabs links`) stand behind one quiet line, with the tabs' 24 px on each side of it. The
+   line is the first link's own first part, so the row measures it with that link and it hides with it (a margin would
+   stand outside what the row measures). The focus mark keeps to the link's words, after the line and its 24 px. */
+.k2-ui .k2-tab[data-divided]::before {
+  content: "";
+  flex: none;
+  width: 1px;
+  height: 16px;
+  /* 24 px after the line: its own 18 and the tab's 6 between its parts */
+  margin-inline-end: 18px;
+  background: var(--k2-line);
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-tab[data-divided]::before {
+    background: GrayText;
+    forced-color-adjust: none;
+  }
+}
+.k2-ui .k2-tab[data-divided]:focus-visible {
+  box-shadow: none;
+  background: linear-gradient(var(--k2-blue) 0 0) right bottom / calc(100% - 25px) 2px no-repeat;
+}
 
 /* Path: where the page stands, in the start of its head. The bar's fold (bar-fold.ts) owns the order: the end folds
    first, against the path laid out at its least (below), and only then does the path give way. Once the bar is
@@ -10994,8 +11016,8 @@
   background: var(--k2-line);
 }
 
-/* On the phone a menu behind a button is a sheet (as the dialog is): the whole width at the bottom, its top corners
-   round, entries of 44 px for a finger. Core places the sheet; a context menu stays at the pointer. */
+/* On the phone a menu is a sheet (as the dialog is): the whole width at the bottom, its top corners round, entries of
+   44 px for a finger, also a context menu (a long press). Core places the sheet. */
 .k2-ui .k2-menu[data-presentation="sheet"]:not([data-nested]) {
   min-width: 0;
   max-width: none;
@@ -11006,6 +11028,39 @@
 }
 .k2-ui .k2-menu[data-presentation="sheet"] .k2-mi {
   height: 44px;
+}
+/* A context menu's sheet names what it does and the thing it belongs to, under the sheet's grip, above a line */
+.k2-ui .k2-mhead {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: -8px -8px 8px;
+  padding: 24px 16px 12px;
+  border-bottom: 1px solid var(--k2-line);
+  min-width: 0;
+}
+.k2-ui .k2-mhead::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 4px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-n300);
+}
+.k2-ui .k2-mhead > b {
+  font: var(--k2-t-lead);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.k2-ui .k2-mhead > span {
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .k2-ui .k2-menu[data-presentation="sheet"] .k2-msep {
   margin: 4px -8px;
@@ -12092,6 +12147,41 @@
   color: var(--k2-bar-ink, var(--k2-surface));
   font: var(--k2-t-row);
   font-weight: 500;
+}
+/* a kept toast's close button: a square as tall as the text button beside it, 4 px from it as a text button's own
+   sign and words stand */
+.k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] {
+  width: var(--k2-h-control-small);
+  margin-inline-start: -8px;
+}
+.k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] > .k2-icon {
+  font-size: 16px;
+}
+/* With a coarse pointer a toast's buttons take 44 px areas that never cover each other: each reaches 8 px above and
+   below its 28 px frame (the 44 px toast's own edges). Close stands 30 px wide and 12 px after the text button; its area
+   reaches to the middle of those 12 px and over the toast's 8 px end, 6 + 30 + 8 = 44 px. The text button's area takes
+   the other half of the gap, or the toast's end where it stands last. Sides are logical, as in a row's end. An area
+   is drawn from the button's padding edge, inside its 1 px border, so each inset is 1 px more than the room it takes. */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-toast > .k2-btn {
+    position: relative;
+  }
+  .k2-ui .k2-toast > .k2-btn::after {
+    content: "";
+    position: absolute;
+    inset-block: -9px;
+    inset-inline: 0 -9px;
+  }
+  .k2-ui .k2-toast > .k2-btn:not(:last-child)::after {
+    inset-inline-end: -7px;
+  }
+  .k2-ui .k2-toast > .k2-btn[data-variant="text"][data-icon-only] {
+    width: 30px;
+    margin-inline-start: 0;
+  }
+  .k2-ui .k2-toast > .k2-btn[data-icon-only]::after {
+    inset-inline-start: -7px;
+  }
 }
 
 /* The name of an open object in its pane's head (PaneName): the place shows what it holds ("4 von 12") while the

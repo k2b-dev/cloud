@@ -133,6 +133,8 @@ Views of one thing; a menu tab at the end holds the views without a tab of their
 
 A tab that leads to another page can use `endIcon: "arrow-up-right", iconLabel: "opens another page"`: a trailing symbol in the label's colour with extra accessible words, also under More; without `iconLabel` the symbol is decorative, and `href` alone adds nothing.
 
+Places a record leads to, such as its customer or its source, go in `links`, after the views: `Overview · History | Customer ↗ · Source ↗`. One quiet line stands before the first link, with the tabs' 24 px on each side. Without room the links hide first, whole tab by whole tab, and More parts them from hidden views with a line too.
+
 <Props of="Tabs Tab" />
 
 ### StatusRow
