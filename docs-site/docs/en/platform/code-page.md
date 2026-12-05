@@ -233,8 +233,11 @@ runs it loaded when they reach back seven days, adds runs that fail while it
 is open, and leaves the fact out when it cannot know. The phone keeps the
 automations and the failures. **Routes** always shows its number, also 0; when
 the manifest cannot be read, it shows an error with **Try again** and no
-number. **Files** shows how many files the active version has and links to
-**Versions**, the history of every version. Files and Rights appear only for
+number. **Overview** shows the description, the pages the Code opens, each
+automation with its last and next run, the last runs, and on the side whom the
+Code runs as, its quota and, for editors, the pull command. **Files** shows how
+many files the active version has; its version switcher ends with **All
+versions**, the history of every version. Files and Rights appear only for
 people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
 list, the chosen run, the tree and the file scroll in themselves.
@@ -332,7 +335,7 @@ list, the right offers the next way on.
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
-shows the versions, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
+shows all versions under the files' switcher, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
 with the secrets. The v1 `CodePage` keeps its Versions and Secrets tabs and
 opens `?tab=routes` as the overview and `?tab=rights` as the secrets. The view
 keeps the deeds of `CodePage`: switching on a waiting version, running an
@@ -553,8 +556,9 @@ application:
 import { followCodeRuns } from "@k2b/cloud/ssr/code-live";
 
 const stop = followCodeRuns(codeId, (event) => {
-  // Animate the run or invalidate its authorized snapshot.
-  animateRun(event.runId, event.state, event.at);
+  // Animate the run or invalidate its authorized snapshot. `entrypoint` and
+  // `createdAt` place a run the page did not load.
+  animateRun(event.runId, event.state, event.at, event.entrypoint, event.createdAt);
 }, async () => {
   await reloadRunSnapshot();
 });
