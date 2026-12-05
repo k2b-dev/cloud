@@ -19,7 +19,7 @@ import { clearCodeAttentionCache, listCodeAttention, readCodeSummary } from "./a
 import { listCodeAutomations } from "./automations";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
 import { CODE_SETTINGS, codeSettings } from "./settings";
-import { countCodeRunDays, countOwnCodeRuns, createCode, createCodeVersion, insertCodeRun, readCode } from "./store";
+import { countCodeRunDays, countOwnCodeRuns, createCode, createCodeVersion, insertCodeRun, listCodeRuns, readCode } from "./store";
 import { readCodeWorkload } from "./workload-reader";
 
 const ids = {
@@ -311,6 +311,36 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     } finally {
       await meter.close();
     }
+  });
+
+  test("lists one Code's runs in pages of 50 with a cursor, each page one statement beyond reading the Code", async () => {
+    managed.add("box-pages");
+    const { code, versionId } = await mailboxCode("box-pages");
+    const first = await finishedRun(code.id, versionId, "succeeded", new Date("2026-10-31T11:00:00.000Z"));
+    // 120 runs a minute apart, newest first, copied from the first in one statement.
+    await sql`INSERT INTO code.runs (code_id,version_id,trigger,entrypoint,input,payload_bytes,calls_limit,state,created_at,started_at,ended_at)
+      SELECT code_id,version_id,trigger,entrypoint,input,payload_bytes,calls_limit,state,created_at - n * interval '1 minute',started_at - n * interval '1 minute',ended_at - n * interval '1 minute'
+      FROM code.runs, generate_series(1,119) n WHERE id=${first}::uuid`;
+    const meter = await meterSql();
+    try {
+      const read = await meter.during(() => readCode(code.id, ctx(ids.manager)));
+      const pages: Awaited<ReturnType<typeof listCodeRuns>>[] = [];
+      let cursor: string | undefined;
+      do {
+        const statements = await meter.during(async () => {
+          pages.push(await listCodeRuns({ codeId: code.id, limit: 50, ...(cursor ? { cursor } : {}) }, ctx(ids.manager)));
+        });
+        expect(statements.length - read.length).toBe(1);
+        cursor = pages.at(-1)!.nextCursor ?? undefined;
+      } while (cursor);
+      expect(pages.map((page) => page.items.length)).toEqual([50, 50, 20]);
+      const listed = pages.flatMap((page) => page.items);
+      expect(new Set(listed.map((run) => run.id)).size).toBe(120);
+      expect(listed.map((run) => run.createdAt)).toEqual([...listed.map((run) => run.createdAt)].sort().reverse());
+    } finally {
+      await meter.close();
+    }
+    await expect(listCodeRuns({ codeId: code.id, limit: 50 }, ctx(ids.other))).rejects.toThrow();
   });
 
   test("the Code behind a change links its page and run only for those who may read its owner", async () => {

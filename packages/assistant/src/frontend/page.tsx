@@ -152,7 +152,7 @@ export default ssr<AuthContext>(async (c) => {
       panelScope ? loadCodeSummaries(invokeCode, { kind: "resource", ref: panelScope }).catch(() => null) : undefined,
       // The shared Code page reads its Code, versions, runs and switch-on state itself and shows each failure in place.
       detailCodeId
-        ? loadCodePage(c, { owner: { codeId: detailCodeId }, href: `/app/assistant/code/${detailCodeId}`, canManageOwner: false })
+        ? loadCodePage(c, { owner: { codeId: detailCodeId }, href: `/app/assistant/code/${detailCodeId}`, canManageOwner: false, ui: "v2" })
         : undefined,
       // The person's own Code that waits for them, read apart so older questions never push it out of its section.
       approvalsOpen ? loadWaitingAutomations(invokeCode, timeZone).catch(() => null) : undefined,

@@ -672,47 +672,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ── runs: the filter, the list of 32 px rows and the chosen run ── */
-.cp-runs {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 400px 1fr;
-}
-.cp-rleft {
-  border-right: 1px solid var(--k2-line);
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.cp-rright {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-}
-.cp-lhead {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 36px;
-  padding: 0 16px 0 24px;
-  border-bottom: 1px solid var(--k2-line);
-  font: var(--k2-t-meta);
-  flex: none;
-}
-.cp-lhead a {
-  color: var(--k2-n500);
-  font-weight: 500;
-}
-.cp-lhead a[aria-current="true"] {
-  color: var(--k2-n950);
-}
-.cp-rscroll {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
+/* ── runs as 32 px rows in the overview (the runs tab: `code-project-runs.port.css`) ── */
 .cp-rrow {
   display: grid;
   grid-template-columns: 8px 84px 1fr auto 48px;
@@ -787,9 +747,7 @@ a.cp-rrow:hover {
   padding-left: 18px;
   padding-right: 0;
 }
-.cp-inset > :last-child,
-.cp-rscroll > :last-child,
-.cp-calls > :last-child {
+.cp-inset > :last-child {
   border-bottom: 0;
 }
 .cp-more {
@@ -800,60 +758,6 @@ a.cp-rrow:hover {
 .cp-none {
   padding: 16px 24px;
   color: var(--k2-n500);
-}
-.cp-dsec {
-  padding: 16px 24px;
-  border-bottom: 1px solid var(--k2-line);
-}
-.cp-dsec:last-child {
-  border-bottom: 0;
-}
-.cp-dsec h3 {
-  font-size: 13px;
-  font-weight: 600;
-  margin: 0 0 6px;
-  color: var(--k2-n950);
-}
-.cp-dsec h3 .cp-c {
-  font-weight: 400;
-  color: var(--k2-n500);
-}
-.cp-dtop {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.cp-dtop h3 {
-  font-size: 15px;
-  margin: 0;
-}
-.cp-dfacts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  font: var(--k2-t-meta);
-  color: var(--k2-n600);
-  margin-top: 6px;
-}
-.cp-dfacts b {
-  font-weight: 500;
-  color: var(--k2-n800);
-}
-.cp-did {
-  margin-top: 6px;
-  padding-left: 18px;
-  color: var(--k2-n800);
-}
-.cp-calls .cp-rrow {
-  grid-template-columns: 8px 64px 1fr auto;
-  padding: 0;
-}
-.cp-calls .cp-rg {
-  color: var(--k2-n800);
-}
-.cp-back {
-  display: none;
 }
 
 /* ── code: numbered lines, read only ── */
@@ -1181,17 +1085,6 @@ a.cp-rrow:hover {
   .cp-empty {
     padding: 40px 16px;
   }
-  .cp-runs {
-    display: flex;
-    flex-direction: column;
-  }
-  .cp-rleft {
-    border-right: 0;
-    flex: 1;
-  }
-  .cp-rright {
-    display: none;
-  }
   .cp-rrow {
     grid-template-columns: 8px 76px 1fr auto 40px;
     height: 36px;
@@ -1200,52 +1093,10 @@ a.cp-rrow:hover {
   .cp-rmsg {
     padding-left: 34px;
   }
-  .cp-lhead {
-    padding: 0 16px;
-  }
-  .cp-dsec {
-    padding: 14px 16px;
-  }
-  .cp-calls .cp-rrow {
-    grid-template-columns: 8px 56px 1fr;
-    height: auto;
-    padding: 8px 0;
-    row-gap: 2px;
-    align-items: start;
-  }
-  .cp-calls .cp-rrow .cp-dot {
-    margin-top: 6px;
-  }
-  .cp-calls .cp-rrow .cp-rg {
-    white-space: normal;
-  }
-  .cp-calls .cp-rrow > :last-child {
-    grid-column: 3;
-    text-align: left;
-  }
-  /* A chosen run is the second step: the head and the list step aside, a way back leads to them. */
   .cp-chartsec {
     padding: 14px 16px 10px;
   }
   .cp-legend {
     gap: 10px;
-  }
-  .cp[data-step="run"] .cp-head,
-  .cp[data-step="run"] .cp-chartsec,
-  .cp[data-step="run"] .cp-rleft {
-    display: none;
-  }
-  .cp[data-step="run"] .cp-rright {
-    display: block;
-    flex: 1;
-  }
-  .cp[data-step="run"] .cp-back {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 44px;
-    padding: 0 16px;
-    font-weight: 500;
-    border-bottom: 1px solid var(--k2-line);
   }
 }

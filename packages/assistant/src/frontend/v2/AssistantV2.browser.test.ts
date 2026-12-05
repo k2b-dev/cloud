@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
+import { codeRunsFixture, codeRunsPage, RUNS_NOW, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
@@ -30,7 +31,9 @@ const ui = resolve(import.meta.dir, "../../../../ui");
 const cloud = resolve(import.meta.dir, "../../../../cloud");
 const entry = resolve(import.meta.dir, "AssistantV2.browser-harness.tsx");
 const fakeLive = resolve(import.meta.dir, "AssistantV2.browser-live.ts");
-const fakeLiveSource = "export const liveConnection = () => ({ subscribe: () => ({ close() {} }) });\n";
+// The live stream never connects; a test plays Code run hints through the handlers of topic "code" (window.__codeLive).
+const fakeLiveSource =
+  'export const liveConnection = () => ({ subscribe: (topic, _filter, handler) => { if (topic === "code") (window.__codeLive ??= []).push(handler); return { close() {} }; } });\n';
 const shots = process.env.ASSISTANT_V2_SHOTS?.trim();
 const ORIGIN = "https://cloud.example.test";
 const plum = "#8e1b6f";
@@ -448,7 +451,11 @@ type AiConversationLike = ReturnType<typeof fixtureConversations>[number];
 const codeProjectOf = (url: URL) => {
   const tab = url.searchParams.get("tab");
   const chosen = url.searchParams.get("state") as CodePageFixtureState | null;
-  const data = codePageFixture(chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : "personal"));
+  // `?runs=` takes the runs tab's month of mockup v4 (`runs.fixture.ts`); `?pick=failed` opens today's failed run.
+  const month = url.searchParams.get("runs") as RunsFixtureVariant | null;
+  const data = month
+    ? codeRunsFixture(month, url.searchParams.get("pick") === "failed" ? { run: "failed" } : {})
+    : codePageFixture(chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : "personal"));
   const personal = codePageFixture("personal");
   // As the server says it: a run named in the address is the phone's second step.
   // The head's file count and failures of seven days, as the loader reads them (mockup code-ueberall v4).
@@ -595,7 +602,12 @@ beforeAll(async () => {
       {
         name: "assistant-v2",
         setup(builder) {
-          builder.onResolve({ filter: /^@k2b\/cloud\/browser\/live$/ }, () => ({ path: fakeLive }));
+          // Cloud's own modules reach the live stream by a relative path, the app by the package's.
+          builder.onResolve({ filter: /\/browser\/live$/ }, (args) =>
+            args.path === "@k2b/cloud/browser/live" || resolve(dirname(args.importer), args.path) === resolve(cloud, "src/browser/live")
+              ? { path: fakeLive }
+              : undefined,
+          );
           builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
             const result = await transformAsync(await Bun.file(path).text(), {
               filename: path,
@@ -920,6 +932,11 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
         contentType: "image/svg+xml",
         body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b0b0c"/><text x="16" y="21" text-anchor="middle" font-family="Onest, system-ui, sans-serif" font-size="14" font-weight="600" fill="#ffffff">C</text></svg>',
       });
+    // The runs tab's next page of Core's 50, from the "huge" month of `runs.fixture.ts`.
+    if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.run.list") {
+      const { input } = route.request().postDataJSON() as { input: { cursor: string; limit: number } };
+      return route.fulfill({ json: { data: codeRunsPage(input.cursor, input.limit) } });
+    }
     unanswered.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
@@ -1832,13 +1849,145 @@ describe("Assistant on v2", () => {
       await settled(page);
       await shoot(page, "390-code-run");
       await pane.locator(".cp-head").waitFor({ state: "hidden" });
-      await pane.locator(".cp-rleft").waitFor({ state: "hidden" });
-      await pane.getByRole("heading", { level: 3, name: /Lauf vom/ }).waitFor();
+      await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
+      // The run's own screen: its automation as the heading, the way back above it.
+      await pane.locator(".cp-rdet h2").waitFor();
+      await pane.locator(".cp-back").getByText("Läufe").waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
+
+  // Mockup code-ueberall v4 `runs()`: the month of `runs.fixture.ts` at the mockup's clock (Sa 05.12.2026, 10:30).
+  const runsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+  /** Each run row's link, top and height, as drawn. */
+  const runRows = (pane: Locator) =>
+    pane.locator(".cp-rr").evaluateAll((rows) =>
+      rows.map((row) => {
+        const box = row.getBoundingClientRect();
+        return { href: row.getAttribute("href") ?? "", top: Math.round(box.top), height: Math.round(box.height) };
+      }),
+    );
+  /** Plays one Code run hint through the page's live handlers, as Core's stream would send it. */
+  const runHint = (page: Page, data: { runId: string; state: string; at: string }) =>
+    page.evaluate(async (event) => {
+      const handlers = (window as unknown as { __codeLive?: { apply: (events: { data: unknown }[]) => Promise<void> }[] }).__codeLive ?? [];
+      for (const handler of handlers) await handler.apply([{ data: event }]);
+    }, data);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: the runs tab lists the month by day in 32 px rows, the failed run with its reason (mockup v4)`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?tab=runs&runs=usual", {
+        open: false,
+        now: RUNS_NOW,
+      });
+      try {
+        const pane = runsPane(page);
+        await pane.locator(".cp-rr").first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-code-runs-v4`);
+        const rows = await runRows(pane);
+        // A run without a reason is 32 px (36 px on the phone, as in the mockup); the failed one carries its reason below.
+        const plain = rows.filter((row) => row.height < 40);
+        expect(plain.length).toBeGreaterThan(5);
+        expect(new Set(plain.map((row) => row.height))).toEqual(new Set([view === phone ? 36 : 32]));
+        expect(await pane.locator(".cp-dh").first().textContent()).toMatch(/^Heute\d+$/);
+        expect(await pane.locator(".cp-why").first().textContent()).toBe("Ein Aufruf wurde abgelehnt.");
+        expect((await pane.locator(".cp-seg a").allTextContents()).map((text) => text.replace(/\d+/g, ""))).toEqual(["Alle", "Fehler"]);
+        if (view === wide) {
+          // The chosen run beside the list: its automation, then what happened, its calls and its log.
+          await pane.getByRole("heading", { level: 2, name: "Offene Angebote prüfen" }).waitFor();
+          expect(await pane.locator(".cp-rdet h3").allTextContents()).toEqual(["Was passiert ist", "Aufrufe2", "Log"]);
+        } else expect(await pane.locator(".cp-rdet").isVisible()).toBe(false);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  test("390: a run opened from the list is its own screen, and the way back returns to the list", async () => {
+    const { context, page, errors } = await open(phone, "/app/assistant/code/c_woche1?tab=runs&runs=usual", { open: false, now: RUNS_NOW });
+    try {
+      const pane = runsPane(page);
+      await pane.locator(".cp-rr").first().click();
+      await page.waitForURL(/[?&]run=/);
+      await pane.locator(".cp-rdet h2").waitFor();
+      await shoot(page, "390-code-runs-v4-run");
+      expect(await pane.locator(".cp-rlist").isVisible()).toBe(false);
+      await pane.locator(".cp-back").click();
+      await page.waitForURL((url) => !url.searchParams.has("run"));
+      await pane.locator(".cp-rr").first().waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("1440: a history of 1,170 runs keeps only the rows in view and loads Core's next 50 as the end comes near", async () => {
+    const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant/code/c_woche1?tab=runs&runs=huge", {
+      open: false,
+      now: RUNS_NOW,
+    });
+    try {
+      const pane = runsPane(page);
+      await pane.locator(".cp-rr").first().waitFor();
+      await settled(page);
+      expect(await pane.locator(".cp-rtable").getAttribute("aria-rowcount")).toBe("-1");
+      const pages = () => calls.filter((call) => call.includes("/queries/core/code.run.list"));
+      expect(pages()).toEqual([]);
+      for (let round = 1; round <= 3; round++) {
+        const loaded = page.waitForResponse((response) => response.url().endsWith("/queries/core/code.run.list"));
+        await pane.locator(".cp-rscroll").evaluate((scroller) => scroller.scrollTo({ top: scroller.scrollHeight }));
+        await loaded;
+        await settled(page);
+        expect(pages()).toHaveLength(round);
+      }
+      // 200 runs loaded, a window of them drawn.
+      expect(await pane.locator(".cp-rr").count()).toBeLessThanOrEqual(60);
+      expect(await pane.locator(".cp-rr").count()).toBeGreaterThan(10);
+      expect(await layoutProblems(page)).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: a live run that ends or starts moves no row and changes no row's height`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?tab=runs&runs=live&pick=failed", {
+        open: false,
+        now: RUNS_NOW,
+      });
+      try {
+        const pane = runsPane(page);
+        await pane.locator(".cp-d[data-tone=run]").first().waitFor();
+        await settled(page);
+        const before = await runRows(pane);
+        // The page's running run ends: "läuft" gives way in its own place.
+        await runHint(page, { runId: "00000000-0000-4000-8003-000000000001", state: "succeeded", at: "2026-12-05T09:29:02.000Z" });
+        await pane.locator(".cp-d[data-tone=run]").waitFor({ state: "detached" });
+        expect(await runRows(pane)).toEqual(before);
+        // A run starts: it comes first, every other row keeps its height and moves by the same amount, if at all.
+        await runHint(page, { runId: "00000000-0000-4000-8003-000000000002", state: "running", at: "2026-12-05T09:29:40.000Z" });
+        await pane.locator(".cp-d[data-tone=run]").first().waitFor();
+        const moved = (await runRows(pane)).flatMap((row) => {
+          const old = before.find((item) => item.href === row.href);
+          return old ? [{ height: row.height - old.height, top: row.top - old.top }] : [];
+        });
+        expect(moved.length).toBeGreaterThan(5);
+        expect(moved.every((row) => row.height === 0)).toBe(true);
+        expect(new Set(moved.map((row) => row.top)).size).toBe(1);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
     for (const tab of ["overview", "runs", "code"] as const)
@@ -1874,7 +2023,7 @@ describe("Assistant on v2", () => {
             // The list and the chosen run each scroll in themselves; the page itself does not scroll.
             const scrolls = await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1);
             expect(scrolls).toBe(true);
-            expect(await pane.locator(".cp-rrow:visible").count()).toBeGreaterThan(0);
+            expect(await pane.locator(".cp-rr:visible").count()).toBeGreaterThan(0);
             // The chart above the list: one bar per day of the last 30 days; a day says its numbers on keyboard focus.
             expect(await pane.locator(".cp-day").count()).toBe(30);
             await pane.locator(".cp-day").last().focus();
