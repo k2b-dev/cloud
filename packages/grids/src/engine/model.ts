@@ -75,6 +75,8 @@ export type TableRules = {
   checks?: { name: string; when: Condition; message: string }[];
   /** Inclusive dates or half-open times must not overlap for the same referenced record while the condition holds. */
   noOverlap?: { name: string; reference: string; start: string; end: string; when?: Condition; message: string }[];
+  /** One tuple per matching live record; tuples containing NULL do not conflict. */
+  unique?: { name: string; fields: string[]; when?: Condition; message: string }[];
   search?: string[];
 };
 

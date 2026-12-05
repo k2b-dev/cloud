@@ -20,6 +20,7 @@ import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schem
 import { checkSchemaStatements, checkSchemaTransaction, either, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
+import { uniqueRuleDuplicates } from "./unique-rules";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
@@ -56,8 +57,8 @@ export type SchemaPreview = {
   }[];
   /** Records that would break the new rules (required, options, length, minimum, table rules). */
   violations: { table: string; rows: number; ids: number[] }[];
-  /** Fields that become unique while values repeat. */
-  duplicates: { table: string; field: string; values: number }[];
+  /** Fields or compound keys that become unique while values repeat. */
+  duplicates: { table: string; field?: string; values: number; rule?: string; fields?: string[] }[];
 };
 
 type Plan = {
@@ -204,7 +205,11 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
         checkTypeChangeCapacity(old, columns);
         if (prev.type !== "text" || (f.type !== "integer" && f.type !== "decimal"))
           throw new GridsDbError(`changing ${fname} from ${prev.type} to ${f.type} is not available yet`, "schema");
-        if (prev.unique) throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
+        if (
+          prev.unique ||
+          old.rules.unique?.some((rule) => rule.fields.includes(fname) || (rule.when && conditionRefs(rule.when).includes(fname)))
+        )
+          throw new GridsDbError(`${fname} is unique; it cannot change its type`, "schema");
         if (old.rules.noOverlap?.some((rule) => rule.when && conditionRefs(rule.when).includes(fname)))
           throw new GridsDbError(`${fname} is used by an overlap condition; disable the rule before changing its type`, "schema");
         steps.push({ kind: "change_type", table: name, field: fname });
@@ -445,6 +450,22 @@ export async function previewSchema(base: GridsBase, requested: BaseSchema): Pro
   const duplicates: SchemaPreview["duplicates"] = [];
   for (const t of plan.recheck) {
     const old = base.schema.tables.find((x) => x.name === t.name)!;
+    for (const rule of t.rules.unique ?? []) {
+      if (old.rules.unique?.some((before) => sameShape(before, rule))) continue;
+      // Newly added/converted fields are checked by the index in the schema transaction.
+      const refs = rule.when ? conditionRefs(rule.when) : [];
+      if ([...rule.fields, ...refs].some((name) => !old.fields.some((f) => f.name === name) && !(name === "state" && old.rules.finalise)))
+        continue;
+      const [row] = await read(base, uniqueRuleDuplicates(t, rule));
+      if (Number(row!.n) > 0)
+        duplicates.push({
+          table: t.name,
+          ...(rule.fields.length === 1 ? { field: rule.fields[0]! } : {}),
+          fields: rule.fields,
+          rule: rule.name,
+          values: Number(row!.n),
+        });
+    }
     const bad = violationSql(checkableNow(old, t), !old.rules.finalise);
     const ids = (await read(base, `SELECT r.id FROM ${q(t.name)} r WHERE ${bad} ORDER BY r.id LIMIT 20`)).map((row) => row.id as number);
     if (ids.length) {
@@ -489,7 +510,7 @@ export function assertSchemaPreview(preview: SchemaPreview, opts: { clearFailing
   if (!opts.clearFailing && preview.conversions.some((c) => c.failingCount > 0))
     throw new GridsDbError("values cannot be converted", "conversion");
   if (preview.violations.length) throw new GridsDbError("records would break the new rules", "schema_rows");
-  if (preview.duplicates.length) throw new GridsDbError("values repeat in a field that becomes unique", "unique");
+  if (preview.duplicates.length) throw new GridsDbError("values repeat in a field or combination of fields that becomes unique", "unique");
 }
 
 /**

@@ -93,6 +93,19 @@ export const TableRulesSchema = z
       )
       .max(100)
       .optional(),
+    unique: z
+      .array(
+        z
+          .object({
+            name,
+            fields: z.array(name).min(1).max(STORED_TABLE_FIELDS_MAX),
+            when: boundedCondition.optional(),
+            message: z.string().max(500),
+          })
+          .strict(),
+      )
+      .max(100)
+      .optional(),
     search: z.array(name).max(500).optional(),
   })
   .strict();
@@ -327,10 +340,24 @@ function meaningIssue(schema: BaseSchema): string | null {
       if (start?.type !== "date" || end?.type !== "date" || rule.start === rule.end || !!start.time !== !!end.time)
         return `${t.name} rule ${rule.name} needs two distinct dates with the same time setting`;
     }
-    const dupRule = duplicate([...(t.rules.checks ?? []), ...(t.rules.noOverlap ?? [])].map((c) => c.name));
+    for (const rule of t.rules.unique ?? []) {
+      if (duplicate(rule.fields)) return `${t.name} rule ${rule.name} repeats a field`;
+      for (const name of rule.fields) {
+        const f = field(name);
+        if (!f || !stored(t, f) || ["list", "file", "app", "longtext"].includes(f.type) || (f.type === "person" && f.multiple))
+          return `${t.name} rule ${rule.name} needs stored scalar fields: ${name}`;
+      }
+      if (rule.when && tooLarge(rule.when)) return `${t.name} rule ${rule.name} is too large`;
+      if (rule.when && !fin && usesDraft(rule.when)) return `${t.name} uses a draft condition without finalisation`;
+    }
+    const dupRule = duplicate([...(t.rules.checks ?? []), ...(t.rules.unique ?? []), ...(t.rules.noOverlap ?? [])].map((c) => c.name));
     if (dupRule) return `${t.name} rule ${dupRule} twice`;
     try {
-      for (const c of [...(t.rules.checks ?? []), ...(t.rules.noOverlap ?? []).filter((c) => c.when)])
+      for (const c of [
+        ...(t.rules.checks ?? []),
+        ...(t.rules.unique ?? []).filter((c) => c.when),
+        ...(t.rules.noOverlap ?? []).filter((c) => c.when),
+      ])
         conditionSql(c.when!, t.fields, (name) => {
           const referenced = field(name);
           if (referenced && !stored(t, referenced)) throw new FormulaError(`rule ${c.name} cannot use non-stored field ${name}`);
