@@ -486,6 +486,12 @@ export type CodePageReady = {
   sourceTab?: CodeSourceTabInitial | null;
   /** Only on the runs tab: runs per local day for its chart, oldest first; null when Core could not count them. */
   runDays?: CodePageRunDay[] | null;
+  /**
+   * Only on the overview: the route URLs this viewer may be given, one per route of the running version (pages also
+   * open through their `pageLink`), and the routes' base. Null for viewers who get no route URLs, such as guests,
+   * under the same rule as Core's page links (`canDescribeCodePages`).
+   */
+  routeLinks?: { base: string; items: { entrypoint: string; href: string }[] } | null;
 };
 /** `loading`: a host that fetches the page in the browser shows its placeholder in the shape of the page. */
 export type CodePageState = { kind: "none" } | { kind: "no-access" } | { kind: "error" } | { kind: "loading" } | CodePageReady;

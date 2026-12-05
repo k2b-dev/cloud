@@ -111,7 +111,11 @@ only for a non-public GET or ALL route without named path segments whose
 checker metadata allows a page. The root route `/` is the home page and reads
 **Home page** when it has no title; otherwise the first eligible route in
 manifest order is the home page. Data routes and routes that only accept
-input offer Copy address. Core's server-only `describeCodePages(codeId,
+input offer Copy address. Route URLs follow the page-link rule
+`canDescribeCodePages` from `@k2b/cloud/contracts`: the server hands them out
+with the page (`routeLinks`) only to a signed-in member who may read or change
+the Code, and the browser never builds one. A guest or a request without a
+person sees the routes without Copy address or Open. Core's server-only `describeCodePages(codeId,
 { id: versionId, manifest })` in `packages/core/src/code/page-links.ts`
 is the single selection for the Code page and version handoffs. It returns
 `{ versionId, homeUrl, pages: [{ entrypoint, title, path, isRoot, href }] }`;

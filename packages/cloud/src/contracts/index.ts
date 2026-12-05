@@ -16,7 +16,16 @@ export * from "./code-internet";
 export * from "./code-owner";
 export { CODE_LIST_MAX_ITEMS, type CodeOwnerPages, codeOwnerPages } from "./code-owner-pages";
 export * from "./code-read-model";
-export { type CodePageLinks, CodePageLinksSchema, type CodeRoute, CodeRouteSchema, codeOwnPath, matchCodeRoute } from "./code-routes";
+export {
+  type CodePageLinks,
+  CodePageLinksSchema,
+  type CodePageViewer,
+  type CodeRoute,
+  CodeRouteSchema,
+  canDescribeCodePages,
+  codeOwnPath,
+  matchCodeRoute,
+} from "./code-routes";
 export * from "./code-secrets";
 export * from "./code-version";
 export type { CodeVersionCardSnapshot, CodeVersionCards } from "./code-version-cards";

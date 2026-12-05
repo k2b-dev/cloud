@@ -7,6 +7,15 @@ import { describeCodeTiming } from "./schedule";
 export const opensPage = (automation: CodePageAutomation): boolean => !automation.isNew && !!automation.pageLink;
 export const launchPages = (state: CodePageReady) => state.pages?.pages ?? [];
 
+/**
+ * The route URLs the server may hand this viewer: one per route of the running version. Pages open through Core's own
+ * page links. The caller checks `canDescribeCodePages` first; the browser never builds a route URL itself.
+ */
+export const linkedRoutes = (codeId: string, automations: CodePageAutomation[]) =>
+  automations
+    .filter((automation) => automation.kind === "route" && automation.route && !automation.isNew)
+    .map((automation) => ({ entrypoint: automation.entrypoint, href: routeHref(codeId, automation) }));
+
 /** Route availability is independent of a manual automation pause. Revocation always closes pages. */
 export const pagesReachable = (state: CodePageReady): boolean =>
   !!state.active &&

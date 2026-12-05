@@ -14,6 +14,7 @@ import {
   type CodeVersionReadModel,
   CodeVersionReadModelSchema,
 } from "../../contracts/code-read-model";
+import { canDescribeCodePages, codeOwnPath } from "../../contracts/code-routes";
 import { cloudResourcePageHref } from "../../contracts/resource-pages";
 import { sql } from "../../runtime/clients";
 import { auth, getDateConfig, getLocale, isAppSessionActor } from "../../server";
@@ -54,6 +55,7 @@ import {
   VersionListSchema,
   VersionReadSchema,
 } from "./data";
+import { linkedRoutes } from "./launch";
 import { nameRecentResults } from "./recent-names";
 import { loadSourceTabInitial } from "./source-tab-load";
 import { type CodeOperationLabel, codeActivationRows, codeTargetsOf, permissionRef, targetKey } from "./targets";
@@ -332,6 +334,7 @@ const loadReady = async (
 ): Promise<CodePageReady> => {
   const catalog = catalogCache(getLocale(c), requestAuthority(c));
   const code = listed;
+  const user = c.get("user");
   const [versionsResult, runsResult, attentionResult, automationResult, chatBinding] = await Promise.all([
     invoke(coreQuery("code.version.list", { codeId: code.id, limit: PAGE }), VersionListSchema),
     invoke(coreQuery("code.run.list", { codeId: code.id, limit: RUN_STRIP }), RunListSchema),
@@ -831,6 +834,17 @@ const loadReady = async (
     versionSelected: tab === "versions" && Boolean(versionParam && uuid.safeParse(versionParam).success),
     sourceTab: tab === "code" ? sourceTab : null,
     runDays: tab === "runs" ? runDays : undefined,
+    // Route URLs follow Core's page-link rule: a guest or a missing person gets none, whatever its Code grant.
+    routeLinks:
+      tab === "overview" && automations
+        ? canDescribeCodePages({
+            codeId: code.id,
+            person: user ? { id: user.id, profile: user.profile } : null,
+            permission: code.permission,
+          })
+          ? { base: codeOwnPath(code.id, "/").replace(/\/$/, ""), items: linkedRoutes(code.id, automations) }
+          : null
+        : undefined,
     recentReaders,
     ...(chatBinding === undefined ? {} : { chatBinding }),
   };
