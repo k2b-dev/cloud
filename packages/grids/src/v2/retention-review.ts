@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { logger } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import { app } from "../config";
@@ -19,6 +20,7 @@ import {
 } from "./retention-contracts";
 
 const DAY_MS = 86_400_000;
+const log = logger("grids:v2-retention-review");
 const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
 const Cursor = z
   .object({
@@ -109,6 +111,8 @@ export async function listExpiredRecords(
           : null,
     });
   } catch (error) {
+    if (error instanceof GridsDbError && error.code === "restoring")
+      return fail({ code: "BASE_RESTORING", message: "The base is being restored. Try again in a moment.", status: 409 });
     if (error instanceof GridsDbError) return fail(err.unavailable("The retention review cannot be read right now. Try again."));
     throw error;
   }
@@ -125,11 +129,14 @@ export async function destroyReviewedRecords(baseId: string, input: DestroyRecor
   const deadline = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
   const budget = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const entries = [];
+  let stopped = false;
   for (const item of parsed.data.items) {
     // Finish an accepted purge through its own bounded storage requests; start no new item after cancellation/deadline.
-    const result = budget.aborted
-      ? fail(err.unavailable("The destruction batch stopped. Retry the same selection to continue."))
-      : await purgeRecord(
+    let result: Result<void>;
+    if (stopped || budget.aborted) result = fail(err.unavailable("The destruction batch stopped. Retry the same selection to continue."));
+    else {
+      try {
+        result = await purgeRecord(
           baseId,
           item.table,
           item.recordId,
@@ -139,6 +146,18 @@ export async function destroyReviewedRecords(baseId: string, input: DestroyRecor
           },
           caller,
         );
+      } catch (error) {
+        stopped = true;
+        log.warn("Reviewed destruction failed; no later item was started", {
+          baseId,
+          table: item.table,
+          recordId: item.recordId,
+          name: error instanceof Error ? error.name : typeof error,
+          message: error instanceof Error ? error.message : String(error),
+        });
+        result = fail(err.unavailable("The destruction batch stopped. Retry the same selection to continue."));
+      }
+    }
     entries.push({ ...item, result: result.ok ? { ok: true as const } : { ok: false as const, error: result.error } });
   }
   return ok({ entries });

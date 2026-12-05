@@ -86,7 +86,8 @@ const v2RetentionApi = new Hono<AuthContext>()
         "Items commit independently and are safely replayable with the same generation, tableId, deletionId and revision. " +
         "HTTP 200 contains each item's outcome. PURGE_HELD, RETENTION_PENDING and RETENTION_POLICY_REQUIRED refuse an item with 409; " +
         "RECORD_CHANGED requires a fresh review. PURGE_GUARD_UNAVAILABLE (503) refuses destruction. " +
-        "No new item starts after cancellation or the existing 30-second storage budget; remaining items return 503 and can be retried.",
+        "No new item starts after cancellation, an unexpected item failure or the existing 30-second storage budget; " +
+        "unexpected failures are logged and the affected and remaining items return 503 and can be retried.",
       responses: {
         200: jsonResponse(
           z.object({

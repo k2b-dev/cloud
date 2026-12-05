@@ -518,6 +518,8 @@ export const purgeRecord = async (
         caller,
       );
       if (!allowed.ok) return allowed;
+      const [policy] = await tx<{ minimum_days: number | null }[]>`SELECT minimum_days FROM grids.v2_retention_policies
+        WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
       await tx`INSERT INTO grids.v2_record_purges (base_id,generation,table_name,row_id,revision,deletion_id,started_by)
         VALUES (${baseId}::uuid,${directory!.generation},${table},${record}::bigint,${input.revision},
           ${saved.deletion.deletionId}::uuid,${actorIdOf(caller.actor)})`;
@@ -527,7 +529,16 @@ export const purgeRecord = async (
           outcome: "allowed",
           actor: { userId: userFromActor(caller.actor)?.id, uid: actorIdOf(caller.actor) },
           target: { type: "grids_v2_base", id: baseId },
-          metadata: { table, record, deletionId: saved.deletion.deletionId },
+          metadata: {
+            table,
+            tableId,
+            record,
+            revision: input.revision,
+            deletionId: saved.deletion.deletionId,
+            minimumDays: policy?.minimum_days ?? null,
+            ...(caller.actor.kind === "service_account" ? { serviceAccountId: caller.actor.serviceAccount.id } : {}),
+            ...(input.review ? { source: "retention_review" } : {}),
+          },
         },
         tx,
       );

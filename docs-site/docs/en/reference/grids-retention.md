@@ -138,12 +138,16 @@ the SQLite removal. Historical audit images and backups remain preserved.
 No new item starts after request cancellation or the existing 30-second storage
 budget. A started item finishes through its bounded purge requests. Unstarted
 items return 503; retry the same selection to continue after any partial result.
+An unexpected item failure is logged and returns a 503 item result; later
+items also return 503 without starting, preserving the per-item HTTP response.
 Invalid selections return 400 before any item runs. Nothing is destroyed just
 because a period elapsed or a review page was read.
 
-Copy retention has no contract yet; destruction of copies stays refused.
-This API adds no copy review or destruction route. Cloud administrators can
-continue to inspect copies through the backup-usage endpoint described below.
+There is no request route to review or destroy copies, and retention periods
+for copies have no contract yet. Automatic cleanup of copies without a hold
+keeps its behavior; a hold blocks cleanup of affected copies. Cloud
+administrators can continue to inspect copies through the backup-usage
+endpoint described below.
 
 ## Authorization and guard checks
 
