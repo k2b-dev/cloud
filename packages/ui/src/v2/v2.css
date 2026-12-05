@@ -6047,6 +6047,13 @@
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
   border-color: var(--k2-blue);
 }
+/* forced colours drop the ring's shadow, and a ghost's edge may stay unseen: the system's focus colour draws it */
+@media (forced-colors: active) {
+  .k2-ui .k2-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}
 .k2-ui .k2-btn:disabled,
 .k2-ui .k2-btn[aria-disabled="true"]:not([aria-busy]) {
   opacity: 0.5;
@@ -6608,6 +6615,14 @@
 .k2-ui .k2-input > :is(input, textarea)::placeholder {
   color: var(--k2-subtle);
   opacity: 1;
+}
+/* Input mono: a code value, such as a key or a token, each character as wide as the next; size and line stay */
+.k2-ui .k2-input[data-mono] > :is(input, textarea) {
+  font-family: var(--k2-font-mono);
+}
+/* Input reveal: the field's own eye is the one; Edge would add a second inside the password */
+.k2-ui .k2-input[data-reveal] > input::-ms-reveal {
+  display: none;
 }
 .k2-ui .k2-input[data-align="end"] > :is(input, textarea) {
   text-align: end;
