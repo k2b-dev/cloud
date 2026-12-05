@@ -12,6 +12,7 @@ Bases as SQLite files in rsql. Plan: `cloud-dev/grids-sqlite` (slice 1). No rout
 | `page.ts` | `tablePage`: a page of a table, filtered, ordered, grouped and summed in one statement; `cursorOf` continues it |
 | `store.ts` | The seam: one base = atomic transactions plus export, import, duplicate |
 | `table-lifetimes.ts` | Stable table incarnation UUIDs and indexed historical attribution |
+| `audit-images.ts` | Bounded metadata inventory and successor evidence for retained audit images |
 | `memory-store.ts`, `rsql-store.ts` | SQLite in process (tests), rsql through `@k2b/rsql` |
 
 Rules that hold here:
