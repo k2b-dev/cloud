@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,15 +16,16 @@ const { default: MailboxCodeV2 } = await import("./MailboxCodeV2.island");
 const { mailboxCodeV2Props } = await import("./MailboxCodeV2.fixture");
 const { LocaleProvider } = await import("@k2b/ui");
 
-const render = (options: Parameters<typeof mailboxCodeV2Props>[0]) =>
+const renderProps = (locale: "de" | "en", props: ReturnType<typeof mailboxCodeV2Props>) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
-      locale: options.locale,
+      locale,
       get children() {
-        return createComponent(MailboxCodeV2, mailboxCodeV2Props(options));
+        return createComponent(MailboxCodeV2, props);
       },
     }),
   );
+const render = (options: Parameters<typeof mailboxCodeV2Props>[0]) => renderProps(options.locale, mailboxCodeV2Props(options));
 const text = (html: string) =>
   html
     .replace(/<!--[^>]*-->/g, "")
@@ -167,3 +168,38 @@ test("the English page has its own words", () => {
   ])
     expect(words).toContain(label);
 });
+
+// Without a Code to show (none yet, no access to it, Core failed) the retired rules and the catch-up step stay reachable
+// at their addresses: the shared frame keeps the app's tabs with the Code's notice in the overview's place.
+for (const code of ["empty", "no-access", "error"] as const)
+  describe(`without a Code to show (${code})`, () => {
+    test("?history=1 still opens the retired rules with their list, day, entry and run", () => {
+      const html = render({ locale: "de", tab: "history", code });
+      expect(tabWords(html)).toEqual(["Übersicht", "Frühere Regeln 5"]);
+      expect(current(html)?.[1]).toBe("/app/mail/Mb4kd2/code?history=1");
+      const words = text(html);
+      expect(words).toContain("Anfragen in Ordner Anfragen 09.11.");
+      expect(words).toMatch(/Was die Regeln am .* getan haben/);
+      expect(words).toContain("Postfach Kontakt · kontakt@druckerei.example");
+      // an opened entry and an opened run keep their place
+      expect(render({ locale: "de", tab: "history", code, history: "eintrag" })).toMatch(/data-kind="entry"[^>]*aria-expanded="true"/);
+      expect(text(render({ locale: "de", tab: "history", code, history: "lauf" }))).toContain(
+        "move: Den Ordner „Rechnungen 2025“ gibt es nicht mehr.",
+      );
+    });
+
+    test("the plain address shows the Code's notice and keeps the tab to the retired rules", () => {
+      const html = render({ locale: "de", tab: "code", code });
+      expect(text(current(html)?.[2] ?? "")).toBe("Übersicht");
+      expect(html).toContain('href="/app/mail/Mb4kd2/code?history=1"');
+      expect(html).not.toContain("mail-cp cbody");
+    });
+
+    test("?catchUp=1 still opens the step, which says why nothing can be processed", () => {
+      const props = mailboxCodeV2Props({ locale: "de", tab: "catchUp", code, catchUp: "pausiert" });
+      // the loader's answer when the Code is not ready
+      const html = renderProps("de", { ...props, catchUp: props.catchUp && { ...props.catchUp, blocked: "none" } });
+      expect(text(current(html)?.[2] ?? "")).toBe("Bestehende Mails verarbeiten");
+      expect(text(html)).toContain("Für dieses Postfach ist keine Automation eingeschaltet.");
+    });
+  });
