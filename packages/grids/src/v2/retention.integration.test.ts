@@ -846,6 +846,63 @@ describe("Grids v2 retention foundations", () => {
     );
   };
 
+  retentionTest(
+    "table period routes read the active incarnation and require base Manage, revision and identity to set or clear",
+    async () => {
+      const id = await fixture();
+      const path = `/${id}/retention/tables/entry/policy`;
+      const input = { tableId: identity(id, "entry"), revision: 0, minimumDays: 30 };
+      await withRetentionApi(anna.id, async (request) => {
+        expect(await (await request(path)).json()).toEqual({ tableId: input.tableId, schemaVersion: 2, policy: null });
+        for (const minimumDays of [0, -1, 1.5, 36501]) expect((await request(path, "PUT", { ...input, minimumDays })).status).toBe(400);
+        const saved = await request(path, "PUT", input);
+        expect(saved.status).toBe(200);
+        expect(await saved.json()).toMatchObject({ tableId: input.tableId, minimumDays: 30, revision: 1 });
+        expect(await (await request(path)).json()).toMatchObject({ tableId: input.tableId, policy: { minimumDays: 30, revision: 1 } });
+        expect((await request(path, "PUT", { ...input, minimumDays: 90 })).status).toBe(409);
+        expect((await request(path, "PUT", { ...input, tableId: testUuid(), revision: 1 })).status).toBe(409);
+        expect((await request(path.replace("entry", "missing"), "PUT", input)).status).toBe(404);
+        const cleared = await request(path, "PUT", { ...input, revision: 1, minimumDays: null });
+        expect(cleared.status).toBe(200);
+        expect(await cleared.json()).toMatchObject({ minimumDays: null, revision: 2 });
+        expect((await request(path, "PUT", { ...input, revision: 1 })).status).toBe(409);
+        expect(await (await request(path, "PUT", { ...input, revision: 2, minimumDays: 36500 })).json()).toMatchObject({
+          minimumDays: 36500,
+          revision: 3,
+        });
+      });
+      for (const permission of ["read", "write"] as const) {
+        expect((await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission, caller })).ok).toBe(true);
+        await withRetentionApi(ben.id, async (request) => {
+          expect((await request(path)).status).toBe(200);
+          expect((await request(path, "PUT", { ...input, revision: 3 })).status).toBe(403);
+        });
+      }
+      await withRetentionApi(outsider.id, async (request) => {
+        expect((await request(path)).status).toBe(404);
+        expect((await request(path, "PUT", input)).status).toBe(404);
+      });
+      // A replacement with the same route name never inherits the old policy or accepts its fence.
+      const opened = await openBase(id, caller, "admin");
+      if (!opened.ok) throw new Error(opened.error.message);
+      expect((await removeTable(id, "entry", { version: opened.data.schema.version }, caller)).ok).toBe(true);
+      const removed = await openBase(id, caller, "admin");
+      if (!removed.ok) throw new Error(removed.error.message);
+      const replacement = await addTable(id, { version: removed.data.schema.version, name: "entry" }, caller);
+      expect(replacement.ok).toBe(true);
+      await withRetentionApi(anna.id, async (request) => {
+        const read = await (await request(path)).json();
+        expect(read.tableId).not.toBe(input.tableId);
+        expect(read.policy).toBeNull();
+        expect((await request(path, "PUT", { ...input, revision: 3 })).status).toBe(409);
+        expect((await deleteBase(id, caller)).ok).toBe(true);
+        expect((await request(path)).status).toBe(404);
+        expect((await request(path, "PUT", input)).status).toBe(404);
+      });
+      expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_retention.policy.set'`).toHaveLength(3);
+    },
+  );
+
   retentionTest("mounted hold routes preserve Read/Manage, repeatable writes and filtered keyset pages", async () => {
     const id = await fixture();
     const path = `/${id}/retention`;
