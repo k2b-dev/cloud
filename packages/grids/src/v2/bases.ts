@@ -68,6 +68,8 @@ export type V2Base = {
 
 /** A table on the base home: how many records, how many new since `since`, when one last changed. */
 export type V2TableSummary = {
+  /** The table's identity, as its retention policy and holds name it; a table made again under its name gets a new one. */
+  id?: string;
   name: string;
   label: string;
   records: number;
@@ -337,7 +339,7 @@ async function baseHome(
   };
   // how the table opens: its first view's kind, and its display, which a calendar needs for its begin
   const opens = (t: Table) =>
-    `(SELECT kind FROM grids_views WHERE table_name = ${lit(t.name)} ORDER BY id LIMIT 1) AS view_kind, (SELECT value FROM grids_meta WHERE key = ${lit(`display:${t.name}`)}) AS display`;
+    `(SELECT kind FROM grids_views WHERE table_name = ${lit(t.name)} ORDER BY id LIMIT 1) AS view_kind, (SELECT value FROM grids_meta WHERE key = ${lit(`display:${t.name}`)}) AS display, (SELECT id FROM grids_table_lifetimes WHERE name = ${lit(t.name)} AND last_audit_id IS NULL) AS table_id`;
   const rows = tables.length
     ? await base.store.query(
         tables
@@ -373,6 +375,7 @@ async function baseHome(
       const row = byIndex.get(i);
       const by = typeof row?.changed_by === "string" ? row.changed_by : null;
       return {
+        ...(typeof row?.table_id === "string" ? { id: row.table_id } : {}),
         name: t.name,
         label: t.label,
         records: Number(row?.records ?? 0),

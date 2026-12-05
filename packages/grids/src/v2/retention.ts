@@ -3,7 +3,7 @@ import { hasPermission, lockAccessMutationAuthority, userFromActor } from "@k2b/
 import { audit, logger } from "@k2b/cloud/services";
 import { RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import { SQL } from "bun";
 import { z } from "zod";
 import { GridsBase } from "../engine/base";
 import { GridsDbError } from "../engine/store";
@@ -159,6 +159,8 @@ export async function listRetentionPolicies(
   baseId: string,
   input: RetentionPageInput,
   caller: BaseCaller,
+  /** Only the policies of these table identities, such as the base's current tables (`retentionSummary`). */
+  tableIds?: readonly string[],
 ): Promise<Result<RetentionPage<RetentionPolicy>>> {
   const parsed = RetentionPageInputSchema.safeParse(input);
   if (!parsed.success) return fail(err.badInput("Invalid retention page."));
@@ -168,8 +170,9 @@ export async function listRetentionPolicies(
   if (!after.ok) return after;
   if (after.data && after.data.kind !== "policy") return fail(err.badInput("Invalid retention cursor."));
   const key = after.data?.key ?? null;
+  const only = tableIds ? sql`AND table_id=ANY(${[...tableIds]}::uuid[])` : sql``;
   const rows = await sql<PolicyRow[]>`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid
-    AND (${key}::uuid IS NULL OR table_id>${key}::uuid) ORDER BY table_id LIMIT ${parsed.data.limit + 1}`;
+    AND (${key}::uuid IS NULL OR table_id>${key}::uuid) ${only} ORDER BY table_id LIMIT ${parsed.data.limit + 1}`;
   const entries = rows.slice(0, parsed.data.limit).map(policyView);
   return ok({
     entries,
@@ -300,21 +303,34 @@ const SUMMARY_POLICIES = 1000;
 
 /**
  * What a base keeps and what holds it, for its settings: the tables by their period, how many have none, and the holds
- * in force with who set them. Five statements: the policies and the holds (each with its authorization) and the
- * names. `null` when the caller may not read it or the read fails.
+ * in force with who set them. Five statements: the policies of the base's current tables and the holds (each with its
+ * authorization) and the names. A policy belongs to a table's identity, so a table made again under an old name has
+ * none until one is set. `null` when the caller may not read it or the read fails (Postgres, rsql); the page then says
+ * it cannot be read and stays.
  */
 export async function retentionSummary(base: V2Base, caller: BaseCaller): Promise<RetentionSummary | null> {
+  try {
+    return await summarise(base, caller);
+  } catch (error) {
+    if (!(error instanceof SQL.PostgresError || error instanceof GridsDbError || error instanceof RsqlTransportError)) throw error;
+    log.warn("The retention summary could not be read", { baseId: base.id, name: error.name, message: error.message });
+    return null;
+  }
+}
+
+async function summarise(base: V2Base, caller: BaseCaller): Promise<RetentionSummary | null> {
+  const current = base.tables.flatMap((table) => (table.id ? [table.id] : []));
   const [policies, holds] = await Promise.all([
-    listRetentionPolicies(base.id, { limit: SUMMARY_POLICIES }, caller),
+    listRetentionPolicies(base.id, { limit: SUMMARY_POLICIES }, caller, current),
     listHolds(base.id, { status: "active", limit: SUMMARY_HOLDS }, caller),
   ]);
   if (!policies.ok || !holds.ok) return null;
-  const labelOf = new Map(base.tables.map((table) => [table.name, table.label]));
-  const daysOf = new Map(policies.data.entries.map((policy) => [policy.table, policy.minimumDays]));
+  const labelOf = new Map(base.tables.map((table) => [table.id, table.label]));
+  const daysOf = new Map(policies.data.entries.map((policy) => [policy.tableId, policy.minimumDays]));
   // the tables of a period in the base's order
   const byDays = new Map<number, string[]>();
   for (const table of base.tables) {
-    const days = daysOf.get(table.name);
+    const days = table.id ? daysOf.get(table.id) : undefined;
     if (days) byDays.set(days, [...(byDays.get(days) ?? []), table.label]);
   }
   const kept = [...byDays.values()].reduce((sum, tables) => sum + tables.length, 0);
@@ -327,8 +343,8 @@ export async function retentionSummary(base: V2Base, caller: BaseCaller): Promis
       return {
         id: hold.id,
         reason: hold.reason,
-        // a table the base no longer has keeps its stored name
-        ...(hold.scope.type === "table" ? { table: labelOf.get(hold.scope.table) ?? hold.scope.table } : {}),
+        // a table the base no longer has (or has again under its name) keeps its stored name
+        ...(hold.scope.type === "table" ? { table: labelOf.get(hold.scope.tableId) ?? hold.scope.table } : {}),
         since: hold.createdAt,
         // someone Cloud no longer knows is left out rather than shown as an id
         by: by && by.name !== by.id ? by.name : "",

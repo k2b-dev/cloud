@@ -124,8 +124,14 @@ test("390: a note with a title says it above its sentence, in the middle, with i
         const style = getComputedStyle(element);
         const grey = getComputedStyle(neutral).backgroundColor;
         neutral.remove();
-        return { radius: style.borderRadius, tinted: style.backgroundColor !== grey, size: element.getBoundingClientRect().width };
+        const clear = /^rgba\(.*,\s*0\)$|^transparent$/.test(style.backgroundColor);
+        return {
+          radius: style.borderRadius,
+          tinted: !clear && style.backgroundColor !== grey,
+          size: element.getBoundingClientRect().width,
+        };
       });
+      // this page sets no app colour: the sign takes the app tokens' blue rather than vanishing
       expect(sign).toEqual({ radius: "10px", tinted: true, size: 40 });
       expect((await measureV2Layout(page)).problems).toEqual([]);
     },

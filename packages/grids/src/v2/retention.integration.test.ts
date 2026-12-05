@@ -6,6 +6,7 @@ import { audit } from "@k2b/cloud/services";
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok } from "@k2b/stdlib";
+import { SQL } from "bun";
 import { Hono } from "hono";
 import { withPersonalApiKey } from "../../../../scripts/fixtures/admin-oauth";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
@@ -35,6 +36,7 @@ import {
   purgeBase,
   restoreBackup,
 } from "./bases";
+import * as peopleModule from "./people";
 import { BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory, restoreRecord } from "./records";
 import {
@@ -182,6 +184,64 @@ describe("Grids v2 retention foundations", () => {
       expect(await retentionSummary(base.data, callerOf(outsider))).toBeNull();
     },
   );
+
+  retentionTest(
+    "the summary keeps a period with its table, not its name: a table made again has none until a restore brings the old one back",
+    async () => {
+      const id = await fixture();
+      expect((await setPolicy(id, "other", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+      const summary = async () => {
+        const base = await getBase(id, caller);
+        if (!base.ok) throw new Error(base.error.message);
+        return retentionSummary(base.data, caller);
+      };
+      expect(await summary()).toMatchObject({ periods: [{ days: 30, tables: ["other"] }], without: 2 });
+      // the table goes and comes again under its name: the new one has no period, and the old one fills no page
+      expect((await removeTable(id, "other", { version: 2 }, caller)).ok).toBe(true);
+      expect((await addTable(id, { version: 3, name: "other" }, caller)).ok).toBe(true);
+      // with a hold, so its setter's name is read too: the pinned five statements
+      const held = { ...holdInput(), reason: "Audit 2026" };
+      expect((await createHold(id, held, caller)).ok).toBe(true);
+      const meter = await meterSql();
+      try {
+        const read: { summary?: Awaited<ReturnType<typeof retentionSummary>> } = {};
+        const base = await getBase(id, caller);
+        if (!base.ok) throw new Error(base.error.message);
+        expect(
+          await meter.during(async () => {
+            read.summary = await retentionSummary(base.data, caller);
+          }),
+        ).toHaveLength(5);
+        expect(read.summary).toMatchObject({ periods: [], without: 3 });
+      } finally {
+        await meter.close();
+      }
+      // a restore from before the removal brings the old table back, and its period with it
+      expect((await releaseHold(id, held.id, { reason: "Audit closed" }, caller)).ok).toBe(true);
+      expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({ ok: true });
+      expect(await summary()).toMatchObject({ periods: [{ days: 30, tables: ["other"] }], without: 2 });
+    },
+  );
+
+  retentionTest("a summary whose read fails says it cannot be read; a programming error still throws", async () => {
+    const id = await fixture();
+    expect((await createHold(id, { ...holdInput(), reason: "Audit 2026" }, caller)).ok).toBe(true);
+    const base = await getBase(id, caller);
+    if (!base.ok) throw new Error(base.error.message);
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
+    // the names of who set the holds come from Postgres too: a lost connection there is the unavailable state
+    const lost = spyOn(peopleModule, "people").mockRejectedValueOnce(
+      new SQL.PostgresError("Connection closed", { code: "ERR_POSTGRES_CONNECTION_CLOSED" }),
+    );
+    try {
+      expect(await retentionSummary(base.data, caller)).toBeNull();
+      lost.mockRejectedValueOnce(new TypeError("names is not iterable"));
+      await expect(retentionSummary(base.data, caller)).rejects.toThrow(TypeError);
+    } finally {
+      lost.mockRestore();
+      warning.mockRestore();
+    }
+  });
 
   retentionTest("backup operations fail closed without their production guard", async () => {
     const id = await fixture();

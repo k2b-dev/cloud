@@ -13566,11 +13566,14 @@
   background: var(--k2-warn-tint);
   color: var(--k2-warn-ink);
 }
-/* the app's mark (as `.k2-mk` in the app's colour, a step stronger at this size) */
+/* the app's mark (as `.k2-mk` in the app's colour, a step stronger at this size); a page without an app colour takes the
+   app tokens' blue, as the tint and ink do */
 .k2-ui .k2-sign[data-tone="app"] {
+  --k2-sign-tint: color-mix(in srgb, var(--k2-app) 16%, var(--k2-surface));
+  --k2-sign-ink: color-mix(in srgb, var(--k2-app) 88%, var(--k2-ink-mix));
   border-radius: 10px;
-  background: color-mix(in srgb, var(--k2-app) 16%, var(--k2-surface));
-  color: color-mix(in srgb, var(--k2-app) 88%, var(--k2-ink-mix));
+  background: var(--k2-sign-tint, var(--k2-app-tint));
+  color: var(--k2-sign-ink, var(--k2-app-text));
 }
 /* With an illustration (a main page that is empty, failed or opened for the first time, approved set "Spot-Illustrationen
    v3"): the picture, a title, one sentence and the way out stand in the middle of the place, across and in the
