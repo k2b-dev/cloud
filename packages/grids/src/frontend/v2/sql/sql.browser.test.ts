@@ -200,6 +200,30 @@ describe("Grids v2 SQL console", () => {
     }
   }, 30_000);
 
+  test("a table's name stands in its colour also quoted or in other letters; a quoted keyword or another name does not", async () => {
+    const { context, tab, errors } = await openConsole(wide, CONSOLE, async (tab) => {
+      await serve(tab);
+    });
+    try {
+      await editor(tab).fill('SELECT "select", r.nr FROM "rechnungen" AS r JOIN Kunden AS k ON k.id = r.kunde');
+      const tables = tab.locator('.sq-ed .k2-codefield-token[data-kind="table"]');
+      await tab.waitForFunction(() => document.querySelectorAll('.sq-ed .k2-codefield-token[data-kind="table"]').length === 2);
+      expect(await tables.allInnerTexts()).toEqual(['"rechnungen"', "Kunden"]);
+      // a quoted name is a name, never a keyword
+      expect(await tab.locator('.sq-ed .k2-codefield-token[data-kind="keyword"]').allInnerTexts()).toEqual([
+        "SELECT",
+        "FROM",
+        "AS",
+        "JOIN",
+        "AS",
+        "ON",
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
   test("typing a name after an alias offers the fields of its table", async () => {
     const { context, tab, errors } = await openConsole(wide, CONSOLE, async (tab) => {
       await serve(tab);

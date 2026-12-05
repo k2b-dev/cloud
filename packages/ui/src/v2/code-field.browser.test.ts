@@ -29,7 +29,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Options = { width?: number; height?: number; dir?: "ltr" | "rtl" };
+/** `beforeHydrate` sees the server's markup before the browser brings it to life. */
+type Options = { width?: number; height?: number; dir?: "ltr" | "rtl"; beforeHydrate?: (page: Page) => Promise<void> };
 const withPage = async (props: CodeFixtureProps, options: Options, run: (page: Page) => Promise<void>) => {
   const { width = 1440, height = 900, dir = "ltr" } = options;
   const page = await browser.newPage({ viewport: { width, height } });
@@ -43,6 +44,7 @@ const withPage = async (props: CodeFixtureProps, options: Options, run: (page: P
     await page.evaluate((props) => {
       window.__k2CodeProps = props;
     }, props);
+    await options.beforeHydrate?.(page);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Hydrated === true);
     await settled(page);
@@ -493,7 +495,11 @@ test("the popup's list holds its options alone, each with its icon and its word 
     expect(faces.detail).not.toBe("Geist Mono");
     const foot = popup.locator(".k2-codefield-popfoot");
     expect(await foot.textContent()).toBe("Funktionen · ↵ einsetzen · Esc schließen");
-    expect(await list.getAttribute("aria-describedby")).toBe(await foot.getAttribute("id"));
+    const footId = await foot.getAttribute("id");
+    expect(await list.getAttribute("aria-describedby")).toBe(footId);
+    // the focus stays in the text field, so the foot describes it too, beside its own description; it goes with the popup
+    expect(await area(page).getAttribute("aria-describedby")).toBe(`code-error ${footId}`);
+    expect(await page.evaluate(() => document.activeElement?.className)).toBe("k2-codefield-input");
     const look = await foot.evaluate((element) => ({
       size: getComputedStyle(element).fontSize,
       face: getComputedStyle(element).fontFamily.split(",")[0]!.replaceAll('"', ""),
@@ -510,7 +516,84 @@ test("the popup's list holds its options alone, each with its icon and its word 
     expect(Math.abs(box.x - (outer.x + 1))).toBeLessThanOrEqual(1);
     expect(Math.abs(box.x + box.width - (outer.x + outer.width - 1))).toBeLessThanOrEqual(1);
     expect(Math.abs(box.y + box.height - (outer.y + outer.height - 1))).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await popup.count()).toBe(0);
+    expect(await area(page).getAttribute("aria-describedby")).toBe("code-error");
   });
+  // in a Field, its own description stays beside the foot's
+  await withPage({ value, field: true }, {}, async (page) => {
+    const own = await area(page).getAttribute("aria-describedby");
+    expect(own).toContain("code-error");
+    await area(page).focus();
+    await page.evaluate((at) => window.__code.setPopupAt(at), value.indexOf("tabelle"));
+    await settled(page);
+    const footId = await page.locator(".k2-codefield-popfoot").getAttribute("id");
+    expect(await area(page).getAttribute("aria-describedby")).toBe(`${own} ${footId}`);
+  });
+});
+
+test("a popup with more choices than it shows scrolls them; its foot stays at the popup's foot, under the last choice in view", async () => {
+  const value = "SELECT a\nFROM tabelle";
+  await withPage({ value, many: true }, {}, async (page) => {
+    await area(page).focus();
+    await page.evaluate((at) => window.__code.setPopupAt(at), value.indexOf("tabelle"));
+    await settled(page);
+    const popup = page.locator('[data-k2-part="CodeField.popup"]');
+    expect(await popup.locator("[role=option]").filter({ visible: true }).count()).toBe(30);
+    const room = await popup.evaluate((element) => element.scrollHeight - element.clientHeight);
+    expect(room).toBeGreaterThan(0);
+    for (const top of [0, room / 2, room]) {
+      await popup.evaluate((element, top) => {
+        element.scrollTop = top;
+      }, top);
+      await settled(page);
+      const outer = (await popup.boundingBox())!;
+      const foot = (await popup.locator(".k2-codefield-popfoot").boundingBox())!;
+      expect(Math.abs(foot.y + foot.height - (outer.y + outer.height - 1))).toBeLessThanOrEqual(1);
+      expect(foot.y).toBeGreaterThan(outer.y);
+      // no choice shows through under the foot: the last one in view ends at its line
+      const under = await popup.evaluate((element, line) => {
+        const options = [...element.querySelectorAll("[role=option]")].map((option) => option.getBoundingClientRect());
+        return options.filter((box) => box.top < line && box.bottom > line + 1).length;
+      }, foot.y);
+      expect(under).toBeLessThanOrEqual(1);
+    }
+    // at the end the last choice stands whole above the foot
+    const foot = (await popup.locator(".k2-codefield-popfoot").boundingBox())!;
+    const last = (await popup.locator("[role=option]").last().boundingBox())!;
+    expect(last.y + last.height).toBeLessThanOrEqual(foot.y + 1);
+  });
+});
+
+test("a popup open from the first render: the browser takes the server's feet and makes each one once, as components of their own", async () => {
+  const value = "SELECT a\nFROM tabelle";
+  const props = { value, foot: true, popupAt: value.indexOf("tabelle") };
+  const { html } = render(props);
+  expect(html.split("Funktionen").length - 1).toBe(1);
+  expect(html.split("Nur lesen").length - 1).toBe(1);
+  await withPage(
+    props,
+    {
+      beforeHydrate: (page) =>
+        page.evaluate(() => {
+          for (const part of document.querySelectorAll(".k2-codefield-foot, .k2-codefield-popfoot")) part.setAttribute("data-server", "");
+        }),
+    },
+    async (page) => {
+      expect(await page.evaluate(() => window.__code.made)).toEqual({ foot: 1, "popup-foot": 1 });
+      for (const part of [".k2-codefield-foot", ".k2-codefield-popfoot"]) {
+        expect(await page.locator(part).count()).toBe(1);
+        expect(await page.locator(`${part}[data-server]`).count()).toBe(1);
+      }
+      const popup = page.locator('[data-k2-part="CodeField.popup"]');
+      expect(await popup.evaluate((element) => element.matches(":popover-open"))).toBe(true);
+      expect(await popup.locator("[role=option]").filter({ visible: true }).count()).toBe(3);
+      const footId = await page.locator(".k2-codefield-popfoot").getAttribute("id");
+      expect(await area(page).getAttribute("aria-describedby")).toBe(`code-error ${footId}`);
+      expect(await page.locator(".k2-codefield-foot span").allTextContents()).toEqual(["Nur lesen", "Zeile 1, Zeichen 1"]);
+    },
+  );
 });
 
 /** The contrast of two computed colours (`rgb(…)`), as WCAG counts it. */
@@ -526,24 +609,28 @@ const contrast = (one: string, two: string) => {
   return (light! + 0.05) / (dark! + 0.05);
 };
 
-test("a table's name stands in its own colour, apart from a string's and the text's, and both keep 4.5:1 on the field, light and dark", async () => {
-  expect(render({ value: query }).html).toMatch(/<span[^>]*class="k2-codefield-token" data-kind="table"[^>]*>kunden<\/span>/);
+test("every kind of word keeps 4.5:1 on the field, light and dark; a table's name stands apart from a string's and the text's", async () => {
+  const value = "SELECT COUNT(*) FROM kunden WHERE ort = 'Köln' AND n > 10 -- ein Kommentar";
+  const kinds = ["keyword", "function", "string", "number", "comment", "operator", "table"];
+  expect(render({ value }).html).toMatch(/<span[^>]*class="k2-codefield-token" data-kind="table"[^>]*>kunden<\/span>/);
   for (const dark of [false, true])
-    await withPage({ value: query }, {}, async (page) => {
+    await withPage({ value }, {}, async (page) => {
       if (dark) await page.evaluate(() => document.body.classList.add("dark"));
       await settled(page);
-      const look = await page.evaluate(() => {
-        const colour = (selector: string) => getComputedStyle(document.querySelector(selector)!).color;
-        return {
-          table: colour(".k2-codefield-token[data-kind='table']"),
-          string: colour(".k2-codefield-token[data-kind='string']"),
-          text: colour(".k2-codefield-text"),
-          ground: getComputedStyle(document.querySelector(".k2-codefield")!).backgroundColor,
-        };
-      });
-      expect(new Set([look.table, look.string, look.text]).size).toBe(3);
-      expect(contrast(look.table, look.ground)).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(look.string, look.ground)).toBeGreaterThanOrEqual(4.5);
+      const look = await page.evaluate(() => ({
+        words: [...document.querySelectorAll<HTMLElement>(".k2-codefield-token")].map((token) => ({
+          kind: token.dataset.kind ?? "",
+          colour: getComputedStyle(token).color,
+        })),
+        text: getComputedStyle(document.querySelector(".k2-codefield-text")!).color,
+        ground: getComputedStyle(document.querySelector(".k2-codefield")!).backgroundColor,
+      }));
+      // each kind is drawn, and each word of it keeps 4.5:1
+      expect([...new Set(look.words.map((word) => word.kind))].sort()).toEqual([...kinds].sort());
+      for (const word of look.words)
+        expect({ kind: word.kind, enough: contrast(word.colour, look.ground) >= 4.5 }).toEqual({ kind: word.kind, enough: true });
+      const colourOf = (kind: string) => look.words.find((word) => word.kind === kind)!.colour;
+      expect(new Set([colourOf("table"), colourOf("string"), look.text]).size).toBe(3);
     });
 });
 

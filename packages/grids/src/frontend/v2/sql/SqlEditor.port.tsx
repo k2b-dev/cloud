@@ -1,7 +1,7 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { CodeField, type CodeFieldHandle, type CodeTokenProps } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { type SqlToken, tokenize } from "../../../v2/sql-text";
+import { nameOf, type SqlToken, tokenize } from "../../../v2/sql-text";
 import { FIELD_ICONS } from "../describe";
 import { aliasesOf, offsetOfCaret, offsetOfPlace, type SqlFieldInfo, type SqlTableInfo, wordAt } from "./model";
 
@@ -14,15 +14,21 @@ const KEYWORDS = new Set(
   ).split(" "),
 );
 
-/** The kind of a token as the field colours it: a name of one of the base's tables (`tables`, in lower case) in green. */
+/**
+ * The kind of a token as the field colours it: a name of one of the base's tables (`tables`, in lower case) in green,
+ * written plain or quoted (`"rechnungen"`); a quoted name is never a keyword.
+ */
 const kindOf = (token: SqlToken, next: SqlToken | undefined, tables: ReadonlySet<string>): CodeTokenProps["kind"] => {
   if (token.kind === "comment") return "comment";
   if (token.kind === "string" || token.kind === "blob") return "string";
   if (token.kind === "number") return "number";
-  if (token.kind !== "word") return undefined;
-  if (next?.text === "(") return "function";
-  const word = token.value.toLowerCase();
-  return KEYWORDS.has(word) ? "keyword" : tables.has(word) ? "table" : undefined;
+  const name = nameOf(token);
+  if (name === null) return undefined;
+  if (token.kind === "word") {
+    if (next?.text === "(") return "function";
+    if (KEYWORDS.has(name)) return "keyword";
+  }
+  return tables.has(name) ? "table" : undefined;
 };
 
 /** The symbol of a column in the names offered: its field type's, as the field list shows it, or that of a column every view has. */

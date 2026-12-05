@@ -31,7 +31,8 @@ export type CodeFieldPopup = {
   active?: string;
   /**
    * A line under the choices, in the small type: where they come from and the keys that take one, such as "Felder von
-   * rechnungen · ↵ einsetzen · Esc schließen". The list's description for assistive technology.
+   * rechnungen · ↵ einsetzen · Esc schließen". It describes the list and, while the popup is open, the text field
+   * (beside its own descriptions), where the focus stays.
    */
   foot?: JSX.Element;
 };
@@ -214,6 +215,8 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
   // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
   // would look for nodes the server never sent
   const foot = resolveChildren(() => props.foot);
+  // the popup as the app made it, read once per change: each read of the prop makes its choices and its foot again
+  const popup = createMemo(() => props.popup);
   const field = useField();
   const popupId = createUniqueId();
   // the app's value with its line ends as the text field keeps them, the one text every offset counts in
@@ -388,7 +391,9 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
   const ref = props.ref;
   if (typeof ref === "function") ref(handle);
 
-  const described = () => [field?.described, props.describedBy].filter(Boolean).join(" ") || undefined;
+  // the popup's foot describes the field too: the focus stays in the text field, so that is where it is heard
+  const described = () =>
+    [field?.described, props.describedBy, popup()?.foot ? `${popupId}-foot` : undefined].filter(Boolean).join(" ") || undefined;
   const rows = () => Math.max(1, props.rows ?? 3);
   return (
     <div
@@ -434,9 +439,9 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
             aria-describedby={described()}
             aria-invalid={field?.invalid ? "true" : undefined}
             aria-multiline="true"
-            aria-controls={props.popup ? popupId : undefined}
-            aria-autocomplete={props.popup ? "list" : undefined}
-            aria-activedescendant={props.popup?.active}
+            aria-controls={popup() ? popupId : undefined}
+            aria-autocomplete={popup() ? "list" : undefined}
+            aria-activedescendant={popup()?.active}
             readOnly={props.readOnly}
             rows={1}
             spellcheck={false}
@@ -469,7 +474,7 @@ const CodeFieldFrame = (incoming: CodeFieldProps) => {
       <Show when={foot()}>
         <div class="k2-codefield-foot">{foot()}</div>
       </Show>
-      <Show when={props.popup}>{(popup) => <CodePopup id={popupId} popup={popup()} at={() => caretBox(popup().at)} text={text} />}</Show>
+      <Show when={popup()}>{(open) => <CodePopup id={popupId} popup={open()} at={() => caretBox(open().at)} text={text} />}</Show>
     </div>
   );
 };
