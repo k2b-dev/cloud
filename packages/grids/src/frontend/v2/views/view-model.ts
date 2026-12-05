@@ -39,11 +39,14 @@ export const HEAD_FACTS = 3;
 /** The fields a board's columns can sum: numbers, money and sums. */
 const AMOUNT_TYPES = new Set<Field["type"]>(["integer", "decimal", "money", "sum", "refsum"]);
 type FieldRole = "title" | "readable" | "picture" | "choice" | "date" | "amount";
-/** A title is a text or running number, a picture a file, a colour or chip a choice, a begin or end a date. */
+/**
+ * A title is a text, a running number or a reference (the referenced record's title), a picture a file, a colour or
+ * chip a choice, a begin or end a date.
+ */
 const fits = (field: Field, role: FieldRole) => {
   switch (role) {
     case "title":
-      return field.type === "text" || field.type === "sequence";
+      return field.type === "text" || field.type === "sequence" || field.type === "reference";
     case "readable":
       return field.type !== "list" && field.type !== "file";
     case "picture":
@@ -68,9 +71,12 @@ const picks = (t: Table, names: readonly unknown[] | undefined, role: FieldRole,
 const first = (t: Table, role: FieldRole, except: readonly (string | null)[] = []) =>
   t.fields.find((f) => fits(f, role) && !except.includes(f.name))?.name ?? null;
 
-/** The display a table has before anyone chose one: the first fields that fit each place. */
+/**
+ * The display a table has before anyone chose one: the first fields that fit each place; a reference names the record
+ * only in a table without a text or running number.
+ */
 export function defaultDisplay(t: Table): V2Display {
-  const title = first(t, "title");
+  const title = t.fields.find((f) => f.type === "text" || f.type === "sequence")?.name ?? first(t, "title");
   return {
     title,
     facts: [],
