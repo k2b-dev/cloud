@@ -103,6 +103,21 @@ export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, prob
 
 export const hydrationPosition = (row: HydrationCandidate): HydrationPosition => ({ date: row.cursor_date, id: row.id });
 
+/** One indexed batch per status: at most 4 × 20 rows before source eligibility filters. */
+export const directHydrationPrefixQuery = (db: typeof sql, mailboxId: string) => {
+  return db`
+    SELECT candidate.* FROM (VALUES ('envelope'), ('headers'), ('body'), ('failed')) status(value)
+    CROSS JOIN LATERAL (
+      SELECT mc.id, mc.size_bytes, mc.hydration_status, mc.hydration_attempt, mc.hydration_claimed_at, mc.internal_date
+      FROM mail.message_contents mc
+      WHERE mc.mailbox_id = ${mailboxId}::uuid
+        AND mc.hydration_status = status.value
+        AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
+      ORDER BY mc.internal_date DESC, mc.id LIMIT ${HYDRATION_BATCH_SIZE}
+    ) candidate
+  `;
+};
+
 /** Direct requests include their target without sorting or filtering an entire folder. */
 export const imapHydrationCandidatesQuery = (
   db: typeof sql,
@@ -115,23 +130,11 @@ export const imapHydrationCandidatesQuery = (
     candidateIds?: string[];
   },
 ) => {
-  const columns = db`mc.id, mc.hydration_status, mc.hydration_attempt, mc.hydration_claimed_at, mc.internal_date`;
-  const statuses = [db`'envelope'`, db`'headers'`, db`'body'`, db`'failed'`];
+  const columns = db`mc.id, mc.size_bytes, mc.hydration_status, mc.hydration_attempt, mc.hydration_claimed_at, mc.internal_date`;
   const pending = params.candidateIds
     ? db`SELECT ${columns} FROM mail.message_contents mc
         WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.id = ANY(${toPgUuidArray(params.candidateIds)}::uuid[])`
-    : db`SELECT prefix.* FROM (
-        ${statuses
-          .map(
-            (status) => db`(
-          SELECT ${columns} FROM mail.message_contents mc
-          WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.hydration_status = ${status}
-            AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
-          ORDER BY mc.internal_date DESC, mc.id LIMIT ${HYDRATION_BATCH_SIZE}
-        )`,
-          )
-          .reduce((left, right) => db`${left} UNION ALL ${right}`)}
-      ) prefix ORDER BY prefix.internal_date DESC, prefix.id LIMIT ${HYDRATION_BATCH_SIZE}`;
+    : directHydrationPrefixQuery(db, params.mailboxId);
   return db<{ id: string; uid: string | number; uid_validity: string | number }[]>`
     WITH pending AS MATERIALIZED (${pending}), candidates AS (
       SELECT * FROM pending
@@ -152,7 +155,7 @@ export const imapHydrationCandidatesQuery = (
     WHERE mc.hydration_status <> 'complete' AND mc.hydration_attempt < 5
       AND (mc.hydration_status <> 'hydrating' OR mc.hydration_claimed_at < now() - interval '15 minutes')
       AND (mc.hydration_attempt = 0 OR ${params.takesRetries})
-    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
+    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id
     LIMIT ${HYDRATION_BATCH_SIZE}
   `;
 };
