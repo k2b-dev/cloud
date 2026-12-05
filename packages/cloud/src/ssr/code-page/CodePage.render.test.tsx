@@ -1022,7 +1022,9 @@ describe("Code page loader", () => {
     // Core's count, not the loaded runs: one failed run is loaded, Core counts three.
     expect(data.state.failures).toEqual({ count: 3, latest: { id: failedRun.id, createdAt: failedRun.createdAt } });
     expect(coreCalls.filter((call) => call === "code.run.failures")).toEqual(["code.run.failures"]);
-    const refused = await load("reader", "?tab=runs", failedRun, policyCall, manifest, undefined, ["user"], { refused: ["code.run.failures"] });
+    const refused = await load("reader", "?tab=runs", failedRun, policyCall, manifest, undefined, ["user"], {
+      refused: ["code.run.failures"],
+    });
     if (refused.data.state.kind !== "ready") throw new Error("Expected ready page");
     expect(refused.data.state.failures).toBeNull();
   });
