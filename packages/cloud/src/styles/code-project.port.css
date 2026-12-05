@@ -57,9 +57,10 @@
 .cp-sp {
   flex: 1;
 }
-/* Runs and Files fill the height: the head stands, their panes scroll in themselves. */
+/* Runs, Files and all versions fill the height: the head stands, their panes scroll in themselves. */
 .cp[data-tab="runs"],
-.cp[data-tab="code"] {
+.cp[data-tab="code"],
+.cp[data-tab="versions"] {
   overflow: hidden;
 }
 
@@ -966,6 +967,9 @@ a.cp-rrow:hover {
 .cp-dot[data-tone="none"] {
   background: var(--k2-n300);
 }
+.cp-dot[data-tone="warn"] {
+  background: var(--k2-warn-dot);
+}
 .cp-dot[data-tone="run"] {
   background: var(--cp-app);
 }
@@ -1186,9 +1190,146 @@ a.cp-rrow:hover {
   min-height: 0;
   overflow: auto;
 }
-/* All versions (`?tab=versions`) under the files' bar; the page scrolls as a whole (`data-tab="versions"`). */
+/* ── all versions (`?tab=versions`) under the files' bar, in the frame of Runs: a version is a row of two lines as
+   in code-ueberall v4 `.vers .vr` (dot, number 500, state word; who and when 12 px n500 below), the chosen one is a
+   detail of flat sections. The list and the detail scroll in themselves. ── */
 .cp-versions {
   flex: 1;
+}
+.cp-vrow {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 8px 16px 8px 24px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  color: var(--k2-text);
+}
+a.cp-vrow:hover {
+  background: var(--k2-n50);
+}
+.cp-vrow[aria-current="true"] {
+  background: var(--k2-n100);
+}
+.cp-vrow b,
+.cp-exs b {
+  font-weight: 500;
+  color: var(--k2-n950);
+  min-width: 0;
+}
+.cp-vst {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+.cp-vst[data-tone="ok"] {
+  color: var(--k2-ok);
+}
+.cp-vst[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.cp-vst[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-vm {
+  grid-column: 2 / -1;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+  min-width: 0;
+}
+.cp-vhint {
+  flex: none;
+  padding: 12px 16px 14px 24px;
+  border-top: 1px solid var(--k2-line);
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-vhint code {
+  font-family: var(--cp-mono);
+  color: var(--k2-n800);
+}
+.cp-vers .cp-dsec h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.cp-vers .cp-dtop h3 {
+  margin: 0;
+}
+.cp-vers .cp-prose {
+  max-width: 72ch;
+}
+.cp-vers .cp-hint {
+  margin-top: 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+button.cp-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.cp-chg,
+.cp-exs {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.cp-chg li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 8px;
+  padding: 4px 0;
+}
+.cp-chg .cp-sign {
+  font-weight: 600;
+  text-align: center;
+  color: var(--k2-ok);
+}
+.cp-chg li[data-kind="remove"] .cp-sign {
+  color: var(--k2-bad);
+}
+.cp-chg li[data-kind="same"] .cp-sign {
+  color: var(--k2-n400);
+}
+.cp-chg .cp-vm {
+  display: block;
+}
+.cp-exs li {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.cp-exs li:last-child {
+  border-bottom: 0;
+}
+.cp-exdiff {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 4px 0 0;
+  font: var(--k2-t-meta);
+}
+.cp-exdiff dt {
+  color: var(--k2-n500);
+}
+.cp-exdiff dd {
+  margin: 0;
+  color: var(--k2-n800);
+}
+.cp-exdiff .cp-exsub {
+  grid-column: 1 / -1;
+  font-weight: 500;
+  color: var(--k2-n800);
 }
 .cp-only-phone {
   display: none;
@@ -1464,14 +1605,23 @@ a.cp-rrow:hover {
   }
   .cp[data-step="run"] .cp-head,
   .cp[data-step="run"] .cp-chartsec,
-  .cp[data-step="run"] .cp-rleft {
+  .cp[data-step="run"] .cp-rleft,
+  .cp[data-step="version"] .cp-head,
+  .cp[data-step="version"] .cp-versions > .cp-fbar,
+  .cp[data-step="version"] .cp-rleft {
     display: none;
   }
-  .cp[data-step="run"] .cp-rright {
+  .cp[data-step="run"] .cp-rright,
+  .cp[data-step="version"] .cp-rright {
     display: block;
     flex: 1;
   }
-  .cp[data-step="run"] .cp-back {
+  .cp-vrow,
+  .cp-vhint {
+    padding-left: 16px;
+  }
+  .cp[data-step="run"] .cp-back,
+  .cp[data-step="version"] .cp-back {
     display: flex;
     align-items: center;
     gap: 6px;

@@ -1905,7 +1905,8 @@ describe("Assistant on v2", () => {
           await settled(page);
           await shoot(page, `${view.name}-code-${tab}`);
           const head = pane.locator(".cp-head");
-          if (!(tab === "runs" && view === phone)) {
+          // On the phone a chosen run or version is a second step without the head.
+          if (!((tab === "runs" || tab === "versions") && view === phone)) {
             await head.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
             // Mockup code-ueberall v4: the fourth fact (failures, 7 days) shows once its count is known.
             expect((await head.locator(".cp-facts dt").allTextContents()).slice(0, 3)).toEqual(["Automationen", "Version", "Läuft als"]);
@@ -1983,9 +1984,16 @@ describe("Assistant on v2", () => {
             expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
           }
           if (tab === "versions") {
-            // All versions live under the files' bar, its switcher named after them.
-            await pane.locator(".cp-versions .cp-fbar").getByText("Alle Versionen").waitFor();
-            await pane.locator(".cp-versions .cloud-code__md").waitFor();
+            // All versions live under the files' bar (on the phone the chosen one is a second step with a way back),
+            // a flat list and the chosen version, each scrolling in itself; no v1 islands.
+            if (view === phone) await pane.locator(".cp-back").getByText("Alle Versionen").waitFor();
+            else {
+              await pane.locator(".cp-versions .cp-fbar").getByText("Alle Versionen").waitFor();
+              expect(await pane.locator(".cp-vrow").count()).toBeGreaterThan(0);
+            }
+            await pane.locator("#cp-version-title").waitFor();
+            expect(await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1)).toBe(true);
+            expect(await pane.locator(".cp-vers .cloud-code__island").count()).toBe(0);
           }
           expect(await layoutProblems(page)).toEqual([]);
           expect(errors).toEqual([]);

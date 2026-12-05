@@ -2,7 +2,6 @@ import { highlight } from "@k2b/stdlib";
 import { Menu, type MenuEntry, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
-import { CodeVersions } from "../CodeVersions";
 import type { CodePageData, CodePageInvoke, CodePageReady } from "../data";
 import { withQuery } from "../page-kit";
 import {
@@ -13,6 +12,7 @@ import {
   loadSourceTabView,
 } from "../source-tab-load";
 import type { CodeProjectText } from "./CodeProject";
+import { CodeProjectVersions } from "./CodeProjectVersions";
 import { copyText, Empty } from "./parts";
 
 /** The browser asks Core with the person's own session, like the rest of the page. */
@@ -114,9 +114,7 @@ function AllVersions(props: { data: CodePageData; state: CodePageReady; text: Co
           </Menu>
         </div>
       </Show>
-      <div class="cp-legacy">
-        <CodeVersions data={props.data} state={props.state} text={props.text} onActivate={props.onActivate} />
-      </div>
+      <CodeProjectVersions data={props.data} state={props.state} text={props.text} onActivate={props.onActivate} />
     </div>
   );
 }

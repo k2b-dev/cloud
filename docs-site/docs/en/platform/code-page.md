@@ -283,7 +283,7 @@ application tab keeps its content and its place.
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
-shows all versions under the files' switcher, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
+shows all versions under the files' switcher: a list and the chosen version (`&version=<id>`), each scrolling in itself and on the phone a second step, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
 with the secrets. The v1 `CodePage` keeps its Versions and Secrets tabs and
 opens `?tab=routes` as the overview and `?tab=rights` as the secrets. The view
 keeps the deeds of `CodePage`: switching on a waiting version, running an

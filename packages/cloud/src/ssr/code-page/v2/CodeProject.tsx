@@ -351,7 +351,7 @@ function Ready(props: {
   };
   // The platform's five tabs, then the app's own; Files and Rights are for the people who may change the Code.
   const hostTab = () => checkedTabs(props.tabs).find((tab) => tab.id === props.data.hostTab) ?? null;
-  // The tab that is marked; the layout follows what is shown (`versions` stands under Files but scrolls as a page).
+  // The tab that is marked; the layout follows what is shown (`versions` stands under Files with a list and a detail of its own).
   const current = () => hostTab()?.id ?? shownCodeTab(props.data.tab);
   const layout = () => (hostTab() ? "host" : props.data.tab === "versions" ? "versions" : current());
   const tabs = () => [
@@ -382,7 +382,14 @@ function Ready(props: {
       context={props.context}
       current={current()}
       layout={layout()}
-      step={props.data.tab === "runs" && state().runSelected ? "run" : undefined}
+      // On the phone a chosen run or version is a second step; the list and the head step aside.
+      step={
+        props.data.tab === "runs" && state().runSelected
+          ? "run"
+          : props.data.tab === "versions" && state().versionSelected
+            ? "version"
+            : undefined
+      }
       tabs={tabs()}
       below={
         <>
