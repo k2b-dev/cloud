@@ -133,7 +133,8 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
         if (rows > 0) return { ok: false, reason: t().rowsBreak({ count: number(rows) }) };
         const repeat = preview.duplicates[0];
         if (repeat) {
-          const name = fields.find((field) => field.id === repeat.field)?.name ?? repeat.field;
+          const names = repeat.fields ?? (repeat.field ? [repeat.field] : []);
+          const name = names.map((id) => fields.find((field) => field.id === id)?.name ?? id).join(", ");
           return { ok: false, reason: t().valuesRepeat({ field: name }) };
         }
         return { ok: true, dryRun: dryRunOf(preview, table, changes) };

@@ -143,6 +143,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A menu entry may stand apart in a palette colour (`accent`), its words included: every `Menu` loads the palette's
 // names to check the value. Measured 05.12.2026 on main 9dfc8f6720: 77 624 bytes, with it 77 833 (209 more); the
 // reserve stays.
+// A pane for a wide screen only says on the phone a note with a title and a way out (`Pane wideOnly` with a note, its
+// sign the app's mark), a framed `Button danger` takes the colour of wrong, and a `List` may stand `flush`. Measured
+// 05.12.2026 on main 1152cc4586: 77 833 bytes, with it 77 923 (90 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -157,7 +160,8 @@ const leanBudget =
   105 +
   1_041 +
   52 +
-  209;
+  209 +
+  90;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

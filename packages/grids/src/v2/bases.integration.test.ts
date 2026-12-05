@@ -16,6 +16,7 @@ import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigrate
 import { gridsLiveChannels } from "../api/live-channels";
 import v2BasesApi from "../api/v2-bases";
 import { gridsCapabilities } from "../capabilities";
+import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
@@ -28,6 +29,7 @@ import { testUuid } from "../integration-test-utils";
 import { gridsLiveKey } from "../service/live";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
 import {
+  baseStorage,
   cleanBaseBackups,
   createBase,
   deleteBase,
@@ -855,6 +857,16 @@ describe("Grids v2 base directory", () => {
     const meter = await meterSql();
     try {
       expect(await meter.during(() => getBase(id, anna.caller, { since: "2026-11-29T00:00:00Z" }))).toHaveLength(3);
+      // What the settings say the base holds: rsql's count and the budget the base got when it was made, read with
+      // the base's directory row only
+      const read: { storage?: Awaited<ReturnType<typeof baseStorage>> } = {};
+      expect(
+        await meter.during(async () => {
+          read.storage = await baseStorage(id);
+        }),
+      ).toHaveLength(1);
+      expect(read.storage).toEqual({ used: expect.any(Number), limit: Number(await app.settings.get("grids.v2_base_bytes")) });
+      expect(read.storage?.used).toBeGreaterThan(0);
     } finally {
       await meter.close();
     }

@@ -28,6 +28,9 @@ export const v2Paths = {
     if (after) query.set("after", after);
     return `${GRIDS_V2_BASE}/${base}/-/papierkorb${query.size ? `?${query}` : ""}`;
   },
+  /** The trash's tab "Frist erreicht": a base's drafts past their table's period, to review and destroy. */
+  expired: (base: string, after?: string) =>
+    `${GRIDS_V2_BASE}/${base}/-/papierkorb/frist${after ? `?${new URLSearchParams({ after })}` : ""}`,
   base: (base: string) => `${GRIDS_V2_BASE}/${base}`,
   /** A base's settings; the tab Allgemein has the plain address. */
   settings: (base: string, tab: BaseSettingsTab = "allgemein") =>

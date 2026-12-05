@@ -36,6 +36,7 @@ When the whole place of a main page is empty, failed or opened for the first tim
 - The data loaded, and there is nothing (yet), or nothing that matches the filter.
 - One sentence and one way out; a second, quieter one only when a person often needs it, such as "Ganzes Notizbuch zeigen" after "Filter zurücksetzen".
 - A place that holds nothing because something went wrong or waits, and that cannot be loaded again from there, such as an error page: `tone="bad"` or `tone="warn"` colours its sign. It shows no retry; that is `Failed`.
+- A place that holds the app's own word on what to do instead, such as a task the phone leaves to a computer: `tone="app"` draws the sign as the app's mark, a tinted square in the app's colour. `Pane wideOnly` uses it.
 
 ### Failed
 

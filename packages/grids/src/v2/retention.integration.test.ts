@@ -6,6 +6,7 @@ import { audit } from "@k2b/cloud/services";
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok } from "@k2b/stdlib";
+import { SQL } from "bun";
 import { Hono } from "hono";
 import { z } from "zod";
 import { withPersonalApiKey } from "../../../../scripts/fixtures/admin-oauth";
@@ -25,11 +26,30 @@ import * as lifetimes from "../engine/table-lifetimes";
 import { activeTableIdentity, tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
-import { cleanBaseBackups, createBase, deleteBase, getBaseBackupUsage, getTrashedBase, openBase, purgeBase, restoreBackup } from "./bases";
+import {
+  cleanBaseBackups,
+  createBase,
+  deleteBase,
+  getBase,
+  getBaseBackupUsage,
+  getTrashedBase,
+  openBase,
+  purgeBase,
+  restoreBackup,
+} from "./bases";
+import * as peopleModule from "./people";
 import { BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory, restoreRecord } from "./records";
-import { createHold, getRetentionPolicy, listHolds, listRetentionPolicies, releaseHold, setRetentionPolicy } from "./retention";
-import { type ExpiredRecord, ExpiredRecordSchema, HoldSchema, type RetentionPolicyInput } from "./retention-contracts";
+import {
+  createHold,
+  getRetentionPolicy,
+  listHolds,
+  listRetentionPolicies,
+  releaseHold,
+  retentionSummary,
+  setRetentionPolicy,
+} from "./retention";
+import { EXPIRED_COUNT_CAP, type ExpiredRecord, ExpiredRecordSchema, HoldSchema, type RetentionPolicyInput } from "./retention-contracts";
 import { retentionBackupHoldGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./retention-guard";
 import { destroyReviewedRecords, listExpiredRecords } from "./retention-review";
 import { defineRetentionSchema } from "./retention-schema";
@@ -127,6 +147,103 @@ describe("Grids v2 retention foundations", () => {
   const getPolicy = (baseId: string, table: string, caller: BaseCaller) => getRetentionPolicy(baseId, identity(baseId, table), caller);
   const setPolicy = (baseId: string, table: string, input: Omit<RetentionPolicyInput, "tableId">, caller: BaseCaller) =>
     setRetentionPolicy(baseId, table, { ...input, tableId: identity(baseId, table) }, caller);
+
+  retentionTest(
+    "the settings' summary groups periods, counts tables without one and names who set each hold, in five statements",
+    async () => {
+      const id = await fixture();
+      expect((await setPolicy(id, "other", { revision: 0, minimumDays: 3650 }, caller)).ok).toBe(true);
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 3650 }, caller)).ok).toBe(true);
+      // a period taken back leaves its table without one
+      expect((await setPolicy(id, "third", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+      expect((await setPolicy(id, "third", { revision: 1, minimumDays: null }, caller)).ok).toBe(true);
+      const onBase = { ...holdInput(), reason: "Audit 2026" };
+      const onTable = { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId: identity(id, "entry") } };
+      expect((await createHold(id, onBase, caller)).ok).toBe(true);
+      expect((await createHold(id, onTable, caller)).ok).toBe(true);
+      const base = await getBase(id, caller);
+      if (!base.ok) throw new Error(base.error.message);
+      const read: { summary?: Awaited<ReturnType<typeof retentionSummary>> } = {};
+      const meter = await meterSql();
+      try {
+        expect(
+          await meter.during(async () => {
+            read.summary = await retentionSummary(base.data, caller);
+          }),
+        ).toHaveLength(5);
+      } finally {
+        await meter.close();
+      }
+      expect(read.summary).toEqual({
+        periods: [{ days: 3650, tables: ["entry", "other"] }],
+        without: 1,
+        holds: [
+          { id: onBase.id, reason: "Audit 2026", since: expect.any(String), by: anna.displayName },
+          { id: onTable.id, reason: "Preserve the case", table: "entry", since: expect.any(String), by: anna.displayName },
+        ],
+        more: false,
+      });
+      expect(await retentionSummary(base.data, callerOf(outsider))).toBeNull();
+    },
+  );
+
+  retentionTest(
+    "the summary keeps a period with its table, not its name: a table made again has none until a restore brings the old one back",
+    async () => {
+      const id = await fixture();
+      expect((await setPolicy(id, "other", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+      const summary = async () => {
+        const base = await getBase(id, caller);
+        if (!base.ok) throw new Error(base.error.message);
+        return retentionSummary(base.data, caller);
+      };
+      expect(await summary()).toMatchObject({ periods: [{ days: 30, tables: ["other"] }], without: 2 });
+      // the table goes and comes again under its name: the new one has no period, and the old one fills no page
+      expect((await removeTable(id, "other", { version: 2 }, caller)).ok).toBe(true);
+      expect((await addTable(id, { version: 3, name: "other" }, caller)).ok).toBe(true);
+      // with a hold, so its setter's name is read too: the pinned five statements
+      const held = { ...holdInput(), reason: "Audit 2026" };
+      expect((await createHold(id, held, caller)).ok).toBe(true);
+      const meter = await meterSql();
+      try {
+        const read: { summary?: Awaited<ReturnType<typeof retentionSummary>> } = {};
+        const base = await getBase(id, caller);
+        if (!base.ok) throw new Error(base.error.message);
+        expect(
+          await meter.during(async () => {
+            read.summary = await retentionSummary(base.data, caller);
+          }),
+        ).toHaveLength(5);
+        expect(read.summary).toMatchObject({ periods: [], without: 3 });
+      } finally {
+        await meter.close();
+      }
+      // a restore from before the removal brings the old table back, and its period with it
+      expect((await releaseHold(id, held.id, { reason: "Audit closed" }, caller)).ok).toBe(true);
+      expect(await restoreBackup(id, { version: 4, before: 3 }, caller)).toMatchObject({ ok: true });
+      expect(await summary()).toMatchObject({ periods: [{ days: 30, tables: ["other"] }], without: 2 });
+    },
+  );
+
+  retentionTest("a summary whose read fails says it cannot be read; a programming error still throws", async () => {
+    const id = await fixture();
+    expect((await createHold(id, { ...holdInput(), reason: "Audit 2026" }, caller)).ok).toBe(true);
+    const base = await getBase(id, caller);
+    if (!base.ok) throw new Error(base.error.message);
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
+    // the names of who set the holds come from Postgres too: a lost connection there is the unavailable state
+    const lost = spyOn(peopleModule, "people").mockRejectedValueOnce(
+      new SQL.PostgresError("Connection closed", { code: "ERR_POSTGRES_CONNECTION_CLOSED" }),
+    );
+    try {
+      expect(await retentionSummary(base.data, caller)).toBeNull();
+      lost.mockRejectedValueOnce(new TypeError("names is not iterable"));
+      await expect(retentionSummary(base.data, caller)).rejects.toThrow(TypeError);
+    } finally {
+      lost.mockRestore();
+      warning.mockRestore();
+    }
+  });
 
   retentionTest("backup operations fail closed without their production guard", async () => {
     const id = await fixture();
@@ -645,7 +762,13 @@ describe("Grids v2 retention foundations", () => {
     return record;
   };
 
-  const ReviewPage = z.object({ generation: z.number(), entries: z.array(ExpiredRecordSchema), next: z.string().nullable() });
+  const ReviewPage = z.object({
+    generation: z.number(),
+    entries: z.array(ExpiredRecordSchema),
+    next: z.string().nullable(),
+    records: z.number(),
+    held: z.number(),
+  });
   const selection = (page: { generation: number; entries: ExpiredRecord[] }) => ({
     generation: page.generation,
     items: page.entries.map(({ table, tableId, recordId, revision, deletionId }) => ({ table, tableId, recordId, revision, deletionId })),
@@ -780,12 +903,51 @@ describe("Grids v2 retention foundations", () => {
     }
   });
 
+  retentionTest(
+    "a review of more than 1,000 drafts with long titles fits one answer and counts up to its cap",
+    async () => {
+      setSystemTime(new Date("2026-12-01T12:00:00Z"));
+      try {
+        const id = await fixture();
+        const opened = await openBase(id, caller, "admin");
+        if (!opened.ok) throw new Error(opened.error.message);
+        const engine = new GridsBase(opened.data.store, opened.data.schema, () => new Date().toISOString());
+        const actor = { id: `account:${anna.id}` };
+        // 500 characters, each 4 or 6 bytes in rsql's JSON: uncut, a page of 1,000 would need 2.5 MB of one 1 MiB answer
+        const long = "😀<".repeat(250);
+        // two past the cap, so a count without its limit would read 1,002
+        for (let n = 0; n < EXPIRED_COUNT_CAP + 2; n++)
+          await engine.delete(actor, "entry", await engine.insert(actor, "entry", { body: long }));
+        expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+        expect((await createHold(id, holdInput(), caller)).ok).toBe(true);
+        setSystemTime(new Date("2026-12-03T12:00:00Z"));
+        const first = await listExpiredRecords(id, { limit: EXPIRED_COUNT_CAP }, caller);
+        if (!first.ok) throw new Error(first.error.message);
+        expect(first.data.entries).toHaveLength(EXPIRED_COUNT_CAP);
+        expect(first.data.entries.every((entry) => Array.from(entry.title).length === 100)).toBe(true);
+        // one past the cap: more than 1,000, for the drafts and for the held ones alike
+        expect({ records: first.data.records, held: first.data.held }).toEqual({ records: 1001, held: 1001 });
+        const second = await listExpiredRecords(id, { limit: EXPIRED_COUNT_CAP, after: first.data.next ?? undefined }, caller);
+        if (!second.ok) throw new Error(second.error.message);
+        expect(second.data.entries).toHaveLength(2);
+        expect({ records: second.data.records, held: second.data.held, next: second.data.next }).toEqual({
+          records: 1001,
+          held: 1001,
+          next: null,
+        });
+      } finally {
+        setSystemTime();
+      }
+    },
+    120_000,
+  );
+
   retentionTest("expired-record HTTP pages seek across tables, preserve the cutoff and bind base/generation", async () => {
     setSystemTime(new Date("2026-12-01T12:00:00Z"));
     try {
       const id = await fixture();
       for (const table of ["entry", "other", "third"]) {
-        const made = await createRecord(id, table, { body: "Expired draft" }, caller);
+        const made = await createRecord(id, table, table === "other" ? { body: "" } : { body: "Expired draft" }, caller);
         if (!made.ok) throw new Error(made.error.message);
         expect((await deleteRecord(id, table, String(made.data.record.id), { revision: 0 }, caller)).ok).toBe(true);
       }
@@ -799,13 +961,28 @@ describe("Grids v2 retention foundations", () => {
         const response = await request(`${path}?limit=1`);
         expect(response.status).toBe(200);
         const a = ReviewPage.parse(await response.json());
-        expect(a.entries).toMatchObject([{ table: "entry", recordId: "1", held: true, eligibleAt: "2026-12-02T12:00:00.000Z" }]);
+        // named as the trash names a draft: its first text with a value, from the same read
+        expect(a.entries).toMatchObject([
+          {
+            table: "entry",
+            recordId: "1",
+            held: true,
+            eligibleAt: "2026-12-02T12:00:00.000Z",
+            tableLabel: "entry",
+            title: "Expired draft",
+          },
+        ]);
         expect(a.next).not.toBeNull();
+        // counted by the first page in the same read: both expired drafts, both kept by the hold on the base
+        expect({ records: a.records, held: a.held }).toEqual({ records: 2, held: 2 });
         // A later clock cannot pull a newly expired entry into the middle of this traversal.
         setSystemTime(new Date("2026-12-03T12:00:00Z"));
         const b = ReviewPage.parse(await (await request(`${path}?limit=1&after=${a.next}`)).json());
-        expect(b.entries).toMatchObject([{ table: "other", recordId: "1", held: true }]);
+        // a draft without words takes its table's word and its id, as in the trash
+        expect(b.entries).toMatchObject([{ table: "other", recordId: "1", held: true, title: "other 1" }]);
         expect(b.next).toBeNull();
+        // a later page names the first page's counts, carried by its cursor
+        expect({ records: b.records, held: b.held }).toEqual({ records: 2, held: 2 });
         expect((await request(`${path}?after=invalid`)).status).toBe(400);
         const other = await fixture();
         expect((await request(`/${other}/retention/records?after=${a.next}`)).status).toBe(400);

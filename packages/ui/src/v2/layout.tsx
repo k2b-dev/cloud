@@ -638,6 +638,17 @@ const emptyDetail: SplitEntry = { need: 0, detail: true };
 const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
 const ContextualContext = createContext<Accessor<boolean>>();
+/** What a column that is for a wide screen only says on the phone (`Pane wideOnly`). */
+export type WideOnlyNote = {
+  /** A few words above the sentence, such as "Tabellen richtest du am Computer ein". */
+  title?: string;
+  /** What the phone does instead, such as "Auf dem Telefon arbeitest du mit den Datensätzen." */
+  text: string;
+  /** The way out on the phone, such as "Zur Tabelle". */
+  action?: Action;
+};
+const wideNote = (note: string | WideOnlyNote): WideOnlyNote => (typeof note === "string" ? { text: note } : note);
+
 export type PaneProps = {
   /** The head of this column: a `Bar` (56 px; 52 px for a reader beside a list) or `Tabs`. */
   head?: JSX.Element;
@@ -746,11 +757,13 @@ export type PaneProps = {
   center?: boolean;
   /**
    * A task for a wide screen only, such as setting up a table, which is done on a computer: on the phone the column
-   * shows this one sentence (`Empty` with a screen's sign) in place of its content, under its head and its way back.
+   * shows this one sentence (`Empty` with a screen's sign, the app's mark) in place of its content, under its head and its way back.
    * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
-   * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way.
+   * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way. With a
+   * `title`, the sign, the title, the sentence and a way out (`action`, such as "Zur Tabelle") stand in the middle of
+   * the column.
    */
-  wideOnly?: string;
+  wideOnly?: string | WideOnlyNote;
   /**
    * This column is what the page prints, such as the open conversation of a reader: on paper the column alone at its
    * full length, with its head's title and its content, and without the page around it or its controls (buttons,
@@ -1050,9 +1063,9 @@ export const Pane = (incoming: PaneProps) => {
       </div>
       {/* beside the column, not in it: the column's own order (its last part, a centred start) stays as it is */}
       <Show when={props.wideOnly}>
-        {(sentence) => (
+        {(note) => (
           <div class="k2-wide-note">
-            <Empty icon="device-desktop" text={sentence()} />
+            <Empty icon="device-desktop" tone="app" {...wideNote(note())} />
           </div>
         )}
       </Show>

@@ -4,7 +4,8 @@ import { dates } from "@k2b/stdlib";
 import { ssr } from "../../../config";
 import { gridsLive } from "../../../service/live";
 import { type BaseCaller, listBaseAccess } from "../../../v2/access";
-import { getBase, listBases } from "../../../v2/bases";
+import { baseStorage, getBase, listBases } from "../../../v2/bases";
+import { settingsRetention } from "../../../v2/retention-review";
 import { BASE_SETTINGS_TABS, v2Paths } from "../paths";
 import BaseHome from "./BaseHome.island";
 import BaseSettings from "./BaseSettings.island";
@@ -15,7 +16,7 @@ import { basesMessages } from "./messages";
 const SWITCHER_LIMIT = 1000;
 
 /** The bases of the switcher, by name; a failed read leaves the open base alone in it. */
-const switcherOf = async (caller: BaseCaller) => {
+export const switcherOf = async (caller: BaseCaller) => {
   const listed = await listBases(caller, { limit: SWITCHER_LIMIT });
   return listed.ok
     ? listed.data.map(({ id, name, icon, color }) => ({ id, name, icon, color })).sort((a, b) => a.name.localeCompare(b.name))
@@ -77,7 +78,10 @@ export const homePage = ssr<AuthContext>(async (c) => {
   );
 });
 
-/** A base's settings, the tabs Allgemein and Zugriff; every member reads them, who manages the base changes them. */
+/**
+ * A base's settings, the tabs Allgemein and Zugriff; every member reads them, who manages the base changes them.
+ * Allgemein also reads what the base holds and what it keeps.
+ */
 export const settingsPage = ssr<AuthContext>(async (c) => {
   const tab = BASE_SETTINGS_TABS.find((entry) => entry === (c.req.param("tab") ?? "allgemein"));
   if (!tab) return ssr.error(c, 404);
@@ -85,11 +89,29 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
   const liveCursor = await gridsLive.cursor();
   const base = await getBase(c.req.param("baseId") ?? "", caller);
   if (!base.ok) return ssr.error(c, base.error.status);
-  const [entries, bases] = await Promise.all([listBaseAccess(base.data.id), switcherOf(caller)]);
+  const general = tab === "allgemein";
+  const [entries, bases, storage, retention] = await Promise.all([
+    listBaseAccess(base.data.id),
+    switcherOf(caller),
+    general ? baseStorage(base.data.id) : null,
+    // the summary and the review's count, as the settings read them again after a hold changes
+    general ? settingsRetention(base.data, caller) : null,
+  ]);
   const { t } = basesMessages.resolve([getLocale(c)]);
   return () => (
     <Layout c={c} fullWidth ui="v2" title={t.settingsOf({ base: base.data.name })}>
-      <BaseSettings liveCursor={liveCursor} base={base.data} bases={bases} tab={tab} entries={entries} />
+      <BaseSettings
+        liveCursor={liveCursor}
+        base={base.data}
+        bases={bases}
+        tab={tab}
+        entries={entries}
+        storage={storage}
+        retention={retention?.summary ?? null}
+        expired={retention?.expired ?? null}
+        now={new Date().toISOString()}
+        timeZone={getDateConfig(c).timeZone ?? "UTC"}
+      />
     </Layout>
   );
 });
