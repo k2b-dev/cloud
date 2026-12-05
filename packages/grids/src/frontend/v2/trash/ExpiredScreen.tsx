@@ -279,11 +279,18 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                     };
                     return (
                       <Row
-                        strong
+                        // a destroyed draft steps back: its title muted, in the row's weight, struck through
+                        strong={!gone()}
                         value={key}
                         mark={{ icon: gone() ? "check" : "file-text", color: GRIDS_ACCENT }}
                         lines={[
-                          gone() ? <s>{entry.title}</s> : entry.title,
+                          gone() ? (
+                            <Text muted>
+                              <s>{entry.title}</s>
+                            </Text>
+                          ) : (
+                            entry.title
+                          ),
                           gone()
                             ? t().expiredGone({ table: entry.tableLabel })
                             : next()

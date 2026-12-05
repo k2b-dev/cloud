@@ -151,6 +151,17 @@ describe("Grids v2 › Frist erreicht", () => {
         const list = tab.locator('[data-k2-part="List"][aria-label="Frist erreicht"]');
         // destroyed: struck through, its line says so; refused and stopped: a chip each
         expect(await list.locator("s").allInnerTexts()).toEqual(["Angebot · Küche Lindqvist", "Entwurf · Haus Bergmann"]);
+        // they step back: muted and in the row's weight, unlike a draft that stays
+        const ink = (text: string) =>
+          list.getByText(text, { exact: true }).evaluate((node) => {
+            const style = getComputedStyle(node);
+            return { color: style.color, weight: style.fontWeight };
+          });
+        const gone = await ink("Angebot · Küche Lindqvist");
+        const stays = await ink("Seilerei Hagen");
+        expect(Number(gone.weight)).toBeLessThan(600);
+        expect(Number(stays.weight)).toBe(600);
+        expect(gone.color).not.toBe(stays.color);
         await list.getByText("Rechnungen · vernichtet").first().waitFor();
         // the chips are v2 Chips with their word alone at every width; the same words name why their boxes wait,
         // and the row's line says what comes next
