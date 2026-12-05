@@ -1060,10 +1060,17 @@ function measureInPage(options: InPage): DomResult {
     const type = new Map<string, number>();
     const phone = matchMedia("not all and (min-width: 768px)").matches;
     let texts = 0;
+    // A text in an element without a box of its own (`display: contents`, such as a held value) is laid out in the
+    // nearest box around it: that box tells whether it is there, its own element whether it is hidden.
+    const textShown = (parent: Element) => {
+      let box: Element | null = parent;
+      while (box && getComputedStyle(box).display === "contents") box = box.parentElement;
+      return box !== null && visible(box) && getComputedStyle(parent).visibility === "visible";
+    };
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (!parent || !node.textContent?.trim() || parent.closest(options.skip) || parent.closest(options.untyped) || !visible(parent))
+      if (!parent || !node.textContent?.trim() || parent.closest(options.skip) || parent.closest(options.untyped) || !textShown(parent))
         continue;
       if (parent.closest("script, style, template")) continue;
       texts += 1;

@@ -124,6 +124,15 @@ service when the whole form is saved; cancelling must discard it.
 
 ## Code service accounts
 
+To propose a grant in the shared access dialog, pass `pendingEntries` with
+`{ principal, permission, scope?, display }`, using the exported
+`PendingAccessEntry` type. Keep stored entries separate. The dialog seeds its
+ordinary draft after loading and shows eligible proposals in the existing change
+summary, preserving explicit stored denials. Opening, cancelling and discarding write nothing; only Save invokes
+the owning application's callbacks. Both dialog versions share this behavior.
+See [proposed grants](/en/docs/identity/authorization#start-with-proposed-grants)
+for merging, retry and allowed-level rules.
+
 A supplied `code` service account uses ordinary grant, update and revoke
 callbacks. Carry `serviceAccountKind: "code"` in selected display metadata and
 stored rows. The editor offers View and Edit for that row and draft, filters
