@@ -819,7 +819,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             ]}
           />
         </div>
-        {pane(side())}
+        <div class="sq-side-body">{pane(side())}</div>
       </aside>
       <Dialog
         title={props.phoneSide ? sideTitle(props.phoneSide) : ""}
