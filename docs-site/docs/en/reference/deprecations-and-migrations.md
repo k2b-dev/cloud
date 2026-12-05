@@ -24,7 +24,7 @@ owner into a person's UUID or drop account-owned history. See
 ## Mail interface pilot removed
 
 Mail uses UI v2 for everyone. The `mail.ui_v2_pilot` setting is removed;
-existing stored values are ignored and need no cleanup. See
+Mail removes the retired stored override during startup without operator action. See
 [Mail interface v2](/en/docs/operations/mail-ui-v2-pilot).
 
 ## In-app Help removed

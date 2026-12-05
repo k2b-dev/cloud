@@ -47,6 +47,20 @@ const previousMailStartup = (previousLiveFunction: string) =>
  * to lose when the baseline is regenerated.
  */
 suite("mail baseline schema", () => {
+  test("removes only the retired interface pilot override on every startup", async () => {
+    await sql`INSERT INTO settings.entries (key, value)
+      VALUES ('mail.ui_v2_pilot', 'retired-value'), ('mail.cleanup_test', 'keep-value')
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+    try {
+      await migrate();
+      await migrate();
+      expect(await sql`SELECT key FROM settings.entries WHERE key = 'mail.ui_v2_pilot'`).toHaveLength(0);
+      expect(await sql<{ value: string }[]>`SELECT value FROM settings.entries WHERE key = 'mail.cleanup_test'`).toEqual([{ value: "keep-value" }]);
+    } finally {
+      await sql`DELETE FROM settings.entries WHERE key IN ('mail.ui_v2_pilot', 'mail.cleanup_test')`;
+    }
+  });
+
   test("records the baseline and compatibility markers once and preserves their timestamps on rerun", async () => {
     await migrate();
     const first = await sql<{ version: number; name: string; applied_at: Date }[]>`

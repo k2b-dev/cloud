@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { staticImportClosure } from "../../../../scripts/fixtures/island-closure";
 
 test("the mailbox island keeps Zod out of its static import closure", async () => {
-  const closure = await staticImportClosure([resolve(import.meta.dir, "MailWorkspace.island.tsx")]);
+  const closure = await staticImportClosure([resolve(import.meta.dir, "MailWorkspaceV2.island.tsx")]);
   const zod = closure.filter((path) => path.includes("node_modules/zod"));
   if (zod.length > 0) {
     const importers = [];

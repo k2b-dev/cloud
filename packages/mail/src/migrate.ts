@@ -122,6 +122,12 @@ const applyBaseline = async (tx: SqlClient): Promise<void> => {
  * record a marker in this same transaction, so older images refuse startup.
  */
 const applyAdditions = async (tx: SqlClient): Promise<void> => {
+  // Retire the override before settings startup reads and warns about unknown keys.
+  await tx`DO $$ BEGIN
+    IF to_regclass('settings.entries') IS NOT NULL THEN
+      DELETE FROM settings.entries WHERE key = 'mail.ui_v2_pilot';
+    END IF;
+  END $$`.simple();
   await tx`ALTER TABLE mail.remote_resources ADD COLUMN IF NOT EXISTS sync_state jsonb NULL
     CONSTRAINT remote_resources_sync_state_check CHECK (sync_state IS NULL OR jsonb_typeof(sync_state) = 'object')`.simple();
   await tx`ALTER TABLE mail.binding_folder_refs ADD COLUMN IF NOT EXISTS remote_folder_id text`.simple();
