@@ -183,9 +183,35 @@ check current permissions in Core's Code service.
 | `core.code.automation.list` | `codeId` | The running version's automations with `kind`, `cron`, optional one-time `at` and `timeZone`, `nextRunAt`, newest `lastRun` and `missingTargets`, plus every `removedTargets` entry |
 | `core.code.run.count` | `since`, at most 7 days ago | `runs` and `failed` of the caller's own personal Code since then |
 | `core.code.run.days` | `codeId`, `timeZone`, optional `days` (1 to 30, default 30) | One entry per local day up to today, oldest first, with `succeeded` and `failed` (cancelled runs count as failed); the run chart of a Code page |
+| `core.code.run.failures` | `codeId`, optional `days` (1 to 7, default 7) | `failed` count and `latestFailure` in the window, or `null` when no run failed |
+| `core.code.run.routes` | `codeId`, optional `days` (1 to 7, default 7) | Up to 970 `items` with `entrypoint`, `calls` and `failed` per route of the running version, or the newest version before activation; `truncated` signals omitted routes |
 | `core.code.summary` | Exact `owner` | For each readable Code: `automations` of the running or newest version, and an empty `access` array; Core does not inventory target rights. For settings and delete dialogs |
 | `core.code.attention` | Exact `owner` | Visible Code items with `reasons`: `run_failed`, `access_missing`, `approval_pending`, `chat_missing` |
 | `core.code.attention.list` | Optional `cursor` | Across owners: resource or application Code the caller may edit that needs them, plus own personal Code with a missing bound chat, with `lastRunAt` and the same `reasons` plus `paused`; checks 50 candidates per page and returns `nextCursor`, also on empty pages |
+
+Use `core.code.run.failures` for a Code page's error count and link to its
+newest failure. `latestFailure` carries `runId`, `at` (the run's creation time),
+the stable `outcome` code and a localized `reason`; either of these fields can be
+`null`. It contains no run input, output or capability-call contents and is
+available to Code readers.
+
+Both count Queries cover rolling 24-hour days through the read time, including
+both boundaries. Failure totals include every trigger, including manual runs.
+Cancelled runs count as failures, as in the run chart.
+Route `calls` count all recorded HTTP attempts, including those still queued,
+running or skipped; manual runs are excluded. Routes without calls have zero
+counts. Removed routes and non-route entrypoints are omitted. Results contain
+the first 970 distinct route entrypoint names in UTF-8 byte order, or fewer
+when legacy names require more space, to keep the complete capability result
+within 256 KiB. `truncated` is `true` when routes were omitted; there is no
+pagination. Counts span all versions that used the same entrypoint name.
+These Queries serve page summaries and are unavailable to
+the Code SDK.
+
+For example, invoke `core.code.run.routes` with
+`{ "codeId": "c_8hw2", "days": 7 }` to populate a route table. Join `items`
+to the displayed manifest by `entrypoint`; each row contains only its counts.
+When `truncated` is `true`, omitted counts are unavailable, not zero.
 
 `core.code.attention` serves an owner's navigation. The reasons per Code are
 cached for 30 seconds, with one computation at a time; who sees which Code is
