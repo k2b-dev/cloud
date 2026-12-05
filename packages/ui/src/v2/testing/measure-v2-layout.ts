@@ -42,7 +42,8 @@
  *   between them ends the search.
  * - **heads:** panes (`.k2-pane`) that stand side by side from the same top draw their first line, under the head or
  *   under the status row of a pane without a head, at the same height (K1). A head that grew for a title of two lines
- *   is left out.
+ *   is left out. A head row never carries only actions: a head bar without a start and without a toolbar in its row,
+ *   whose end shows a control, is a finding (the action belongs at the end of the title row, "5 Buckets … +").
  * - **pixel:** no box is moved by a transform by a fraction of a device pixel, such as a bar or a toast centred with
  *   `translate: -50%` at a width with a fraction: its frame and its words would smear over two pixels. Layout places
  *   boxes on fractions too (equal columns, `margin: auto`), but the engines paint those on whole pixels and then add
@@ -113,7 +114,10 @@ export type V2Layout = {
   cut: string[];
   /** Controls that stick out of a bar or pane around them, such as a head's actions squeezed by a long subject. */
   out: string[];
-  /** Panes side by side whose first lines (under the head, or the status row) do not meet across the seam. */
+  /**
+   * Panes side by side whose first lines (under the head, or the status row) do not meet across the seam, and head rows
+   * that carry only actions.
+   */
   heads: string[];
   /** Boxes a transform moves by a fraction of a device pixel, so their lines and words smear over two pixels. */
   pixel: string[];
@@ -1053,6 +1057,23 @@ function measureInPage(options: InPage): DomResult {
           `the first lines of ${paneName(pane)} (y ${round(lineA)}) and ${paneName(other)} (y ${round(lineB)}) side by side are ${round(Math.abs(lineA - lineB))} px apart; they meet across the seam`,
         );
       }
+    // A head row that carries only actions (Valentin 05.12.): a bar in a head with no start, no toolbar in its row and
+    // a control in sight at its end takes a row of its own for a "+" and leaves its top left empty. The action belongs
+    // at the end of the title row: the head of the pane whose status row then joins it ("5 Buckets … +").
+    for (const bar of root.querySelectorAll(':is(.k2-ws-main, .k2-pane) > [data-slot="head"] > .k2-bar')) {
+      if (!visible(bar) || bar.parentElement?.closest(options.skip)) continue;
+      if (bar.querySelector(':scope > .k2-bar-start, :scope > [data-slot="status"]')) continue;
+      // a field counts as one deed by its box (a head search stands as its symbol, its input out of sight)
+      const deeds = Array.from(bar.querySelectorAll(":scope > .k2-bar-end :is(button, a[href], .k2-input)")).filter(
+        (deed) => visible(deed) && !deed.parentElement?.closest(".k2-input"),
+      );
+      const deedName = (deed: Element) =>
+        deed.getAttribute("aria-label") ?? deed.querySelector("input")?.getAttribute("aria-label") ?? labelOf(deed);
+      if (deeds.length)
+        heads.push(
+          `a head row carries only actions (${deeds.map((deed) => `"${deedName(deed)}"`).join(", ")}) and leaves its top left empty; put them at the end of the title row: the pane's head beside its status row, or a start that names the place`,
+        );
+    }
 
     // 5. Type roles: every run of text that a person sees.
     const type = new Map<string, number>();

@@ -416,14 +416,23 @@ describe("the head's search is its symbol on every width", () => {
     });
 });
 
-// The case DR's #4470 moves into the pane's first row: shared here so both pull requests check the same page.
+// A head row that carries only actions wastes a row and leaves its top left empty (Valentin 05.12.): the measure reports
+// it, so a screen moves the actions into its pane's head, where the status row joins them in one row (`actions` above).
 describe("a workspace head of actions only above a pane's toolbar", () => {
   for (const width of [390, 1024, 1440])
-    test(`keeps the page whole at ${width}px`, async () => {
+    test(`keeps the page whole and is reported at ${width}px`, async () => {
       await withPage(width, "workspace", true, async (page) => {
         expect(await page.locator(".k2-status-lead").isVisible()).toBe(true);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        if (width > 390) expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
+        const problems = (await measureV2Layout(page, { root: "#root" })).problems;
+        expect(problems.filter((problem) => problem.startsWith("a head row carries only actions"))).toHaveLength(1);
+      });
+    });
+  for (const width of [390, 1440])
+    test(`the pane's head of actions only beside its status row is no finding at ${width}px`, async () => {
+      await withPage(width, "actions", true, async (page) => {
+        const problems = (await measureV2Layout(page, { root: "#root" })).problems;
+        expect(problems.filter((problem) => problem.startsWith("a head row carries only actions"))).toEqual([]);
       });
     });
 });

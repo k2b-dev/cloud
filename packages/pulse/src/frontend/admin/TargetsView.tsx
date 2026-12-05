@@ -1,5 +1,22 @@
 import { useLocale } from "@k2b/ui";
-import { Band, Bar, Button, Dialog, Empty, Failed, Field, Input, Lookup, Menu, Notice, Pane, Table, Text, useToast } from "@k2b/ui/v2";
+import {
+  Band,
+  Bar,
+  Button,
+  Dialog,
+  Empty,
+  Failed,
+  Field,
+  Input,
+  Lookup,
+  Menu,
+  Notice,
+  Pane,
+  StatusRow,
+  Table,
+  Text,
+  useToast,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import type { InternalTarget, InternalTargetsPage } from "../../store/admin-contracts";
 import { AdminClientError, adminClient } from "./admin-client";
@@ -194,13 +211,24 @@ export default function TargetsView(props: {
         ? { icon: "plug-connected", color: "#2563eb" }
         : { icon: "server", color: "#0891b2" };
   return (
-    <Pane label={props.label} scrollKey="pulse-admin-targets">
-      {/* one sentence of help and the count as meta; the head above carries the one deed */}
+    <Pane
+      label={props.label}
+      scrollKey="pulse-admin-targets"
+      // no head row of actions alone: the count and the one deed share the title row ("3 freigegebene Ziele … +")
+      head={
+        <Bar
+          end={
+            <Button variant="primary" icon="plus" onClick={() => props.setAdding(true)} floats>
+              {t().addTarget}
+            </Button>
+          }
+        />
+      }
+      status={<StatusRow lead={t().targetsCount({ count: total() })} />}
+    >
+      {/* one sentence of help */}
       <Band>
         <Text>{t().targetsIntro}</Text>
-        <Text type="meta" muted>
-          {t().targetsCount({ count: total() })}
-        </Text>
       </Band>
       <Show when={!loadFailed()} fallback={<Failed text={t().targetsLoadFailed} onRetry={() => void reload()} />}>
         {/* k2b-ui gap: v2 lists do not virtualize yet (lane MW); the list loads 50 targets a page. */}

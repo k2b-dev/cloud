@@ -52,12 +52,8 @@ export default function GraphFrame(props: GraphFrameProps) {
       <Show
         when={props.graph}
         fallback={
-          <Workspace
-            sidebar={props.shell.sidebar}
-            head={
-              <Bar end={<Button icon="x" label={t().closeGraph} href={props.backHref ?? `/app/notebooks/${props.notebookId}`} keep />} />
-            }
-          >
+          // no head row of a close button alone: the empty state's own action leads back to the note
+          <Workspace sidebar={props.shell.sidebar}>
             <Pane label={t().graphTitle}>
               <Empty
                 icon="affiliate"

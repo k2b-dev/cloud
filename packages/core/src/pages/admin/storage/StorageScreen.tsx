@@ -692,22 +692,24 @@ export default function StorageScreen(props: StorageScreenProps) {
       detailEmpty={{ icon: "database", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={props.items !== null && props.selection.kind !== "none" ? undefined : add}
-      head={
-        <Bar
-          end={
-            <>
-              <Show when={props.documentationHref}>
-                {(href) => <Button variant="ghost" icon="book" label={t().documentation} href={href()} />}
-              </Show>
-              <Button variant="primary" icon="plus" label={t().add} href={add.href} />
-            </>
-          }
-        />
-      }
     >
       <Pane.Split>
         <Pane
           label={t().area}
+          // no head row of actions alone: the deeds stand at the end of the list's title row ("5 Buckets … +"); on the
+          // phone the floating button stands for "+"
+          head={
+            <Bar
+              end={
+                <>
+                  <Show when={props.documentationHref}>
+                    {(href) => <Button variant="ghost" icon="book" label={t().documentation} href={href()} />}
+                  </Show>
+                  <Button variant="primary" icon="plus" label={t().add} href={add.href} floats />
+                </>
+              }
+            />
+          }
           // the list keeps the ideal width of the identity study (~640 px); a narrower one falls into its phone form
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={props.items !== null && props.selection.kind !== "none" ? { min: 360, default: 620 } : undefined}

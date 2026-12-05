@@ -210,7 +210,10 @@ place: [primitives](references/primitives.md).
    Detail sub-heads: 16 px above, 4 below. Hero padding is the primitive's (`Band` 12/12, `Figures` 16/16), as are the [section sizes](references/look.md#9-dense-not-busy). A list's head and its status row are one block with one line under it.
 
 One primary action per page: the filled `Button variant="primary"` in the
-head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with
+head, mirrored as `Workspace primary` so the phone shows it. A head row never
+carries only actions: a list's actions go in its pane's `head` beside its
+`status`, so they end the title row ("5 Buckets … +"); `measureV2Layout`
+reports a head of actions alone. Settings that change stored values save with
 `UnsavedBar` (a `createDraft`; it shows only while something changed). A form that makes something new has "Save" as
 the one primary in its pane's `foot`: a bar at its end, and with `footFixed` fixed at the bottom on the phone, where
 `Workspace primary` then does not float. An open dialog or sheet has its own one primary path: alternatives that change the form use `Choice` at the top; others a quiet footer `Menu`. Never tabs inside a dialog ([details](references/primitives.md#overlays-dialog-menu-popover-toast)).

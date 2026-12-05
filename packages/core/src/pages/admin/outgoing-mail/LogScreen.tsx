@@ -235,15 +235,6 @@ export default function LogScreen(props: LogScreenProps) {
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={record() ? 420 : undefined}
       detailEmpty={{ icon: "mail", text: t().noMessageOpen }}
-      head={
-        <Bar
-          end={
-            <Button icon="history" onClick={() => setRetentionOpen(true)}>
-              {t().retention}
-            </Button>
-          }
-        />
-      }
     >
       <Pane.Split>
         <Pane
@@ -256,7 +247,16 @@ export default function LogScreen(props: LogScreenProps) {
               <FilterBar query={querySpec()} state={state()} onChange={change} />
               {/* k2b-ui gap: the hero band comes with DP; until then the log's size is the statement, the retention is
                   the Retention dialog's to tell */}
-              <StatusRow lead={currentSource() ? t().mailCount({ count: page().total ?? page().items.length }) : "—"} loading={loading()} />
+              {/* no head row of actions alone: the retention ends the log's title row ("3 Mails … Aufbewahrung") */}
+              <StatusRow
+                lead={currentSource() ? t().mailCount({ count: page().total ?? page().items.length }) : "—"}
+                loading={loading()}
+                filters={
+                  <Button icon="history" onClick={() => setRetentionOpen(true)}>
+                    {t().retention}
+                  </Button>
+                }
+              />
             </>
           }
         >
