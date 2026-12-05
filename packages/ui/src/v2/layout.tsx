@@ -660,6 +660,8 @@ export type PaneProps = {
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
    * joins the head's row. A `FilterBar` joins it only while nothing is set ("+ Filter"); with a filter set its
    * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
+   * Any other status (a `Bar`) keeps its own row under the head and draws no line under it; only a bar of tabs keeps
+   * the line under its tabs.
    */
   status?: JSX.Element;
   /**
