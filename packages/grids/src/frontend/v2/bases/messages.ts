@@ -1,5 +1,8 @@
 import { i18n } from "@k2b/stdlib";
 
+/** A count of the review as the server gives it: it stops at 1,001 (`EXPIRED_COUNT_CAP` + 1), which reads "more than 1,000". */
+const counted = (count: number, more: string, locale: string) => (count > 1000 ? more : count.toLocaleString(locale));
+
 /** Words of the v2 pages of a base: the first base, the base's home and its settings. */
 export const basesMessages = i18n.define({
   baseLocale: "en",
@@ -132,7 +135,7 @@ export const basesMessages = i18n.define({
       moreHolds: "More holds apply.",
       expiredRow: "Period reached",
       expiredValue: ({ records, held }: { records: number; held: number }) =>
-        `${records} ${records === 1 ? "draft" : "drafts"}${held ? ` · ${held} of them held` : ""}`,
+        `${counted(records, "More than 1,000", "en")} ${records === 1 ? "draft" : "drafts"}${held ? ` · ${counted(held, "more than 1,000", "en")} of them held` : ""}`,
       noExpired: "No draft",
       review: "Review and destroy",
       // setting and releasing a hold
@@ -289,7 +292,7 @@ export const basesMessages = i18n.define({
       moreHolds: "Weitere Sperren gelten.",
       expiredRow: "Frist erreicht",
       expiredValue: ({ records, held }: { records: number; held: number }) =>
-        `${records} ${records === 1 ? "Entwurf" : "Entwürfe"}${held ? ` · ${held} davon gesperrt` : ""}`,
+        `${counted(records, "Mehr als 1.000", "de-DE")} ${records === 1 ? "Entwurf" : "Entwürfe"}${held ? ` · ${counted(held, "mehr als 1.000", "de-DE")} davon gesperrt` : ""}`,
       noExpired: "Kein Entwurf",
       review: "Prüfen und vernichten",
       setHold: "Sperre setzen",

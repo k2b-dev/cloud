@@ -127,6 +127,20 @@ describe("Grids v2 › bases on the server", () => {
     expect(html).not.toContain("Base löschen");
   });
 
+  test("a review past its cap names more than 1,000 drafts and held ones in the settings", () => {
+    const html = render(() =>
+      createComponent(BaseSettings, {
+        base: WERKSTATT_BASE,
+        bases: SWITCHER,
+        tab: "allgemein",
+        entries: WERKSTATT_ACCESS,
+        ...settings,
+        expired: { records: 1001, held: 1001 },
+      }),
+    );
+    expect(html).toContain("Mehr als 1.000 Entwürfe · mehr als 1.000 davon gesperrt");
+  });
+
   test("the first start speaks English for an English reader", () => {
     expect(render(() => createComponent(FirstStart, {}), "en")).toContain("Create your first base");
   });

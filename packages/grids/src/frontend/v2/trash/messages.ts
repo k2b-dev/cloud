@@ -1,5 +1,8 @@
 import { i18n } from "@k2b/stdlib";
 
+/** A count of the review as the server gives it: it stops at 1,001 (`EXPIRED_COUNT_CAP` + 1), which reads "more than 1,000". */
+const counted = (count: number, more: string, locale: string) => (count > 1000 ? more : count.toLocaleString(locale));
+
 export const trashMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -55,8 +58,13 @@ export const trashMessages = i18n.define({
         "These drafts have stayed in the trash longer than their table's period requires. Only what you choose is destroyed; history entries and backups remain.",
       expiredHintRead:
         "These drafts have stayed in the trash longer than their table's period requires. Those who manage the base can destroy them.",
-      expiredCount: ({ records, held, rest }: { records: number; held: number; rest: boolean }) =>
-        `${rest ? "Still " : ""}${records} ${records === 1 ? "draft" : "drafts"}${held ? ` · ${held} held` : ""}`,
+      expiredCount: ({ records, held }: { records: number; held: number }) =>
+        `${counted(records, "More than 1,000", "en")} ${records === 1 ? "draft" : "drafts"}${held ? ` · ${counted(held, "more than 1,000", "en")} held` : ""}`,
+      expiredTabCount: ({ count }: { count: number }) => counted(count, "1,000+", "en"),
+      reviewMoved: "This page belongs to an earlier review of the base.",
+      fromStart: "Start again",
+      reloadFailed: "The list could not be reloaded. What it shows may be out of date.",
+      reloadAgain: "Reload again",
       expiredLine: ({ table, deleted, eligible }: { table: string; deleted: string; eligible: string }) =>
         `${table} · deleted ${deleted} · period reached ${eligible}`,
       expiredGone: ({ table }: { table: string }) => `${table} · destroyed`,
@@ -140,8 +148,13 @@ export const trashMessages = i18n.define({
         "Diese Entwürfe liegen länger im Papierkorb, als die Frist ihrer Tabelle verlangt. Vernichtet wird nur, was du auswählst; Einträge im Verlauf und Sicherungen bleiben.",
       expiredHintRead:
         "Diese Entwürfe liegen länger im Papierkorb, als die Frist ihrer Tabelle verlangt. Vernichten kann, wer die Base verwaltet.",
-      expiredCount: ({ records, held, rest }: { records: number; held: number; rest: boolean }) =>
-        `${rest ? "Noch " : ""}${records} ${records === 1 ? "Entwurf" : "Entwürfe"}${held ? ` · ${held} gesperrt` : ""}`,
+      expiredCount: ({ records, held }: { records: number; held: number }) =>
+        `${counted(records, "Mehr als 1.000", "de-DE")} ${records === 1 ? "Entwurf" : "Entwürfe"}${held ? ` · ${counted(held, "mehr als 1.000", "de-DE")} gesperrt` : ""}`,
+      expiredTabCount: ({ count }: { count: number }) => counted(count, "1.000+", "de-DE"),
+      reviewMoved: "Diese Seite gehört zu einer früheren Prüfung der Base.",
+      fromStart: "Von vorn",
+      reloadFailed: "Die Liste ließ sich nicht neu laden. Was sie zeigt, kann veraltet sein.",
+      reloadAgain: "Erneut laden",
       expiredLine: ({ table, deleted, eligible }: { table: string; deleted: string; eligible: string }) =>
         `${table} · gelöscht am ${deleted} · Frist seit ${eligible}`,
       expiredGone: ({ table }: { table: string }) => `${table} · vernichtet`,

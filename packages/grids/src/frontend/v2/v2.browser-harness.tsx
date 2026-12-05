@@ -77,7 +77,7 @@ render(
             params.has("failed")
               ? null
               : params.has("empty")
-                ? { ...expiredFixture(), entries: [], remaining: 0, held: 0 }
+                ? { ...expiredFixture(), entries: [], records: 0, held: 0 }
                 : params.has("viele")
                   ? manyExpiredFixture()
                   : expiredFixture()

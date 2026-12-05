@@ -30,6 +30,23 @@ describe("Grids review of expired drafts, initial HTML", () => {
     expect(html).not.toContain('data-k2-part="Loading"');
   });
 
+  test("a review past its cap names more than 1,000, and a page of an earlier review leads back to the first page", () => {
+    const capped = render(() => createComponent(ExpiredScreen, { ...props, page: { ...expiredFixture(), records: 1001, held: 1001 } }));
+    expect(capped).toContain("Mehr als 1.000 Entwürfe · mehr als 1.000 gesperrt");
+    expect(capped).toContain("1.000+");
+    const moved = render(() =>
+      createComponent(ExpiredScreen, { ...props, page: null, after: "YWx0", failure: { status: 409, code: "CONFLICT" } }),
+    );
+    expect(moved).toContain("Diese Seite gehört zu einer früheren Prüfung der Base.");
+    expect(moved).toContain(`href="/app/grids/v2/${WERKSTATT_BASE.id}/-/papierkorb/frist"`);
+    expect(moved).toContain("Von vorn");
+    // a first page that cannot be read now offers to read it again, not to start over
+    const restoring = render(() =>
+      createComponent(ExpiredScreen, { ...props, page: null, failure: { status: 409, code: "BASE_RESTORING" } }),
+    );
+    expect(restoring).not.toContain("Von vorn");
+  });
+
   test("a reader gets the list without a way to choose, and an empty review says where periods are set", () => {
     const read = render(() =>
       createComponent(ExpiredScreen, { ...props, base: { ...WERKSTATT_BASE, permission: "read" }, page: expiredFixture() }),
@@ -37,7 +54,7 @@ describe("Grids review of expired drafts, initial HTML", () => {
     expect(read).toContain("Vernichten kann, wer die Base verwaltet.");
     expect(read).not.toContain("auswählen");
     const empty = render(
-      () => createComponent(ExpiredScreen, { ...props, page: { ...expiredFixture(), entries: [], remaining: 0, held: 0 } }),
+      () => createComponent(ExpiredScreen, { ...props, page: { ...expiredFixture(), entries: [], records: 0, held: 0 } }),
       "en",
     );
     expect(empty).toContain("No draft has reached its period");

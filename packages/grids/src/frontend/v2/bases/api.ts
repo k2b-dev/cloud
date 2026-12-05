@@ -74,6 +74,12 @@ export const basesApi = {
     if (!response.ok) throw failure(response, words);
     return response.json();
   },
+  /** What the settings show of the base's retention, read again after a hold changes. */
+  retention: async (id: string, words: FailureWords) => {
+    const response = await client[":id"].retention.summary.$get({ param: { id } });
+    if (!response.ok) throw failure(response, words);
+    return response.json();
+  },
   revoke: async (id: string, accessId: string, words: FailureWords) => {
     const response = await client[":id"].access[":accessId"].$delete({ param: { id, accessId } });
     if (!response.ok) throw failure(response, words);

@@ -1,5 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { Button, Dialog, Field, Input, Notice, Select, Text, useLocale } from "@k2b/ui/v2";
+import { Button, Dialog, Field, Input, Notice, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, on, Show } from "solid-js";
 import type { Hold } from "../../../v2/retention-contracts";
 import { basesApi } from "./api";
@@ -31,18 +31,20 @@ export function SetHoldDialog(props: SetHoldDialogProps) {
   const [error, setError] = createSignal<string>();
   const [failure, setFailure] = createSignal<string>();
   const [saving, setSaving] = createSignal(false);
+  const toast = useToast();
+  // The hold's id is the opening's identity: a new opening chooses a new one, unless the last one is still on its way,
+  // which then shows again as it was (its reason, its scope, still saving), so it is never sent twice.
   let id = crypto.randomUUID();
   createEffect(
     on(
       () => props.open,
       (open) => {
-        if (!open) return;
+        if (!open || saving()) return;
         id = crypto.randomUUID();
         setReason("");
         setScope("");
         setError(undefined);
         setFailure(undefined);
-        setSaving(false);
       },
     ),
   );
@@ -63,7 +65,10 @@ export function SetHoldDialog(props: SetHoldDialogProps) {
       props.onSet(hold, table?.label);
       props.onOpenChange(false);
     } catch (thrown) {
-      setFailure(thrown instanceof Error ? thrown.message : t().holdFailed);
+      const message = thrown instanceof Error ? thrown.message : t().holdFailed;
+      // a dismissed dialog says it where the person is
+      if (props.open) setFailure(message);
+      else toast(message, { status: "bad" });
     } finally {
       setSaving(false);
     }
@@ -125,7 +130,12 @@ export function ReleaseHoldDialog(props: ReleaseHoldDialogProps) {
   const [reason, setReason] = createSignal("");
   const [error, setError] = createSignal<string>();
   const [failure, setFailure] = createSignal<string>();
-  const [saving, setSaving] = createSignal(false);
+  const toast = useToast();
+  // A release belongs to its hold, not to the dialog's opening: a late answer closes the dialog only while it still shows
+  // that hold, and a hold whose release is on its way shows as saving when its dialog opens again.
+  const [pending, setPending] = createSignal<ReadonlySet<string>>(new Set());
+  const saving = () => props.hold !== undefined && pending().has(props.hold.id);
+  const shown = (hold: NamedHold) => props.hold?.id === hold.id;
   createEffect(
     on(
       () => props.hold?.id,
@@ -133,7 +143,6 @@ export function ReleaseHoldDialog(props: ReleaseHoldDialogProps) {
         setReason("");
         setError(undefined);
         setFailure(undefined);
-        setSaving(false);
       },
     ),
   );
@@ -142,16 +151,22 @@ export function ReleaseHoldDialog(props: ReleaseHoldDialogProps) {
     if (saving() || !hold) return;
     const text = reason().trim();
     if (!text) return setError(t().releaseReasonMissing);
-    setSaving(true);
+    setPending((ids) => new Set(ids).add(hold.id));
     setFailure(undefined);
     try {
       await basesApi.releaseHold(props.baseId, hold.id, text, { failed: t().releaseFailed, needsManage: t().needsManage });
       props.onReleased(hold);
-      props.onClose();
+      if (shown(hold)) props.onClose();
     } catch (thrown) {
-      setFailure(thrown instanceof Error ? thrown.message : t().releaseFailed);
+      const message = thrown instanceof Error ? thrown.message : t().releaseFailed;
+      if (shown(hold)) setFailure(message);
+      else toast(message, { status: "bad" });
     } finally {
-      setSaving(false);
+      setPending((ids) => {
+        const next = new Set(ids);
+        next.delete(hold.id);
+        return next;
+      });
     }
   };
   return (

@@ -67,6 +67,7 @@ export const expiredPage = ssr<AuthContext>(async (c) => {
         base={base.data}
         bases={bases}
         page={page.ok ? page.data : null}
+        failure={page.ok ? undefined : { status: page.error.status, code: page.error.code }}
         after={after}
         now={new Date().toISOString()}
         timeZone={getDateConfig(c).timeZone ?? "UTC"}

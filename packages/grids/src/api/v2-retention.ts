@@ -11,8 +11,9 @@ import {
   HoldSchema,
   ReleaseHoldInputSchema,
   ReviewedRecordSchema,
+  SettingsRetentionSchema,
 } from "../v2/retention-contracts";
-import { destroyReviewedRecords, listExpiredRecords } from "../v2/retention-review";
+import { destroyReviewedRecords, listExpiredRecords, readSettingsRetention } from "../v2/retention-review";
 import { v } from "./validator";
 
 const Id = z.object({ id: z.string().uuid() });
@@ -66,6 +67,15 @@ const v2RetentionApi = new Hono<AuthContext>()
       const { id, holdId } = c.req.valid("param");
       return respond(c, await releaseHold(id, holdId, c.req.valid("json"), caller(c)));
     },
+  )
+  .get(
+    "/summary",
+    info(
+      "What a base keeps and what holds it, and the count of its drafts past their period (Read), as its settings show them",
+      SettingsRetentionSchema,
+    ),
+    v("param", Id),
+    async (c) => respond(c, await readSettingsRetention(c.req.valid("param").id, caller(c))),
   )
   .get(
     "/records",

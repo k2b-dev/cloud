@@ -8,8 +8,10 @@ import { titleSql } from "../engine/page";
 import { GridsDbError } from "../engine/store";
 import { activeTableIdentities } from "../engine/table-lifetimes";
 import { type BaseCaller, basePermission } from "./access";
+import { getBase, type V2Base } from "./bases";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { purgeRecord } from "./records";
+import { retentionSummary } from "./retention";
 import {
   type DestroyRecordsInput,
   DestroyRecordsInputSchema,
@@ -19,6 +21,7 @@ import {
   type RetentionPageInput,
   RetentionPageInputSchema,
   RetentionTableSchema,
+  type SettingsRetention,
 } from "./retention-contracts";
 
 const DAY_MS = 86_400_000;
@@ -212,4 +215,20 @@ export async function destroyReviewedRecords(baseId: string, input: DestroyRecor
     entries.push({ ...item, result: result.ok ? { ok: true as const } : { ok: false as const, error: result.error } });
   }
   return ok({ entries });
+}
+
+/**
+ * What a base's settings show of its retention: its summary and the count of its review, read side by side. The page
+ * reads them with the base it already holds; after a hold changes, the settings read them again through the API.
+ */
+export async function settingsRetention(base: V2Base, caller: BaseCaller): Promise<SettingsRetention> {
+  const [summary, expired] = await Promise.all([retentionSummary(base, caller), listExpiredRecords(base.id, { limit: 1 }, caller)]);
+  return { summary, expired: expired.ok ? { records: expired.data.records, held: expired.data.held } : null };
+}
+
+/** `settingsRetention` by the base's id, for the API: who cannot read the base gets its 404. */
+export async function readSettingsRetention(baseId: string, caller: BaseCaller): Promise<Result<SettingsRetention>> {
+  const base = await getBase(baseId, caller, { activity: false });
+  if (!base.ok) return base;
+  return ok(await settingsRetention(base.data, caller));
 }

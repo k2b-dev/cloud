@@ -51,6 +51,17 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const [entries, setEntries] = createSignal(props.entries);
   // what the base keeps, as the server read it; a hold set or released here changes it in place
   const [retention, setRetention] = createSignal(props.retention);
+  const [expired, setExpired] = createSignal(props.expired);
+  // After a hold changes, the summary and the review's count are read again in one read: which drafts a hold keeps is the
+  // server's to say. Until the answer, the list shows the change; a count that cannot be read says so.
+  const reread = () =>
+    basesApi.retention(stored().id, words()).then(
+      (facts) => {
+        if (facts.summary) setRetention(facts.summary);
+        setExpired(facts.expired);
+      },
+      () => setExpired(null),
+    );
   const [setting, setSetting] = createSignal(false);
   const [releasing, setReleasing] = createSignal<NamedHold>();
   /** A restore or schema change the page could not take a fresh read for: it says so and offers the reload. */
@@ -157,7 +168,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
               onChange={change}
               storage={props.storage}
               retention={retention()}
-              expired={props.expired}
+              expired={expired()}
               reviewHref={v2Paths.expired(stored().id)}
               now={props.now}
               timeZone={props.timeZone}
@@ -184,6 +195,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
                   },
               );
               toast(t().holdSet({ reason: hold.reason }), { status: "ok" });
+              void reread();
             }}
           />
           <ReleaseHoldDialog
@@ -193,6 +205,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
             onReleased={(hold) => {
               setRetention((facts) => facts && { ...facts, holds: facts.holds.filter((entry) => entry.id !== hold.id) });
               toast(t().released({ reason: hold.reason }), { status: "ok" });
+              void reread();
             }}
           />
         </Show>

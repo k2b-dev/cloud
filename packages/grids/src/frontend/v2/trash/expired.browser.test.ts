@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import { WERKSTATT_BASE } from "../_fixtures/bases";
-import { expiredFixture } from "../_fixtures/expired";
+import { expiredFixture, manyExpiredFixture } from "../_fixtures/expired";
 import {
   axeViolations,
   buildV2Browser,
@@ -205,6 +205,70 @@ describe("Grids v2 › Frist erreicht", () => {
       // a page further on keeps the base's review: the next page's address
       expect(await tab.getByRole("link", { name: "Nächste Seite" }).getAttribute("href")).toBe(`${REVIEW}?after=bmV4dA`);
       expect(await tab.getByText("64 Entwürfe").count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a retry sends at most 20 stopped drafts, the first in the list; the rest stay stopped for the next one", async () => {
+    const { context, tab, errors } = await openV2(wide, `${REVIEW}?viele`);
+    try {
+      const sent = await destroyRoute(tab, (_recordId, round) => (round <= 2 ? refused("PURGE_GUARD_UNAVAILABLE", 503) : { ok: true }));
+      const bar = tab.getByRole("toolbar", { name: "Auswahl" });
+      const destroy = async () => {
+        await bar.getByRole("button", { name: "Vernichten" }).click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Vernichten" }).click();
+      };
+      // 21 stopped: the first 20, then one more
+      await tab.getByRole("checkbox", { name: "Erste 20 auswählen" }).click();
+      await destroy();
+      await tab.getByText("20 abgebrochen", { exact: true }).waitFor();
+      await pick(tab, "Entwurf 21");
+      await destroy();
+      await tab.getByText("21 abgebrochen", { exact: true }).waitFor();
+      await tab.getByRole("button", { name: "20 erneut versuchen" }).click();
+      await tab.getByText("20 vernichtet, 1 abgebrochen").waitFor();
+      expect(sent.map((round) => round.items.length)).toEqual([20, 1, 20]);
+      const page = manyExpiredFixture();
+      expect(sent[2]!.items.map((item) => item.recordId)).toEqual(page.entries.slice(0, 20).map((entry) => entry.recordId));
+      await tab.getByRole("button", { name: "1 erneut versuchen" }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a reload that fails keeps the outcomes and says so; once it reads, the list starts afresh", async () => {
+    const { context, tab, errors } = await openV2(wide, REVIEW);
+    try {
+      let reads = 0;
+      await tab.route(`${origin}/api/grids/v2/bases/**`, (route) => {
+        const request = route.request();
+        if (new URL(request.url()).pathname === DESTROY) {
+          const body = request.postDataJSON() as Sent;
+          return route.fulfill({ json: { entries: body.items.map((item) => ({ ...item, result: { ok: true } })) } });
+        }
+        reads += 1;
+        return reads === 1
+          ? route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "Try again." } })
+          : route.fulfill({ json: expiredFixture() });
+      });
+      await pick(tab, "Angebot · Küche Lindqvist");
+      await tab.getByRole("toolbar", { name: "Auswahl" }).getByRole("button", { name: "Vernichten" }).click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Vernichten" }).click();
+      await tab.getByText("1 vernichtet", { exact: true }).waitFor();
+      await tab.getByRole("button", { name: "Liste neu laden" }).click();
+      await tab.getByText("Die Liste ließ sich nicht neu laden. Was sie zeigt, kann veraltet sein.").waitFor();
+      // the destroyed draft stays struck through and cannot be chosen again
+      const list = tab.locator('[data-k2-part="List"][aria-label="Frist erreicht"]');
+      expect(await list.locator("s").allInnerTexts()).toEqual(["Angebot · Küche Lindqvist"]);
+      expect(await tab.getByRole("checkbox", { name: "Angebot · Küche Lindqvist" }).getAttribute("aria-disabled")).toBe("true");
+      await tab.getByRole("button", { name: "Erneut laden" }).click();
+      await tab.getByText("Die Liste ließ sich nicht neu laden.", { exact: false }).waitFor({ state: "detached" });
+      await tab.getByText("1 vernichtet", { exact: true }).waitFor({ state: "detached" });
+      expect(await list.locator("s").count()).toBe(0);
+      expect(reads).toBe(2);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

@@ -33,8 +33,9 @@ import { trashMessages } from "./messages";
 export type ExpiredScreenProps = {
   base: BaseView;
   bases: BaseLink[];
-  /** The page the server read; `null` while the review could not be read. */
+  /** The page the server read; `null` while the review could not be read, with why (`failure`). */
   page: ExpiredView | null;
+  failure?: { status: number; code: string };
   after?: string;
   /** The moment the server rendered and the viewer's time zone: a day of this year leaves its year out. */
   now: string;
@@ -64,7 +65,15 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
   const [anchor, setAnchor] = createSignal<string>();
   const [outcomes, setOutcomes] = createSignal<ReadonlyMap<string, Outcome>>(new Map());
   const [sending, setSending] = createSignal(false);
+  const [reloadFailed, setReloadFailed] = createSignal(false);
   const entries = () => review.data()?.entries ?? [];
+  /** Why the review could not be read: the last read's answer, else the server's. */
+  const failure = () => {
+    const error = review.error();
+    return error instanceof TrashError ? { status: error.status, code: error.code } : error ? undefined : props.failure;
+  };
+  // a page of an earlier review (the base changed since its cursor): only the first page reads again
+  const moved = () => !!props.after && failure()?.status === 409 && failure()?.code !== "BASE_RESTORING";
 
   const yearOf = (at: string) => new Intl.DateTimeFormat("en", { year: "numeric", timeZone: props.timeZone }).format(new Date(at));
   // a day of this year as the mockup writes it ("02.12."), any other with its year
@@ -127,7 +136,7 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
       // one sentence; the toast's action reloads the list
       toast(changed ? t().reviewChanged : t().destroyFailed, {
         status: "bad",
-        action: { label: t().reloadList, onClick: reload },
+        action: { label: t().reloadList, onClick: () => void reload() },
       });
     } finally {
       setSending(false);
@@ -144,11 +153,14 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
     });
     if (yes) await send(keys);
   };
-  const reload = () => {
+  // The outcomes stay until the list is read again: a reload that fails keeps the destroyed rows unchoosable and says so.
+  const reload = async () => {
+    setReloadFailed(false);
+    setEnabled(true);
+    await review.refresh();
+    if (review.error()) return setReloadFailed(true);
     setOutcomes(new Map());
     setChosen(new Set<string>());
-    setEnabled(true);
-    void review.refresh();
   };
 
   /** What became of a draft that stayed, in a word and what to do next where there is something. */
@@ -185,7 +197,12 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
 
   const tabs = () => [
     { label: t().drafts, href: v2Paths.trash(props.base.id) },
-    { label: t().expired, href: v2Paths.expired(props.base.id), current: true, count: review.data()?.remaining || undefined },
+    {
+      label: t().expired,
+      href: v2Paths.expired(props.base.id),
+      current: true,
+      count: review.data()?.records ? t().expiredTabCount({ count: review.data()?.records ?? 0 }) : undefined,
+    },
     { label: t().bases, href: v2Paths.trashBases(undefined, props.base.id) },
   ];
 
@@ -207,11 +224,7 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                   />
                 </Show>
               }
-              end={
-                <Text type="meta">
-                  {t().expiredCount({ records: review.data()?.remaining ?? 0, held: review.data()?.held ?? 0, rest: !!props.after })}
-                </Text>
-              }
+              end={<Text type="meta">{t().expiredCount({ records: review.data()?.records ?? 0, held: review.data()?.held ?? 0 })}</Text>}
             />
           </Show>
         }
@@ -221,6 +234,10 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
           fallback={
             review.loading() || review.refreshing() ? (
               <Loading rows={3} lines={2} lead="mark" />
+            ) : moved() ? (
+              <Notice tone="warn" actions={[{ label: t().fromStart, href: v2Paths.expired(props.base.id) }]}>
+                {t().reviewMoved}
+              </Notice>
             ) : (
               <Failed
                 text={t().expiredFailed}
@@ -245,6 +262,11 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                 />
               }
             >
+              <Show when={reloadFailed()}>
+                <Notice tone="bad" actions={[{ label: t().reloadAgain, onClick: () => void reload() }]}>
+                  {t().reloadFailed}
+                </Notice>
+              </Show>
               <Show
                 when={outcomes().size}
                 fallback={
@@ -259,10 +281,14 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                   actions={
                     tally().stopped
                       ? [
-                          { label: t().reloadList, onClick: reload },
-                          { label: t().retryStopped({ count: tally().stopped }), onClick: () => void send(stoppedKeys()) },
+                          { label: t().reloadList, onClick: () => void reload() },
+                          // at most 20 at a time, the first in the list; the rest stay stopped for the next attempt
+                          {
+                            label: t().retryStopped({ count: Math.min(tally().stopped, DESTROY_AT_ONCE) }),
+                            onClick: () => void send(stoppedKeys().slice(0, DESTROY_AT_ONCE)),
+                          },
                         ]
-                      : [{ label: t().reloadList, onClick: reload }]
+                      : [{ label: t().reloadList, onClick: () => void reload() }]
                   }
                 >
                   {[tally().refused ? t().outcomeRefused : "", tally().stopped ? t().outcomeStopped : ""].filter(Boolean).join(" ")}

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
-import { EMPTY_BASE, WERKSTATT_ACCESS, WERKSTATT_BASE } from "../_fixtures/bases";
+import { EMPTY_BASE, WERKSTATT_ACCESS, WERKSTATT_BASE, WERKSTATT_RETENTION } from "../_fixtures/bases";
 import {
   axeViolations,
   buildV2Browser,
@@ -330,23 +330,37 @@ describe("Grids v2 › bases", () => {
   }, 60_000);
 
   test("a hold is set with its reason for one table, and released with a reason; each is sent once and shown in place", async () => {
+    const lindqvist = { id: "88888888-8888-4888-8888-888888888888", reason: "Rechtsstreit Lindqvist", table: "Kunden" };
+    // what the server says after each change: which drafts a hold keeps is its to count
+    const reread = [
+      { holds: [...WERKSTATT_RETENTION.holds, { ...lindqvist, since: "2026-12-05T09:00:00.000Z", by: "Anna Roth" }], held: 4 },
+      { holds: [{ ...lindqvist, since: "2026-12-05T09:00:00.000Z", by: "Anna Roth" }], held: 2 },
+    ];
     for (const width of [wide, phone]) {
       const { context, tab, errors } = await openV2(width, SETTINGS);
       try {
+        let reads = 0;
         const calls = await api(tab, (call) =>
-          call.method === "POST"
+          call.method === "GET"
             ? {
                 json: {
-                  ...(call.body as object),
-                  baseId: WERKSTATT_BASE.id,
-                  createdAt: "2026-12-05T09:00:00.000Z",
-                  createdBy: "account:anna",
-                  releasedAt: null,
-                  releasedBy: null,
-                  releaseReason: null,
+                  summary: { ...WERKSTATT_RETENTION, holds: reread[reads]!.holds },
+                  expired: { records: 10, held: reread[reads++]!.held },
                 },
               }
-            : { json: { released: true } },
+            : call.method === "POST"
+              ? {
+                  json: {
+                    ...(call.body as object),
+                    baseId: WERKSTATT_BASE.id,
+                    createdAt: "2026-12-05T09:00:00.000Z",
+                    createdBy: "account:anna",
+                    releasedAt: null,
+                    releasedBy: null,
+                    releaseReason: null,
+                  },
+                }
+              : { json: { released: true } },
         );
         await tab.getByRole("button", { name: "Sperre setzen" }).click();
         const dialog = tab.getByRole("dialog", { name: "Sperre setzen" });
@@ -359,8 +373,12 @@ describe("Grids v2 › bases", () => {
         await tab.getByRole("option", { name: "Kunden" }).click();
         await dialog.getByRole("button", { name: "Sperre setzen" }).click();
         await dialog.waitFor({ state: "detached" });
+        const row = tab.locator(".bs-row").filter({ hasText: "Frist erreicht" });
+        // the count follows the change, read once again with the summary
+        await row.getByText("10 Entwürfe · 4 davon gesperrt").waitFor();
         expect(calls.map(({ method, path }) => ({ method, path }))).toEqual([
           { method: "POST", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/holds` },
+          { method: "GET", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/summary` },
         ]);
         const sent = calls[0]!.body as { id: string; scope: unknown; reason: string };
         expect(sent.id).toMatch(/^[0-9a-f-]{36}$/);
@@ -370,7 +388,7 @@ describe("Grids v2 › bases", () => {
           scope: { type: "table", table: "kunden", tableId: "a2222222-2222-4222-8222-222222222222" },
         });
         const holds = tab.locator(".bs-holds");
-        await holds.getByText("Rechtsstreit Lindqvist · Kunden · seit 05.12. von dir").waitFor();
+        await holds.getByText("Rechtsstreit Lindqvist · Kunden · seit 05.12. von Anna Roth").waitFor();
 
         // the release names its hold and needs a reason, which the history keeps
         await holds.getByRole("button", { name: "Aufheben Betriebsprüfung 2026" }).click();
@@ -380,12 +398,14 @@ describe("Grids v2 › bases", () => {
         await release.getByRole("textbox", { name: "Grund" }).fill("Prüfung abgeschlossen");
         await release.getByRole("button", { name: "Aufheben" }).click();
         await release.waitFor({ state: "detached" });
-        expect(calls.slice(1)).toEqual([
+        await row.getByText("10 Entwürfe · 2 davon gesperrt").waitFor();
+        expect(calls.slice(2)).toEqual([
           {
             method: "DELETE",
             path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/holds/77777777-7777-4777-8777-777777777777`,
             body: { reason: "Prüfung abgeschlossen" },
           },
+          { method: "GET", path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/retention/summary`, body: null },
         ]);
         await holds.getByText("Betriebsprüfung 2026").waitFor({ state: "detached" });
         await expectClean(tab);
@@ -395,6 +415,80 @@ describe("Grids v2 › bases", () => {
       }
     }
   }, 90_000);
+
+  test("a late release answers for its own hold: it never closes the dialog opened after it, and its hold stays saving", async () => {
+    const { context, tab, errors } = await openV2(wide, SETTINGS);
+    try {
+      const second = {
+        id: "88888888-8888-4888-8888-888888888888",
+        reason: "Rechtsstreit Lindqvist",
+        since: "2026-12-05T09:00:00.000Z",
+        by: "Anna Roth",
+      };
+      let reads = 0;
+      let answer!: () => void;
+      const late = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await tab.route(`${origin}/api/grids/v2/bases**`, async (route) => {
+        const method = route.request().method();
+        if (method === "DELETE") await late;
+        return route.fulfill({
+          json:
+            method === "GET"
+              ? // after the set both holds stand; after A's release only B
+                {
+                  summary: { ...WERKSTATT_RETENTION, holds: reads++ ? [second] : [...WERKSTATT_RETENTION.holds, second] },
+                  expired: { records: 10, held: 2 },
+                }
+              : method === "DELETE"
+                ? { released: true }
+                : {
+                    ...(route.request().postDataJSON() as object),
+                    id: second.id,
+                    baseId: WERKSTATT_BASE.id,
+                    createdAt: second.since,
+                    createdBy: "account:anna",
+                    releasedAt: null,
+                    releasedBy: null,
+                    releaseReason: null,
+                  },
+        });
+      });
+      // a second hold to open after the first one's release
+      await tab.getByRole("button", { name: "Sperre setzen" }).click();
+      const set = tab.getByRole("dialog", { name: "Sperre setzen" });
+      await set.getByRole("textbox", { name: "Grund" }).fill(second.reason);
+      await set.getByRole("button", { name: "Sperre setzen" }).click();
+      await set.waitFor({ state: "detached" });
+      const holds = tab.locator(".bs-holds");
+      // A is sent and on its way; the person closes its dialog and opens B's
+      await holds.getByRole("button", { name: "Aufheben Betriebsprüfung 2026" }).click();
+      const a = tab.getByRole("dialog", { name: "„Betriebsprüfung 2026“ aufheben?" });
+      await a.getByRole("textbox", { name: "Grund" }).fill("Prüfung abgeschlossen");
+      await a.getByRole("button", { name: "Aufheben" }).click();
+      await a.getByRole("button", { name: "Abbrechen" }).click();
+      await a.waitFor({ state: "detached" });
+      // A's dialog opened again shows its release still on its way
+      await holds.getByRole("button", { name: "Aufheben Betriebsprüfung 2026" }).click();
+      expect(await a.getByRole("button", { name: "Aufheben" }).getAttribute("aria-busy")).toBe("true");
+      await a.getByRole("button", { name: "Abbrechen" }).click();
+      await a.waitFor({ state: "detached" });
+      await holds.getByRole("button", { name: "Aufheben Rechtsstreit Lindqvist" }).click();
+      const b = tab.getByRole("dialog", { name: "„Rechtsstreit Lindqvist“ aufheben?" });
+      await b.getByRole("textbox", { name: "Grund" }).fill("Vergleich geschlossen");
+      answer();
+      await holds.getByText("Betriebsprüfung 2026").waitFor({ state: "detached" });
+      await tab.getByText("„Betriebsprüfung 2026“ ist aufgehoben.").waitFor();
+      // B stays open with what was typed, and can be sent
+      await b.waitFor({ state: "visible" });
+      expect(await b.getByRole("textbox", { name: "Grund" }).inputValue()).toBe("Vergleich geschlossen");
+      expect(await b.getByRole("button", { name: "Aufheben" }).getAttribute("aria-busy")).not.toBe("true");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   test("a hold that cannot be set says why in its dialog and keeps what was typed", async () => {
     const { context, tab, errors } = await openV2(wide, SETTINGS);

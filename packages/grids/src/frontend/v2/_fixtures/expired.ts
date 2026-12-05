@@ -23,7 +23,7 @@ const DRAFTS: [string, keyof typeof TABLES, string, string, boolean][] = [
 
 export const expiredFixture = (): ExpiredView => ({
   generation: 4,
-  remaining: DRAFTS.length,
+  records: DRAFTS.length,
   held: DRAFTS.filter((draft) => draft[4]).length,
   next: null,
   entries: DRAFTS.map(
@@ -51,5 +51,5 @@ export const manyExpiredFixture = (): ExpiredView => {
     title: `Entwurf ${index + 1}`,
     held: false,
   }));
-  return { ...page, entries, remaining: 64, held: 0, next: "bmV4dA" };
+  return { ...page, entries, records: 64, held: 0, next: "bmV4dA" };
 };

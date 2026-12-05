@@ -89,6 +89,7 @@ permission-aware services that SSR and CLI code can call directly.
 | `POST /holds` | Manage: create a hold with `{ id, scope, reason }`. |
 | `DELETE /holds/:holdId` | Manage: release it with the JSON body `{ reason }`. |
 | `GET /records` | Read: review expired draft records across the base. |
+| `GET /summary` | Read: the base's periods and active holds, with the review's `records` and `held` counts, as its settings show them. |
 | `POST /destroy` | Manage: remove a reviewed selection from trash. |
 
 Manage on the base permits setting and releasing holds; Cloud administrator
