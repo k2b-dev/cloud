@@ -42,7 +42,6 @@ export const v2Paths = {
   /** A table's configuration; the fields tab may name the field whose editor is open. */
   config: (base: string, table: string, tab: ConfigTab = "felder", field?: string) =>
     `${GRIDS_V2_BASE}/${base}/${table}/konfiguration${tab === "felder" ? "" : `/${tab}`}${field ? `?field=${encodeURIComponent(field)}` : ""}`,
-  page: (base: string, page: string) => `${GRIDS_V2_BASE}/${base}/seiten/${page}`,
   /**
    * A base's Code, "Automationen" in the sidebar (mockup cloud-dev/code-ueberall v4). Under `-` like the SQL console:
    * a table's address is its name, so a table "automationen" keeps its own.
