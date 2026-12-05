@@ -31,7 +31,7 @@ export const summarize = (samples: Sample[]): Metrics => ({
 /** Observed release high-water mark plus its measured range; no fixed latency or percentage allowance. */
 export const latencyLimit = (values: number[]): number => Math.max(...values) + Math.max(...values) - Math.min(...values);
 
-export const compare = (release: Round[], candidate: Round[]) => {
+export const compare = (release: Round[], candidate: Round[], deadlineMs = Number.POSITIVE_INFINITY) => {
   if (release.length !== 5 || candidate.length !== 5) throw new Error("Comparison requires five complete release/main pairs");
   const failures: string[] = [];
   const phases = PHASES.map((phase) => {
@@ -43,7 +43,7 @@ export const compare = (release: Round[], candidate: Round[]) => {
     const limits = {
       p50: latencyLimit(baseline.map((metrics) => metrics.p50)),
       p95: latencyLimit(baseline.map((metrics) => metrics.p95)),
-      errors: Math.max(...baseline.map((metrics) => metrics.errors)),
+      errors: latencyLimit(baseline.map((metrics) => metrics.errors)),
     };
     const observed = {
       p50: percentile(
@@ -58,7 +58,7 @@ export const compare = (release: Round[], candidate: Round[]) => {
     };
     for (const metric of ["p50", "p95", "errors"] as const)
       if (observed[metric] > limits[metric]) failures.push(`${phase}.${metric}: ${observed[metric]} > release-derived ${limits[metric]}`);
-    return { phase, limits, observed };
+    return { phase, limits, observed, p95Interpretation: limits.p95 >= deadlineMs ? "uninformative (client deadline)" : "measured" };
   });
   return { phases, failures };
 };

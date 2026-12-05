@@ -37,7 +37,7 @@ test("every additional failed request fails against an error-free release, inclu
   expect(compare(baseline, candidate).failures).toEqual(["swap.errors: 1 > release-derived 0"]);
 });
 
-test("a release that already fails establishes the observed error high-water mark, not a null-loss claim", () => {
+test("a failing release's error allowance includes its measured variation", () => {
   const release = [0, 1, 0, 2, 0].map((errors) => round(10, errors));
   expect(
     compare(
@@ -48,9 +48,21 @@ test("a release that already fails establishes the observed error high-water mar
   expect(
     compare(
       release,
-      Array.from({ length: 5 }, () => round(10, 3)),
+      Array.from({ length: 5 }, () => round(10, 5)),
     ).failures,
   ).toHaveLength(3);
+});
+
+test("nonzero release error variation does not turn a null comparison red", () => {
+  const release = [22, 41, 30, 35, 27].map((errors) => round(10, errors));
+  const candidate = [25, 44, 32, 38, 29].map((errors) => round(10, errors));
+  expect(compare(release, candidate).failures).toEqual([]);
+  expect(compare(release, candidate).phases[0]?.limits.errors).toBe(60);
+});
+
+test("a timeout-dominated swap p95 is explicitly uninformative", () => {
+  const release = Array.from({ length: 5 }, () => round(2_000, 30));
+  expect(compare(release, release, 2_000).phases[2]?.p95Interpretation).toBe("uninformative (client deadline)");
 });
 
 test("timeouts remain in latency percentiles and non-200 responses count as failures", () => {

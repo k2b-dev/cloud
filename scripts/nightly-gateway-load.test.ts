@@ -6,7 +6,7 @@ const step = z.object({
   run: z.string().optional(),
   uses: z.string().optional(),
   if: z.string().optional(),
-  with: z.record(z.string(), z.string()).optional(),
+  with: z.record(z.string(), z.union([z.string(), z.boolean()])).optional(),
 });
 test("the nightly comparison has explicit test targets and retains failed measurements before cleanup", () => {
   const workflow = z
@@ -31,7 +31,8 @@ test("the nightly comparison has explicit test targets and retains failed measur
   expect(job.steps[run]?.run).toContain("--no-env-file");
   expect(upload).toBeGreaterThan(run);
   expect(job.steps[upload]?.if).toBe("always()");
-  expect(job.steps[upload]?.with?.path).toBe("gateway-load-report.json");
+  expect(job.steps[upload]?.with?.path).toBe(".local/gateway-load-report.json");
+  expect(job.steps[upload]?.with?.["include-hidden-files"]).toBe(true);
   expect(cleanup).toBeGreaterThan(upload);
   expect(job.steps[cleanup]?.if).toBe("always()");
 });

@@ -1992,8 +1992,10 @@ replica B is replica A.
 The nightly `gateway-load` job compares the latest Cloud release recorded in
 `.release-please-manifest.json` with the exact main commit selected by the
 workflow. It pulls immutable `vX.Y.Z` and `sha-<12>` gateway and Core images
-and records their resolved image identities in `gateway-load-report.json`.
-Missing images fail the job; it never substitutes an older main image.
+and records their resolved image identities in `.local/gateway-load-report.json`.
+Image pulls have five attempts with five- to twenty-second backoffs and a
+one-minute limit per attempt. An unavailable image then fails clearly; the
+job never substitutes an older main image.
 
 Five pairs run in alternating order against separate, disposable stacks.
 Each round sends 80 requests to Core's login page through the gateway with one
@@ -2007,10 +2009,12 @@ for every phase and round, including failed requests in latency measurements.
 
 Each phase derives its latency limit from the five release controls:
 `maximum + (maximum - minimum)`. Main's median round p50 and p95 must stay
-within those limits. Its worst round's failed request count must not exceed
-the release's worst round. An error-free release therefore permits no new
+within those limits. The same formula defines the failed-request limit,
+compared with main's worst round. An error-free release therefore permits no new
 errors; an already failing release does not establish a zero-loss guarantee.
-The JSON artifact includes the controls, resulting limits and comparison,
+The JSON artifact includes the controls, resulting limits, total and round
+durations, and comparison. A swap p95 limit at or above the client deadline is
+marked uninformative because timeouts dominate it. The artifact is retained
 also when the comparison fails. This is a fixed-profile regression test, not
 a capacity certification or a guarantee for every update.
 

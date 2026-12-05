@@ -18,7 +18,7 @@ export const COMPARISON_TIMEOUT_MS = 25 * 60_000;
 const CLEANUP_BUDGET_MS = 3 * 60_000;
 const MAX_PENDING = Math.ceil(PROFILE.deadlineMs / PROFILE.intervalMs);
 const ROOT = resolve(import.meta.dir, "..");
-const REPORT = join(ROOT, "gateway-load-report.json");
+const REPORT = join(ROOT, ".local", "gateway-load-report.json");
 const INFRA_IMAGES = {
   postgres: "ghcr.io/k2b-dev/mirror/postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24",
   valkey: "ghcr.io/k2b-dev/mirror/valkey/valkey:8-alpine@sha256:081c2f5cb575efc901aa80ff9cdbd1ec6a301682fd35e1ebb4b0990a4a4a8507",
@@ -37,6 +37,7 @@ export const imageTags = (version: unknown, sha: string | undefined) => {
 };
 
 export const runComparison = async () => {
+  const began = performance.now();
   check(loadavg()[0]! < 32, "Load is at least 32; no load experiment started");
   const manifest: unknown = await Bun.file(join(ROOT, ".release-please-manifest.json")).json();
   check(manifest && typeof manifest === "object" && "." in manifest, "Missing Cloud release manifest");
@@ -59,10 +60,14 @@ export const runComparison = async () => {
     images: Record<string, string>;
     release: Round[];
     candidate: Round[];
+    timing: { totalMs: number; rounds: { label: "release" | "candidate"; round: number; ms: number }[] };
     comparison?: ReturnType<typeof compare>;
     failure?: string;
-  } = { profile: PROFILE, tags, images: {}, release: [], candidate: [] };
-  const save = () => writeFile(REPORT, `${JSON.stringify(report, null, 2)}\n`);
+  } = { profile: PROFILE, tags, images: {}, release: [], candidate: [], timing: { totalMs: 0, rounds: [] } };
+  const save = () => {
+    report.timing.totalMs = performance.now() - began;
+    return writeFile(REPORT, `${JSON.stringify(report, null, 2)}\n`);
+  };
 
   const docker = async (args: string[], timeoutMs = 60_000, cleanup = false): Promise<string> => {
     if (!cleanup) controller.signal.throwIfAborted();
@@ -80,11 +85,25 @@ export const runComparison = async () => {
       const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
       if (!cleanup) controller.signal.throwIfAborted();
       check(code === 0, `docker ${args[0]} failed (${code}): ${err.slice(-4_000)}`);
-      return out.trim();
+      return (args[0] === "logs" ? out + err : out).trim();
     } finally {
       clearTimeout(timer);
       controller.signal.removeEventListener("abort", abort);
       children.delete(child);
+    }
+  };
+  const pullImage = async (image: string) => {
+    // Same five attempts and backoff as pull-images.sh; every attempt has its own one-minute bound.
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      try {
+        await docker(["pull", image], 60_000);
+        return;
+      } catch {
+        controller.signal.throwIfAborted();
+        check(attempt < 5, `Exact Cloud image ${image} unavailable after five bounded pull attempts; no other image substituted`);
+        console.warn(`Cloud image pull attempt ${attempt} failed; waiting for the same immutable image`);
+        await Bun.sleep(attempt * 5_000);
+      }
     }
   };
   const start = async (name: string, network: string, args: string[]) => {
@@ -293,7 +312,7 @@ export const runComparison = async () => {
     for (const label of ["release", "candidate"] as const)
       for (const app of ["core", "gateway"]) {
         const image = `ghcr.io/k2b-dev/cloud-${app}:${tags[label]}`;
-        await docker(["pull", image], 240_000);
+        await pullImage(image);
         report.images[`${label}.${app}`] = await docker(["image", "inspect", "--format", '{{.Id}} {{join .RepoDigests ","}}', image]);
       }
     await save();
@@ -302,13 +321,16 @@ export const runComparison = async () => {
     for (let index = 0; index < PROFILE.rounds; index++) {
       // Reverse order on alternate pairs to expose drift instead of always favoring the second stack.
       for (const label of index % 2 === 0 ? (["release", "candidate"] as const) : (["candidate", "release"] as const)) {
+        const roundBegan = performance.now();
         const round = await (label === "release" ? release : candidate).round();
+        const ms = performance.now() - roundBegan;
+        report.timing.rounds.push({ label, round: index + 1, ms });
         report[label].push(round);
         await save();
-        console.log(JSON.stringify({ label, round: index + 1, metrics: round }));
+        console.log(JSON.stringify({ label, round: index + 1, ms, metrics: round }));
       }
     }
-    report.comparison = compare(report.release, report.candidate);
+    report.comparison = compare(report.release, report.candidate, PROFILE.deadlineMs);
     console.log(JSON.stringify(report.comparison));
     check(report.comparison.failures.length === 0, report.comparison.failures.join("; "));
   } catch (error) {
