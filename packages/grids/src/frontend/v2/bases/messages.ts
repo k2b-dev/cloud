@@ -35,6 +35,24 @@ export const basesMessages = i18n.define({
       recentlyChanged: "Recently changed",
       codeAccount: "Code",
       machine: "Machine account",
+      // what waits in a table that finalises: "3 Rechnungen are not finalised yet, the oldest since Fri, 27/11."
+      unfinalised: ({ records, table, noun, since }: { records: number; table: string; noun: string; since: string }) =>
+        records > 1
+          ? `${records} ${table} are not finalised yet, the oldest since ${since}.`
+          : noun
+            ? `1 ${noun} has been waiting to be finalised since ${since}.`
+            : `1 record in ${table} has been waiting to be finalised since ${since}.`,
+      unfinalisedShort: ({ records, table, noun }: { records: number; table: string; noun: string }) =>
+        records > 1
+          ? `${records} ${table} not finalised yet.`
+          : noun
+            ? `1 ${noun} not finalised yet.`
+            : `1 record in ${table} not finalised yet.`,
+      look: "View",
+      toTrash: "Move to trash",
+      withAssistant: ({ name }: { name: string }) => `Page or automation with ${name}`,
+      // the account the code runs as, by the platform's name for it ("Code of Werkstatt")
+      assistantHint: ({ name, base }: { name: string; base: string }) => `${name} writes the base's code. It runs as “Code of ${base}”.`,
       // "Anna changed record 4": the words before and after the record
       beforeRecord: ({ op }: { op: "insert" | "update" | "delete" }) => ({ insert: "created", update: "changed", delete: "deleted" })[op],
       afterRecord: (_: { op: "insert" | "update" | "delete" }) => "",
@@ -117,6 +135,24 @@ export const basesMessages = i18n.define({
       recentlyChanged: "Zuletzt geändert",
       codeAccount: "Code",
       machine: "Dienstkonto",
+      // „3 Rechnungen sind noch nicht finalisiert, die älteste seit Fr., 27.11.“: the day ends the sentence with its own dot
+      unfinalised: ({ records, table, noun, since }: { records: number; table: string; noun: string; since: string }) =>
+        records > 1
+          ? `${records} ${table} sind noch nicht finalisiert, die älteste seit ${since}`
+          : noun
+            ? `1 ${noun} ist seit ${since} noch nicht finalisiert.`
+            : `In ${table} ist 1 Eintrag seit ${since} noch nicht finalisiert.`,
+      unfinalisedShort: ({ records, table, noun }: { records: number; table: string; noun: string }) =>
+        records > 1
+          ? `${records} ${table} noch nicht finalisiert.`
+          : noun
+            ? `1 ${noun} noch nicht finalisiert.`
+            : `1 Eintrag in ${table} noch nicht finalisiert.`,
+      look: "Ansehen",
+      toTrash: "In den Papierkorb",
+      withAssistant: ({ name }: { name: string }) => `Seite oder Automation mit ${name}`,
+      assistantHint: ({ name, base }: { name: string; base: string }) =>
+        `${name} schreibt den Code der Base. Er läuft als „Code von ${base}“.`,
       // "Anna hat Datensatz 4 geändert"
       beforeRecord: (_: { op: "insert" | "update" | "delete" }) => "hat",
       afterRecord: ({ op }: { op: "insert" | "update" | "delete" }) => ({ insert: "angelegt", update: "geändert", delete: "gelöscht" })[op],

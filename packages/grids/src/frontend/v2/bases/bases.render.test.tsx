@@ -32,9 +32,12 @@ describe("Grids v2 › bases on the server", () => {
     const html = render(() => createComponent(BaseHome, { base: WERKSTATT_BASE, ...home }));
     expect(html).toContain("<h1>Werkstatt</h1>");
     expect(html).toContain("6 Tabellen · 4 Mitglieder");
-    expect(html.match(/class="gp-open"/g)?.length).toBe(6);
+    expect(html.match(/class="bh-open"/g)?.length).toBe(6);
     expect(html).toContain(`href="/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen"`);
-    for (const group of ["Annahme", "Abrechnung", "Lager und Planung"]) expect(html).toContain(`<b>${group}</b>2`);
+    for (const group of ["Annahme", "Abrechnung", "Lager und Planung"]) expect(html).toContain(`${group}<em>2</em>`);
+    // what waits in the base, in the first HTML, with the way to the drafts
+    expect(html).toContain("3 Rechnungen sind noch nicht finalisiert, die älteste seit Fr., 27.11.<");
+    expect(html).toContain(`href="/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen?state=draft&amp;art=tabelle"`);
     expect(html).toContain("Jonas · vor 12 Min.");
     expect(html).toContain("Code von Werkstatt");
     expect(html).toContain("Zuletzt geändert");
@@ -44,11 +47,29 @@ describe("Grids v2 › bases on the server", () => {
     expect(html).not.toContain('data-k2-part="Loading"');
   });
 
+  test("what waits names one record by its noun, and a table without one by its records, also in English", () => {
+    const one = (recordName?: string) => ({
+      ...WERKSTATT_BASE,
+      tables: WERKSTATT_BASE.tables.map((table) =>
+        table.name === "rechnungen" ? { ...table, recordName, unfinalised: { records: 1, since: "2026-11-27T13:05:00.000Z" } } : table,
+      ),
+    });
+    expect(render(() => createComponent(BaseHome, { base: one("Rechnung"), ...home }))).toContain(
+      "1 Rechnung ist seit Fr., 27.11. noch nicht finalisiert.",
+    );
+    expect(render(() => createComponent(BaseHome, { base: one(undefined), ...home }))).toContain(
+      "In Rechnungen ist 1 Eintrag seit Fr., 27.11. noch nicht finalisiert.",
+    );
+    expect(render(() => createComponent(BaseHome, { base: WERKSTATT_BASE, ...home }), "en")).toContain(
+      "3 Rechnungen are not finalised yet, the oldest since",
+    );
+  });
+
   test("an empty base renders its empty state", () => {
     const html = render(() => createComponent(BaseHome, { base: EMPTY_BASE, ...home }));
     expect(html).toContain("Noch keine Tabelle");
     expect(html).toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*>Tabelle<(?:(?!<\/button>)[\s\S])*<\/button>/);
-    expect(html).not.toContain("gp-tbl");
+    expect(html).not.toContain("<table");
   });
 
   test("the settings render the head of v20 with the grants counted, and the name for who manages", () => {

@@ -1,3 +1,5 @@
+import { ART } from "./views/view-address";
+
 /**
  * Where Grids v2 lives while it is built beside the old Grids (bauplan §14: one route base, so the cutover in slice
  * 12 changes one value). Every page of v2 answers 404 while the admin switch `grids.v2_preview` is off.
@@ -31,6 +33,8 @@ export const v2Paths = {
   settings: (base: string, tab: BaseSettingsTab = "allgemein") =>
     `${GRIDS_V2_BASE}/${base}/einstellungen${tab === "allgemein" ? "" : `/${tab}`}`,
   table: (base: string, table: string) => `${GRIDS_V2_BASE}/${base}/${table}`,
+  /** A table's records not finalised yet, as a table whatever kind its first view has: a calendar would show only one week. */
+  drafts: (base: string, table: string) => `${GRIDS_V2_BASE}/${base}/${table}?state=draft&art=${ART.table}`,
   record: (base: string, table: string, record: string) => `${GRIDS_V2_BASE}/${base}/${table}/${record}`,
   /** A table's configuration; the fields tab may name the field whose editor is open. */
   config: (base: string, table: string, tab: ConfigTab = "felder", field?: string) =>

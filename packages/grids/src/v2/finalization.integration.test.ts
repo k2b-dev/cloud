@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setSystemTime } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import type { AuthContext } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import type { Result } from "@k2b/stdlib";
@@ -16,11 +17,15 @@ import { gridsCapabilities } from "../capabilities";
 import type { Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { applySchema } from "../engine/schema-change";
+import { v2Paths } from "../frontend/v2/paths";
+import { tablePageProps } from "../frontend/v2/table/page";
+import { resolveView } from "../frontend/v2/views/page";
 import { type BaseCaller, grantBaseAccess } from "./access";
-import { createBase, deleteBase, openEngine } from "./bases";
+import { createBase, deleteBase, getBase, openEngine } from "./bases";
 import { deliverChanges } from "./changes";
 import { uploadFile } from "./files";
 import { createRecord, deleteRecord, getRecord, nextRecordNumber, recordHistory, reverseRecord, updateRecord } from "./records";
+import { createView } from "./views";
 
 const finalTest = testFor("database", "valkey", "rsql");
 const must = <T>(result: Result<T>): T => {
@@ -197,6 +202,72 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(!deleted.ok && deleted.error.code).toBe("FINAL_RECORD");
     expect(!deleted.ok && deleted.error.message).toContain("reversal");
     expect(must(await recordHistory(id, "entries", record, {}, manager)).entries).toHaveLength(2);
+  });
+
+  finalTest("the base home counts a finalising table's drafts and names when the oldest was made", async () => {
+    const id = await base();
+    expect(must(await getBase(id, manager)).tables.find((t) => t.name === "entries")).not.toHaveProperty("unfinalised");
+    const first = must(await createRecord(id, "entries", values, manager)).record;
+    must(await createRecord(id, "entries", values, manager));
+    must(await createRecord(id, "notes", { title: "Notiz" }, manager));
+    const home = must(await getBase(id, manager));
+    expect(home.tables.find((t) => t.name === "entries")?.unfinalised).toEqual({ records: 2, since: String(first.created_at) });
+    // a table that does not finalise has nothing waiting
+    expect(home.tables.find((t) => t.name === "notes")).not.toHaveProperty("unfinalised");
+    const document = await upload(id, "first.pdf");
+    must(await updateRecord(id, "entries", idOf(first), { revision: 0, values: { document }, options: { finalize: true } }, manager));
+    expect(must(await getBase(id, manager)).tables.find((t) => t.name === "entries")?.unfinalised?.records).toBe(1);
+  });
+
+  finalTest("the home's way to the drafts shows every draft as a table, also where the table opens as a calendar", async () => {
+    const made = must(await createBase({ name: "Rechnungen" }, manager));
+    bases.push(made.id);
+    await applySchema(
+      must(await openEngine(made.id)),
+      { id: "account:fixture" },
+      {
+        version: 1,
+        tables: [
+          {
+            name: "invoices",
+            label: "Rechnungen",
+            fields: [
+              { name: "number", type: "sequence", prefix: "R-", width: 4 },
+              { name: "title", type: "text" },
+              { name: "due", type: "date" },
+              { name: "document", type: "file" },
+            ],
+            rules: { finalise: { sequenceField: "number", requires: ["document"] } },
+          },
+        ],
+      },
+      { expectVersion: made.schemaVersion, backupName: "v2" },
+    );
+    // the table opens as a calendar of its due dates: an old draft and one without a date stand in no week of it
+    must(await createView(made.id, "invoices", { name: "Fällig", kind: "calendar", config: {} }, manager));
+    must(await createRecord(made.id, "invoices", { title: "Alt", due: "2020-01-15" }, manager));
+    must(await createRecord(made.id, "invoices", { title: "Ohne Datum" }, manager));
+    expect(must(await getBase(made.id, manager)).tables.find((t) => t.name === "invoices")).toMatchObject({
+      view: "calendar",
+      unfinalised: { records: 2 },
+    });
+    // the table page as its SSR handler reads it, at the address the home links to
+    const pages = new Hono<AuthContext>()
+      .use("*", async (c, next) => {
+        c.set("actor", manager.actor);
+        c.set("accessSubject", manager.accessSubject);
+        await next();
+      })
+      .get("/:baseId/:tableId", async (c) => {
+        const opened = await resolveView(c);
+        if (opened instanceof Response) return opened;
+        const props = await tablePageProps(c, opened);
+        if (props instanceof Response) return props;
+        // the kind decides the page: only a table lists every record the filter keeps, a calendar shows one week
+        return c.json({ kind: opened?.kind, titles: props.page.rows.map((row) => row.title).sort() });
+      });
+    const { search } = new URL(v2Paths.drafts(made.id, "invoices"), "https://cloud.example.org");
+    expect(await (await pages.request(`/${made.id}/invoices${search}`)).json()).toEqual({ kind: "table", titles: ["Alt", "Ohne Datum"] });
   });
 
   finalTest("competing number previews lose atomically; concurrent finalising leaves no gaps", async () => {
