@@ -3,9 +3,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
-import { VIRTUAL_FIRST_VIEW_PX } from "./behavior/virtual";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-behavior/virtual-table.demo";
+import { VIRTUAL_FIRST_VIEW_PX } from "./behavior/virtual";
 
 const v2Css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 // an app's own table, laid out fixed and without spacing between rows: its cells draw 44 px rows and 34 px group heads,
@@ -102,7 +102,9 @@ for (const width of [1440, 390])
       // the middle and the end: each window bounded, contiguous, and the last record with its place in the table
       await scrollTo(page, Math.round(geometry.scrollHeight / 2));
       expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
-      await scrollTo(page, geometry.scrollHeight);
+      // the end as it stands now: the rows measured on the way refine the scale of those not drawn yet (on the phone
+      // 58 px rows against an estimate of 44), so the height read above can lie short of it
+      await scrollTo(page, await page.locator(".vt-scroll").evaluate((element) => element.scrollHeight));
       await page.getByRole("link", { name: "Row 9999", exact: true }).waitFor();
       expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
       const indices = await rows(page).evaluateAll((all) => all.map((row) => Number(row.dataset.virtualIndex)));

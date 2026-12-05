@@ -1,5 +1,5 @@
 import { Link } from "@k2b/ssr/nav";
-import { type OnNavigate, VirtualTableBody } from "@k2b/ui/v2";
+import type { OnNavigate } from "@k2b/ui/v2";
 import { type Accessor, children, createMemo, createSignal, For, Index, type JSX, Show } from "solid-js";
 import { methodColors } from "../tools-colors";
 import type { WebhookMessages } from "./webhook-messages";
@@ -224,7 +224,7 @@ export type WebhookRow = { name: string; sign: Sign; time: string; full: string 
 
 /** Placeholders in the shape of the rows; what comes takes exactly their place. */
 const LoadingRow = () => (
-  <tr data-loading="" aria-hidden="true">
+  <tr class="wht-row" data-loading="" aria-hidden="true">
     <Index each={[0, 1, 2, 3, 4]}>
       {() => (
         <td>
@@ -248,12 +248,17 @@ type TableProps = {
   t: WebhookMessages;
   href: (id: string) => string;
   onOpen: (id: string) => OnNavigate;
-  /** Names the rows shown (the view and its filters): the list comes back to its place under it after a reload or Back. */
-  restoreKey: string;
+  /**
+   * The body of the requests, built with @k2b/ui (`VirtualTableBody` with `WEBHOOK_COLUMNS` and `WEBHOOK_ROW_HEIGHT`):
+   * only the rows in and near the view are in the page. The port draws each row's one `<tr>`.
+   */
+  body: (row: (log: Accessor<WebhookLog>) => JSX.Element) => JSX.Element;
 };
 
+/** The columns of the request table, in either view. */
+export const WEBHOOK_COLUMNS = 5;
 /** A request's row as drawn: 44 px and its line; on the phone the drawn rows' 59 px scale the rest. */
-const ROW_HEIGHT = 45;
+export const WEBHOOK_ROW_HEIGHT = 45;
 
 const RequestRow = (props: { log: WebhookLog; table: TableProps }) => {
   const row = createMemo(() => props.table.row(props.log));
@@ -268,7 +273,7 @@ const RequestRow = (props: { log: WebhookLog; table: TableProps }) => {
     </Link>
   );
   return (
-    <tr role="row" aria-current={props.log.id === props.table.current ? "true" : undefined}>
+    <tr class="wht-row" role="row" aria-current={props.log.id === props.table.current ? "true" : undefined}>
       <td role="cell" class="wht-time" title={row().full}>
         {row().time}
       </td>
@@ -370,8 +375,7 @@ const RequestTable = (props: TableProps) => {
           </Show>
         </tr>
       </thead>
-      {/* only the rows in and near the view are in the page: a WebKit page spent ~5 ms of script, style and layout on
-          each of 100 rows (#4942) */}
+      {/* the body comes from the island: only the rows in and near the view are in the page (#4942) */}
       <Show
         when={props.waiting === 0}
         fallback={
@@ -380,14 +384,9 @@ const RequestTable = (props: TableProps) => {
           </tbody>
         }
       >
-        <VirtualTableBody
-          items={props.rows}
-          rowKey={(log) => log.id}
-          row={(log) => <RequestRow log={log()} table={props} />}
-          columns={5}
-          estimate={() => ROW_HEIGHT}
-          restoreKey={props.restoreKey}
-        />
+        {props.body((log) => (
+          <RequestRow log={log()} table={props} />
+        ))}
       </Show>
     </table>
   );
