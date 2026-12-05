@@ -6,11 +6,12 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import type {} from "../../test/v2-behavior/virtual-table.demo";
 
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
-// an app's own table: its cells draw 44 px rows and 34 px group heads, 58 px rows on the phone
-const appCss = `html,body{margin:0}.vt-scroll{height:600px;overflow:auto}.vt{border-collapse:collapse;width:100%}
-.vt th,.vt td{height:44px;padding:0 8px;border-bottom:1px solid #ddd;text-align:left}.vt-group td{height:34px}
-@media (max-width:600px){.vt td{height:58px}.vt-group td{height:34px}}`;
+const v2Css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+// an app's own table, laid out fixed and without spacing between rows: its cells draw 44 px rows and 34 px group heads,
+// 58 px rows on the phone, and cut what does not fit
+const appCss = `html,body{margin:0}.vt-scroll{height:600px;overflow:auto}.vt{border-collapse:collapse;width:100%;table-layout:fixed}
+.vt th,.vt td{height:44px;padding:0 8px;border-bottom:1px solid #ddd;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vt th:last-child{width:200px}.vt-group td{height:34px}@media (max-width:600px){.vt td{height:58px}.vt-group td{height:34px}}`;
 const RECORDS = 10_000;
 // 600 px of view over rows of 44 px (58 on the phone): 14 rows, four on either side, a partial row, a group head and a
 // focused row kept outside the window
@@ -25,17 +26,25 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (width: number) => {
+/** The page as the server drew it, then mounted; `widths` are its head cells' widths in the server's page. */
+const open = async (width: number, css = appCss) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
+  const warnings: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "warning" && message.text().startsWith("VirtualTableBody:")) warnings.push(message.text());
+  });
   await page.setContent(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}${appCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${v2Css}${css}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
   );
+  await settled(page);
+  const widths = await headWidths(page);
   await page.addScriptTag({ content: client });
   await page.waitForFunction(() => window.__mounted === true);
   await settled(page);
-  return page;
+  return Object.assign(page, { warnings, widths });
 };
+const headWidths = (page: Page) => page.locator(".vt th").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
 /** The rows of the table's body in the page, spacers left out. */
 const rows = (page: Page) => page.locator('[data-k2-part="VirtualTableBody"] > tr:not(.k2-virtual-gap)');
 const scrollTo = async (page: Page, top: number) => {
@@ -93,6 +102,7 @@ for (const width of [1440, 390])
       // the app's own row after the body stays at the end
       await page.getByRole("button", { name: "More", exact: true }).waitFor();
       expect(errors).toEqual([]);
+      expect(page.warnings).toEqual([]);
     } finally {
       await page.close();
     }
@@ -123,10 +133,53 @@ test("the keys walk the rows across the window, and a focused row stays while th
     expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
     await scrollTo(page, 0);
     expect(await page.evaluate((element) => element === document.activeElement, before)).toBe(true);
+    // forwards past the inert control after the link, to the next row's link (past its control out of the sequence)
     await page.keyboard.press("Tab");
     await settled(page);
     expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Row 25");
+    // backwards from a row the view left: past its control out of the sequence, to the row before it, mounted first
+    await scrollTo(page, 30 * 44);
+    await page.getByRole("link", { name: "Row 40", exact: true }).focus();
+    await scrollTo(page, 0);
+    expect(await page.locator('[data-virtual-key="r39"]').count()).toBe(0);
+    await page.keyboard.press("Shift+Tab");
+    await settled(page);
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Row 39");
     expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("columns keep their widths from the server's page through every window, beside values far wider than them", async () => {
+  const page = await open(1440);
+  const errors = pageErrors(page);
+  try {
+    // a value far wider than its column stands in the server's page (row 50) and after it (row 5000), out of view
+    expect(await headWidths(page)).toEqual(page.widths);
+    await page.evaluate((to) => window.__append(to), RECORDS);
+    await settled(page);
+    expect(await headWidths(page)).toEqual(page.widths);
+    await page.locator('[data-virtual-key="r5000"]').waitFor({ state: "detached" });
+    // row 5000 stands after 5,000 rows and five group heads, as drawn
+    const row = await page.locator('[data-virtual-key="r1"]').evaluate((element) => element.getBoundingClientRect().height);
+    await scrollTo(page, 5000 * row + 5 * 34);
+    await page.locator('[data-virtual-key="r5000"]').waitFor();
+    expect(await headWidths(page)).toEqual(page.widths);
+    expect(errors).toEqual([]);
+    expect(page.warnings).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a table that sizes its columns by their content or spaces its rows is warned about while developing", async () => {
+  const page = await open(1440, `${appCss}.vt{table-layout:auto;border-collapse:separate;border-spacing:0 2px}`);
+  try {
+    expect(page.warnings).toEqual([
+      "VirtualTableBody: its table needs `table-layout: fixed`, so the columns keep their widths as rows come and go.",
+      "VirtualTableBody: its table needs no vertical `border-spacing`; the rows' heights are measured without it.",
+    ]);
   } finally {
     await page.close();
   }

@@ -1,11 +1,33 @@
-import { type Accessor, createEffect, createMemo, createRenderEffect, createSignal, DEV, For, type JSX, Show, untrack } from "solid-js";
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createRenderEffect,
+  createSignal,
+  DEV,
+  For,
+  type JSX,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js";
 import { isServer } from "solid-js/web";
 import { useVirtualRows, type VirtualOptions } from "./behavior/virtual";
 import { safeProps } from "./safe-props";
 
-/** The controls Tab stops at in a row. */
-const TABBABLE =
-  "a[href], button:not(:disabled), input:not(:disabled, [type=hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])";
+/**
+ * The controls of an element that Tab stops at, in order: those in the sequence (`tabIndex` 0 or more), enabled, drawn
+ * and visible, and outside an inert part.
+ */
+const tabStops = (element: Element) =>
+  [...element.querySelectorAll<HTMLElement>("*")].filter(
+    (control) =>
+      control.tabIndex >= 0 &&
+      !control.matches(":disabled") &&
+      control.closest("[inert]") === null &&
+      control.getClientRects().length > 0 &&
+      getComputedStyle(control).visibility === "visible",
+  );
 
 export type VirtualTableBodyProps<T> = VirtualOptions & {
   /** The app flattens its query pages into rows and owns updates and deduplication, as with `VirtualList`. */
@@ -35,6 +57,10 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
  * keeps its markup, its columns and its stylesheet; the body owns which rows exist, their places, the kept focus and the
  * place a reload or Back comes back to (`restoreKey`). Loading more stays the app's: "N more" in a row of a second
  * `<tbody>` after this one. Set `aria-rowcount` on the table when not every row is loaded.
+ *
+ * The table lays out its columns fixed (`table-layout: fixed`, widths on the head's cells) and has no vertical
+ * `border-spacing`: the window holds only some rows, so columns sized by their content would change as it scrolls, and
+ * spacing between rows lies outside the measured heights. Development builds warn when the table does otherwise.
  */
 export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
@@ -111,6 +137,19 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     restoreKey: () => props.restoreKey,
     measure,
   });
+  // The window holds only some rows: a table that sized its columns by their content would size them by the rows in
+  // the window and change them as it scrolls, and vertical spacing between rows lies outside the measured heights.
+  if (DEV)
+    onMount(() => {
+      const table = root?.closest("table");
+      if (!table) return;
+      const style = getComputedStyle(table);
+      const vertical = style.borderSpacing.split(" ").at(-1) ?? "0px";
+      if (style.display === "table" && style.tableLayout !== "fixed")
+        console.warn("VirtualTableBody: its table needs `table-layout: fixed`, so the columns keep their widths as rows come and go.");
+      if (style.borderCollapse === "separate" && Number.parseFloat(vertical) !== 0)
+        console.warn("VirtualTableBody: its table needs no vertical `border-spacing`; the rows' heights are measured without it.");
+    });
   // rows that came into the window are measured once they stand
   createEffect(() => {
     windowed.indices();
@@ -131,9 +170,7 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     const target = event.target;
     const row = target instanceof Element ? target.closest<HTMLElement>("[data-virtual-index]") : null;
     if (!root || !row || row.parentElement !== root) return;
-    const controls = (element: Element) =>
-      [...element.querySelectorAll<HTMLElement>(TABBABLE)].filter((control) => control.getClientRects().length > 0);
-    const own = controls(row);
+    const own = tabStops(row);
     if (own.length && own[event.shiftKey ? 0 : own.length - 1] !== target) return;
     const step = event.shiftKey ? -1 : 1;
     const count = entries().keys.length;
@@ -143,7 +180,7 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
         windowed.scrollToIndex(next);
         neighbour = root.querySelector<HTMLElement>(`:scope > [data-virtual-index="${next}"]`);
       }
-      if (!neighbour || controls(neighbour).length) return;
+      if (!neighbour || tabStops(neighbour).length) return;
     }
   };
   return (

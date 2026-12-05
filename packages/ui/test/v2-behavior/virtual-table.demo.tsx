@@ -12,6 +12,9 @@ const make = (from: number, to: number) => {
   return out;
 };
 
+// values far wider than their column, out of the first view: in the server's page and after it
+const LONG = new Set([50, 5000]);
+
 declare global {
   interface Window {
     /** Appends records until there are `to` of them, as a page that came after "More". */
@@ -45,10 +48,19 @@ export const Demo = () => {
               </tr>
             ) : (
               <tr>
+                {/* before the link a control out of the Tab sequence, after it one in an inert part: Tab passes both */}
                 <td>
+                  <button type="button" tabindex="-1">
+                    Pick {item().n}
+                  </button>
                   <a href={`#r${item().n}`}>Row {item().n}</a>
                 </td>
-                <td>{item().n * 3}</td>
+                <td>
+                  {LONG.has(item().n) ? `${item().n * 3} ${"and a value far wider than its column ".repeat(4)}` : item().n * 3}
+                  <span inert>
+                    <button type="button">Inert {item().n}</button>
+                  </span>
+                </td>
               </tr>
             )
           }

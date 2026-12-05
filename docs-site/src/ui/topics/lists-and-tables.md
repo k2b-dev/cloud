@@ -154,9 +154,12 @@ The body of an app's own `<table>` for unbounded rows: a table ported from a moc
 
 After mounting, only the rows in view and four on either side stay in the page, plus a focused row however far it was scrolled away. A spacer row before and after them keeps the scroll height. The body marks each row with its place (`data-virtual-index`, `aria-rowindex` after `headRows` head rows, one by default). Set `aria-rowcount` on the table while not every row is loaded. Rows may differ in height: each drawn row is measured, and a row not drawn yet takes its estimate, scaled by how the drawn rows compare to theirs, so a phone layout with taller rows keeps a true scrollbar. A new width measures again. The server and the first client render draw every row of the server's page, so hydration keeps them.
 
+The table must lay out its columns fixed, with `table-layout: fixed` and widths on the head's cells (one column may take the rest), and must have no vertical `border-spacing`. The window holds only some rows: columns sized by their content would be sized by the rows in the window, from the server's whole page on the first render to a few rows after it, and would change as the view scrolls. Spacing between rows lies outside the measured heights. Development builds warn when the table does otherwise. A phone layout that draws the rows as blocks is not affected.
+
 Loading more stays with the app. Put its "N more" row in a second `<tbody>` after this one, and append the next page to `items`. Reload and Back come back to the stored offset under `restoreKey`, as with `VirtualList`, but stop at the loaded rows, because the body loads nothing itself.
 
 ```tsx
+// .records { table-layout: fixed; border-spacing: 0 } and a width on each head cell but one
 <table class="records" aria-rowcount={more() ? -1 : rows().length + 1}>
   <thead>…</thead>
   <VirtualTableBody
