@@ -418,11 +418,14 @@ function Ready(props: {
             {(notice) => (
               <p class="cp-problem" data-tone={notice().tone}>
                 <i class={`ti ti-${notice().icon}`} aria-hidden="true" />
-                <span>{notice().text}</span>
-                <button type="button" class="cp-link" onClick={() => notice().action.onClick()}>
-                  {notice().action.label}
-                  <span aria-hidden="true"> ›</span>
-                </button>
+                {/* The deed ends the sentence, as in the mockup's note, so the phone wraps it with the words. */}
+                <span class="cp-problem-text">
+                  {notice().text}
+                  <button type="button" class="cp-link" onClick={() => notice().action.onClick()}>
+                    {notice().action.label}
+                    <span aria-hidden="true"> ›</span>
+                  </button>
+                </span>
               </p>
             )}
           </Show>

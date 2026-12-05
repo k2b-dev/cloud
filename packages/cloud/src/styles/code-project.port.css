@@ -183,6 +183,11 @@
 .cp-problem .cp-link {
   margin-left: 4px;
 }
+/* An app's note: its words and deed share the room beside the sign, so the sign never stands alone on a line. */
+.cp-problem-text {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .cp-tabs {
   display: flex;
   align-items: flex-end;
