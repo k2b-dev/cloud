@@ -156,8 +156,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // main c22f5fd26e: 78 015 bytes, with it 80 005 (1 990 more: 1 305 the binding, 685 the menu's level per presentation
 // and its head); the reserve stays.
 // A password's eye (`Input reveal`: its toggle, its one word in `reveal-messages.ts`) and a code value in mono
-// (`Input mono`) are in every `Input`. Measured 05.12.2026 on main 0d408941ac: 78 015 bytes, with them 78 715 (700
-// more); the reserve stays.
+// (`Input mono`) are in every `Input`. Measured 05.12.2026 on main after the context menu: 80 005 bytes, with them
+// 80 735 (730 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -176,7 +176,7 @@ const leanBudget =
   90 +
   92 +
   1_990 +
-  700;
+  730;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
