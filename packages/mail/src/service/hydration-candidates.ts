@@ -105,18 +105,15 @@ export const hydrationPosition = (row: HydrationCandidate): HydrationPosition =>
 
 /** One indexed batch per status: at most 4 × 20 rows before source eligibility filters. */
 export const directHydrationPrefixQuery = (db: typeof sql, mailboxId: string) => {
-  // An exact closed status range keeps status in the required index order. Equality lets
-  // Postgres discard that key and prefer the full mailbox date index on stale statistics,
-  // walking completed bodies after a large import instead of the partial status window.
   return db`
     SELECT candidate.* FROM (VALUES ('envelope'), ('headers'), ('body'), ('failed')) status(value)
     CROSS JOIN LATERAL (
       SELECT mc.id, mc.size_bytes, mc.hydration_status, mc.hydration_attempt, mc.hydration_claimed_at, mc.internal_date
       FROM mail.message_contents mc
       WHERE mc.mailbox_id = ${mailboxId}::uuid
-        AND mc.hydration_status >= status.value AND mc.hydration_status <= status.value
+        AND mc.hydration_status = status.value
         AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
-      ORDER BY mc.hydration_status, mc.internal_date DESC, mc.id DESC LIMIT ${HYDRATION_BATCH_SIZE}
+      ORDER BY mc.internal_date DESC, mc.id LIMIT ${HYDRATION_BATCH_SIZE}
     ) candidate
   `;
 };
@@ -158,7 +155,7 @@ export const imapHydrationCandidatesQuery = (
     WHERE mc.hydration_status <> 'complete' AND mc.hydration_attempt < 5
       AND (mc.hydration_status <> 'hydrating' OR mc.hydration_claimed_at < now() - interval '15 minutes')
       AND (mc.hydration_attempt = 0 OR ${params.takesRetries})
-    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
+    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id
     LIMIT ${HYDRATION_BATCH_SIZE}
   `;
 };

@@ -1,11 +1,8 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { encryptSecret, logger } from "@k2b/cloud/services";
-import { ensureConcurrentIndexes } from "@k2b/cloud/services/concurrent-index";
+import { encryptSecret } from "@k2b/cloud/services";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
-import { HYDRATION_PREFIX_INDEX } from "../hydration-prefix-index";
-import { MAIL_INDEX_SERIALIZATION_KEY } from "../index-build-serialization";
 import { newShortId } from "../lib/short-id";
 import { directHydrationPrefixQuery, HYDRATION_BATCH_SIZE, imapHydrationCandidatesQuery } from "./hydration-candidates";
 
@@ -26,25 +23,7 @@ type Plan = {
 const nodes = (plan: Plan): Plan[] => [plan, ...(plan.Plans ?? []).flatMap(nodes)];
 
 suite("direct IMAP hydration candidate plan", () => {
-  test("the direct prefix index upgrades an existing queue without changing its durable cursor index", async () => {
-    await sql`DROP INDEX mail.message_contents_hydration_prefix_idx`.simple();
-    const options = {
-      log: logger("mail:hydration-index-test"),
-      purpose: "Mail direct hydration",
-      serializationKey: MAIL_INDEX_SERIALIZATION_KEY,
-    };
-    expect(await ensureConcurrentIndexes([HYDRATION_PREFIX_INDEX], options)).toBe("built");
-    expect(await ensureConcurrentIndexes([HYDRATION_PREFIX_INDEX], options)).toBe("ready");
-    const [indexes] = await sql<{ direct: string; background: string }[]>`SELECT
-      pg_get_indexdef('mail.message_contents_hydration_prefix_idx'::regclass) AS direct,
-      pg_get_indexdef('mail.message_contents_hydration_queue_idx'::regclass) AS background`;
-    expect(indexes?.direct).toContain("internal_date DESC, id DESC");
-    expect(indexes?.background).toContain("internal_date DESC, id)");
-  });
-
   test("direct targets and mailbox windows have bounded work among 160,000 bodies", async () => {
-    // Keep stale statistics deterministic across the bulk status changes below. This database is private.
-    await sql`ALTER TABLE mail.message_contents SET (autovacuum_enabled = false)`;
     const fill = async (prefix: string) => {
       const mailboxId = crypto.randomUUID(),
         resourceId = crypto.randomUUID(),
@@ -123,14 +102,19 @@ suite("direct IMAP hydration candidate plan", () => {
       );
       const window = input.candidateIds?.length ?? 4 * HYDRATION_BATCH_SIZE;
       expect(bodyReads + refReads, `${label}: bounded source fill, independent of folder size`).toBeLessThanOrEqual((window + 1) * 2);
-      // Observed at most 1,613 blocks, including the freshly completed prefix's dead index entries.
+      // Observed 2,397–2,398 blocks, including the freshly completed prefix's dead index entries.
       // Allow twice that measurement, rounded up; row work is the primary guard.
-      expect(buffers, `${label}: bounded buffer work`).toBeLessThan(3_500);
+      expect(buffers, `${label}: bounded buffer work`).toBeLessThan(4_800);
       for (const relation of ["message_contents", "remote_message_refs"])
         expect(
           all.some((node) => node["Node Type"] === "Seq Scan" && node["Relation Name"] === relation),
           `${label}: no full ${relation} scan`,
         ).toBeFalse();
+      if (!input.candidateIds)
+        expect(
+          all.some((node) => node["Index Name"] === "message_contents_hydration_queue_idx"),
+          `${label}: existing queue index`,
+        ).toBeTrue();
       expect(uids, `${label}: requested target first`).toEqual(expected);
     };
     try {
@@ -174,18 +158,18 @@ suite("direct IMAP hydration candidate plan", () => {
       for (const status of ["envelope", "headers", "body", "failed"])
         expect(prefix.filter((row) => row.hydration_status === status)).toHaveLength(HYDRATION_BATCH_SIZE);
 
-      // A large equal-date group must use the same descending tie order in prefix and batch.
+      // A large equal-date group must use the same ascending tie order in prefix and batch.
       await sql`UPDATE mail.message_contents SET hydration_status = 'envelope', hydration_attempt = 0,
         internal_date = ${at}::timestamptz WHERE mailbox_id = ${params.mailboxId}::uuid`;
       await sql`UPDATE mail.remote_message_refs SET folder_id = ${params.folderId}::uuid
         WHERE folder_id = ${params.unreadableId}::uuid`;
       await sql`ANALYZE mail.message_contents`;
       await sql`ANALYZE mail.remote_message_refs`;
-      const highest = await sql<{ uid: number }[]>`SELECT ref.uid::int FROM mail.message_contents mc
+      const lowest = await sql<{ uid: number }[]>`SELECT ref.uid::int FROM mail.message_contents mc
         JOIN mail.remote_message_refs ref ON ref.message_id = mc.id AND ref.folder_id = ${params.folderId}::uuid
         WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.id <> ${params.targetId}::uuid
-        ORDER BY mc.id DESC LIMIT 19`;
-      await measure("80k equal-date bodies use descending IDs", params, [79981, ...highest.map((row) => row.uid)]);
+        ORDER BY mc.id LIMIT 19`;
+      await measure("80k equal-date bodies use ascending IDs", params, [79981, ...lowest.map((row) => row.uid)]);
     } finally {
       await meter.close();
     }

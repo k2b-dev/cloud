@@ -944,8 +944,6 @@ suite("JMAP body hydration", () => {
   // Last in the file. Its 160,000 bodies live in mailboxes the afterAll keeps: the runner discards
   // this file's database, and deleting them would cascade through every body and reference.
   test("candidate plan: bounded batch fill among 160,000 pending bodies, even behind unreadable or exhausted rows", async () => {
-    // Pin stale statistics: this file owns its disposable database, and this is its final test.
-    await sql`ALTER TABLE mail.message_contents SET (autovacuum_enabled = false)`;
     const limit = 20;
     const statuses = 4;
     const fill = async (s: Fixture, prefix: string, folderPrefix: string) => {
@@ -1019,7 +1017,14 @@ suite("JMAP body hydration", () => {
       const buffers = (plan.Plan["Shared Hit Blocks"] ?? 0) + (plan.Plan["Shared Read Blocks"] ?? 0);
       console.info(
         "JMAP_HYDRATION_CANDIDATE_PLAN",
-        JSON.stringify({ label, bodyReads, refReads, buffers, executionMs: plan["Execution Time"] }),
+        JSON.stringify({
+          label,
+          bodyReads,
+          refReads,
+          buffers,
+          executionMs: plan["Execution Time"],
+          indexes: all.filter((node) => node["Relation Name"] === "message_contents").map((node) => node["Index Name"]),
+        }),
       );
       // A direct request bounds four status prefixes; a mailbox batch reuses its discovery
       // window. Both include the explicit target independently. No timing threshold under load.
@@ -1036,8 +1041,8 @@ suite("JMAP body hydration", () => {
         ).toBeFalse();
       if (!input.candidateIds)
         expect(
-          all.some((node) => node["Index Name"] === "message_contents_hydration_prefix_idx"),
-          `${label}: prefix index`,
+          all.some((node) => node["Index Name"] === "message_contents_hydration_queue_idx"),
+          `${label}: existing queue index`,
         ).toBeTrue();
       expect(emails, `${label}: target first, rights enforced inside the bounded window`).toEqual(expected);
     };
@@ -1082,13 +1087,13 @@ suite("JMAP body hydration", () => {
         WHERE folder_id = ${unreadableFolder}::uuid`;
       await sql`ANALYZE mail.message_contents`;
       await sql`ANALYZE mail.remote_message_refs`;
-      const highest = await sql<{ email_id: string }[]>`SELECT ref.remote_id AS email_id FROM mail.message_contents mc
+      const lowest = await sql<{ email_id: string }[]>`SELECT ref.remote_id AS email_id FROM mail.message_contents mc
         JOIN mail.remote_message_refs ref ON ref.message_id = mc.id AND ref.folder_id = ${readableFolder}::uuid
         WHERE mc.mailbox_id = ${s.mailboxId}::uuid AND mc.id <> ${readable.id}::uuid
-        ORDER BY mc.id DESC LIMIT 19`;
-      await measure("80k equal-date bodies use descending IDs", { ...params, targetId: readable.id }, [
+        ORDER BY mc.id LIMIT 19`;
+      await measure("80k equal-date bodies use ascending IDs", { ...params, targetId: readable.id }, [
         "EP79980",
-        ...highest.map((row) => row.email_id),
+        ...lowest.map((row) => row.email_id),
       ]);
     } finally {
       await meter.close();

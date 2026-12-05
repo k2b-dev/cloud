@@ -3509,7 +3509,7 @@ export const jmapHydrationCandidatesQuery = (
       WHERE rmr.message_id = mc.id AND rmr.stale_at IS NULL AND rmr.remote_id IS NOT NULL
       ORDER BY rmr.remote_id LIMIT 1
     ) ref
-    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
+    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id
     LIMIT ${params.limit}
   `;
 };

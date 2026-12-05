@@ -93,7 +93,7 @@ consuming message attempts.
 
 For a direct IMAP or JMAP body request, batch filling checks at most 80 pending
 bodies: 20 per hydration status, before applying folder selection, attempt and
-provider-rights filters. Equal message dates use descending message IDs in both
+provider-rights filters. Equal message dates use ascending message IDs in both
 the status windows and the final batch.
 The requested body is included independently, even when it lies behind an
 unreadable prefix. A sparse window can yield a smaller batch; the mailbox scan
@@ -104,12 +104,9 @@ With only one readable body per 200 pending rows, mailbox batches can contain
 one body each and still pay for a provider-lease turn, a JMAP Session fetch and
 about 56 SQL statements per batch.
 
-Direct requests use `message_contents_hydration_prefix_idx` for that descending
-tie order. New databases include it; existing installations build it concurrently
-through Mail's tracked startup index builder. Until the index is ready, requests
-still work but selection may sort large groups of equal message dates. Check
-Mail's index-build logs if that selection stays slow after an upgrade. The
-background queue index and its durable cursor keep their existing order.
+Direct requests use the existing hydration queue index and the same tie order as
+the mailbox scan and its durable cursor. No schema change or index build is
+required for this batch-selection change.
 
 ## Text missing from a complete message
 
