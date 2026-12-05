@@ -35,6 +35,7 @@ const { catalogCache, describeOperations, describeTarget, loadCodePage, permissi
 const capabilityServer = await import("../../capabilities/server");
 const { loadCodeAttention } = await import("./attention");
 const { codePageNeedsAttention } = await import("./CodePage");
+const { linkedRoutes } = await import("./launch");
 const { LocaleProvider } = await import("@k2b/ui");
 
 const renderMarkup = (render: Parameters<typeof renderToString>[0]) => withoutComments(renderToString(render));
@@ -1064,7 +1065,7 @@ describe("Code page loader", () => {
     expect(unreadable.data.state.kind === "ready" ? unreadable.data.state.routeLinks : undefined).toBeUndefined();
   });
 
-  test("route URLs follow Core's page-link rule: a guest or a missing person gets no URL anywhere in the payload", async () => {
+  test("routes-tab URLs come from one projection under the page-link selection, for each kind of viewer", async () => {
     const checkedManifest = {
       ...manifest,
       entrypoints: [
@@ -1072,9 +1073,11 @@ describe("Code page loader", () => {
         { kind: "route", entrypoint: "export", route: { method: "GET", path: "/export.csv", public: false, page: false }, cron: null },
         { kind: "route", entrypoint: "hook", route: { method: "POST", path: "/hook", public: true }, cron: null },
         { kind: "route", entrypoint: "send", route: { method: "POST", path: "/send", public: false }, cron: null },
+        // A checked path under `/code/` is a route of this Code, not another address; it must not take the page down.
+        { kind: "route", entrypoint: "import", route: { method: "POST", path: "/code/import", public: true }, cron: null },
       ],
     };
-    // Core's page projection as it answers each viewer: the private page for a member, nothing for anyone else.
+    // Core's page projection as it answers each viewer: the private page for a member, nothing outside the selection.
     const memberPages = {
       versionId: V4,
       homeUrl: "/code/c_3mfa/",
@@ -1088,6 +1091,7 @@ describe("Code page loader", () => {
       items: [
         { entrypoint: "export", href: "/code/c_3mfa/export.csv" },
         { entrypoint: "hook", href: "/code/c_3mfa/hook" },
+        { entrypoint: "import", href: "/code/c_3mfa/code/import" },
       ],
     });
     expect(member.data.state.automations!.find((item) => item.entrypoint === "home")?.pageLink?.href).toBe("/code/c_3mfa/");
@@ -1106,6 +1110,18 @@ describe("Code page loader", () => {
     const overview = await load("reader", "", failedRun, policyCall, checkedManifest);
     if (overview.data.state.kind !== "ready") throw new Error("Expected ready page");
     expect(overview.data.state.routeLinks).toBeUndefined();
+  });
+
+  test("a route whose URL cannot be built is listed without one and leaves the routes tab standing", () => {
+    const automation = {
+      entrypoint: "odd",
+      kind: "route" as const,
+      route: { method: "POST", path: "/../x", public: true },
+      cron: null,
+      isNew: false,
+      lastRun: null,
+    };
+    expect(linkedRoutes("c_3mfa", [automation])).toEqual([]);
   });
 
   // #77: Core's owner check spent its one child Query on the mailbox, so it could not read the Space and kept only

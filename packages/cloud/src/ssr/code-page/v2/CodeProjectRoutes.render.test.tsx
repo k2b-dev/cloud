@@ -109,8 +109,8 @@ describe("Routes tab", () => {
     expect(deed("route:GET:/daten/offen")).toBe("");
   });
 
-  test("a guest gets no route URL: no open, no download, no copy and no base, though the routes and counts stand", () => {
-    // As the loader serves a guest with a Code grant: Core projects no page links, the server no route URLs.
+  test("without projected route URLs: no open, no download, no copy and no base, though the routes and counts stand", () => {
+    // As the loader serves a viewer outside the page-link selection: no page links and no route URLs.
     const state = routes().state as CodePageReady;
     const markup = html(
       routes({

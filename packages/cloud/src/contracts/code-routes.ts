@@ -85,9 +85,9 @@ export type CodePageViewer = {
   permission: "editor" | "reader" | null;
 };
 /**
- * Who may be given a Code's route URLs: page links, download links and copyable URLs alike. Missing viewers and
- * guests receive none, even when an earlier Code grant still exists. Core's page projection and the Code page's
- * routes tab share this rule; background recipient selection uses it with "editor".
+ * Who may be given a Code's route URLs: page links, download links and copyable URLs alike. The page-link selection:
+ * a signed-in person with a user profile and the needed permission on this Code. Core's page projection and the
+ * Code page share this rule; background recipient selection uses it with "editor".
  */
 export const canDescribeCodePages = (
   viewer: CodePageViewer | null | undefined,
