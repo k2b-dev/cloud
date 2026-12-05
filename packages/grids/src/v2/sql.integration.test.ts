@@ -252,9 +252,10 @@ describe("Grids v2 SQL console", () => {
   baseTest("saves at the same time stop at 100", async () => {
     const id = await workshop();
     for (let i = 0; i < SAVED_MAX - 1; i++) must(await saveSql(id, { name: `Abfrage ${i}`, sql: "SELECT 1" }, ben.caller));
+    // the same base in two spellings of its id is one quota
     const both = await Promise.all([
-      saveSql(id, { name: "Eins", sql: "SELECT 1" }, ben.caller),
-      saveSql(id, { name: "Zwei", sql: "SELECT 2" }, ben.caller),
+      saveSql(id.toLowerCase(), { name: "Eins", sql: "SELECT 1" }, ben.caller),
+      saveSql(id.toUpperCase(), { name: "Zwei", sql: "SELECT 2" }, ben.caller),
     ]);
     expect(both.map(status).sort()).toEqual([200, 409]);
     expect(must(await listSaved(id, ben.caller)).total).toBe(SAVED_MAX);
