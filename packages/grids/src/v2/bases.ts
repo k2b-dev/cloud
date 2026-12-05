@@ -442,6 +442,7 @@ export const createBase = async (
     return template ? ok({ id: row!.id }) : publish(row!.id, tx);
   });
   if (!created.ok) return created;
+  let phase = "initialization";
   try {
     // One 30 s installation deadline, also across all example writes; collection's existing grace is four times longer.
     const deadline = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
@@ -453,7 +454,9 @@ export const createBase = async (
       : host;
     const engine = await GridsBase.create(installationHost, created.data.id, template?.schema ?? { version: 1, tables: [] }, clock);
     if (template) {
+      phase = "template_installation";
       await installTemplate(engine, { id: actorIdOf(caller.actor) }, template, input.examples === true);
+      phase = "publication";
       const published = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
         if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
           return fail(err.forbidden("This account cannot create bases."));
@@ -471,6 +474,14 @@ export const createBase = async (
       }
     }
   } catch (error) {
+    if (error instanceof GridsDbError && error.code !== "fts_protection_unavailable")
+      creationLog.warn("Base creation failed", {
+        baseId: created.data.id,
+        phase,
+        code: error.code,
+        // Storage codes survive the generic response; free-form messages can contain record or schema content.
+        cause: /^(rsql_timeout|rsql_unavailable|rsql_limit|database_busy|sql_timeout)(?::|$)/.exec(error.message)?.[1] ?? error.code,
+      });
     await removeDirectoryEntry(created.data.id);
     await host.remove(created.data.id).catch(() => undefined);
     if (error instanceof GridsDbError && error.code === "fts_protection_unavailable") {
