@@ -651,6 +651,36 @@ export const useVirtualRows = (options: {
       ),
     );
   });
+  /**
+   * Goes to the place of a restore whose rows are all loaded. Rows not drawn yet stand at their estimates, and after a
+   * reload only the first view is measured, so the place can lie beyond the end as estimated: the list goes as far as
+   * it can, the rows drawn there are measured, and in the next frame it goes again. The restore is over at the place,
+   * or at the end once the end no longer moves; each new frame needs an end that grew by rows measured.
+   */
+  let settling: Place | undefined;
+  let settleFrame = 0;
+  const settle = (place: Place, end?: number) => {
+    settleFrame = 0;
+    if (restore() !== place) return;
+    // out of sight the scroller shows other content; the restore goes on when the list shows again
+    if (!inSight()) {
+      settling = undefined;
+      return;
+    }
+    const now = origin + total();
+    const offset = Math.min(place.offset, now);
+    const further = offset < place.offset && (end === undefined || now > end);
+    if (!further) {
+      settling = undefined;
+      setRestore(undefined);
+    }
+    if (scroller) scroller.scrollTop = offset;
+    core?.refresh();
+    read();
+    retainedOffset = scroller?.scrollTop;
+    if (further) settleFrame = requestAnimationFrame(() => settle(place, now));
+  };
+  onCleanup(() => cancelAnimationFrame(settleFrame));
   createEffect(() => {
     if (!mounted() || !visible()) return;
     const failed = options.failed?.();
@@ -667,15 +697,10 @@ export const useVirtualRows = (options: {
         }
       }
       if (options.count() < restoring.count && !failed && options.more?.()) untrack(() => batch(() => options.load?.()));
-      else {
-        const offset = Math.min(restoring.offset, origin + total());
-        setRestore(undefined);
-        if (scroller) scroller.scrollTop = offset;
-        untrack(() => {
-          core?.refresh();
-          read();
-          retainedOffset = scroller?.scrollTop;
-        });
+      else if (settling !== restoring) {
+        cancelAnimationFrame(settleFrame);
+        settling = restoring;
+        untrack(() => settle(restoring));
       }
     } else if (total() - view().top - view().height <= VIRTUAL_PREFETCH_PX && !failed && options.more?.())
       untrack(() => batch(() => options.load?.()));

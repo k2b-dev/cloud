@@ -96,7 +96,8 @@ for (const mode of ["list", "table"] as const)
           { mode, initial, total: initial * 2, paging: true },
           async (page) => {
             const found = await page.evaluate(() => {
-              const current = document.querySelector("[data-virtual-index]");
+              // the first row in sight: on the phone a table shows its phone form, and its desktop rows are hidden
+              const current = [...document.querySelectorAll("[data-virtual-index]")].find((row) => row.getClientRects().length > 0);
               const box = current!.getBoundingClientRect();
               return {
                 same: current === window.__virtualSSRFirst,
