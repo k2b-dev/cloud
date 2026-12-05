@@ -5,7 +5,7 @@ import { type RetentionRefusal, retentionApi } from "./retention-api";
 import { rulesMessages } from "./rules-messages";
 import SetRow from "./SetRow";
 
-/** Record periods only; audit images and finalised records have no period control. */
+/** v3's retention section, drawn inside RulesScreen's Canvas with its existing settings styles. */
 export default function RetentionSection(props: {
   base: string;
   table: string;
@@ -71,7 +71,7 @@ export default function RetentionSection(props: {
     busy(false);
   };
   return (
-    <section class="gr-sec" aria-labelledby={`gr-${props.table}-retention`}>
+    <section class="gr-sec" data-port aria-labelledby={`gr-${props.table}-retention`}>
       <div class="gr-shead">
         <h2 id={`gr-${props.table}-retention`}>{t().retain}</h2>
         <p class="gr-desc">{t().retainedContents}</p>

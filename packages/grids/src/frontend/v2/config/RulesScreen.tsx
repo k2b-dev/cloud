@@ -8,7 +8,7 @@ import { v2Messages } from "../messages";
 import type { Base, Field, TableConfig } from "../model";
 import { v2Paths } from "../paths";
 import ConfigHead from "./ConfigHead";
-import RetentionSection from "./RetentionSection";
+import RetentionSection from "./RetentionSection.port";
 import { rulesApi } from "./rules-api";
 import { rulesMessages } from "./rules-messages";
 import {
