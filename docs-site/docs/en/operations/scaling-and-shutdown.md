@@ -33,7 +33,8 @@ before stopping them. Drain accepted work before termination: a request that
 already reached a stopping process or a response stream can still fail.
 Established WebSockets remain attached to their replica. New WebSocket upgrades
 still use Bun's hostname resolution and can retain a stopped replica's address;
-the HTTP refresh and distribution behaviour does not cover WebSockets yet.
+the HTTP refresh and distribution behaviour does not cover WebSockets yet
+([tracked separately](https://github.com/k2b-dev/cloud/issues/5746)).
 
 The nightly [scale acceptance](/en/docs/contributing/testing#scale-acceptance)
 runs Core, Mail, Chat, and Notebooks with two replicas each in a disposable
