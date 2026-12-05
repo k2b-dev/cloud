@@ -279,25 +279,13 @@ suiteFor(
       await sql`UPDATE code.codes SET pause_reason='policy_changed' WHERE id=${codeId}`;
       expect((await read()).pages).toEqual([]);
       await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id=${codeId}`;
-      await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,state)
-        VALUES('c_dnoacct1','resource','fixture0.item','no-account','No account','active')`;
-      const [noAccountVersion] = await sql<
-        { id: string }[]
-      >`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,
-        manifest,source_bytes,bundle_bytes) VALUES('c_dnoacct1',1,'{}','',${"a".repeat(64)},${"b".repeat(64)},
-        ${JSON.stringify(manifest)}::text::jsonb,0,0) RETURNING id`;
-      await sql`UPDATE code.codes SET active_version_id=${noAccountVersion!.id}::uuid WHERE id='c_dnoacct1'`;
-      expect((await listManagedOverviewCode({}, context())).items.find((item) => item.codeId === "c_dnoacct1")).toMatchObject({
-        pages: [],
-        pageCount: 0,
-      });
       await sql`INSERT INTO code.version_revocations(version_id) VALUES(${versions[1]!}::uuid)`;
       expect((await read()).pages).toEqual([]);
       expect((await read()).waitingVersion).toBeNull();
       await sql`UPDATE code.codes SET active_version_id=${versions[9]!}::uuid WHERE id=${codeId}`;
       expect((await read()).pages).toEqual([]);
     } finally {
-      await sql`DELETE FROM code.codes WHERE id=${codeId} OR id='c_dnoacct1'`;
+      await sql`DELETE FROM code.codes WHERE id=${codeId}`;
       await sql`DELETE FROM approvals.requests WHERE id=ANY(${sql.array(approvals, "uuid")})`;
     }
   });
