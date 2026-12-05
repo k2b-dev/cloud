@@ -1553,6 +1553,8 @@ ALTER TABLE ONLY mail.message_contents
 
 CREATE INDEX message_contents_hydration_queue_idx ON mail.message_contents USING btree (mailbox_id, hydration_status, internal_date DESC, id) WHERE ((hydration_status = ANY (ARRAY['envelope'::text, 'headers'::text, 'body'::text])) OR ((hydration_status = 'failed'::text) AND (hydration_attempt < 5)));
 
+CREATE INDEX message_contents_hydration_prefix_idx ON mail.message_contents USING btree (mailbox_id, hydration_status, internal_date DESC, id DESC) WHERE ((hydration_status = ANY (ARRAY['envelope'::text, 'headers'::text, 'body'::text])) OR ((hydration_status = 'failed'::text) AND (hydration_attempt < 5)));
+
 CREATE UNIQUE INDEX message_contents_id_mailbox_idx ON mail.message_contents USING btree (id, mailbox_id);
 
 CREATE INDEX message_contents_mailbox_date_idx ON mail.message_contents USING btree (mailbox_id, internal_date DESC, id DESC);

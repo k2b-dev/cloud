@@ -944,6 +944,8 @@ suite("JMAP body hydration", () => {
   // Last in the file. Its 160,000 bodies live in mailboxes the afterAll keeps: the runner discards
   // this file's database, and deleting them would cascade through every body and reference.
   test("candidate plan: bounded batch fill among 160,000 pending bodies, even behind unreadable or exhausted rows", async () => {
+    // Pin stale statistics: this file owns its disposable database, and this is its final test.
+    await sql`ALTER TABLE mail.message_contents SET (autovacuum_enabled = false)`;
     const limit = 20;
     const statuses = 4;
     const fill = async (s: Fixture, prefix: string, folderPrefix: string) => {
@@ -994,7 +996,7 @@ suite("JMAP body hydration", () => {
     };
     const nodes = (plan: Plan): Plan[] => [plan, ...(plan.Plans ?? []).flatMap(nodes)];
     const meter = await meterSql();
-    const measure = async (label: string, input: typeof params & { candidateIds?: string[] }, expected: string[]) => {
+    const measure = async (label: string, input: typeof params & { candidateIds?: string[] }, expected: string[], statusWindows = 1) => {
       let emails: string[] = [];
       const statements = await meter.during(async () => {
         emails = (await syncRuntime.jmapHydrationCandidatesQuery(sql, input)).map((row) => row.email_id);
@@ -1023,9 +1025,10 @@ suite("JMAP body hydration", () => {
       // window. Both include the explicit target independently. No timing threshold under load.
       const bodyWindow = input.candidateIds?.length ?? statuses * limit;
       expect(bodyReads + refReads, `${label}: bounded work before checking rights`).toBeLessThanOrEqual((bodyWindow + 1) * 2);
-      // Observed 222–232 blocks for direct prefixes and 2,023–2,582 for deep windows.
-      // Allow twice those maxima, rounded up; the row bound remains the primary guard.
-      expect(buffers, `${label}: bounded buffer work`).toBeLessThan(input.candidateIds ? 5_200 : 500);
+      // Observed 222–232 blocks for one direct status window, 782–838 for four, and 2,023–2,582 for deep windows.
+      // Allow twice those maxima, rounded up; scale direct buffers per populated 20-row status window.
+      // The total 80-row prefix bound remains the primary guard.
+      expect(buffers, `${label}: bounded buffer work`).toBeLessThan(input.candidateIds ? 5_200 : 500 * statusWindows);
       for (const relation of ["message_contents", "remote_message_refs"])
         expect(
           all.some((node) => node["Node Type"] === "Seq Scan" && node["Relation Name"] === relation),
@@ -1033,8 +1036,8 @@ suite("JMAP body hydration", () => {
         ).toBeFalse();
       if (!input.candidateIds)
         expect(
-          all.some((node) => node["Index Name"] === "message_contents_hydration_queue_idx"),
-          `${label}: queue index`,
+          all.some((node) => node["Index Name"] === "message_contents_hydration_prefix_idx"),
+          `${label}: prefix index`,
         ).toBeTrue();
       expect(emails, `${label}: target first, rights enforced inside the bounded window`).toEqual(expected);
     };
@@ -1061,6 +1064,32 @@ suite("JMAP body hydration", () => {
       // Exhausted or already-tried rows must not move filtering ahead of the window LIMIT either.
       await sql`UPDATE mail.message_contents SET hydration_attempt = 5 WHERE mailbox_id = ${s.mailboxId}::uuid AND short_id < 'P79980'`;
       await measure("exhausted unreadable prefix", { ...params, targetId: readable.id }, ["EP79980"]);
+      await sql`UPDATE mail.message_contents SET hydration_status = CASE
+          WHEN short_id < 'P00020' THEN 'envelope' WHEN short_id < 'P00040' THEN 'headers'
+          WHEN short_id < 'P00060' THEN 'body' ELSE 'failed' END, hydration_attempt = 0
+        WHERE mailbox_id = ${s.mailboxId}::uuid AND short_id < 'P00080'`;
+      await sql`UPDATE mail.remote_message_refs SET folder_id = ${readableFolder}::uuid
+        WHERE folder_id = ${unreadableFolder}::uuid AND remote_id >= 'EP00020' AND remote_id < 'EP00080'`;
+      await measure(
+        "mixed statuses fill after rights filtering",
+        { ...params, targetId: readable.id },
+        ["EP79980", ...batch(20).slice(0, 19)],
+        statuses,
+      );
+      await sql`UPDATE mail.message_contents SET hydration_status = 'envelope', hydration_attempt = 0,
+        internal_date = ${at}::timestamptz WHERE mailbox_id = ${s.mailboxId}::uuid`;
+      await sql`UPDATE mail.remote_message_refs SET folder_id = ${readableFolder}::uuid
+        WHERE folder_id = ${unreadableFolder}::uuid`;
+      await sql`ANALYZE mail.message_contents`;
+      await sql`ANALYZE mail.remote_message_refs`;
+      const highest = await sql<{ email_id: string }[]>`SELECT ref.remote_id AS email_id FROM mail.message_contents mc
+        JOIN mail.remote_message_refs ref ON ref.message_id = mc.id AND ref.folder_id = ${readableFolder}::uuid
+        WHERE mc.mailbox_id = ${s.mailboxId}::uuid AND mc.id <> ${readable.id}::uuid
+        ORDER BY mc.id DESC LIMIT 19`;
+      await measure("80k equal-date bodies use descending IDs", { ...params, targetId: readable.id }, [
+        "EP79980",
+        ...highest.map((row) => row.email_id),
+      ]);
     } finally {
       await meter.close();
     }

@@ -20,6 +20,7 @@ import {
 } from "@k2b/cloud/services/concurrent-index";
 import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import automationLogSchema from "./automation-log-schema.sql" with { type: "text" };
+import { HYDRATION_PREFIX_INDEX } from "./hydration-prefix-index";
 import { indexBuildMutex, MAIL_INDEX_SERIALIZATION_KEY } from "./index-build-serialization";
 import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
 import { migrateAiDailyBudget } from "./migrate-ai-daily-budget";
@@ -1290,6 +1291,7 @@ export const startMailIndexBuilds = async (): Promise<void> => {
       ...ROOM_ACCESS_INDEXES,
       ...runtimeHistoryIndexes,
       ...MESSAGE_REPAIR_INDEXES,
+      HYDRATION_PREFIX_INDEX,
       commandTargetIndex,
       providerMessageIndex,
       openConversationIndex,
