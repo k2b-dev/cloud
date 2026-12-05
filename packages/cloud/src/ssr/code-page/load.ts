@@ -834,7 +834,7 @@ const loadReady = async (
     versionSelected: tab === "versions" && Boolean(versionParam && uuid.safeParse(versionParam).success),
     sourceTab: tab === "code" ? sourceTab : null,
     runDays: tab === "runs" ? runDays : undefined,
-    // Route URLs follow Core's page-link rule: a guest or a missing person gets none, whatever its Code grant.
+    // Route URLs come from this one projection, under Core's page-link selection (`canDescribeCodePages`).
     routeLinks:
       tab === "overview" && automations
         ? canDescribeCodePages({

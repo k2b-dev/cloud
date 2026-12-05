@@ -488,8 +488,8 @@ export type CodePageReady = {
   runDays?: CodePageRunDay[] | null;
   /**
    * Only on the overview: the route URLs this viewer may be given, one per route of the running version (pages also
-   * open through their `pageLink`), and the routes' base. Null for viewers who get no route URLs, such as guests,
-   * under the same rule as Core's page links (`canDescribeCodePages`).
+   * open through their `pageLink`), and the routes' base. Null when the page-link selection
+   * (`canDescribeCodePages`) gives this viewer no route URLs.
    */
   routeLinks?: { base: string; items: { entrypoint: string; href: string }[] } | null;
 };

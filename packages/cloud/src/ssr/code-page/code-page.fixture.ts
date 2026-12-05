@@ -484,7 +484,7 @@ const ready = (overrides: Partial<CodePageReady> = {}, words: Partial<CodePageWo
     },
     ...overrides,
   };
-  // As the loader projects them for a signed-in member; a state may set its own (null: a guest).
+  // As the loader projects them for a signed-in member; a state may set its own.
   if ("routeLinks" in overrides || !base.automations) return base;
   return { ...base, routeLinks: { base: `/code/${base.code.id}`, items: linkedRoutes(base.code.id, base.automations) } };
 };

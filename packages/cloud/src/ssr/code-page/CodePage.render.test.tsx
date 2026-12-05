@@ -35,6 +35,7 @@ const { catalogCache, describeOperations, describeTarget, loadCodePage, permissi
 const capabilityServer = await import("../../capabilities/server");
 const { loadCodeAttention } = await import("./attention");
 const { codePageNeedsAttention } = await import("./CodePage");
+const { linkedRoutes } = await import("./launch");
 const { LocaleProvider } = await import("@k2b/ui");
 
 const renderMarkup = (render: Parameters<typeof renderToString>[0]) => withoutComments(renderToString(render));
@@ -1068,13 +1069,15 @@ describe("Code page loader", () => {
     expect(stale.data.state.automations![0]!.pageLink).toBeUndefined();
   });
 
-  test("overview route URLs follow Core's page-link rule: a guest or a missing person gets none, and the payload carries none", async () => {
+  test("overview route URLs come from one projection under the page-link selection, for each kind of viewer", async () => {
     const checkedManifest = {
       ...manifest,
       entrypoints: [
         { kind: "route", entrypoint: "home", route: { method: "GET", path: "/", public: false, page: true }, cron: null },
         { kind: "route", entrypoint: "export", route: { method: "GET", path: "/export.csv", public: false, page: false }, cron: null },
         { kind: "route", entrypoint: "send", route: { method: "POST", path: "/send", public: false }, cron: null },
+        // A valid route path that starts with the Code prefix's own word: a route of this Code, never another address.
+        { kind: "route", entrypoint: "import", route: { method: "POST", path: "/code/import", public: false }, cron: null },
       ],
     };
     // Core's page projection as it answers each viewer: the private page for a member, nothing for anyone else.
@@ -1092,6 +1095,7 @@ describe("Code page loader", () => {
         { entrypoint: "home", href: "/code/c_3mfa/" },
         { entrypoint: "export", href: "/code/c_3mfa/export.csv" },
         { entrypoint: "send", href: "/code/c_3mfa/send" },
+        { entrypoint: "import", href: "/code/c_3mfa/code/import" },
       ],
     });
     for (const profile of ["guest", null] as const)
@@ -1102,10 +1106,23 @@ describe("Code page loader", () => {
         // No route URL anywhere: not the base, not a page link, not the home page, not another route.
         expect(JSON.stringify(other.data)).not.toContain("/code/c_3mfa");
       }
-    // Other tabs show no routes and carry no route URLs.
-    const runs = await load("reader", "?tab=runs", failedRun, policyCall, checkedManifest);
+    // Other tabs keep Core's page links for the head, but get no overview copy-link projection.
+    const runs = await load("reader", "?tab=runs", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: memberPages });
     if (runs.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(runs.data.state.pages).toEqual(memberPages);
     expect(runs.data.state.routeLinks).toBeUndefined();
+  });
+
+  test("a route whose URL cannot be built is listed without one and leaves the overview standing", () => {
+    const automation = {
+      entrypoint: "odd",
+      kind: "route" as const,
+      route: { method: "GET", path: "/../x", public: false },
+      cron: null,
+      isNew: false,
+      lastRun: null,
+    };
+    expect(linkedRoutes("c_3mfa", [automation])).toEqual([]);
   });
 
   // #77: Core's owner check spent its one child Query on the mailbox, so it could not read the Space and kept only
