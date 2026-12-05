@@ -32,6 +32,7 @@ import {
   type CodePageDiff,
   type CodePageEvent,
   type CodePageInvoke,
+  type CodePageLatestRun,
   type CodePagePerson,
   type CodePageReady,
   type CodePageRefusal,
@@ -364,7 +365,7 @@ const loadReady = async (
     invoke(coreQuery("code.run.list", { codeId: code.id, limit: RUN_STRIP }), RunListSchema),
     // The same answer the owner's navigation gets, so its dot and this page agree.
     invoke(coreQuery("code.attention", { owner: codeOwner }), AttentionSchema).catch(() => null),
-    // Only the next run comes from here; without it the row simply does not name one.
+    // The next and the newest run of each automation; without it the rows name neither.
     invoke(coreQuery("code.automation.list", { codeId: code.id }), AutomationListSchema).catch(() => null),
     // Personal Code writes to one chat; the page names it and lets its owner choose another one.
     codeOwner.kind === "person"
@@ -544,6 +545,12 @@ const loadReady = async (
   const nextRunStates = new Map(
     automationResult?.ok ? automationResult.data.data.items.map((item) => [item.entrypoint, item.nextRunState]) : [],
   );
+  // Each automation's newest run as Core counts it, not only among the runs this page loaded (a frequent automation
+  // fills those, a weekly one would read as "none yet").
+  const latestRuns = new Map(automationResult?.ok ? automationResult.data.data.items.map((item) => [item.entrypoint, item.lastRun]) : []);
+  // Null: it never ran. An automation Core did not list (or no answer at all) is not known.
+  const latestRunOf = (entrypoint: string): CodePageLatestRun | null | "unavailable" =>
+    latestRuns.has(entrypoint) ? (latestRuns.get(entrypoint) ?? null) : "unavailable";
   const lastRunOf = (entrypoint: string) =>
     runs?.find((run) => run.entrypoint === entrypoint && run.state !== "skipped" && run.state !== "cancelled") ?? null;
   const defaultTimeZone = c.get("settings")?.app?.timezone ?? CORE_SETTINGS["app.timezone"].default;
@@ -575,6 +582,7 @@ const loadReady = async (
       ...(entry.at === undefined ? {} : { at: entry.at, timeZone: entry.timeZone ?? defaultTimeZone }),
       isNew: isNew(entry.entrypoint),
       lastRun: lastRunOf(entry.entrypoint),
+      latestRun: isNew(entry.entrypoint) ? null : latestRunOf(entry.entrypoint),
       nextRunAt: isNew(entry.entrypoint) ? null : (nextRuns.get(entry.entrypoint) ?? null),
       nextRunState: isNew(entry.entrypoint)
         ? "none"

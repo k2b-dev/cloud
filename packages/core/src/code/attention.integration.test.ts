@@ -186,7 +186,7 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     const failedRun = await run("deliver", "failed", "2026-10-31T09:50:00.000Z");
     await sql`INSERT INTO code.calls(run_id,ordinal,kind,call,state,refusal_kind,ended_at)
       VALUES(${failedRun}::uuid,1,'action',${JSON.stringify({ capability: "spaces.task.create", target: { type: "spaces.space", id: "sp_2lg8" } })}::text::jsonb,'failed','target_refused',now())`;
-    await sql`UPDATE code.runs SET first_refused_call_ordinal=1 WHERE id=${failedRun}::uuid`;
+    await sql`UPDATE code.runs SET first_refused_call_ordinal=1,outcome='code_retry_exhausted' WHERE id=${failedRun}::uuid`;
     const nextRun = async (_codeId: string, entrypoint: string) => (entrypoint === "sort" ? "2026-11-02T06:00:00.000Z" : null);
     clearCodeAttentionCache();
     const listed = await listCodeAutomations({ codeId: code.id }, ctx(ids.manager), nextRun);
@@ -205,6 +205,13 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
       ["deliver", "schedule", null, "failed", ["sp_2lg8"]],
       ["byHand", "manual", null, null, []],
     ]);
+    // Each automation's newest run comes with its id and, when it failed, why: the page explains it without reading the run.
+    expect(listed.items.find((item) => item.entrypoint === "deliver")?.lastRun).toMatchObject({
+      id: failedRun,
+      state: "failed",
+      reason: "Automatic retry limit reached",
+    });
+    expect(listed.items.find((item) => item.entrypoint === "sort")?.lastRun).toMatchObject({ state: "succeeded", reason: null });
     // A later successful run clears the historical refusal, without asking the target.
     await run("deliver", "succeeded", "2026-10-31T10:00:00.000Z");
     const recovered = await listCodeAutomations({ codeId: code.id }, ctx(ids.manager), nextRun);

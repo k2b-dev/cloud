@@ -940,7 +940,8 @@
 }
 .cp-rrow {
   display: grid;
-  grid-template-columns: 8px 84px 1fr auto 48px;
+  /* 96 px holds a run's day and time whole ("14.11. 13:45"); at 84 px it ran into the trigger. */
+  grid-template-columns: 8px 96px 1fr auto 48px;
   gap: 10px;
   align-items: center;
   height: 32px;
@@ -971,6 +972,8 @@ a.cp-rrow:hover {
 }
 .cp-rt {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--k2-text);
 }
 .cp-rg {
@@ -1425,7 +1428,7 @@ a.cp-rrow:hover {
     display: none;
   }
   .cp-rrow {
-    grid-template-columns: 8px 76px 1fr auto 40px;
+    grid-template-columns: 8px 96px 1fr auto 40px;
     height: 36px;
     padding: 0 16px;
   }
