@@ -2,7 +2,7 @@
 title: Grids v2 SQL console
 navTitle: Grids SQL console
 section: Reference
-order: 546
+order: 550
 description: Run read-only SQL over the read views of a Grids v2 base, and keep runs and saved queries per person.
 tags: [grids, sql, sqlite, query]
 updated: 2026-12-05
@@ -53,14 +53,15 @@ A query that cannot run answers `{ "outcome": "error", "problem": … }`:
 
 | `code` | Meaning |
 | --- | --- |
-| `empty`, `too_long` | No statement, or more than 16 KiB of text. |
+| `empty`, `too_long` | No statement, or the statement with the read views in front passes 64 KiB. A text over 16 KiB of UTF-8 answers 400. |
 | `read_only` | The statement does not start with `SELECT`, `WITH` or `VALUES`, or SQLite refuses it as a write. |
 | `one_statement` | A second statement follows a `;`. |
-| `internal` | The text names trash, history, search indexes, SQLite's own tables or `main.`/`temp.` schemas. |
+| `internal` | The query reads something besides the read views: trash, history, search indexes, SQLite's own tables or virtual tables, the `main.`/`temp.` schemas, or a function that reaches outside the base. |
 | `unknown_table`, `unknown_column`, `unknown_function`, `ambiguous_column` | SQLite does not know the name, or it is ambiguous. |
 | `syntax` | SQLite cannot read the text. |
 | `row_too_large` | One row alone passes the response budget. |
 | `timeout` | The first page did not arrive within 30 seconds. |
+| `too_complex` | Compiling the query passes one of SQLite's bounds, or the time or memory of the check. |
 | `sql` | Any other SQLite error, with its message in `detail`. |
 
 `line` and `column` (both from 1) point into the submitted text when the place
@@ -81,9 +82,15 @@ the same name. Comments and a closing `;` are allowed.
 
 ## Limits and load
 
+- Before the base sees a query, SQLite compiles it, without running it, in a
+  separate process with only empty stand-ins for the read views. That check
+  decides what the query reads, however a name is written. It ends after 3
+  seconds or 64 MiB of memory with `too_complex`.
 - A run ends after 30 seconds and returns at most 1 MiB of rows.
-- rsql answers pages of up to 2,000 rows. A page over the response budget is
-  read again in halves.
+- rsql answers pages of up to 2,000 rows. A page over a response budget,
+  rsql's own included, is read again in halves.
+- A token that may only read can run queries.
+- When the caller disconnects, the run stops and is not kept.
 - Runs share the Grids query admission. When it is full, the route answers
   503; try again later.
 
@@ -96,13 +103,18 @@ deletes them.
 - `GET …/sql/runs` lists the caller's last 50 runs, newest first, with a
   summary: rows, bytes and time, or the error `code` and `line`.
 - `GET …/sql/saved` lists the caller's saved queries, the last changed first.
+- Both lists answer `{ "items", "total", "next" }`: whole entries up to
+  128 KiB of JSON, at least one. When `next` is a number, `?after=<next>`
+  reads the following page.
 - `POST …/sql/saved` with `{ "name", "sql", "rows"? }` saves one. A person
-  keeps at most 100 per base; one more answers 409.
+  keeps at most 100 per base; one more answers 409, also when two saves arrive
+  at the same time.
 - `PATCH …/sql/saved/:saved` renames one, replaces its text or its row count.
 - `DELETE …/sql/saved/:saved` forgets one.
 
-Names have 1 to 120 characters; texts have 1 byte to 16 KiB. Saved queries of
-another person answer 404.
+Names have 1 to 120 characters; texts have 1 byte to 16 KiB of UTF-8. A run of
+an empty text or one over that limit is not kept. Saved queries of another
+person answer 404.
 
 ## Requirements
 

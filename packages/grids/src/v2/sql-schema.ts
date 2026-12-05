@@ -22,7 +22,7 @@ export const defineSqlConsoleSchema = async (db: SQL): Promise<void> => {
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       base_id uuid NOT NULL REFERENCES grids.v2_bases(id) ON DELETE CASCADE,
       owner text NOT NULL,
-      sql text NOT NULL,
+      sql text NOT NULL CHECK (octet_length(sql) BETWEEN 1 AND 16384),
       ran_at timestamptz NOT NULL DEFAULT now(),
       summary jsonb NOT NULL
     )`.simple();

@@ -12,7 +12,7 @@ import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase, getBase, listBases, openEngine } from "./bases";
 import { createRecord, deleteRecord } from "./records";
-import { changeSaved, deleteSaved, listRuns, listSaved, RUNS_KEPT, runSql, SAVED_MAX, type SqlOutcome, saveSql } from "./sql";
+import { changeSaved, deleteSaved, LIST_BYTES, listRuns, listSaved, RUNS_KEPT, runSql, SAVED_MAX, type SqlOutcome, saveSql } from "./sql";
 import { addTable, changeFields } from "./tables";
 
 const baseTest = testFor("database", "valkey", "rsql");
@@ -172,12 +172,12 @@ describe("Grids v2 SQL console", () => {
     const id = await workshop();
     must(await runSql(id, "SELECT 1 AS eins", ben.caller));
     must(await runSql(id, "SELECT count(*) AS n FROM teile", anna.caller));
-    const own = must(await listRuns(id, ben.caller));
+    const own = must(await listRuns(id, ben.caller)).items;
     expect(own.map((r) => r.sql)).toEqual(["SELECT 1 AS eins"]);
     expect(own[0]?.summary).toMatchObject({ outcome: "rows", rows: 1, truncated: null });
 
     for (let i = 0; i < RUNS_KEPT + 2; i++) must(await runSql(id, `SELECT ${i} AS n`, ben.caller));
-    const kept = must(await listRuns(id, ben.caller));
+    const kept = must(await listRuns(id, ben.caller)).items;
     expect(kept.length).toBe(RUNS_KEPT);
     expect(kept[0]?.sql).toBe(`SELECT ${RUNS_KEPT + 1} AS n`);
     const [stored] = await sql<{ n: number }[]>`
@@ -189,7 +189,7 @@ describe("Grids v2 SQL console", () => {
     const id = await workshop();
     const saved = must(await saveSql(id, { name: " Lagerbestand ", sql: "SELECT name FROM teile", rows: 2 }, ben.caller));
     expect(saved).toMatchObject({ name: "Lagerbestand", sql: "SELECT name FROM teile", rows: 2 });
-    expect(must(await listSaved(id, anna.caller))).toEqual([]);
+    expect(must(await listSaved(id, anna.caller)).items).toEqual([]);
     expect(status(await changeSaved(id, saved.id, { name: "Fremd" }, anna.caller))).toBe(404);
     expect(status(await deleteSaved(id, saved.id, anna.caller))).toBe(404);
     expect(status(await saveSql(id, { name: "  ", sql: "SELECT 1" }, ben.caller))).toBe(400);
@@ -197,11 +197,11 @@ describe("Grids v2 SQL console", () => {
     const changed = must(await changeSaved(id, saved.id, { sql: "SELECT bestand FROM teile", rows: null }, ben.caller));
     expect(changed).toMatchObject({ name: "Lagerbestand", sql: "SELECT bestand FROM teile", rows: null });
     must(await deleteSaved(id, saved.id, ben.caller));
-    expect(must(await listSaved(id, ben.caller))).toEqual([]);
+    expect(must(await listSaved(id, ben.caller)).items).toEqual([]);
 
     for (let i = 0; i < SAVED_MAX; i++) must(await saveSql(id, { name: `Abfrage ${i}`, sql: "SELECT 1" }, ben.caller));
     expect(status(await saveSql(id, { name: "Eine zu viel", sql: "SELECT 1" }, ben.caller))).toBe(409);
-    expect(must(await listSaved(id, ben.caller)).length).toBe(SAVED_MAX);
+    expect(must(await listSaved(id, ben.caller)).total).toBe(SAVED_MAX);
   });
 
   baseTest("the route answers an outcome, refuses a text over 16 KiB and keeps others out", async () => {
@@ -220,8 +220,61 @@ describe("Grids v2 SQL console", () => {
     expect(answered.status).toBe(200);
     expect(await answered.json()).toMatchObject({ outcome: "rows", rows: [["Kette"], ["Schlauch"]] });
     expect((await post(ben.caller, { sql: `SELECT '${"x".repeat(16_400)}'` })).status).toBe(400);
+    // the limit counts bytes: 9,000 two-byte letters are over it
+    expect((await post(ben.caller, { sql: `SELECT '${"ä".repeat(9_000)}'` })).status).toBe(400);
     expect((await post(carla.caller, { sql: "SELECT 1" })).status).toBe(404);
     expect((await as(carla.caller).request(`/${id}/sql/saved`)).status).toBe(404);
+  });
+
+  baseTest("a page over rsql's own response limit is asked again in halves", async () => {
+    const id = await workshop();
+    const text =
+      "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000) SELECT i, printf('%04000d', i) AS pad FROM n";
+    const outcome = rowsOf(must(await runSql(id, text, ben.caller)));
+    expect(outcome.truncated).toBe("bytes");
+    expect(outcome.rows.length).toBeGreaterThan(200);
+    expect(outcome.rows.map((row) => row[0])).toEqual(Array.from({ length: outcome.rows.length }, (_, i) => i + 1));
+  });
+
+  baseTest("a run the person left is stopped and not kept; a text over the limit is no run either", async () => {
+    const id = await workshop();
+    const left = new AbortController();
+    left.abort();
+    expect(status(await runSql(id, "SELECT name FROM teile", ben.caller, left.signal))).toBe(503);
+    const long = `SELECT '${"ä".repeat(9_000)}'`;
+    expect(must(await runSql(id, long, ben.caller))).toMatchObject({ outcome: "error", problem: { code: "too_long" } });
+    expect(must(await listRuns(id, ben.caller)).items).toEqual([]);
+    await expect(
+      sql`INSERT INTO grids.v2_sql_runs (base_id, owner, sql, summary) VALUES (${id}::uuid, 'account:x', ${long}, '{}'::jsonb)`.execute(),
+    ).rejects.toThrow();
+  });
+
+  baseTest("saves at the same time stop at 100", async () => {
+    const id = await workshop();
+    for (let i = 0; i < SAVED_MAX - 1; i++) must(await saveSql(id, { name: `Abfrage ${i}`, sql: "SELECT 1" }, ben.caller));
+    const both = await Promise.all([
+      saveSql(id, { name: "Eins", sql: "SELECT 1" }, ben.caller),
+      saveSql(id, { name: "Zwei", sql: "SELECT 2" }, ben.caller),
+    ]);
+    expect(both.map(status).sort()).toEqual([200, 409]);
+    expect(must(await listSaved(id, ben.caller)).total).toBe(SAVED_MAX);
+  });
+
+  baseTest("the lists come in pages of whole entries within their byte budget", async () => {
+    const id = await workshop();
+    const text = `SELECT '${"x".repeat(16_000)}' AS lang`;
+    for (let i = 0; i < 20; i++) must(await saveSql(id, { name: `Lang ${i}`, sql: text }, ben.caller));
+    const first = must(await listSaved(id, ben.caller));
+    expect(first.total).toBe(20);
+    expect(first.items.length).toBeLessThan(20);
+    expect(Buffer.byteLength(JSON.stringify(first.items))).toBeLessThanOrEqual(LIST_BYTES);
+    const ids = first.items.map((item) => item.id);
+    for (let after = first.next; after !== null; ) {
+      const page = must(await listSaved(id, ben.caller, after));
+      ids.push(...page.items.map((item) => item.id));
+      after = page.next;
+    }
+    expect(new Set(ids).size).toBe(20);
   });
 
   baseTest("DATA-13: a run costs the base's directory row and the kept run; each list its right and one read", async () => {

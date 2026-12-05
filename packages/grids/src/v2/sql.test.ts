@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { GridsBase } from "../engine/base";
 import { anna, frozenClock, invoicesSchema, sampleLines } from "../engine/engine.test-fixture";
 import { MemoryHost } from "../engine/memory-store";
-import { closest, diagnose, prepareSql, problemOf } from "./sql";
+import { admitSql, checkInProcess, closest, prepareSql, problemOf, SQL_CHECK_MS, type SqlChecker } from "./sql";
+import { checkStatement } from "./sql-check";
 import { positionOf, tokenize } from "./sql-text";
 
 const host = new MemoryHost();
@@ -23,19 +27,22 @@ const fresh = async () => {
   return { base, invoices };
 };
 
+/** The check of `runSql`, here in this process: the bound of its own process is tested on its own. */
+const local: SqlChecker = async (input) => checkStatement(input);
+
 /**
- * The rows the console's statement returns for `text`, or the problem it is refused with. rsql keeps SQLite's message
- * back ("invalid SQL statement or parameters"), so the problem comes from `diagnose`, as in `runSql`, never from the
- * message of the store in memory.
+ * The rows the console's statement returns for `text`, or the problem it is refused with. As in `runSql`, SQLite's check
+ * comes first and names the problem; the store in memory sees only a query that passed it.
  */
 const run = async (base: GridsBase, text: string, limit = 2_000, offset = 0) => {
   const prepared = prepareSql(base.schema.tables, text);
   if (!prepared.ok) return { problem: prepared.error };
+  const admitted = await admitSql(text, prepared.data, base.schema.tables, local);
+  if (!admitted.ok) return { problem: admitted.error };
   try {
-    return { rows: await base.store.query(prepared.data.statement(limit, offset)) };
+    return { rows: await base.store.query(admitted.data.statement(limit, offset)) };
   } catch (error) {
-    const said = diagnose(prepared.data, base.schema.tables) ?? `invalid_request: ${(error as Error).message}`;
-    return { problem: problemOf(said, text, prepared.data, base.schema.tables) };
+    return { problem: problemOf(`invalid_request: ${(error as Error).message}`, text, prepared.data, base.schema.tables) };
   }
 };
 
@@ -148,6 +155,98 @@ describe("the read views", () => {
     const second = await run(base, text, 2, 2);
     expect([...(first.rows ?? []), ...(second.rows ?? [])].map((r) => r.id)).toEqual([...invoices].reverse());
   });
+});
+
+describe("what a query reads, checked by SQLite", () => {
+  test.each([
+    "SELECT * FROM 'grids_audit'",
+    "SELECT * FROM 'grids_sums_invoice'",
+    "SELECT * FROM 'invoice_search'",
+    "SELECT * FROM 'main'.'invoice'",
+    "SELECT * FROM 'main'.\"invoice\"",
+    "SELECT * FROM 'sqlite_master'",
+    "SELECT * FROM 'sqlite_schema'",
+    "SELECT * FROM 'temp'.'sqlite_temp_master'",
+    "SELECT * FROM 'pragma_table_info'('invoice')",
+    "SELECT * FROM 'dbstat'",
+    "SELECT i.id FROM invoice i, 'grids_audit' a",
+    "SELECT id FROM invoice WHERE id IN (SELECT rowid FROM 'sqlite_master')",
+    "WITH x AS (SELECT * FROM 'sqlite_master') SELECT * FROM x",
+  ])("%s reads nothing but the read views", async (text) => {
+    const { base } = await fresh();
+    const outcome = await run(base, text);
+    expect(outcome.rows).toBeUndefined();
+    expect(["internal", "unknown_table"]).toContain(outcome.problem?.code ?? "");
+  });
+
+  test.each(["invoice", '"invoice"', "'invoice'", "[invoice]", "`invoice`", "INVOICE", '"INVOICE"'])(
+    "the table written as %s is its read view",
+    async (name) => {
+      const { base } = await fresh();
+      const { rows } = await run(base, `SELECT paid_total FROM ${name} ORDER BY id`);
+      expect(rows?.map((row) => row.paid_total)).toEqual([2000, 0, 0]);
+    },
+  );
+
+  test("only the JSON table functions and no function that reaches outside the base", () => {
+    const sources = [{ name: "s", columns: ["id", "lines"] }];
+    expect(checkStatement({ sources, statement: "SELECT j.value FROM s, json_each(s.lines) j, json_tree('[]') t" })).toEqual({
+      ok: true,
+      read: ["s"],
+    });
+    expect(checkStatement({ sources, statement: "SELECT load_extension('x')" })).toMatchObject({ ok: false, outside: "load_extension" });
+    expect(checkStatement({ sources, statement: "SELECT * FROM pragma_function_list" })).toMatchObject({ ok: false });
+  });
+
+  test("the check runs in its own process, bounded in time and memory, and the base never sees what it refuses", async () => {
+    const before = process.env.APP_DIR;
+    process.env.APP_DIR = resolve(import.meta.dir, "../..");
+    try {
+      let text = "WITH a0 AS NOT MATERIALIZED (SELECT * FROM invoice)";
+      for (let i = 1; i <= 30; i++) text += `, a${i} AS NOT MATERIALIZED (SELECT * FROM a${i - 1} UNION ALL SELECT * FROM a${i - 1})`;
+      text += " SELECT count(*) FROM a30";
+      const prepared = prepareSql(invoicesSchema.tables, text);
+      if (!prepared.ok) throw new Error("the text prepares");
+      const started = performance.now();
+      const admitted = await admitSql(text, prepared.data, invoicesSchema.tables, checkInProcess(AbortSignal.timeout(20_000)));
+      expect(admitted).toEqual({ ok: false, error: { code: "too_complex" } });
+      expect(performance.now() - started).toBeLessThan(SQL_CHECK_MS + 2_000);
+
+      const plain = prepareSql(invoicesSchema.tables, "SELECT number FROM 'invoice'");
+      if (!plain.ok) throw new Error("the text prepares");
+      const passed = await admitSql(
+        "SELECT number FROM 'invoice'",
+        plain.data,
+        invoicesSchema.tables,
+        checkInProcess(AbortSignal.timeout(20_000)),
+      );
+      expect(passed.ok && passed.data.tables.map((t) => t.name)).toEqual(["invoice"]);
+    } finally {
+      if (before === undefined) delete process.env.APP_DIR;
+      else process.env.APP_DIR = before;
+    }
+  });
+});
+
+test("the production bundle of the check answers without the source tree", async () => {
+  const bundle = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../assets/sql-check.worker.js")], target: "bun" });
+  expect(bundle.success).toBe(true);
+  const artifact = bundle.outputs[0];
+  if (!artifact) throw new Error("Missing check bundle");
+  const path = join(tmpdir(), `grids-sql-check-${process.pid}.js`);
+  await Bun.write(path, artifact);
+  try {
+    const input = { sources: [{ name: "s", columns: ["a"] }], statement: "SELECT a FROM s" };
+    const child = Bun.spawn([process.execPath, "--no-env-file", path], {
+      stdin: new TextEncoder().encode(JSON.stringify(input)),
+      stdout: "pipe",
+      env: {},
+    });
+    expect(JSON.parse(await new Response(child.stdout).text())).toEqual({ ok: true, read: ["s"] });
+    expect(await child.exited).toBe(0);
+  } finally {
+    await unlink(path);
+  }
 });
 
 describe("SQLite's errors with their place", () => {
