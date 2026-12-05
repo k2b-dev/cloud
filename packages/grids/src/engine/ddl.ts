@@ -2,6 +2,7 @@ import { fileHashSql, fileIndexes, fileTables, fileTableTriggers, invalidFileNam
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import { noOverlapCode, noOverlapIndexes, noOverlapTriggers, overlapInvalidIds } from "./no-overlap";
+import { either } from "./schema-sql";
 import type { Statement } from "./store";
 import { beginTableLifetime, tableLifetimeDdl } from "./table-lifetimes";
 import { DELETION_ID, restoreAllowed, tombstone, trashTables } from "./trash";
@@ -223,7 +224,7 @@ function listElementBad(list: { fields: ListField[] }): string {
       return `(${req}(${typed}))`;
     }),
   ];
-  return `CASE WHEN j.type IS NOT 'object' THEN 1 ELSE (${bad.join(" OR ") || "0"}) END`;
+  return `CASE WHEN j.type IS NOT 'object' THEN 1 ELSE ${either(bad)} END`;
 }
 
 const personOk = (x: string) =>
@@ -241,10 +242,12 @@ export function scaled(text: string, scale: number): string {
 /** A reversal must point at a finalised original that is not itself a reversal, and negate its declared totals. */
 export function reversalBad(t: Table, row: string): string {
   const T = q(t.name);
-  const negated = t.rules
-    .reversal!.negate.map((f) => `${row}.${q(f)} IS NOT -(SELECT ${q(f)} FROM ${T} WHERE id = ${row}.reverses_id)`)
-    .join(" OR ");
-  return `${row}.reverses_id IS NOT NULL AND ((SELECT state FROM ${T} WHERE id = ${row}.reverses_id) IS NOT 'final' OR (SELECT reverses_id FROM ${T} WHERE id = ${row}.reverses_id) IS NOT NULL OR ${negated})`;
+  const bad = [
+    `(SELECT state FROM ${T} WHERE id = ${row}.reverses_id) IS NOT 'final'`,
+    `(SELECT reverses_id FROM ${T} WHERE id = ${row}.reverses_id) IS NOT NULL`,
+    ...t.rules.reversal!.negate.map((f) => `${row}.${q(f)} IS NOT -(SELECT ${q(f)} FROM ${T} WHERE id = ${row}.reverses_id)`),
+  ];
+  return `${row}.reverses_id IS NOT NULL AND ${either(bad)}`;
 }
 
 /**
@@ -264,7 +267,7 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
     out.push(
       count(
         `${t.name} finalised`,
-        `r.state = 'final' AND (r.finalised_at IS NULL${(fin.requires ?? []).map((x) => ` OR r.${q(x)} IS NULL`).join("")})`,
+        `r.state = 'final' AND ${either(["r.finalised_at IS NULL", ...(fin.requires ?? []).map((x) => `r.${q(x)} IS NULL`)])}`,
       ),
     );
     // Gapless: the finalised numbers are exactly prefix + 1 … next - 1, each once.
@@ -327,15 +330,15 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   // INSERT OR REPLACE and UPDATE OR REPLACE would delete a conflicting row without its delete triggers
   // (lock, audit). Every conflict is refused before SQLite could resolve it that way.
   const unique = uniqueColumns(t).map(q);
-  const same = (o: string) => unique.map((c) => ` OR ${o}.${c} = NEW.${c}`).join("");
+  const same = unique.map((c) => `o.${c} = NEW.${c}`);
   add(
     "uniq_ins",
-    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE (NEW.id > 0 AND o.id = NEW.id)${same("o")}) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
+    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE ${either(["NEW.id > 0 AND o.id = NEW.id", ...same])}) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
   );
   if (unique.length)
     add(
       "uniq_upd",
-      `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE o.id IS NOT OLD.id AND (0${same("o")})) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
+      `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN EXISTS (SELECT 1 FROM ${T} o WHERE o.id IS NOT OLD.id AND ${either(same)}) BEGIN SELECT RAISE(ABORT, 'grids:unique'); END`,
     );
 
   // Every row rule in one insert and one update trigger: the first broken rule names the refusal.
@@ -377,12 +380,12 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   // Summe: the stored total always equals the exact integer sum of its list.
   const sums = t.fields.filter((f): f is Extract<Field, { type: "sum" }> => f.type === "sum");
   if (sums.length) {
-    const bad = sums
-      .map(
+    const bad = either(
+      sums.map(
         (s) =>
           `NEW.${q(s.name)} IS NOT coalesce((SELECT sum(json_extract(j.value, ${lit(`$.${s.of}`)})) FROM json_each(NEW.${q(s.list)}) j), 0)`,
-      )
-      .join(" OR ");
+      ),
+    );
     add("sum_ins", `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:sum'); END`);
     add("sum_upd", `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN ${bad} BEGIN SELECT RAISE(ABORT, 'grids:sum'); END`);
   }

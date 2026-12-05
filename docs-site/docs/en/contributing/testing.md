@@ -1447,6 +1447,11 @@ The proxy stays for the whole process, and the last `close()` binds the
 handle to the database directly again. A pool that a module creates while a
 meter is open keeps the proxy and still works after `close()`.
 
+The meter drains earlier asynchronous logger writes before opening a window
+or rebinding the pool. Logger writes started by the measured operation drain
+before the window closes and count toward its SQL cost. It does not filter
+logging statements or pause other background work.
+
 Warm the caches with one event before the measured window. Keep the window to
 the events under test, because timers that fire inside it count too. Settings
 and other cache-aside reads live in the Valkey that every integration file of a
@@ -1891,6 +1896,14 @@ one-minute limit and cannot replace the original job failure. No conversion
 is repeated, restarted or given more time. The diagnostics gather evidence
 for #926; its exit-1 PDF/A failure remains unexplained.
 
+Cleanup and diagnostic steps conditioned on `always()` or `failure()` have
+their own one-minute timeout and `continue-on-error: true`. This bounds them
+independently of the job timeout and preserves a test failure. Container log
+commands print at most their last 200 lines (50 for Playwright). The
+`ci-cleanup-timeouts` check requires a positive step timeout on these
+conditions in every workflow, including compound conditions; a job timeout
+does not satisfy the check.
+
 An integration suite that starts its own container needs only Docker and its
 `CLOUD_TEST_*` targets, so it runs in the gate as well; the Files
 stable-reference suite starts a private Filegate this way, and the Assistant
@@ -2097,6 +2110,12 @@ Accounts, Grids, Mail, and Chat images, boots them against fresh infrastructure,
 and runs the Grids, Mail, and Chat browser smokes against that stack. It runs
 independently of the Assistant browser suites, so a failure in one does not hide
 the other's result.
+
+Timing budgets run nightly, not in the pull request gate, which checks
+deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state
+with the minified islands in Chromium and WebKit. For now it only reports each
+median with the runner, the browser version, and the commit. Its budget comes from
+at least five of these nightly runs: their largest median times 1.1.
 
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact

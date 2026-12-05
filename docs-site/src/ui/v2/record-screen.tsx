@@ -26,7 +26,7 @@ import {
 import type { JSX } from "solid-js";
 import { MapDrawing } from "./drawings";
 
-// The customer record of Warenfluss, overview, as in the approved mockup (akte.html, with Valentin's comments of
+// The customer record of a consuming app, overview, as in the approved mockup (akte.html, with Valentin's comments of
 // 22.11.). Only primitives and layer-2 components of @k2b/ui/v2: no class, no style, no CSS of its own.
 
 const deliveries = "#c2410c";

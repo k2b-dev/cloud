@@ -255,6 +255,16 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
             "Liest Titel, Automation und Links des Codes, der eine Änderung gemacht hat, aus einem core.code.version-Verweis im Verlauf einer anderen App. Nichts für alle, die diesen Code nicht lesen dürfen.",
           input: { id: "Versions-UUID, optional gefolgt von ~ und einer Lauf-UUID." },
         },
+        "code.owner.pages": {
+          title: "Seiten des Codes eines Besitzers auflisten",
+          description:
+            "Liest begrenzt die Mitgliederseiten des aktiven Codes einer Ressource mit den aktuellen Code-Rechten des Aufrufers.",
+          input: {
+            owner: "Genaue Ressource, der der Code gehört.",
+            "owner.type": "Vollständiger Ressourcentyp der besitzenden Anwendung.",
+            "owner.id": "Stabile Ressourcen-ID innerhalb der besitzenden Anwendung.",
+          },
+        },
         "code.summary": {
           title: "Code eines Besitzers zusammenfassen",
           description:

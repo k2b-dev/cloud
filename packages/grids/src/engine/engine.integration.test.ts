@@ -25,12 +25,23 @@ suiteFor("rsql")("Grids engine on rsql", () => {
   });
   const prefix = `grids_test_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const host = new RsqlHost(client, prefix);
+  // Six deletes at a time: one after the other took longer than a hook's 5 s, and rsql gets no burst of every namespace
+  // at once. Measured on the test VM (5 runs, 226 namespaces): p50 2.9 s, max 3.8 s; the budget is that max with room
+  // for a busier runner.
   afterAll(async () => {
     const all = await client.namespaces.listAll();
     if (!all.ok) return;
     // Bases and their backups share the prefix.
-    for (const ns of all.data) if (ns.name.startsWith(prefix)) await client.namespaces.delete(ns.name);
-  });
+    const next = all.data
+      .map((ns) => ns.name)
+      .filter((name) => name.startsWith(prefix))
+      .values();
+    await Promise.all(
+      Array.from({ length: 6 }, async () => {
+        for (const name of next) await client.namespaces.delete(name);
+      }),
+    );
+  }, 10_000);
   rulesSuite(host);
   noOverlapSuite(host);
   sumsSuite(host);

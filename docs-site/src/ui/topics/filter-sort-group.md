@@ -84,6 +84,8 @@ same as in the full bar.
 
 Use `icons` to keep the sort and grouping signs visible inside a quiet `FilterBar`. Without it, the bar decides whether to show them.
 
+Use `grouping={false}` when the app offers the grouping in a control of its own, such as a board's columns. `ListOrder` then shows the sort alone.
+
 The sort and the grouping in words, in `StatusRow filters`.
 
 <Props of="ListOrder" />

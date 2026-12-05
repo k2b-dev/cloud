@@ -225,7 +225,7 @@ export async function tableProps(engine: GridsBase, path: string, search: string
   const t = engine.schema.tables.find((x) => x.name === name);
   if (!t) return undefined;
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
-  const { state } = tableQuery(BASE, table, "de").parse(new URLSearchParams(search));
+  const { state } = tableQuery(BASE, table, "de", {}, { search: false }).parse(new URLSearchParams(search));
   const page = await tablePage(engine, name, pageQueryOf(table, state));
   return { table, state, page: { ...page, people: PEOPLE }, today: "2026-12-01", timeZone: "Europe/Berlin" };
 }
@@ -271,6 +271,7 @@ export async function rulesProps(engine: GridsBase, path: string) {
     rules: t.rules.checks?.length ?? 0,
     fields: fieldsOfTable(engine.schema, t.name),
     versions: [],
+    examples: {},
   };
   return { config, rules: t.rules, nextNumber: t.rules.finalise ? await engine.nextNumber(t.name) : null };
 }

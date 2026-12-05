@@ -10,7 +10,7 @@ import type { SlotName } from "@ui-sdk/core";
 import { menu as menuPrimitive } from "@ui-sdk/core/menu";
 import { menuCheckable, menuContextTrigger } from "@ui-sdk/core/renderer";
 import { onCleanup, splitProps } from "solid-js";
-import { type Handle, keyed, type Props, part, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
+import { type Handle, keyed, type Props, part, popupComponent, present, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 import { bindSlot } from "./bind";
 import { useCoreBehaviorMessages } from "./core-messages";
 import { holdSheetOpen, type OverlayOptions } from "./overlays";
@@ -43,9 +43,14 @@ export type MenuLevelParts = {
   /**
    * Makes an element that is already on the page the menu's context area: a right-click or a long press opens the
    * menu at the pointer, Shift+F10 and the context menu key at the element. Core attaches its own listeners, so the
-   * area needs no wrapper element. Returns the function that lets go of it.
+   * area needs no wrapper element and carries `data-k2-context`. While `skip` says so, the area keeps the browser's own
+   * menu and no long press. The area takes none of core's open marks: the thing whose menu is open marks itself
+   * (`data-menu-open`), since an area may hold many things, and a row's own `data-open` means that it opens something.
+   * Returns the function that lets go.
    */
-  bindContext: (element: HTMLElement) => () => void;
+  bindContext: (element: HTMLElement, skip?: () => boolean) => () => void;
+  /** Whether the menu's popup is on the page: open, or still closing. */
+  shown: () => boolean;
   /** A submenu of this level. Call it in a component under this level's popup. */
   useSubmenu: () => MenuLevelParts;
   /**
@@ -63,6 +68,14 @@ export type MenuLevelParts = {
    * the first entry.
    */
   toggleQuietly: (event: Event) => void;
+  /**
+   * Opens the menu against another element than its button, with the focus on its first entry: for a host's button
+   * that stands in for a button that has left the page (`Menu hosted`). As it closes (Escape, a choice, a press on the
+   * backdrop), the focus goes to that element, also where the press never gave it the focus (Safari), unless an entry
+   * or the press moved it on purpose. Gives the id of the
+   * open menu, for the element to name it (`aria-controls`), and a promise that resolves once it closes.
+   */
+  openAt: (anchor: HTMLElement) => { menu: string; closed: Promise<void> };
 };
 
 /** The receivers of a menu's choices, by the name of their radio group; one for a menu and its submenus. */
@@ -123,7 +136,13 @@ const entriesHoldStill = (element: HTMLElement) => {
 
 const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
   handle.instance.use(menuCheckable);
-  const Content = popupComponent(handle, "content");
+  // Core returns the focus to the element that had it as the menu opened, else to the menu's button. Opened by
+  // `openAt`, the element it opened against is the open's payload (each open sets its own) and the focus goes there.
+  const opener = () => {
+    const anchor = handle.api.getPayload();
+    return anchor instanceof HTMLElement ? anchor : undefined;
+  };
+  const Content = popupComponent(handle, "content", () => ({ finalFocus: opener }));
   return {
     Trigger: slotComponent(handle, "trigger", "button"),
     Popup: (props) => (
@@ -153,11 +172,25 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
     Group: slotComponent(handle, "group", "div"),
     GroupLabel: slotComponent(handle, "group-label", "div"),
     Separator: slotComponent(handle, "separator", "div"),
-    bindContext: (element) => {
+    bindContext: (element, skip) => {
       handle.instance.use(menuContextTrigger);
       contextAreas += 1;
-      return bindSlot(handle, "context-trigger", { id: `k2-context-${contextAreas}` }, element);
+      // core reads `disabled` when the event comes, so a getter answers for the thing pressed now
+      const props = {
+        id: `k2-context-${contextAreas}`,
+        get disabled() {
+          return skip?.() ?? false;
+        },
+      };
+      // marked, so a table around it leaves its presses to it (`RowsMenu`)
+      element.setAttribute("data-k2-context", "");
+      const unbind = bindSlot(handle, "context-trigger", props, element, ["data-open", "data-closed", "data-disabled"]);
+      return () => {
+        unbind();
+        element.removeAttribute("data-k2-context");
+      };
     },
+    shown: present(handle, "content"),
     useSubmenu: () =>
       levelParts(
         usePrimitive(menuPrimitive, () => ({ parent: handle.api })),
@@ -174,6 +207,20 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
       if (handle.api.isOpen()) handle.api.hide({ reason: "trigger-press", event, focus: false });
       // opened as by hovering: core's popup then places no focus of its own either (a touch would focus the menu)
       else handle.api.show({ focus: "none", event, by: "hover", reason: "trigger-press" });
+    },
+    openAt: (anchor) => {
+      const closed = handle.api.show({ anchor, payload: anchor, by: "keyboard", reason: "imperative" }).then(({ reason }) => {
+        // Core leaves the focus where a press beside the menu puts it, and a press on the sheet's backdrop puts it
+        // nowhere (or in the menu, which is on its way out): then it goes to the element the menu opened against, as on
+        // every other close. A press that focuses something (a field beside a popover) keeps it.
+        if (reason === "outside-press")
+          setTimeout(() => {
+            const active = document.activeElement;
+            if (!active || active === document.body || active.closest('[role="menu"]')) anchor.focus();
+          });
+      });
+      // the id core gives the menu, which its own button names while it is open
+      return { menu: `${handle.api.id}-content`, closed };
     },
   };
 };

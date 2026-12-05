@@ -156,11 +156,31 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
       ALTER TABLE mail.drafts ADD CONSTRAINT drafts_consolidated_count_check CHECK (consolidated_count >= 0) NOT VALID;
     END IF;
   END $$`.simple();
+  // Coverage proofs are retention bookkeeping, not a draft edit. Compare the whole typed row with only
+  // that proof masked, so a simultaneous content/state change still touches updated_at and new columns
+  // keep their ordinary timestamp semantics without maintaining a second column list.
+  await tx`CREATE OR REPLACE FUNCTION mail.touch_draft_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$
+    DECLARE previous mail.drafts;
+    BEGIN
+      IF NEW.doc_idle_through IS DISTINCT FROM OLD.doc_idle_through THEN
+        previous := OLD;
+        previous.doc_idle_through := NEW.doc_idle_through;
+        IF NEW IS NOT DISTINCT FROM previous THEN RETURN NEW; END IF;
+      END IF;
+      NEW.updated_at = now();
+      RETURN NEW;
+    END; $$`.simple();
+  await tx`CREATE OR REPLACE TRIGGER drafts_touch_updated_at BEFORE UPDATE ON mail.drafts
+    FOR EACH ROW EXECUTE FUNCTION mail.touch_draft_updated_at()`.simple();
   await tx`ALTER TABLE mail.drafts ADD COLUMN IF NOT EXISTS content_edited_at timestamptz`.simple();
   await tx`ALTER TABLE mail.draft_attachments ADD COLUMN IF NOT EXISTS forwarded_source_message_id uuid`.simple();
   await tx`ALTER TABLE mail.draft_attachments ADD COLUMN IF NOT EXISTS copied_source_message_id uuid`.simple();
   // A restored copy keeps where its files came from, so the policy that closes a source message still applies to them.
   await addColumns(tx, "mail.draft_recovery_attachments", { copied_source_message_id: "uuid" });
+  await addColumns(tx, "mail.draft_recovery_copies", {
+    refused_device_input: "boolean NOT NULL DEFAULT false",
+    opened_draft_id: "uuid",
+  });
   await tx`CREATE TABLE IF NOT EXISTS mail.reply_draft_retirements (
     draft_id uuid PRIMARY KEY REFERENCES mail.drafts(id) ON DELETE CASCADE)`.simple();
   await tx`CREATE OR REPLACE FUNCTION mail.touch_draft_attachment_edit() RETURNS trigger LANGUAGE plpgsql AS $$

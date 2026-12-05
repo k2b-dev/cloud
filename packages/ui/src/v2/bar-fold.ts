@@ -1,5 +1,6 @@
 import { createContext } from "solid-js";
 import type { MenuEntry, MenuItem } from "./menu";
+import { wordsOf } from "./words";
 
 /** Whether a part is made in the start of a `Bar`: a `RecordHead` there is the identity in a head's line. */
 export const InBarStart = createContext(false);
@@ -93,25 +94,17 @@ const laidOut = (element: Element): HTMLElement[] =>
     return style.position === "absolute" || style.position === "fixed" ? [] : [child];
   });
 
-/** The name a person hears for a button: its own words or label, and what `about` adds to it. */
-const nameOf = (control: HTMLElement): string => {
-  const own = control.querySelector(":scope > .k2-btn-label")?.textContent?.trim() || control.getAttribute("aria-label") || "";
-  const about = (control.getAttribute("aria-labelledby") ?? "")
-    .split(/\s+/)
-    .filter((id) => id && id !== control.id)
-    .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
-    .filter(Boolean);
-  return [own || control.textContent?.trim() || "", ...about].join(" ");
-};
-
 const entryOf = (control: HTMLElement): MenuItem => {
   const pressed = control.getAttribute("aria-pressed");
   // the symbol before the words, not the chevron of `forward` or `menu` after them
   const lead = control.firstElementChild?.matches(".k2-icon") ? control.firstElementChild.getAttribute("data-name") : null;
   // a disabled link is an anchor without an address (`Button`): it stays a link entry, which then leads nowhere
   const href = control instanceof HTMLAnchorElement ? (control.getAttribute("href") ?? "") : null;
+  // the button's keycaps at the entry's end, copied when drawn from those it holds then: a copy holds both keyboards,
+  // and the page's keyboard shows one of them
   const entry: MenuItem = {
-    label: nameOf(control),
+    label: wordsOf(control),
+    keys: control.querySelector(".k2-kbd") ? { Caps: () => control.querySelector(".k2-kbd")?.cloneNode(true) } : undefined,
     icon: lead ?? undefined,
     disabled: control.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]') || undefined,
     checked: pressed === null ? undefined : pressed === "true",
@@ -124,7 +117,7 @@ const entryOf = (control: HTMLElement): MenuItem => {
 };
 
 /** What one bar folds, the "…" that takes it, and the least of a quiet toolbar in its row (`--k2-quiet-least`). */
-type Found = { folded: HTMLElement[]; host: HTMLElement | undefined; least?: number };
+type Found = { folded: HTMLElement[]; host: HTMLElement | undefined; away?: boolean; least?: number };
 
 /**
  * The least a bar's start gives way to: its open tab with "Mehr" beside it (a start of tabs; "Mehr" as wide as it
@@ -213,7 +206,12 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // the end's last "…" menu, after which stand only parts that never fold (a closing ×, the primary, a menu of its
   // own), takes the folded buttons: nothing new stands beside it, and nothing after the ×
   const last = [...controls].reverse().find((control) => entry.hosts.has(control) || submenus.has(control) || !control.matches(neverFolds));
-  const host = last && entry.hosts.has(last) ? last : undefined;
+  // A hosted "…" that has left the head for the host's bar (`Menu hosted`) takes them there: the host's "…" opens it
+  // (`hostedMenus`), so the head draws no second one. It stands nowhere in the end, so it takes no room.
+  const away = [...entry.hosts].find(
+    (offered) => offered.hasAttribute("data-hosted") && end.contains(offered) && offered.getClientRects().length === 0,
+  );
+  const host = away ?? (last && entry.hosts.has(last) ? last : undefined);
   const more = end.querySelector<HTMLElement>(":scope > .k2-bar-fold .k2-btn");
   // the bar's own "…" is a button of the bar's own height for controls, as square as an icon button
   // before it is drawn, as wide as a control of the bar (`--k2-h-control`), not as low a chip as the end may hold
@@ -319,7 +317,8 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
-  return { folded, host: folded.some(folds) ? host : undefined, least: quiet ? keep : undefined };
+  const listed = folded.some(folds);
+  return { folded, host: listed ? host : undefined, away: listed && host !== undefined && host === away, least: quiet ? keep : undefined };
 };
 
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
@@ -345,7 +344,7 @@ const fold = (bars: Iterable<Watched>) => {
   const found = list.map((entry, index) => measure(entry, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
   list.forEach((entry, index) => {
-    const { folded: next, host, least: quietLeast } = found[index]!;
+    const { folded: next, host, away = false, least: quietLeast } = found[index]!;
     // the quiet toolbar's least for its column (v2.css); without one the column keeps the symbol's room
     if (quietLeast === undefined) entry.bar.style.removeProperty("--k2-quiet-least");
     else entry.bar.style.setProperty("--k2-quiet-least", `${Math.ceil(quietLeast)}px`);
@@ -371,11 +370,19 @@ const fold = (bars: Iterable<Watched>) => {
       entry.kept = undefined;
     }
     entry.first = false;
-    // the words or the state of a button may have changed while it stayed folded
-    const entries = next.filter(folds).map(entryOf);
+    // the words, the keycaps or the state of a button may have changed while it stayed folded
+    const listed = next.filter(folds);
+    const entries = listed.map(entryOf);
     const shown = JSON.stringify([
       host ? 1 : 0,
-      entries.map(({ label, icon, disabled, checked, href }) => [label, icon, disabled, checked, href]),
+      entries.map(({ label, icon, disabled, checked, href }, at) => [
+        label,
+        icon,
+        disabled,
+        checked,
+        href,
+        listed[at]!.querySelector(".k2-kbd")?.textContent,
+      ]),
     ]);
     if (shown !== entry.shown) {
       entry.shown = shown;
@@ -383,7 +390,9 @@ const fold = (bars: Iterable<Watched>) => {
     }
     // the menu that holds the folded buttons says so, for a twin of a folded button to find it (pane-head-scroll.ts)
     for (const offered of entry.hosts) offered.toggleAttribute("data-k2-fold-host", offered === host);
-    if (focused) (host ?? own()?.querySelector<HTMLElement>(".k2-btn"))?.focus();
+    // a "…" that has left the head takes no focus: the host's own "…" that stands for it does (`data-k2-host-menu-button`)
+    const takes = away ? document.querySelector<HTMLElement>("[data-k2-host-menu-button]") : host;
+    if (focused) (takes ?? own()?.querySelector<HTMLElement>(".k2-btn"))?.focus();
     // once the "…" is gone (it goes with the update that `show` starts), the focus would fall to the page
     if (leaving)
       queueMicrotask(() => {
@@ -422,8 +431,29 @@ const watchFonts = () => {
   });
 };
 
-/** The states of a button that its menu entry shows; and a head search's words and overlay, which set its room in the row. */
-const states = ["disabled", "aria-disabled", "aria-pressed", "aria-label", "aria-busy", "href", "data-filled", "data-overlay"];
+/**
+ * The states of a button that its menu entry shows, with what names it (`wordsOf`) on the button and inside it; and a
+ * head search's words and overlay, which set its room in the row. The nodes `aria-labelledby` names outside the button
+ * are not watched: that would take an observer on each of them, anywhere on the page, for a name that changes there
+ * while its button stays folded, which v2 barely has (`about` names a row's title, which a new row brings anew). Nor is
+ * `style`: inline styles change in every frame of a motion or a hover, and each change would start a fold; an inline
+ * `display: none` is read when the entry is drawn, and v2 hides with `hidden` and `aria-hidden`.
+ */
+const states = [
+  "disabled",
+  "aria-disabled",
+  "aria-pressed",
+  "aria-label",
+  "aria-labelledby",
+  "title",
+  "hidden",
+  "aria-hidden",
+  "alt",
+  "aria-busy",
+  "href",
+  "data-filled",
+  "data-overlay",
+];
 
 export type Fold = {
   /** Stops watching and gives every folded button back. */

@@ -4,7 +4,7 @@ import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { listenPopState } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { type CalendarController, useLocale } from "@k2b/ui";
-import { type Action, Avatar, Bar, Canvas, Menu, type MenuEntry, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
+import { type Action, Avatar, Bar, Canvas, Menu, type MenuEntry, menuKeys, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { SpaceAssignableUser } from "@/contracts";
 import { spaceCommandMessages } from "../../../../commands";
@@ -229,8 +229,14 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   });
   const spaceMenu = (): MenuEntry[] => [
     { label: t.spaceSettings, icon: "settings", href: `${spaceHref}/settings` },
-    // Head rule (29.11.): no search field in a head; the Space's search is the Cloud search scoped to it, here and ⌘ ⇧ K.
-    { label: t.searchInSpace({ space: state.space.name }), icon: "search", meta: "⌘ ⇧ K", onClick: () => void searchSpace() },
+    // Head rule (29.11.): no search field in a head; the Space's search is the Cloud search scoped to it, here and with
+    // mod+shift+k, whose keycaps follow the keyboard (⌘ ⇧ K on a Mac).
+    {
+      label: t.searchInSpace({ space: state.space.name }),
+      icon: "search",
+      keys: menuKeys("mod+shift+k"),
+      onClick: () => void searchSpace(),
+    },
     // The ways to create, from a template too, that the head's create menu held before the head rule; New task itself
     // stands at the top of the sidebar.
     ...(state.canWrite ? (["separator", ...createEntries(), "separator"] satisfies MenuEntry[]) : []),

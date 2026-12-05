@@ -1,5 +1,6 @@
 import type { Base } from "../model";
 import { GRIDS_ACCENT } from "../paths";
+import { kindIcon } from "../views/view-kind";
 import type { BaseView } from "./api";
 import { baseColor } from "./identity";
 
@@ -34,8 +35,14 @@ export const frameBase = (base: Pick<BaseView, "id" | "name" | "icon" | "color" 
   color: baseColor(base.color),
   groups: tableGroups(base, ungroupedLabel).map((group) => ({
     label: group.label,
-    // a table's mark in Grids' colour, as in the list of the base's home
-    places: group.tables.map((table) => ({ id: table.name, name: table.label, icon: "table", color: GRIDS_ACCENT, count: table.records })),
+    // a table's mark in Grids' colour, by the view it opens with, as in the list of the base's home
+    places: group.tables.map((table) => ({
+      id: table.name,
+      name: table.label,
+      icon: kindIcon[table.view ?? "table"],
+      color: GRIDS_ACCENT,
+      count: table.records,
+    })),
   })),
   pages: [],
 });

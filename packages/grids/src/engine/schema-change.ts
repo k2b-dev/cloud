@@ -17,14 +17,16 @@ import { conditionRefs, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { overlapInvalidIds } from "./no-overlap";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
+import { checkSchemaStatements, checkSchemaTransaction, either, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const NOW = "(SELECT now FROM grids_context WHERE id = 1)";
 const ACTOR = "(SELECT actor FROM grids_context WHERE id = 1)";
-/** rsql runs at most 100 statements in one transaction; context, schema and record take three. */
-const MAX_STATEMENTS = 97;
+/** applySchema opens/closes context, inserts/rechecks the migration, and writes the schema. */
+const SCHEMA_FIXED_STATEMENTS = 5;
+const MAX_STATEMENTS = SQL_TRANSACTION_STATEMENTS - SCHEMA_FIXED_STATEMENTS;
 
 /** What one schema change does, table by table. */
 export type SchemaStep =
@@ -292,6 +294,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
   // Keep refsum fills ahead of other backfills, as when they ran within the DDL phase.
   const statements = [...drops, ...ddl, ...refsumFills, ...backfill, ...searches, ...indexes, ...triggers];
   if (statements.length > MAX_STATEMENTS) throw new GridsDbError("too many changes for one step; save them in parts", "schema");
+  checkSchemaStatements(statements);
   return { next, steps, destructive, touches, retypes, recheck, statements };
 }
 
@@ -395,9 +398,9 @@ const violationSql = (t: Table, draft = false) => {
   for (const sql of overlaps) bad.push(`r.id IN (${sql})`);
   if (draft && t.rules.finalise) bad.push(`r.${q(t.rules.finalise.sequenceField)} IS NOT NULL`);
   const required = draft ? [] : (t.rules.finalise?.requires ?? []);
-  if (required.length) bad.push(`r.state = 'final' AND (${required.map((name) => `r.${q(name)} IS NULL`).join(" OR ")})`);
+  if (required.length) bad.push(`r.state = 'final' AND ${either(required.map((name) => `r.${q(name)} IS NULL`))}`);
   if (t.rules.reversal) bad.push(draft ? "r.reverses_id IS NOT NULL" : reversalBad(t, "r"));
-  return bad.length ? `(${bad.map((sql) => `(${sql})`).join(" OR ")})` : "0";
+  return either(bad);
 };
 
 /** What the change would do, from the stored records, without changing anything. */
@@ -525,38 +528,45 @@ export async function applySchema(
           throw new GridsDbError(`${f.name} is computed only by Grids and can be added to an empty table only`, "schema_empty");
       }
     }
-  // The new backup is a copy of its own; the one before it stays until this change has committed, so a change that
-  // fails never leaves the base without its last backup.
-  const backup = plan.destructive ? (await base.store.duplicate(opts.backupName)).name : null;
-  const finalised = finalisedTouches(base.schema, plan)
-    .map((x) => x.sql)
-    .join(" + ");
+  const finalised = sumSql(finalisedTouches(base.schema, plan).map((x) => x.sql));
   const failed = opts.clearFailing
-    ? ""
-    : plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`).join(" + ");
-  const rows = plan.recheck
-    .map((t) => {
+    ? "0"
+    : sumSql(plan.retypes.map((r) => `(SELECT count(*) FROM ${q(r.table)} WHERE NOT ${conversion(r.field, r.to).ok})`));
+  const rows = sumSql(
+    plan.recheck.map((t) => {
       const old = base.schema.tables.find((before) => before.name === t.name)!;
       const checked = { ...t, rules: { ...t.rules, noOverlap: changedOverlap(old, t) } };
       return `(SELECT count(*) FROM ${q(t.name)} r WHERE ${violationSql(checked)})`;
-    })
-    .join(" + ");
-  const report = JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
+    }),
+  );
+  const report = (backup: string | null) => JSON.stringify({ steps: plan.steps, backup, destructive: plan.destructive });
+  // Memory uses the requested name; rsql prefixes source + '__'; platform prefixes source + ':backup:'.
+  // Reserve the longest spelling before copying, so a request-budget refusal creates no backup.
+  const reservedBackup = plan.destructive ? `${base.store.name}:backup:${opts.backupName}` : null;
+  const migration: Statement = {
+    sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised}, 'failed', ${failed})))`,
+    params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report(reservedBackup)],
+  };
+  const statements: Statement[] = [
+    { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
+    migration,
+    ...plan.statements,
+    { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] },
+    {
+      sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows}) WHERE version = ?`,
+      params: [plan.next.version],
+    },
+    { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
+  ];
+  checkSchemaTransaction(statements);
+  // The previous backup stays until commit; a failed change never takes its last backup away.
+  const backup = plan.destructive ? (await base.store.duplicate(opts.backupName)).name : null;
+  migration.params![3] = report(backup);
+  // Custom hosts may return a longer name. They own cleanup of that copy if this final preflight refuses it,
+  // just as they own copies left by a transaction failure; BaseStore has no copy-deletion operation.
+  checkSchemaTransaction(statements);
   try {
-    await base.store.transaction([
-      { sql: "UPDATE grids_context SET actor = ?, now = ? WHERE id = 1", params: [actor.id, new Date().toISOString()] },
-      {
-        sql: `INSERT INTO grids_migrations (version, at, actor, steps, report) VALUES (?, ${NOW}, ?, ?, json_set(?, '$.recheck', json_object('blocked', ${finalised || "0"}, 'failed', ${failed || "0"})))`,
-        params: [plan.next.version, actor.id, JSON.stringify(plan.steps), report],
-      },
-      ...plan.statements,
-      { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(plan.next)] },
-      {
-        sql: `UPDATE grids_migrations SET report = json_set(report, '$.recheck.rows', ${rows || "0"}) WHERE version = ?`,
-        params: [plan.next.version],
-      },
-      { sql: "UPDATE grids_context SET actor = NULL, now = NULL WHERE id = 1" },
-    ]);
+    await base.store.transaction(statements);
   } catch (error) {
     // A reply can get lost after the commit: a change that did commit is done. Copies of changes that did not are
     // the store's to clean up (it knows every copy it made), never this function's.
@@ -653,7 +663,7 @@ export async function continueAuditAfter(store: BaseStore, floor: number, record
     ),
   ];
   // The copy is not visible yet. Partial preparation is safe to discard, and each rsql transaction stays bounded.
-  for (let at = 0; at < statements.length; at += MAX_STATEMENTS) await store.transaction(statements.slice(at, at + MAX_STATEMENTS));
+  for (const batch of schemaBatches(statements)) await store.transaction(batch);
 }
 
 /** The backup the base's newest committed change names: the one copy a base keeps. */

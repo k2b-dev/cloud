@@ -471,7 +471,7 @@ export const purgeRecord = async (
   baseId: string,
   table: string,
   record: string,
-  input: { revision: number },
+  input: { revision: number; review?: { generation: number; tableId: string; deletionId: string } },
   caller: BaseCaller,
 ): Promise<Result<void, RecordRefusal>> => {
   if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
@@ -484,10 +484,16 @@ export const purgeRecord = async (
       const permission = directory ? await basePermission(baseId, caller, tx) : "none";
       if (permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("Removing a record from the trash needs Manage."));
+      if (input.review && Number(directory!.generation) !== input.review.generation)
+        return fail({ code: "RECORD_CHANGED", message: "The base changed. Review the record again.", status: 409 });
       const [intent] = await tx`SELECT deletion_id FROM grids.v2_record_purges
         WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}
           AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}`;
-      if (intent) return ok(); // Continue this committed authorization; do not create a second audit.
+      if (intent) {
+        if (input.review && intent.deletion_id !== input.review.deletionId)
+          return fail({ code: "RECORD_CHANGED", message: "The trash entry changed. Review it again.", status: 409 });
+        return ok(); // Continue this committed authorization; do not create a second audit.
+      }
       const opened = await openEngine(baseId, directory!.object ?? baseId);
       if (!opened.ok) return opened;
       const t = tableOf(opened.data, table);
@@ -497,12 +503,15 @@ export const purgeRecord = async (
       if (!saved) return fail(err.notFound("Record"));
       if (saved.record.revision !== input.revision)
         return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
+      const tableId = await activeTableIdentity(opened.data.store, table);
+      if (input.review && (tableId !== input.review.tableId || saved.deletion.deletionId !== input.review.deletionId))
+        return fail({ code: "RECORD_CHANGED", message: "The trash entry changed. Review it again.", status: 409 });
       const allowed = await checkPurge(
         {
           kind: "record",
           baseId,
           table,
-          tableId: await activeTableIdentity(opened.data.store, table),
+          tableId,
           recordId: Number(record),
           revision: Number(saved.record.revision),
           deletion: saved.deletion,
@@ -511,6 +520,8 @@ export const purgeRecord = async (
         caller,
       );
       if (!allowed.ok) return allowed;
+      const [policy] = await tx<{ minimum_days: number | null }[]>`SELECT minimum_days FROM grids.v2_retention_policies
+        WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
       await tx`INSERT INTO grids.v2_record_purges (base_id,generation,table_name,row_id,revision,deletion_id,started_by)
         VALUES (${baseId}::uuid,${directory!.generation},${table},${record}::bigint,${input.revision},
           ${saved.deletion.deletionId}::uuid,${actorIdOf(caller.actor)})`;
@@ -520,7 +531,16 @@ export const purgeRecord = async (
           outcome: "allowed",
           actor: { userId: userFromActor(caller.actor)?.id, uid: actorIdOf(caller.actor) },
           target: { type: "grids_v2_base", id: baseId },
-          metadata: { table, record, deletionId: saved.deletion.deletionId },
+          metadata: {
+            table,
+            tableId,
+            record,
+            revision: input.revision,
+            deletionId: saved.deletion.deletionId,
+            minimumDays: policy?.minimum_days ?? null,
+            ...(caller.actor.kind === "service_account" ? { serviceAccountId: caller.actor.serviceAccount.id } : {}),
+            ...(input.review ? { source: "retention_review" } : {}),
+          },
         },
         tx,
       );
@@ -533,10 +553,14 @@ export const purgeRecord = async (
       const permission = directory ? await basePermission(baseId, caller, tx) : "none";
       if (permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("Removing a record from the trash needs Manage."));
+      if (input.review && Number(directory!.generation) !== input.review.generation)
+        return fail({ code: "RECORD_CHANGED", message: "The base changed. Review the record again.", status: 409 });
       const [intent] = await tx`SELECT deletion_id,completed_at FROM grids.v2_record_purges
         WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}
           AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}`;
       if (!intent) return fail({ code: "RECORD_CHANGED", message: "The base changed meanwhile.", status: 409 });
+      if (input.review && intent.deletion_id !== input.review.deletionId)
+        return fail({ code: "RECORD_CHANGED", message: "The trash entry changed. Review it again.", status: 409 });
       if (intent.completed_at) return ok();
       const opened = await openEngine(baseId, directory!.object ?? baseId);
       if (!opened.ok) return opened;
@@ -550,13 +574,16 @@ export const purgeRecord = async (
         if (!targetTable) return fail(err.notFound("Table"));
         if (Number(saved.revision) !== input.revision || saved.deletion_id !== intent.deletion_id)
           return fail({ code: "RECORD_CHANGED", message: "The trash entry changed meanwhile.", status: 409 });
+        const tableId = await activeTableIdentity(opened.data.store, table);
+        if (input.review && tableId !== input.review.tableId)
+          return fail({ code: "RECORD_CHANGED", message: "The table changed. Review the record again.", status: 409 });
         // A durable intent is idempotency, not continuing authority to bypass a later Hold.
         const allowed = await checkPurge(
           {
             kind: "record",
             baseId,
             table,
-            tableId: await activeTableIdentity(opened.data.store, table),
+            tableId,
             recordId: Number(record),
             revision: input.revision,
             deletion: { deletionId: String(saved.deletion_id), deletedAt: String(saved.deleted_at), deletedBy: String(saved.deleted_by) },
@@ -571,6 +598,25 @@ export const purgeRecord = async (
             WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}
               AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}
               AND deletion_id=${intent.deletion_id}::uuid AND completed_at IS NULL`;
+          // Keep the original authorization evidence, but commit its cancellation and denial together.
+          await audit.record(
+            {
+              action: "grids.v2_record.purge",
+              outcome: "denied",
+              actor: { userId: userFromActor(caller.actor)?.id, uid: actorIdOf(caller.actor) },
+              target: { type: "grids_v2_base", id: baseId },
+              reason: allowed.error.message,
+              error: allowed.error,
+              metadata: {
+                table,
+                record,
+                revision: input.revision,
+                deletionId: intent.deletion_id,
+                ...(caller.actor.kind === "service_account" ? { serviceAccountId: caller.actor.serviceAccount.id } : {}),
+              },
+            },
+            tx,
+          );
         }
         if (!allowed.ok) return allowed;
         await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });

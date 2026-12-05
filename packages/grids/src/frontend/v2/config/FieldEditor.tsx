@@ -1,17 +1,18 @@
-import { Button, Check, Input, Menu, type MenuEntry, Select, TagsInput, useLocale } from "@k2b/ui/v2";
-import { createMemo, createSignal, on } from "solid-js";
+import { Button, Check, Chip, ColorInput, Input, Menu, type MenuEntry, Popover, Select, TagsInput, useLocale } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, on, Show } from "solid-js";
+import { BASE_COLOR_HEX, BASE_COLORS, optionColor } from "../bases/identity";
 import { describeColumn, FIELD_ICONS } from "../describe";
 import { decimalText, product } from "../exact";
 import { v2Messages } from "../messages";
-import type { Field, ListColumn, Rounding } from "../model";
-import FieldEditorView, { type EditorRow } from "./FieldEditorView";
+import type { Field, FormulaExample, ListColumn, Rounding } from "../model";
+import FieldEditorView, { ChoiceColor, ChoiceColors, type EditorRow } from "./FieldEditorView";
 
 export type FieldEditorProps = {
   field: Field;
   /** The other tables of the base, for a reference. */
   tables: string[];
-  /** Rows the example of a formula column multiplies, by `<field>/<column>`. */
-  examples: Record<string, [string, string][]>;
+  /** Stored rows the example of a formula column multiplies, by `<field>/<column>`. */
+  examples: Record<string, FormulaExample>;
   onChange: (next: Field) => void;
   /** The type menu's entries, for "Typ ändern". */
   types: (pick: (type: Field["type"]) => void) => MenuEntry[];
@@ -23,6 +24,15 @@ export type FieldEditorProps = {
 };
 
 const ROUNDINGS: Rounding[] = ["half-up", "half-even", "toward-zero"];
+/** The colours a choice may show in: the platform palette, as Grids draws a base's colour. */
+const OPTION_SWATCHES = BASE_COLORS.map((color) => BASE_COLOR_HEX[color]);
+
+/** A choice field without the colour of one choice; no `colors` once none is left, as the schema reads it back. */
+const withoutColor = (field: Extract<Field, { type: "select" }>, choice: string): Field => {
+  const { colors: _before, ...plain } = field;
+  const colors = Object.fromEntries(Object.entries(field.colors ?? {}).filter(([key]) => key !== choice));
+  return Object.keys(colors).length ? { ...plain, colors } : plain;
+};
 const CURRENCIES = ["EUR", "CHF", "USD", "GBP"];
 
 /** A whole number typed into a field, or the fallback while it is no number. */
@@ -90,8 +100,11 @@ export default function FieldEditor(props: FieldEditorProps) {
     const value = of(type)();
     if (value) props.onChange(change(value));
   };
+  // memos, so a change of a value leaves them still: `on` runs again on every signal its sources read
+  const fieldId = createMemo(() => field().id);
+  const fieldType = createMemo(() => field().type);
   const rows = createMemo(
-    on([() => field().id, () => field().type], ([, type]): EditorRow[] => {
+    on([fieldId, fieldType], ([, type]): EditorRow[] => {
       const name: EditorRow = {
         label: t().name,
         control: <Input label={t().name} value={field().name} onInput={(text) => props.onChange({ ...field(), name: text })} />,
@@ -123,9 +136,75 @@ export default function FieldEditor(props: FieldEditorProps) {
               label: t().choices,
               control: (
                 <TagsInput
+                  label={t().choices}
                   value={of("select")()?.options ?? []}
                   onChange={(options) => patch("select", (value) => ({ ...value, options: [...options] }))}
                 />
+              ),
+            },
+            {
+              // one line per choice: the option as it shows, and a button that opens "Keine Farbe" and the palette's
+              // swatches (ten in one row); a pick closes the panel, and the focus goes back to its button
+              label: t().choiceColors,
+              control: (
+                <ChoiceColors>
+                  <For each={of("select")()?.options ?? []}>
+                    {(choice) => {
+                      const [open, setOpen] = createSignal(false);
+                      // the swatch as its hex, the chip as its tint for light and dark
+                      const named = () => {
+                        const colors = of("select")()?.colors;
+                        return colors && Object.hasOwn(colors, choice) ? colors[choice] : undefined;
+                      };
+                      const color = () => {
+                        const name = named();
+                        return name ? BASE_COLOR_HEX[name] : undefined;
+                      };
+                      const tint = () => {
+                        const name = named();
+                        return name ? optionColor(name) : undefined;
+                      };
+                      return (
+                        <ChoiceColor>
+                          {/* as the table and the record show it: a chip in its colour, without one plain words */}
+                          <Show when={tint()} fallback={choice}>
+                            {(shade) => (
+                              <Chip tag color={shade()}>
+                                {choice}
+                              </Chip>
+                            )}
+                          </Show>
+                          <Popover
+                            label={t().choiceColor({ choice })}
+                            title={t().choiceColor({ choice })}
+                            icon="palette"
+                            open={open()}
+                            onOpenChange={setOpen}
+                            content={
+                              // "Keine Farbe" is the first swatch: the option as plain words again
+                              <ColorInput
+                                label={t().choiceColor({ choice })}
+                                value={color()}
+                                swatches={OPTION_SWATCHES}
+                                custom={false}
+                                none
+                                onChange={(hex) => {
+                                  if (!hex) patch("select", (value) => withoutColor(value, choice));
+                                  else {
+                                    const picked = BASE_COLORS.find((entry) => BASE_COLOR_HEX[entry] === hex.toLowerCase());
+                                    if (!picked) return;
+                                    patch("select", (value) => ({ ...value, colors: { ...value.colors, [choice]: picked } }));
+                                  }
+                                  setOpen(false);
+                                }}
+                              />
+                            }
+                          />
+                        </ChoiceColor>
+                      );
+                    }}
+                  </For>
+                </ChoiceColors>
               ),
             },
             required(),
@@ -331,73 +410,80 @@ export default function FieldEditor(props: FieldEditorProps) {
     setOpenColumn(id);
   };
 
-  // made once per open column, so its controls keep their focus; each reads the column as it is now
+  // made once per open column, so its controls keep their focus; each reads the column as it is now (a memo of the
+  // id, as for the field's rows)
+  const formulaId = createMemo(() => formula()?.id);
   const formulaRows = createMemo(
-    on(
-      () => formula()?.id,
-      (id): EditorRow[] => {
-        if (!id) return [];
-        const entry = () => formula();
-        const update = (change: (value: FormulaListColumn) => ListColumn) => {
-          const value = entry();
-          if (value) setColumn(change(value));
-        };
-        const currency = () => {
-          const result = entry()?.result;
-          return result?.type === "money" ? result.currency : undefined;
-        };
-        const resultLabel = (scale: number) =>
-          [t().type(entry()?.result.type ?? "money"), currency(), t().digits({ count: scale })]
-            .filter((part) => part !== undefined)
-            .join(" · ");
-        return [
-          {
-            label: t().formula,
-            control: (
-              <Input
-                label={t().formula}
-                value={entry()?.expression ?? ""}
-                onInput={(expression) => update((value) => ({ ...value, expression }))}
-              />
-            ),
-          },
-          {
-            label: t().result,
-            control: (
-              <Select
-                label={t().result}
-                options={[0, 2, 3, 4].map((scale) => ({ value: String(scale), label: resultLabel(scale) }))}
-                value={String(entry()?.result.scale ?? 2)}
-                onChange={(scale) =>
-                  update((value) => ({ ...value, result: { ...value.result, scale: whole(scale, value.result.scale) } }))
-                }
-              />
-            ),
-          },
-          {
-            label: t().roundingLabel,
-            control: (
-              <Select
-                label={t().roundingLabel}
-                options={ROUNDINGS.map((rounding) => ({ value: rounding, label: t().rounding(rounding) }))}
-                value={entry()?.rounding ?? "half-up"}
-                onChange={(choice) =>
-                  update((value) => ({ ...value, rounding: ROUNDINGS.find((rounding) => rounding === choice) ?? value.rounding }))
-                }
-              />
-            ),
-          },
-        ];
-      },
-    ),
+    on(formulaId, (id): EditorRow[] => {
+      if (!id) return [];
+      const entry = () => formula();
+      const update = (change: (value: FormulaListColumn) => ListColumn) => {
+        const value = entry();
+        if (value) setColumn(change(value));
+      };
+      const currency = () => {
+        const result = entry()?.result;
+        return result?.type === "money" ? result.currency : undefined;
+      };
+      const resultLabel = (scale: number) =>
+        [t().type(entry()?.result.type ?? "money"), currency(), t().digits({ count: scale })]
+          .filter((part) => part !== undefined)
+          .join(" · ");
+      return [
+        {
+          label: t().formula,
+          control: (
+            <Input
+              label={t().formula}
+              value={entry()?.expression ?? ""}
+              onInput={(expression) => update((value) => ({ ...value, expression }))}
+            />
+          ),
+        },
+        {
+          label: t().result,
+          control: (
+            <Select
+              label={t().result}
+              options={[0, 2, 3, 4].map((scale) => ({ value: String(scale), label: resultLabel(scale) }))}
+              value={String(entry()?.result.scale ?? 2)}
+              onChange={(scale) => update((value) => ({ ...value, result: { ...value.result, scale: whole(scale, value.result.scale) } }))}
+            />
+          ),
+        },
+        {
+          label: t().roundingLabel,
+          control: (
+            <Select
+              label={t().roundingLabel}
+              options={ROUNDINGS.map((rounding) => ({ value: rounding, label: t().rounding(rounding) }))}
+              value={entry()?.rounding ?? "half-up"}
+              onChange={(choice) =>
+                update((value) => ({ ...value, rounding: ROUNDINGS.find((rounding) => rounding === choice) ?? value.rounding }))
+              }
+            />
+          ),
+        },
+      ];
+    }),
   );
   const examples = (entry: FormulaListColumn) => {
+    const example = props.examples[`${field().id}/${entry.id}`];
+    // the stored rows belong to the saved formula: an edited one shows no example until it is saved
+    if (!example || example.expression !== entry.expression.trim()) return [];
+    const currencyOf = (id: string) => {
+      const factor = list()?.columns.find((candidate) => candidate.id === id);
+      if (factor?.type === "money") return factor.currency;
+      // a computed factor is money when its formula gives money
+      return factor?.type === "formula" && factor.result.type === "money" ? factor.result.currency : undefined;
+    };
+    const [left, right] = example.factors;
     const currency = entry.result.type === "money" ? entry.result.currency : undefined;
-    return (props.examples[`${field().id}/${entry.id}`] ?? []).map(([a, b]) => {
+    return example.pairs.map(([a, b]) => {
       const result = product(a, b, entry.result.scale, entry.rounding);
       return {
-        a: decimalText(a, locale()),
-        b: decimalText(b, locale(), currency),
+        a: decimalText(a, locale(), currencyOf(left)),
+        b: decimalText(b, locale(), currencyOf(right)),
         exact: decimalText(result.exact, locale(), currency),
         rounded: decimalText(result.rounded, locale(), currency),
       };

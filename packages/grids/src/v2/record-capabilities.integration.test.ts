@@ -1,15 +1,18 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { assertCapabilityReview } from "@k2b/cloud/capabilities/testing";
-import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
+import { type CapabilityExecutionContext, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { gridsCapabilities } from "../capabilities";
 import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
-import { grantBaseAccess } from "./access";
+import { grantBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { v2RecordActions, v2RecordQueries } from "./capabilities";
+import { deliverChanges } from "./changes";
 
 // The records of a Grids v2 base as capabilities (Assistant, Code, MCP): the base is the target, and every call goes
 // through the records services with the caller's own permission, as the records API does.
@@ -73,6 +76,7 @@ describe("Grids v2 record capabilities", () => {
     database = await useMigratedDatabase("grids_v2_record_capabilities");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
+    createAppEventTestHarness("grids", gridsCapabilities);
     const url = new URL(requireInfraUrl("rsql"));
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
@@ -89,6 +93,93 @@ describe("Grids v2 record capabilities", () => {
     for (const id of created) await deleteBase(id, caller(anna)).catch(() => undefined);
     clearProcessApplicationId();
     await database?.drop();
+  });
+
+  capabilityTest("Code uses a revocable direct grant; writing the saved value back produces no follow-up event", async () => {
+    const base = await createBase({ name: "Code permissions" }, caller(anna));
+    if (!base.ok) throw new Error(base.error.message);
+    const baseId = base.data.id;
+    created.push(baseId);
+    const engine = await openEngine(baseId);
+    if (!engine.ok) throw new Error(engine.error.message);
+    await applySchema(
+      engine.data,
+      { id: "account:fixture" },
+      { version: 1, tables: [{ name: "entries", label: "Entries", fields: [{ name: "title", type: "text" }], rules: {} }] },
+      { expectVersion: 1, backupName: "code_fixture" },
+    );
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,handle,title)
+      VALUES(${`code:grids.v2_base:${baseId}`},'code','code-7k2q9m4xwt','Code permissions') RETURNING id`;
+    const serviceAccount = ServiceAccountSchema.parse({
+      id: account!.id,
+      name: `code:grids.v2_base:${baseId}`,
+      kind: "code",
+      status: "active",
+      delegatedUserId: null,
+      appId: null,
+      resourceType: null,
+      resourceId: null,
+      createdBy: null,
+      createdAt: "2026-12-04T12:00:00.000Z",
+    });
+    const context: CapabilityExecutionContext = {
+      ...contextOf(anna, baseId),
+      actor: { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read", "write"] },
+      accessSubject: { type: "service_account", serviceAccountId: serviceAccount.id },
+      user: null,
+      origin: "app",
+    };
+    const input = create.input.parse({ table: "entries", values: { title: "Unchanged" } });
+    try {
+      // Like every unshared base, it is hidden. Read alone reveals it but refuses writes with 403.
+      const hidden = await create.run(input, context);
+      expect(!hidden.ok && hidden.error.status).toBe(404);
+      const grant = await grantBaseAccess({
+        baseId,
+        principal: { type: "service_account", serviceAccountId: serviceAccount.id },
+        permission: "read",
+        caller: caller(anna),
+      });
+      if (!grant.ok) throw new Error(grant.error.message);
+      const refused = await create.run(input, context);
+      expect(!refused.ok && refused.error.status).toBe(403);
+      const edited = await updateBaseAccess({ baseId, accessId: grant.data.id, permission: "write", caller: caller(anna) });
+      if (!edited.ok) throw new Error(edited.error.message);
+      const made = await create.run(input, context);
+      if (!made.ok) throw new Error(made.error.message);
+      const record = made.data.data;
+      expect(record.revision).toBe(0);
+      expect(await deliverChanges(baseId)).toBe(1);
+      const saved = () => sql<{ payload: { data: { record: number; revision: number } } }[]>`
+        SELECT payload FROM events.outbox WHERE app_id='grids' AND kind='event'
+          AND payload->>'type'='grids.v2_record.saved' AND payload->'place'->>'id'=${baseId} ORDER BY seq`;
+      let runs = 0;
+      // Model the subscriber's write for each saved event; a second delivery must have no work to trigger.
+      for (const { payload } of await saved()) {
+        runs++;
+        const result = await update.run(
+          update.input.parse({
+            table: "entries",
+            record: String(payload.data.record),
+            revision: payload.data.revision,
+            values: input.values,
+          }),
+          context,
+        );
+        if (!result.ok) throw new Error(result.error.message);
+        expect(result.data.data.revision).toBe(0);
+      }
+      expect(await deliverChanges(baseId)).toBe(0);
+      expect(await saved()).toHaveLength(1);
+      expect(runs).toBe(1);
+      expect(await engine.data.audit("entries", record.id)).toHaveLength(1);
+      const revoked = await revokeBaseAccess({ baseId, accessId: grant.data.id, caller: caller(anna) });
+      if (!revoked.ok) throw new Error(revoked.error.message);
+      const deniedAgain = await create.run(input, context);
+      expect(!deniedAgain.ok && deniedAgain.error.status).toBe(404);
+    } finally {
+      await sql`DELETE FROM auth.service_accounts WHERE id=${serviceAccount.id}::uuid`;
+    }
   });
 
   capabilityTest("create, read, list, change at a revision, finalise at the expected number; each for whom it may", async () => {

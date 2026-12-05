@@ -10,9 +10,9 @@ import { startWorkflowRuntime, stopWorkflowRuntime } from "./service/workflow-ru
 import { startV2Changes, stopV2Changes } from "./v2/changes";
 import { startV2FileSweep, stopV2FileSweep } from "./v2/file-sweep";
 import { startV2OrphanSweep, stopV2OrphanSweep } from "./v2/orphan-sweep";
-import { retentionSchemaHoldGuard } from "./v2/retention-guard";
+import { retentionBackupHoldGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./v2/retention-guard";
 import { startV2Transfers, stopV2Transfers } from "./v2/transfer-jobs";
-import { installSchemaHoldGuard } from "./v2/trash-contracts";
+import { installPurgeGuard, installRecordPurgeGuard, installSchemaHoldGuard } from "./v2/trash-contracts";
 
 /** Background work only: maintenance quiesce stops and starts it while requests keep being answered. */
 const background = createRuntimeLifecycle({
@@ -48,6 +48,8 @@ const background = createRuntimeLifecycle({
 export const gridsRuntime = {
   start: async () => {
     installSchemaHoldGuard(retentionSchemaHoldGuard);
+    installPurgeGuard(retentionBackupHoldGuard);
+    installRecordPurgeGuard(retentionPurgeGuard);
     await background.start();
   },
   stop: () => stopRuntimeResources([background.stop, stopBoundedQueryPool]),

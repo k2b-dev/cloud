@@ -171,7 +171,7 @@ describe("a Space on v2", () => {
 
   // Approved mockup v6 (frame "list"): ONE head – views, filter, count, order, grouping, people, search, menu and New task
   // – as one block with one line; the filters stand in no status row of their own under it.
-  // With a filter set, the block puts the toolbar in a second row where the pane is under 1200 px (v2.css container query).
+  // With a filter set, the block puts the toolbar in a row of its own under the head, on every width (v2.css).
   for (const address of ["view=list", "view=table", "view=kanban"])
     test(`1440 ${address}: the head is one block with the views and the list's toolbar`, async () => {
       const { context, tab, errors } = await open(wide, `/app/spaces/Space1?${address}`);
@@ -696,8 +696,24 @@ describe("a Space on v2", () => {
       expect(await head.locator('[aria-label="New task"]').count()).toBe(0);
       expect(await head.getByText("New task").count()).toBe(0);
       await head.getByRole("button", { name: "Space menu" }).click();
-      await tab.getByRole("menuitem", { name: /Search in/ }).waitFor();
+      const search = tab.getByRole("menuitem", { name: /Search in/ });
+      await search.waitFor();
+      // its shortcut as keycaps of the keyboard in use: Ctrl elsewhere, ⌘ on a Mac (`keyboardPlatformScript` names it)
+      const caps = () =>
+        search.locator(".k2-kbd-key").evaluateAll((keys) => keys.filter((key) => key.checkVisibility()).map((key) => key.textContent));
+      const other = await caps();
+      expect([other.at(-1), other.includes("⌘")]).toEqual(["K", false]);
+      await tab.evaluate(() => document.documentElement.setAttribute("data-k2-keyboard", "apple"));
+      expect(await caps()).toEqual(["⇧", "⌘", "K"]);
       expect(await tab.getByRole("menuitem", { name: /Blank task|New task/ }).count()).toBeGreaterThan(0);
+      // the blank task's n as a keycap too, the same on every keyboard
+      expect(
+        await tab
+          .getByRole("menuitem", { name: /Blank task/ })
+          .first()
+          .locator(".k2-kbd-key")
+          .allTextContents(),
+      ).toEqual(["N"]);
       await tab.keyboard.press("Escape");
       // a command link, so it also works before the page is live; a plain click opens the form in place
       await tab.locator('[data-k2-part="Nav"] [aria-label="New task"]').click();
