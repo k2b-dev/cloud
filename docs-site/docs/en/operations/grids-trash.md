@@ -17,6 +17,13 @@ individual records require a reversal; a whole base can retain finalized
 records in its trash. The [trash contract](/en/docs/reference/grids-trash)
 defines permissions, HTTP routes and services for recovery and purge.
 
+Base hold routes and explicit review/removal of expired drafts are also
+available under `/api/grids/v2/bases/:id/retention`; see the
+[retention reference](/en/docs/reference/grids-retention) for payloads and
+per-item outcomes. Base Manage can set and release holds and remove reviewed
+drafts; Read can list them. These routes require the v2 preview switch.
+They do not change copy retention or enable destruction of copies.
+
 The v2 base sidebar opens **Trash** for deleted drafts. **Deleted bases**
 opens base recovery and remains reachable from the empty Grids start page.
 Restore requires Write for drafts and Manage for bases; removal from trash
