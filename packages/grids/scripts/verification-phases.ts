@@ -17,6 +17,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const outbox = grids("src/service/record-event-outbox.integration.test.ts");
   const machineAuthority = grids("src/api/workflow-machine-authority.integration.test.ts");
   const viewsRoute = grids("src/frontend/v2/views/views-route.integration.test.ts");
+  const entryRoute = grids("src/frontend/v2/bases/entry-route.integration.test.ts");
   const workflowConcurrency = grids("src/service/workflow-concurrency.integration.test.ts");
   const sync = grids("src/service/record-events.integration.test.ts", "src/service/record-event-retry.integration.test.ts");
   const ownSync = grids(
@@ -37,6 +38,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     ...workflowConcurrency,
     ...machineAuthority,
     ...viewsRoute,
+    ...entryRoute,
     ...sync,
     ...ownSync,
     ...transfers,
@@ -55,6 +57,8 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     { name: "machine-authority", files: machineAuthority, flags: ["--timeout", "30000"] },
     // The page route through a real session: it starts Core identity (authorization preload) and owns its process Sync.
     { name: "views-route", files: viewsRoute, flags: ["--timeout", "30000"] },
+    // The same for the entry address: a database of its own and a real session, so a process of its own as well.
+    { name: "entry-route", files: entryRoute, flags: ["--timeout", "30000"] },
     {
       name: "workflow-concurrency",
       files: workflowConcurrency,
