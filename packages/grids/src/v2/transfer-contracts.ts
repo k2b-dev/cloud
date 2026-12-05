@@ -10,6 +10,53 @@ export const TRANSFER_KEEP_MS = 7 * 24 * 60 * 60_000;
 /** Two open slots and a shared retained-artifact budget of two base budgets per owner. */
 export const TRANSFER_OWNER_SLOTS = 2;
 export const TRANSFER_MAX_RECOVERIES = 3;
+/** Public failure reasons. Diagnostic messages, storage errors and subprocess output stay on the server. */
+export const TransferErrorCodeSchema = z.enum([
+  "import",
+  "schema",
+  "export",
+  "not_found",
+  "access_revoked",
+  "source_deleted",
+  "too_large",
+  "upload_incomplete",
+  "sum_mismatch",
+  "foreign_triggers",
+  "import_too_large",
+  "import_cleanup_pending",
+  "rebuild_timeout",
+  "rebuild_killed",
+  "fts_residue",
+  "fts_protection_unavailable",
+  "unavailable",
+  "rsql_unavailable",
+  "rsql_timeout",
+  "queue_unavailable",
+  "artifact_missing",
+  "artifact_expired",
+  "claim_lost",
+  "stalled",
+  "worker_stopped",
+  "transfer_failed",
+]);
+export type TransferErrorCode = z.infer<typeof TransferErrorCodeSchema>;
+export const transferErrorCode = (code: unknown): TransferErrorCode => {
+  if (code === "rsql_limit") return "too_large";
+  if (code === "fts_purge_disabled") return "fts_protection_unavailable";
+  const parsed = TransferErrorCodeSchema.safeParse(code);
+  return parsed.success ? parsed.data : "transfer_failed";
+};
+const checkState = z.enum(["running", "done", "failed"]);
+const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+/** Counters are optional only for retained results written before this contract extension. */
+export const TransferCheckSchema = z.discriminatedUnion("code", [
+  z.object({ code: z.literal("is-base"), state: checkState }),
+  z.object({ code: z.literal("readable"), state: checkState, records: count.optional() }),
+  z.object({ code: z.literal("sums"), state: checkState }),
+  z.object({ code: z.literal("search"), state: checkState, done: count.optional(), total: count.optional() }),
+  z.object({ code: z.literal("foreign-triggers"), state: z.literal("failed") }),
+  z.object({ code: z.literal("sum-mismatch"), state: z.literal("failed"), record: z.string(), field: z.string(), list: z.string() }),
+]);
 export const TransferSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(["export", "import"]),
@@ -21,11 +68,9 @@ export const TransferSchema = z.object({
   maxBytes: z.number(),
   expectedBytes: z.number().nullable(),
   nextPart: z.number().int(),
-  checks: z.array(
-    z.object({ code: z.enum(["is-base", "readable", "sums", "search", "foreign-triggers"]), state: z.enum(["running", "done", "failed"]) }),
-  ),
+  checks: z.array(TransferCheckSchema),
   baseId: z.string().uuid().nullable(),
-  error: z.string().nullable(),
+  error: TransferErrorCodeSchema.nullable(),
   createdAt: z.string(),
   expiresAt: z.string(),
 });
