@@ -6595,6 +6595,14 @@
   color: var(--k2-subtle);
   opacity: 1;
 }
+/* Input mono: a code value, such as a key or a token, each character as wide as the next; size and line stay */
+.k2-ui .k2-input[data-mono] > :is(input, textarea) {
+  font-family: var(--k2-font-mono);
+}
+/* Input reveal: the field's own eye is the one; Edge would add a second inside the password */
+.k2-ui .k2-input[data-reveal] > input::-ms-reveal {
+  display: none;
+}
 .k2-ui .k2-input[data-align="end"] > :is(input, textarea) {
   text-align: end;
   font-variant-numeric: tabular-nums;
