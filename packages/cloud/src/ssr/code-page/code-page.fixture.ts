@@ -827,6 +827,14 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
             ],
             truncated: false,
           },
+          // As the loader projects them for a signed-in member: downloads and public routes.
+          routeLinks: {
+            base: "/code/c_3mfa",
+            items: [
+              { entrypoint: "route:GET:/offen.csv", href: "/code/c_3mfa/offen.csv" },
+              { entrypoint: "route:POST:/zahlung", href: "/code/c_3mfa/zahlung" },
+            ],
+          },
         }),
       };
     }

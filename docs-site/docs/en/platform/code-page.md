@@ -238,7 +238,11 @@ GET routes are pages unless the checker proved they return data, and the rest
 take input. Public routes are marked. Each route shows its calls and failures
 of the last seven days from Core's `core.code.run.routes`, read once when the
 tab opens. When Core cannot count, or its result is `truncated`, the tab says
-so and the routes without a count show no number, never zero. **Files** shows how many files the active version has and links to
+so and the routes without a count show no number, never zero. Pages open
+through Core's page links; download links, **Copy URL** on public routes and
+the routes' base come from the server under the same rule,
+`canDescribeCodePages` from `@k2b/cloud/contracts`, so a guest or a missing
+person sees the routes without any of their URLs. **Files** shows how many files the active version has and links to
 **Versions**, the history of every version. Files and Rights appear only for
 people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the

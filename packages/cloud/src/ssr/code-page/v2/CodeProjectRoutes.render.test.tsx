@@ -14,7 +14,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const { default: CodeProject } = await import("./CodeProject");
-const { routeKind } = await import("./CodeProjectRoutes");
+const { routeKind } = await import("../launch");
 const { LocaleProvider } = await import("@k2b/ui");
 
 const html = (data: CodePageData, locale = "de") =>
@@ -107,6 +107,25 @@ describe("Routes tab", () => {
     expect(deed("route:POST:/zahlung")).toContain('aria-label="URL kopieren"');
     expect(deed("route:POST:/rechnung/:id/ausstellen")).toBe("");
     expect(deed("route:GET:/daten/offen")).toBe("");
+  });
+
+  test("a guest gets no route URL: no open, no download, no copy and no base, though the routes and counts stand", () => {
+    // As the loader serves a guest with a Code grant: Core projects no page links, the server no route URLs.
+    const state = routes().state as CodePageReady;
+    const markup = html(
+      routes({
+        pages: { ...state.pages!, homeUrl: null, pages: [] },
+        automations: state.automations!.map(({ pageLink: _, ...item }) => item),
+        routeLinks: null,
+      }),
+    );
+    const rows = groups(markup).flatMap((group) => group.rows);
+    expect(rows).toHaveLength(6);
+    expect(rows.every((row) => !/<a |<button/.test(row.html))).toBe(true);
+    expect(markup).not.toContain("/code/c_3mfa");
+    expect(lead(markup)).toBe("Aufrufe und Fehler der letzten 7 Tage.");
+    // The groups stay the same for every viewer: they come from the manifest, not from the viewer's links.
+    expect(groups(markup).map((group) => group.rows.length)).toEqual([3, 2, 1]);
   });
 
   test("leaves out an empty group", () => {

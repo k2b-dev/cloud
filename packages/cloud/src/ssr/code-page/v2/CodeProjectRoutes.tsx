@@ -3,7 +3,7 @@ import { useToast, VisuallyHidden } from "@k2b/ui/v2";
 import { For, Match, Show, Switch } from "solid-js";
 import { codeOwnPath } from "../../../contracts/code-routes";
 import type { CodePageAutomation, CodePageReady } from "../data";
-import { opensPage, pagesReachable, routeHref, routeTitle } from "../launch";
+import { opensPage, pagesReachable, routeKind, routeTitle } from "../launch";
 import type { CodeProjectText } from "./CodeProject";
 import { copyText, Empty } from "./parts";
 
@@ -80,18 +80,6 @@ export function CodeRouteTable(props: { state: CodePageReady; text: CodeProjectT
   );
 }
 
-/** What a route is, from the checked manifest only: the group it belongs to and its word when it has no title. */
-export type CodeRouteKind = "page" | "download" | "webhook" | "data" | "input";
-const fileName = /\.[A-Za-z0-9]+$/;
-export const routeKind = (automation: CodePageAutomation): CodeRouteKind => {
-  const route = automation.route!;
-  const reads = route.method === "GET" || route.method === "ALL";
-  if (automation.pageLink || route.page === true) return "page";
-  if (reads && fileName.test(route.path)) return "download";
-  if (route.public && route.method !== "GET") return "webhook";
-  if (reads) return route.page === false ? "data" : "page";
-  return "input";
-};
 /** A path in pieces that each end after a slash, so a long path may break there and nowhere else. */
 const pathParts = (path: string) => path.match(/[^/]*\/|[^/]+$/g) ?? [path];
 const GROUPS = [
@@ -128,7 +116,9 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
     })).filter((group) => group.routes.length > 0);
   const counts = () => new Map((props.state.routeCounts?.items ?? []).map((item) => [item.entrypoint, item]));
   const number = (value: number) => new Intl.NumberFormat(props.text.locale()).format(value);
-  const url = (automation: CodePageAutomation) => new URL(routeHref(props.state.code.id, automation), window.location.origin).href;
+  // Only the URLs the server projected for this viewer (Core's page-link rule); the browser never builds one itself.
+  const links = () => new Map((props.state.routeLinks?.items ?? []).map((item) => [item.entrypoint, item.href]));
+  const absolute = (href: string) => new URL(href, window.location.origin).href;
   const what = (automation: CodePageAutomation) => {
     if (automation.pageLink || automation.title) return routeTitle(automation, props.text);
     const kind = routeKind(automation);
@@ -161,9 +151,13 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
         <div class="cp-main">
           <section class="cp-sec cp-routes">
             <p class="cp-routes-lead">
-              {/* The Code ID is shown to editors only, as on the overview. */}
-              <Show when={props.state.permission === "editor"}>
-                {v().routesUnder} <span class="cp-mono">{codeOwnPath(props.state.code.id, "/").replace(/\/$/, "")}</span>.{" "}
+              {/* The base with the Code ID: editors only, as on the overview, and only when the server hands out route URLs. */}
+              <Show when={props.state.permission === "editor" && props.state.routeLinks}>
+                {(projected) => (
+                  <>
+                    {v().routesUnder} <span class="cp-mono">{projected().base}</span>.{" "}
+                  </>
+                )}
               </Show>
               <Show when={props.state.routeCounts} fallback={<span data-counts="failed">{v().routesCountFailed}</span>}>
                 {(result) => (
@@ -250,24 +244,19 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                                     <span class="cp-routes-hp">{v().open}</span>
                                   </a>
                                 </Match>
-                                <Match when={kind === "download" && pagesReachable(props.state)}>
-                                  <a
-                                    class="cp-routes-act"
-                                    href={routeHref(props.state.code.id, automation)}
-                                    download=""
-                                    title={v().download}
-                                  >
+                                <Match when={kind === "download" && pagesReachable(props.state) && links().get(automation.entrypoint)}>
+                                  <a class="cp-routes-act" href={links().get(automation.entrypoint)!} download="" title={v().download}>
                                     <i class="ti ti-download" aria-hidden="true" />
                                     <VisuallyHidden>{v().download}</VisuallyHidden>
                                   </a>
                                 </Match>
-                                <Match when={automation.route!.public}>
+                                <Match when={automation.route!.public && links().get(automation.entrypoint)}>
                                   <button
                                     type="button"
                                     class="cp-routes-act"
                                     title={v().copyAddress}
                                     aria-label={v().copyAddress}
-                                    onClick={() => void copyText(url(automation), toast, v())}
+                                    onClick={() => void copyText(absolute(links().get(automation.entrypoint)!), toast, v())}
                                   >
                                     <i class="ti ti-copy" aria-hidden="true" />
                                   </button>

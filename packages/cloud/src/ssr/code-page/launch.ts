@@ -7,6 +7,16 @@ import { describeCodeTiming } from "./schedule";
 export const opensPage = (automation: CodePageAutomation): boolean => !automation.isNew && !!automation.pageLink;
 export const launchPages = (state: CodePageReady) => state.pages?.pages ?? [];
 
+/**
+ * The route URLs the server may hand this viewer on the routes tab: downloads and public routes of the running version.
+ * Pages open through Core's own page links. The caller checks `canDescribeCodePages` first.
+ */
+export const linkedRoutes = (codeId: string, automations: CodePageAutomation[]) =>
+  automations
+    .filter((automation) => automation.kind === "route" && automation.route && !automation.isNew)
+    .filter((automation) => routeKind(automation) === "download" || automation.route!.public)
+    .map((automation) => ({ entrypoint: automation.entrypoint, href: routeHref(codeId, automation) }));
+
 /** Route availability is independent of a manual automation pause. Revocation always closes pages. */
 export const pagesReachable = (state: CodePageReady): boolean =>
   !!state.active &&
@@ -24,6 +34,21 @@ export const pageTitle = (page: CodePageLinks["pages"][number], text: Pick<PageT
 export const routeTitle = (automation: CodePageAutomation, text: Pick<PageText, "t">) =>
   automation.pageLink ? pageTitle(automation.pageLink, text) : (automation.title ?? automation.route!.path);
 
+/**
+ * What a route is, from the checked manifest only (never from the viewer's page links, so every viewer sees the same
+ * groups): the group it belongs to and its word when it has no title.
+ */
+export type CodeRouteKind = "page" | "download" | "webhook" | "data" | "input";
+const fileName = /\.[A-Za-z0-9]+$/;
+export const routeKind = (automation: CodePageAutomation): CodeRouteKind => {
+  const route = automation.route!;
+  const reads = route.method === "GET" || route.method === "ALL";
+  if (route.page === true) return "page";
+  if (reads && fileName.test(route.path)) return "download";
+  if (route.public && route.method !== "GET") return "webhook";
+  if (reads) return route.page === false ? "data" : "page";
+  return "input";
+};
 export const routeHref = (codeId: string, automation: CodePageAutomation) => codeOwnPath(codeId, automation.route!.path);
 
 /** When an automation runs, in words: the read model's sentence, else the schedule, never its stable name. */

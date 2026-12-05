@@ -938,7 +938,13 @@ describe("Code page loader", () => {
     cloudTimeZone?: string,
     roles: string[] = ["user"],
     /** Version words Core answers instead of the default, and other apps' answers by `app.capability`. */
-    overrides: { pages?: unknown; words?: (versionId: string) => unknown; apps?: Record<string, unknown>; spaces?: CatalogApp } = {},
+    overrides: {
+      pages?: unknown;
+      words?: (versionId: string) => unknown;
+      apps?: Record<string, unknown>;
+      spaces?: CatalogApp;
+      profile?: "user" | "guest";
+    } = {},
   ) => {
     const appCalls: string[] = [];
     const coreCalls: string[] = [];
@@ -985,7 +991,7 @@ describe("Code page loader", () => {
       settings: { app: { timezone: cloudTimeZone } },
       actor: { kind: "user", sessionKind: "web" },
       credentialKind: "session",
-      user: { id: "00000000-0000-4000-8000-0000000000a1", roles },
+      user: { id: "00000000-0000-4000-8000-0000000000a1", roles, profile: overrides.profile ?? "user" },
       runtime: { apps: [] },
     };
     const c = {
@@ -1048,8 +1054,43 @@ describe("Code page loader", () => {
       expect(other.data.state.routeCounts).toBeUndefined();
     }
     // A manifest that cannot be read shows the error; there is nothing to count.
+    expect((await load("reader", "?tab=routes", failedRun, policyCall, { entrypoints: "broken" })).data.state).not.toHaveProperty(
+      "routeLinks.items",
+    );
     const unreadable = await load("reader", "?tab=routes", failedRun, policyCall, { entrypoints: "broken" });
     expect(unreadable.coreCalls).not.toContain("code.run.routes");
+  });
+
+  test("route URLs follow Core's page-link rule: a guest reader gets no download link, no copyable URL and no base", async () => {
+    const checkedManifest = {
+      ...manifest,
+      entrypoints: [
+        { kind: "route", entrypoint: "export", route: { method: "GET", path: "/export.csv", public: false, page: false }, cron: null },
+        { kind: "route", entrypoint: "hook", route: { method: "POST", path: "/hook", public: true }, cron: null },
+        { kind: "route", entrypoint: "send", route: { method: "POST", path: "/send", public: false }, cron: null },
+      ],
+    };
+    const member = await load("reader", "?tab=routes", failedRun, policyCall, checkedManifest);
+    if (member.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(member.data.state.routeLinks).toEqual({
+      base: "/code/c_3mfa",
+      items: [
+        { entrypoint: "export", href: "/code/c_3mfa/export.csv" },
+        { entrypoint: "hook", href: "/code/c_3mfa/hook" },
+      ],
+    });
+    for (const permission of ["reader", "editor"] as const) {
+      const guest = await load(permission, "?tab=routes", failedRun, policyCall, checkedManifest, undefined, ["user"], {
+        profile: "guest",
+      });
+      if (guest.data.state.kind !== "ready") throw new Error("Expected ready page");
+      expect(guest.data.state.routeLinks).toBeNull();
+      expect(JSON.stringify(guest.data)).not.toContain("/code/c_3mfa/export.csv");
+    }
+    // Other tabs carry no route URLs at all.
+    const overview = await load("reader", "", failedRun, policyCall, checkedManifest);
+    if (overview.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(overview.data.state.routeLinks).toBeUndefined();
   });
 
   // #77: Core's owner check spent its one child Query on the mailbox, so it could not read the Space and kept only
