@@ -43,7 +43,7 @@ import {
   wakeChanges,
 } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
-import { attemptObject, BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { attemptObject, BASE_OBJECTS_MAX, baseBytes, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { baseTemplate, installTemplate, type TemplateId } from "./templates";
 import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
@@ -906,6 +906,22 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
     .catch((error: unknown) => {
       cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: error instanceof GridsDbError ? error.code : "unavailable" });
     });
+
+/**
+ * What a base holds in rsql, as its namespace reports it, and the operator's limit per base (`grids.v2_base_bytes`), for
+ * a caller already checked. `null` while rsql cannot answer: the settings say so instead of failing.
+ */
+export const baseStorage = async (id: string): Promise<{ used: number; limit: number } | null> => {
+  try {
+    const store = await baseStore(id);
+    const [used, limit] = await Promise.all([baseBytes(store.name), app.settings.get("grids.v2_base_bytes")]);
+    return { used, limit: Number(limit) };
+  } catch (error) {
+    if (!(error instanceof GridsDbError)) throw error;
+    log.warn("The base's storage could not be read", { baseId: id, code: error.code });
+    return null;
+  }
+};
 
 /** Already authorized. A lock holder passes its directory object to avoid a second pool connection or stale placement. */
 export const openEngine = async (id: string, lockedObject?: string): Promise<Result<GridsBase>> => {
