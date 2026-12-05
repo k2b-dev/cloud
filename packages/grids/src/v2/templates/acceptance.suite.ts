@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { type Actor, GridsBase, importBase } from "../../engine/base";
 import { frozenClock } from "../../engine/engine.test-fixture";
+import { FILE_CHUNK } from "../../engine/files";
 import { PAGE_MAX, tablePage } from "../../engine/page";
 import type { Host } from "../../engine/store";
 import { pageQueryOf } from "../../frontend/v2/table/query";
@@ -26,8 +27,10 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
           const writes = spyOn(base.store, "transaction");
           const reads = spyOn(base.store, "query");
           await installTemplate(base, actor, template, examples);
-          expect(writes).toHaveBeenCalledTimes(1 + (examples ? template.examples.length : 0));
-          expect(reads).not.toHaveBeenCalled();
+          const files = examples ? (template.exampleFiles ?? []) : [];
+          const fileWrites = files.reduce((total, file) => total + Math.max(1, Math.ceil(file.bytes.byteLength / FILE_CHUNK)) + 1, 0);
+          expect(writes).toHaveBeenCalledTimes(1 + (examples ? template.examples.length : 0) + fileWrites);
+          expect(reads).toHaveBeenCalledTimes(files.length);
           writes.mockRestore();
           reads.mockRestore();
           console.info(`${id} ${host.kind}, ${locale}, examples=${examples}: ${Math.round(performance.now() - started)} ms`);
@@ -107,6 +110,13 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
           expect(await imported.store.query("SELECT actor, op FROM grids_audit ORDER BY id")).toEqual(audit);
           for (const table of template.schema.tables)
             expect((await tablePage(imported, table.name, {})).rows).toEqual((await tablePage(base, table.name, {})).rows);
+          const fileHeaders = await base.store.query("SELECT * FROM grids_files ORDER BY sha256");
+          expect(fileHeaders).toHaveLength(files.length);
+          expect(fileHeaders.every((file) => file.created_by === actor.id)).toBe(true);
+          expect(await imported.store.query("SELECT * FROM grids_files ORDER BY sha256")).toEqual(fileHeaders);
+          expect(await imported.store.query("SELECT sha256, n, hex(data) AS bytes FROM grids_file_chunks ORDER BY sha256, n")).toEqual(
+            await base.store.query("SELECT sha256, n, hex(data) AS bytes FROM grids_file_chunks ORDER BY sha256, n"),
+          );
         }, 30_000);
 
     test("ordinary writes enforce every declared rule", async () => {
