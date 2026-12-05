@@ -121,3 +121,48 @@ export const APPOINTMENT_ROWS: Row[] = [
   appointment(7, "Kinderrad, neue Reifen", "Eva Vogt", "jonas", "Reparatur", "2026-12-03T09:00", "2026-12-03T11:30"),
   appointment(8, "Lieferung Bike-Teile Nord", "10 Bremsbeläge", null, "Lieferung", "2026-12-04T13:00", "2026-12-04T14:00"),
 ];
+
+/**
+ * "Ausleihen" of the base "Werkstatt": a loan is named by the item it lends (a reference as the display title), so the
+ * calendar reads "Akkuschrauber", not "#2". Loan 4 points to an item the page could not read: it keeps its own number.
+ */
+export const LOANS: Table = {
+  name: "ausleihen",
+  label: "Ausleihen",
+  record: "Ausleihe",
+  fields: [
+    { name: "notiz", label: "Notiz", type: "text" },
+    { name: "gegenstand", label: "Gegenstand", type: "reference", table: "gegenstaende" },
+    { name: "ausleiher", label: "Ausgeliehen von", type: "person" },
+    { name: "von", label: "Von", type: "date", time: true },
+    { name: "bis", label: "Bis", type: "date", time: true },
+  ],
+  rules: {},
+};
+
+export const LOANS_DISPLAY: V2Display = {
+  title: "gegenstand",
+  facts: [],
+  tiles: { picture: null, fields: ["ausleiher", "notiz"], choice: null, sum: null },
+  calendar: { start: "von", end: "bis", color: null },
+};
+
+/** The titles of the items the loans point to, as the page reads them beside its rows (`Page.titles`). */
+export const LOAN_TITLES = { gegenstand: { "11": "Akkuschrauber", "12": "Lastenrad", "13": "Beamer" } };
+
+const loan = (id: number, item: number, notiz: string, who: string, from: string, to: string): Row => ({
+  id,
+  revision: 1,
+  notiz,
+  gegenstand: item,
+  ausleiher: `account:${who}`,
+  von: at(from),
+  bis: at(to),
+});
+
+export const LOAN_ROWS: Row[] = [
+  loan(1, 11, "Regal bauen", "jonas", "2026-11-30T09:00", "2026-11-30T12:00"),
+  loan(2, 12, "Umzug", "sami", "2026-12-01T10:00", "2026-12-01T16:00"),
+  loan(3, 13, "Vortrag", "felix", "2026-12-02T13:00", "2026-12-02T15:00"),
+  loan(4, 99, "", "jonas", "2026-12-03T09:00", "2026-12-03T11:00"),
+];

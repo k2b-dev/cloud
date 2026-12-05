@@ -103,6 +103,10 @@ export const sqlMessages = i18n.define({
       askWith: ({ name }: { name: string }) => `Look at it with ${name}`,
       editor: "SQL query",
       readOnly: "Read only",
+      // the foot of the names offered while typing: whose fields, or tables and fields, then the keys
+      fieldsOf: "Fields of",
+      names: "Tables and fields",
+      namesKeys: "↵ insert · Esc close",
       resultTable: "Result",
       place: ({ line, column }: { line: number; column: number }) => `Line ${line}, character ${column}`,
       // result
@@ -187,6 +191,9 @@ export const sqlMessages = i18n.define({
       askWith: ({ name }: { name: string }) => `Mit ${name} auswerten`,
       editor: "SQL-Abfrage",
       readOnly: "Nur lesen",
+      fieldsOf: "Felder von",
+      names: "Tabellen und Felder",
+      namesKeys: "↵ einsetzen · Esc schließen",
       resultTable: "Ergebnis",
       place: ({ line, column }: { line: number; column: number }) => `Zeile ${line}, Zeichen ${column}`,
       rows: rowsDe,

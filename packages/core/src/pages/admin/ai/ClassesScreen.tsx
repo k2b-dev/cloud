@@ -435,7 +435,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
               label: t().modelLabel,
               // the choice stands where its value stands; a menu with one choice section per provider
               value: (
-                <Menu label={t().chooseOther} variant="ghost" disabled={saving() || nothing()} items={menu()}>
+                <Menu label={t().chooseOther} variant="ghost" flush disabled={saving() || nothing()} items={menu()}>
                   {current() ? aiVariantName(current()!.model, current()!.variant, props.data.variants) : emptyLabel()}
                 </Menu>
               ),

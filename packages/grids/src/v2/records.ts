@@ -133,8 +133,9 @@ function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
       return fail({
         code: error.code.toUpperCase(),
         message:
-          [...(table.rules.checks ?? []), ...(table.rules.unique ?? [])].find((rule) => rule.name === error.details?.rule)?.message ||
-          error.message,
+          [...(table.rules.checks ?? []), ...(table.rules.unique ?? []), ...(table.rules.noOverlap ?? [])].find(
+            (rule) => rule.name === error.details?.rule,
+          )?.message || error.message,
         status: 400,
         ...(error.details ? { details: error.details } : {}),
       });
