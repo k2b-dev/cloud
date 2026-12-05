@@ -67,7 +67,12 @@ export function appointmentsTemplate(locale: string): BaseTemplate {
     ],
     views: [
       { table: "buchungen", name: t.week, kind: "calendar", config: {} },
-      { table: "buchungen", name: t.all, kind: "table", config: { columns: ["zweck", "ressource", "art", "beginn", "ende", "person"] } },
+      {
+        table: "buchungen",
+        name: t.all,
+        kind: "table",
+        config: { query: "sort=beginn.asc", columns: ["zweck", "ressource", "art", "beginn", "ende", "person"] },
+      },
     ],
     examples: [
       ...[

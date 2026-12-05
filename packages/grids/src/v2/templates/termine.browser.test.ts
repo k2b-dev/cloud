@@ -16,7 +16,7 @@ import {
 } from "../../frontend/v2/_harness/lane-b.browser-page";
 import type { Base } from "../../frontend/v2/model";
 import { viewTable } from "../../frontend/v2/record-values";
-import { tableQuery } from "../../frontend/v2/table/query";
+import { pageQueryOf, tableQuery } from "../../frontend/v2/table/query";
 import type { TableScreenProps } from "../../frontend/v2/table/TableScreen";
 import type { ViewScreenProps } from "../../frontend/v2/views/ViewScreen";
 import { displayOf } from "../../frontend/v2/views/view-model";
@@ -60,12 +60,15 @@ for (const viewport of [wide, phone])
       };
       const view = views.find((view) => view.kind === kind)!;
       const week = weekOf(FIXTURE_NOW.slice(0, 10)).start;
+      const saved = await engine.store.query("SELECT config FROM grids_views WHERE id = ?", [Number(view.id)]);
+      const query = JSON.parse(String(saved[0]!.config)).query ?? "";
+      const state = tableQuery(base.id, shown, "de").parse(query).state;
       const page = await tablePage(
         engine,
         table.name,
         kind === "calendar"
           ? { window: weekWindow(table, "beginn", weekOf(week), "Europe/Berlin"), sort: { field: "beginn", direction: "asc" } }
-          : {},
+          : pageQueryOf(shown, state),
       );
       const calendar: ViewScreenProps = {
         base,
@@ -90,7 +93,7 @@ for (const viewport of [wide, phone])
       const list: TableScreenProps = {
         base,
         table: shown,
-        state: { ...tableQuery(base.id, shown, "de", page.titles).parse("").state, view: view.id },
+        state: { ...state, view: view.id },
         page: { ...page, people: {} },
         today: week,
         timeZone: "Europe/Berlin",
@@ -132,7 +135,12 @@ for (const viewport of [wide, phone])
             ]);
           expect(colors).toHaveLength(4);
         } else expect(text).toContain("09:00");
-        if (kind === "table" && viewport === wide) await tab.getByRole("columnheader", { name: "Art", exact: true }).waitFor();
+        if (kind === "table") {
+          expect(await records.first().innerText()).toContain(appointmentTexts("de").examplePurpose1);
+          expect(await records.nth(1).innerText()).toContain(appointmentTexts("de").examplePurpose2);
+          expect(state.sort).toEqual({ field: "beginn", direction: "asc" });
+          if (viewport === wide) await tab.getByRole("columnheader", { name: "Art", exact: true }).waitFor();
+        }
         expect(await tab.getByRole("link", { name: view.name }).getAttribute("aria-current")).toBeTruthy();
         await expectClean(tab);
         expect(await axeViolations(tab, "[data-k2-workspace]")).toEqual([]);

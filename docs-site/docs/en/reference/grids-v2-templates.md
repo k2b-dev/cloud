@@ -92,7 +92,8 @@ be booked at the same time.
 
 The saved views are a weekly booking calendar and a booking table. Calendar
 entries use the purpose as their title, show the resource beneath it, and take
-their color and legend from the kind. The table includes the Kind column.
+their color and legend from the kind. The table includes the Kind column and
+sorts bookings by begin, earliest first.
 The base has a cyan calendar sign. Optional examples contain a meeting room,
 workshop, van and projector, with ten bookings from Monday 30 November to Friday
 4 December 2026, between 08:00 and 17:00 in Europe/Berlin. At most two examples
