@@ -3,7 +3,7 @@ import { type Column, Pane, Section, Table, type TableGroup, Text, Workspace } f
 
 // A small table in two groups and a large table (a grid) in the same groups (src/v2/table-group-rhythm.browser.test.ts):
 // the small table's group heads stand as a list's (air above, one clear line, none under them), also in the phone form
-// of a third table, and the large table keeps its tinted band.
+// of a third table, and the large table keeps its tinted band, in its phone form too.
 
 declare global {
   interface Window {
@@ -49,7 +49,15 @@ render(
           />
         </Section>
         <Section title="Groß" count="4">
-          <Table label="Speicher groß" rows={buckets} columns={columns} rowKey={(row) => row.name} group={group} sticky />
+          <Table
+            label="Speicher groß"
+            rows={buckets}
+            columns={columns}
+            rowKey={(row) => row.name}
+            group={group}
+            sticky
+            phone={(row) => ({ lines: [row.name, row.kind] })}
+          />
         </Section>
       </Pane>
     </Workspace>

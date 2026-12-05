@@ -4638,10 +4638,11 @@
 .k2-ui .k2-table-phone .k2-bar > .k2-group-row {
   align-self: center;
 }
-/* Without a window, the phone form's group heads stand as a list's group (ListGroup), as the small table's do: the clear
-   line above, 16 px of air, the row's type in 600, no line under it, and the first group without line and with 12 px.
-   A virtual phone form keeps its tinted 36 px bars, which its window counts. */
-.k2-ui .k2-table-phone:not([data-virtual]) > .k2-list > .k2-bar {
+/* Without a window, the phone form of a small table stands its group heads as a list's group (ListGroup), as the small
+   table does: the clear line above, 16 px of air, the row's type in 600, no line under it, and the first group without
+   line and with 12 px. The phone form of a large table (a grid) keeps its tinted 36 px bars, as the large table keeps its
+   band (the Grids mockup, tabelle-grids.html), and so does a virtual phone form, whose window counts them. */
+.k2-ui .k2-table-scroll:not([data-grid]) + .k2-table-phone:not([data-virtual]) > .k2-list > .k2-bar {
   position: relative;
   height: auto;
   margin-top: -1px;
@@ -4652,12 +4653,12 @@
   font: var(--k2-t-row);
   font-weight: 600;
 }
-.k2-ui .k2-table-phone:not([data-virtual]) > .k2-list > .k2-bar:nth-child(1 of :not(.k2-hidden-text)) {
+.k2-ui .k2-table-scroll:not([data-grid]) + .k2-table-phone:not([data-virtual]) > .k2-list > .k2-bar:nth-child(1 of :not(.k2-hidden-text)) {
   margin-top: 0;
   padding-top: 12px;
   border-top: 0;
 }
-.k2-ui .k2-table-phone:not([data-virtual]) > .k2-list > .k2-bar > .k2-group-row {
+.k2-ui .k2-table-scroll:not([data-grid]) + .k2-table-phone:not([data-virtual]) > .k2-list > .k2-bar > .k2-group-row {
   align-self: auto;
   align-items: baseline;
 }
