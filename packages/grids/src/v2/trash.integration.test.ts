@@ -897,8 +897,11 @@ describe("Grids v2 trash services", () => {
       await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
       expect(code(await checkHoldAdmission(id, tx))).toBe("ok");
     });
-    // The Hold cancelled the first intent; a later confirmation records a new authorization.
-    expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(2);
+    // The Hold cancellation is audited; a later confirmation records a new authorization.
+    expect(
+      await sql<{ outcome: string }[]>`SELECT outcome FROM audit.events
+      WHERE target_id=${id} AND action='grids.v2_record.purge' ORDER BY id`,
+    ).toEqual([{ outcome: "allowed" }, { outcome: "denied" }, { outcome: "allowed" }]);
   });
 
   trashTest(

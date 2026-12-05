@@ -790,6 +790,67 @@ describe("Grids v2 retention foundations", () => {
     },
   );
 
+  retentionTest("a Hold committed between purge phases cancels the intent with one denial audit", async () => {
+    setSystemTime(new Date("2026-01-01T12:00:00Z"));
+    let holding: Promise<void> | undefined;
+    try {
+      const id = await fixture();
+      const record = await deletedDraft(id);
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      setSystemTime(new Date("2026-01-03T12:00:00Z"));
+      installRecordPurgeGuard(retentionPurgeGuard);
+      const hold = holdInput();
+      const original = audit.record;
+      const writing = spyOn(audit, "record").mockImplementation(async (...args) => {
+        await original(...args);
+        if (args[0].action !== "grids.v2_record.purge" || args[0].outcome !== "allowed") return;
+        // Normal Hold admission rejects pending intents. Seed one behind phase one's lock to test the defensive recheck.
+        holding = sql.begin(async (tx) => {
+          await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+          expect(await tx`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid AND completed_at IS NULL`).toHaveLength(1);
+          await tx`INSERT INTO grids.v2_preservation_holds(id,base_id,reason,created_by)
+            VALUES(${hold.id}::uuid,${id}::uuid,${hold.reason},${`account:${anna.id}`})`;
+        });
+        await waitForBaseLock();
+      });
+      try {
+        const result = await purgeRecord(id, "entry", record, { revision: 1 }, caller);
+        await holding;
+        expect(result).toMatchObject({ ok: false, error: { code: "PURGE_HELD", status: 409 } });
+        expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+        expect((await getTrashedRecord(id, "entry", record, caller)).ok).toBe(true);
+        const events = await sql`SELECT outcome,reason,error_code,error_message,actor_user_id,actor_uid,metadata
+          FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge' ORDER BY id`;
+        expect(events).toHaveLength(2);
+        expect(events[0]).toMatchObject({ outcome: "allowed" });
+        if (result.ok) throw new Error("Expected the preservation hold to refuse removal");
+        expect(events[1]).toMatchObject({
+          outcome: "denied",
+          reason: result.error.message,
+          error_code: "PURGE_HELD",
+          error_message: result.error.message,
+          actor_user_id: anna.id,
+          actor_uid: `account:${anna.id}`,
+          metadata: { table: "entry", record, revision: 1, deletionId: events[0]!.metadata.deletionId },
+        });
+        expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({
+          ok: false,
+          error: { code: "PURGE_HELD" },
+        });
+        expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(2);
+        expect((await restoreRecord(id, "entry", record, { revision: 1 }, caller)).ok).toBe(true);
+      } finally {
+        writing.mockRestore();
+      }
+    } finally {
+      try {
+        await holding;
+      } finally {
+        setSystemTime();
+      }
+    }
+  });
+
   retentionTest(
     "a pending record removal rechecks an extended or disabled policy and never grants base or backup destruction",
     async () => {
@@ -807,11 +868,33 @@ describe("Grids v2 retention foundations", () => {
           removing.mockRestore();
         }
         expect((await setPolicy(id, "entry", { revision: 1, minimumDays: 10 }, caller)).ok).toBe(true);
+        const originalAudit = audit.record;
+        const denialAudit = spyOn(audit, "record").mockImplementation(async (...args) => {
+          if (args[0].action === "grids.v2_record.purge" && args[0].outcome === "denied")
+            throw new GridsDbError("Audit offline", "unavailable");
+          return originalAudit(...args);
+        });
+        try {
+          expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({ ok: false, error: { status: 503 } });
+          expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(1);
+          expect(
+            await sql<{ outcome: string }[]>`SELECT outcome FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`,
+          ).toEqual([{ outcome: "allowed" }]);
+        } finally {
+          denialAudit.mockRestore();
+        }
         expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({
           ok: false,
           error: { code: "RETENTION_PENDING" },
         });
         expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+        expect(
+          await sql<{ outcome: string; error_code: string | null }[]>`SELECT outcome,error_code
+            FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge' ORDER BY id`,
+        ).toEqual([
+          { outcome: "allowed", error_code: null },
+          { outcome: "denied", error_code: "RETENTION_PENDING" },
+        ]);
         const held = await createHold(id, holdInput(), caller);
         expect(held.ok).toBe(true);
         expect((await restoreRecord(id, "entry", record, { revision: 1 }, caller)).ok).toBe(true);
@@ -833,6 +916,15 @@ describe("Grids v2 retention foundations", () => {
         });
         expect((await getTrashedRecord(id, "entry", record, caller)).ok).toBe(true);
         expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+        expect(
+          await sql<{ outcome: string; error_code: string | null }[]>`SELECT outcome,error_code
+            FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge' ORDER BY id`,
+        ).toEqual([
+          { outcome: "allowed", error_code: null },
+          { outcome: "denied", error_code: "RETENTION_PENDING" },
+          { outcome: "allowed", error_code: null },
+          { outcome: "denied", error_code: "RETENTION_POLICY_REQUIRED" },
+        ]);
         expect((await createHold(id, holdInput(), caller)).ok).toBe(true);
         expect((await restoreRecord(id, "entry", record, { revision: 3 }, caller)).ok).toBe(true);
         await sql.begin(async (tx) => {

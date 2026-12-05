@@ -569,6 +569,25 @@ export const purgeRecord = async (
             WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}
               AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}
               AND deletion_id=${intent.deletion_id}::uuid AND completed_at IS NULL`;
+          // Keep the original authorization evidence, but commit its cancellation and denial together.
+          await audit.record(
+            {
+              action: "grids.v2_record.purge",
+              outcome: "denied",
+              actor: { userId: userFromActor(caller.actor)?.id, uid: actorIdOf(caller.actor) },
+              target: { type: "grids_v2_base", id: baseId },
+              reason: allowed.error.message,
+              error: allowed.error,
+              metadata: {
+                table,
+                record,
+                revision: input.revision,
+                deletionId: intent.deletion_id,
+                ...(caller.actor.kind === "service_account" ? { serviceAccountId: caller.actor.serviceAccount.id } : {}),
+              },
+            },
+            tx,
+          );
         }
         if (!allowed.ok) return allowed;
         await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
