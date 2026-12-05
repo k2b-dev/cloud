@@ -7,6 +7,7 @@ import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
+import { z } from "zod";
 import { withPersonalApiKey } from "../../../../scripts/fixtures/admin-oauth";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
@@ -28,8 +29,9 @@ import { cleanBaseBackups, createBase, deleteBase, getBaseBackupUsage, getTrashe
 import { BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory, restoreRecord } from "./records";
 import { createHold, getRetentionPolicy, listHolds, listRetentionPolicies, releaseHold, setRetentionPolicy } from "./retention";
-import type { RetentionPolicyInput } from "./retention-contracts";
+import { type ExpiredRecord, ExpiredRecordSchema, HoldSchema, type RetentionPolicyInput } from "./retention-contracts";
 import { retentionBackupHoldGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./retention-guard";
+import { destroyReviewedRecords, listExpiredRecords } from "./retention-review";
 import { defineRetentionSchema } from "./retention-schema";
 import { addTable, changeFields, removeTable } from "./tables";
 import { installPurgeGuard, installRecordPurgeGuard, installSchemaHoldGuard } from "./trash-contracts";
@@ -642,6 +644,344 @@ describe("Grids v2 retention foundations", () => {
     if (!deleted.ok) throw new Error(deleted.error.message);
     return record;
   };
+
+  const ReviewPage = z.object({ generation: z.number(), entries: z.array(ExpiredRecordSchema), next: z.string().nullable() });
+  const selection = (page: { generation: number; entries: ExpiredRecord[] }) => ({
+    generation: page.generation,
+    items: page.entries.map(({ table, tableId, recordId, revision, deletionId }) => ({ table, tableId, recordId, revision, deletionId })),
+  });
+  const withRetentionApi = async (
+    userId: string,
+    run: (request: (path: string, method?: string, body?: unknown) => Promise<Response>) => Promise<void>,
+  ) => {
+    await writeKey("grids.v2_preview", true);
+    await invalidateSettingsCache(["grids.v2_preview"]);
+    const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+    await withPersonalApiKey(userId, (headers) =>
+      run(async (path, method = "GET", body) =>
+        router.request(`/api/grids/v2/bases${path}`, {
+          method,
+          headers: { ...headers, "x-forwarded-for": uniqueCallerAddress(), "content-type": "application/json" },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+      ),
+    );
+  };
+
+  retentionTest("mounted hold routes preserve Read/Manage, repeatable writes and filtered keyset pages", async () => {
+    const id = await fixture();
+    const path = `/${id}/retention`;
+    const holds = [
+      holdInput(),
+      { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId: identity(id, "entry") } },
+      { ...holdInput(), scope: { type: "table" as const, table: "other", tableId: identity(id, "other") } },
+    ];
+    await withRetentionApi(anna.id, async (request) => {
+      for (const hold of holds) {
+        const created = await request(`${path}/holds`, "POST", hold);
+        expect(created.status).toBe(200);
+        expect(HoldSchema.parse(await created.json())).toMatchObject({ id: hold.id, releasedAt: null });
+        expect((await request(`${path}/holds`, "POST", hold)).status).toBe(200);
+      }
+      // Same timestamp exercises the UUID tie-break; table filtering precedes LIMIT and includes the base hold.
+      await sql`UPDATE grids.v2_preservation_holds SET created_at='2026-01-01T12:00:00.123456Z'::timestamptz
+        WHERE base_id=${id}::uuid`;
+      const filter = `tableId=${identity(id, "entry")}&limit=1`;
+      const first = await request(`${path}/holds?${filter}`);
+      expect(first.status).toBe(200);
+      const a = z.object({ entries: z.array(HoldSchema), next: z.string() }).parse(await first.json());
+      const cursorHold = a.entries[0]!;
+      expect((await request(`${path}/holds/${cursorHold.id}`, "DELETE", { reason: "Review complete" })).status).toBe(200);
+      expect((await request(`${path}/holds/${cursorHold.id}`, "DELETE", { reason: "Review complete" })).status).toBe(200);
+      const b = z
+        .object({ entries: z.array(HoldSchema), next: z.null() })
+        .parse(await (await request(`${path}/holds?${filter}&after=${a.next}`)).json());
+      expect([...a.entries, ...b.entries].map((hold) => hold.id).sort()).toEqual(
+        holds
+          .slice(0, 2)
+          .map((hold) => hold.id)
+          .sort(),
+      );
+      const replay = await request(
+        `${path}/holds`,
+        "POST",
+        holds.find((hold) => hold.id === cursorHold.id),
+      );
+      expect(HoldSchema.parse(await replay.json()).releasedAt).not.toBeNull();
+      expect((await request(`${path}/holds?after=invalid`)).status).toBe(400);
+      expect((await request(`${path}/holds?limit=1001`)).status).toBe(400);
+    });
+    for (const permission of ["read", "write"] as const) {
+      expect((await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission, caller })).ok).toBe(true);
+      await withRetentionApi(ben.id, async (request) => {
+        expect((await request(`${path}/holds`)).status).toBe(200);
+        expect((await request(`${path}/records`)).status).toBe(200);
+        expect((await request(`${path}/holds`, "POST", holdInput())).status).toBe(403);
+        expect((await request(`${path}/holds/${holds[2]!.id}`, "DELETE", { reason: "Cannot release" })).status).toBe(403);
+        expect(
+          (
+            await request(`${path}/destroy`, "POST", {
+              generation: 0,
+              items: [{ table: "entry", tableId: identity(id, "entry"), recordId: "1", revision: 1, deletionId: testUuid() }],
+            })
+          ).status,
+        ).toBe(403);
+      });
+    }
+    await withRetentionApi(outsider.id, async (request) => {
+      expect((await request(`${path}/holds`)).status).toBe(404);
+      expect((await request(`${path}/records`)).status).toBe(404);
+      expect((await request(`${path}/holds`, "POST", holdInput())).status).toBe(404);
+      expect((await request(`${path}/holds/${holds[2]!.id}`, "DELETE", { reason: "Cannot release" })).status).toBe(404);
+      expect(
+        (
+          await request(`${path}/destroy`, "POST", {
+            generation: 0,
+            items: [{ table: "entry", tableId: identity(id, "entry"), recordId: "1", revision: 1, deletionId: testUuid() }],
+          })
+        ).status,
+      ).toBe(404);
+    });
+    expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_retention.hold.create'`).toHaveLength(3);
+    expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_retention.hold.release'`).toHaveLength(1);
+  });
+
+  retentionTest("a granted non-owner manager can change holds and destroy, while a deleted base exposes no retention routes", async () => {
+    setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    installRecordPurgeGuard(retentionPurgeGuard);
+    try {
+      const id = await fixture();
+      await deletedDraft(id);
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      expect((await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "admin", caller })).ok).toBe(
+        true,
+      );
+      setSystemTime(new Date("2026-12-02T12:00:00Z"));
+      await withRetentionApi(ben.id, async (request) => {
+        const path = `/${id}/retention`;
+        const selected = selection(ReviewPage.parse(await (await request(`${path}/records`)).json()));
+        expect(selected.items).toHaveLength(1);
+        const hold = holdInput();
+        expect((await request(`${path}/holds`, "POST", hold)).status).toBe(200);
+        expect((await request(`${path}/holds/${hold.id}`, "DELETE", { reason: "Review complete" })).status).toBe(200);
+        expect(await (await request(`${path}/destroy`, "POST", selected)).json()).toMatchObject({ entries: [{ result: { ok: true } }] });
+        expect((await deleteBase(id, caller)).ok).toBe(true);
+        for (const [suffix, method, body] of [
+          ["holds", "GET", undefined],
+          ["records", "GET", undefined],
+          ["holds", "POST", holdInput()],
+          [`holds/${hold.id}`, "DELETE", { reason: "Already deleted base" }],
+          ["destroy", "POST", selected],
+        ] as const)
+          expect((await request(`${path}/${suffix}`, method, body)).status).toBe(404);
+      });
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  retentionTest("expired-record HTTP pages seek across tables, preserve the cutoff and bind base/generation", async () => {
+    setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    try {
+      const id = await fixture();
+      for (const table of ["entry", "other", "third"]) {
+        const made = await createRecord(id, table, { body: "Expired draft" }, caller);
+        if (!made.ok) throw new Error(made.error.message);
+        expect((await deleteRecord(id, table, String(made.data.record.id), { revision: 0 }, caller)).ok).toBe(true);
+      }
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      expect((await setPolicy(id, "other", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      setSystemTime(new Date("2026-12-02T12:00:00Z"));
+      await deletedDraft(id); // Not expired at this review's cutoff.
+      expect((await createHold(id, holdInput(), caller)).ok).toBe(true);
+      await withRetentionApi(anna.id, async (request) => {
+        const path = `/${id}/retention/records`;
+        const response = await request(`${path}?limit=1`);
+        expect(response.status).toBe(200);
+        const a = ReviewPage.parse(await response.json());
+        expect(a.entries).toMatchObject([{ table: "entry", recordId: "1", held: true, eligibleAt: "2026-12-02T12:00:00.000Z" }]);
+        expect(a.next).not.toBeNull();
+        // A later clock cannot pull a newly expired entry into the middle of this traversal.
+        setSystemTime(new Date("2026-12-03T12:00:00Z"));
+        const b = ReviewPage.parse(await (await request(`${path}?limit=1&after=${a.next}`)).json());
+        expect(b.entries).toMatchObject([{ table: "other", recordId: "1", held: true }]);
+        expect(b.next).toBeNull();
+        expect((await request(`${path}?after=invalid`)).status).toBe(400);
+        const other = await fixture();
+        expect((await request(`/${other}/retention/records?after=${a.next}`)).status).toBe(400);
+        await sql`UPDATE grids.v2_bases SET generation=generation+1 WHERE id=${id}::uuid`;
+        expect((await request(`${path}?after=${a.next}`)).status).toBe(409);
+      });
+      const meter = await meterSql();
+      try {
+        expect(
+          await meter.during(async () => {
+            const page = await listExpiredRecords(id, { limit: 1 }, caller);
+            expect(page.ok && page.data.entries).toHaveLength(1);
+          }),
+        ).toHaveLength(3); // Authorization, placement and bounded policy/hold state; no per-record SQL.
+      } finally {
+        await meter.close();
+      }
+      await withRetentionApi(anna.id, async (request) => {
+        const restoring = spyOn(GridsBase, "open").mockRejectedValueOnce(new GridsDbError("Restore in progress", "restoring"));
+        try {
+          const response = await request(`/${id}/retention/records`);
+          expect(response.status).toBe(409);
+          expect(await response.json()).toMatchObject({ code: "BASE_RESTORING" });
+        } finally {
+          restoring.mockRestore();
+        }
+      });
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  retentionTest("reviewed destroy rechecks guards and identities, audits once and returns partial replayable outcomes", async () => {
+    setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    installRecordPurgeGuard(retentionPurgeGuard);
+    try {
+      const id = await fixture();
+      await deletedDraft(id);
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      setSystemTime(new Date("2026-12-02T12:00:00Z"));
+      await withRetentionApi(anna.id, async (request) => {
+        const path = `/${id}/retention`;
+        const page = ReviewPage.parse(await (await request(`${path}/records`)).json());
+        expect(page.entries).toHaveLength(1);
+        const selected = selection(page);
+        const destroy = () => request(`${path}/destroy`, "POST", selected);
+        const refused = async (code: string) => {
+          const response = await destroy();
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({ entries: [{ result: { ok: false, error: { code } } }] });
+        };
+        for (const scope of [{ type: "base" as const }, { type: "table" as const, table: "entry", tableId: identity(id, "entry") }]) {
+          const hold = { ...holdInput(), scope };
+          expect((await request(`${path}/holds`, "POST", hold)).status).toBe(200);
+          await refused("PURGE_HELD");
+          expect((await request(`${path}/holds/${hold.id}`, "DELETE", { reason: "Preservation complete" })).status).toBe(200);
+        }
+        expect((await setPolicy(id, "entry", { revision: 1, minimumDays: 2 }, caller)).ok).toBe(true);
+        await refused("RETENTION_PENDING");
+        expect((await setPolicy(id, "entry", { revision: 2, minimumDays: null }, caller)).ok).toBe(true);
+        await refused("RETENTION_POLICY_REQUIRED");
+        expect((await setPolicy(id, "entry", { revision: 3, minimumDays: 1 }, caller)).ok).toBe(true);
+        installRecordPurgeGuard();
+        await refused("PURGE_GUARD_UNAVAILABLE");
+        installRecordPurgeGuard(retentionPurgeGuard);
+        for (const changed of [
+          { ...selected, generation: selected.generation + 1 },
+          { ...selected, items: [{ ...selected.items[0]!, tableId: testUuid() }] },
+          { ...selected, items: [{ ...selected.items[0]!, deletionId: testUuid() }] },
+          { ...selected, items: [{ ...selected.items[0]!, revision: 0 }] },
+        ])
+          expect(await (await request(`${path}/destroy`, "POST", changed)).json()).toMatchObject({
+            entries: [{ result: { ok: false, error: { code: "RECORD_CHANGED" } } }],
+          });
+        expect(
+          (await request(`${path}/destroy`, "POST", { ...selected, items: Array.from({ length: 21 }, () => selected.items[0]) })).status,
+        ).toBe(400);
+        expect(await destroyReviewedRecords(id, selected, caller, AbortSignal.abort())).toMatchObject({
+          ok: true,
+          data: { entries: [{ result: { ok: false, error: { status: 503 } } }] },
+        });
+        expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(0);
+        const recent = await deletedDraft(id);
+        const saved = await getTrashedRecord(id, "entry", recent, caller);
+        if (!saved.ok) throw new Error(saved.error.message);
+        const batch = {
+          ...selected,
+          items: [
+            ...selected.items,
+            {
+              ...selected.items[0]!,
+              recordId: recent,
+              revision: Number(saved.data.record.revision),
+              deletionId: saved.data.deletion.deletionId,
+            },
+          ],
+        };
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const response = await request(`${path}/destroy`, "POST", batch);
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({
+            entries: [{ result: { ok: true } }, { result: { ok: false, error: { code: "RETENTION_PENDING", status: 409 } } }],
+          });
+        }
+        expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(1);
+        const [purged] = await sql<{ actor_uid: string; metadata: Record<string, unknown> }[]>`SELECT actor_uid,metadata
+          FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`;
+        expect(purged!.actor_uid).toBe(`service_account:${purged!.metadata.serviceAccountId}`);
+        expect(purged!.metadata).toMatchObject({
+          tableId: identity(id, "entry"),
+          revision: selected.items[0]!.revision,
+          minimumDays: 1,
+          serviceAccountId: expect.any(String),
+          source: "retention_review",
+        });
+        expect((await getTrashedRecord(id, "entry", selected.items[0]!.recordId, caller)).ok).toBe(false);
+        const history = await recordHistory(id, "entry", selected.items[0]!.recordId, {}, caller);
+        expect(history.ok && history.data.entries.some((event) => event.before?.body === "Preserved audit contents")).toBe(true);
+      });
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  retentionTest("an unexpected item throw returns HTTP 200 outcomes, logs the failure and starts no later item", async () => {
+    setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    installRecordPurgeGuard(retentionPurgeGuard);
+    try {
+      const id = await fixture();
+      for (let i = 0; i < 3; i++) await deletedDraft(id);
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).ok).toBe(true);
+      setSystemTime(new Date("2026-12-02T12:00:00Z"));
+      await withRetentionApi(anna.id, async (request) => {
+        const path = `/${id}/retention`;
+        const selected = selection(ReviewPage.parse(await (await request(`${path}/records`)).json()));
+        expect(selected.items).toHaveLength(3);
+        const original = audit.record;
+        let attempted = 0;
+        const writing = spyOn(audit, "record").mockImplementation(async (...args) => {
+          if (args[0].action === "grids.v2_record.purge" && ++attempted === 2) throw new Error("audit unavailable");
+          return original(...args);
+        });
+        const warning = spyOn(console, "warn").mockImplementation(() => {});
+        try {
+          const response = await request(`${path}/destroy`, "POST", selected);
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({
+            entries: [
+              { result: { ok: true } },
+              { result: { ok: false, error: { status: 503 } } },
+              { result: { ok: false, error: { status: 503 } } },
+            ],
+          });
+          expect(attempted).toBe(2);
+          expect(warning.mock.calls).toContainEqual([
+            "[grids:v2-retention-review]",
+            "Reviewed destruction failed; no later item was started",
+            expect.objectContaining({ baseId: id, recordId: selected.items[1]!.recordId, name: "Error", message: "audit unavailable" }),
+          ]);
+          expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(1);
+          expect(await sql`SELECT row_id FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(1);
+        } finally {
+          writing.mockRestore();
+          warning.mockRestore();
+        }
+        const retry = await request(`${path}/destroy`, "POST", selected);
+        expect(retry.status).toBe(200);
+        expect(await retry.json()).toMatchObject({
+          entries: [{ result: { ok: true } }, { result: { ok: true } }, { result: { ok: true } }],
+        });
+        expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(3);
+      });
+    } finally {
+      setSystemTime();
+    }
+  });
   const waitForBaseLock = async () => {
     let blocked = false;
     for (let turn = 0; turn < 100 && !blocked; turn++) {
