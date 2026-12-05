@@ -312,9 +312,14 @@ function Ready(props: {
   });
   const paused = () => code().state === "paused";
   const pendingApproval = () => state().waiting?.status === "pending";
+  /** A version the viewer can switch on; Rights then offers "Switch on version n" as its own blue primary. */
+  const readyToSwitch = () => Boolean(state().waiting && switchOnReady(state()));
+  // "Review approval" on every tab while a version waits (v4), except beside Rights' own switch: one blue primary.
+  const reviewInHead = () =>
+    editor() && (pendingApproval() || (readyToSwitch() && !(current() === "rights" && props.data.activation.allowed)));
   // The dot on Rights: an approval waits (warn) or a run was refused at a target (bad), as the owner's navigation says.
   const rightsDot = (): "warn" | "bad" | undefined =>
-    pendingApproval() || (state().waiting && switchOnReady(state())) ? "warn" : accessMissing(state()) ? "bad" : undefined;
+    pendingApproval() || readyToSwitch() ? "warn" : accessMissing(state()) ? "bad" : undefined;
   const changePaused = mutation.create({
     mutation: async (pause: boolean, { abortSignal }) => {
       const result = await invokeCapabilityWithDataSchema(
@@ -418,7 +423,7 @@ function Ready(props: {
               <span class="cp-lb">{t().resume}</span>
             </Button>
           </Show>
-          <Show when={editor() && pendingApproval()}>
+          <Show when={reviewInHead()}>
             {/* The page's blue primary beside Gustav's plum deed, which is a role of its own (v4); blue also in the assistant. */}
             <span class="k2-ui cp-ai" data-k2b-primary="blue">
               <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>

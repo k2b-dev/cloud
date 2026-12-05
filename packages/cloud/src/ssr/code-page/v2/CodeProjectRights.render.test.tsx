@@ -234,6 +234,14 @@ describe("CodeProject approval in Rights", () => {
     expect(words(note)).toContain("Ansehen");
     expect(note).toContain("?tab=rights");
     expect(rightsTab(markup)).toContain('class="cp-dot" data-tone="warn"');
+    // A version the viewer switches on: "Freigabe ansehen" on every tab, beside Rights' own blue switch not twice.
+    const review = (markup: string) =>
+      /<a[^>]*data-variant="primary"[^>]*>(?:(?!<\/a>).)*Freigabe ansehen/.test(markup) ||
+      /<a[^>]*href="[^"]*\?tab=rights"[^>]*data-variant="primary"/.test(markup);
+    for (const tab of ["overview", "runs", "routes", "code"] as const)
+      expect(review(html({ data: rights("waiting", {}, { tab }) }))).toBe(true);
+    expect(review(html({ data: rights("waiting") }))).toBe(false);
+    expect(words(html({ data: rights("waiting") }))).toContain("Version 5 einschalten");
     // Waiting for approval wins over missing access in the head.
     const both = html({ data: rights("approval", { attentionReasons: ["access_missing"] }) });
     expect(both).not.toContain('class="cp-problem" data-tone="bad"');

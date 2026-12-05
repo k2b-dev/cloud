@@ -1990,6 +1990,14 @@ describe("Assistant on v2", () => {
           if (state === "waiting")
             expect(await pane.locator(".cp-deeds > *").allTextContents()).toEqual(["Version 5 einschalten", "Änderungen ansehen"]);
           expect(await layoutProblems(page)).toEqual([]);
+          // Outside Rights the head offers "Freigabe ansehen" as the page's one blue primary (v4), on Overview too.
+          if (state === "waiting") {
+            await page.goto(new URL("/app/assistant/code/c_woche1?state=waiting", page.url()).href);
+            await pane.locator(".cp-tabs").waitFor();
+            await settled(page);
+            expect(await pane.locator('a[href$="?tab=rights"][data-variant="primary"]').count()).toBe(1);
+            expect(await layoutProblems(page)).toEqual([]);
+          }
           expect(errors).toEqual([]);
           expect(unanswered).toEqual([]);
         } finally {
