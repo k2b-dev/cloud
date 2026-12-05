@@ -20,6 +20,7 @@ import {
   removeRow,
   restoreRow,
   saveOrder,
+  seedAccessDraft,
   setLevel,
 } from "./access-draft";
 import { accessMessages } from "./messages";
@@ -87,6 +88,22 @@ export function createAccessDialogState(
   const t = () => accessDialogMessages.resolve([locale()]).t;
   const access = () => accessMessages.resolve([locale()]).t;
   const canEdit = () => props.canEdit !== false;
+  const levels = (principal: Principal): ResolvedLevel[] =>
+    resolveAllowedLevels(typeof props.allowedLevels === "function" ? props.allowedLevels(principal) : props.allowedLevels, access());
+  // Code's own service account never manages: whoever edits the code would act with that right.
+  const levelsFor = (principal: Principal, kind: ServiceAccountKind | undefined): ResolvedLevel[] =>
+    isCodeAccount(kind) ? levels(principal).filter((level) => level.level !== "admin") : levels(principal);
+  const seed = (entries: readonly AccessEntry[]) =>
+    seedAccessDraft(
+      entries,
+      canEdit()
+        ? (props.pendingEntries ?? []).filter((entry) =>
+            levelsFor(entry.principal, entry.display.serviceAccountKind).some(
+              (option) => option.level === entry.permission && option.scope === entry.scope,
+            ),
+          )
+        : [],
+    );
   const findServiceAccount = createMemo(() => {
     const target = props.target;
     return (
@@ -96,7 +113,9 @@ export function createAccessDialogState(
   });
   // What was stored when the dialog started; a save makes the draft's base a new list.
   let baseline: readonly AccessEntry[] = props.initialEntries ?? [];
-  const [draft, setDraft] = createSignal<AccessDraft>(emptyDraft(baseline));
+  const [draft, setDraft] = createSignal<AccessDraft>(
+    props.initialEntries === undefined && props.loadEntries ? seedAccessDraft(baseline, []) : seed(baseline),
+  );
   const [loadState, setLoadState] = createSignal<"ready" | "loading" | "failed">(
     props.initialEntries === undefined && props.loadEntries ? "loading" : "ready",
   );
@@ -113,7 +132,7 @@ export function createAccessDialogState(
       const entries = await read(controller.signal);
       if (controller.signal.aborted) return;
       baseline = entries;
-      setDraft(emptyDraft(entries));
+      setDraft(seed(entries));
       setLoadState("ready");
     } catch {
       if (!controller.signal.aborted) setLoadState("failed");
@@ -165,11 +184,6 @@ export function createAccessDialogState(
     });
   const changes = createMemo(() => draftChanges(draft()));
   const lastManagers = createMemo(() => lastManagerKeys(draft(), props.effectiveEntries));
-  const levels = (principal: Principal): ResolvedLevel[] =>
-    resolveAllowedLevels(typeof props.allowedLevels === "function" ? props.allowedLevels(principal) : props.allowedLevels, access());
-  // Code's own service account never manages: whoever edits the code would act with that right.
-  const levelsFor = (principal: Principal, kind: ServiceAccountKind | undefined): ResolvedLevel[] =>
-    isCodeAccount(kind) ? levels(principal).filter((level) => level.level !== "admin") : levels(principal);
   const rowLevels = (row: DraftRow) => levelsFor(row.principal, row.display.serviceAccountKind);
   const manageLabel = (principal: Principal) => levels(principal).find((level) => level.level === "admin")?.label ?? access().manage;
   const levelLabel = (principal: Principal, level: DraftLevel | null) =>
@@ -304,7 +318,7 @@ export function createAccessDialogState(
     );
   };
   const save = async () => {
-    if (changes().length === 0 || saving() || !canEdit()) return;
+    if (changes().length === 0 || saving() || loading() || !canEdit()) return;
     // The save owns the draft from the first click: a second click or an edit while confirming changes nothing.
     setSaving(true);
     setFailed(false);
