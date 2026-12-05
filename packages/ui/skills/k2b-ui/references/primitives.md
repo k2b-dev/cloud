@@ -785,10 +785,11 @@ SSR sends the first page; hydration keeps its visible elements. Four overscan ro
 one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Virtual `Row`
 titles stay on one line with “…”; their full text still names the row. Row indices and
 list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
-Reload/back save only offset, loaded count and the top row's `rowKey` (keep it free of secrets) under `restoreKey` alone
+Reload/back save only offset, loaded count and (`VirtualList`, `VirtualTableBody` with a string or number `rowKey`;
+not `Table virtual`) the top row's `rowKey` (keep it free of secrets) under `restoreKey` alone
 (no address), so derive it from what changes the rows (route, folder, filter), taken from the pages shown (each page
 carries its source), not from the request; a new key keeps the old look and restores its own. Pages are re-requested up
-to that count, then the list stands at that row again.
+to that count, then the list stands at that row again (else at the offset).
 A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
 search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
 [Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).

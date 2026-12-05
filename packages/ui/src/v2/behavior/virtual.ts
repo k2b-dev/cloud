@@ -265,7 +265,10 @@ export const useVirtualRows = (options: {
         } catch {
           /* An unavailable snapshot keeps the list where it is. */
         }
-        // the old name's restore, if one still runs, is over
+        // the old name's restore, if one still runs, is over, also its finish already waiting for a frame: left waiting, it
+        // would end without finishing the new one, and the new one would wait for it
+        cancelAnimationFrame(finishing);
+        finishing = 0;
         setRestore(place);
       },
       { defer: true },

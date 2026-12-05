@@ -588,6 +588,30 @@ for (const mode of ["list", "table"] as const)
     });
   });
 
+// Both places lie within the loaded rows, so each restore only waits one frame to finish. A second new name before that
+// frame must still finish its own restore, and the list keeps its places again afterwards.
+for (const mode of ["list", "table"] as const)
+  test(`${mode}: a restoreKey that changes twice before a restore finishes comes back under the last one, and keeps places again`, async () => {
+    await withPage({ mode, initial: 100, total: 100 }, async (page) => {
+      const table = mode === "table";
+      const selector = table ? ".k2-table-scroll" : ".k2-pane > .k2-scroll";
+      await page.evaluate(() => {
+        sessionStorage.setItem("k2-virtual:folder-a", JSON.stringify({ offset: 600, count: 100 }));
+        sessionStorage.setItem("k2-virtual:folder-b", JSON.stringify({ offset: 900, count: 100 }));
+      });
+      await scroll(page, 1500, table);
+      // two names in one task: the first restore's finishing frame is still pending when the second name comes
+      await page.evaluate(() => {
+        window.__virtual.name("folder-a");
+        window.__virtual.name("folder-b");
+      });
+      await page.waitForFunction((selector) => document.querySelector(selector)?.scrollTop === 900, selector);
+      await scroll(page, 1200, table);
+      await page.locator("body").click({ position: { x: 1, y: 1 } });
+      expect((await places(page))["folder-b"]).toBe(1200);
+    });
+  });
+
 // After Back the address names the next page while the list shown is still the old one; it may still be clicked, and
 // live rows may still come. Its place stays under its own name, for a list, a grouped list and a table alike.
 for (const mode of ["list", "group", "table"] as const)
