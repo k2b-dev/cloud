@@ -12,6 +12,10 @@ afterAll(stop);
 
 const words = (text: string | null) => (text ?? "").replace(/\s+/g, " ").trim();
 
+/** The option colours of "Art" (the field's `colors`): Annahme blue, Reparatur emerald, Abholung amber, Lieferung violet. */
+const KINDS = { Annahme: "#2563eb", Reparatur: "#047857", Abholung: "#b45309", Lieferung: "#7c3aed" };
+const rgb = (hex: string) => `rgb(${[1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16)).join(", ")})`;
+
 describe("a real table's views", () => {
   for (const view of [wide, phone])
     for (const variant of ["plain", "worst"] as const)
@@ -51,9 +55,30 @@ describe("a real table's views", () => {
           expect(words(await entry.innerText())).toContain("Mia Lindqvist · Jonas");
           expect(await tab.locator(".gc-week a[href^='/app/grids/v2/werkstatt/termine/']").count()).toBe(8);
           expect(words(await tab.getByRole("group", { name: "Farben" }).innerText())).toBe("Annahme Reparatur Abholung Lieferung");
+          // each kind stands in its option's own colour, in the legend and on its entries (1 Annahme, 2 Abholung, 3 Reparatur)
+          const legend = await tab
+            .getByRole("group", { name: "Farben" })
+            .locator("i")
+            .evaluateAll((all) => all.map((mark) => getComputedStyle(mark).backgroundColor));
+          expect(legend).toEqual(Object.values(KINDS).map(rgb));
+          const accents: string[] = [];
+          for (const id of [1, 2, 3])
+            accents.push(
+              await tab.locator(`.gc-week a[href='/app/grids/v2/werkstatt/termine/${id}']`).evaluate((link) => {
+                const own =
+                  link.closest("[style*='--k2b-calendar-accent']") ?? link.querySelector("[style*='--k2b-calendar-accent']") ?? link;
+                return getComputedStyle(own).getPropertyValue("--k2b-calendar-accent").trim().toLowerCase();
+              }),
+            );
+          expect(accents).toEqual([KINDS.Annahme, KINDS.Abholung, KINDS.Reparatur]);
         } else {
           await tab.locator(".gc-agenda .gc-row").first().waitFor();
           expect(await tab.locator(".gc-agenda .gc-row").count()).toBe(8);
+          // the agenda's dots: the same colours, in time order (Annahme, Abholung, Reparatur)
+          const dots = await tab
+            .locator(".gc-agenda .gc-row .gc-dot")
+            .evaluateAll((all) => all.slice(0, 3).map((dot) => getComputedStyle(dot).backgroundColor));
+          expect(dots).toEqual([KINDS.Annahme, KINDS.Abholung, KINDS.Reparatur].map(rgb));
         }
         await shoot(tab, `grids-v2-view-calendar-light-${view.name}`);
         await expectClean(tab);
