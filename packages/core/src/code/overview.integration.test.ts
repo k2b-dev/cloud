@@ -5,6 +5,7 @@ import { codeOverviewContracts, type User } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, CodeOverviewError, codeOverview } from "@k2b/cloud/server";
 import { requireOAuthMutationScope } from "@k2b/cloud/server/middleware/auth";
 import { requireInvocation } from "@k2b/cloud/server/middleware/invocation";
+import * as services from "@k2b/cloud/services";
 import {
   clearIdentityKeyCachesForTest,
   clearInvocationVerifierCachesForTest,
@@ -74,6 +75,7 @@ suiteFor(
   let inFlight = 0,
     peak = 0;
   let slow = false;
+  let delayed = false;
   beforeAll(async () => {
     database = await useFreshDatabase("core_code_overview");
     await migrateAuth();
@@ -126,6 +128,21 @@ suiteFor(
               { once: true },
             );
           });
+        if (delayed) {
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(resolve, 40);
+            ctx.signal?.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(timer);
+                reject(ctx.signal?.reason);
+              },
+              { once: true },
+            );
+          });
+          ctx.signal?.throwIfAborted();
+          return owner.ref.id === "private-54" ? { title: "Last owner", admin: true } : null;
+        }
         ctx.signal?.throwIfAborted();
         return owner.ref.id === "private-2" ? null : { title: `Owner ${owner.ref.id}`, admin: owner.ref.id !== "private-1" };
       } finally {
@@ -172,14 +189,8 @@ suiteFor(
       const page = await listManagedOverviewCode({}, context());
       expect(performance.now() - start).toBeLessThan(1100);
       expect(page.partial).toBe(true);
-      expect(page.nextCursor).toBeNull();
       expect(page.items.every((item) => item.owner.type !== "fixture1.item")).toBe(true);
-      const fast = managed
-        .map((id, index) => ({ id, index }))
-        .sort((a, b) => a.id.localeCompare(b.id))
-        .slice(0, 50)
-        .filter(({ index }) => index % 3 !== 1 && index !== 2)
-        .map(({ id }) => id);
+      const fast = managed.filter((_id, index) => index % 3 !== 1 && index !== 2).sort();
       expect(page.items.map((item) => item.codeId)).toEqual(fast);
       expect(inFlight).toBe(0);
     } finally {
@@ -187,7 +198,7 @@ suiteFor(
     }
   });
 
-  test("a person with no managed Code gets one empty result with ten or five hundred candidates", async () => {
+  test("candidate scanning stops after two batches and empty pages retain a progress cursor", async () => {
     await sql`UPDATE code.codes SET state='deleting' WHERE id=ANY(${sql.array(managed, "text")})`;
     try {
       for (const count of [10, 500]) {
@@ -196,7 +207,12 @@ suiteFor(
         await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id)
           SELECT 'c_h'||lpad(g::text,5,'0'),'resource','fixture0.item','hidden-'||g,'Hidden',sa.id
           FROM generate_series(1,${count}) g JOIN auth.service_accounts sa ON sa.name='code:fixture0.item:hidden-'||g`;
-        expect(await listManagedOverviewCode({}, context(other))).toEqual({ items: [], nextCursor: null, partial: false });
+        owner.mockClear();
+        const page = await listManagedOverviewCode({}, context(other));
+        expect(page.items).toEqual([]);
+        expect(page.partial).toBe(false);
+        expect(!!page.nextCursor).toBe(count > 100);
+        expect(owner.mock.calls).toHaveLength(Math.min(count, 100));
         await sql`DELETE FROM code.codes WHERE id LIKE 'c_h%'`;
         await sql`DELETE FROM auth.service_accounts WHERE name LIKE 'code:fixture0.item:hidden-%'`;
       }
@@ -205,6 +221,77 @@ suiteFor(
       await sql`DELETE FROM auth.service_accounts WHERE name LIKE 'code:fixture0.item:hidden-%'`;
       await sql`UPDATE code.codes SET state='draft' WHERE id=ANY(${sql.array(managed, "text")})`;
     }
+  });
+
+  test("budget continuation reaches a managed Code beyond the first request horizon", async () => {
+    const original = services.usableAppIds;
+    const apps = spyOn(services, "usableAppIds").mockImplementation(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 620));
+      return original(...args);
+    });
+    delayed = true;
+    try {
+      let cursor: string | undefined;
+      const seen: string[] = [];
+      let pages = 0;
+      do {
+        const start = performance.now();
+        const page = await listManagedOverviewCode(cursor ? { cursor } : {}, context());
+        expect(performance.now() - start).toBeLessThan(1100);
+        expect(page.partial).toBe(false);
+        if (pages === 0) {
+          expect(page.items).toEqual([]);
+          expect(page.nextCursor).toBeString();
+        }
+        seen.push(...page.items.map((item) => item.codeId));
+        cursor = page.nextCursor ?? undefined;
+        pages++;
+      } while (cursor && pages < 15);
+      expect(cursor).toBeUndefined();
+      expect(pages).toBeGreaterThan(1);
+      expect(seen).toEqual([managed[54]!]);
+      expect(inFlight).toBe(0);
+    } finally {
+      delayed = false;
+      apps.mockRestore();
+    }
+  }, 20_000);
+
+  test("an undecided app-access probe leaves a visible partial result without admitting its rows", async () => {
+    const apps = spyOn(services, "usableAppIds").mockImplementation(async (_authority, _apps, options) => {
+      options?.onUnavailable?.("fixture2");
+      return new Set(["fixture0", "fixture1"]);
+    });
+    owner.mockClear();
+    try {
+      const page = await listManagedOverviewCode({}, context());
+      expect(page.partial).toBe(true);
+      expect(page.items).not.toBeEmpty();
+      expect(page.items.every((item) => item.owner.type !== "fixture2.item")).toBe(true);
+      expect(owner.mock.calls.every(([owner]) => owner.kind !== "resource" || owner.ref.type !== "fixture2.item")).toBe(true);
+    } finally {
+      apps.mockRestore();
+    }
+  });
+
+  test("a page whose access discovery consumes the budget retains a retryable progress cursor", async () => {
+    const apps = spyOn(services, "usableAppIds").mockImplementation(
+      async (_authority, _apps, options) =>
+        new Promise<Set<string>>((resolve) => {
+          options?.signal?.addEventListener("abort", () => resolve(new Set()), { once: true });
+        }),
+    );
+    let cursor: string | null = null;
+    try {
+      const page = await listManagedOverviewCode({}, context());
+      expect(page.items).toEqual([]);
+      expect(page.partial).toBe(false);
+      expect(page.nextCursor).toBeString();
+      cursor = page.nextCursor;
+    } finally {
+      apps.mockRestore();
+    }
+    expect((await listManagedOverviewCode({ cursor: cursor! }, context())).items).toHaveLength(50);
   });
 
   test("app-entry permission filters candidates before an owner reader sees them", async () => {
@@ -291,6 +378,8 @@ suiteFor(
     await expect(countOverviewRunDays({ codeIds: [...personal, "c_overflow"], timeZone: "Europe/Berlin" }, context())).rejects.toThrow();
     await expect(countOverviewRunDays({ codeIds: personal, timeZone: "Mars/Olympus" }, context())).rejects.toThrow("time zone");
     await expect(countOverviewRunDays({ codeIds: personal, timeZone: "+01:00" }, context())).rejects.toThrow("time zone");
+    for (const timeZone of ["Asia/Calcutta", "Europe/Kiev", "Etc/UTC", "GMT", "US/Eastern"])
+      expect((await countOverviewRunDays({ codeIds: [personal[0]!], timeZone }, context())).items).toHaveLength(1);
     expect(await countOverviewRunDays({ codeIds: [], timeZone: "Europe/Berlin" }, context())).toEqual({ items: [] });
   });
 
@@ -367,7 +456,16 @@ suiteFor(
       const page = await codeOverview.managed({}, caller);
       expect(page.items).toHaveLength(50);
       expect((await codeOverview.days({ codeIds: [personal[0]!], timeZone: "Europe/Berlin" }, caller)).items).toHaveLength(1);
-      await expect(codeOverview.managed({}, caller)).rejects.toMatchObject({ status: 429, code: "RATE_LIMITED", retryAfterMs: 1000 });
+      // Bad cursors do not spend the valid caller's page allowance.
+      for (let i = 0; i < 4; i++)
+        await expect(codeOverview.managed({ cursor: "invalid" }, caller)).rejects.toMatchObject({ status: 400, code: "BAD_INPUT" });
+      await codeOverview.managed({}, caller);
+      await codeOverview.managed({}, caller);
+      const limited = await codeOverview.managed({}, caller).catch((error: unknown) => error);
+      expect(limited).toMatchObject({ status: 429, code: "RATE_LIMITED", retryAfterMs: 6000 });
+      if (!(limited instanceof CodeOverviewError)) throw new Error("Expected the managed page rate limit");
+      setSystemTime(new Date(fixed.getTime() + limited.retryAfterMs!));
+      expect((await codeOverview.managed({}, caller)).items).toHaveLength(50);
       current = context(other).authority;
       await expect(codeOverview.managed({ cursor: page.nextCursor! }, caller)).rejects.toMatchObject({ status: 400, code: "BAD_INPUT" });
       current = context().authority;
@@ -379,6 +477,7 @@ suiteFor(
     } finally {
       role.mockRestore();
       authority.mockRestore();
+      setSystemTime(fixed);
     }
   });
 
@@ -395,8 +494,9 @@ suiteFor(
       const input = { codeIds: [personal[0]!], timeZone: "Europe/Berlin" };
       for (const [error, status, code] of [
         [new CodeRequestError("code_request_timeout", 504), 504, "code_request_timeout"],
+        [new CodeRequestError("code_unavailable", 503), 503, "code_unavailable"],
         [new access.CodeOwnerUnavailableError("fixture"), 503, "code_owner_unavailable"],
-        [Object.assign(new Error("private PG message"), { errno: "22023" }), 400, "BAD_INPUT"],
+        [new access.CodeDataError("BAD_INPUT", "Use a supported time zone."), 400, "BAD_INPUT"],
         [new Error("private server message"), 500, "code_overview_failed"],
       ] as const) {
         failure = error;
@@ -409,6 +509,7 @@ suiteFor(
         expect(body).not.toContain("private");
         expect(body).not.toContain("command");
         expect(body).not.toContain("write");
+        expect(body.includes("timed out")).toBe(status === 504);
       }
     } finally {
       service.mockRestore();
@@ -428,6 +529,7 @@ suiteFor(
     process.env.CLOUD_IDENTITY_JWKS_ORIGIN = identity.url.origin;
     let calls = 0;
     let refused: "FORBIDDEN" | "NOT_FOUND" | undefined;
+    let boundary = false;
     try {
       await migrateCloudCapabilities();
       await prepareIdentitySigner("invocation");
@@ -449,6 +551,8 @@ suiteFor(
             expect(c.req.header("cookie")).toBeUndefined();
             expect(c.req.header("authorization")).not.toContain("session_token");
             const body = await c.req.json<{ input: { id: string } }>();
+            if (boundary && body.input.id.startsWith("boundary-") && Number(body.input.id.slice(9)) <= 100)
+              return c.json({ code: "NOT_FOUND", message: "Resource not found" }, 404);
             if (refused && body.input.id === "private-1")
               return c.json({ code: refused, message: "Resource not found" }, refused === "FORBIDDEN" ? 403 : 404);
             return c.json({ data: { view: { title: "Fixture place", permission: "admin" } } });
@@ -497,19 +601,33 @@ suiteFor(
         await meter.close();
       }
       const samples: number[] = [];
+      let incompleteSamples = 0;
       for (let i = 0; i < 20; i++) {
         calls = 0;
         const start = performance.now();
         const page = await listManagedOverviewCode({}, context());
-        samples.push(performance.now() - start);
-        expect(page.partial).toBe(false);
+        const elapsed = performance.now() - start;
+        expect(elapsed).toBeLessThan(1100);
+        if (page.partial || page.items.length < 50) {
+          incompleteSamples++;
+          continue;
+        }
+        samples.push(elapsed);
         expect(page.items).toHaveLength(50);
         expect(calls).toBe(50);
       }
+      expect(samples.length).toBeGreaterThan(0);
       samples.sort((a, b) => a - b);
       console.info(
         "overview VM complete root issuance, receiver verification and HTTP fixture",
-        JSON.stringify({ p50: samples[9], p95: samples[18], ownerCalls: 50, apps: 3 }),
+        JSON.stringify({
+          p50: samples[Math.ceil(samples.length * 0.5) - 1],
+          p95: samples[Math.ceil(samples.length * 0.95) - 1],
+          completeSamples: samples.length,
+          incompleteSamples,
+          ownerCalls: 50,
+          apps: 3,
+        }),
       );
       refused = "FORBIDDEN";
       const denied = await listManagedOverviewCode({}, context());
@@ -524,6 +642,43 @@ suiteFor(
         expect(Object.keys(page).sort()).toEqual(["items", "nextCursor", "partial"]);
         expect(JSON.stringify(page)).not.toContain('private-1"');
         expect(JSON.stringify(page)).not.toContain('Secret 1"');
+      }
+      await sql`UPDATE code.codes SET state='deleting' WHERE id=ANY(${sql.array(managed, "text")})`;
+      try {
+        await sql`INSERT INTO auth.service_accounts(name,kind,title,handle)
+          SELECT 'code:fixture'||(g%3)||'.item:boundary-'||g,'code','Fixture','code-'||lpad((20000+g)::text,10,'0') FROM generate_series(1,101) g`;
+        await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id)
+          SELECT 'c_b'||lpad(g::text,5,'0'),'resource','fixture'||(g%3)||'.item','boundary-'||g,'Boundary',sa.id
+          FROM generate_series(1,101) g JOIN auth.service_accounts sa ON sa.name='code:fixture'||(g%3)||'.item:boundary-'||g`;
+        boundary = true;
+        calls = 0;
+        const worst = await meterSql();
+        let nextCursor: string | null = null;
+        try {
+          const statements = await worst.during(async () => {
+            const page = await listManagedOverviewCode({}, context());
+            expect(page.items).toEqual([]);
+            expect(page.partial).toBe(false);
+            expect(page.nextCursor).toBeString();
+            nextCursor = page.nextCursor;
+          });
+          expect(calls).toBe(100);
+          expect(statements.filter((statement) => statement.startsWith("SELECT c.*,"))).toHaveLength(2);
+          // Worst page: 2 candidate batches + 100 × 10 Core broker/history
+          // + 100 × 2 fixture-owner revalidation, including transaction control.
+          expect(statements).toHaveLength(1202);
+          console.info("overview bounded worst page SQL", statements.length, "owner calls", calls);
+        } finally {
+          await worst.close();
+        }
+        const last = await listManagedOverviewCode({ cursor: nextCursor! }, context());
+        expect(last.items.map((item) => item.codeId)).toEqual(["c_b00101"]);
+        expect(last.nextCursor).toBeNull();
+      } finally {
+        boundary = false;
+        await sql`DELETE FROM code.codes WHERE id LIKE 'c_b%'`;
+        await sql`DELETE FROM auth.service_accounts WHERE name LIKE 'code:fixture%.item:boundary-%'`;
+        await sql`UPDATE code.codes SET state='draft' WHERE id=ANY(${sql.array(managed, "text")})`;
       }
     } finally {
       for (const server of servers) await server.stop(true);

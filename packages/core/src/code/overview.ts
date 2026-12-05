@@ -2,6 +2,7 @@ import { listApps, sql } from "@k2b/cloud";
 import { CODE_LIST_MAX_ITEMS, CodeOverviewDaySchema, cloudResourceRefAppId, codeOverviewContracts } from "@k2b/cloud/contracts";
 import { buildAccessPrincipalCondition, type PermissionLevel } from "@k2b/cloud/server";
 import { decryptSecret, encryptSecret, usableAppIds } from "@k2b/cloud/services";
+import { normalizeTimeZone } from "@k2b/cloud/shared";
 import { z } from "zod";
 import { type CodeContext, CodeDataError, codePermissionFromGrant, codePerson, readCodeOwner } from "./access";
 import { waitCodeRequest } from "./request-deadline";
@@ -11,6 +12,8 @@ import { type CodeRow, mapCode } from "./store";
 
 const overviewBudgetMs = 800;
 const ownerConcurrency = 8;
+// Two candidate batches cap each page at 100 owner reads, even with immediate refusals.
+const managedBatches = 2;
 
 /** Shares the single-Code page's exact seven-day failure semantics and reason projection. */
 export async function countOverviewFailures(raw: z.input<typeof codeOverviewContracts.failures.input>, context: CodeContext) {
@@ -101,25 +104,23 @@ async function readOverviewCodes(codeIds: string[], context: CodeContext & { sig
 /** One grouped range scan; the calendar includes today and respects DST midnight boundaries. */
 export async function countOverviewRunDays(raw: z.input<typeof codeOverviewContracts.days.input>, context: CodeContext) {
   const input = codeOverviewContracts.days.input.parse(raw);
-  if (!Intl.supportedValuesOf("timeZone").includes(input.timeZone))
-    throw new CodeDataError("BAD_INPUT", "Use an IANA time zone such as Europe/Berlin.");
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: input.timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(
-    new Date(),
-  );
+  const timeZone = /^[+-]/.test(input.timeZone.trim()) ? "" : normalizeTimeZone(input.timeZone, "");
+  if (!timeZone) throw new CodeDataError("BAD_INPUT", "Use an IANA time zone such as Europe/Berlin.");
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const codes = await requireOverviewCodes(input.codeIds, context);
   if (!codes.length) return { items: [] };
   const rows = await sql<{ code_id: string; days: unknown }[]>`WITH window_days AS (
       SELECT ${today}::date-g AS day FROM generate_series(0,29) AS g
     ), counts AS (
-      SELECT r.code_id,(r.created_at AT TIME ZONE ${input.timeZone})::date AS day,
+      SELECT r.code_id,(r.created_at AT TIME ZONE ${timeZone})::date AS day,
         count(*) FILTER(WHERE r.state='succeeded')::int AS succeeded,
         count(*) FILTER(WHERE r.state IN ('failed','cancelled'))::int AS failed
       FROM code.runs r WHERE r.code_id=ANY(${sql.array(
         codes.map((code) => code.id),
         "text",
       )})
-        AND r.created_at>= ((${today}::date-29)::timestamp AT TIME ZONE ${input.timeZone})
-        AND r.created_at< ((${today}::date+1)::timestamp AT TIME ZONE ${input.timeZone})
+        AND r.created_at>= ((${today}::date-29)::timestamp AT TIME ZONE ${timeZone})
+        AND r.created_at< ((${today}::date+1)::timestamp AT TIME ZONE ${timeZone})
       GROUP BY 1,2
     ) SELECT ids.code_id,jsonb_agg(jsonb_build_object('day',d.day::text,'succeeded',COALESCE(c.succeeded,0),'failed',COALESCE(c.failed,0)) ORDER BY d.day) AS days
     FROM unnest(${sql.array(
@@ -142,12 +143,28 @@ export async function listManagedOverviewCode(raw: z.input<typeof codeOverviewCo
   const timer = setTimeout(() => controller.abort(), overviewBudgetMs);
   try {
     return await readManagedOverviewCandidates(raw, context, signal);
-  } catch (error) {
-    context.signal?.throwIfAborted();
-    if (controller.signal.aborted) return { items: [], nextCursor: null, partial: false };
-    throw error;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Validate before charging the managed-page limiter; the service rechecks it for direct callers. */
+export async function managedOverviewAfter(cursor: string | undefined, viewerId: string): Promise<string | null> {
+  if (!cursor) return null;
+  try {
+    return z
+      .object({
+        purpose: z.literal("code-overview"),
+        viewer: z.literal(viewerId),
+        after: z
+          .string()
+          .regex(/^c_[a-z0-9]{4,16}$/)
+          .nullable(),
+      })
+      .strict()
+      .parse(await decryptSecret(cursor)).after;
+  } catch {
+    throw new CodeDataError("BAD_INPUT", "Invalid Code overview cursor.");
   }
 }
 
@@ -159,27 +176,35 @@ async function readManagedOverviewCandidates(
   const input = codeOverviewContracts.managed.input.parse(raw);
   const viewer = codePerson(context);
   if (context.authority.credentialKind === "invocation") throw new CodeDataError("FORBIDDEN", "Use the top-level Code overview transport.");
-  let after: string | null = null;
-  if (input.cursor) {
-    try {
-      const cursor = z
-        .object({ purpose: z.literal("code-overview"), viewer: z.literal(viewer.id), after: z.string().regex(/^c_[a-z0-9]{4,16}$/) })
-        .strict()
-        .parse(await decryptSecret(input.cursor));
-      after = cursor.after;
-    } catch {
-      throw new CodeDataError("BAD_INPUT", "Invalid Code overview cursor.");
-    }
+  let after = await managedOverviewAfter(input.cursor, viewer.id);
+  const cursor = (position: string | null) => encryptSecret({ purpose: "code-overview", viewer: viewer.id, after: position });
+  let partial = false;
+  let appIds: Set<string>;
+  try {
+    const apps = await waitCodeRequest(listApps(), signal);
+    appIds = await waitCodeRequest(
+      usableAppIds(context.authority, apps, {
+        signal,
+        onUnavailable: () => {
+          partial = true;
+        },
+      }),
+      signal,
+    );
+  } catch (error) {
+    context.signal?.throwIfAborted();
+    if (!signal.aborted) throw error;
+    return { items: [], nextCursor: await cursor(after), partial };
   }
-  const apps = await waitCodeRequest(listApps(), signal);
-  const appIds = await waitCodeRequest(usableAppIds(context.authority, apps, { signal }), signal);
-  if (!appIds.size) return { items: [], nextCursor: null, partial: false };
+  context.signal?.throwIfAborted();
+  if (signal.aborted) return { items: [], nextCursor: await cursor(after), partial };
+  if (!appIds.size) return { items: [], nextCursor: null, partial };
   const items: ManagedItem[] = [];
   const owners = new Map<string, ReturnType<typeof readCodeOwner>>();
   const ownerCatalogs: NonNullable<CodeContext["ownerCatalogs"]> = new Map();
+  const slowApps = new Set<string>();
   let exhausted = false;
-  let partial = false;
-  while (items.length < CODE_LIST_MAX_ITEMS && !signal.aborted) {
+  for (let batch = 0; batch < managedBatches && items.length < CODE_LIST_MAX_ITEMS && !signal.aborted; batch++) {
     let rows: ManagedCandidate[];
     try {
       rows = await waitCodeRequest(
@@ -193,25 +218,26 @@ async function readManagedOverviewCandidates(
     } catch (error) {
       context.signal?.throwIfAborted();
       if (!signal.aborted) throw error;
-      partial = true;
       break;
     }
-    const admitted = await admitManagedCandidates(rows.slice(0, CODE_LIST_MAX_ITEMS), context, signal, owners, ownerCatalogs);
+    const candidates = rows.slice(0, CODE_LIST_MAX_ITEMS);
+    const admitted = await admitManagedCandidates(candidates, context, signal, owners, ownerCatalogs, slowApps);
     items.push(...admitted.items);
     partial ||= admitted.partial;
-    if (partial) break;
+    if (admitted.resolved < candidates.length) {
+      if (admitted.resolved) after = candidates[admitted.resolved - 1]!.id;
+      break;
+    }
+    if (candidates.length) after = candidates.at(-1)!.id;
     if (rows.length <= CODE_LIST_MAX_ITEMS) {
       exhausted = true;
       break;
     }
-    after = rows[CODE_LIST_MAX_ITEMS - 1]!.id;
   }
-  if (!items.length) return { items: [], nextCursor: null, partial: false };
   const visible = items.sort((a, b) => a.codeId.localeCompare(b.codeId)).slice(0, CODE_LIST_MAX_ITEMS);
-  partial ||= signal.aborted;
   const nextCursor =
-    !partial && (!exhausted || items.length > CODE_LIST_MAX_ITEMS)
-      ? await encryptSecret({ purpose: "code-overview", viewer: viewer.id, after: visible.at(-1)!.codeId })
+    !exhausted || items.length > CODE_LIST_MAX_ITEMS
+      ? await cursor(items.length > CODE_LIST_MAX_ITEMS ? visible.at(-1)!.codeId : after)
       : null;
   return { items: visible, nextCursor, partial };
 }
@@ -225,10 +251,12 @@ async function admitManagedCandidates(
   signal: AbortSignal,
   owners: Map<string, ReturnType<typeof readCodeOwner>>,
   ownerCatalogs: NonNullable<CodeContext["ownerCatalogs"]>,
+  slowApps: Set<string>,
 ) {
   const items: ManagedItem[] = [];
+  const resolved = new Set<string>();
   let partial = false;
-  type Provider = { rows: typeof rows; next: number; signal?: AbortSignal };
+  type Provider = { appId: string; rows: typeof rows; next: number; signal?: AbortSignal };
   const byApp = new Map<string, Provider>();
   for (const row of rows.slice(0, CODE_LIST_MAX_ITEMS)) {
     const code = mapCode(row);
@@ -236,7 +264,7 @@ async function admitManagedCandidates(
     const appId = cloudResourceRefAppId(code.owner.ref);
     let provider = byApp.get(appId);
     if (!provider) {
-      provider = { rows: [], next: 0 };
+      provider = { appId, rows: [], next: 0 };
       byApp.set(appId, provider);
     }
     provider.rows.push(row);
@@ -245,7 +273,8 @@ async function admitManagedCandidates(
   // Reserve lanes for every app in a wave. One slow provider must not occupy
   // all eight slots and suppress later rows from otherwise healthy providers.
   const waves = Math.max(1, Math.ceil(providers.length / ownerConcurrency));
-  const providerBudgetMs = overviewBudgetMs / waves;
+  // Leave half the request budget for healthy providers and another candidate batch.
+  const providerBudgetMs = Math.min(overviewBudgetMs / 2, overviewBudgetMs / waves);
   const lanes = providers.flatMap((provider, index) =>
     Array.from(
       {
@@ -272,9 +301,12 @@ async function admitManagedCandidates(
           const ownerSignal = provider.signal;
           while (provider.next < provider.rows.length) {
             context.signal?.throwIfAborted();
+            if (signal.aborted) break;
             const row = provider.rows[provider.next++]!;
-            if (ownerSignal.aborted) {
+            if (ownerSignal.aborted || slowApps.has(provider.appId)) {
+              slowApps.add(provider.appId);
               partial = true;
+              resolved.add(row.id);
               continue;
             }
             const code = mapCode(row);
@@ -287,6 +319,7 @@ async function admitManagedCandidates(
                 owners.set(key, answer);
               }
               const owner = await waitCodeRequest(answer, ownerSignal);
+              resolved.add(row.id);
               if (owner?.admin)
                 items.push({
                   codeId: code.id,
@@ -300,6 +333,9 @@ async function admitManagedCandidates(
                 });
             } catch {
               context.signal?.throwIfAborted();
+              if (signal.aborted) break;
+              slowApps.add(provider.appId);
+              resolved.add(row.id);
               partial = true;
             }
           }
@@ -309,5 +345,9 @@ async function admitManagedCandidates(
   } finally {
     for (const timer of timers) clearTimeout(timer);
   }
-  return { items, partial };
+  const gap = rows.findIndex((row) => !resolved.has(row.id));
+  const through = gap < 0 ? rows.length : gap;
+  const last = rows[through - 1]?.id;
+  // Results beyond an unresolved gap are retried on the next page, never duplicated or skipped.
+  return { items: last ? items.filter((item) => item.codeId <= last) : [], partial, resolved: through };
 }

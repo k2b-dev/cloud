@@ -5,12 +5,13 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { z } from "zod";
 import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codePerson } from "../code/access";
-import { countOverviewFailures, countOverviewRunDays, listManagedOverviewCode } from "../code/overview";
+import { countOverviewFailures, countOverviewRunDays, listManagedOverviewCode, managedOverviewAfter } from "../code/overview";
 import { CodeRequestError } from "../code/requests";
 
-// An 800-ms page may spend at most one owner-fan-out budget per person per
-// second: floor(1000/800)=1. The existing Valkey limiter bounds repeated loads.
-const managedRateLimit = ratelimit({ id: "code-overview-managed", limit: Math.floor(1000 / 800), windowSecs: 1 });
+// Three 800-ms page budgets fit in three seconds, leaving room for SSR,
+// Load more and retry. Wait two windows because rejected attempts are counted too.
+const managedWindowSecs = 3;
+const managedRateLimit = ratelimit({ id: "code-overview-managed", limit: 3, windowSecs: managedWindowSecs });
 const log = logger("core:code-overview");
 
 /** Root viewer transport, so Core can check independent owners without exchanging a capability invocation. */
@@ -37,15 +38,16 @@ export function createCodeOverviewRoutes() {
           const authority = auth.getAuthority(c);
           if (authority.credentialKind === "invocation") throw new CodeDataError("FORBIDDEN", "A top-level viewer credential is required.");
           const person = codePerson({ authority });
+          const parsed = contract.input.safeParse(await c.req.json().catch(() => null));
+          if (!parsed.success) throw new CodeDataError("BAD_INPUT", "Invalid Code overview input.");
           if (name === "managed") {
+            await managedOverviewAfter(codeOverviewContracts.managed.input.parse(parsed.data).cursor, person.id);
             const rate = await managedRateLimit.check(`user:${person.id}`);
             if (rate.limited) {
-              c.header("Retry-After", String(Math.max(1, Math.ceil(rate.resetIn / 1000))));
+              c.header("Retry-After", String(managedWindowSecs + Math.ceil(rate.resetIn / 1000)));
               return c.json({ code: "RATE_LIMITED", message: "Code overview is busy. Retry after the indicated delay." }, 429);
             }
           }
-          const parsed = contract.input.safeParse(await c.req.json().catch(() => null));
-          if (!parsed.success) throw new CodeDataError("BAD_INPUT", "Invalid Code overview input.");
           const result = await service(parsed.data, {
             authority,
             locale: getLocale(c),
@@ -54,10 +56,15 @@ export function createCodeOverviewRoutes() {
           });
           return c.json(contract.data.parse(result));
         } catch (error) {
-          if (error instanceof Error && (("errno" in error && error.errno === "22023") || ("code" in error && error.code === "22023")))
-            return c.json({ code: "BAD_INPUT", message: "Use an IANA time zone supported by this installation." }, 400);
           if (error instanceof CodeRequestError)
-            return c.json({ code: error.code, message: "Code overview timed out. Retry the read." }, error.status);
+            return c.json(
+              {
+                code: error.code,
+                message:
+                  error.status === 504 ? "Code overview timed out. Retry the read." : "Code overview is unavailable. Retry the read.",
+              },
+              error.status,
+            );
           if (error instanceof CodeDataError)
             return c.json(
               { code: error.code, message: error.message },
