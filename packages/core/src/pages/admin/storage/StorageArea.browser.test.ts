@@ -273,7 +273,7 @@ test("removing names the apps with data and mutes the removed bucket in the list
   fixtureReset();
   const { page, errors } = await open(`state=liste&bucket=${archive}`);
   try {
-    await page.getByRole("button", { name: "Belegung anzeigen" }).click();
+    await page.getByRole("button", { name: "Apps anzeigen" }).click();
     await page.locator("main").getByText("Kiosk").first().waitFor();
     await headAction(page, "remove").click();
     const dialog = page.getByRole("alertdialog");
@@ -344,7 +344,7 @@ test("usage that cannot be read says so and reads again on request", async () =>
   fixture.control.failUsage = true;
   const { page, errors } = await open(`state=liste&bucket=${archive}`);
   try {
-    await page.getByRole("button", { name: "Belegung anzeigen" }).click();
+    await page.getByRole("button", { name: "Apps anzeigen" }).click();
     await page.locator('main [data-k2-part="Failed"]').waitFor();
     fixture.control.failUsage = false;
     await page.locator('main [data-k2-part="Failed"]').getByRole("button").click();
@@ -436,7 +436,7 @@ test("opening a bucket narrows the list and reads its connection, its apps by na
     const archiveRow = await page.locator("main tbody tr", { hasText: "Archiv" }).innerText();
     expect(archiveRow).toContain("fsn1.objekt-anbieter.example · cloud-archiv");
     expect(archiveRow).toContain("Eigene");
-    expect(archiveRow).toContain("Vor 3 Std.");
+    expect(archiveRow).toContain("vor 3 Std.");
     expect(await page.locator("main tbody tr", { hasText: "Medien" }).innerText()).toContain("Wie Standard");
     expect(await page.locator("main tbody tr", { hasText: "Backup" }).innerText()).toContain("Entfernt am 3. Nov.");
     await loadsBucket(page, archive, () => row(page, "Archiv").click());
@@ -445,7 +445,7 @@ test("opening a bucket narrows the list and reads its connection, its apps by na
     for (const expected of ["https://fsn1.objekt-anbieter.example", "fsn1", "cloud-archiv", "Eigene · hinterlegt", archive])
       expect(facts).toContain(expected);
     expect(facts).toMatch(/Lea Schulz · 9\. Nov\., 16:00/);
-    await detail(page).getByRole("button", { name: "Belegung anzeigen" }).click();
+    await detail(page).getByRole("button", { name: "Apps anzeigen" }).click();
     await detail(page).getByText("Kiosk").waitFor();
     // apps by their names, never their IDs
     expect(await detail(page).getByText("kiosk", { exact: true }).count()).toBe(0);

@@ -707,7 +707,16 @@ export default function StorageScreen(props: StorageScreenProps) {
         timeZone: props.timeZone,
       }).format(new Date(iso)),
     day: (iso) => new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short", timeZone: props.timeZone }).format(new Date(iso)),
-    ago: (iso) => formatDateTimeRelative(iso, { locale: locale(), timeZone: props.timeZone, base: props.now, style: "short" }),
+    ago: (iso) => {
+      const text = formatDateTimeRelative(iso, { locale: locale(), timeZone: props.timeZone, base: props.now, style: "short" });
+      // the short form leads a line with an upper-case letter; here it stands inside one, so today and yesterday
+      // read "vor 3 Std." and "gestern, 18:20", while a weekday or date keeps its own case
+      const day = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: props.timeZone }).format(date);
+      const today = day(new Date(props.now));
+      const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+      const near = [today, yesterday].includes(day(new Date(iso)));
+      return near ? text.charAt(0).toLocaleLowerCase(locale()) + text.slice(1) : text;
+    },
   });
   const formTime = (iso: string) =>
     new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short", timeZone: props.timeZone }).format(new Date(iso));
