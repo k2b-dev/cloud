@@ -26,7 +26,7 @@ afterAll(async () => {
 });
 
 const withPage = async (
-  kind: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet" | "linked" | "folder",
+  kind: NonNullable<Window["__k2HeadKind"]>,
   width: number,
   run: (page: Page) => Promise<void>,
   /** The browser's default font size in px (Chromium only), which moves where 48rem stands. */
@@ -261,6 +261,15 @@ test("390: an open detail is the page, the list's main action does not float ove
     // one way back: the bar above the detail; the head's close x (`closes`) leaves the head here
     expect(await page.locator('[data-k2-part="Back"]').isVisible()).toBe(true);
     expect(await page.getByRole("link", { name: "Schließen" }).isVisible()).toBe(false);
+  });
+}, 30_000);
+
+test("390: a pane for a wide screen only keeps its main action there, shows its note, and the check says nothing", async () => {
+  await withPage("wide", 390, async (page) => {
+    await page.getByText("Auf dem Telefon liest du nur.", { exact: true }).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Neue Regel" }).waitFor({ state: "hidden" });
+    expect(await page.locator(".k2-fab").count()).toBe(0);
+    expect(await describeV2Page(page)).not.toContain("the primary action is hidden at this width");
   });
 }, 30_000);
 

@@ -454,6 +454,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                 <span class="gr-add" id={id("add")}>
                   <Menu
                     label={t().addRule}
+                    variant="primary"
                     icon="plus"
                     disabled={locked()}
                     items={[
