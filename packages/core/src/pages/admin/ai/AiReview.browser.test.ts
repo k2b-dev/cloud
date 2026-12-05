@@ -137,8 +137,10 @@ test("a provider with 1,000 models is ready at once with its first 100, a search
   // bundle of every AI screen, which a fresh WebKit pays once on its first page. One ordinary provider page goes first.
   // WebKit CI, 2026-12-03/04: 58 worst-case ready samples across 20 PR/main-queue runs,
   // max 1552 ms at tested SHA dacdae0500cb8aa7ac2560514f8c952fec646cc3 (run 47337595794).
-  // Keep the measured maximum plus 10% runner reserve; Chromium retains its existing budget.
-  const readyBudgetMs = browserName === "webkit" ? Math.ceil(1552 * 1.1) : 1500;
+  // Chromium CI, 2026-12-03/05: 206 worst-case ready samples across 69 PR/main-queue runs,
+  // max 1545 ms at tested SHA 192436e95aee2747d8ed872e135e4e6c015a3437 (run 47464222457).
+  // Keep each measured maximum plus 10% runner reserve.
+  const readyBudgetMs = browserName === "webkit" ? Math.ceil(1552 * 1.1) : Math.ceil(1545 * 1.1);
   await timed("sec=providers&p=cortecs");
   expect(await timed("sec=providers&p=cortecs&state=worst")).toBeLessThan(readyBudgetMs);
   expect(await rows().count()).toBeLessThanOrEqual(100);
