@@ -19,7 +19,7 @@ export const transferMessages = i18n.define({
       name: "Name",
       checks: "Checks of the file",
       isBase: "The file is a Grids base.",
-      isBaseFailed: "The file is not a Grids base.",
+      isBaseFailed: "Grids could not check the file.",
       readable: ({ tables, records }: { tables?: Count; records: Count }) => {
         if (tables?.count === 0) return "The file has no tables.";
         const where = tables === undefined ? "" : tables.count === 1 ? " in 1 table" : ` in ${tables.text} tables`;
@@ -58,7 +58,7 @@ export const transferMessages = i18n.define({
       incomplete: "The uploaded file is incomplete. Choose it again.",
       denied: "You may not run this import.",
       unavailable: "Grids could not reach its storage. Try again.",
-      interrupted: "The import was interrupted. Grids resumes it where it stopped.",
+      interrupted: "The import was interrupted. Try again.",
       rebuild: "Grids could not finish building the base from the file.",
       busy: "Two transfers of yours are running already. Try again once one is done.",
       importFailed: "The import could not be finished.",
@@ -89,7 +89,7 @@ export const transferMessages = i18n.define({
       name: "Name",
       checks: "Prüfungen der Datei",
       isBase: "Die Datei ist eine Grids-Base.",
-      isBaseFailed: "Die Datei ist keine Grids-Base.",
+      isBaseFailed: "Grids konnte die Datei nicht prüfen.",
       readable: ({ tables, records }: { tables?: Count; records: Count }) => {
         if (tables?.count === 0) return "Die Datei hat keine Tabellen.";
         const where = tables === undefined ? "" : tables.count === 1 ? " in 1 Tabelle" : ` in ${tables.text} Tabellen`;
@@ -128,7 +128,7 @@ export const transferMessages = i18n.define({
       incomplete: "Die hochgeladene Datei ist unvollständig. Wähle sie noch einmal.",
       denied: "Du darfst diesen Import nicht ausführen.",
       unavailable: "Grids hat seinen Speicher nicht erreicht. Versuche es noch einmal.",
-      interrupted: "Der Import wurde unterbrochen. Grids setzt ihn an derselben Stelle fort.",
+      interrupted: "Der Import wurde unterbrochen. Versuch es noch einmal.",
       rebuild: "Grids konnte die Base aus der Datei nicht fertig aufbauen.",
       busy: "Es laufen schon zwei deiner Übertragungen. Versuche es, wenn eine fertig ist.",
       importFailed: "Der Import ließ sich nicht abschließen.",

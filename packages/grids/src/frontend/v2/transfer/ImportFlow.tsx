@@ -66,7 +66,9 @@ const FAILURES: Record<TransferErrorCode, ImportReason> = {
   export: "failed",
   transfer_failed: "failed",
 };
-const failureOf = (code: TransferErrorCode | null): ImportReason => (code ? FAILURES[code] : "failed");
+// a code this page does not know (a newer server's) says the general words and may run again; only the table's own
+// entries count, so a name every object inherits ("constructor") is no code either
+const failureOf = (code: TransferErrorCode | null): ImportReason => (code && Object.hasOwn(FAILURES, code) ? FAILURES[code] : "failed");
 
 /** How much of the file each of its three samples reads for its fingerprint. */
 const SAMPLE_BYTES = 64 * 1024;

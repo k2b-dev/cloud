@@ -40,7 +40,8 @@ const checkText = (check: ImportCheck, t: Words, number: (value: number) => stri
   switch (check.code) {
     case "upload":
       return check.state === "done" ? t.uploaded : t.upload({ sent: size(check.sent), total: size(check.total) });
-    // a check that failed says so: never the words of its success
+    // a check that failed says so: never the words of its success. A failed "is-base" only says Grids could not check
+    // the file (the job may have stopped on its own error); that the file is no base is said by the reason
     case "is-base":
       return check.state === "failed" ? t.isBaseFailed : t.isBase;
     case "readable": {
