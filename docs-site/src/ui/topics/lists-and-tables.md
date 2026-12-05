@@ -265,7 +265,7 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 
 - Open an entry by `href`; add `onNavigate` to open it in place.
 - Give every wide table a `phone(row)`.
-- Put the count and key figures in the `StatusRow`, an exception as a tinted chip in its `marks`. A key figure is one the rows do not show, such as a sum over 24 hours.
+- Put the count and key figures in the `StatusRow`, an exception as a tinted chip in its `marks`. A key figure is one the rows do not show, such as a sum over 24 hours. Give each figure its own `facts` entry, so it stands whole or gives way whole, and keep `lead` to the count, which is never cut. Core's browser tests catch a cut lead with `cutStatusWords`.
 - Show a row's state at the row: a slot without a value says "Missing" in its warn or bad tone, a tool that is off says a quiet "Off", the default entry carries its mark after its name ("Standard · integriert").
 - Keep row text short; long text is cut with "…".
 
@@ -274,6 +274,7 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 - Summarize what the rows already show above them: no "4 of 4 classes assigned · Off: Live dictation, Decision", no count of each state of a short list. The count alone may lead the status row.
 - Group a single row under a head that repeats its name ("Standard" over the row "Standard"). Groups part several rows of one kind; with one special row, keep one list and mark that row. Core's browser tests catch this with `echoGroups` from `packages/core/src/pages/admin/head-rule.test-fixture.ts`.
 - Draw your own lines between rows or around a table.
+- End a pane with a part that draws a line below it. A group that opens and closes is a `Section` with `open` and `onOpenChange`, not a `Bar` with a text button above it; the last section of a pane draws no line. Core's browser tests catch a line under the last part with `trailingLines`.
 - Open entries with `onClick` when they have an address.
 - Put `Failed` beside rows that stay; a `Notice` with a retry says that a refresh or the next page failed.
 - Shrink columns on the phone; `drop` them.

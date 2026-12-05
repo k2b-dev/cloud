@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
-import { echoGroups } from "../head-rule.test-fixture";
+import { cutStatusWords, echoGroups, trailingLines } from "../head-rule.test-fixture";
 import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
 import { aiFixtureCatalog } from "./AiArea.fixture-data";
 
@@ -114,6 +114,8 @@ test("classes, providers and budgets keep the v2 rules at every width, with no l
       const problems = (await measureV2Layout(page, { root: "main.k2-ui", skip: ".k2b-field, [data-ai-model-card]" })).problems;
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
       expect({ path, width, echoes: await echoGroups(page) }).toEqual({ path, width, echoes: [] });
+      expect({ path, width, cut: await cutStatusWords(page) }).toEqual({ path, width, cut: [] });
+      expect({ path, width, trailing: await trailingLines(page) }).toEqual({ path, width, trailing: [] });
       expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }

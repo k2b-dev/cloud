@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
-import { echoGroups } from "../head-rule.test-fixture";
+import { cutStatusWords, echoGroups, trailingLines } from "../head-rule.test-fixture";
 import { STORAGE_FIXTURE_IDS, storageAreaBrowserFixture } from "./StorageArea.browser-fixture";
 
 let browser: Browser;
@@ -114,6 +114,9 @@ for (const view of [desktop, phone])
         for (const expected of item.expect) expect(text).toContain(expected);
         // the default bucket carries its mark at its row; no group repeats the name of its only row
         expect(await echoGroups(page)).toEqual([]);
+        const at = { query: item.query, width: view.width };
+        expect({ ...at, cut: await cutStatusWords(page) }).toEqual({ ...at, cut: [] });
+        expect({ ...at, trailing: await trailingLines(page) }).toEqual({ ...at, trailing: [] });
         expect(errors).toEqual([]);
       } finally {
         await page.close();
