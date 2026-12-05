@@ -110,7 +110,7 @@ export function CodeProjectEmpty(props: {
             <p class="cp-new-cli">
               {e().writeYourself} <span class="cp-mono">cld code init …</span>
               <span class="k2-ui cp-new-copy">
-                <Button variant="ghost" icon="copy" label={e().copyCommand} title={line()} onClick={() => void copy(line())} />
+                <Button variant="ghost" icon="copy" label={e().copyCommand} onClick={() => void copy(line())} />
               </span>{" "}
               {e().writeYourselfEnd}
             </p>
