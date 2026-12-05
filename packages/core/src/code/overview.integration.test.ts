@@ -123,18 +123,15 @@ suiteFor(
           gapFailureReads++;
           throw new access.CodeOwnerUnavailableError("fixture0");
         }
-        if (slow && owner.ref.type === "fixture1.item")
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(resolve, 2000);
-            ctx.signal?.addEventListener(
-              "abort",
-              () => {
-                clearTimeout(timer);
-                reject(ctx.signal?.reason);
-              },
-              { once: true },
-            );
+        if (slow && owner.ref.type === "fixture1.item") {
+          const signal = ctx.signal;
+          if (!signal) throw new Error("Slow owner reads require the bounded request signal.");
+          // The overview's provider/request deadline must cancel this stalled owner.
+          await new Promise<never>((_resolve, reject) => {
+            signal.throwIfAborted();
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
           });
+        }
         if (delayed) {
           await new Promise<void>((resolve, reject) => {
             const timer = setTimeout(resolve, 40);
