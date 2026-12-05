@@ -232,10 +232,10 @@ automations and the failures. **Routes** always shows its number, also 0; when
 the manifest cannot be read, it shows an error with **Try again** and no
 number. The tab groups the running version's routes into **Pages and
 downloads**, **Forms and API** and **Webhooks**, reading only the checked
-manifest: a page link or checked page is a page, a GET route whose last segment
-names a file is a download, a public route that is not GET is a webhook, other
-GET routes are pages unless the checker proved they return data, and the rest
-take input. Public routes are marked. Each route shows its calls and failures
+manifest, the same for every viewer: a checked page is a page, a GET or ALL
+route whose last segment names a file is a download, a public route that is not
+GET (ALL included) is a webhook, other GET or ALL routes are pages unless the
+checker proved they return data, and the rest take input. Public routes are marked. Each route shows its calls and failures
 of the last seven days from Core's `core.code.run.routes`, read once when the
 tab opens. When Core cannot count, or its result is `truncated`, the tab says
 so and the routes without a count show no number, never zero. Pages open

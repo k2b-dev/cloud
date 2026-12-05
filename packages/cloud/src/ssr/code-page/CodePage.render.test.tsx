@@ -943,7 +943,8 @@ describe("Code page loader", () => {
       words?: (versionId: string) => unknown;
       apps?: Record<string, unknown>;
       spaces?: CatalogApp;
-      profile?: "user" | "guest";
+      /** The person's profile; null: no person on the request. */
+      profile?: "user" | "guest" | null;
     } = {},
   ) => {
     const appCalls: string[] = [];
@@ -991,7 +992,10 @@ describe("Code page loader", () => {
       settings: { app: { timezone: cloudTimeZone } },
       actor: { kind: "user", sessionKind: "web" },
       credentialKind: "session",
-      user: { id: "00000000-0000-4000-8000-0000000000a1", roles, profile: overrides.profile ?? "user" },
+      user:
+        overrides.profile === null
+          ? undefined
+          : { id: "00000000-0000-4000-8000-0000000000a1", roles, profile: overrides.profile ?? "user" },
       runtime: { apps: [] },
     };
     const c = {
@@ -1060,16 +1064,24 @@ describe("Code page loader", () => {
     expect(unreadable.data.state.kind === "ready" ? unreadable.data.state.routeLinks : undefined).toBeUndefined();
   });
 
-  test("route URLs follow Core's page-link rule: a guest reader gets no download link, no copyable URL and no base", async () => {
+  test("route URLs follow Core's page-link rule: a guest or a missing person gets no URL anywhere in the payload", async () => {
     const checkedManifest = {
       ...manifest,
       entrypoints: [
+        { kind: "route", entrypoint: "home", route: { method: "GET", path: "/", public: false, page: true }, cron: null },
         { kind: "route", entrypoint: "export", route: { method: "GET", path: "/export.csv", public: false, page: false }, cron: null },
         { kind: "route", entrypoint: "hook", route: { method: "POST", path: "/hook", public: true }, cron: null },
         { kind: "route", entrypoint: "send", route: { method: "POST", path: "/send", public: false }, cron: null },
       ],
     };
-    const member = await load("reader", "?tab=routes", failedRun, policyCall, checkedManifest);
+    // Core's page projection as it answers each viewer: the private page for a member, nothing for anyone else.
+    const memberPages = {
+      versionId: V4,
+      homeUrl: "/code/c_3mfa/",
+      pages: [{ entrypoint: "home", title: null, path: "/", isRoot: true, href: "/code/c_3mfa/" }],
+    };
+    const noPages = { versionId: V4, homeUrl: null, pages: [] };
+    const member = await load("reader", "?tab=routes", failedRun, policyCall, checkedManifest, undefined, ["user"], { pages: memberPages });
     if (member.data.state.kind !== "ready") throw new Error("Expected ready page");
     expect(member.data.state.routeLinks).toEqual({
       base: "/code/c_3mfa",
@@ -1078,14 +1090,18 @@ describe("Code page loader", () => {
         { entrypoint: "hook", href: "/code/c_3mfa/hook" },
       ],
     });
-    for (const permission of ["reader", "editor"] as const) {
-      const guest = await load(permission, "?tab=routes", failedRun, policyCall, checkedManifest, undefined, ["user"], {
-        profile: "guest",
-      });
-      if (guest.data.state.kind !== "ready") throw new Error("Expected ready page");
-      expect(guest.data.state.routeLinks).toBeNull();
-      expect(JSON.stringify(guest.data)).not.toContain("/code/c_3mfa/export.csv");
-    }
+    expect(member.data.state.automations!.find((item) => item.entrypoint === "home")?.pageLink?.href).toBe("/code/c_3mfa/");
+    for (const profile of ["guest", null] as const)
+      for (const permission of ["reader", "editor"] as const) {
+        const other = await load(permission, "?tab=routes", failedRun, policyCall, checkedManifest, undefined, ["user"], {
+          pages: noPages,
+          profile,
+        });
+        if (other.data.state.kind !== "ready") throw new Error("Expected ready page");
+        expect(other.data.state.routeLinks).toBeNull();
+        // No route URL anywhere: not the base, not a page link, not the home page, not another route.
+        expect(JSON.stringify(other.data)).not.toContain("/code/c_3mfa");
+      }
     // Other tabs carry no route URLs at all.
     const overview = await load("reader", "", failedRun, policyCall, checkedManifest);
     if (overview.data.state.kind !== "ready") throw new Error("Expected ready page");
