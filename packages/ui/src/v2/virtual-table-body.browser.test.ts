@@ -173,6 +173,71 @@ test("columns keep their widths from the server's page through every window, bes
   }
 });
 
+/**
+ * The page at an address of its own, so it has session storage: a reload left the list at `offset` after `count` rows,
+ * and the app still reads them again (`loading`) when the body mounts.
+ */
+const openWaiting = async (offset: number, count: number) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  page.setDefaultTimeout(2000);
+  const place = JSON.stringify({ offset, count });
+  await page.route("https://table.test/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${v2Css}${appCss}</style></head><body class="k2-ui"><div id="root">${markup}</div><script>sessionStorage.setItem("k2-virtual:virtual-table-demo", ${JSON.stringify(place)});window.__loading=true;</script><script>${client.replaceAll("</script", "<\\/script")}</script></body></html>`,
+    }),
+  );
+  await page.goto("https://table.test/");
+  await page.waitForFunction(() => window.__mounted === true);
+  await page.evaluate((to) => window.__append(to), 1000);
+  await settled(page);
+  return page;
+};
+const offset = (page: Page) => page.locator(".vt-scroll").evaluate((element) => element.scrollTop);
+/** A record's row drawn now (the window may stand anywhere while a place waits), not a group's head. */
+const ROW = '[data-k2-part="VirtualTableBody"] > tr[data-virtual-key^="r"]';
+/** Focuses the element without scrolling to it, as a person who clicked it where it stands. */
+const focusStill = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((element: HTMLElement) => element.focus({ preventScroll: true }));
+
+// While the app reads the rows of a reload again, the body waits with its place: typing in a field and Space on a
+// button in the scroller leave it, an arrow on a row gives it up, and the view stays where the arrow took it.
+test("a place waiting for its rows stays while someone types in the scroller, and gives way to an arrow on a row", async () => {
+  const page = await openWaiting(3000, 1000);
+  const errors = pageErrors(page);
+  try {
+    await focusStill(page, "input[aria-label=Note]");
+    await page.keyboard.type("a b");
+    for (const key of ["Home", "End", "ArrowDown", "PageDown", "Space"]) await page.keyboard.press(key);
+    await focusStill(page, ROW + " button");
+    await page.keyboard.press("Space");
+    expect(await page.locator("input[aria-label=Note]").inputValue()).toBe("a b ");
+    await page.evaluate(() => window.__setLoading(false));
+    // the place comes back (WebKit may round it by a pixel)
+    await page.waitForFunction(() => Math.abs((document.querySelector(".vt-scroll")?.scrollTop ?? 0) - 3000) <= 1);
+    await page.close();
+
+    const again = await openWaiting(3000, 1000);
+    const failures = pageErrors(again);
+    await focusStill(again, ROW + " a");
+    const focused = await again.evaluate(() => document.activeElement?.textContent);
+    await again.keyboard.press("ArrowDown");
+    await settled(again);
+    await again.evaluate(() => window.__setLoading(false));
+    await settled(again);
+    expect(Math.abs((await offset(again)) - 3000)).toBeGreaterThan(1000);
+    expect(await again.evaluate(() => document.activeElement?.textContent)).toBe(focused);
+    expect(failures).toEqual([]);
+    await again.close();
+    expect(errors).toEqual([]);
+  } finally {
+    if (!page.isClosed()) await page.close();
+  }
+});
+
 test("a table that sizes its columns by their content or spaces its rows is warned about while developing", async () => {
   const page = await open(1440, `${appCss}.vt{table-layout:auto;border-collapse:separate;border-spacing:0 2px}`);
   try {
