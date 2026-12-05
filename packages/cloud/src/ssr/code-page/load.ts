@@ -48,6 +48,7 @@ import {
   coreQuery,
   ManifestSchema,
   RunDaysSchema,
+  RunFailuresSchema,
   RunListSchema,
   RunReadSchema,
   SecretListSchema,
@@ -120,23 +121,6 @@ const readHostTab = (value: string | null): string | null =>
 
 /** The window of the head's "failures" fact. */
 const FAILURE_DAYS = 7;
-/**
- * Failed runs of the last seven days from the loaded runs (newest first). The count is exact only when the loaded
- * runs reach back past the window: all runs fit in one page, or the oldest loaded run is older. Otherwise unknown.
- * waits for C1: Core counts them per Code in one grouped statement; this guess then goes.
- */
-export const recentFailures = (
-  runs: readonly { id: string; state: string; createdAt: string }[] | null,
-  more: boolean,
-  now: Date,
-): CodePageReady["failures"] => {
-  if (!runs) return null;
-  const since = now.getTime() - FAILURE_DAYS * 86_400_000;
-  const oldest = runs.at(-1);
-  if (more && (!oldest || Date.parse(oldest.createdAt) >= since)) return null;
-  const failed = runs.filter((run) => run.state === "failed" && Date.parse(run.createdAt) >= since);
-  return { count: failed.length, latest: failed[0] ? { id: failed[0].id, createdAt: failed[0].createdAt } : null };
-};
 const readRunFilter = (value: string | null): CodeRunFilter => (value === "failed" || value === "skipped" ? value : "all");
 
 /** The local calendar day of an instant in a time zone, as `YYYY-MM-DD`. */
@@ -359,7 +343,7 @@ const loadReady = async (
 ): Promise<CodePageReady> => {
   const catalog = catalogCache(getLocale(c), requestAuthority(c));
   const code = listed;
-  const [versionsResult, runsResult, attentionResult, automationResult, chatBinding] = await Promise.all([
+  const [versionsResult, runsResult, attentionResult, automationResult, chatBinding, failures] = await Promise.all([
     invoke(coreQuery("code.version.list", { codeId: code.id, limit: PAGE }), VersionListSchema),
     invoke(coreQuery("code.run.list", { codeId: code.id, limit: RUN_STRIP }), RunListSchema),
     // The same answer the owner's navigation gets, so its dot and this page agree.
@@ -372,6 +356,14 @@ const loadReady = async (
           .then((result) => (result.ok ? result.data.data : null))
           .catch(() => null)
       : Promise.resolve(undefined),
+    // The head's "failures" fact on every tab: one grouped count in Core. Null: the fact stays out.
+    invoke(coreQuery("code.run.failures", { codeId: code.id, days: FAILURE_DAYS }), RunFailuresSchema)
+      .then((result): CodePageReady["failures"] => {
+        if (!result.ok) return null;
+        const { failed, latestFailure } = result.data.data;
+        return { count: failed, latest: latestFailure ? { id: latestFailure.runId, createdAt: latestFailure.at } : null };
+      })
+      .catch(() => null),
   ]);
   const receipts = versionsResult.ok ? versionsResult.data.data.items : [];
   const latest = receipts[0];
@@ -859,7 +851,7 @@ const loadReady = async (
     sourceTab: tab === "code" ? sourceTab : null,
     runDays: tab === "runs" ? runDays : undefined,
     fileCount: activeManifest?.fileCount ?? null,
-    failures: recentFailures(runs, Boolean(runsResult.ok && runsResult.data.data.nextCursor), new Date()),
+    failures,
     recentReaders,
     ...(chatBinding === undefined ? {} : { chatBinding }),
   };

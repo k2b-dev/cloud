@@ -886,6 +886,8 @@ describe("Code page loader", () => {
           content: input.content ? { text: JSON.stringify(checkedManifest), nextOffset: null } : null,
         };
       if (capabilityId === "code.run.list") return { items: [run], nextCursor: null };
+      if (capabilityId === "code.run.failures")
+        return { failed: 3, latestFailure: { runId: run.id, at: run.createdAt, outcome: null, reason: null } };
       if (capabilityId === "code.run.read")
         return {
           run,
@@ -937,7 +939,14 @@ describe("Code page loader", () => {
     cloudTimeZone?: string,
     roles: string[] = ["user"],
     /** Version words Core answers instead of the default, and other apps' answers by `app.capability`. */
-    overrides: { pages?: unknown; words?: (versionId: string) => unknown; apps?: Record<string, unknown>; spaces?: CatalogApp } = {},
+    overrides: {
+      pages?: unknown;
+      words?: (versionId: string) => unknown;
+      apps?: Record<string, unknown>;
+      spaces?: CatalogApp;
+      /** Core refuses these capabilities. */
+      refused?: string[];
+    } = {},
   ) => {
     const appCalls: string[] = [];
     const coreCalls: string[] = [];
@@ -950,6 +959,8 @@ describe("Code page loader", () => {
         return { ok: false, error: { code: "APP_UNAVAILABLE", message: "Another app was asked", status: 503 } };
       }
       coreCalls.push(invocation.capabilityId);
+      if (overrides.refused?.includes(invocation.capabilityId))
+        return { ok: false, error: { code: "CAPABILITY_UNAVAILABLE", message: "Core refused", status: 503 } };
       const input = invocation.input as { content?: unknown; cursor?: number; versionId?: string };
       const data =
         invocation.capabilityId === "code.version.words" && overrides.words
@@ -1004,6 +1015,17 @@ describe("Code page loader", () => {
       fetched.mockRestore();
     }
   };
+
+  test("the head's failures come from Core's grouped count of seven days, and stay unknown when Core cannot answer", async () => {
+    const { data, coreCalls } = await load("reader");
+    if (data.state.kind !== "ready") throw new Error("Expected ready page");
+    // Core's count, not the loaded runs: one failed run is loaded, Core counts three.
+    expect(data.state.failures).toEqual({ count: 3, latest: { id: failedRun.id, createdAt: failedRun.createdAt } });
+    expect(coreCalls.filter((call) => call === "code.run.failures")).toEqual(["code.run.failures"]);
+    const refused = await load("reader", "?tab=runs", failedRun, policyCall, manifest, undefined, ["user"], { refused: ["code.run.failures"] });
+    if (refused.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(refused.data.state.failures).toBeNull();
+  });
 
   test("manifest reads carry Core's page selection and titles unchanged; another version's projection is ignored", async () => {
     const checkedManifest = {

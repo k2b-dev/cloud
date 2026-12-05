@@ -15,7 +15,6 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const { default: CodeProject, checkedTabs } = await import("./CodeProject");
-const { recentFailures } = await import("../load");
 const { LocaleProvider } = await import("@k2b/ui");
 
 type Props = Parameters<typeof CodeProject>[0];
@@ -228,37 +227,6 @@ describe("CodeProject head", () => {
     expect(failed).toContain('href="/app/mail/Mb4kd2/code?tab=runs&amp;run=r-9"');
     const waiting = codePageFixture("waiting");
     expect(words(html({ data: waiting }))).toContain("5 wartet");
-  });
-});
-
-describe("recentFailures (waits for C1)", () => {
-  const now = new Date("2026-12-05T10:00:00.000Z");
-  const run = (id: string, state: string, daysAgo: number) => ({
-    id,
-    state,
-    createdAt: new Date(now.getTime() - daysAgo * 86_400_000).toISOString(),
-  });
-  test("counts failed runs of seven days when the loaded runs reach back past them", () => {
-    const runs = [run("a", "failed", 0.1), run("b", "succeeded", 1), run("c", "failed", 3), run("d", "failed", 8)];
-    expect(recentFailures(runs, false, now)).toEqual({ count: 2, latest: { id: "a", createdAt: runs[0]!.createdAt } });
-    expect(recentFailures(runs, true, now)).toEqual({ count: 2, latest: { id: "a", createdAt: runs[0]!.createdAt } });
-    expect(recentFailures([run("b", "succeeded", 1)], false, now)).toEqual({ count: 0, latest: null });
-  });
-  test("a run exactly seven days old still counts, one millisecond older no longer", () => {
-    const at = (ms: number, id: string) => ({
-      id,
-      state: "failed",
-      createdAt: new Date(now.getTime() - 7 * 86_400_000 - ms).toISOString(),
-    });
-    expect(recentFailures([at(0, "edge")], false, now)).toEqual({ count: 1, latest: { id: "edge", createdAt: at(0, "edge").createdAt } });
-    expect(recentFailures([at(1, "past")], false, now)).toEqual({ count: 0, latest: null });
-    // More runs behind one exactly at the edge may still fall inside the window: unknown.
-    expect(recentFailures([at(0, "edge")], true, now)).toBeNull();
-    expect(recentFailures([at(1, "past")], true, now)).toEqual({ count: 0, latest: null });
-  });
-  test("is unknown when more runs exist inside the window or the runs could not be read", () => {
-    expect(recentFailures([run("a", "failed", 0.1), run("b", "succeeded", 2)], true, now)).toBeNull();
-    expect(recentFailures(null, false, now)).toBeNull();
   });
 });
 

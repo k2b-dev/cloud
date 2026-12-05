@@ -156,6 +156,11 @@ export const RunDaysSchema = z.object({
   days: z.array(z.object({ day: z.string(), succeeded: z.number().int(), failed: z.number().int() })),
 });
 export type CodePageRunDay = z.infer<typeof RunDaysSchema>["days"][number];
+/** Core's `code.run.failures`: failed and cancelled runs in the window and the newest of them. */
+export const RunFailuresSchema = z.object({
+  failed: z.number().int(),
+  latestFailure: z.object({ runId: z.string(), at: z.string() }).nullable(),
+});
 export const RunListSchema = z.object({
   items: z.array(RunSchema),
   nextCursor: z.string().nullable(),
@@ -495,8 +500,8 @@ export type CodePageReady = {
   /** How many files the running version has; null without one or when its metadata could not be read. */
   fileCount?: number | null;
   /**
-   * Failed runs of the last seven days and the newest of them; null when that count is not known. Until Core counts
-   * them (C1) the loader counts the loaded runs, and only when they reach back seven days.
+   * Failed and cancelled runs of the last seven days and the newest of them, as Core's `code.run.failures` counts them;
+   * null when Core could not answer.
    */
   failures?: { count: number; latest: { id: string; createdAt: string } | null } | null;
 };

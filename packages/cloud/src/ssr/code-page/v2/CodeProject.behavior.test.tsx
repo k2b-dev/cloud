@@ -253,6 +253,11 @@ test.skipIf(isServer)("a run that fails while the page is open raises Failures, 
     onRun({ runId: "r-live-1", state: "failed", at: "2026-11-14T11:00:00.000Z" });
     await tick();
     expect(fact()?.querySelector("dd")?.textContent).toMatch(/^1 · /);
+    // A cancelled run counts as a failure, as Core counts it.
+    onRun({ runId: "r-live-2", state: "cancelled", at: "2026-11-14T11:05:00.000Z" });
+    await tick();
+    expect(fact()?.querySelector("dd")?.textContent).toMatch(/^2 · /);
+    expect(fact()?.querySelector("a")?.getAttribute("href")).toBe(`${data.href}?tab=runs&run=r-live-2`);
   } finally {
     dispose();
     follow.mockRestore();
