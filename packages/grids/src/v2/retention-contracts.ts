@@ -72,3 +72,28 @@ export type RetentionSummary = {
   /** More holds apply than the summary names. */
   more: boolean;
 };
+
+const RecordId = z.string().regex(/^[1-9][0-9]{0,15}$/);
+export const ReviewedRecordSchema = z
+  .object({
+    table: RetentionTableSchema,
+    tableId: z.string().uuid(),
+    recordId: RecordId,
+    revision: Revision,
+    deletionId: z.string().uuid(),
+  })
+  .strict();
+export const ExpiredRecordSchema = ReviewedRecordSchema.extend({
+  deletedAt: Stamp,
+  eligibleAt: Stamp,
+  held: z.boolean(),
+});
+export type ExpiredRecord = z.infer<typeof ExpiredRecordSchema>;
+/** Same maximum selection as physical purge/backup cleanup; each item still rechecks its guard. */
+export const DestroyRecordsInputSchema = z
+  .object({
+    generation: Revision,
+    items: z.array(ReviewedRecordSchema).min(1).max(20),
+  })
+  .strict();
+export type DestroyRecordsInput = z.infer<typeof DestroyRecordsInputSchema>;

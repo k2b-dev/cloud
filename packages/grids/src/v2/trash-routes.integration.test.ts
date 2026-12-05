@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { connections, sql } from "@k2b/cloud";
 import { ServiceAccountSchema } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
@@ -55,6 +55,9 @@ describe("Grids v2 trash HTTP", () => {
     if (!testInfra.database || !testInfra.rsql || !testInfra.valkey) return;
     setSystemTime(new Date("2026-12-03T12:00:00Z"));
     database = await useMigratedDatabase("grids_v2_trash_routes");
+    await initializeTestPlatform("grids");
+    // Code-owner effects use the connection identity, independently of the process identity below.
+    expect(connections().appId).toBe("grids");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
     createAppEventTestHarness("grids", gridsCapabilities);

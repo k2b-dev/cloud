@@ -18,6 +18,7 @@ import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, 
 import { GRIDS_RSQL_BUDGETS } from "../v2/platform-store";
 import { setGroups } from "../v2/tables";
 import { AVAILABLE_TEMPLATE_IDS } from "../v2/templates/summaries";
+import v2RetentionApi from "./v2-retention";
 import v2SqlApi from "./v2-sql";
 import v2TablesApi from "./v2-tables";
 import { v } from "./validator";
@@ -297,6 +298,7 @@ const v2BasesApi = new Hono<AuthContext>()
       );
     },
   )
+  .route("/:id/retention", v2RetentionApi)
   .route("/:id/tables", v2TablesApi)
   .route("/:id/sql", v2SqlApi);
 

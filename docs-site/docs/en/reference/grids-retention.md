@@ -5,14 +5,15 @@ section: Reference
 order: 549
 description: Understand table retention policies, preservation holds and removal of drafts from trash.
 tags: [grids, retention, holds]
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 # Grids v2 retention
 
 Grids v2 stores table retention policies and preservation holds separately
-from a base's SQLite file. Internal services manage these policies and holds;
-there are no retention HTTP routes or hold controls. Production guards protect
+from a base's SQLite file. Shared services manage these policies and holds;
+HTTP routes expose holds, review of expired drafts and their explicit removal.
+The base settings controls follow separately. Production guards protect
 destructive schema changes, backup restore and cleanup, and removal of
 drafts from trash. Removal of a draft preserves its historical audit images.
 
@@ -75,6 +76,78 @@ Read grants allow listing policies and holds. Manage is checked again after
 locking the base for every change. Grants follow `accessSubject`; stamps
 and audit identify `actor`, including delegated service accounts. Credential
 scopes and resource binding still cap access.
+
+## Review and remove expired drafts through HTTP
+
+These routes are mounted below `/api/grids/v2/bases/:id/retention`. They
+require authentication and the Grids v2 preview switch. They call the same
+permission-aware services that SSR and CLI code can call directly.
+
+| Method and suffix | Permission and result |
+| --- | --- |
+| `GET /holds` | Read: list base and table holds, defaulting to active holds. |
+| `POST /holds` | Manage: create a hold with `{ id, scope, reason }`. |
+| `DELETE /holds/:holdId` | Manage: release it with the JSON body `{ reason }`. |
+| `GET /records` | Read: review expired draft records across the base. |
+| `POST /destroy` | Manage: remove a reviewed selection from trash. |
+
+Manage on the base permits setting and releasing holds; Cloud administrator
+status is not a separate requirement. Readers and writers cannot change holds
+or destroy drafts. A caller without Read gets 404. Credential scopes and
+resource binding still apply. A table hold's scope is
+`{ type: "table", table, tableId }`; a base hold uses `{ type: "base" }`.
+The client chooses the hold UUID. Creation and release preserve the repeatable
+behavior and reasons described above.
+
+Both lists accept `limit` (default 100, maximum 1,000) and the opaque `after`
+cursor returned as `next`. Hold queries also accept `status` (`active`,
+`released` or `all`) and `tableId`; that filter includes base-wide holds.
+An invalid cursor or limit returns 400. Hold pages retain the timestamp
+precision described below.
+
+Record pages sort by `(table name, record ID)` and filter expiry before the
+page limit. Only current table incarnations with an explicit enabled period
+are included. The period starts at deletion; a draft qualifies exactly at its
+expiry instant. Held drafts remain in the list with `held: true`. Each entry
+contains `table`, `tableId`, `recordId`, `revision`, `deletionId`, `deletedAt`,
+`eligibleAt` and `held`; it contains no stored record values. Use the existing
+trash reader to inspect the draft. The response also contains the base's
+`generation`. A cursor keeps the first page's time cutoff; a later page does
+not include drafts that expired after that cutoff. A generation change returns
+409 and requires starting the review again. Holds and policies remain live
+throughout a review, so a page is not a frozen authorization snapshot.
+
+Send `POST /destroy` a JSON body with that `generation` and `items`. Each item
+contains the reviewed `table`, `tableId`, `recordId`, `revision` and
+`deletionId`. The maximum selection is 20 items, matching the existing physical
+purge and backup-cleanup batch budget. Items run sequentially and commit
+independently. HTTP 200 returns an `entries` array containing each selected
+item and its `result`: either `{ ok: true }` or
+`{ ok: false, error: { code, message, status } }`. Inspect every result.
+
+Every removal rechecks Manage, generation, table incarnation, deletion identity
+and revision through the existing record purge service. The production guard
+then checks current holds and the table period under the base lock.
+`PURGE_HELD`, `RETENTION_POLICY_REQUIRED` and `RETENTION_PENDING` refuse an
+item with status 409. `RECORD_CHANGED` requires a fresh review;
+`PURGE_GUARD_UNAVAILABLE` refuses removal with 503. Replaying a completed item
+with the same identities succeeds without another audit entry. The existing
+`grids.v2_record.purge` audit and durable purge intent record the action before
+the SQLite removal. Historical audit images and backups remain preserved.
+
+No new item starts after request cancellation or the existing 30-second storage
+budget. A started item finishes through its bounded purge requests. Unstarted
+items return 503; retry the same selection to continue after any partial result.
+An unexpected item failure is logged and returns a 503 item result; later
+items also return 503 without starting, preserving the per-item HTTP response.
+Invalid selections return 400 before any item runs. Nothing is destroyed just
+because a period elapsed or a review page was read.
+
+There is no request route to review or destroy copies, and retention periods
+for copies have no contract yet. Automatic cleanup of copies without a hold
+keeps its behavior; a hold blocks cleanup of affected copies. Cloud
+administrators can continue to inspect copies through the backup-usage
+endpoint described below.
 
 ## Authorization and guard checks
 
@@ -159,5 +232,9 @@ does not recreate protection held outside that file.
 
 If a retry is refused by the current policy or a hold (409), the service
 removes its pending intent under the base lock only after verifying that the
-same revision and deletion UUID still exist in the trash. Hold admission and
-restoration are then available again. Storage failures keep the intent for retry.
+same revision and deletion UUID still exist in the trash. A `grids.v2_record.purge`
+audit event with outcome `denied` records the refusal reason and deletion UUID
+in the same transaction. The original `allowed` event remains evidence of the
+earlier authorization. If the denial audit cannot be saved, intent cancellation
+rolls back. Hold admission and restoration are available again once cancellation
+commits. Storage failures keep the intent for retry.
