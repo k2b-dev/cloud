@@ -1237,8 +1237,12 @@ a.cp-rrow:hover {
   .cp-clist .cp-l2.cp-ph {
     display: block;
   }
+  /* "Aktiv" and "Läuft gerade" in ink as on wide screens; tones keep theirs, a draft and the last run stay quiet */
   .cp-ph .cp-state {
     gap: 6px;
+  }
+  .cp-ph .cp-state:is([data-tone="ok"], [data-tone="run"]) {
+    color: var(--k2-n950);
   }
   .cp-ph .cp-state::before {
     width: 6px;
