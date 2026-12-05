@@ -36,6 +36,7 @@ import {
   openBase,
   purgeBase,
   restoreBackup,
+  restoreTrashedBase,
 } from "./bases";
 import * as peopleModule from "./people";
 import { BASE_OBJECTS_MAX, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
@@ -50,7 +51,13 @@ import {
   setRetentionPolicy,
 } from "./retention";
 import { EXPIRED_COUNT_CAP, type ExpiredRecord, ExpiredRecordSchema, HoldSchema, type RetentionPolicyInput } from "./retention-contracts";
-import { retentionBackupHoldGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./retention-guard";
+import {
+  installRetentionGuards,
+  retentionBackupHoldGuard,
+  retentionBasePurgeGuard,
+  retentionPurgeGuard,
+  retentionSchemaHoldGuard,
+} from "./retention-guard";
 import { destroyReviewedRecords, listExpiredRecords } from "./retention-review";
 import { defineRetentionSchema } from "./retention-schema";
 import { addTable, changeFields, removeTable } from "./tables";
@@ -630,23 +637,112 @@ describe("Grids v2 retention foundations", () => {
     expect(await host.copies(id)).toEqual(restoredCopies);
   });
 
-  retentionTest("the backup binding preserves record retention checks and refuses base purge", async () => {
-    const id = await fixture();
-    installRecordPurgeGuard(retentionPurgeGuard);
-    const made = await createRecord(id, "entry", { body: "Retained draft" }, caller);
-    if (!made.ok) throw new Error(made.error.message);
-    expect((await deleteRecord(id, "entry", String(made.data.record.id), { revision: 0 }, caller)).ok).toBe(true);
-    expect(await purgeRecord(id, "entry", String(made.data.record.id), { revision: 1 }, caller)).toMatchObject({
-      ok: false,
-      error: { code: "RETENTION_POLICY_REQUIRED", status: 409 },
-    });
+  /** Trash the base and give the purge input with the deletion time Postgres stamped. */
+  const trashBase = async (id: string) => {
     expect((await deleteBase(id, caller)).ok).toBe(true);
     const trashed = await getTrashedBase(id, caller);
     if (!trashed.ok) throw new Error(trashed.error.message);
-    expect(await purgeBase(id, { deletionId: trashed.data.deletion.deletionId }, caller)).toMatchObject({
-      ok: false,
-      error: { code: "PURGE_GUARD_UNAVAILABLE", status: 503 },
-    });
+    return { input: { deletionId: trashed.data.deletion.deletionId }, deletedAt: Date.parse(trashed.data.deletion.deletedAt) };
+  };
+  const unbind = () => {
+    installSchemaHoldGuard();
+    installPurgeGuard();
+    installRecordPurgeGuard();
+  };
+
+  retentionTest(
+    "the production binding deletes a trashed base for good once no hold and no period keeps it, and keeps record retention",
+    async () => {
+      installRetentionGuards();
+      try {
+        const id = await fixture();
+        const record = await deletedDraft(id);
+        expect(await purgeRecord(id, "entry", record, { revision: 1 }, caller)).toMatchObject({
+          ok: false,
+          error: { code: "RETENTION_POLICY_REQUIRED", status: 409 },
+        });
+        expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+        // a hold on one table keeps the whole base, since its deletion removes every table
+        const hold = { ...holdInput(), scope: { type: "table" as const, table: "other", tableId: identity(id, "other") } };
+        expect((await createHold(id, hold, caller)).ok).toBe(true);
+        const held = await trashBase(id);
+        expect(await purgeBase(id, held.input, caller)).toMatchObject({ ok: false, error: { code: "PURGE_HELD", status: 409 } });
+        expect((await restoreTrashedBase(id, held.input, caller)).ok).toBe(true);
+        expect((await releaseHold(id, hold.id, { reason: "Case closed" }, caller)).ok).toBe(true);
+        // the period runs from the base's deletion, to the millisecond
+        const { input, deletedAt } = await trashBase(id);
+        setSystemTime(new Date(deletedAt + 30 * 86_400_000 - 1));
+        expect(await purgeBase(id, input, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING", status: 409 } });
+        setSystemTime(new Date(deletedAt + 30 * 86_400_000));
+        expect((await purgeBase(id, input, caller)).ok).toBe(true);
+        expect(await getTrashedBase(id, caller)).toMatchObject({ ok: false, error: { status: 404 } });
+      } finally {
+        unbind();
+        setSystemTime();
+      }
+    },
+  );
+
+  retentionTest(
+    "a removed table's period still holds the base while a backup keeps its content, and a disabled period keeps it for good",
+    async () => {
+      installRetentionGuards();
+      try {
+        const kept = await fixture();
+        expect((await setPolicy(kept, "third", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+        // the removal's backup keeps the table's records
+        expect((await removeTable(kept, "third", { version: 2 }, caller)).ok).toBe(true);
+        const removed = await trashBase(kept);
+        expect(await purgeBase(kept, removed.input, caller)).toMatchObject({ ok: false, error: { code: "RETENTION_PENDING" } });
+        const disabled = await fixture();
+        expect((await setPolicy(disabled, "other", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+        expect((await setPolicy(disabled, "other", { revision: 1, minimumDays: null }, caller)).ok).toBe(true);
+        const off = await trashBase(disabled);
+        expect(await purgeBase(disabled, off.input, caller)).toMatchObject({
+          ok: false,
+          error: { code: "RETENTION_POLICY_REQUIRED", status: 409 },
+        });
+      } finally {
+        unbind();
+        setSystemTime();
+      }
+    },
+  );
+
+  retentionTest("a base without holds or periods is deleted at once, decided in one statement without an inventory", async () => {
+    installRetentionGuards();
+    try {
+      const id = await fixture();
+      const { input, deletedAt } = await trashBase(id);
+      const meter = await meterSql();
+      try {
+        await sql.begin(async (tx) => {
+          await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+          const target = {
+            kind: "base" as const,
+            baseId: id,
+            deletion: { deletionId: input.deletionId, deletedAt: new Date(deletedAt).toISOString(), deletedBy: `account:${anna.id}` },
+            contents: async () => {
+              throw new Error("A base without periods needs no inventory");
+            },
+          };
+          const statements = await meter.during(async () => {
+            expect(await retentionBasePurgeGuard(target, { tx, caller })).toMatchObject({ ok: true });
+          });
+          expect(statements).toHaveLength(1);
+          // no caller, or a deletion time the guard cannot read, refuses
+          expect(await retentionBasePurgeGuard(target, { tx })).toMatchObject({ ok: false, error: { status: 503 } });
+          expect(
+            await retentionBasePurgeGuard({ ...target, deletion: { ...target.deletion, deletedAt: "unknown" } }, { tx, caller }),
+          ).toMatchObject({ ok: false, error: { status: 503 } });
+        });
+      } finally {
+        await meter.close();
+      }
+      expect((await purgeBase(id, input, caller)).ok).toBe(true);
+    } finally {
+      unbind();
+    }
   });
 
   retentionTest("hold-free backup decisions use one statement and no content inventory", async () => {

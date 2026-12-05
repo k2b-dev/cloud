@@ -14,8 +14,8 @@ Grids v2 stores table retention policies and preservation holds separately
 from a base's SQLite file. Shared services manage these policies and holds;
 HTTP routes expose holds, review of expired drafts and their explicit removal.
 The base settings controls follow separately. Production guards protect
-destructive schema changes, backup restore and cleanup, and removal of
-drafts from trash. Removal of a draft preserves its historical audit images.
+destructive schema changes, backup restore and cleanup, permanent deletion
+of a trashed base, and removal of drafts from trash. Removal of a draft preserves its historical audit images.
 
 Policies and table holds use the engine's persistent table-incarnation UUID,
 scoped to their base. Names remain display and route keys. Removing a table
@@ -173,7 +173,14 @@ statement using the caller's transaction and base lock. A Hold returns
 Label changes and additions remain available. Table Holds use incarnation
 UUIDs, so a Hold on another table does not block the change.
 
-The runtime also installs `retentionBackupHoldGuard` through `installPurgeGuard`.
+The runtime also installs `retentionBaseGuard` through `installPurgeGuard`.
+Permanent deletion of a trashed base takes `retentionBasePurgeGuard`: one
+statement reads active Holds and the base's policies, and any active Hold refuses.
+Only when policies exist does it walk the content inventory of the base and its
+backups. Each listed incarnation with a policy must have passed its period since
+the base's deletion stamp, and a disabled period refuses. An incomplete
+inventory refuses with `PURGE_GUARD_UNAVAILABLE` (503). Backup operations take
+`retentionBackupHoldGuard`.
 Holds cover restore and backup cleanup under the same base lock and transaction
 as Hold changes. An active base or table Hold refuses restoring the whole base.
 Cleanup checks the exact bounded removal selection against held incarnation
@@ -184,8 +191,8 @@ selected copy is held. Unrelated copies in that batch wait too; cleanup
 does not skip past a held copy to later candidates. An unbound or unavailable
 guard refuses restore with `PURGE_GUARD_UNAVAILABLE` (503) and preserves backups.
 Hold-free cleanup keeps its existing behavior; retention deadlines for backups
-follow separately. The backup binding does not authorize base purge or
-audit-image erasure; record retention keeps its separate binding.
+follow separately. No binding authorizes audit-image erasure; record
+retention keeps its separate binding.
 
 Destructive schema changes also check backup capacity under that lock before
 creating a copy. The budget permits three full objects (active base, previous
