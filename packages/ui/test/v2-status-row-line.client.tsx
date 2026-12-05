@@ -1,10 +1,11 @@
 import { render } from "solid-js/web";
-import { Bar, Canvas, Inline, List, Menu, Pane, Prose, Row, Tabs, Text, Workspace } from "../src/v2";
+import { Bar, Canvas, Inline, List, Menu, Pane, Prose, Row, Table, Tabs, Text, Workspace } from "../src/v2";
 
 // A pane whose head holds tabs and whose status is a bar of its own (src/v2/status-row-line.browser.test.ts), as the
 // Grids trash draws it: a menu of tables and a count under the tabs, a hint, then the list. The toolbar draws no line
 // under it. `#tabs`: a head without tabs and a status bar of tabs, which keeps the line under its tabs. `#flow`: a bar
-// that stands first in the column right under the head (a run's state), which draws no line either.
+// that stands first in the column right under the head (a run's state), which draws no line either. `#shares`: a status
+// bar of its own above a table with a phone form (Files shares with links that end soon), no line on the phone either.
 
 declare global {
   interface Window {
@@ -29,7 +30,20 @@ if (!root) throw new Error("status-row-line: #root is missing");
 render(
   () => (
     <Workspace>
-      {location.hash === "#flow" ? (
+      {location.hash === "#shares" ? (
+        <Pane
+          label="Freigaben"
+          head={<Bar start={tabs("Freigaben")} />}
+          status={<Bar start={<Text tone="warn">2 Links laufen bald ab</Text>} />}
+        >
+          <Table
+            label="Freigaben"
+            rows={drafts}
+            columns={[{ title: "Name", cell: (name: string) => name }]}
+            phone={(name) => ({ lines: [name, "läuft am 8.12. ab"] })}
+          />
+        </Pane>
+      ) : location.hash === "#flow" ? (
         <Pane label="Lauf" head={<Bar start={<Text type="lead">Rechnungslauf November</Text>} />}>
           <Bar
             start={

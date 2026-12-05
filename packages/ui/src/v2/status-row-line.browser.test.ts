@@ -95,6 +95,16 @@ for (const width of [1440, 390])
     } finally {
       await flowPage.close();
     }
+    // a status bar of its own above a table with a phone form: no line either, also where the table is a phone list
+    const sharesPage = await browser.newPage({ viewport: { width, height: 900 } });
+    sharesPage.setDefaultTimeout(3000);
+    try {
+      await open(sharesPage, "#shares");
+      expect(await lines(sharesPage)).toEqual({ head: "1px", status: "0px" });
+      expect(await describeV2Page(sharesPage)).not.toMatch(problem);
+    } finally {
+      await sharesPage.close();
+    }
     const tabsPage = await browser.newPage({ viewport: { width, height: 900 } });
     tabsPage.setDefaultTimeout(3000);
     try {

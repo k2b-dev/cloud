@@ -13487,9 +13487,10 @@
   container: k2-pane k2-host / inline-size;
 }
 @container k2-pane (max-width: 479px) {
-  /* The phone list has no column head, so the toolbar keeps the block's one closing line. */
+  /* The phone list has no column head, so the toolbar keeps the block's one closing line. A toolbar in a row of its own
+     under the head is no closing line of a block: the head's line stands above it, and it keeps none (see above). */
   .k2-ui .k2-scroll:has(> .k2-table-scroll:where([data-phone])) > .k2-bar:where([data-status-row]),
-  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-bar:last-child {
+  .k2-ui .k2-slot:not([data-slot="head"] + *):has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-bar:last-child {
     border-bottom: var(--k2-hairline);
   }
 
