@@ -84,7 +84,8 @@ export const rule: Rule = {
     for (const file of roots.flatMap((root) => listFiles(root, sourceFilePattern)).sort()) {
       const path = relative(workspaceRoot, file);
       // The gateway routes registry-owned internal service origins, which must
-      // resolve private addresses. This exact transport is not a user-chosen URL.
+      // resolve private addresses. proxyRequest supplies the declared baseUrl;
+      // request Host, path and query never supply the hostname (proxy-upstream.test.ts).
       // Standalone UDP CLI diagnostics also resolve on the caller's machine.
       if (
         path === owner ||
