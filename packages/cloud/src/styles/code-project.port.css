@@ -704,6 +704,11 @@
   .cp-tb .cp-hp {
     display: none;
   }
+  /* The description's source takes a line of its own under the head, so "Alle Dateien ›" keeps the head's line. */
+  .cp-ov .cp-sec h2 .cp-src {
+    order: 1;
+    flex-basis: 100%;
+  }
   .cp-tb td {
     white-space: normal;
   }

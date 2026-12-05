@@ -76,7 +76,7 @@ export function CodeProjectOverview(props: {
             {v().readme}
             {/* Core's read model says who wrote the description; the page never claims a file it did not read. */}
             <Show when={description()?.state === "visible" && description()?.modelLabel}>
-              {(label) => <span class="cp-c">{label()}</span>}
+              {(label) => <span class="cp-c cp-src">{label()}</span>}
             </Show>
             <Show when={editor()}>
               <a class="cp-all" href={withQuery(props.data.href, { tab: "code" })}>
