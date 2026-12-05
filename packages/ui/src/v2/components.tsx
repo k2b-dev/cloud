@@ -28,6 +28,7 @@ import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
+import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
@@ -901,6 +902,9 @@ export type StatusFact = {
   after?: string;
 };
 
+/** One shortcut a `StatusRow` names: its keycaps (one combination or several, such as ↑ and ↓) and their deed. */
+export type StatusShortcut = { keys: MenuKeys | readonly MenuKeys[]; label: string };
+
 export type StatusRowProps = {
   /** The lead's target. A lead with a status stays a state and ignores this link. */
   href?: string;
@@ -933,6 +937,14 @@ export type StatusRowProps = {
    * stay in the row's one line where they fit (the row keeps its 52 px). Put what must stay in `lead`.
    */
   facts?: readonly StatusFact[];
+  /**
+   * The keys of the column, each as keycaps with its deed in a quiet word, such as
+   * `{ keys: [menuKeys("arrowup"), menuKeys("arrowdown")], label: "Wählen" }`: at the end of the statement, before the
+   * filters. They take only what the lead and the figures leave, on one line; where not all fit, the later ones give
+   * way, whole. A touch screen without a pointer that hovers does not show them (the stylesheet alone, so the server's
+   * page is the same and nothing moves). `menuKeys` brings the keycaps' code along, so a row without them loads none.
+   */
+  shortcuts?: readonly StatusShortcut[];
   /**
    * Tinted chips that belong to the statement, such as an exception: `<Chip status="bad">1 ohne Zugriff</Chip>`
    * (rule 2). They stand after the lead, keep their width while the lead is cut with "…", stay on the phone, and give
@@ -1127,6 +1139,18 @@ export const StatusRow = (incoming: StatusRowProps) => {
                       </b>
                     </Show>
                     {fact.after ? ` ${fact.after}` : ""}
+                  </span>
+                )}
+              </For>
+            </span>
+          </Show>
+          <Show when={props.shortcuts?.length}>
+            <span class="k2-status-keys">
+              <For each={props.shortcuts}>
+                {(shortcut) => (
+                  <span class="k2-status-key">
+                    <For each={[shortcut.keys].flat()}>{(keys) => keys.Caps()}</For>
+                    {shortcut.label}
                   </span>
                 )}
               </For>
