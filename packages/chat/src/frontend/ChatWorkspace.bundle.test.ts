@@ -42,7 +42,10 @@ const STATIC_BUDGET = 1280 * 1024;
 // focus and its open against the host's button; the page also brings the shell's side. Measured 04.12.2026 (Bun
 // 1.4.4) on main f4d0682101, the page 1,685,902 and the panel 1,682,178 bytes; with #5638 merged 1,687,465 (+1,563)
 // and 1,683,461 (+1,283). The budget takes the page's share.
-const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563;
+// A `List` the keyboard walks takes the focus itself and hands it to its row, without scrolling after a press outside
+// its rows: measured 05.12.2026 (Bun 1.4.4) on main 04ee2ab28c, the page 1,690,329 and the panel 1,686,325 bytes; with
+// the change 1,690,646 and 1,686,642 (+317 each). The budget takes that share.
+const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
