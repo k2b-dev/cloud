@@ -686,8 +686,8 @@ for (const width of [1440, 390])
         });
       const calm = await look();
       expect(calm).toEqual({ border: "0px", radius: "0px", ring: "none", edge: "none", above: true, fills: true, scrollAtEdge: true });
-      // the edge lies over the field and lets presses through: a press on the text field still puts the caret there
-      await page.locator(".k2-codefield-text").first().click();
+      // the edge lies over the field and lets presses through: a press at the text field's edge still puts the caret there
+      await area(page).click({ position: { x: 2, y: 2 } });
       await settled(page);
       expect(await area(page).evaluate((field) => field === document.activeElement)).toBe(true);
       const focused = await look();
