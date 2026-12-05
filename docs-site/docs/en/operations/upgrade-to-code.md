@@ -38,6 +38,13 @@ These stay as they are:
 The exact list of removed routes, commands, capabilities and settings is in
 [Removed in the Gustav release](/en/docs/reference/code-release-removals).
 
+## Resource Code account lookup
+
+The additive `code.owner.account` Query and access-dialog `pendingEntries`
+contract let applications prepare explicit Code grants. Deploy Core with the
+consuming application update; no data migration or automatic grant is added.
+See [Code account lookup](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account).
+
 ## Chat history and stream clients
 
 Public chat REST responses and SSE events omit Code source fields, including

@@ -6,13 +6,14 @@ import { parseSchema } from "../engine/schema";
 import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 import { tableLifetimes } from "../engine/table-lifetimes";
+import { RSQL_STATEMENT_MS } from "./create-budget";
 import type { ContentObject, ContentObjectPage } from "./trash-contracts";
 
 /**
  * Budgets of the platform rsql connection for Grids bases: a transaction may run as long as rsql allows one
  * (30 s), a response is at most rsql's own payload ceiling (1 MiB), and an export gets the time Code's exports get.
  */
-export const GRIDS_RSQL_BUDGETS = { statementMs: 30_000, resultBytes: GRIDS_QUERY_BYTES, exportMs: 120_000 } as const;
+export const GRIDS_RSQL_BUDGETS = { statementMs: RSQL_STATEMENT_MS, resultBytes: GRIDS_QUERY_BYTES, exportMs: 120_000 } as const;
 
 const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
@@ -167,7 +168,11 @@ export class PlatformHost implements Host {
     return new PlatformBase(id, db, this);
   }
   /** Only the engine's rebuilt SQLite file reaches this fresh, private object. */
-  async importFile(id: string, file: Uint8Array | ReadableStream<Uint8Array>): Promise<BaseStore> {
+  async importFile(
+    id: string,
+    file: Uint8Array | ReadableStream<Uint8Array>,
+    onSearchRows?: (records: number) => Promise<void>,
+  ): Promise<BaseStore> {
     const body =
       file instanceof ReadableStream
         ? file
@@ -225,7 +230,7 @@ export class PlatformHost implements Host {
               SELECT r.id, b.bytes + length(CAST(${expression("r")} AS BLOB)) FROM batch b
               JOIN ${q(table.name)} r ON r.id = (SELECT min(id) FROM ${q(table.name)} WHERE id > b.id)
               WHERE b.bytes < ? LIMIT ${PAGE_MAX}
-            ) SELECT max(id) AS last FROM batch`,
+            ) SELECT max(id) AS last, count(*) AS records FROM batch`,
             [after, GRIDS_QUERY_BYTES],
           );
           if (range?.last === null) break;
@@ -237,6 +242,11 @@ export class PlatformHost implements Host {
               params: [after, range.last],
             },
           ]);
+          if (onSearchRows) {
+            if (typeof range.records !== "number" || !Number.isSafeInteger(range.records) || range.records < 1 || range.records > PAGE_MAX)
+              throw new GridsDbError("the imported search count is invalid", "import");
+            await onSearchRows(range.records);
+          }
           after = range.last;
         }
       }

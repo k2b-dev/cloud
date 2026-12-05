@@ -81,6 +81,7 @@ const refused = (error: unknown): Result<never> => {
     case "schema_rows":
     case "trash_schema":
     case "unique":
+    case "reference":
     case "schema_empty":
       return fail({ code: `SCHEMA_${error.code.toUpperCase()}`, message: error.message, status: 409 });
     case "restoring":
@@ -143,7 +144,7 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
     records: Number(counts?.records ?? 0),
     finalised: t.rules.finalise ? Number(counts?.finalised ?? 0) : null,
     baseSize: await baseBytes(base.store.name),
-    rules: (t.rules.checks?.length ?? 0) + (t.rules.unique?.length ?? 0),
+    rules: (t.rules.checks?.length ?? 0) + (t.rules.unique?.length ?? 0) + (t.rules.noOverlap?.length ?? 0),
     fields,
     examples: await formulaExamples(base, t, fields),
     versions: history.map((v) => ({

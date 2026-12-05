@@ -1,7 +1,7 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Avatar, Bar, Button, DateInput, Field, Menu, Popover } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, DateInput, Field, Menu, Popover, type ShowToast } from "@k2b/ui/v2";
 import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
@@ -37,6 +37,8 @@ type ItemRowProps = {
   list: () => HTMLElement | undefined;
   /** Owned by the list, so a Retry toast stays open when a refresh renders the rows again. */
   retryToast: RetryToast;
+  /** The list's toast: a completion that hides the row is confirmed there, with Undo, after the row has gone. */
+  toast: ShowToast;
 };
 
 /**
@@ -64,6 +66,7 @@ export default function ItemRow(props: ItemRowProps) {
         leaving: props.leaving,
         isListed: props.isListed,
         refreshFailed: () => props.retryToast(t.listRefreshFailed, t.retry, refreshList),
+        toast: props.toast,
       };
       void showCompletion(change, view, t).then(() => setTicked(null));
     },
