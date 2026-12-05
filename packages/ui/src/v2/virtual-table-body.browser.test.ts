@@ -212,6 +212,20 @@ const focusStill = (page: Page, selector: string) =>
     .locator(selector)
     .first()
     .evaluate((element: HTMLElement) => element.focus({ preventScroll: true }));
+/**
+ * Focuses a row's control without scrolling to it and waits until the focus holds there: a window drawn anew while the
+ * scroller moves replaces the row, and a focus given to the row it replaced stays where it was.
+ */
+const focusRow = (page: Page, selector: string) =>
+  page.waitForFunction(
+    (wanted) => {
+      const element = document.querySelector<HTMLElement>(wanted);
+      element?.focus({ preventScroll: true });
+      return element !== null && document.activeElement === element;
+    },
+    selector,
+    { polling: 100, timeout: 5_000 },
+  );
 
 // While the app reads the rows of a reload again, the body waits with its place: typing in a field and Space on a
 // button in the scroller leave it, an arrow on a row gives it up, and the view stays where the arrow took it.
@@ -222,11 +236,13 @@ test("a place waiting for its rows stays while someone types in the scroller, an
     await focusStill(page, "input[aria-label=Note]");
     await page.keyboard.type("a b");
     for (const key of ["Home", "End", "ArrowDown", "PageDown", "Space"]) await page.keyboard.press(key);
-    await focusStill(page, ROW + " button");
+    // WebKit reveals the field typed into (it stands after the 1,000 rows) with a scroll of its own; the place waits
+    // through it. The row's button is pressed once the scroller stands still and the focus holds on it, and the rows
+    // arrive only then, so a late reveal can neither take the press nor land after them
+    await still(page);
+    await focusRow(page, ROW + " button");
     await page.keyboard.press("Space");
     expect(await page.locator("input[aria-label=Note]").inputValue()).toBe("a b ");
-    // WebKit reveals the field typed into (it stands after the 1,000 rows) with a scroll of its own; the place waits
-    // through it, and the rows arrive only once the scroller stands still, so a late reveal cannot land after them
     await still(page);
     await page.evaluate(() => window.__setLoading(false));
     // the place comes back (WebKit may round it by a pixel)
@@ -242,7 +258,7 @@ test("a place waiting for its rows stays while someone types in the scroller, an
 
     const again = await openWaiting(3000, 1000);
     const failures = pageErrors(again);
-    await focusStill(again, ROW + " a");
+    await focusRow(again, ROW + " a");
     const focused = await again.evaluate(() => document.activeElement?.textContent);
     await again.keyboard.press("ArrowDown");
     await settled(again);
