@@ -14,7 +14,7 @@ export function receiptsSuite(host: Host) {
       brutto: 0,
       ust_zeilen: [],
     };
-    await expect(base.insert(actor, "belege", { ...values, datei: null })).rejects.toMatchObject({
+    await expect(base.insert(actor, "belege", { ...values, belegnummer: "MISSING-FILE", datei: null })).rejects.toMatchObject({
       code: "required",
       details: { field: "datei" },
     });
