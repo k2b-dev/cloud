@@ -2040,6 +2040,10 @@ describe("Assistant on v2", () => {
           await dialog.waitFor({ state: "detached" });
         };
         await pane.getByRole("button", { name: "Secret hinzufügen" }).click();
+        await dialog.waitFor();
+        // name, URL, path, header and value in mono; the value hidden behind its eye
+        expect(await dialog.locator("[data-mono]").count()).toBe(5);
+        expect(await dialog.getByRole("button", { name: "Passwort anzeigen" }).count()).toBe(1);
         await shootDialog("create");
         await row.getByRole("button", { name: "Ersetzen" }).click();
         await shootDialog("replace");

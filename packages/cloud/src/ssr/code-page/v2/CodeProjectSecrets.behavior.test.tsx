@@ -106,6 +106,14 @@ test.skipIf(isServer)("Add secret opens a v2 dialog that sends the value once an
     await page.press("Add secret");
     await waitFor(() => !!page.dialog(), "the dialog");
     expect(page.dialog()!.textContent).toContain("Create secret");
+    // Code values stand in mono; the value starts hidden and its eye shows it and hides it again.
+    for (const label of ["Name", "Only send to URL", "Path starts with", "Header", "Value"])
+      expect(page.field(label).closest("[data-mono]")).not.toBeNull();
+    expect(page.field("Value").type).toBe("password");
+    page.button("Show password", page.dialog()!)!.click();
+    await waitFor(() => page.field("Value").type === "text", "the value to show");
+    page.button("Show password", page.dialog()!)!.click();
+    await waitFor(() => page.field("Value").type === "password", "the value to hide");
     page.type("Name", "LAGER_TOKEN");
     page.type("Only send to URL", "https://api.lager-beispiel.de/");
     page.type("Path starts with", "/v2/");

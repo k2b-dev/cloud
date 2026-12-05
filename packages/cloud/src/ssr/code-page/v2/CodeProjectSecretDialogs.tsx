@@ -1,6 +1,6 @@
 import { documentNavigate } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, type ButtonMutation, Dialog, Field, Input, Notice, Text } from "@k2b/ui/v2";
+import { Button, type ButtonMutation, Dialog, Field, Input, Notice } from "@k2b/ui/v2";
 import { createMemo, createSignal, createUniqueId, type JSX, onCleanup, Show } from "solid-js";
 import { secretCheck as checkDestination, valueAllowed, writeSecret } from "../../../browser/code-secrets";
 import { CodeSecretNameSchema } from "../../../contracts/code-secrets";
@@ -32,7 +32,7 @@ const nextVersion = (state: CodePageReady) => (state.secrets?.latest ? state.sec
 function ValueField(props: { t: CodePageMessages; value: string; onInput: (value: string) => void; error?: string; hint?: string }) {
   return (
     <Field label={props.t.secretValue} hint={props.hint ?? props.t.secretValueHint} error={props.error} required>
-      <Input type="password" autocomplete="new-password" value={props.value} onInput={props.onInput} />
+      <Input type="password" reveal mono autocomplete="new-password" value={props.value} onInput={props.onInput} />
     </Field>
   );
 }
@@ -49,6 +49,7 @@ function BindingFields(props: {
         <Field label={props.t.secretOrigin} error={props.errors.origin} required>
           <Input
             type="url"
+            mono
             autocomplete="off"
             placeholder="https://api.example.com"
             value={props.draft.origin}
@@ -56,29 +57,24 @@ function BindingFields(props: {
           />
         </Field>
         <Field label={props.t.secretPath} error={props.errors.path} required>
-          <Input autocomplete="off" value={props.draft.path} onInput={(value) => props.onInput("path", value)} />
+          <Input mono autocomplete="off" value={props.draft.path} onInput={(value) => props.onInput("path", value)} />
         </Field>
       </Field.Row>
       <Field label={props.t.secretHeader} error={props.errors.header} required>
-        <Input autocomplete="off" value={props.draft.header} onInput={(value) => props.onInput("header", value)} />
+        <Input mono autocomplete="off" value={props.draft.header} onInput={(value) => props.onInput("header", value)} />
       </Field>
     </>
   );
 }
 
-/** A new destination is a new version, and a new version may wait for an approval. */
+/**
+ * What a new destination brings that the dialog does not show otherwise: the version may wait for an approval while
+ * the running one goes on without it. Nothing while the Code has no version yet.
+ */
 function NewBindingNote(props: { t: CodePageMessages; state: CodePageReady }) {
-  const next = () => nextVersion(props.state);
   return (
-    <Show
-      when={next() !== null}
-      fallback={
-        <Notice tone="warn" icon="user-shield">
-          {props.t.secretNewBindingTitle({ version: null })}
-        </Notice>
-      }
-    >
-      <Notice tone="warn" icon="user-shield" title={props.t.secretNewBindingTitle({ version: next() })}>
+    <Show when={nextVersion(props.state) !== null}>
+      <Notice tone="warn" icon="user-shield">
         {props.t.secretNewBindingDetail({ running: props.state.active?.number ?? null })}
       </Notice>
     </Show>
@@ -176,7 +172,7 @@ export function CreateSecretDialog(props: DialogProps) {
         }}
       >
         <Field label={t.secretName} hint={t.secretNameHint} error={errors().name} required>
-          <Input autocomplete="off" autofocus value={name()} onInput={setName} />
+          <Input mono autocomplete="off" autofocus value={name()} onInput={setName} />
         </Field>
         <BindingFields
           t={t}
@@ -245,7 +241,6 @@ export function SecretValueDialog(props: DialogProps & { secret: CodePageSecret 
           submit();
         }}
       >
-        <Text>{t.secretReplaceBody}</Text>
         <ValueField t={t} value={value()} onInput={setValue} error={error()} />
       </form>
       <Show when={failure()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
