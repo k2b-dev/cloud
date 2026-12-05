@@ -18,7 +18,14 @@ export function receiptsSuite(host: Host) {
       code: "required",
       details: { field: "datei" },
     });
-    await expect(base.update(actor, "belege", 1, { brutto: 11901 })).rejects.toMatchObject({ code: "check", details: { rule: "brutto" } });
+    await base.update(actor, "belege", 1, { ust_zeilen: [] });
+    expect(await base.get("belege", 1)).toMatchObject({ state: "draft", brutto: 11900, zeilen_brutto: 0 });
+    await expect(base.finalise(actor, "belege", 1, { genehmigt_von: actor.id })).rejects.toMatchObject({
+      code: "check",
+      details: { rule: "brutto" },
+    });
+    expect(await base.get("belege", 1)).toMatchObject({ state: "draft", nr: null });
+    await base.update(actor, "belege", 1, { ust_zeilen: first.ust_zeilen });
     await expect(base.insert(actor, "belege", values)).rejects.toMatchObject({
       code: "unique",
       details: { rule: "lieferant_belegnummer", fields: ["lieferant", "belegnummer"] },

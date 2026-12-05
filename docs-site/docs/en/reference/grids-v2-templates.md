@@ -71,12 +71,15 @@ recorded as their actor. They can be edited or removed like other drafts.
 `belege` creates Receipts with a required attachment, date, supplier, receipt
 number, EUR gross amount, VAT lines, category and approver. A supplier and receipt
 number together must be unique. VAT lines add the entered net and VAT amounts;
-their sum must match the receipt's gross amount. VAT amounts are entered explicitly.
+their sum must match the receipt's gross amount at finalization. Drafts may have
+incomplete VAT lines. VAT amounts are entered explicitly.
 Finalization requires an approver, assigns an internal `BE-` number and locks the
 receipt. The supplier's receipt number remains separate from that internal number.
+Anyone allowed to edit the receipt can name themselves as its approver.
 
-The saved views are tiles with attachment previews and a receipt table. The base
-has an emerald receipt sign. Optional examples contain three draft receipts with
+The saved views are receipt tiles and a receipt table. Tiles show image attachments
+as pictures; PDFs show a file icon. The base has an emerald paperclip sign.
+Optional examples contain three draft receipts with
 fixed December 2026 dates and one small illustrative PDF, stored in the base through
 ordinary file writes. The PDF is marked as an example and is not a real receipt.
 The template installs no camera or AI capture page, DATEV export, Code or automation.
@@ -88,9 +91,9 @@ The application owns the typed TypeScript declarations in
 and optional examples. Example references name an earlier example key; the
 installer resolves the actual record ID. Optional `exampleFiles` declare named
 file bytes; an example's `{ file: key }` value attaches one to a file field.
-The installer stores these files only when examples are requested. A template installs without example
-records by default. Each template's acceptance suite exercises Memory and
-rsql, its rules, single-query table pages and export/import.
+The installer stores these files only when examples are requested. A template
+installs without example records by default. Each template's acceptance suite
+exercises Memory and rsql, its rules, single-query table pages and export/import.
 
 `summaries.ts` exports `TemplateId`, `TemplateSummary` and
 `templateSummaries(locale)`. The browser-safe module offers only implemented

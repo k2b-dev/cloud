@@ -12,6 +12,18 @@ export const baseTemplate = (id: string, locale: string): BaseTemplate | undefin
 
 /** Ordinary engine writes enforce formulas, references, rules and creator audit stamps on the private base. */
 export async function installTemplate(base: GridsBase, actor: Actor, template: BaseTemplate, examples: boolean) {
+  const fileKeys = new Set<string>();
+  for (const file of template.exampleFiles ?? []) {
+    if (fileKeys.has(file.key)) throw new GridsDbError("duplicate template file key", "schema");
+    fileKeys.add(file.key);
+  }
+  for (const example of template.examples)
+    for (const [field, value] of Object.entries(example.values))
+      if (value !== null && typeof value === "object" && !Array.isArray(value) && "file" in value) {
+        const table = template.schema.tables.find((table) => table.name === example.table);
+        if (!fileKeys.has(value.file) || table?.fields.find((entry) => entry.name === field)?.type !== "file")
+          throw new GridsDbError("template file must name an example file for a file field", "schema");
+      }
   await base.writeOwn(actor, [
     ...template.displays.map(({ table, value }) => ({ kind: "display.set" as const, table, value })),
     ...template.views.map(({ table, name, kind, config }) => ({ kind: "view.create" as const, table, name, viewKind: kind, config })),
@@ -19,7 +31,6 @@ export async function installTemplate(base: GridsBase, actor: Actor, template: B
   if (!examples) return;
   const files = new Map<string, string>();
   for (const file of template.exampleFiles ?? []) {
-    if (files.has(file.key)) throw new GridsDbError("duplicate template file key", "schema");
     const sha256 = new Bun.CryptoHasher("sha256").update(file.bytes).digest("hex");
     const chunks = Math.max(1, Math.ceil(file.bytes.byteLength / FILE_CHUNK));
     for (let n = 0; n < chunks; n++)
@@ -42,10 +53,7 @@ export async function installTemplate(base: GridsBase, actor: Actor, template: B
     for (const [field, value] of Object.entries(example.values)) {
       if (value !== null && typeof value === "object" && !Array.isArray(value)) {
         if ("file" in value) {
-          const file = files.get(value.file);
-          if (!file || table.fields.find((f) => f.name === field)?.type !== "file")
-            throw new GridsDbError("template file must name an example file for a file field", "schema");
-          values[field] = file;
+          values[field] = files.get(value.file)!;
           continue;
         }
         const target = ids.get(value.record);

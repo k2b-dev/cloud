@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { icons } from "@k2b/cloud/shared";
 import { GridsBase } from "../../engine/base";
 import { frozenClock } from "../../engine/engine.test-fixture";
+import { FILE_CHUNK } from "../../engine/files";
 import { MemoryHost } from "../../engine/memory-store";
 import { baseTemplate, installTemplate } from ".";
 import { receiptsTemplate } from "./belege";
@@ -52,6 +53,7 @@ test("the template picker bundles for browsers without the installation engine o
         for (const check of table.rules.checks ?? []) expect(summary.rules).toContain(check.message);
     }
   expect(baseTemplate("unknown-template", "de")).toBeUndefined();
+  expect(templateSummaries("en").find((summary) => summary.id === "belege")?.sign.icon).toBe("paperclip");
 });
 
 test("example attachments are optional and cannot be assigned to an ordinary field", async () => {
@@ -72,5 +74,28 @@ test("example attachments are optional and cannot be assigned to an ordinary fie
   template.examples = template.examples.map((row) =>
     row.table === "rechnungen" ? { ...row, values: { ...row.values, bestellnummer: { file: "receipt" } } } : row,
   );
+  const writes = spyOn(bad.store, "transaction");
   await expect(installTemplate(bad, actor, template, true)).rejects.toMatchObject({ code: "schema" });
+  expect(writes).not.toHaveBeenCalled();
+  writes.mockRestore();
+});
+
+for (const invalid of ["unknown", "duplicate"] as const)
+  for (const examples of [false, true])
+    test(`rejects ${invalid} example file keys before any writes, examples=${examples}`, async () => {
+      const template = receiptsTemplate("en");
+      if (invalid === "duplicate") template.exampleFiles = [...template.exampleFiles!, template.exampleFiles![0]!];
+      else template.examples[0]!.values.datei = { file: "unknown" };
+      const base = await GridsBase.create(new MemoryHost(), `invalid_${invalid}_${examples}`, template.schema, frozenClock());
+      const writes = spyOn(base.store, "transaction");
+      await expect(installTemplate(base, { id: "account:template-creator" }, template, examples)).rejects.toMatchObject({ code: "schema" });
+      expect(writes).not.toHaveBeenCalled();
+      writes.mockRestore();
+    });
+
+test("the receipt example PDF fits in one upload chunk", () => {
+  const files = receiptsTemplate("en").exampleFiles!;
+  expect(files).toHaveLength(1);
+  expect(files[0]!.bytes.byteLength).toBeGreaterThan(0);
+  expect(files[0]!.bytes.byteLength).toBeLessThanOrEqual(FILE_CHUNK);
 });

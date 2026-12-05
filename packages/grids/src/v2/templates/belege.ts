@@ -69,7 +69,13 @@ export function receiptsTemplate(locale: string): BaseTemplate {
           ],
           rules: {
             finalise: { sequenceField: "nr", requires: ["genehmigt_von"] },
-            checks: [{ name: "brutto", when: { op: "eq", args: [{ ref: "brutto" }, { ref: "zeilen_brutto" }] }, message: t.totalsRule }],
+            checks: [
+              {
+                name: "brutto",
+                when: { op: "or", args: [{ op: "draft" }, { op: "eq", args: [{ ref: "brutto" }, { ref: "zeilen_brutto" }] }] },
+                message: t.totalsRule,
+              },
+            ],
             unique: [{ name: "lieferant_belegnummer", fields: ["lieferant", "belegnummer"], message: t.uniqueRule }],
             search: ["lieferant", "belegnummer"],
           },
