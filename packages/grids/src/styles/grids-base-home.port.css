@@ -14,6 +14,9 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  /* a container query cannot style its container: the root scrolls itself, which it needs once the parts below stack
+     (under 880 px); while they stand side by side, each scrolls on its own and the root has nothing to scroll */
+  overflow: auto;
   font: var(--k2-t-row);
   color: var(--k2-text-2);
 }
@@ -54,33 +57,33 @@
   border-radius: 11px;
   background: color-mix(in srgb, var(--c) 16%, var(--k2-surface));
 }
-/* the base's colours, the dark shades of the card palette (frontend/v2/bases/identity.ts) */
+/* the base's colours: the card palette's data colours (frontend/v2/bases/identity.ts), lighter in the dark theme */
 .bh-c-blue {
-  --c: #2563eb;
+  --c: var(--k2-data-blue);
 }
 .bh-c-emerald {
-  --c: #047857;
+  --c: var(--k2-data-emerald);
 }
 .bh-c-violet {
-  --c: #7c3aed;
+  --c: var(--k2-data-violet);
 }
 .bh-c-orange {
-  --c: #c2410c;
+  --c: var(--k2-data-orange);
 }
 .bh-c-red {
-  --c: #dc2626;
+  --c: var(--k2-data-red);
 }
 .bh-c-amber {
-  --c: #b45309;
+  --c: var(--k2-data-amber);
 }
 .bh-c-zinc {
-  --c: #52525b;
+  --c: var(--k2-data-zinc);
 }
 .bh-c-cyan {
-  --c: #0e7490;
+  --c: var(--k2-data-cyan);
 }
 .bh-c-rose {
-  --c: #e11d48;
+  --c: var(--k2-data-rose);
 }
 /* the sign of a Code account (mockup .cmark), or of a machine account, where a person has a face */
 .bh-sys {
@@ -91,8 +94,8 @@
   place-items: center;
   flex: none;
   font-size: 13px;
-  color: #6d28d9;
-  background: color-mix(in srgb, #7c3aed 12%, var(--k2-surface));
+  color: color-mix(in srgb, var(--k2-data-violet) 88%, var(--k2-ink-mix));
+  background: color-mix(in srgb, var(--k2-data-violet) 12%, var(--k2-surface));
 }
 
 /* ── the head (mockup .bh-head): the base's sign, name and facts, its deeds, and what waits under the name ── */
@@ -368,9 +371,6 @@
 
 /* ── under 1180 px (a pane of about 880): the last changes move under the tables, and the page scrolls as one ── */
 @container bh-home (max-width: 880px) {
-  .bh-home {
-    overflow: auto;
-  }
   .bh {
     display: block;
     flex: none;

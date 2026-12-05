@@ -468,7 +468,8 @@ with `RECORD_CHANGED` and the current record.
 
 Records that are not finalised yet show on the base's home: its head names each
 table that finalises and has drafts, how many there are and since when the
-oldest waits, with a link to the table filtered to its drafts (`?state=draft`).
+oldest waits, with a link to the table filtered to its drafts
+(`?state=draft&art=tabelle`, as a table also where the first view is a calendar).
 `GET /api/grids/v2/bases/:id` returns the same per table as
 `unfinalised: { "records": 3, "since": "<creation time of the oldest draft>" }`;
 a table without drafts, or one that does not finalise, has no `unfinalised`.

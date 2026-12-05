@@ -121,7 +121,7 @@ export default function BaseHomeDrawing(props: BaseHomeDrawingProps) {
                   <span>
                     <span class="bh-wide">{t().unfinalised({ ...words(wait.table, wait.records), since: day(wait.since) })}</span>
                     <span class="bh-narrow">{t().unfinalisedShort(words(wait.table, wait.records))}</span>{" "}
-                    <a class="bh-lnk" href={`${v2Paths.table(props.base.id, wait.table.name)}?state=draft`}>
+                    <a class="bh-lnk" href={v2Paths.drafts(props.base.id, wait.table.name)}>
                       {t().look}
                     </a>
                   </span>

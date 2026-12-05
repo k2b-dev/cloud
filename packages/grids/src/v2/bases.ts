@@ -325,13 +325,16 @@ async function baseHome(
   { since, activity }: { since?: string; activity?: false },
 ): Promise<Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">> {
   const tables = base.schema.tables;
-  const created = (t: string) => (since === undefined ? "NULL" : `(SELECT count(*) FROM ${q(t)} WHERE created_at >= ?)`);
   const latest = (t: string, column: string) => `(SELECT ${column} FROM ${q(t)} ORDER BY updated_at DESC, id DESC LIMIT 1)`;
-  // what waits in a table that finalises: its drafts and the oldest of them, in the same pass as its count
-  const drafts = (t: Table) =>
-    t.rules.finalise
-      ? `(SELECT count(*) FROM ${q(t.name)} WHERE state = 'draft') AS drafts, (SELECT min(created_at) FROM ${q(t.name)} WHERE state = 'draft') AS draft_since`
+  // One pass over each table counts its records, those made since `since` and, in a table that finalises, what waits
+  // there: its drafts and when the oldest of them was made.
+  const counts = (t: Table) => {
+    const created = since === undefined ? "NULL" : "count(*) FILTER (WHERE created_at >= ?)";
+    const drafts = t.rules.finalise
+      ? "count(*) FILTER (WHERE state = 'draft') AS drafts, min(created_at) FILTER (WHERE state = 'draft') AS draft_since"
       : "NULL AS drafts, NULL AS draft_since";
+    return `(SELECT count(*) AS records, ${created} AS created, ${drafts} FROM ${q(t.name)}) AS n`;
+  };
   // how the table opens: its first view's kind, and its display, which a calendar needs for its begin
   const opens = (t: Table) =>
     `(SELECT kind FROM grids_views WHERE table_name = ${lit(t.name)} ORDER BY id LIMIT 1) AS view_kind, (SELECT value FROM grids_meta WHERE key = ${lit(`display:${t.name}`)}) AS display`;
@@ -340,7 +343,7 @@ async function baseHome(
         tables
           .map(
             (t, i) =>
-              `SELECT ${i} AS i, (SELECT count(*) FROM ${q(t.name)}) AS records, ${created(t.name)} AS created, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by, ${drafts(t)}, ${opens(t)}`,
+              `SELECT ${i} AS i, n.records, n.created, n.drafts, n.draft_since, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by, ${opens(t)} FROM ${counts(t)}`,
           )
           .join(" UNION ALL "),
         // Stamps are UTC ISO strings (clock), so the bound is one too; an offset in `since` would compare wrongly as text.

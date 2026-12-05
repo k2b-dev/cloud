@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../../../ui/test/browser";
+import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import { EMPTY_BASE, WERKSTATT_ACCESS, WERKSTATT_BASE } from "../_fixtures/bases";
 import {
   axeViolations,
@@ -88,7 +88,7 @@ describe("Grids v2 › bases", () => {
       const waits = tab.getByText("3 Rechnungen sind noch nicht finalisiert, die älteste seit Fr., 27.11.");
       await waits.waitFor({ state: "visible" });
       const look = tab.getByRole("link", { name: "Ansehen" });
-      expect(await look.getAttribute("href")).toBe(`${HOME}/rechnungen?state=draft`);
+      expect(await look.getAttribute("href")).toBe(`${HOME}/rechnungen?state=draft&art=tabelle`);
       // "Ansehen" speaks in the line's own tone, without an underline until the pointer comes
       expect(
         await look.evaluate((link) => [
@@ -136,6 +136,14 @@ describe("Grids v2 › bases", () => {
       await tab.getByRole("menuitem", { name: "In den Papierkorb" }).click();
       await tab.getByRole("alertdialog", { name: "Werkstatt löschen?" }).waitFor({ state: "visible" });
       await tab.keyboard.press("Escape");
+      await tab.getByRole("alertdialog").waitFor({ state: "detached" });
+      // the dark theme: the base's colour and the sign of Code take the theme's lighter data colours
+      await tab.emulateMedia({ colorScheme: "dark" });
+      await tab.evaluate(
+        () => document.documentElement.classList.replace("light", "dark") || document.documentElement.classList.add("dark"),
+      );
+      await settled(tab);
+      await shoot(tab, "bases-home-dark-1440");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -168,6 +176,41 @@ describe("Grids v2 › bases", () => {
       await context.close();
     }
   }, 60_000);
+
+  for (const view of [phone, { width: 1024, height: 768, touch: false, name: "1024" }]) {
+    test(`at ${view.name} a base with more than a screen scrolls to its last table and its last change`, async () => {
+      const { context, tab, errors } = await openV2(view, `${HOME}?viele`);
+      try {
+        // a person reaches an entry when the first box around it that holds more than it shows scrolls (`auto`,
+        // `scroll`, or the window); a box that cuts its overflow away (`hidden`, as a Canvas does) hides it for good,
+        // although a script could still scroll it there
+        const scrolls = (element: Element | null) => {
+          for (let box = element?.parentElement; box; box = box.parentElement) {
+            if (box === document.body || box === document.documentElement) return true;
+            if (box.scrollHeight <= box.clientHeight + 1) continue;
+            const overflow = getComputedStyle(box).overflowY;
+            if (overflow === "auto" || overflow === "scroll") return true;
+            if (overflow !== "visible") return false;
+          }
+          return false;
+        };
+        const reachable = (target: ReturnType<Page["locator"]>) =>
+          target.elementHandle().then((element) =>
+            tab.waitForFunction(scrolls, element, { timeout: 2_000 }).then(
+              () => true,
+              () => false,
+            ),
+          );
+        expect(await reachable(tab.getByRole("table", { name: "Tabellen" }).getByRole("link", { name: "Tabelle 40", exact: true }))).toBe(
+          true,
+        );
+        expect(await reachable(tab.locator(".bh-feed li").last())).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
 
   test("an empty base says what a table is for and makes the first one at the base's version", async () => {
     const { context, tab, errors } = await openV2(wide, EMPTY);
