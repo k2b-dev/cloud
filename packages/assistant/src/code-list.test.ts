@@ -31,22 +31,20 @@ test("stats read every Code in batches of 50, once per Code, and a part Core can
       const name = new URL(request.url).pathname.split("/").at(-1) ?? "";
       const { codeIds } = Ids.parse(await request.json());
       calls.push({ name, codeIds });
-      if (name === "days") return Response.json({ data: { items: codeIds.map((codeId) => ({ codeId, days: month })) } });
+      if (name === "days") return Response.json({ items: codeIds.map((codeId) => ({ codeId, days: month })) });
       // The failures of the second batch do not answer.
       if (codeIds.includes(id(55))) return Response.json({ message: "unavailable", code: "UNAVAILABLE" }, { status: 503 });
       return Response.json({
-        data: {
-          items: codeIds.map((codeId) => ({
-            codeId,
-            failed: 1,
-            latestFailure: {
-              runId: "00000000-0000-4000-8000-000000000001",
-              at: "2026-11-14T09:00:00.000Z",
-              outcome: "error",
-              reason: "Ordner fehlt",
-            },
-          })),
-        },
+        items: codeIds.map((codeId) => ({
+          codeId,
+          failed: 1,
+          latestFailure: {
+            runId: "00000000-0000-4000-8000-000000000001",
+            at: "2026-11-14T09:00:00.000Z",
+            outcome: "error",
+            reason: "Ordner fehlt",
+          },
+        })),
       });
     },
   };
@@ -75,22 +73,20 @@ test("a managed Code's row takes its app's name and mark from the runtime when t
     authorization: "Bearer person",
     transport: async () =>
       Response.json({
-        data: {
-          items: [
-            {
-              codeId: "c_werk01",
-              owner: { type: "grids.base", id: "b_werk01" },
-              title: "Code von Werkstatt",
-              ownerTitle: "Werkstatt",
-              state: "active",
-              pauseReason: null,
-              activeVersionId: null,
-              lastRunAt: "2026-11-14T09:24:00.000Z",
-            },
-          ],
-          nextCursor: "next",
-          partial: true,
-        },
+        items: [
+          {
+            codeId: "c_werk01",
+            owner: { type: "grids.base", id: "b_werk01" },
+            title: "Code von Werkstatt",
+            ownerTitle: "Werkstatt",
+            state: "active",
+            pauseReason: null,
+            activeVersionId: null,
+            lastRunAt: "2026-11-14T09:24:00.000Z",
+          },
+        ],
+        nextCursor: "next",
+        partial: true,
       }),
   };
   const page = await loadManagedCodeRows(caller, async () => {

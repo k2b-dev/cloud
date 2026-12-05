@@ -1082,8 +1082,8 @@ a.cp-rrow:hover {
   font-weight: 400;
   color: var(--k2-n500);
 }
-/* the section line above a group */
-.cp-clist tr:has(+ .cp-grp) td {
+/* the section line above a group: the list marks the row before it */
+.cp-clist tr[data-end] td {
   border-bottom-color: var(--k2-line);
 }
 .cp-lead {

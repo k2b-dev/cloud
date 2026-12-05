@@ -125,6 +125,7 @@ export default function AssistantAppsV2(
     return { tone: "ok", word: v2().codeStateActive, why: null };
   };
 
+  const managedShown = () => managed() === null || managedRows().length > 0 || Boolean(managedLast()?.partial);
   const count = () => o.items().length + managedRows().length;
   const more = () => Boolean(o.page()?.nextCursor || managedLast()?.nextCursor);
   const createWords = () => (
@@ -209,7 +210,7 @@ export default function AssistantAppsV2(
                       <Show when={!o.empty()}>
                         <GroupRow title={v2().codeGroupMine} count={o.items().length} />
                         <For each={o.items()}>
-                          {(item) => (
+                          {(item, index) => (
                             <CodeRow
                               href={codeHref(item.id)}
                               title={item.title}
@@ -219,11 +220,12 @@ export default function AssistantAppsV2(
                               last={last(item)}
                               stats={stats()[item.id]}
                               pages={pages(item)}
+                              end={managedShown() && index() === o.items().length - 1}
                             />
                           )}
                         </For>
                       </Show>
-                      <Show when={managed() === null || managedRows().length > 0 || managedLast()?.partial}>
+                      <Show when={managedShown()}>
                         <GroupRow title={v2().codeGroupManaged} count={managedRows().length} />
                         <For each={managedRows()}>
                           {(row) => (
@@ -312,6 +314,8 @@ function CodeRow(props: {
   last: string;
   stats: CodeListStats | undefined;
   pages: string;
+  /** The row before the next group draws that group's section line. */
+  end?: boolean;
 }) {
   const locale = useLocale();
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
@@ -321,7 +325,7 @@ function CodeRow(props: {
     </span>
   );
   return (
-    <tr>
+    <tr data-end={props.end ? "" : undefined}>
       <td>
         <div class="cp-lead">
           {props.mark}
