@@ -38,7 +38,7 @@ packages/core/src/pages/admin/ai/AiSettings.browser.test.ts | 3
 packages/core/src/pages/admin/apps/page.browser.test.ts | 7
 packages/core/src/pages/admin/maintenance/Maintenance.browser.test.ts | 1
 packages/core/src/pages/admin/places-and-maps/PlacesAndMaps.browser.test.ts | 1
-packages/core/src/pages/admin/storage/StorageArea.browser.test.ts | 5
+packages/core/src/pages/admin/storage/StorageArea.browser.test.ts | 4
 packages/core/src/pages/me/account-flows.browser.test.ts | 1
 packages/filesv2/src/frontend/History.browser.test.ts | 8
 packages/filesv2/src/frontend/Search.browser.test.ts | 9

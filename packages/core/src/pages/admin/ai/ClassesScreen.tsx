@@ -135,8 +135,11 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
           {aiVariantName(found.model, found.variant, data().variants)}
           {problem ? (
             <Text tone="bad">{` · ${found.provider.label} · ${problem}`}</Text>
-          ) : (
+          ) : desktop ? (
             <Text muted>{` · ${found.provider.label}`}</Text>
+          ) : (
+            // the phone's second line is quiet already; a quiet part inside it would read darker
+            ` · ${found.provider.label}`
           )}
         </>
       );

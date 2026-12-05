@@ -316,7 +316,9 @@ const BucketView = (props: {
         title={t().connection}
         // a reachable bucket can be tested again where its connection stands; a failed or untested one has its band
         actions={
-          bucket().check.state === "ok" ? [{ label: t().testShort, icon: "player-play", onClick: run, disabled: test.loading() }] : undefined
+          bucket().check.state === "ok"
+            ? [{ label: t().testShort, icon: "player-play", onClick: run, disabled: test.loading() }]
+            : undefined
         }
       >
         <Facts
@@ -724,12 +726,7 @@ export default function StorageScreen(props: StorageScreenProps) {
       detail
       label={title}
       back={{ label: t().area, href: STORAGE_AREA_HREF }}
-      head={
-        <Bar
-          start={<Text type="body">{title}</Text>}
-          end={<Button variant="ghost" icon="x" label={t().close} href={close} />}
-        />
-      }
+      head={<Bar start={<Text type="body">{title}</Text>} end={<Button variant="ghost" icon="x" label={t().close} href={close} />} />}
     >
       {body}
     </Pane>
@@ -817,7 +814,11 @@ export default function StorageScreen(props: StorageScreenProps) {
                         width: { min: 200, default: 240 },
                         // beside an open bucket only a first test fits at the row; a failed one is tested again in its view
                         cell: (row) => (
-                          <StateCell words={words()} bucket={row} deed={row.id !== currentKey() && storageBucketState(row) === "untested"} />
+                          <StateCell
+                            words={words()}
+                            bucket={row}
+                            deed={row.id !== currentKey() && storageBucketState(row) === "untested"}
+                          />
                         ),
                       },
                     ]

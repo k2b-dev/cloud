@@ -189,7 +189,7 @@ test("adding a bucket like Default tests it at once", async () => {
       bucket: "cloud-rechnungen",
     });
     // the new bucket opens as it reads: reachable, without a band
-    expect(await detail(page).getByRole("heading", { name: "Verbindung" }).isVisible()).toBe(true);
+    await detail(page).getByRole("heading", { name: "Verbindung" }).waitFor();
     expect(await page.locator('main [data-k2-part="Notice"]').count()).toBe(0);
     expect(await row(page, "Rechnungen").isVisible()).toBe(true);
     expect(errors).toEqual([]);
@@ -205,7 +205,7 @@ test("a failed test stays visible with Test again", async () => {
     fixture.control.failingTests.add(archive);
     await loadsBucket(page, archive, () => detail(page).getByRole("button", { name: "Testen" }).click());
     expect(await page.locator('main [data-k2-part="Notice"]').first().innerText()).toContain("Test beim Schreiben fehlgeschlagen");
-    expect(await detail(page).getByRole("button", { name: "Erneut testen" }).isVisible()).toBe(true);
+    await detail(page).getByRole("button", { name: "Erneut testen" }).waitFor();
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -360,7 +360,7 @@ test("on a phone the list leads to the bucket and its form's actions follow its 
   const { page, errors } = await open("state=liste", phone);
   try {
     await loadsBucket(page, archive, () => row(page, "Archiv").click());
-    expect(await detail(page).getByRole("heading", { name: "Verbindung" }).isVisible()).toBe(true);
+    await detail(page).getByRole("heading", { name: "Verbindung" }).waitFor();
     await page.goto(`${fixture.url}?bucket=${archive}&edit=1`);
     await page.waitForFunction(() => document.body?.dataset.ready === "true");
     const save = headAction(page, "save");
@@ -421,7 +421,7 @@ test("a failed bucket is tested again from its row, and the list stays where it 
     expect(new URL(page.url()).searchParams.get("bucket")).toBeNull();
     expect(await page.locator("main tbody tr", { hasText: "Kunde Hofmann" }).innerText()).toContain("Erreichbar");
     // an untested bucket offers its first test at the row the same way
-    expect(await page.locator("main tbody tr", { hasText: "Medien" }).getByRole("button", { name: "Testen" }).isVisible()).toBe(true);
+    await page.locator("main tbody tr", { hasText: "Medien" }).getByRole("button", { name: "Testen" }).waitFor();
     expect(errors).toEqual([]);
   } finally {
     await page.close();

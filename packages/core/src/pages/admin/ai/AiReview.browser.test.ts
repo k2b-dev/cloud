@@ -179,9 +179,12 @@ test("every class shows its model with provider, effort, price and its calls and
     .evaluateAll((list) => list.map((cell) => cell.textContent?.trim() ?? ""));
   expect([vision[4], vision[5]]).toEqual(["–", "–"]);
   // figures line up: tabular digits in the number columns
-  expect(await classRow("Fast").locator("td").nth(5).evaluate((cell) => getComputedStyle(cell).fontVariantNumeric)).toContain(
-    "tabular-nums",
-  );
+  expect(
+    await classRow("Fast")
+      .locator("td")
+      .nth(5)
+      .evaluate((cell) => getComputedStyle(cell).fontVariantNumeric),
+  ).toContain("tabular-nums");
   expect(errors).toEqual([]);
 });
 

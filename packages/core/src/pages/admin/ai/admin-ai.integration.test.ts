@@ -250,7 +250,8 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
       report.overview!.filter((statement) => statement.includes("FROM ai.provider_request_headers")).length;
     expect([headers(before), headers(after)]).toEqual([1, 1]);
     // the 14 days of every class come from one read of the calls, never one per class
-    const calls = (report: Record<string, string[]>) => report.classes!.filter((statement) => statement.includes("FROM ai.inference_calls")).length;
+    const calls = (report: Record<string, string[]>) =>
+      report.classes!.filter((statement) => statement.includes("FROM ai.inference_calls")).length;
     expect([calls(before), calls(after)]).toEqual([1, 1]);
   }, 180_000);
 
