@@ -38,6 +38,21 @@ export const routeTitle = (automation: CodePageAutomation, text: Pick<PageText, 
   automation.pageLink ? pageTitle(automation.pageLink, text) : (automation.title ?? automation.route!.path);
 
 /**
+ * What a route is, from the checked manifest only (never from the viewer's page links, so every viewer sees the same
+ * groups): the group it belongs to and its word when it has no title.
+ */
+export type CodeRouteKind = "page" | "download" | "webhook" | "data" | "input";
+const fileName = /\.[A-Za-z0-9]+$/;
+export const routeKind = (automation: CodePageAutomation): CodeRouteKind => {
+  const route = automation.route!;
+  const reads = route.method === "GET" || route.method === "ALL";
+  if (route.page === true) return "page";
+  if (reads && fileName.test(route.path)) return "download";
+  if (route.public && route.method !== "GET") return "webhook";
+  if (reads) return route.page === false ? "data" : "page";
+  return "input";
+};
+/**
  * A route's URL under its Code. The checked path is always relative to the Code (`/code/import` is a route of that
  * name, not another address), so it is appended, never resolved. Null when the path cannot be built.
  */
