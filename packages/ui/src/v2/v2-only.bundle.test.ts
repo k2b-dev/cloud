@@ -156,8 +156,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // main c22f5fd26e: 78 015 bytes, with it 80 005 (1 990 more: 1 305 the binding, 685 the menu's level per presentation
 // and its head); the reserve stays.
 // A `Select multiple` keeps all its values through its form's reset (`defaultValue`), and its words and entries stand in
-// their own module that `select-live` shares without a cycle. Measured 05.12.2026 on main a0279e8d47: 78 015 bytes,
-// with it 78 085 (70 more); the reserve stays.
+// their own module that `select-live` shares without a cycle. Measured 05.12.2026 on main 8796938fe4: 80 038 bytes,
+// with it 80 108 (70 more, as on a0279e8d47); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
