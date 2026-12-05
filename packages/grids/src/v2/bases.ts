@@ -696,9 +696,6 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
   return openEngine(id);
 };
 
-/** How long a cleanup may hold its base: it runs at the end of a change's request, which waits for it. */
-const CLEANUP_MS = 5_000;
-
 /** The schema service owns the base lock from this admission check through the backup and change. */
 export async function checkBaseBackupCapacity(id: string, object: string, version: string): Promise<Result<void>> {
   if (await host.hasBackupCapacity(id, object, version)) return ok();
@@ -733,6 +730,9 @@ export async function getBaseBackupUsage(id: string, caller: BaseCaller) {
     throw error;
   }
 }
+
+/** How long a cleanup may hold its base: it runs at the end of a change's request, which waits for it. */
+const CLEANUP_MS = 5_000;
 
 /**
  * After a change of a base, the copies it no longer needs go, best effort: a cleanup that fails never turns a
