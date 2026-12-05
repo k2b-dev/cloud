@@ -40,11 +40,17 @@ const checkText = (check: ImportCheck, t: Words, number: (value: number) => stri
       return check.state === "done" ? t.uploaded : t.upload({ sent: size(check.sent), total: size(check.total) });
     case "is-base":
       return t.isBase;
-    case "readable":
-      return check.records === undefined ? t.readableAll : t.readable({ records: number(check.records) });
+    case "readable": {
+      // the counts describe what was read: a check that runs or failed says it without them, as does an older result
+      const counted = (value: number) => ({ count: value, text: number(value) });
+      return check.state !== "done" || check.records === undefined
+        ? t.readableAll
+        : t.readable({ tables: check.tables === undefined ? undefined : counted(check.tables), records: counted(check.records) });
+    }
     case "sums":
       return t.sums;
     case "search":
+      if (check.state === "done") return t.searchDone;
       return check.done === undefined || check.total === undefined
         ? t.searchBuilding
         : t.search({ done: number(check.done), total: number(check.total) });
@@ -62,19 +68,32 @@ const reasonText = (reason: ImportReason | undefined, file: string, t: Words) =>
       return t.changedOutside;
     case "not-a-base":
       return t.notABase;
+    case "sum-mismatch":
+      return t.sumMismatchReason;
+    case "incomplete":
+      return t.incomplete;
     case "gone":
       return t.gone;
     case "too-large":
       return t.tooLarge;
     case "busy":
       return t.busy;
+    case "denied":
+      return t.denied;
+    case "unavailable":
+      return t.unavailable;
+    case "interrupted":
+      return t.interrupted;
+    case "rebuild":
+      return t.rebuild;
     case "connection":
       return t.connection;
     case "refile":
       return t.refile({ file });
     case "wrong-file":
       return t.wrongFile({ file });
-    default:
+    case "failed":
+    case undefined:
       return t.importFailed;
   }
 };

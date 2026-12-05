@@ -2,7 +2,7 @@ import { showFileDialog } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Text } from "@k2b/ui/v2";
 import { createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
-import { TRANSFER_CHUNK_BYTES, type Transfer } from "../../../v2/transfer-contracts";
+import { TRANSFER_CHUNK_BYTES, type Transfer, type TransferErrorCode } from "../../../v2/transfer-contracts";
 import { basesApi } from "../bases/api";
 import { v2Paths } from "../paths";
 import ImportDialog from "./ImportDialog";
@@ -33,13 +33,40 @@ export const suggestedName = (fileName: string, t: Words) => {
   return t.copyOf({ name: stem ? stem.charAt(0).toLocaleUpperCase() + stem.slice(1) : t.importedBase }).slice(0, 200);
 };
 
-/** Why a failed import failed, from the job's stable code; a code Grids does not know says the general words. */
-const failureOf = (code: string | null): ImportReason => {
-  if (code === "foreign_triggers") return "changed-outside";
-  if (code === "import") return "not-a-base";
-  if (code === "artifact_expired" || code === "artifact_missing") return "gone";
-  return "failed";
+/**
+ * Why a failed import failed, for every stable error code of the transfers API: a new code does not compile until it
+ * has its reason. Failures of Grids itself (storage, the worker, the rebuild) may work again; failures of the file
+ * need another one.
+ */
+const FAILURES: Record<TransferErrorCode, ImportReason> = {
+  import: "not-a-base",
+  schema: "not-a-base",
+  foreign_triggers: "changed-outside",
+  sum_mismatch: "sum-mismatch",
+  upload_incomplete: "incomplete",
+  too_large: "too-large",
+  import_too_large: "too-large",
+  access_revoked: "denied",
+  not_found: "gone",
+  source_deleted: "gone",
+  artifact_missing: "gone",
+  artifact_expired: "gone",
+  unavailable: "unavailable",
+  rsql_unavailable: "unavailable",
+  rsql_timeout: "unavailable",
+  queue_unavailable: "unavailable",
+  claim_lost: "interrupted",
+  stalled: "interrupted",
+  worker_stopped: "interrupted",
+  rebuild_killed: "interrupted",
+  rebuild_timeout: "rebuild",
+  import_cleanup_pending: "rebuild",
+  fts_residue: "rebuild",
+  fts_protection_unavailable: "rebuild",
+  export: "failed",
+  transfer_failed: "failed",
 };
+const failureOf = (code: TransferErrorCode | null): ImportReason => (code ? FAILURES[code] : "failed");
 
 /** How much of the file each of its three samples reads for its fingerprint. */
 const SAMPLE_BYTES = 64 * 1024;

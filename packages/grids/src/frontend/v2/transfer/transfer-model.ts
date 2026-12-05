@@ -1,16 +1,12 @@
+import type { TransferCheck } from "../../../v2/transfer-contracts";
+
 /**
  * What the import reports while the file goes up and the job checks it and rebuilds a base from it (slice 9): every
  * step as a stable code with its numbers, never a sentence, so the words come from the screen's catalog in the page's
- * language. A check without its numbers (the transfers API does not report them yet) says the same without them.
+ * language. The upload is the dialog's own step; the others are the transfer's checks as the API reports them. A
+ * check without its numbers (a result older than them) says the same without them.
  */
-export type ImportCheck =
-  | { code: "upload"; state: CheckState; sent: number; total: number }
-  | { code: "is-base"; state: CheckState }
-  | { code: "readable"; state: CheckState; records?: number }
-  | { code: "sums"; state: CheckState }
-  | { code: "search"; state: CheckState; done?: number; total?: number }
-  | { code: "sum-mismatch"; state: "failed"; record: string; field: string; list: string }
-  | { code: "foreign-triggers"; state: "failed" };
+export type ImportCheck = { code: "upload"; state: CheckState; sent: number; total: number } | TransferCheck;
 
 export type CheckState = "done" | "running" | "failed";
 
@@ -19,18 +15,25 @@ export type TransferFile = { name: string; bytes: number };
 
 /**
  * Why an import stopped or waits, as a stable code: a failed import created nothing (`changed-outside`: a check found
- * the file changed outside Grids; `not-a-base`; `gone`: the uploaded file is no longer kept; `too-large`: larger than
- * a base may be; `busy`: the person's transfers are full; `denied`: the person may not start or change this transfer;
- * `failed`: anything else). A paused upload waits for the connection (`connection`) or for its file again after a
- * reload (`refile`; `wrong-file`: another name, size or content).
+ * the file changed outside Grids; `not-a-base`; `sum-mismatch`: a stored sum differs from its list; `incomplete`: the
+ * uploaded parts are not the announced file; `gone`: the uploaded file is no longer kept; `too-large`: larger than a
+ * base may be; `busy`: the person's transfers are full; `denied`: the person may not start or change this transfer;
+ * `unavailable`: Grids' storage did not answer; `interrupted`: the job stopped before it finished; `rebuild`: the base
+ * could not be built from the file; `failed`: anything else). A paused upload waits for the connection (`connection`)
+ * or for its file again after a reload (`refile`; `wrong-file`: another name, size or content).
  */
 export type ImportReason =
   | "changed-outside"
   | "not-a-base"
+  | "sum-mismatch"
+  | "incomplete"
   | "gone"
   | "too-large"
   | "busy"
   | "denied"
+  | "unavailable"
+  | "interrupted"
+  | "rebuild"
   | "failed"
   | "connection"
   | "refile"
@@ -48,7 +51,8 @@ export type ImportJob = {
 };
 
 /** A failed import that may work when it runs again; the others need another file. */
-export const retryable = (reason: ImportReason | undefined) => reason === "busy" || reason === "failed";
+export const retryable = (reason: ImportReason | undefined) =>
+  reason === "busy" || reason === "unavailable" || reason === "interrupted" || reason === "rebuild" || reason === "failed";
 
 /** The base the export dialog writes: its name, sign and what the file holds. */
 export type ExportBase = {
