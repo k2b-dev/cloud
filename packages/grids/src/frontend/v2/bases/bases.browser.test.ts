@@ -86,11 +86,11 @@ describe("Grids v2 › bases", () => {
       expect(await places.getByRole("link", { name: "Rechnungen" }).getAttribute("href")).toBe(`${HOME}/rechnungen`);
       // what waits: the drafts of a table that finalises, with the way to them
       const waits = tab.getByText("3 Rechnungen sind noch nicht finalisiert, die ersten seit Fr., 27.11.");
-      expect(await waits.isVisible()).toBe(true);
+      await waits.waitFor({ state: "visible" });
       expect(await tab.getByRole("link", { name: "Ansehen" }).getAttribute("href")).toBe(`${HOME}/rechnungen?state=draft`);
       // "Neu" in the head offers a new table, and a page or an automation with the assistant
       await tab.getByRole("button", { name: "Neu", exact: true }).click();
-      expect(await tab.getByRole("menuitem", { name: /Seite oder Automation mit Gustav/ }).isVisible()).toBe(true);
+      await tab.getByRole("menuitem", { name: /Seite oder Automation mit Gustav/ }).waitFor({ state: "visible" });
       await shoot(tab, "bases-home-neu-light-1440");
       await tab.getByRole("menuitem", { name: "Tabelle" }).click();
       await tab.getByRole("dialog", { name: "Neue Tabelle" }).waitFor();
@@ -109,8 +109,8 @@ describe("Grids v2 › bases", () => {
     try {
       const row = tab.locator(".bh-list tr").filter({ has: tab.getByRole("link", { name: "Rechnungen", exact: true }) });
       expect(await row.innerText()).toBe("Rechnungen\n214\nCode von Werkstatt · vor 1 Std.");
-      expect(await tab.getByText("3 Rechnungen noch nicht finalisiert.").isVisible()).toBe(true);
-      expect(await tab.getByText("3 Rechnungen sind noch nicht finalisiert", { exact: false }).isVisible()).toBe(false);
+      await tab.getByText("3 Rechnungen noch nicht finalisiert.").waitFor({ state: "visible" });
+      await tab.getByText("3 Rechnungen sind noch nicht finalisiert", { exact: false }).waitFor({ state: "hidden" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
