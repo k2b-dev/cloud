@@ -38,18 +38,21 @@ const checkText = (check: ImportCheck, t: Words, number: (value: number) => stri
   switch (check.code) {
     case "upload":
       return check.state === "done" ? t.uploaded : t.upload({ sent: size(check.sent), total: size(check.total) });
+    // a check that failed says so: never the words of its success
     case "is-base":
-      return t.isBase;
+      return check.state === "failed" ? t.isBaseFailed : t.isBase;
     case "readable": {
-      // the counts describe what was read: a check that runs or failed says it without them, as does an older result
+      if (check.state === "failed") return t.readableFailed;
+      // the counts describe what was read: a check that runs says it without them, as does an older result
       const counted = (value: number) => ({ count: value, text: number(value) });
       return check.state !== "done" || check.records === undefined
         ? t.readableAll
         : t.readable({ tables: check.tables === undefined ? undefined : counted(check.tables), records: counted(check.records) });
     }
     case "sums":
-      return t.sums;
+      return check.state === "failed" ? t.sumsFailed : t.sums;
     case "search":
+      if (check.state === "failed") return t.searchFailed;
       if (check.state === "done") return t.searchDone;
       return check.done === undefined || check.total === undefined
         ? t.searchBuilding

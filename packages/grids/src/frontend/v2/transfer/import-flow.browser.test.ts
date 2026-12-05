@@ -545,11 +545,14 @@ describe("Grids v2 › a new base from a file", () => {
         const box = tab.getByRole("dialog", { name: "Import abgebrochen" });
         await box.getByText(words).waitFor();
         if (code === "foreign_triggers") await shoot(tab, "import-failed-light-1440");
-        // the failed sum names where it is; a check that failed says it without counts
+        // the failed sum names where it is; a check that failed says so, never that the file is readable
         if (code === "sum_mismatch") {
           await box.getByText("In rechnungen/r-103 passt „netto“ nicht zu „positionen“.").waitFor();
           await box.getByText(READ).waitFor();
-        } else if (code !== "foreign_triggers") await box.getByText("Alle Datensätze und Verweise sind lesbar.").waitFor();
+        } else if (code !== "foreign_triggers") {
+          await box.getByText("Grids konnte nicht alle Datensätze lesen.").waitFor();
+          expect(await box.getByText(/lesbar/).count()).toBe(0);
+        }
         expect(await box.getByText(code, { exact: true }).count()).toBe(0);
         if (!again) expect(await box.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
         else {

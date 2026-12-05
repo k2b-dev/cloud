@@ -19,6 +19,7 @@ export const transferMessages = i18n.define({
       name: "Name",
       checks: "Checks of the file",
       isBase: "The file is a Grids base.",
+      isBaseFailed: "The file is not a Grids base.",
       readable: ({ tables, records }: { tables?: Count; records: Count }) => {
         if (tables?.count === 0) return "The file has no tables.";
         const where = tables === undefined ? "" : tables.count === 1 ? " in 1 table" : ` in ${tables.text} tables`;
@@ -29,10 +30,13 @@ export const transferMessages = i18n.define({
           : `${records.text} records${where} can be read.`;
       },
       readableAll: "All records and references can be read.",
+      readableFailed: "Grids could not read every record.",
       sums: "All sums and formulas are correct.",
+      sumsFailed: "Not every sum and formula is correct.",
       search: ({ done, total }: { done: string; total: string }) => `Grids builds the search (${done} of ${total}).`,
       searchBuilding: "Grids builds the search.",
       searchDone: "The search is built.",
+      searchFailed: "Grids could not build the search.",
       upload: ({ sent, total }: { sent: string; total: string }) => `Grids uploads the file (${sent} of ${total}).`,
       uploaded: "The file is uploaded.",
       sumMismatch: ({ record, field, list }: { record: string; field: string; list: string }) =>
@@ -85,6 +89,7 @@ export const transferMessages = i18n.define({
       name: "Name",
       checks: "Prüfungen der Datei",
       isBase: "Die Datei ist eine Grids-Base.",
+      isBaseFailed: "Die Datei ist keine Grids-Base.",
       readable: ({ tables, records }: { tables?: Count; records: Count }) => {
         if (tables?.count === 0) return "Die Datei hat keine Tabellen.";
         const where = tables === undefined ? "" : tables.count === 1 ? " in 1 Tabelle" : ` in ${tables.text} Tabellen`;
@@ -95,10 +100,13 @@ export const transferMessages = i18n.define({
           : `${records.text} Datensätze${where} sind lesbar.`;
       },
       readableAll: "Alle Datensätze und Verweise sind lesbar.",
+      readableFailed: "Grids konnte nicht alle Datensätze lesen.",
       sums: "Alle Summen und Formeln stimmen.",
+      sumsFailed: "Nicht alle Summen und Formeln stimmen.",
       search: ({ done, total }: { done: string; total: string }) => `Grids baut die Suche auf (${done} von ${total}).`,
       searchBuilding: "Grids baut die Suche auf.",
       searchDone: "Die Suche ist aufgebaut.",
+      searchFailed: "Grids konnte die Suche nicht aufbauen.",
       upload: ({ sent, total }: { sent: string; total: string }) => `Grids lädt die Datei hoch (${sent} von ${total}).`,
       uploaded: "Die Datei ist hochgeladen.",
       sumMismatch: ({ record, field, list }: { record: string; field: string; list: string }) =>
