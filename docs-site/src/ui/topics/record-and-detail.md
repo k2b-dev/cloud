@@ -24,6 +24,10 @@ A record with a tall head, its facts and its problem: with `Pane headScrolls` th
 
 <Example recipe="record-scroll" height="640" default="Delivery" />
 
+### Page through a list
+
+A record opened from a list can page through it with `RecordHead pager`: "‹ 3 von 17 ›" stands before the deeds, "3 von 17" leads back to the list, and the two steps open the record before and after. The app gives the place (`index`, counted from 1), the `total` and the addresses (`list`, `prev`, `next`), each with an `onNavigate` where it opens records in place. On the first and the last record the missing step stays, disabled, and the place of "3" is as wide as the largest place, so nothing in the head moves from record to record. ← and → page as well: never in a field, a dialog, a menu, a listbox, on a tab or a `SegmentedControl`, or in another part that moves with arrows itself (a choice, a slider, a grid), never with a modifier, never on a held key and never while an input method composes, one press for one record. They page the nearest paged record around the focus (a record inside another, such as a position in a delivery, pages itself); with the focus on the page itself only a page's one pager takes them, so of two paged records side by side only the one a person works in moves. The line of a head that scrolled away carries the pager too. On the phone only the two symbols stand: in the head, or, where the head scrolls away, at the end of the way back before the deeds, which keeps room for them. Choose the state "Paged".
+
 ## Section or group?
 
 ### Section
@@ -101,13 +105,15 @@ One statement that stands out in a column, in a tone; free height and one line b
 
 Labels with their values; `copy` for what people paste elsewhere, `mono` for keys and IDs, `inline` for one line. The sections of one record give their `Facts` `fixedLabels`, so all values stand on one edge; `quote` shows a person's own words, such as a customer's wish.
 
-`total` closes a calculation, such as net, VAT and gross: the sum stands strong under a line, and the amounts end on one edge.
+`total` closes a calculation, such as net, VAT and gross: the sum stands strong under a line, and the amounts end on one edge. A row whose amount goes into the sum with a sign takes `sign: "+"` or `sign: "−"` (the minus sign, U+2212) and an amount without one: the sign stands quiet at the start of the amounts, under the signs of the other rows, and assistive technology reads "plus" or "minus". Rows without a sign keep their place.
+
+<Example recipe="facts-total-sign" height="440" />
 
 <Props of="Facts Fact" />
 
 ### Steps
 
-The way of a thing in a few steps: done, the one running now, and those still to come. A late or overdue step uses `state: "late"` with a required `reason`, such as “14 days overdue”. It shows an amber warning instead of a completion tick. The reason is visible text, also read by assistive technology. Only `now` marks the current step. A step done in part, such as a part payment, takes `state: "partial"`: the done grey, half filled; say how much in `meta`. A way that stopped and goes no further, such as a cancelled or refused delivery, ends with `state: "ended"` and a required `reason` in words that says how and by whom, such as “Storniert von der Kundin am 2. Sep.”; leave out the steps it never reaches. With `href`, a step's `meta` is a link, such as the number of the settlement it made. A way that continues in another document is a `Steps` of its own with its own `label` below it, not a group inside one way. Each step's mark says its state to assistive technology (“Erledigt”, “Teilweise erledigt”, “Beendet”), and in forced colours the half fill, the square and the running dot keep their shapes in the system's text colour. The state “Ways” of the deliveries example above shows them.
+The way of a thing in a few steps: done, the one running now, and those still to come. A late or overdue step uses `state: "late"` with a required `reason`, such as “14 days overdue”. It shows an amber warning instead of a completion tick. The reason is visible text, also read by assistive technology. Only `now` marks the current step. A step done in part, such as a part payment, takes `state: "partial"`: the done grey, half filled; say how much in `meta`. A way that stopped and goes no further, such as a cancelled or refused delivery, ends with `state: "ended"` and a required `reason` in words that says how and by whom, such as “Storniert von der Kundin am 2. Sep.”; leave out the steps it never reaches. With `href`, a step's `meta` is a link, such as the number of the settlement it made. A way that continues in another document is a `Steps` of its own with its own `label` below it, not a group inside one way. The steps of a run (a workflow) take `vertical`: they go down at every width with their time under their words, a `failed` step red with a cross and the ones `skipped` after it quiet. Each step's mark says its state to assistive technology (“Erledigt”, “Teilweise erledigt”, “Beendet”, “Fehlgeschlagen”), and in forced colours the half fill, the square and the running dot keep their shapes in the system's text colour. The state “Ways” of the deliveries example above shows them.
 
 <Props of="Steps Step" />
 

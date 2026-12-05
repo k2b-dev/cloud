@@ -1738,6 +1738,8 @@ export type ListOrderProps<F extends Fields, S extends string, G extends string>
   state: ListQueryState<F, S, G>;
   /** Show the sort and grouping signs, including in a quiet FilterBar; by default the bar decides. */
   icons?: boolean;
+  /** `false`: the sort alone; the app offers the grouping in a control of its own, such as a board's columns. */
+  grouping?: boolean;
   /** Every change, already written to the address, as `FilterBar` does. */
   onChange: (state: ListQueryState<F, S, G>) => void;
 };
@@ -1784,7 +1786,7 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
           </Menu>
         )}
       </Show>
-      <Show when={groupSection(props.query, props.state, t(), change)}>
+      <Show when={props.grouping !== false && groupSection(props.query, props.state, t(), change)}>
         {(section) => (
           // on the phone the grouping leaves the line for "Ansicht" (v2.css)
           <GroupingMenu variant={variant()} icon={icon("stack-2")} label={t().group} items={[section()]}>

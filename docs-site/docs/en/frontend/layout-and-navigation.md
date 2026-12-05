@@ -312,9 +312,24 @@ button opens the global search, and the app menu has no such entry. The app chan
 
 A v2 page can also give its own menu to the phone bar. Pass the same
 `{ label, items }` as `menu` to `V2WorkspaceNavigation` and mark the head's
-`Menu` as `hosted`. On a phone the menu appears beside the shell's search,
-leaving the head's width for its view tabs. On wider screens it stays in
-the head. Layout reserves its place in the server render.
+`Menu` as `hosted`, at the end of a head `Bar` or among a `RecordHead`'s
+`actions`. Below 48rem, where the phone bar shows, the menu appears beside
+the shell's search, leaving the head's width for its view tabs. The bar and
+the head use the same breakpoint, so at every width and browser font size
+exactly one of them shows the menu. Once the page's island runs, the bar's
+button opens the head's own menu (`hostedMenus` of `@k2b/ui/v2`), on a phone
+as a sheet. It holds the same entries as in the head: when a long title leaves
+no room for the head's buttons, those buttons come first, then a line, then the
+page's own entries, with their submenus, ticks, choices, in-place links and
+panels such as a date picker. While it is open, the bar's button says so
+(`aria-expanded`) and names that menu. As the menu closes, the focus goes to
+the bar's button, also when the press did not focus it, unless an entry moved
+the focus on purpose. A head button that folds while it has the focus, or the head's
+menu button as it leaves the head with the focus, hands the focus to the bar's
+button too. Only a hosted menu of the page's own island opens there; before the
+island runs, the bar lists the `menu` entries that came with the page. On wider
+screens the menu stays in the head and takes the folded buttons there. Layout
+reserves its place in the server render.
 
 Use `fullWidth` for a multi-column workspace. Use `fullPage` for a fill-height
 surface without the footer. Full-page and focus-mode surfaces contain viewport

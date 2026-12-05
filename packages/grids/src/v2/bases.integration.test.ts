@@ -12,10 +12,11 @@ import { generateSpecs } from "hono-openapi";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { gridsLiveChannels } from "../api/live-channels";
 import v2BasesApi from "../api/v2-bases";
 import { gridsCapabilities } from "../capabilities";
+import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
@@ -28,6 +29,7 @@ import { testUuid } from "../integration-test-utils";
 import { gridsLiveKey } from "../service/live";
 import { type BaseCaller, grantBaseAccess, listBaseAccess, listV2BaseManagers, revokeBaseAccess, updateBaseAccess } from "./access";
 import {
+  baseStorage,
   cleanBaseBackups,
   createBase,
   deleteBase,
@@ -43,9 +45,10 @@ import { CHANGE_BATCH, deliverChanges, startV2Changes, stopV2Changes, sweepPage 
 import { people } from "./people";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, recordTitles, updateRecord } from "./records";
+import { retentionBackupHoldGuard } from "./retention-guard";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
-import { installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
 import { templateSummaries } from "./templates/summaries";
+import { installPurgeGuard, installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
 
 const baseTest = testFor("database", "valkey", "rsql");
 /** A base that never restored lives in generation 0, in the object named by its id. */
@@ -83,12 +86,19 @@ describe("Grids v2 base directory", () => {
 
   // These existing schema cases model an available schema Hold guard.
   // The missing-guard case below explicitly unbinds it before destructive work.
-  beforeEach(() => installSchemaHoldGuard(async () => ok()));
-  afterEach(() => installSchemaHoldGuard());
+  beforeEach(() => {
+    installSchemaHoldGuard(async () => ok());
+    installPurgeGuard(retentionBackupHoldGuard);
+  });
+  afterEach(() => {
+    installSchemaHoldGuard();
+    installPurgeGuard();
+  });
 
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
     database = await useMigratedDatabase("grids_v2_bases");
+    await initializeTestPlatform("grids");
     installSchemaHoldGuard();
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
@@ -158,7 +168,7 @@ describe("Grids v2 base directory", () => {
     expect(peek.ok ? 200 : peek.error.status).toBe(404);
   });
 
-  baseTest("invoice templates publish only when all ordinary writes exist, with no SQL per example", async () => {
+  baseTest("invoice templates publish only when all ordinary example writes exist", async () => {
     const insert = GridsBase.prototype.insert;
     let reservations = 0;
     const installing = spyOn(GridsBase.prototype, "insert").mockImplementation(async function (this: GridsBase, actor, table, values) {
@@ -182,21 +192,21 @@ describe("Grids v2 base directory", () => {
     } finally {
       installing.mockRestore();
     }
+  });
 
+  baseTest.each([
+    [false, 36],
+    [true, 37],
+  ] as const)("invoice template examples=%s uses %s PostgreSQL statements", async (examples, budget) => {
     const meter = await meterSql();
     try {
-      const counts: number[] = [];
-      for (const examples of [false, true]) {
-        const statements = await meter.during(async () => {
-          const result = await createBase({ name: "Statement pin", template: "rechnungen", examples }, anna.caller);
-          if (!result.ok) throw new Error(result.error.message);
-          created.push(result.data.id);
-        });
-        counts.push(statements.length);
-      }
-      console.info("template PostgreSQL statements (without/with examples)", counts);
+      const statements = await meter.during(async () => {
+        const result = await createBase({ name: "Statement pin", template: "rechnungen", examples }, anna.caller);
+        if (!result.ok) throw new Error(result.error.message);
+        created.push(result.data.id);
+      });
       // Only the final response's people read may differ; installation itself never reaches PostgreSQL per row.
-      expect(counts).toEqual([36, 37]);
+      expect(statements).toHaveLength(budget);
     } finally {
       await meter.close();
     }
@@ -206,18 +216,57 @@ describe("Grids v2 base directory", () => {
     let target: string | undefined;
     const insert = spyOn(GridsBase.prototype, "insert").mockImplementation(async function (this: GridsBase) {
       target = this.store.name;
-      throw new GridsDbError("interrupted installation", "unavailable");
+      throw new GridsDbError("private record and schema contents", "schema");
     });
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const result = await createBase({ name: "Failed invoice template", template: "rechnungen", examples: true }, anna.caller);
-      expect(result.ok ? 200 : result.error.status).toBe(503);
+      expect(result).toMatchObject({ ok: false, error: { status: 503, message: "The base could not be created. Try again." } });
       expect(target).toBeDefined();
+      expect(warning.mock.calls.filter(([source]) => source === "[grids:v2-create]")).toHaveLength(1);
+      expect(warning).toHaveBeenCalledWith("[grids:v2-create]", "Base creation failed", {
+        baseId: target,
+        phase: "template_installation",
+        code: "schema",
+        cause: "schema",
+      });
       expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${target!}::uuid`).toHaveLength(0);
       expect(await sql`SELECT base_id FROM grids.v2_base_access WHERE base_id = ${target!}::uuid`).toHaveLength(0);
       const host = new PlatformHost(async () => 1_048_576);
       await expect(GridsBase.open(await host.open(target!), frozenClock())).rejects.toBeInstanceOf(GridsDbError);
     } finally {
       insert.mockRestore();
+      warning.mockRestore();
+    }
+  });
+
+  baseTest("a template storage timeout logs its original cause once and keeps the generic refusal", async () => {
+    const deadline = new AbortController();
+    let target: string | undefined;
+    const original = GridsBase.prototype.insert;
+    const writing = spyOn(GridsBase.prototype, "insert").mockImplementation(async function (this: GridsBase, ...args) {
+      target = this.store.name;
+      deadline.abort(new DOMException("Installation deadline", "TimeoutError"));
+      return original.call(this, ...args);
+    });
+    const warning = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const result = await createBase({ name: "Timed out template", template: "rechnungen", examples: true }, anna.caller, {
+        signal: deadline.signal,
+      });
+      expect(result).toMatchObject({ ok: false, error: { status: 503, message: "The base could not be created. Try again." } });
+      expect(target).toBeDefined();
+      expect(warning.mock.calls.filter(([source]) => source === "[grids:v2-create]")).toHaveLength(1);
+      expect(warning).toHaveBeenCalledWith("[grids:v2-create]", "Base creation failed", {
+        baseId: target,
+        phase: "template_installation",
+        code: "unavailable",
+        cause: "rsql_timeout",
+      });
+      expect(await sql`SELECT id FROM grids.v2_bases WHERE id=${target!}::uuid`).toHaveLength(0);
+    } finally {
+      writing.mockRestore();
+      warning.mockRestore();
     }
   });
 
@@ -755,6 +804,12 @@ describe("Grids v2 base directory", () => {
     const zahlungen = await add("Zahlungen");
     expect([kunden.id, rechnungen.id, zahlungen.id]).toEqual(["kunden", "rechnungen", "zahlungen"]);
     version = must(await changeFields(id, "kunden", { version, fields: TABLE_CONFIGS.kunden!.fields }, anna.caller)).schemaVersion;
+    // a choice's colours are stored with its field and read back by option
+    const coloured = TABLE_CONFIGS.kunden!.fields.map((f) => (f.type === "select" ? { ...f, colors: { Karte: "blue" as const } } : f));
+    version = must(await changeFields(id, "kunden", { version, fields: coloured }, anna.caller)).schemaVersion;
+    expect(must(await tableConfig(id, "kunden", anna.caller)).fields.find((f) => f.id === "zahlungsart")).toMatchObject({
+      colors: { Karte: "blue" },
+    });
     version = must(
       await changeFields(
         id,
@@ -802,6 +857,16 @@ describe("Grids v2 base directory", () => {
     const meter = await meterSql();
     try {
       expect(await meter.during(() => getBase(id, anna.caller, { since: "2026-11-29T00:00:00Z" }))).toHaveLength(3);
+      // What the settings say the base holds: rsql's count and the budget the base got when it was made, read with
+      // the base's directory row only
+      const read: { storage?: Awaited<ReturnType<typeof baseStorage>> } = {};
+      expect(
+        await meter.during(async () => {
+          read.storage = await baseStorage(id);
+        }),
+      ).toHaveLength(1);
+      expect(read.storage).toEqual({ used: expect.any(Number), limit: Number(await app.settings.get("grids.v2_base_bytes")) });
+      expect(read.storage?.used).toBeGreaterThan(0);
     } finally {
       await meter.close();
     }
@@ -867,6 +932,36 @@ describe("Grids v2 base directory", () => {
     expect(must(await getBase(id, anna.caller)).groups).toEqual([{ name: "Abrechnung", tables: ["rechnungen"] }]);
     const gone = await tableConfig(id, "zahlungen", anna.caller);
     expect(gone.ok ? 200 : gone.error.status).toBe(404);
+
+    // The field editor works out "Netto" from the first two stored rows of the newest record, at the factors' places.
+    const fieldId = (name: string) => current.fields.find((f) => f.name === name)?.id ?? "";
+    const lines = current.fields.find((f) => f.type === "list");
+    const columnId = (name: string) => (lines?.type === "list" ? lines.columns.find((c) => c.name === name)?.id : undefined) ?? "";
+    const [menge, einzelpreis, netto] = [columnId("Menge"), columnId("Einzelpreis"), columnId("Netto")];
+    const row = (bezeichnung: string, values: Record<string, number>) => ({ [columnId("Bezeichnung")]: bezeichnung, ...values });
+    await (await GridsBase.open(await new PlatformHost(async () => 1_048_576).open(id), frozenClock())).insert(
+      { id: `account:${anna.user.id}` },
+      "rechnungen",
+      {
+        [fieldId("Kunde")]: 1,
+        [fieldId("Datum")]: "2026-11-30",
+        [lines!.id]: [
+          row("Arbeitszeit", { [menge]: 2500, [einzelpreis]: 840336 }),
+          row("Kabelbinder", { [menge]: 3000, [einzelpreis]: 3333 }),
+          row("Kaffee", { [menge]: 1250, [einzelpreis]: 49900 }),
+        ],
+      },
+    );
+    expect(must(await tableConfig(id, "rechnungen", anna.caller)).examples).toEqual({
+      [`${lines!.id}/${netto}`]: {
+        expression: "Menge × Einzelpreis",
+        factors: [menge, einzelpreis],
+        pairs: [
+          ["2.500", "84.0336"],
+          ["3.000", "0.3333"],
+        ],
+      },
+    });
     expect((await deleteBase(id, anna.caller)).ok).toBe(true);
   });
   /** A restore test's base: a table with a note field that a destructive change removed again, so a backup exists. */
@@ -1965,7 +2060,20 @@ describe("Grids v2 base directory", () => {
       return result.data;
     };
     const version = must(await addTable(id, { version: created.data.schemaVersion, name: "Notizen" }, anna.caller)).schemaVersion;
-    must(await changeFields(id, "notizen", { version, fields: [{ id: "text", name: "Text", type: "text" }] }, anna.caller));
+    must(
+      await changeFields(
+        id,
+        "notizen",
+        {
+          version,
+          fields: [
+            { id: "text", name: "Text", type: "text" },
+            { id: "stufe", name: "Stufe", type: "select", options: ["a", "b"] },
+          ],
+        },
+        anna.caller,
+      ),
+    );
     const accountId = crypto.randomUUID();
     await sql`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${accountId}::uuid, 'Grids v2 Leser', 'standalone')`;
     must(
@@ -2001,6 +2109,23 @@ describe("Grids v2 base directory", () => {
       expect(((await empty.json()) as { record: { text: unknown } }).record.text).toBeNull();
       const wrong = await call(["grids:write"], "", { values: { text: { a: 1 } } });
       expect([wrong.status, ((await wrong.json()) as { code: string }).code]).toEqual([400, "VALUE"]);
+      // A board's column read from its start (`inGroup`) is the page's own bound beside the person's filters: it reads
+      // with the 20 filters a view may hold, and a 21st filter is still refused
+      must(await createRecord(id, "notizen", { text: "Notiz a", stufe: "a" }, anna.caller));
+      must(await createRecord(id, "notizen", { text: "Notiz b", stufe: "b" }, anna.caller));
+      const twenty = Array.from({ length: 20 }, () => ({ field: "text", contains: "Notiz" }));
+      const column = await call(["grids:read"], "/query", {
+        filters: twenty,
+        group: "stufe",
+        inGroup: { key: "b" },
+        perGroup: 20,
+        limit: 20,
+      });
+      expect(column.status).toBe(200);
+      expect(((await column.json()) as { rows: { text: string }[] }).rows.map((row) => row.text)).toEqual(["Notiz b"]);
+      const more = await call(["grids:read"], "/query", { filters: [...twenty, twenty[0]], group: "stufe", inGroup: { key: "b" } });
+      expect(more.status).toBe(400);
+      expect((await call(["grids:read"], "/query", { inGroup: { key: "b" } })).status).toBe(400);
     } finally {
       await writeKey("grids.v2_preview", false);
       await invalidateSettingsCache(["grids.v2_preview"]);

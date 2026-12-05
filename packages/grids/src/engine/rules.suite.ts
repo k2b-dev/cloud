@@ -253,6 +253,23 @@ export function rulesSuite(host: Host) {
       expect((await tablePage(base, "customer", { search: "muller" })).rows.map((r) => r.id)).toEqual([customer]);
     });
 
+    test("a search is the words a person typed, never FTS syntax: '-', '\"', '*' and OR are text", async () => {
+      const { base, customer } = await fresh();
+      const a = await draft(base, customer);
+      const b = await draft(base, customer, [{ description: "Server-Miete", qty: 1000, unit_price: 100000, vat_rate: 1900 }]);
+      const ids = async (search: string) => (await tablePage(base, "invoice", { search })).rows.map((r) => r.id);
+      expect(await ids("gibt-es-nicht")).toEqual([]);
+      expect(await ids("server-miete")).toEqual([b]);
+      expect(await ids('"kaffee')).toEqual([a]);
+      expect(await ids('kaffee"')).toEqual([a]);
+      expect(await ids("*")).toEqual([]);
+      expect(await ids("kaff*")).toEqual([]);
+      // every word is held by the record: OR is a word, not an operator
+      expect(await ids("kaffee OR server")).toEqual([]);
+      expect(await ids("NEAR(kaffee server)")).toEqual([]);
+      await expect(tablePage(base, "invoice", { search: "   " })).rejects.toThrow("a search names a word");
+    });
+
     test("a type-changing schema step has a dry run, a backup, and never touches finalised data", async () => {
       const { base, customer } = await fresh();
       await base.insert(anna, "customer", { name: "B", discount: "10" });

@@ -2,7 +2,8 @@ import { sql } from "@k2b/cloud";
 import { hasPermission, lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
-import type { BaseSchema, Table, TableRules } from "../engine/model";
+import { type BaseSchema, scaleOf, type Table, type TableRules } from "../engine/model";
+import { listProducts } from "../engine/page";
 import {
   applySchema,
   assertSchemaPreview,
@@ -14,10 +15,11 @@ import {
 } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { activeTableIdentities } from "../engine/table-lifetimes";
-import type { Field as UiField } from "../frontend/v2/model";
+import type { FormulaExample, Field as UiField } from "../frontend/v2/model";
+import { scaledText } from "../frontend/v2/number-input";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission } from "./access";
-import { cleanBaseBackups, openBase, openEngine } from "./bases";
+import { checkBaseBackupCapacity, cleanBaseBackups, openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { actorIdOf, people, type V2Person } from "./people";
 import { baseBytes } from "./platform-store";
@@ -39,6 +41,8 @@ export type V2TableConfig = {
   rules: number;
   fields: UiField[];
   versions: V2SchemaVersion[];
+  /** Stored rows of every list column that multiplies two others, by `list/column`, as the field editor's example. */
+  examples: Record<string, FormulaExample>;
 };
 
 /** A version that changed this table, newest first. The screen words it in its own language. */
@@ -91,6 +95,31 @@ const refused = (error: unknown): Result<never> => {
 const tableOf = (base: GridsBase, id: string): Table | undefined => base.schema.tables.find((t) => t.name === id);
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
+/** Rows of a list's product the field editor works out as its example. */
+export const FORMULA_EXAMPLES = 2;
+
+/** The field editor's examples of the products in the table's lists, from their newest stored rows, by `list/column`. */
+async function formulaExamples(base: GridsBase, t: Table, fields: UiField[]): Promise<Record<string, FormulaExample>> {
+  const examples: Record<string, FormulaExample> = {};
+  for (const product of await listProducts(base, t.name, FORMULA_EXAMPLES)) {
+    const list = t.fields.find((f) => f.name === product.list);
+    const shown = fields.find((f) => f.id === product.list);
+    const column = shown?.type === "list" ? shown.columns.find((c) => c.id === product.column) : undefined;
+    if (list?.type !== "list" || column?.type !== "formula") continue;
+    const scale = (name: string) => {
+      const factor = list.fields.find((f) => f.name === name);
+      return factor ? scaleOf(factor) : 0;
+    };
+    const [a, b] = product.factors;
+    examples[`${product.list}/${product.column}`] = {
+      expression: column.expression,
+      factors: product.factors,
+      pairs: product.rows.map(([x, y]) => [scaledText(x, scale(a)), scaledText(y, scale(b))]),
+    };
+  }
+  return examples;
+}
+
 async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
   const [counts] = await base.store.query(
     t.rules.finalise
@@ -105,6 +134,7 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
   const labels = new Map(t.fields.map((f) => [f.name, f.label || f.name]));
   // Only the newest destructive change keeps a backup; older versions name a backup that was replaced.
   const newestBackup = all.find((v) => v.backup)?.version;
+  const fields = fieldsOfTable(base.schema, t.name);
   return {
     id: t.name,
     name: t.label,
@@ -114,7 +144,8 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
     finalised: t.rules.finalise ? Number(counts?.finalised ?? 0) : null,
     baseSize: await baseBytes(base.store.name),
     rules: t.rules.checks?.length ?? 0,
-    fields: fieldsOfTable(base.schema, t.name),
+    fields,
+    examples: await formulaExamples(base, t, fields),
     versions: history.map((v) => ({
       version: v.version,
       at: v.at,
@@ -251,6 +282,10 @@ async function change(
         };
         const allowed = await checkPurge(target, tx, caller);
         if (!allowed.ok) return allowed;
+        // Even a refused admission tries best-effort cleanup after releasing this lock, so a released Hold can recover.
+        attempted = true;
+        const capacity = await checkBaseBackupCapacity(baseId, base.store.name, `v${version + 1}`);
+        if (!capacity.ok) return capacity;
       }
       attempted = true;
       await applySchema(base, engineActor(caller), schema.data, {
@@ -272,7 +307,7 @@ async function change(
   } catch (error) {
     return refused(error);
   } finally {
-    // Whatever came of it, every change (also one that removed nothing) leaves the base with one backup.
+    // Best-effort cleanup after a change or capacity refusal; held copies remain preserved.
     if (attempted) await cleanBaseBackups(baseId, undefined, caller);
   }
 }

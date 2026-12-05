@@ -96,7 +96,15 @@ describe("built-in Capability presentation", () => {
     const compiled = compileCapabilities("core", aiCapabilities);
     const localized = resolveCapabilityManifestPresentation(compiled.manifest, compiled.presentation, "de-DE");
     const queries = localized.queries.filter((entry) => entry.localId.startsWith("file."));
-    expect(queries).toHaveLength(6);
+    expect(queries.map((query) => query.localId).sort()).toEqual([
+      "file.chart.render.v1",
+      "file.finance.datev.v1",
+      "file.finance.sepa.v1",
+      "file.pdf.render.v1",
+      "file.sheet.to-csv.v1",
+      "file.sheet.to-ods.v1",
+      "file.text.from-text.v1",
+    ]);
 
     for (const query of queries) {
       const input = compiled.presentation?.translations.de?.queries?.[query.localId]?.input;

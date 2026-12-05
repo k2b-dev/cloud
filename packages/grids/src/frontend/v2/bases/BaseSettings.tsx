@@ -1,12 +1,14 @@
-import { AccessSummary, openAccessDialog } from "@k2b/cloud/access/v2";
+import { openAccessDialog } from "@k2b/cloud/access/v2";
+import { reloadOnce } from "@k2b/cloud/browser/reload";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
-import { icons as iconCatalogue } from "@k2b/cloud/shared";
-import { Canvas, createDraft, DangerZone, Dialog, Field, Input, Pane, Section, Select, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
+import { Canvas, createDraft, Dialog, Notice, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
-import GridsV2Frame from "../_frame/GridsV2Frame";
+import type { RetentionSummary } from "../../../v2/retention-contracts";
+import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import { type BaseSettingsTab, GRIDS_V2_BASE } from "../paths";
 import { type BaseLevel, type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHead from "./BaseHead";
+import BaseSettingsDrawing, { type BaseIdentity } from "./BaseSettings.port";
 import { frameBase } from "./frame-base";
 import { BASE_COLORS, baseColor } from "./identity";
 import { basesMessages } from "./messages";
@@ -17,13 +19,21 @@ export type BaseSettingsProps = {
   tab: BaseSettingsTab;
   /** Who has access, as the server read it for the first picture. */
   entries: AccessEntry[];
+  /** What the base holds and its own budget; `null` while rsql cannot answer, and on the tab Zugriff. */
+  storage: { used: number; limit: number | null } | null;
+  /** What the base keeps and what holds it; `null` when it cannot be read, and on the tab Zugriff. */
+  retention: RetentionSummary | null;
+  /** The moment the server rendered and the viewer's time zone, for the day a hold was set. */
+  now: string;
+  timeZone: string;
   liveCursor?: string;
 };
 
 /**
- * A base's settings in Grids v2: the head of mockup v20 (part 8 B) with the tabs Allgemein and Zugriff, on the stored
- * base of slice 4. Allgemein renames the base with the `UnsavedBar` and deletes it in the `DangerZone`; Zugriff shows
- * who has access and opens the shared access dialog. Only who manages the base changes either; the others read.
+ * A base's settings in Grids v2 (mockup cloud-dev/grids-v2-gesamt v3, einstellungen.html): the head with the tabs
+ * Allgemein and Zugriff, and under it the drawing `BaseSettings.port.tsx`. Allgemein changes the base's name, sign and
+ * colour with the `UnsavedBar`, says what the base holds and keeps, and moves it to the trash; Zugriff lists who has
+ * access and opens the shared access dialog. Only who manages the base changes either; the others read.
  */
 export default function BaseSettings(props: BaseSettingsProps) {
   const [stored, setStored] = createSignal(props.base);
@@ -36,10 +46,15 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const [identity, setIdentity] = createSignal({ name: stored().name, icon: stored().icon, color: stored().color });
   const name = () => identity().name;
   const [entries, setEntries] = createSignal(props.entries);
+  /** A restore or schema change the page could not take a fresh read for: it says so and offers the reload. */
+  const [changedElsewhere, setChangedElsewhere] = createSignal(false);
   const draft = createDraft(identity());
   const base = () => ({ ...stored(), ...identity() });
-  /** Cloud's icon catalogue, the set the server accepts; it keeps the Tabler name without "ti ti-". */
-  const icons = iconCatalogue.ICON_OPTIONS.map((option) => ({ value: option.id.replace(/^ti ti-/, ""), label: option.label }));
+  const change = (key: keyof BaseIdentity, value: string) => {
+    if (key !== "color") return draft.set(key, value);
+    const color = BASE_COLORS.find((entry) => entry === value);
+    if (color) draft.set("color", color);
+  };
 
   const remove = async () => {
     const yes = await Dialog.confirm({ title: t().deleteQuestion({ base: name() }), description: t().deleteDetail, confirm: t().delete });
@@ -87,13 +102,23 @@ export default function BaseSettings(props: BaseSettingsProps) {
     <GridsV2Frame
       base={frameBase(base(), t().tables)}
       bases={props.bases}
+      // the settings stand under the base's home: its entry "Übersicht" is the current one
+      current={OVERVIEW}
       live={
         props.liveCursor === undefined
           ? undefined
           : {
               cursor: props.liveCursor,
               schemaChanges: true,
-              refresh: async (signal) => {
+              refresh: async (signal, reason) => {
+                // What the base holds and keeps is read by the server only (storage from rsql, retention by table): after
+                // a restore or a schema change Allgemein takes a fresh page, unless a change of its own waits unsaved. An
+                // open dialog holds that reload (`reloadOnce` offers it once the dialog closes); a second one in a short
+                // time does not reload again but says so, and the page reads what it can.
+                if (props.tab === "allgemein" && (reason === "restore" || reason === "schema") && !draft.dirty()) {
+                  if (reloadOnce(`grids:settings:${stored().id}`)) return;
+                  setChangedElsewhere(true);
+                }
                 const next = await basesApi.read(stored().id, words(), { signal });
                 const nextIdentity = { name: next.name, icon: next.icon, color: next.color };
                 draft.saved(nextIdentity, draft.stored());
@@ -112,57 +137,28 @@ export default function BaseSettings(props: BaseSettingsProps) {
               tab={props.tab}
               grants={entries().length}
             />
+            <Show when={changedElsewhere()}>
+              <Notice tone="warn" primary={{ label: t().reload, icon: "refresh", onClick: () => window.location.reload() }}>
+                {t().changedElsewhere}
+              </Notice>
+            </Show>
+            <BaseSettingsDrawing
+              tab={props.tab}
+              manages={manages()}
+              identity={draft.value()}
+              savedIcon={identity().icon}
+              onChange={change}
+              storage={props.storage}
+              retention={props.retention}
+              now={props.now}
+              timeZone={props.timeZone}
+              entries={entries()}
+              onRemove={remove}
+              onEditAccess={editAccess}
+            />
           </div>
         </Canvas>
         <Show when={props.tab === "allgemein"}>
-          <Section icon="database" title={t().base}>
-            <Field
-              label={t().name}
-              hint={manages() ? undefined : t().nameHint}
-              error={draft.value().name.trim() ? undefined : t().nameMissing}
-              required
-            >
-              <Input value={draft.value().name} maxLength={200} disabled={!manages()} onInput={(text) => draft.set("name", text)} />
-            </Field>
-            {/* the base's sign in its head, the sidebar and the switcher */}
-            <Field label={t().icon}>
-              <Select
-                options={
-                  icons.some((icon) => icon.value === draft.value().icon)
-                    ? icons
-                    : [{ value: draft.value().icon, label: draft.value().icon }, ...icons]
-                }
-                value={draft.value().icon}
-                disabled={!manages()}
-                onChange={(icon) => draft.set("icon", icon)}
-              />
-            </Field>
-            <Field label={t().color}>
-              <Select
-                options={BASE_COLORS.map((color) => ({ value: color, label: t().colorName({ color }) }))}
-                value={draft.value().color}
-                disabled={!manages()}
-                onChange={(choice) => {
-                  const color = BASE_COLORS.find((entry) => entry === choice);
-                  if (color) draft.set("color", color);
-                }}
-              />
-            </Field>
-          </Section>
-          <Show when={manages()}>
-            <Section title={t().dangerZone}>
-              <DangerZone
-                label={t().dangerZone}
-                items={[
-                  {
-                    title: t().deleteBase,
-                    text: t().deleteText({ tables: stored().tables.length }),
-                    action: { label: t().deleteBase, icon: "trash", onClick: remove },
-                  },
-                ]}
-              />
-            </Section>
-          </Show>
           <UnsavedBar
             draft={draft}
             onSave={async (value) => {
@@ -177,16 +173,6 @@ export default function BaseSettings(props: BaseSettingsProps) {
               return saved;
             }}
           />
-        </Show>
-        <Show when={props.tab === "zugriff"}>
-          <Section
-            icon="lock-access"
-            title={t().whoHasAccess}
-            summary={manages() ? t().accessSummary : t().onlyManagers}
-            actions={manages() ? [{ label: t().editAccess, icon: "lock-access", onClick: editAccess }] : undefined}
-          >
-            <AccessSummary entries={entries()} allowAuthenticated />
-          </Section>
         </Show>
       </Pane>
     </GridsV2Frame>

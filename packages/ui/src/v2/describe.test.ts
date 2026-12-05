@@ -59,6 +59,33 @@ describe("describeV2", () => {
     expect(renderToString(() => createComponent(StatusRow, { lead: "12 Quellen" }))).not.toContain("k2-status-sign");
   });
 
+  test("a status row's shortcuts stand in the server's markup with every keyboard's caps, and the outline names their deeds", async () => {
+    const { StatusRow, menuKeys } = await import("./index");
+    const html = renderToString(() =>
+      createComponent(StatusRow, {
+        lead: "15 Kategorien",
+        shortcuts: [
+          { keys: [menuKeys("arrowup"), menuKeys("arrowdown")], label: "Wählen" },
+          { keys: menuKeys("mod+enter"), label: "Übernehmen" },
+        ],
+      }),
+    );
+    // the start ends in the group of shortcuts; the server sends what a touch screen hides too (the stylesheet hides it)
+    const window = new Window();
+    windows.push(window);
+    window.document.body.innerHTML = html;
+    const keys = window.document.querySelector(".k2-bar-start > .k2-status-keys:last-child");
+    expect(
+      [...(keys?.querySelectorAll(":scope > .k2-status-key") ?? [])].map((key) => key.querySelectorAll(":scope > .k2-kbd").length),
+    ).toEqual([2, 1]);
+    // one keyboard's caps for the arrows, both for ⌘ ↵ and Strg + ↵
+    expect(keys?.querySelectorAll(".k2-kbd-variant[data-k2-kbd-apple]").length).toBe(1);
+    expect(keys?.querySelectorAll(".k2-kbd-variant[data-k2-kbd-other]").length).toBe(1);
+    expect(outline(html)).toContain('StatusRow "15 Kategorien" · keys "Wählen", "Übernehmen"');
+    // without shortcuts no group
+    expect(renderToString(() => createComponent(StatusRow, { lead: "15 Kategorien", shortcuts: [] }))).not.toContain("k2-status-keys");
+  });
+
   test("a status row draws no chip group and no end for marks and filters that hold nothing", async () => {
     const { StatusRow } = await import("./index");
     for (const empty of [false, null, [false, null], undefined]) {
@@ -290,4 +317,39 @@ describe("describeV2", () => {
   test("says so when nothing on the page is v2", () => {
     expect(outline("<p>Hallo</p>")).toContain("no v2 part found");
   });
+});
+
+// A shortcut holds both keyboards' caps (`Kbd`): the outline names the one the page names (`<html data-k2-keyboard>`),
+// and a button with keycaps by its words alone.
+test("Kbd names the page's keyboard, once; a button with keycaps is named by its words", async () => {
+  const { Bar, Button, Kbd } = await import("./index");
+  const markup = renderToString(() =>
+    createComponent(Bar, {
+      get start() {
+        return createComponent(Kbd, { keys: "mod+k" });
+      },
+      get end() {
+        return createComponent(Button, {
+          get children() {
+            return ["Suchen ", createComponent(Kbd, { keys: "mod+k" })];
+          },
+        });
+      },
+    }),
+  );
+  const at = (keyboard?: string) => {
+    const window = new Window();
+    windows.push(window);
+    if (keyboard) window.document.documentElement.setAttribute("data-k2-keyboard", keyboard);
+    window.document.body.innerHTML = `<div class="k2-ui">${markup}</div>`;
+    return describeV2(window.document.body.firstElementChild as unknown as Element);
+  };
+  const other = at();
+  expect(other).toContain("[Control K]");
+  expect(other).not.toContain("Command K");
+  expect(other).toContain('["Suchen"]');
+  const apple = at("apple");
+  expect(apple).toContain("[Command K]");
+  expect(apple).not.toContain("Control K");
+  expect(apple).toContain('["Suchen"]');
 });

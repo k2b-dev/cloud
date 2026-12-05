@@ -41,6 +41,24 @@ export const basesMessages = i18n.define({
       recentlyChanged: "Recently changed",
       codeAccount: "Code",
       machine: "Machine account",
+      // what waits in a table that finalises: "3 Rechnungen are not finalised yet, the oldest since Fri, 27/11."
+      unfinalised: ({ records, table, noun, since }: { records: number; table: string; noun: string; since: string }) =>
+        records > 1
+          ? `${records} ${table} are not finalised yet, the oldest since ${since}.`
+          : noun
+            ? `1 ${noun} has been waiting to be finalised since ${since}.`
+            : `1 record in ${table} has been waiting to be finalised since ${since}.`,
+      unfinalisedShort: ({ records, table, noun }: { records: number; table: string; noun: string }) =>
+        records > 1
+          ? `${records} ${table} not finalised yet.`
+          : noun
+            ? `1 ${noun} not finalised yet.`
+            : `1 record in ${table} not finalised yet.`,
+      look: "View",
+      toTrash: "Move to trash",
+      withAssistant: ({ name }: { name: string }) => `Page or automation with ${name}`,
+      // the account the code runs as, by the platform's name for it ("Code of Werkstatt")
+      assistantHint: ({ name, base }: { name: string; base: string }) => `${name} writes the base's code. It runs as “Code of ${base}”.`,
       // "Anna changed record 4": the words before and after the record
       beforeRecord: ({ op }: { op: "insert" | "update" | "delete" }) => ({ insert: "created", update: "changed", delete: "deleted" })[op],
       afterRecord: (_: { op: "insert" | "update" | "delete" }) => "",
@@ -62,6 +80,8 @@ export const basesMessages = i18n.define({
       base: "Base",
       nameHint: "Only those who manage the base can rename it.",
       saveFailed: "The changes could not be saved.",
+      changedElsewhere: "This base changed. Reload the page to see what it holds and keeps now.",
+      reload: "Reload",
       icon: "Icon",
       color: "Colour",
       colorName: ({ color }: { color: string }) =>
@@ -93,6 +113,39 @@ export const basesMessages = i18n.define({
       accessFailed: "The access could not be changed.",
       onlyManagers: "Only those who manage the base can change who has access.",
       needsManage: "This needs Manage on the base.",
+      // the settings as the mockup draws them
+      baseLead: "How the base appears in the sidebar and the switcher.",
+      moreIcons: "More icons",
+      iconChoice: ({ icon }: { icon: string }) => `Icon ${icon}`,
+      storage: "Storage",
+      storageLead: "The operator sets the limit per base.",
+      used: "Used",
+      usedOf: ({ used, limit }: { used: string; limit: string }) => `${used} of ${limit}`,
+      usedUnknown: "Cannot be read right now.",
+      retention: "Retention",
+      retentionLead: "How long records stay at least. Grids never destroys anything on its own.",
+      periods: "Periods",
+      periodYears: ({ years }: { years: number }) => (years === 1 ? "1 year" : `${years} years`),
+      periodDays: ({ days }: { days: number }) => (days === 1 ? "1 day" : `${days} days`),
+      andList: ({ items }: { items: string[] }) => new Intl.ListFormat("en", { type: "conjunction" }).format(items),
+      withoutPeriod: ({ tables }: { tables: number }) => (tables === 1 ? "1 table without a period" : `${tables} tables without a period`),
+      noPeriods: "No table has a period.",
+      holds: "Holds",
+      holdsLead: "While a hold applies, nothing is destroyed.",
+      noHolds: "None",
+      holdAllTables: "all tables",
+      holdSince: ({ date, by }: { date: string; by: string }) => (by ? `since ${date} by ${by}` : `since ${date}`),
+      moreHolds: "More holds apply.",
+      retentionUnknown: "Cannot be read right now.",
+      toTrashLead: "It then lies in the trash. Finalised records stay until the end of their retention period.",
+      accessLead: "Everyone here sees every table of the base. Access applies to the whole base only.",
+      levels: "What the levels allow",
+      levelRead: "View",
+      levelReadText: "See records, use views, read in the SQL console",
+      levelWrite: "Edit",
+      levelWriteText: "Create, change, finalise and cancel records; own views",
+      levelAdmin: "Manage",
+      levelAdminText: "Set up tables and fields, access, delete the base",
     },
     de: {
       firstLine: "Leg deine erste Base an",
@@ -129,6 +182,24 @@ export const basesMessages = i18n.define({
       recentlyChanged: "Zuletzt geändert",
       codeAccount: "Code",
       machine: "Dienstkonto",
+      // „3 Rechnungen sind noch nicht finalisiert, die älteste seit Fr., 27.11.“: the day ends the sentence with its own dot
+      unfinalised: ({ records, table, noun, since }: { records: number; table: string; noun: string; since: string }) =>
+        records > 1
+          ? `${records} ${table} sind noch nicht finalisiert, die älteste seit ${since}`
+          : noun
+            ? `1 ${noun} ist seit ${since} noch nicht finalisiert.`
+            : `In ${table} ist 1 Eintrag seit ${since} noch nicht finalisiert.`,
+      unfinalisedShort: ({ records, table, noun }: { records: number; table: string; noun: string }) =>
+        records > 1
+          ? `${records} ${table} noch nicht finalisiert.`
+          : noun
+            ? `1 ${noun} noch nicht finalisiert.`
+            : `1 Eintrag in ${table} noch nicht finalisiert.`,
+      look: "Ansehen",
+      toTrash: "In den Papierkorb",
+      withAssistant: ({ name }: { name: string }) => `Seite oder Automation mit ${name}`,
+      assistantHint: ({ name, base }: { name: string; base: string }) =>
+        `${name} schreibt den Code der Base. Er läuft als „Code von ${base}“.`,
       // "Anna hat Datensatz 4 geändert"
       beforeRecord: (_: { op: "insert" | "update" | "delete" }) => "hat",
       afterRecord: ({ op }: { op: "insert" | "update" | "delete" }) => ({ insert: "angelegt", update: "geändert", delete: "gelöscht" })[op],
@@ -149,6 +220,8 @@ export const basesMessages = i18n.define({
       base: "Base",
       nameHint: "Nur wer die Base verwaltet, kann sie umbenennen.",
       saveFailed: "Die Änderungen ließen sich nicht speichern.",
+      changedElsewhere: "Diese Base hat sich geändert. Lade die Seite neu, um zu sehen, was sie jetzt hält und aufbewahrt.",
+      reload: "Neu laden",
       icon: "Symbol",
       color: "Farbe",
       colorName: ({ color }: { color: string }) =>
@@ -180,6 +253,38 @@ export const basesMessages = i18n.define({
       accessFailed: "Der Zugriff ließ sich nicht ändern.",
       onlyManagers: "Nur wer die Base verwaltet, kann ändern, wer Zugriff hat.",
       needsManage: "Dafür musst du die Base verwalten.",
+      baseLead: "So erscheint die Base in der Seitenleiste und im Umschalter.",
+      moreIcons: "Weitere Symbole",
+      iconChoice: ({ icon }: { icon: string }) => `Symbol ${icon}`,
+      storage: "Speicher",
+      storageLead: "Grenze je Base legt der Betrieb fest.",
+      used: "Belegt",
+      usedOf: ({ used, limit }: { used: string; limit: string }) => `${used} von ${limit}`,
+      usedUnknown: "Gerade nicht lesbar.",
+      retention: "Aufbewahrung",
+      retentionLead: "Wie lange Datensätze mindestens bleiben. Grids vernichtet nie von selbst.",
+      periods: "Fristen",
+      periodYears: ({ years }: { years: number }) => (years === 1 ? "1 Jahr" : `${years} Jahre`),
+      periodDays: ({ days }: { days: number }) => (days === 1 ? "1 Tag" : `${days} Tage`),
+      andList: ({ items }: { items: string[] }) => new Intl.ListFormat("de", { type: "conjunction" }).format(items),
+      withoutPeriod: ({ tables }: { tables: number }) => (tables === 1 ? "1 Tabelle ohne Frist" : `${tables} Tabellen ohne Frist`),
+      noPeriods: "Keine Tabelle hat eine Frist.",
+      holds: "Sperren",
+      holdsLead: "Solange eine Sperre gilt, wird nichts vernichtet.",
+      noHolds: "Keine",
+      holdAllTables: "alle Tabellen",
+      holdSince: ({ date, by }: { date: string; by: string }) => (by ? `seit ${date} von ${by}` : `seit ${date}`),
+      moreHolds: "Weitere Sperren gelten.",
+      retentionUnknown: "Gerade nicht lesbar.",
+      toTrashLead: "Sie liegt danach im Papierkorb. Finalisierte Datensätze bleiben bis zum Ende ihrer Aufbewahrungsfrist.",
+      accessLead: "Alle hier sehen jede Tabelle der Base. Rechte gibt es nur für die ganze Base.",
+      levels: "Was die Stufen dürfen",
+      levelRead: "Ansehen",
+      levelReadText: "Datensätze sehen, Ansichten nutzen, in der SQL-Konsole lesen",
+      levelWrite: "Bearbeiten",
+      levelWriteText: "Datensätze anlegen, ändern, finalisieren, stornieren; eigene Ansichten",
+      levelAdmin: "Verwalten",
+      levelAdminText: "Tabellen und Felder einrichten, Zugriff, Base löschen",
     },
   },
 });

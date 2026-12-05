@@ -188,7 +188,8 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  test("a failed list says what failed in words; a search that is not valid offers to clear it", async () => {
+  // One page per test: a whole Mail page boots in about 2 s in WebKit, so two in one test left no room in its 5 s (#5595).
+  test("a failed list says what failed in words and offers to try again", async () => {
     const failed = await open(`${MAIL_V2_PATH}?listError=load_failed`);
     try {
       const notice = failed.locator('[data-k2-part="Notice"][data-tone="bad"]');
@@ -199,6 +200,9 @@ describe("Mail on the v2", () => {
     } finally {
       await failed.close();
     }
+  });
+
+  test("a search that is not valid says so in words and offers to clear it", async () => {
     const invalid = await open(`${MAIL_V2_PATH}?listError=invalid_search&q=from%3A`);
     try {
       const notice = invalid.locator('[data-k2-part="Notice"][data-tone="bad"]');

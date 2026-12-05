@@ -9,7 +9,6 @@ import { FIELD_ICONS } from "../describe";
 import { v2Messages } from "../messages";
 import { type Base, type DryRun, FIELD_TYPE_GROUPS, type Field, type TableConfig } from "../model";
 import { v2Paths } from "../paths";
-import { recordsMessages } from "../records-messages";
 import ConfigHead from "./ConfigHead";
 import FieldEditor from "./FieldEditor";
 import FieldList from "./FieldList";
@@ -17,6 +16,7 @@ import { apiFieldsStore, type FieldsStore } from "./fields-store";
 import SchemaChangeDialog from "./SchemaChangeDialog";
 import { changesOf, draftOf, type FieldChange, type FieldsDraft, fieldsOf, newField, ORDER, retyped } from "./schema-change";
 import VersionsDialog from "./VersionsDialog";
+import { configOnPhone } from "./wide-note";
 
 export type FieldsScreenProps = {
   base: Base;
@@ -26,8 +26,6 @@ export type FieldsScreenProps = {
   /** Where the screen checks and saves a change; the base's API unless the browser harness gives fixtures. */
   store?: FieldsStore;
   liveCursor?: string;
-  /** Rows a formula column's example multiplies, by list and column; none until records come (slice 6b). */
-  examples?: Record<string, [string, string][]>;
 };
 
 type Pending = { changes: FieldChange[]; dryRun: DryRun; resolve: (stored: FieldsDraft | false) => void };
@@ -226,7 +224,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
       <Pane
         label={t().configTitle({ table: config().name })}
         scrollKey="grids-config-felder"
-        wideOnly={recordsMessages.resolve([locale()]).t.configOnDesktop}
+        wideOnly={configOnPhone(locale(), base().id, config().id)}
       >
         <Canvas label={t().configTitle({ table: config().name })}>
           <div class="gv-cfg" data-open={openField() ? "" : undefined}>
@@ -283,7 +281,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                   <FieldEditor
                     field={field()}
                     tables={tables()}
-                    examples={props.examples ?? {}}
+                    examples={config().examples}
                     onChange={update}
                     types={typeEntries}
                     onChangeType={(type) => update(retyped(field(), type, tables()))}

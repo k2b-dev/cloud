@@ -72,16 +72,6 @@
   background: color-mix(in srgb, var(--c) 16%, var(--k2-surface));
 }
 
-/* the base home's "Neu" in its head (bases/BaseHome.tsx): on the v2 phone the Workspace's floating "Neu" takes its place */
-.gv-head-new {
-  display: contents;
-}
-@media not all and (min-width: 768px) {
-  .gv-head-new {
-    display: none;
-  }
-}
-
 /* MOCKUP PORT: cloud-dev/grids-v2-templates-board v5, part 2: what the chosen template makes, in the facts of the
    dialog "Neue Base" (bases/CreateBaseDialog.tsx): its tables, views and rules one after another in a line that
    wraps, a table or view led by its kind's icon in the quiet tone. */

@@ -6,9 +6,11 @@ import "../../_components/ssr-test-plugin";
 const { default: BaseHome } = await import("./BaseHome.island.tsx");
 const { default: BaseSettings } = await import("./BaseSettings.island.tsx");
 const { default: FirstStart } = await import("./FirstStart.island.tsx");
-const { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE } = await import("../_fixtures/bases");
+const { EMPTY_BASE, FIXTURE_NOW, FIXTURE_TIME_ZONE, SWITCHER, WERKSTATT_ACCESS, WERKSTATT_BASE, WERKSTATT_RETENTION, WERKSTATT_STORAGE } =
+  await import("../_fixtures/bases");
 const { templatesFixture } = await import("../_fixtures/templates");
 const home = { bases: SWITCHER, members: 4, now: FIXTURE_NOW, timeZone: FIXTURE_TIME_ZONE };
+const settings = { storage: WERKSTATT_STORAGE, retention: WERKSTATT_RETENTION, now: FIXTURE_NOW, timeZone: FIXTURE_TIME_ZONE };
 const { LocaleProvider } = await import("@k2b/ui");
 
 // The base pages as the server renders them: the first HTML holds the head, the tables or the settings' fields, with
@@ -33,9 +35,12 @@ describe("Grids v2 › bases on the server", () => {
     const html = render(() => createComponent(BaseHome, { base: WERKSTATT_BASE, ...home }));
     expect(html).toContain("<h1>Werkstatt</h1>");
     expect(html).toContain("6 Tabellen · 4 Mitglieder");
-    expect(html.match(/class="gp-open"/g)?.length).toBe(6);
+    expect(html.match(/class="bh-open"/g)?.length).toBe(6);
     expect(html).toContain(`href="/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen"`);
-    for (const group of ["Annahme", "Abrechnung", "Lager und Planung"]) expect(html).toContain(`<b>${group}</b>2`);
+    for (const group of ["Annahme", "Abrechnung", "Lager und Planung"]) expect(html).toContain(`${group}<em>2</em>`);
+    // what waits in the base, in the first HTML, with the way to the drafts
+    expect(html).toContain("3 Rechnungen sind noch nicht finalisiert, die älteste seit Fr., 27.11.<");
+    expect(html).toContain(`href="/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen?state=draft&amp;art=tabelle"`);
     expect(html).toContain("Jonas · vor 12 Min.");
     expect(html).toContain("Code von Werkstatt");
     expect(html).toContain("Zuletzt geändert");
@@ -45,22 +50,62 @@ describe("Grids v2 › bases on the server", () => {
     expect(html).not.toContain('data-k2-part="Loading"');
   });
 
+  test("what waits names one record by its noun, and a table without one by its records, also in English", () => {
+    const one = (recordName?: string) => ({
+      ...WERKSTATT_BASE,
+      tables: WERKSTATT_BASE.tables.map((table) =>
+        table.name === "rechnungen" ? { ...table, recordName, unfinalised: { records: 1, since: "2026-11-27T13:05:00.000Z" } } : table,
+      ),
+    });
+    expect(render(() => createComponent(BaseHome, { base: one("Rechnung"), ...home }))).toContain(
+      "1 Rechnung ist seit Fr., 27.11. noch nicht finalisiert.",
+    );
+    expect(render(() => createComponent(BaseHome, { base: one(undefined), ...home }))).toContain(
+      "In Rechnungen ist 1 Eintrag seit Fr., 27.11. noch nicht finalisiert.",
+    );
+    expect(render(() => createComponent(BaseHome, { base: WERKSTATT_BASE, ...home }), "en")).toContain(
+      "3 Rechnungen are not finalised yet, the oldest since",
+    );
+  });
+
   test("an empty base renders its empty state", () => {
     const html = render(() => createComponent(BaseHome, { base: EMPTY_BASE, ...home }));
     expect(html).toContain("Noch keine Tabelle");
     expect(html).toMatch(/<button[^>]*>(?:(?!<\/button>)[\s\S])*>Tabelle<(?:(?!<\/button>)[\s\S])*<\/button>/);
-    expect(html).not.toContain("gp-tbl");
+    expect(html).not.toContain("<table");
   });
 
   test("the settings render the head of v20 with the grants counted, and the name for who manages", () => {
     const html = render(() =>
-      createComponent(BaseSettings, { base: WERKSTATT_BASE, bases: SWITCHER, tab: "allgemein", entries: WERKSTATT_ACCESS }),
+      createComponent(BaseSettings, { base: WERKSTATT_BASE, bases: SWITCHER, tab: "allgemein", entries: WERKSTATT_ACCESS, ...settings }),
     );
     expect(html).toContain("<h1>Werkstatt</h1>");
     expect(html).toContain('aria-current="page">Allgemein');
     expect(html).toMatch(/Zugriff<em>5<\/em>/);
     expect(html).toContain('value="Werkstatt"');
     expect(html).toContain("Base löschen");
+    // what the server read stands in the first HTML, in the viewer's time zone
+    expect(html).toContain("24 MB von 1 GB");
+    expect(html).toContain("seit 27.11. von Anna Roth");
+    expect(html).toMatch(/aria-pressed="true"[^>]*aria-label="Orange"/);
+  });
+
+  test("a hold of another year says its year; the year is the viewer's, also at its turn", () => {
+    const at = (now: string, since: string) =>
+      render(() =>
+        createComponent(BaseSettings, {
+          base: WERKSTATT_BASE,
+          bases: SWITCHER,
+          tab: "allgemein",
+          entries: WERKSTATT_ACCESS,
+          ...settings,
+          now,
+          retention: { ...WERKSTATT_RETENTION, holds: WERKSTATT_RETENTION.holds.map((hold) => ({ ...hold, since })) },
+        }),
+      );
+    expect(at("2027-01-04T09:00:00.000Z", "2026-11-27T08:15:00.000Z")).toContain("seit 27.11.2026 von Anna Roth");
+    // 23:30 UTC on New Year's Eve is already the new year in Berlin: the same year as a January now, so no year
+    expect(at("2027-01-04T09:00:00.000Z", "2026-12-31T23:30:00.000Z")).toContain("seit 01.01. von Anna Roth");
   });
 
   test("a reader gets no danger zone", () => {
@@ -70,6 +115,7 @@ describe("Grids v2 › bases on the server", () => {
         bases: SWITCHER,
         tab: "allgemein",
         entries: WERKSTATT_ACCESS,
+        ...settings,
       }),
     );
     expect(html).toContain("Nur wer die Base verwaltet, kann sie umbenennen.");

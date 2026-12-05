@@ -11,6 +11,8 @@ import { RecordsApiError, recordsApi } from "../records-api";
 import { recordsMessages } from "../records-messages";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
+import { viewAddress } from "../views/view-address";
+import { kindIcon, type ViewKind, type ViewSummary } from "../views/view-kind";
 import { nameOf, pageQueryOf, type TableListState, tableQuery } from "./query";
 import RecordsTable from "./RecordsTable.port";
 
@@ -27,6 +29,11 @@ export type TableScreenProps = {
   timeZone: string;
   /** The live cursor taken before the server read; without one the page does not follow the base. */
   liveCursor?: string;
+  /**
+   * The saved view the page opened (slice 8): the table's views as tabs, the open one, and its own query, which
+   * "Zurücksetzen" returns to. Without it the table has one tab for all its records.
+   */
+  views?: { tabs: ViewSummary[]; open: string; query: string; calendar: boolean };
 };
 
 /** A page of records with the offset it starts at, so the next page knows where to begin. */
@@ -45,7 +52,7 @@ export default function TableScreen(props: TableScreenProps) {
   const t = () => recordsMessages.resolve([locale()]).t;
   const k = () => viewMessages.resolve([locale()]).t;
   const toast = useToast();
-  const listQuery = createMemo(() => tableQuery(props.base.id, props.table, locale(), props.page.titles));
+  const listQuery = createMemo(() => tableQuery(props.base.id, props.table, locale(), props.page.titles, { search: false }));
   const [state, setState] = createSignal(props.state);
   const [selected, setSelected] = createSignal<ReadonlySet<number>>(new Set());
   const records = queries.createInfinite<TableListState, LoadedPage, number>({
@@ -80,11 +87,16 @@ export default function TableScreen(props: TableScreenProps) {
   });
   const number = (value: number) => value.toLocaleString(locale());
   const tablePath = v2Paths.table(props.base.id, props.table.id);
-  const href = (next: TableListState) => {
-    const text = listQuery().serialize(next).toString();
-    return text ? `${tablePath}?${text}` : tablePath;
-  };
-  const base = () => listQuery().parse(new URLSearchParams()).state;
+  // the kind the open saved view was made with; the table shows it as a table while the address says `art=tabelle`
+  const savedKind = (): ViewKind => props.views?.tabs.find((view) => view.id === props.views?.open)?.kind ?? "table";
+  /** Every link of the page keeps the open view, its own state (`stand=eigen`) and the kind it shows. */
+  const href = (next: TableListState, kind: ViewKind = "table") =>
+    viewAddress(listQuery(), next, { path: tablePath, view: props.views?.open, savedKind: savedKind(), kind });
+  // "Zurücksetzen" returns to the open view's own query, and keeps naming the view
+  const base = (): TableListState =>
+    props.views?.open
+      ? { ...listQuery().parse(props.views.query).state, view: props.views.open }
+      : listQuery().parse(new URLSearchParams()).state;
 
   // the filters, the order and the grouping live in the address (FilterBar and ListOrder write it): a change loads the
   // first page for it
@@ -94,7 +106,15 @@ export default function TableScreen(props: TableScreenProps) {
     setState(next);
   };
   onMount(() => {
-    const back = () => apply(listQuery().parse(new URLSearchParams(location.search)).state);
+    // an address that named only the view now holds its state (`stand=eigen`), so a filter removed later reloads so
+    const open = props.views?.open;
+    const own = new URLSearchParams(location.search);
+    if (open && own.get("stand") !== "eigen") {
+      const held = listQuery().serialize({ ...state(), view: open }, own);
+      held.set("stand", "eigen");
+      history.replaceState(history.state, "", `${tablePath}?${held.toString()}`);
+    }
+    const back = () => apply({ ...listQuery().parse(new URLSearchParams(location.search)).state, ...(open ? { view: open } : {}) });
     window.addEventListener("popstate", back);
     onCleanup(() => window.removeEventListener("popstate", back));
   });
@@ -144,8 +164,25 @@ export default function TableScreen(props: TableScreenProps) {
         head={
           <Bar
             start={
-              // the table's saved views come with slice 8; until then its one view is all records
-              <Tabs label={t().views} items={[{ label: t().all, icon: "table", count: first().total, href: tablePath, current: true }]} />
+              // the table's saved views (slice 8); without one, one tab for all its records
+              <Tabs
+                label={t().views}
+                items={
+                  props.views?.tabs.length
+                    ? props.views.tabs.map((view) => ({
+                        label: view.name,
+                        icon: kindIcon[view.kind],
+                        ...(view.id === props.views?.open
+                          ? { count: first().matching }
+                          : view.count === undefined
+                            ? {}
+                            : { count: view.count }),
+                        href: view.id ? `${tablePath}?view=${view.id}` : tablePath,
+                        current: view.id === props.views?.open,
+                      }))
+                    : [{ label: t().all, icon: "table", count: first().total, href: tablePath, current: true }]
+                }
+              />
             }
             end={
               <>
@@ -204,12 +241,9 @@ export default function TableScreen(props: TableScreenProps) {
                 <Canvas label={k().kindGroup}>
                   <KindSwitch
                     kind="table"
-                    unavailable={["tiles", "calendar"]}
-                    href={(kind) =>
-                      kind === "table"
-                        ? href(state())
-                        : `${href(state())}${href(state()).includes("?") ? "&" : "?"}art=${kind === "tiles" ? "kacheln" : "kalender"}`
-                    }
+                    // tiles always, a calendar once the table chose a begin (Darstellung)
+                    unavailable={props.views ? (props.views.calendar ? [] : ["calendar"]) : ["tiles", "calendar"]}
+                    href={(kind) => href(state(), kind)}
                     labels={{ group: k().kindGroup, table: k().kindTable, tiles: k().kindTiles, calendar: k().kindCalendar }}
                   />
                 </Canvas>

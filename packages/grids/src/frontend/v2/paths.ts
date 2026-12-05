@@ -1,3 +1,5 @@
+import { ART } from "./views/view-address";
+
 /**
  * Where Grids v2 lives while it is built beside the old Grids (bauplan §14: one route base, so the cutover in slice
  * 12 changes one value). Every page of v2 answers 404 while the admin switch `grids.v2_preview` is off.
@@ -31,11 +33,15 @@ export const v2Paths = {
   settings: (base: string, tab: BaseSettingsTab = "allgemein") =>
     `${GRIDS_V2_BASE}/${base}/einstellungen${tab === "allgemein" ? "" : `/${tab}`}`,
   table: (base: string, table: string) => `${GRIDS_V2_BASE}/${base}/${table}`,
+  /** A table's records not finalised yet, as a table whatever kind its first view has: a calendar would show only one week. */
+  drafts: (base: string, table: string) => `${GRIDS_V2_BASE}/${base}/${table}?state=draft&art=${ART.table}`,
   record: (base: string, table: string, record: string) => `${GRIDS_V2_BASE}/${base}/${table}/${record}`,
   /** A table's configuration; the fields tab may name the field whose editor is open. */
   config: (base: string, table: string, tab: ConfigTab = "felder", field?: string) =>
     `${GRIDS_V2_BASE}/${base}/${table}/konfiguration${tab === "felder" ? "" : `/${tab}`}${field ? `?field=${encodeURIComponent(field)}` : ""}`,
   page: (base: string, page: string) => `${GRIDS_V2_BASE}/${base}/seiten/${page}`,
+  /** A base's SQL console; `saved` opens one of the person's saved queries. */
+  sql: (base: string, saved?: string) => `${GRIDS_V2_BASE}/${base}/-/sql${saved ? `?q=${saved}` : ""}`,
 };
 
 /** Grids' own colour (`appearance.accent` in `src/config.ts`): the marks of its tables in the sidebar. */

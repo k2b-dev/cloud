@@ -23,6 +23,7 @@ const controlMessages = i18n.define({
       noImage: "No image",
       imageFailed: "The image could not be read. Choose another one.",
       pickColor: "Pick a colour",
+      noColor: "No colour",
       colorArea: "Saturation and brightness",
       hue: "Hue",
       colorCode: "Colour code",
@@ -46,6 +47,7 @@ const controlMessages = i18n.define({
       imageChosen: "Image chosen",
       stars: ({ value, max }: { value: string; max: number }) => `${value} of ${max} stars`,
       listFailed: "The list could not be loaded. Press again to try once more.",
+      clearText: "Clear",
     },
     de: {
       amountIncoming: "eingehend",
@@ -65,6 +67,7 @@ const controlMessages = i18n.define({
       noImage: "Kein Bild",
       imageFailed: "Das Bild ließ sich nicht lesen. Wähle ein anderes.",
       pickColor: "Farbe wählen",
+      noColor: "Keine Farbe",
       colorArea: "Sättigung und Helligkeit",
       hue: "Farbton",
       colorCode: "Farbcode",
@@ -87,6 +90,7 @@ const controlMessages = i18n.define({
       imageChosen: "Bild gewählt",
       stars: ({ value, max }: { value: string; max: number }) => `${value} von ${max} Sternen`,
       listFailed: "Die Liste konnte nicht geladen werden. Drück noch einmal, um es erneut zu versuchen.",
+      clearText: "Leeren",
     },
   },
 });
