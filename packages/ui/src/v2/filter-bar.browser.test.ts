@@ -134,7 +134,15 @@ test("from 768 px the bar wraps between whole statements; “+ Filter” and “
         expect(add.y > last.y + 1 || add.x > last.x).toBe(true);
         // each further line is 34 px: 28 for the control, 6 between
         const lines = rows.size;
-        expect(Math.round(bar.height)).toBe(heights.bar + (lines - 1) * 34 + 1);
+        // set beside its StatusRow above a table, the statements leave their line to the table head and the status
+        // row above them keeps its own (`data-pair="set"`)
+        expect(Math.round(bar.height)).toBe(heights.bar + (lines - 1) * 34);
+        expect(await page.locator(".k2-fbar").evaluate((node) => getComputedStyle(node).borderBottomWidth)).toBe("0px");
+        expect(
+          await page
+            .locator('[data-slot="status"][data-pair="set"] > [data-status-row]')
+            .evaluate((node) => getComputedStyle(node).borderBottomWidth),
+        ).toBe("1px");
         // "Ansicht ▾" stays at the end of the first line
         const view = await box(page, ".k2-fbar-end");
         expect(Math.round(view.y)).toBe(Math.round(bar.y + 6));
