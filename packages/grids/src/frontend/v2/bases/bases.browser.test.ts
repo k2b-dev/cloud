@@ -594,7 +594,10 @@ describe("Grids v2 › bases", () => {
       expect(posts).toHaveLength(1);
       release();
       await dialog.getByText("Die Base ließ sich nicht anlegen.").waitFor();
-      expect(await dialog.isVisible()).toBe(true);
+      // the failure stands above the buttons, not at the name (mockup v5)
+      expect(await dialog.getByRole("alert").innerText()).toContain("Die Base ließ sich nicht anlegen.");
+      await shoot(tab, "bases-new-failed-light-1440");
+      await dialog.waitFor({ state: "visible" });
       expect(await dialog.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt");
       await create.click();
       await tab.waitForURL(`${origin}${EMPTY}`);

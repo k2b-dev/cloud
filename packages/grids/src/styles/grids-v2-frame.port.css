@@ -72,28 +72,3 @@
   background: color-mix(in srgb, var(--c) 16%, var(--k2-surface));
 }
 
-/* MOCKUP PORT: cloud-dev/grids-v2-templates-board v5, part 2: what the chosen template makes, in the facts of the
-   dialog "Neue Base" (bases/CreateBaseDialog.tsx): its tables, views and rules one after another in a line that
-   wraps, a table or view led by its kind's icon in the quiet tone. */
-.gv-made {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-}
-.gv-made > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-/* rules are sentences: each on a line of its own */
-.gv-made[data-lines] {
-  flex-direction: column;
-}
-.gv-made[data-lines] > span {
-  display: block;
-}
-.gv-made-i {
-  display: inline-flex;
-  font-size: 14px;
-  color: var(--k2-subtle);
-}

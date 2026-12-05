@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { launchBrowser, launchHookMs, pageErrors } from "../../test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 
 // A `<form>` directly in a dialog's body lays out its fields as the body does, through the shared rules that list the
@@ -60,6 +60,7 @@ test("a setting in a section keeps 8 px above and below, a check without words n
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body class="k2-ui">${section}<div class="k2-dialog-body" data-form><form>${field}</form></div></body></html>`,
     );
+    await settled(page);
     const styles = await page.evaluate(() => {
       const style = (selector: string) => getComputedStyle(document.querySelector(selector) as Element);
       return {

@@ -1,4 +1,4 @@
-import { Button, Check, Choice, Dialog, Facts, Field, Icon, Input, useLocale, usePhone } from "@k2b/ui/v2";
+import { Button, Check, Choice, Dialog, Facts, Field, Icon, Inline, Input, Notice, useLocale, usePhone } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, Show } from "solid-js";
 import { AVAILABLE_TEMPLATE_IDS, type TemplateSummary } from "../../../v2/templates/summaries";
 import { v2Paths } from "../paths";
@@ -27,14 +27,18 @@ export default function CreateBaseDialog(props: {
   const [name, setName] = createSignal("");
   const [chosen, setChosen] = createSignal(props.template ?? BLANK);
   const [examples, setExamples] = createSignal(true);
+  // a missing name stands at its field; a create that failed stands above the buttons (mockup v5)
   const [error, setError] = createSignal<string>();
+  const [failed, setFailed] = createSignal<string>();
   const [saving, setSaving] = createSignal(false);
   // a card of the first start opens the dialog with its template
   createEffect(
     on(
       () => [props.open, props.template] as const,
       ([open, template]) => {
-        if (open) setChosen(template ?? BLANK);
+        if (!open) return;
+        setChosen(template ?? BLANK);
+        setFailed(undefined);
       },
     ),
   );
@@ -51,9 +55,10 @@ export default function CreateBaseDialog(props: {
     const picked = template();
     // the server offers only templates it has; one it does not have fails as the server would answer it (400)
     const offered = picked && AVAILABLE_TEMPLATE_IDS.find((id) => id === picked.id);
-    if (picked && !offered) return setError(t().createFailed);
+    if (picked && !offered) return setFailed(t().createFailed);
     setSaving(true);
     setError(undefined);
+    setFailed(undefined);
     try {
       const base = await basesApi.create(
         name().trim(),
@@ -62,7 +67,7 @@ export default function CreateBaseDialog(props: {
       );
       location.assign(v2Paths.base(base.id));
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().createFailed);
+      setFailed(failure instanceof Error ? failure.message : t().createFailed);
       setSaving(false);
     }
   };
@@ -89,16 +94,19 @@ export default function CreateBaseDialog(props: {
           void create();
         }}
       >
-        <Field label={t().name} error={error()} required>
-          <Input
-            value={name()}
-            maxLength={200}
-            onInput={(text) => {
-              setName(text);
-              setError(undefined);
-            }}
-          />
-        </Field>
+        {/* the name with its label beside it, the choice of template under them across the dialog (mockup v5) */}
+        <Field.Beside>
+          <Field label={t().name} error={error()} required>
+            <Input
+              value={name()}
+              maxLength={200}
+              onInput={(text) => {
+                setName(text);
+                setError(undefined);
+              }}
+            />
+          </Field>
+        </Field.Beside>
         <Field label={t().template}>
           <Choice
             name="template"
@@ -149,6 +157,7 @@ export default function CreateBaseDialog(props: {
             </>
           )}
         </Show>
+        <Show when={failed()}>{(words) => <Notice tone="bad">{words()}</Notice>}</Show>
       </form>
     </Dialog>
   );
@@ -159,20 +168,16 @@ export default function CreateBaseDialog(props: {
  * sets each on a line of its own, for rules, which are sentences.
  */
 const Made = (props: { items: readonly { name: string; icon?: string }[]; lines?: boolean }) => (
-  <span class="gv-made" data-lines={props.lines ? "" : undefined}>
-    <For each={props.items}>
-      {(made) => (
-        <span>
-          <Show when={made.icon}>
-            {(icon) => (
-              <span class="gv-made-i">
-                <Icon name={icon()} />
-              </span>
-            )}
-          </Show>
-          {made.name}
-        </span>
-      )}
-    </For>
-  </span>
+  <Show when={!props.lines} fallback={<For each={props.items}>{(made) => <div>{made.name}</div>}</For>}>
+    <Inline wrap>
+      <For each={props.items}>
+        {(made) => (
+          <Inline>
+            <Show when={made.icon}>{(icon) => <Icon name={icon()} tone="subtle" />}</Show>
+            {made.name}
+          </Inline>
+        )}
+      </For>
+    </Inline>
+  </Show>
 );
