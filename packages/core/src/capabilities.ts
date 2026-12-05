@@ -33,6 +33,7 @@ import {
   CloudResourceRefSchema,
   type CloudResourceView,
   capabilityPage,
+  codeOwnerAccount,
   codeOwnerPages,
   defineCapabilities,
   geoContract,
@@ -64,6 +65,7 @@ import { readCodeDetails } from "./code/database";
 import { cancelCodeEventCatchup, readCodeEventCatchup, resumeCodeEventCatchup, startCodeEventCatchup } from "./code/event-catchup";
 import { listCodeRunsWithEvents, replayCodeEventDelivery } from "./code/events";
 import { generatedFileQueries } from "./code/files/capabilities";
+import { readCodeOwnerAccount } from "./code/owner-account";
 import { readCodeOwnerPages } from "./code/owner-pages";
 import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, updateCodePolicy } from "./code/policy";
 import { CODE_POLICY_ROWS, codePolicyContracts } from "./code/policy-contracts";
@@ -785,9 +787,17 @@ export const aiCapabilities = defineCapabilities({
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => readCodeAttention(input, ctx)),
     },
+    "code.owner.account": {
+      title: "Read an owner's Code account",
+      description: "Resolve one resource's Code account with live owner Manage. The target application checks its own grants separately.",
+      ...codeOwnerAccount,
+      openWorld: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => readCodeOwnerAccount(input, ctx)),
+    },
     "code.owner.pages": {
       title: "List an owner's Code pages",
-      description: "Read bounded member-page navigation for one resource's active Code with the caller's current Code rights.",
+      description:
+        "Read bounded member-page navigation (titles and paths) for one resource's active Code when the caller may read the resource.",
       ...codeOwnerPages,
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => readCodeOwnerPages(input, ctx)),

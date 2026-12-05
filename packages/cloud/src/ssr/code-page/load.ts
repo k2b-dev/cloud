@@ -112,8 +112,31 @@ const requestAuthority = (c: Context) => {
   }
 };
 
-const readTab = (value: string | null): CodePageTab =>
-  value === "runs" || value === "versions" || value === "secrets" || value === "code" ? value : "overview";
+const PLATFORM_TABS: readonly CodePageTab[] = ["overview", "runs", "routes", "code", "rights", "versions", "secrets"];
+const readTab = (value: string | null): CodePageTab => PLATFORM_TABS.find((tab) => tab === value) ?? "overview";
+/** An app's own tab of the project view: a short slug that names no platform tab. */
+const readHostTab = (value: string | null): string | null =>
+  value && /^[a-z][a-z0-9-]{0,31}$/.test(value) && !PLATFORM_TABS.some((tab) => tab === value) ? value : null;
+
+/** The window of the head's "failures" fact. */
+const FAILURE_DAYS = 7;
+/**
+ * Failed runs of the last seven days from the loaded runs (newest first). The count is exact only when the loaded
+ * runs reach back past the window: all runs fit in one page, or the oldest loaded run is older. Otherwise unknown.
+ * waits for C1: Core counts them per Code in one grouped statement; this guess then goes.
+ */
+export const recentFailures = (
+  runs: readonly { id: string; state: string; createdAt: string }[] | null,
+  more: boolean,
+  now: Date,
+): CodePageReady["failures"] => {
+  if (!runs) return null;
+  const since = now.getTime() - FAILURE_DAYS * 86_400_000;
+  const oldest = runs.at(-1);
+  if (more && (!oldest || Date.parse(oldest.createdAt) >= since)) return null;
+  const failed = runs.filter((run) => run.state === "failed" && Date.parse(run.createdAt) >= since);
+  return { count: failed.length, latest: failed[0] ? { id: failed[0].id, createdAt: failed[0].createdAt } : null };
+};
 const readRunFilter = (value: string | null): CodeRunFilter => (value === "failed" || value === "skipped" ? value : "all");
 
 /** The local calendar day of an instant in a time zone, as `YYYY-MM-DD`. */
@@ -262,6 +285,7 @@ const capabilityTitle = async (capability: string, catalog: ReturnType<typeof ca
 const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: string) => {
   let text = "";
   let pages: z.infer<typeof VersionReadSchema>["pages"] = null;
+  let fileCount: number | null = null;
   let offset: number | null = 0;
   for (let chunk = 0; offset !== null && chunk < MANIFEST_CHUNKS; chunk++) {
     const from: number = offset;
@@ -271,13 +295,16 @@ const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: s
     );
     const content: { text: string; nextOffset: number | null } | null = read.ok ? read.data.data.content : null;
     if (!content) return null;
-    if (chunk === 0 && read.ok) pages = read.data.data.pages ?? null;
+    if (chunk === 0 && read.ok) {
+      pages = read.data.data.pages ?? null;
+      fileCount = read.data.data.version.files?.length ?? null;
+    }
     text += content.text;
     offset = content.nextOffset;
   }
   if (offset !== null) return null;
   try {
-    return { ...ManifestSchema.parse(JSON.parse(text)), pages: pages?.versionId === versionId ? pages : null };
+    return { ...ManifestSchema.parse(JSON.parse(text)), pages: pages?.versionId === versionId ? pages : null, fileCount };
   } catch {
     return null;
   }
@@ -657,7 +684,7 @@ const loadReady = async (
   const diff: CodePageDiff | null = selectedVersion
     ? { version: selectedVersion, comparison: null, staleComparison: false, internet: null, files: [], permissions: [] }
     : null;
-  const secrets = tab === "secrets" && code.permission === "editor" ? await loadSecrets() : null;
+  const secrets = (tab === "secrets" || tab === "rights") && code.permission === "editor" ? await loadSecrets() : null;
 
   // The Code in words: Core's read models carry every sentence the page shows about versions, runs and effects.
   const proposalReceipt =
@@ -831,6 +858,8 @@ const loadReady = async (
     versionSelected: tab === "versions" && Boolean(versionParam && uuid.safeParse(versionParam).success),
     sourceTab: tab === "code" ? sourceTab : null,
     runDays: tab === "runs" ? runDays : undefined,
+    fileCount: activeManifest?.fileCount ?? null,
+    failures: recentFailures(runs, Boolean(runsResult.ok && runsResult.data.data.nextCursor), new Date()),
     recentReaders,
     ...(chatBinding === undefined ? {} : { chatBinding }),
   };
@@ -878,6 +907,7 @@ export const loadCodePage = async (c: Context, options: LoadCodePageOptions): Pr
     owner,
     href: options.href,
     tab,
+    hostTab: readHostTab(url.searchParams.get("tab")),
     canManageOwner: options.canManageOwner,
     activation,
     editor: editorPanel ? { provider: editorPanel.id, label: editorPanel.label, icon: editorPanel.icon } : null,
@@ -920,8 +950,8 @@ export const loadCodePage = async (c: Context, options: LoadCodePageOptions): Pr
   try {
     // Like directory search: members see other people's names, guests only their own.
     const viewer = { id: user?.id ?? null, directory: Boolean(user?.roles.includes("user")) };
-    // Secrets and the code are for editors; anyone else following such a link lands on the overview.
-    const shown = (tab === "secrets" || tab === "code") && code.permission !== "editor" ? "overview" : tab;
+    // Secrets, rights and the code are for editors; anyone else following such a link lands on the overview.
+    const shown = (tab === "secrets" || tab === "rights" || tab === "code") && code.permission !== "editor" ? "overview" : tab;
     return {
       ...base,
       tab: shown,
