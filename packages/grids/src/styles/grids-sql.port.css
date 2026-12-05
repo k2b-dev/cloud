@@ -66,6 +66,11 @@
 .sq-bar .qname.draft > :first-child {
   color: var(--k2-n400);
 }
+.qname-star {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
 .qname-text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -447,22 +452,24 @@
   color: var(--k2-text-2);
   font-size: 13px;
 }
-/* the mockup's marks of 40 px (nothing run) and 32 px (nothing saved); the place sets a mark's size */
-.sq-big > [data-k2-part="Mark"],
-.sq-mid > [data-k2-part="Mark"] {
+/* the mockup's marks of 40 px (nothing run, Grids green) and 32 px (nothing saved, star amber), drawn here */
+.sq-big,
+.sq-mid {
+  display: grid;
+  place-items: center;
   width: 40px;
   height: 40px;
   border-radius: 10px;
+  color: #008f4c;
+  background: color-mix(in srgb, #008f4c 12%, var(--k2-surface));
+  font-size: 22px;
 }
-.sq-mid > [data-k2-part="Mark"] {
+.sq-mid {
   width: 32px;
   height: 32px;
   border-radius: 8px;
-}
-.sq-big > [data-k2-part="Mark"] > :first-child {
-  font-size: 22px;
-}
-.sq-mid > [data-k2-part="Mark"] > :first-child {
+  color: #d97706;
+  background: color-mix(in srgb, #d97706 12%, var(--k2-surface));
   font-size: 18px;
 }
 .sq-empty h4 {
@@ -480,6 +487,34 @@
   height: 10px;
   border-radius: 5px;
   background: var(--k2-n100);
+}
+/* the empty result sketches four rows of different lengths, as drawn */
+.sq-skel .r1 td:nth-child(2) span {
+  width: 96px;
+}
+.sq-skel .r1 td:nth-child(3) span {
+  width: 120px;
+}
+.sq-skel .r2 td:nth-child(2) span {
+  width: 80px;
+}
+.sq-skel .r2 td:nth-child(3) span {
+  width: 104px;
+}
+.sq-skel .r3 td:nth-child(2) span {
+  width: 110px;
+}
+.sq-skel .r3 td:nth-child(3) span {
+  width: 134px;
+}
+.sq-skel .r4 td:nth-child(2) span {
+  width: 72px;
+}
+.sq-skel .r4 td:nth-child(3) span {
+  width: 96px;
+}
+.sq-skel td.num span {
+  width: 48px;
 }
 .sq-running {
   display: flex;
@@ -523,10 +558,6 @@
   margin-bottom: 8px;
 }
 /* the side's three tabs stand as close as in the mockup (18px), so they keep one row in the narrow side */
-.sq .sq-seg [data-k2-part="Tabs"],
-.sq .sq-seg [data-k2-part="Tabs"] > div {
-  gap: 18px;
-}
 .sq-find {
   margin: 0 12px 6px;
 }
@@ -763,26 +794,8 @@
   margin-top: 12px;
 }
 
-/* the assistant's button carries its tint (mockup .btn.ai); the run button's shortcut is quiet ink, no caps */
-.sq .sq-ai > [data-k2-part="Button"] {
-  color: var(--k2-ai);
-  background: var(--k2-ai-tint);
-  border-color: color-mix(in srgb, var(--k2-ai) 28%, var(--k2-surface));
-}
-.sq .sq-ai > [data-k2-part="Button"]:hover {
-  background: color-mix(in srgb, var(--k2-ai) 8%, var(--k2-ai-tint));
-}
 .sq .sq-keys {
   margin-left: 6px;
-}
-.sq .sq-keys [data-k2-part="Kbd"] kbd {
-  min-width: 0;
-  height: auto;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: 400 11px/1 var(--k2-font-mono);
 }
 
 /* ── under 1180 px: a narrower side, and the assistant's button keeps only its sign (its name stays for a reader) ── */
@@ -794,10 +807,6 @@
     padding: 6px 14px 0;
   }
   /* the three tabs keep their row (mockup gap 14px), and a table's two names their room */
-  .sq .sq-seg [data-k2-part="Tabs"],
-  .sq .sq-seg [data-k2-part="Tabs"] > div {
-    gap: 14px;
-  }
   .sq-tree .tb {
     padding: 0 12px 0 8px;
   }
@@ -811,10 +820,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .sq .sq-ai > [data-k2-part="Button"] {
-    gap: 0;
-    padding: 0 9px;
   }
 }
 

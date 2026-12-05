@@ -1,4 +1,4 @@
-import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, getDateConfig, getLocale, getUserBackedActor } from "@k2b/cloud/server";
 import { getDisplayRuntimeContext, Layout, visiblePanelProviders } from "@k2b/cloud/ssr";
 import { z } from "zod";
 import { ssr } from "../../../config";
@@ -32,7 +32,7 @@ export default ssr<AuthContext>(async (c) => {
   const runList = runs.ok ? runs.data : listOf<SqlRun>([]);
   const asked = z.string().uuid().safeParse(c.req.query("q"));
   const open = asked.success ? savedList.items.find((item) => item.id === asked.data) : undefined;
-  const user = c.get("user");
+  const user = getUserBackedActor(c) ?? undefined;
   const assistant = user
     ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
     : undefined;

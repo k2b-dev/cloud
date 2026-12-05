@@ -144,7 +144,7 @@ describe("Grids v2 SQL console", () => {
       await editor(tab).fill(REVENUE_BY_CUSTOMER);
       await editor(tab).press("ControlOrMeta+Enter");
       const alert = tab.locator(".sq-err");
-      await expect(alert.innerText()).resolves.toContain("Zeile 3, Zeichen 27: Die Tabelle „kunde“ gibt es nicht.");
+      expect(await alert.innerText()).toContain("Zeile 3, Zeichen 27: Die Tabelle „kunde“ gibt es nicht.");
       expect(await tab.locator(".sq-ed .sq-row.err").getAttribute("data-n")).toBe("3");
       expect(await tab.locator(".sq-ed .squig").innerText()).toBe("kunde");
       await shoot(tab, "sql-error-1440");
@@ -206,7 +206,7 @@ describe("Grids v2 SQL console", () => {
       await name.fill("Umsatz je Monat");
       await tab.getByRole("button", { name: "Merken", exact: true }).last().click();
       const saved = tab.locator(".sq-side .h.sv").first();
-      await expect(saved.innerText()).resolves.toContain("Umsatz je Monat");
+      expect(await saved.innerText()).toContain("Umsatz je Monat");
       expect(await saved.innerText()).toContain("gerade gemerkt");
       expect(new URL(tab.url()).searchParams.get("q")).toBe("9c7e1f20-3a4b-4c5d-8e6f-000000000099");
       await shoot(tab, "sql-saved-1440");

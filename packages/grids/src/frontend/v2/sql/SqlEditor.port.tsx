@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Icon } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { positionOf, type SqlToken, tokenize } from "../../../v2/sql-text";
@@ -163,6 +164,8 @@ export default function SqlEditor(props: SqlEditorProps) {
   };
 
   const keys: JSX.EventHandler<HTMLTextAreaElement, KeyboardEvent> = (event) => {
+    // the Enter that confirms an input method's characters is no key of the editor
+    if (isComposingKey(event)) return;
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       setChoices(null);
@@ -214,7 +217,7 @@ export default function SqlEditor(props: SqlEditorProps) {
   };
 
   return (
-    <div class="sq-ed" classList={{ focus: focused() }}>
+    <div class="sq-ed" classList={{ focus: focused() }} data-port="">
       <span class="sq-probe" ref={probe} aria-hidden="true">
         0000000000
       </span>

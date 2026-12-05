@@ -162,7 +162,7 @@ export const sqlMessages = i18n.define({
       historyText: "Only you see them. A click loads the query into the editor without running it.",
       historyEmpty: "No runs yet.",
       loadMore: "Load more",
-      moreFailed: "The list could not be loaded. Try again.",
+      moreFailed: "The list could not be loaded.",
       runRows: ({ rows, ms, cut }: { rows: number; ms: number; cut: "bytes" | "time" | null }) =>
         cut === "bytes"
           ? `${rowsEn(rows)} · cut at 1 MB`
@@ -171,7 +171,7 @@ export const sqlMessages = i18n.define({
             : `${rowsEn(rows)} · ${ms} ms`,
       runError: ({ line }: { line?: number }) => (line ? `Error in line ${line}` : "Error"),
       saveFailed: "The query could not be saved. Try again.",
-      full: "You keep at most 100 saved queries in a base. Delete one first.",
+      full: "You already keep 100 saved queries in this base.",
     },
     de: {
       title: "SQL-Konsole",
@@ -245,7 +245,7 @@ export const sqlMessages = i18n.define({
       historyText: "Nur du siehst sie. Ein Klick lädt die Abfrage in den Editor, ohne sie auszuführen.",
       historyEmpty: "Noch keine Läufe.",
       loadMore: "Weitere laden",
-      moreFailed: "Die Liste ließ sich nicht laden. Versuch es noch einmal.",
+      moreFailed: "Die Liste ließ sich nicht laden.",
       runRows: ({ rows, ms, cut }: { rows: number; ms: number; cut: "bytes" | "time" | null }) =>
         cut === "bytes"
           ? `${rowsDe(rows)} · bei 1 MB abgeschnitten`
@@ -254,7 +254,7 @@ export const sqlMessages = i18n.define({
             : `${rowsDe(rows)} · ${ms} ms`,
       runError: ({ line }: { line?: number }) => (line ? `Fehler in Zeile ${line}` : "Fehler"),
       saveFailed: "Die Abfrage ließ sich nicht merken. Versuch es noch einmal.",
-      full: "Du merkst dir höchstens 100 Abfragen in einer Base. Lösch zuerst eine.",
+      full: "Du hast in dieser Base schon 100 Abfragen gemerkt.",
     },
   },
 });
