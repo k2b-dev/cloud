@@ -34,10 +34,14 @@ whole reference when it contains spaces. These are resource owners;
 `--app <id>` still selects an application owner.
 
 The lookup includes only resources you currently manage. A missing match
-fails; an ambiguous match lists authorized candidates with their types and
-IDs. Retry with `--owner-type` and `--owner-id` to select one explicitly.
+fails; an ambiguous match lists authorized candidates with their types, IDs
+and commands such as `cld code init grids/<base-id>`. Retry with the matching
+ID command, or use `--owner-type` and `--owner-id` to select one explicitly.
 An incomplete answer never counts as a unique match. Applications without
 lookup support require those explicit flags.
+
+The Grids Automationen empty state uses the base's ID in its command when
+another base in the reader's visible base list has the same name, ignoring case.
 
 For a short reference, `--title` defaults to “Code of <owner title>” in the CLI
 language, limited to 200 characters. Other forms still require `--title`.
