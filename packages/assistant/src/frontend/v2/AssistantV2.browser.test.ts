@@ -2375,6 +2375,42 @@ describe("Assistant on v2", () => {
       }
     }, 60_000);
 
+  for (const view of [phone, wide])
+    test(`${view.name}: an automation's trigger stands on one line beside its name, cut with its full words when too long`, async () => {
+      // A Code with ten automations whose triggers are long sentences ("Wenn im Space Logistik eine Aufgabe fällig wird").
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?state=long", { open: false });
+      try {
+        const table = page.locator("table.cp-ta");
+        await table.waitFor();
+        await settled(page);
+        const automations = await table.evaluate((node) => ({
+          columns: [...node.querySelectorAll("thead th")].map((head) => Math.round(head.getBoundingClientRect().width)),
+          triggers: [...node.querySelectorAll<HTMLElement>("tbody td.cp-trig")]
+            .filter((cell) => cell.getClientRects().length > 0)
+            .map((cell) => {
+              // the lines of the words themselves, not the boxes around them
+              const words = cell.querySelector<HTMLElement>("[title]");
+              const range = document.createRange();
+              range.selectNodeContents(words ?? cell);
+              const tops = [...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top));
+              return { text: cell.textContent, lines: new Set(tops).size, title: words?.title ?? null };
+            }),
+        }));
+        await shoot(page, `${view.name}-code-automations`);
+        if (view.width >= 1440) {
+          // One line each, the full words as the cut text's title; the name keeps the widest column.
+          expect(automations.triggers.length).toBeGreaterThan(0);
+          for (const trigger of automations.triggers) expect(trigger).toEqual({ text: trigger.text, lines: 1, title: trigger.text });
+          expect(automations.columns[0]).toBe(Math.max(...automations.columns));
+        } else expect(automations.triggers).toEqual([]);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   for (const view of [phone, narrow, wide, large])
     for (const tab of ["overview", "runs", "code", "versions", "routes"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {

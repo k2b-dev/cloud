@@ -997,15 +997,18 @@ a.cp-sbtn {
   font-size: 12.5px;
   color: var(--k2-n950);
 }
-.cp-ta {
-  table-layout: fixed;
-}
+/* Automations, widths by what each column needs: the name takes the rest of the row and may wrap; the trigger stays on
+   one line up to the length of a readable trigger and ends in "…" beyond it (its full words in its title); the last and
+   the next run keep the width of their words. */
 .cp-ta .cp-w {
-  width: 40%;
-}
-.cp-ta td {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.cp-ta .cp-trig > span {
+  display: block;
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cp-rowact {
   display: inline-flex;
@@ -1104,8 +1107,14 @@ a.cp-sbtn {
   .cp-tb td {
     white-space: normal;
   }
+  .cp-ta {
+    table-layout: fixed;
+  }
   .cp-ta .cp-w {
     width: 70%;
+  }
+  .cp-ta td {
+    overflow-wrap: anywhere;
   }
   .cp-og {
     display: none;
