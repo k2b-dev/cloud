@@ -1752,8 +1752,8 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
 };
 
 /**
- * Accept the current search schema and the earlier versions before `group`, metadata `format`, and result
- * `context`/`status`. Project each historical shape without newer fields, preserving the app's original hashes.
+ * Accept the current search schema and the earlier versions before per-row `tag`, `group`, metadata `format`, and
+ * result `context`/`status`. Project each historical shape without newer fields, preserving the app's original hashes.
  * Results still parse, because the newer fields are optional.
  */
 let searchInputHashes: string[] | undefined;
@@ -1768,8 +1768,9 @@ const universalSearchInputHashes = () => {
 let searchDataHashes: string[] | undefined;
 const universalSearchDataHashes = () => {
   if (searchDataHashes) return searchDataHashes;
+  const withoutTag = CloudResourceViewSchema.omit({ tag: true });
   // the shapes before result Actions (`actions`) and places (`location`) came
-  const withoutActions = CloudResourceViewSchema.omit({ actions: true, location: true });
+  const withoutActions = withoutTag.omit({ actions: true, location: true });
   const withoutGroup = withoutActions.omit({ group: true });
   const untypedMetadata = withoutGroup.extend({
     metadata: z
@@ -1780,6 +1781,7 @@ const universalSearchDataHashes = () => {
   });
   searchDataHashes = [
     UniversalSearchDataSchema,
+    z.array(withoutTag).max(100),
     z.array(withoutActions).max(100),
     z.array(withoutGroup).max(100),
     z.array(untypedMetadata).max(100),

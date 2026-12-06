@@ -2,8 +2,10 @@ import { Database } from "bun:sqlite";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { GridsBase, importBase } from "./base";
 import { anna, ben, frozenClock } from "./engine.test-fixture";
-import { FILE_CHUNK, FILE_STAGING_IDLE_MS, fileHashSql, invalidFileNameSql, parseFileRef } from "./files";
+import { FILE_CHUNK, FILE_REFERENCE_GROUP, FILE_STAGING_IDLE_MS, fileHashSql, fileTables, invalidFileNameSql, parseFileRef } from "./files";
+import { MemoryHost } from "./memory-store";
 import type { BaseSchema } from "./model";
+import { TABLE_FIELDS_MAX } from "./schema";
 import { applySchema, retire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
@@ -103,6 +105,72 @@ export function filesSuite(host: Host) {
           ),
         ).toBe("file_immutable");
       }
+    });
+
+    test("file collection fits the store limits at the maximum file-field width and without file fields", async () => {
+      // Valid table j and field value must not shadow the collector's outer JSON row.
+      for (const width of [0, TABLE_FIELDS_MAX]) {
+        const fixture = await GridsBase.create(
+          new MemoryHost(),
+          "wide_files",
+          {
+            version: 1,
+            tables: [
+              {
+                name: "j",
+                label: "Documents",
+                rules: {},
+                fields: width
+                  ? Array.from({ length: width }, (_, i) => ({ name: i === 0 ? "value" : `scan_${i}`, type: "file" as const }))
+                  : [{ name: "title", type: "text" }],
+              },
+            ],
+          },
+          frozenClock(),
+        );
+        const unused = await upload(fixture, new Uint8Array([1]));
+        const live = [];
+        for (let i = 0; i < Math.ceil(width / FILE_REFERENCE_GROUP); i++) live.push(await upload(fixture, new Uint8Array([i + 2])));
+        if (live.length)
+          await fixture.insert(
+            anna,
+            "j",
+            Object.fromEntries(live.map((file, i) => [`scan_${Math.min(width - 1, (i + 1) * FILE_REFERENCE_GROUP - 1)}`, file.ref])),
+          );
+        // A current reference must protect the file even without retained audit references (an older file).
+        const image = Database.deserialize(await fixture.store.exportFile());
+        image.exec("DROP TRIGGER grids_file_audit_refs_no_delete");
+        image.exec("DELETE FROM grids_file_audit_refs");
+        image.exec(fileTables.find((sql) => sql.startsWith("CREATE TRIGGER grids_file_audit_refs_no_delete "))!);
+        const file = new Uint8Array(image.serialize());
+        image.close();
+        const base = await GridsBase.open(await host.importFile(`files${n++}`, file), frozenClock());
+        expect((await base.collectUnusedFiles(anna, cleanup)).removed).toBe(1);
+        expect(await base.readFile(unused.sha256)).toBeNull();
+        for (const file of live) expect(await base.readFile(file.sha256)).not.toBeNull();
+        expect(await base.store.query("SELECT key FROM grids_meta WHERE key IN ('file_collection', 'file_maintenance')")).toEqual([]);
+      }
+    }, 60_000);
+
+    test("file collection rolls back its scratch page and removals when storage refuses deletion", async () => {
+      const base = await fresh();
+      const file = await upload(base);
+      await base.store.transaction([
+        {
+          sql: "CREATE TRIGGER collection_refusal BEFORE DELETE ON grids_files BEGIN SELECT RAISE(ABORT, 'grids:file_cleanup_test'); END",
+        },
+      ]);
+      try {
+        await expect(base.collectUnusedFiles(anna, cleanup)).rejects.toMatchObject({ code: "file_cleanup_test" });
+        expect(await base.readFile(file.sha256)).not.toBeNull();
+        expect(await base.store.query("SELECT key FROM grids_meta WHERE key IN ('file_collection', 'file_maintenance', 'expect')")).toEqual(
+          [],
+        );
+        expect(await base.store.query("SELECT actor FROM grids_context WHERE id = 1")).toEqual([{ actor: null }]);
+      } finally {
+        await base.store.transaction([{ sql: "DROP TRIGGER collection_refusal" }]);
+      }
+      expect((await base.collectUnusedFiles(anna, cleanup)).removed).toBe(1);
     });
 
     test("stored block conflicts are refused while identical retries renew activity and preserve the upload marker", async () => {
@@ -725,7 +793,18 @@ export function filesSuite(host: Host) {
       const id = await base.insert(anna, "document", { scan: file.ref });
       await base.finalise(ben, "document", id);
       const backup = await base.store.duplicate(`backup${n++}`);
-      const copy = await importBase(host, `files${n++}`, await base.store.exportFile(), frozenClock(), budget);
+      // Imports must discard scratch metadata rather than let it block the next collection turn.
+      const image = Database.deserialize(await base.store.exportFile());
+      let imported: Uint8Array;
+      try {
+        image.run("INSERT INTO grids_meta (key, value) VALUES ('file_collection', '[]')");
+        imported = new Uint8Array(image.serialize());
+      } finally {
+        image.close();
+      }
+      const copy = await importBase(host, `files${n++}`, imported, frozenClock(), budget);
+      expect(await copy.store.query("SELECT key FROM grids_meta WHERE key = 'file_collection'")).toEqual([]);
+      expect((await copy.collectUnusedFiles(anna, cleanup)).removed).toBe(0);
       for (const store of [backup, copy.store]) {
         expect(await store.query("SELECT * FROM grids_files")).toEqual(await base.store.query("SELECT * FROM grids_files"));
         expect(await store.query("SELECT sha256, n, hex(data) AS data FROM grids_file_chunks ORDER BY sha256, n")).toEqual(

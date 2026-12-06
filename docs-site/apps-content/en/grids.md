@@ -381,6 +381,15 @@ Schema edits may keep or reduce its field count, but cannot increase it. A type
 conversion that needs more storage columns than available is refused before
 anything changes; remove fields first.
 
+A base has at most **2,912 file fields across all tables**. This follows from
+the atomic cleanup budget: 100 statements, minus the collector's five fixed
+statements and four context statements, with 32 file references per remaining
+statement. Long field or table names can reach the encoded SQL-byte budget
+earlier. Creating a base, adding or changing fields and importing a file check
+the generated cleanup request before changing storage. Older schemas remain
+readable and can reduce their existing file-field count and cleanup request;
+cleanup refusals are logged with the base ID and error code.
+
 Generated SQL must also fit the store's 64 KiB statement and 1 MiB request
 limits, including encoded parameters. A schema that exceeds these limits is
 refused with a typed schema error; simplify its fields, formulas or rules, or

@@ -6,6 +6,7 @@ import type { BaseCaller } from "../../../v2/access";
 import { recordView } from "../../../v2/record-views";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
+import { startBaseCode } from "../code/code-nav";
 import { recordTitle, viewTable } from "../record-values";
 import { recordsMessages } from "../records-messages";
 import { belowTable } from "../titles";
@@ -23,6 +24,7 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
   const id = c.req.param("recordId") ?? "";
+  const code = startBaseCode(c, c.req.param("baseId") ?? "");
   const liveCursor = await gridsLive.cursor();
   const view = await recordView(c.req.param("baseId") ?? "", c.req.param("tableId") ?? "", id === NEW_RECORD ? null : id, caller);
   if (!view.ok) return ssr.error(c, view.error.status);
@@ -30,7 +32,8 @@ export default ssr<AuthContext>(async (c) => {
   // a reader cannot make a record: the address of a new one does not exist for them
   if (view.data.record === null && !canWrite) return ssr.error(c, 404);
   const table = viewTable(view.data.table, view.data.tables, view.data.schemaVersion, canWrite);
-  const base = frameBase(view.data.base, basesMessages.resolve([locale]).t.tables);
+  const nav = await code.settle(view.data.base.permission === "admin");
+  const base = frameBase(view.data.base, basesMessages.resolve([locale]).t.tables, nav);
   const { t } = recordsMessages.resolve([locale]);
   const titles = Object.fromEntries(
     Object.entries(view.data.titles).map(([field, title]) => [field, { [String(view.data.record?.[field] ?? "")]: title }]),

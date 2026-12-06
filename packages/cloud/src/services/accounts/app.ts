@@ -23,6 +23,7 @@ import type {
   UserProfile,
   UserProvider,
 } from "../../contracts/shared";
+import { GroupNameInputSchema } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
 import { ratelimit } from "../../server/ratelimit";
@@ -293,10 +294,12 @@ const userTarget = (user: { id?: string | null; uid?: string | null; provider?: 
   provider: user?.provider ?? null,
 });
 
-const groupTarget = (group: { id?: string | null; name?: string | null; provider?: string | null } | null | undefined): AuditTarget => ({
+const groupTarget = (
+  group: { id?: string | null; name?: string | null; label?: string; provider?: string | null } | null | undefined,
+): AuditTarget => ({
   type: "group",
   id: group?.id ?? null,
-  label: group?.name ?? null,
+  label: group?.label ?? group?.name ?? null,
   provider: group?.provider ?? null,
 });
 
@@ -1401,6 +1404,9 @@ export const accountsAppService = {
       },
     },
     create: async (config: { actor: AccountsActor; provider: UserProvider; name: string; description?: string; posix?: boolean }) => {
+      const parsed = GroupNameInputSchema.safeParse(config.name);
+      if (!parsed.success) return fail(err.badInput(parsed.error.issues[0]!.message));
+      config = { ...config, name: parsed.data };
       const adminError = await requireAdminActor<BaseGroup>({
         actor: config.actor,
         action: "accounts.group.create",

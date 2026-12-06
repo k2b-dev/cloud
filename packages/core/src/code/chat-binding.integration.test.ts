@@ -311,10 +311,10 @@ databaseSuite()("personal Code chat binding", () => {
     expect((await waiting()).items.find((row) => row.id === `code-attention:${item.id}`)?.archivedChat).toBeUndefined();
     const meter = await meterSql();
     try {
-      expect(await meter.during(words)).toHaveLength(3);
+      expect(await meter.during(words)).toHaveLength(4);
       await chat("Never433");
       await setCodeChatBinding({ codeId: item.id, chatId: "Never433", revision: 0 }, context());
-      expect(await meter.during(words)).toHaveLength(4);
+      expect(await meter.during(words)).toHaveLength(5);
     } finally {
       await meter.close();
     }

@@ -1,6 +1,7 @@
 import { type CapabilityCaller, getCapabilityCatalogApp, invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import {
   type CapabilityManifest,
+  type CapabilityResultLink,
   type CapabilitySemanticLink,
   type CloudResourceReference,
   type CloudResourceView,
@@ -16,12 +17,15 @@ export type ItemResourceReferenceView = SpaceItemResourceReference & { resource:
 
 const READER_CONCURRENCY = 8;
 
+/** A reader's `frame` is a provider page for a workspace tab; a stored resource view keeps only its semantic links. */
+const isSemanticLink = (link: CapabilityResultLink): link is CapabilitySemanticLink => link.rel !== "frame";
+
 type ResourceReaderDependencies = {
   getCatalogApp: (appId: string, authority: RequestAuthority | null) => Promise<{ appId: string; manifest: CapabilityManifest } | null>;
   invokeReader: (
     input: { appId: string; capabilityId: string; id: string },
     caller: CapabilityCaller,
-  ) => Promise<{ refs: CloudResourceReference[]; links: CapabilitySemanticLink[] } | null>;
+  ) => Promise<{ refs: CloudResourceReference[]; links: CapabilityResultLink[] } | null>;
 };
 
 const resourceReaderDependencies: ResourceReaderDependencies = {
@@ -53,10 +57,11 @@ export const resolveReferenceViews = async (
     const reader = app ? resolveCapabilityResourceReader(app.manifest, reference.ref) : null;
     if (!reader) return { ...reference, resource: null };
     const result = await dependencies.invokeReader({ appId, capabilityId: reader.localId, id: reference.ref.id }, caller);
-    if (!result) return { ...reference, resource: null };
+    const links = result?.links.filter(isSemanticLink) ?? [];
+    if (!links.length) return { ...reference, resource: null };
     const localType = reference.ref.type.slice(appId.length + 1);
     const type = app?.manifest.types.find((candidate) => candidate.localId === localType);
-    const current = result.refs.find((candidate) => candidate.type === reference.ref.type && candidate.id === reference.ref.id);
+    const current = result?.refs.find((candidate) => candidate.type === reference.ref.type && candidate.id === reference.ref.id);
     const icon = current?.icon ?? type?.icon;
     const resource = CloudResourceViewSchema.parse({
       ref: reference.ref,
@@ -65,7 +70,7 @@ export const resolveReferenceViews = async (
       ...(icon ? { icon } : {}),
       ...(current?.context ? { context: current.context } : {}),
       ...(current?.status ? { status: current.status } : {}),
-      links: result.links,
+      links,
     });
     return { ...reference, resource };
   };

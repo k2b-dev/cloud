@@ -316,22 +316,74 @@ const versionWords = (number: number, overrides: Partial<CodeVersionReadModel> =
     "Cloud begrenzt die Zugriffe auf die Apps und Ziele dieser Version.",
     "Cloud limits access to the apps and targets of this version.",
   ),
-  mayDo: list([
-    {
-      text: L(
-        "Unterhaltungen lesen, markieren, zuweisen und verschieben · Postfach info@moebel-beispiel.de",
-        "Read, tag, assign and move conversations · mailbox info@moebel-beispiel.de",
-      ),
-      app: "Mail",
-      icon: "tabler:mail",
-    },
-    {
-      text: L("Aufgaben anlegen · Space Logistik", "Create tasks · Logistics space"),
-      app: "Spaces",
-      icon: "tabler:layout-kanban",
-      href: "/app/spaces/Lg8x2q",
-    },
-  ]),
+  mayDo: {
+    ...list([
+      {
+        text: L(
+          "Unterhaltungen lesen, markieren, zuweisen und verschieben · Postfach info@moebel-beispiel.de",
+          "Read, tag, assign and move conversations · mailbox info@moebel-beispiel.de",
+        ),
+        app: "Mail",
+        icon: "tabler:mail",
+      },
+      {
+        text: L("Aufgaben anlegen · Space Logistik", "Create tasks · Logistics space"),
+        app: "Spaces",
+        icon: "tabler:layout-kanban",
+        href: "/app/spaces/Lg8x2q",
+      },
+    ]),
+    rights: list([
+      {
+        operation: "mail.conversation.list",
+        title: L("Unterhaltungen lesen", "Read conversations"),
+        targetLabel: L("Mail · info@moebel-beispiel.de", "Mail · info@moebel-beispiel.de"),
+        target: owner.ref,
+        kind: "query" as const,
+        introduced: { id: id(1, 1), number: 1, at: "2026-10-01T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+      {
+        operation: "mail.conversation.tag",
+        title: L("Unterhaltungen markieren", "Tag conversations"),
+        targetLabel: "Mail · info@moebel-beispiel.de",
+        target: owner.ref,
+        kind: "action" as const,
+        introduced: { id: id(1, 1), number: 1, at: "2026-10-01T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+      {
+        operation: "mail.conversation.assign",
+        title: L("Unterhaltungen zuweisen", "Assign conversations"),
+        targetLabel: "Mail · info@moebel-beispiel.de",
+        target: owner.ref,
+        kind: "action" as const,
+        introduced: { id: id(1, 2), number: 2, at: "2026-10-08T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+      {
+        operation: "spaces.task.create",
+        title: L("Aufgabe erstellen", "Create task"),
+        targetLabel: L("Spaces · Space Logistik", "Spaces · Logistics space"),
+        target: space.ref,
+        kind: "action" as const,
+        introduced: { id: id(1, 3), number: 3, at: "2026-10-15T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+    ]),
+  },
   timing: list([{ text: L("alle 15 Minuten", "every 15 minutes") }, { text: L("montags um 07:00", "Mondays at 07:00") }]),
   changes: {
     state: "changed",
@@ -584,6 +636,7 @@ export const CODE_PAGE_FIXTURE_STATES = [
   "personal-loading",
   "personal-error",
   "no-access",
+  "no-access-pages",
 ] as const;
 type NewState = (typeof CODE_PAGE_FIXTURE_STATES)[number];
 /** Earlier fixture names, kept so existing harnesses and the render check keep working. */
@@ -647,6 +700,27 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
       return { ...base, tab: "versions", state: { kind: "loading" } };
     case "no-access":
       return { ...base, canManageOwner: false, tab: "overview", state: { kind: "no-access" } };
+    case "no-access-pages":
+      return {
+        ...base,
+        canManageOwner: false,
+        tab: "overview",
+        state: {
+          kind: "no-access",
+          pages: {
+            pages: [
+              {
+                entrypoint: "route:rueckruf",
+                title: L("Rückruf bestätigen", "Confirm callback"),
+                path: "/rueckruf",
+                isRoot: false,
+                href: "/code/c_3mfa/rueckruf",
+              },
+            ],
+            hasMore: false,
+          },
+        },
+      };
     case "error":
     case "personal-error":
       return { ...base, tab: "overview", state: { kind: "error" } };

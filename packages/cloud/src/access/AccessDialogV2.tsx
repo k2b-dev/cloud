@@ -181,7 +181,12 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     } else {
       state.addSelected(
         entry.principal,
-        { displayName: entry.label, avatarHash: entry.avatarHash, serviceAccountKind: entry.serviceAccountKind },
+        {
+          displayName: entry.label,
+          groupLabel: entry.groupLabel,
+          avatarHash: entry.avatarHash,
+          serviceAccountKind: entry.serviceAccountKind,
+        },
         chosenAddLevel(),
       );
       setRevealed(undefined);
@@ -374,7 +379,12 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     const entries = () => sectionProps.source.entries.filter((entry) => entry.permission !== "none");
     const label = (entry: AccessEntry) =>
       principalLabel(
-        { principal: entry.principal, displayName: entry.displayName, serviceAccountKind: entry.serviceAccountKind },
+        {
+          principal: entry.principal,
+          displayName: entry.displayName,
+          groupLabel: entry.groupLabel,
+          serviceAccountKind: entry.serviceAccountKind,
+        },
         locale(),
       );
     const inheritedLine = (entry: AccessEntry) =>
