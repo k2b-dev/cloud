@@ -224,9 +224,16 @@ describe("MailComposer in a floating window", () => {
       initialSelection?: { anchor: number; head: number };
       panes?: PanesLayout;
       identities?: SenderIdentity[];
+      /** The v2 frame (MailComposeFrameV2), as the v2 mailbox draws its windows. */
+      frame?: boolean;
     } = {},
   ) => {
-    const [{ default: MailComposer }, { LocaleProvider }] = await Promise.all([import("./MailComposer"), import("@k2b/ui")]);
+    const [{ default: MailComposer }, { LocaleProvider }, { MailComposeFrameV2 }, { mailV2Messages }] = await Promise.all([
+      import("./MailComposer"),
+      import("@k2b/ui"),
+      import("./v2/MailComposeFrameV2"),
+      import("./v2/mail-v2-messages"),
+    ]);
     statusSlot = dom.document.createElement("span");
     actionsSlot = dom.document.createElement("span");
     const head = dom.document.createElement("header");
@@ -257,6 +264,9 @@ describe("MailComposer in a floating window", () => {
               leave: (outcome) => leaves.push(outcome),
               openDraft: () => undefined,
               window: { status: () => statusSlot, actions: () => actionsSlot, sheet },
+              frame: options.frame
+                ? { render: (parts) => <MailComposeFrameV2 parts={parts} text={mailV2Messages.resolve(["en"]).t} /> }
+                : undefined,
               delivered: (value) => delivered.push(value),
             }}
           />
@@ -264,8 +274,21 @@ describe("MailComposer in a floating window", () => {
       );
     }, dom.root);
     await waitFor(() => Boolean(dom.root.querySelector(".cm-content")));
-    if (options.ready !== false) await waitFor(() => Boolean(sendButton() && !sendButton()!.disabled));
+    const send = () => (options.frame && !options.sheet ? frameSend() : sendButton());
+    if (options.ready !== false) await waitFor(() => Boolean(send() && !send()!.disabled));
   };
+  // The v2 frame: its rows above the text, and Send at the end of its bar.
+  const frameRows = () =>
+    [...dom.root.querySelectorAll<HTMLElement>(".k2-composer-field")].map((row) => ({
+      label: row.querySelector(".k2-composer-field-label")?.textContent ?? "",
+      row,
+    }));
+  const frameRow = (label: string) => frameRows().find((entry) => entry.label === label)?.row ?? null;
+  const frameFoot = () => dom.root.querySelector<HTMLElement>(".k2-composer-foot")!;
+  const frameSend = () =>
+    [...(dom.root.querySelector(".k2-composer-foot")?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (button) => button.textContent?.trim() === "Send",
+    ) ?? null;
   // The Send split button carries the composer's class on the whole control; Send is its main segment.
   const sendButton = () => dom.document.querySelector<HTMLButtonElement>(".mail-compose-action .k2b-split-button__primary");
   const status = () => statusSlot.querySelector(".mail-compose-window-status")?.textContent?.trim() ?? "";
@@ -618,6 +641,100 @@ describe("MailComposer in a floating window", () => {
     setSheet(false);
     await waitFor(() => foot().querySelector(".mail-compose-action") !== null);
     expect(actionsSlot.querySelector(".mail-compose-action")).toBeNull();
+  });
+
+  describe("in the v2 frame (cloud-dev/m-mail-v2, Neue Nachricht)", () => {
+    const menuItems = (role: string) => Array.from(dom.document.querySelectorAll<HTMLElement>(`[role="${role}"]`));
+
+    test("rows say from whom, to whom and about what; the bar holds the tools, the save state, Send later and Send", async () => {
+      await mount({ frame: true });
+      expect(frameRows().map((entry) => entry.label)).toEqual(["From", "To", "Subject"]);
+      expect(frameRow("From")!.textContent).toContain("Support");
+      expect(frameRow("From")!.textContent).toContain("support@example.test");
+      expect(frameRow("To")!.querySelector(".mail-recipient-control")).not.toBeNull();
+      expect(frameRow("Subject")!.querySelector<HTMLInputElement>('input[aria-label="Subject"]')).not.toBeNull();
+      // The window's head keeps its title and its own controls; sender and save state stand in the draft.
+      expect(statusSlot.childElementCount).toBe(0);
+      await waitFor(() => frameFoot().querySelector(".mail-compose-window-status")?.textContent?.trim() === "Saved");
+      const controls = [...frameFoot().querySelectorAll("button")].map(
+        (button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
+      );
+      expect(controls).toContain("Attach files");
+      expect(controls).toContain("Discard draft");
+      expect(controls.at(-2)).toContain("Send later");
+      expect(controls.at(-1)).toBe("Send");
+      // None of v1's head, bar or split button.
+      expect(
+        dom.root.querySelector(".mail-inline-draft-head, .mail-inline-draft-meta, .mail-compose-window-foot, .mail-compose-action"),
+      ).toBeNull();
+    });
+
+    test("Cc and Bcc at the end of To add their own rows under it", async () => {
+      await mount({ frame: true });
+      const cc = [...frameRow("To")!.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Cc")!;
+      cc.click();
+      await waitFor(() => frameRows().length === 5);
+      expect(frameRows().map((entry) => entry.label)).toEqual(["From", "To", "Cc", "Bcc", "Subject"]);
+      expect([...frameRow("To")!.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Bcc")).toBe(false);
+      expect(frameRow("Cc")!.querySelector(".mail-recipient-control")).not.toBeNull();
+      expect(frameRow("Bcc")!.querySelector(".mail-recipient-control")).not.toBeNull();
+    });
+
+    test("the sender's menu offers every sender; one not verified yet shows and cannot be chosen", async () => {
+      const info: SenderIdentity = {
+        ...identity,
+        id: "Send02",
+        label: "Info",
+        displayName: "Info",
+        fromAddress: "info@example.test",
+        isDefault: false,
+      };
+      const billing: SenderIdentity = {
+        ...identity,
+        id: "Send03",
+        label: "Billing",
+        displayName: "Billing",
+        fromAddress: "billing@example.test",
+        isDefault: false,
+        status: "unverified",
+      };
+      await mount({ frame: true, identities: [identity, info, billing] });
+      frameRow("From")!.querySelector<HTMLButtonElement>("button")!.click();
+      await waitFor(() => menuItems("menuitemradio").length === 3);
+      const option = (label: string) => menuItems("menuitemradio").find((item) => item.textContent?.includes(label))!;
+      expect(option("Billing").getAttribute("aria-disabled")).toBe("true");
+      expect(option("Support").getAttribute("aria-checked")).toBe("true");
+      option("Info").click();
+      await waitFor(() => frameRow("From")!.textContent?.includes("info@example.test") === true);
+      expect(dom.window.localStorage.length).toBeGreaterThan(0);
+    });
+
+    test("Send later offers tomorrow, Monday and a chosen time beside Send", async () => {
+      await mount({ frame: true });
+      [...frameFoot().querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Send later"))!.click();
+      await waitFor(() => menuItems("menuitem").some((item) => item.textContent?.includes("Tomorrow morning")));
+      const labels = menuItems("menuitem").map((item) => item.textContent ?? "");
+      expect(labels.some((label) => label.includes("Monday morning"))).toBe(true);
+      expect(labels.some((label) => label.includes("Choose a time"))).toBe(true);
+    });
+
+    test("Send in the bar sends through the composer's own send and hands the host its delivery", async () => {
+      await mount({ frame: true });
+      frameSend()!.click();
+      await waitFor(() => leaves.includes("sent"));
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]!.submissionId).toBe("Dlv001");
+    });
+
+    test("on a phone sheet Send stands in the window's head; the bar keeps Send later", async () => {
+      await mount({ frame: true, sheet: true });
+      expect(actionsSlot.querySelector(".mail-compose-action")).not.toBeNull();
+      expect(frameSend()).toBeNull();
+      expect([...frameFoot().querySelectorAll("button")].some((button) => button.textContent?.includes("Send later"))).toBe(true);
+      setSheet(false);
+      await waitFor(() => frameSend() !== null);
+      expect(actionsSlot.querySelector(".mail-compose-action")).toBeNull();
+    });
   });
 
   test("someone writing along shows with their initials and name", async () => {

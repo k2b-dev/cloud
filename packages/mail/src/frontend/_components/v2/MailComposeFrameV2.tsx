@@ -1,0 +1,162 @@
+import { Composer, type ComposerField } from "@k2b/editor/composer";
+import { Button, Menu, type MenuEntry, Text } from "@k2b/ui/v2";
+import { Show } from "solid-js";
+import type { MailComposeFrameParts } from "../mail-compose-frame";
+import type { MailReplyFrameChoice } from "../mail-reply-frame";
+import type { MailV2Text } from "./mail-v2-messages";
+
+/**
+ * A new message, or a draft in its own place, in the v2: the mockup's window ("Neue Nachricht") around Mail's own
+ * draft. Three rows say from whom, to whom and about what (Cc and Bcc join as rows of their own); the text scrolls
+ * between them and the bar, which holds Formatting, Attach, Signature, Calendar and "More", Discard, the status,
+ * "Send later" and Send. Every deed is the composer's own (`MailComposer`): the frame places it and decides nothing.
+ *
+ * k2b-ui gaps, until v2 has them: no recipient field and no text field without its box (Mail's chips and its subject
+ * stand in the rows), no window (the floating window is v1), no split button (Send later is its own menu beside Send).
+ */
+export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: MailV2Text }) {
+  const parts = () => props.parts;
+  /** One choice under its heading: the chosen option carries the tick, a choice closes the menu. */
+  const choice = (title: string, of: MailReplyFrameChoice): MenuEntry[] => [
+    { title, choice: of.value(), onChoose: (value) => of.choose(value), items: of.options() },
+  ];
+  // Each row is made once, so showing Cc and Bcc adds two rows and leaves the others (and a focused field) in place.
+  const from: ComposerField = {
+    label: props.text.fromField,
+    value: (
+      <Show when={parts().sender()}>
+        {(sender) => (
+          <Show
+            when={sender().choice}
+            fallback={
+              <>
+                <Text>{sender().name}</Text>
+                <Show when={sender().address}>
+                  <Text type="meta">{sender().address}</Text>
+                </Show>
+              </>
+            }
+          >
+            {(senders) => (
+              <Menu
+                variant="ghost"
+                flush
+                name={senders().label()}
+                disabled={senders().disabled?.()}
+                items={choice(props.text.sendFrom, senders())}
+              >
+                {sender().name}
+                <Show when={sender().address}>
+                  {" "}
+                  <Text type="meta">{sender().address}</Text>
+                </Show>
+              </Menu>
+            )}
+          </Show>
+        )}
+      </Show>
+    ),
+    end: parts().peers,
+  };
+  const to: ComposerField = {
+    label: props.text.to,
+    value: parts().to,
+    end: (
+      <Show when={!parts().ccShown()}>
+        <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc()}>
+          Cc
+        </Button>
+        <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc()}>
+          Bcc
+        </Button>
+      </Show>
+    ),
+  };
+  const cc: ComposerField = { label: "Cc", value: parts().cc };
+  const bcc: ComposerField = { label: "Bcc", value: parts().bcc };
+  const subject: ComposerField = { label: props.text.subject, value: parts().subject };
+  const fields = (): ComposerField[] => [from, to, ...(parts().ccShown() ? [cc, bcc] : []), subject];
+  return (
+    <Composer
+      variant="fill"
+      onWrite={() => parts().focusEnd()}
+      label={parts().label()}
+      fields={fields()}
+      tools={
+        <>
+          <Show when={parts().tools.formatting()}>
+            {(formatting) => (
+              <Button
+                variant="ghost"
+                icon="typography"
+                label={formatting().label}
+                disabled={formatting().disabled}
+                onClick={() => formatting().toggle()}
+              />
+            )}
+          </Show>
+          <Button
+            variant="ghost"
+            icon="paperclip"
+            label={parts().tools.attach.label()}
+            disabled={parts().tools.attach.disabled()}
+            onClick={() => parts().tools.attach.run()}
+          />
+          <Show when={parts().tools.signature()}>
+            {(signature) => (
+              <Menu
+                variant="ghost"
+                icon="signature"
+                label={signature().label()}
+                disabled={signature().disabled?.()}
+                items={choice(props.text.signature, signature())}
+              />
+            )}
+          </Show>
+          <Show when={parts().tools.calendar()}>
+            {(calendar) => (
+              <Button
+                variant="ghost"
+                icon="calendar-plus"
+                label={calendar().label}
+                disabled={calendar().disabled}
+                onClick={() => calendar().run()}
+              />
+            )}
+          </Show>
+          <Menu variant="ghost" icon="dots" label={parts().tools.more.label()} items={parts().tools.more.items()} />
+          <Button
+            variant="ghost"
+            icon="trash"
+            label={parts().discard.label()}
+            disabled={parts().discard.disabled()}
+            onClick={() => parts().discard.run()}
+          />
+        </>
+      }
+      actions={
+        <>
+          {parts().status}
+          <Menu variant="ghost" icon="clock" disabled={parts().sendLater.disabled?.()} items={parts().sendLater.items()}>
+            {parts().sendLater.label()}
+          </Menu>
+          <Show when={parts().send.inBar()}>
+            <Button
+              variant="primary"
+              icon="send"
+              disabled={parts().send.disabled()}
+              title={parts().send.blocked() ?? undefined}
+              onClick={() => parts().send.run()}
+            >
+              {parts().send.label()}
+            </Button>
+          </Show>
+        </>
+      }
+    >
+      {parts().top}
+      {parts().body}
+      {parts().hint}
+    </Composer>
+  );
+}

@@ -776,9 +776,37 @@ describe("Mail on the v2", () => {
     await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
     await waitForMailV2(page);
     try {
-      await page.locator('[data-mail-compose-window="DrfNew"]').waitFor();
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.waitFor();
       // the draft's window is named "Neue Nachricht" too; no v2 dialog stood before it
       expect(await page.locator('[data-k2-part="Dialog"]').count()).toBe(0);
+      // the window is the mockup's "Neue Nachricht": rows Von, An, Betreff on one label column, the text, and the bar
+      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      const frame = await window.evaluate((body) => {
+        const rows = [...body.querySelectorAll<HTMLElement>(".k2-composer-field")];
+        const left = (selector: string) =>
+          new Set(rows.map((row) => Math.round(row.querySelector(selector)!.getBoundingClientRect().left))).size;
+        const head = body.closest(".k2b-floating-window")!.querySelector("header")!;
+        return {
+          labels: rows.map((row) => row.querySelector(".k2-composer-field-label")!.textContent),
+          heights: rows.map((row) => Math.round(row.getBoundingClientRect().height)),
+          labelColumns: left(".k2-composer-field-label"),
+          valueColumns: left(".k2-composer-field-value"),
+          from: rows[0]!.textContent,
+          headWords: head.querySelector(".k2b-floating-window__status")?.textContent?.trim() ?? "",
+          footBottom: Math.round(body.querySelector(".k2-composer-foot")!.getBoundingClientRect().bottom),
+          bodyBottom: Math.round(body.getBoundingClientRect().bottom),
+        };
+      });
+      expect(frame.labels).toEqual(["Von", "An", "Betreff"]);
+      expect(frame.heights).toEqual([40, 40, 40]);
+      expect(frame.labelColumns).toBe(1);
+      expect(frame.valueColumns).toBe(1);
+      expect(frame.from).toContain("@solberg-kramer.example");
+      // sender and save state left the window's head for the From row and the bar
+      expect(frame.headWords).toBe("");
+      expect(frame.footBottom).toBe(frame.bodyBottom);
+      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-1440.png` });
       expect(api.calls).toContain("POST /draft-seeds/materialize");
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("compose"));
       expect(errorsOf.get(page)).toEqual([]);
@@ -787,39 +815,39 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // At 390 px the window's head is title over "von … · Gespeichert" beside Send. A sender not yet chosen ("Absender
-  // auswählen") made that row run under Send; the row now ends with "…" before Send.
-  test("on the phone a draft's head keeps sender and save state before Send, even with no sender chosen", async () => {
+  // At 390 px the window is a sheet: its head holds the title and Send above the keyboard, the From row offers the
+  // sender (also one not chosen yet, "Absender auswählen"), and the bar keeps its tools, the save state and Send later
+  // within the screen.
+  test("on the phone a draft's sheet keeps Send in its head and the sender in its From row, even with no sender chosen", async () => {
     const page = await mailV2Page(browser, server, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     errorsOf.set(page, pageErrors(page));
     await answerReplyApi(page, { noSender: true });
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
     await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
     try {
-      const head = page.locator('.k2b-floating-window[data-mobile="true"] > header');
-      await head.locator(".k2b-floating-window__actions button").first().waitFor();
-      await head.locator(".mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
-      const measured = await head.evaluate((header) => {
-        const box = (selector: string) => header.querySelector(selector)!.getBoundingClientRect();
-        const status = box(".k2b-floating-window__status");
-        const parts = [...header.querySelectorAll(".mail-compose-window-sender button, .mail-compose-window-status")].map((part) =>
-          part.getBoundingClientRect(),
-        );
+      const sheet = page.locator('.k2b-floating-window[data-mobile="true"]');
+      await sheet.locator("header .k2b-floating-window__actions button").first().waitFor();
+      await sheet.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      const measured = await sheet.evaluate((window) => {
+        const right = Math.round(window.getBoundingClientRect().right);
+        const foot = window.querySelector(".k2-composer-foot")!;
+        const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!;
         return {
-          gap: box(".k2b-floating-window__actions").left - status.right,
-          partsInside: parts.every((part) => part.width === 0 || part.right <= status.right + 0.5),
-          // the save state stays whole; the sender gives way
-          saveWhole: (() => {
-            const save = header.querySelector<HTMLElement>(".mail-compose-window-status")!;
-            return save.scrollWidth <= save.clientWidth + 0.5;
-          })(),
-          sideways: document.documentElement.scrollWidth - window.innerWidth,
+          from: window.querySelector(".k2-composer-field")?.textContent ?? "",
+          footInside: [...foot.querySelectorAll("button, .mail-compose-window-status")].every(
+            (part) => Math.round(part.getBoundingClientRect().right) <= right,
+          ),
+          saveWhole: status.scrollWidth <= status.clientWidth + 0.5,
+          footSend: [...foot.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Senden"),
+          sideways: document.documentElement.scrollWidth - innerWidth,
         };
       });
-      expect(measured.gap).toBeGreaterThanOrEqual(0);
-      expect(measured.partsInside).toBe(true);
+      expect(measured.from).toContain("Absender auswählen");
+      expect(measured.footInside).toBe(true);
       expect(measured.saveWhole).toBe(true);
+      expect(measured.footSend).toBe(false);
       expect(measured.sideways).toBe(0);
+      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-390.png` });
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();

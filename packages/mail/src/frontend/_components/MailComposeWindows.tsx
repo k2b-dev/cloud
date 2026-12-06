@@ -18,6 +18,8 @@ import {
 } from "./mail-compose-windows";
 import { showDeliveryToast } from "./mail-delivery-toast";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
+import { MailComposeFrameV2 } from "./v2/MailComposeFrameV2";
+import { mailV2Messages } from "./v2/mail-v2-messages";
 
 /** Below this width a window is a full-screen sheet (the `FloatingWindow` phone rule); Send then moves into its head. */
 const SHEET_QUERY = "(max-width: 639.98px)";
@@ -71,6 +73,7 @@ export type MailComposeWindowsProps = {
 export default function MailComposeWindows(props: MailComposeWindowsProps) {
   const locale = useLocale();
   const t = () => mailComposeWindowMessages.resolve([locale()]).t;
+  const v2Text = () => mailV2Messages.resolve([locale()]).t;
   const [windows, setWindows] = createSignal<ComposeWindow[]>([]);
   const controls = new Map<number, MailInlineDraftControls>();
   /** Windows that close because someone takes the draft back, so no notice follows. */
@@ -164,6 +167,8 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     messageSource: () => null,
     summary: (value) => title(value.subject),
     window: slots,
+    // The v2 mailbox draws its windows as the mockup's "Neue Nachricht": rows for sender, recipients and subject.
+    frame: { render: (parts) => <MailComposeFrameV2 parts={parts} text={v2Text()} /> },
     delivered,
     leave: (outcome) => {
       const quiet = recalled.has(entry.key);
