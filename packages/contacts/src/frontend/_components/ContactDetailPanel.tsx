@@ -91,6 +91,7 @@ type DetailSnapshot = {
 
 export default function ContactDetailPanel(props: Props) {
   const locale = useLocale();
+  const initialFavoriteKeys = createMemo(() => props.initialFavoriteKeys);
   const t = () => detailMessages.resolve([locale()]).t;
   const initialTarget =
     props.initialContactId && props.initialBookId
@@ -152,7 +153,7 @@ export default function ContactDetailPanel(props: Props) {
   const favoriteFor = (contact: Pick<Contact, "bookId" | "id">) => {
     const key = contactFavoriteKey(contact.bookId, contact.id);
     const events = favoriteEvents();
-    return events.has(key) ? (events.get(key) ?? false) : props.initialFavoriteKeys.includes(key);
+    return events.has(key) ? (events.get(key) ?? false) : initialFavoriteKeys().includes(key);
   };
   const [selectedFavorite, setSelectedFavorite] = createSignal(props.initialContact ? favoriteFor(props.initialContact) : false);
   let nextRevision = 0;
