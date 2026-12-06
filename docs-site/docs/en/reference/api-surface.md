@@ -174,6 +174,9 @@ hosts can restart invalid cursors or retry unavailable reads. Inputs and results
 The same entry point exports `codeOwnerRead`, the bounded input/data schemas for
 the optional `code.ownerRead` management Query binding. See
 [managed-owner batches](/en/docs/platform/code-lifecycle#implement-a-managed-owner-batch).
+`codeOwnerLookup` from `@k2b/cloud/contracts` supplies the exact schemas for
+the optional `code.ownerLookup` Query that resolves short CLI owner references.
+See [short owner lookup](/en/docs/platform/code-lifecycle#resolve-a-short-owner-reference).
 
 The widget setting types `WidgetSettingField`, `WidgetSettingsDeclaration`,
 `WidgetSettingValue`, and `WidgetSettings`, and the limits

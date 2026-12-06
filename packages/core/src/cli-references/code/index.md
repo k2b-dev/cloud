@@ -10,10 +10,23 @@ commands use the additional exit codes below.
 
 ```sh
 cld code init --title 'Weekly report' --out ./code
+cld code init grids/werkstatt
+cld code init 'mail/Customer service' --title 'Mailbox automations'
 cld code init --title 'Invoices' --owner-type example.box --owner-id box_1234 --out ./code
 cld code sdk pull ./code/example/box_1234
 cld code check ./code/example/box_1234
 ```
+
+`init <app>/<owner>` resolves a resource through the application's declared
+Code owner lookup. Grids and Mail accept an exact ID or case-insensitive exact
+name; quote references containing spaces. Only currently managed resources
+participate. Missing or ambiguous references fail, with authorized candidates
+listed for ambiguity; select one using `--owner-type` and `--owner-id`.
+Do not combine a reference with owner flags. Apps without lookup support use
+the explicit flags. `--title` defaults to “Code of <owner title>” in the CLI
+language for short references (at most 200 characters); other forms require it.
+The resolved public ID still determines the local folder, and creation checks
+management again after the local destination check.
 
 Without owner flags, `init` creates personal Code. Use `--app <id>` for
 application-owned Code instead of `--owner-type` and `--owner-id`. Creation

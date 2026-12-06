@@ -1954,7 +1954,7 @@ const prepareViewCreate = async (input: z.infer<typeof ViewCreateInputSchema>, c
 
 export const gridsCapabilities = defineCapabilities({
   protocolVersion: 2,
-  code: { owners: ["v2_base"], ownerRead: "code.owner.read" },
+  code: { owners: ["v2_base"], ownerRead: "code.owner.read", ownerLookup: "code.owner.lookup" },
   events: gridsEvents,
   presentation: gridsCapabilityPresentation,
   types: {

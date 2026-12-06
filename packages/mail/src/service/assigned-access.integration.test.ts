@@ -12,6 +12,7 @@ import {
   listMailboxAccess,
   listMailboxAccessMembers,
   listMailboxManagers,
+  lookupManagedMailboxOwners,
   type MailboxAccess,
   mailboxAccessPrincipalCondition,
   managedMailboxOwners,
@@ -150,10 +151,19 @@ suite("mail access to assigned conversations", () => {
       await sql`INSERT INTO mail.mailbox_assigned_access(mailbox_id,access_id) VALUES(${mailbox!.id}::uuid,${assigned!.id}::uuid)`;
       expect((await getMailboxAccess(outsider.context, mailbox!.id))?.permission).toBe("write");
       expect(await managedMailboxOwners(ids, outsider.context)).toEqual([]);
+      expect((await lookupManagedMailboxOwners("batch MAILBOX", owner.context)).map((row) => row.short_id).sort()).toEqual(
+        ids.slice(1).sort(),
+      );
+      expect(await lookupManagedMailboxOwners("Batch", owner.context)).toEqual([]);
+      expect(await lookupManagedMailboxOwners(ids[0]!, owner.context)).toEqual([]);
+      expect((await lookupManagedMailboxOwners(ids[1]!, owner.context)).map((row) => row.short_id)).toEqual([ids[1]!]);
+      expect(await lookupManagedMailboxOwners("Batch mailbox", outsider.context)).toEqual([]);
       await sql`UPDATE mail.mailboxes SET deleted_at=now() WHERE short_id=${ids[1]!}`;
       expect(await managedMailboxOwners([ids[1]!, "missing"], owner.context)).toEqual([]);
+      expect(await lookupManagedMailboxOwners(ids[1]!, owner.context)).toEqual([]);
       await sql`UPDATE auth.users SET account_expires=now()-interval '1 second' WHERE id=${owner.id}::uuid`;
       expect(await managedMailboxOwners(ids, owner.context)).toEqual([]);
+      expect(await lookupManagedMailboxOwners("Batch mailbox", owner.context)).toEqual([]);
     } finally {
       await sql`UPDATE auth.users SET account_expires=NULL WHERE id=${owner.id}::uuid`;
       await sql`DELETE FROM mail.mailboxes WHERE short_id=ANY(${sql.array(ids, "text")})`;
