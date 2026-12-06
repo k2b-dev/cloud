@@ -3708,6 +3708,10 @@ export default function MailComposer(props: {
                         disabled: !editable(),
                         action: () => void editMessageOptions(),
                       },
+                      // a draft outside a window (the Assistant's draft panel) still moves into its own window
+                      ...(windowSlots
+                        ? []
+                        : [{ label: t().inOwnWindow, icon: "ti ti-app-window", disabled: !editable(), action: openWindow }]),
                       ...(editable() && ((draft()?.recoveryCopyCount ?? 0) > 0 || draftSession.localRecoveryCopies().length > 0)
                         ? [{ label: t().recoverChanges, icon: "ti ti-history", action: () => void restoreRecoveryCopy() }]
                         : []),

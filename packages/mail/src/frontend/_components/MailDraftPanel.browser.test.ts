@@ -223,7 +223,9 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-for (const width of [1440, 390])
+// 320 px is the narrowest phone: the bar holds every tool (Formatting, Attach, Signature, Calendar, Discard, More, Send
+// later) beside the status and Send.
+for (const width of [1440, 390, 320])
   test(
     `at ${width}px an Assistant result opens Mail's own draft, reviews its revision/hash and sends through the existing command with Undo`,
     async () => {
@@ -312,9 +314,39 @@ for (const width of [1440, 390])
             ].map((element) => element.getBoundingClientRect().left),
             footBottom: window.innerHeight - foot.getBoundingClientRect().bottom,
             sendRight: window.innerWidth - send.getBoundingClientRect().right,
-            toolsBeforeStatus:
-              foot.querySelector(".mail-compose-window-status")!.getBoundingClientRect().left -
-              Math.max(...tools.map((button) => button.getBoundingClientRect().right)),
+            tools: tools.map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim()),
+            // every tool, the status and Send whole inside the bar, none on another
+            inBar: (() => {
+              const bar = foot.getBoundingClientRect();
+              const parts = [...tools, foot.querySelector(".mail-compose-window-status")!, send].map((part) =>
+                part.getBoundingClientRect(),
+              );
+              const inside = parts.every(
+                (part) =>
+                  part.width > 0 &&
+                  part.left >= bar.left - 0.5 &&
+                  part.right <= bar.right + 0.5 &&
+                  part.top >= bar.top - 0.5 &&
+                  part.bottom <= bar.bottom + 0.5,
+              );
+              const overlaps = parts.some((part, index) =>
+                parts
+                  .slice(index + 1)
+                  .some(
+                    (other) =>
+                      part.left < other.right - 0.5 &&
+                      other.left < part.right - 0.5 &&
+                      part.top < other.bottom - 0.5 &&
+                      other.top < part.bottom - 0.5,
+                  ),
+              );
+              return {
+                inside,
+                overlaps,
+                sendWidth: Math.round(send.getBoundingClientRect().width),
+                sendScroll: send.scrollWidth - send.clientWidth,
+              };
+            })(),
             sideways: document.documentElement.scrollWidth - window.innerWidth,
             later: (() => {
               const button = [...foot.querySelectorAll("button")].find((each) => each.textContent?.includes("Send later"))!;
@@ -352,7 +384,17 @@ for (const width of [1440, 390])
         for (const edge of framed.left) expect(edge).toBeCloseTo(16, 0);
         expect(Math.abs(framed.footBottom)).toBeLessThan(1);
         expect(framed.sendRight).toBeGreaterThanOrEqual(0);
-        expect(framed.toolsBeforeStatus).toBeGreaterThanOrEqual(0);
+        expect(framed.tools).toEqual([
+          "Formatting",
+          "Attach files",
+          expect.stringContaining("ignature"),
+          expect.any(String),
+          "Discard draft",
+          "More",
+          "Send later",
+        ]);
+        expect(framed.inBar).toEqual({ inside: true, overlaps: false, sendWidth: expect.any(Number), sendScroll: 0 });
+        expect(framed.inBar.sendWidth).toBeGreaterThan(60);
         expect(framed.sideways).toBe(0);
         // The phone heading for the conversation history below a reply has no entries under a standalone draft.
         expect(await frame.locator(".mail-inline-draft").evaluate((composer) => getComputedStyle(composer, "::after").content)).toBe(
@@ -447,6 +489,53 @@ for (const width of [1440, 390])
     },
     roundtripTimeout,
   );
+
+// The panel's draft still moves into its own window, as before the v2 frame: "In its own window" in the bar's "More".
+test(
+  "the panel's More menu moves the draft into its own window",
+  async () => {
+    draft = initial();
+    delivery = null;
+    failReview = false;
+    stored = { revision: 0, state: { tabs: [], layout: null, front: null } };
+    const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+    page.setDefaultTimeout(5000);
+    const errors = pageErrors(page);
+    try {
+      await pinDate(page);
+      await page.goto(`${server.url.href}?resource=mail.draft&resourceId=Draft1`);
+      await page.getByRole("button", { name: draft.subject }).click();
+      const frame = page.frameLocator(".assistant-resource-tab iframe");
+      await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
+      // the window the browser opens, as Mail asks for it: its address is where the draft goes
+      await frame.locator("body").evaluate(() => {
+        const opened: string[] = [];
+        Object.assign(window, { opened });
+        window.open = () =>
+          ({
+            name: "",
+            close: () => opened.push("closed"),
+            location: { replace: (href: string) => opened.push(href) },
+          }) as unknown as Window;
+      });
+      await frame.locator(".k2-composer-foot").getByRole("button", { name: "More", exact: true }).click();
+      await frame.getByRole("menuitem", { name: "In its own window" }).click();
+      const opened = await frame.locator("body").evaluate(async () => {
+        const opened = (window as unknown as { opened: string[] }).opened;
+        // Mail saves the draft and lets go of it first, then sends the window to it
+        for (let wait = 0; wait < 50 && opened.length === 0; wait++) await new Promise((done) => setTimeout(done, 100));
+        return opened;
+      });
+      expect(opened).toEqual(["/app/mail/Box001/compose/Draft1?return=%2Fapp%2Fmail%2FBox001&window=1"]);
+      expect(errors).toEqual([]);
+    } catch (error) {
+      throw new AggregateError([error, ...errors], (await page.locator("body").textContent()) ?? "Mail provider failed");
+    } finally {
+      await page.close();
+    }
+  },
+  roundtripTimeout,
+);
 
 test(
   "a failed Mail review keeps the draft open and sends nothing until the person's safe retry",
