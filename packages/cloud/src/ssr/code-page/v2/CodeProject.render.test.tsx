@@ -96,6 +96,24 @@ describe("CodeProject head", () => {
     }
   });
 
+  test("a version chosen in the switcher renders on the server with its own files, its comparison off, the waiting one still to switch on", () => {
+    // Version 3 (`?version=`) while 4 runs and 5 waits: the first render names it in the switcher, lists its files and
+    // shows its code, as the browser does after waking.
+    const markup = html({ data: codePageFixture("code-version") });
+    const bar = markup.slice(markup.indexOf('class="cp-fbar"'), markup.indexOf("data-code-source-region"));
+    expect(words(bar)).toContain("Version 3");
+    expect(words(bar)).not.toContain("aktiv");
+    expect(bar).toContain('aria-label="Mit der aktiven Version vergleichen" aria-pressed="false"');
+    const tree = markup.slice(markup.indexOf('<nav class="cp-tree"'), markup.indexOf('<div class="cp-fileview"'));
+    expect(words(tree).trim()).toBe("code.ts");
+    // the line version 4 dropped
+    expect(words(markup)).toContain("vorlage(mail)");
+    // The happy path of the waiting version stays: the head still switches it on.
+    expect(words(markup.slice(markup.indexOf('class="cp-head'), markup.indexOf('class="cp-repo"')))).toContain(
+      "Version 5 ist fertig, aber noch aus. Einschalten …",
+    );
+  });
+
   test("routes whose manifest cannot be read say so with Try again, and the tab shows no number", () => {
     const markup = html({ data: ready({ automations: null }, { tab: "routes" }) });
     expect(tabs(markup)[2]?.label).toBe("Routen");
