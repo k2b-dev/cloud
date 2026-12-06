@@ -1,0 +1,201 @@
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
+import type { SourceAccount } from "../../contracts/account-source";
+import { sql } from "../../runtime/clients";
+import * as settings from "../settings";
+import { accountSource } from ".";
+
+suiteFor("database", "valkey")("account source writes", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  let generation = 0;
+  const at = (second: number) => `2030-01-02T03:04:${String(second).padStart(2, "0")}.000001Z`;
+  const person = (externalId: string, handle: string, extra: Partial<SourceAccount> = {}): SourceAccount => ({
+    externalId,
+    handle,
+    profile: "user",
+    givenName: handle,
+    familyName: "Example",
+    displayName: `${handle} Example`,
+    email: `${handle}@example.test`,
+    expiresAt: null,
+    locked: false,
+    admin: false,
+    ...extra,
+  });
+  const group = (externalId: string, handle: string) => ({ externalId, handle, label: null, description: null });
+  const sync = (input: Record<string, unknown>) =>
+    accountSource.sync({
+      generation: ++generation,
+      observedAt: at(10),
+      final: true,
+      groups: [],
+      memberships: [],
+      knownNames: [],
+      ...input,
+    });
+  const account = async (externalId: string) =>
+    (await sql`SELECT id, uid, mail, status, display_name FROM auth.users WHERE source = 'freeipa' AND external_id = ${externalId}`)[0];
+  const memberships = async () =>
+    (
+      await sql<{ uid: string; cn: string }[]>`SELECT u.uid, g.cn FROM auth.user_groups_v2 ug
+        JOIN auth.users u ON u.id = ug.user_id JOIN auth.groups g ON g.id = ug.group_id ORDER BY u.uid, g.cn`
+    ).map((row) => `${row.uid}:${row.cn}`);
+
+  beforeAll(async () => {
+    database = await useMigratedDatabase("account_source");
+  });
+  beforeEach(async () => {
+    generation = 0;
+    await settings.set("app.url", "http://localhost:3000");
+    await settings.set("freeipa.sync_guard.max_user_change_percent", 100);
+    await settings.set("freeipa.sync_guard.max_group_deletion_percent", 100);
+    await sql`TRUNCATE auth.users, auth.groups, auth.handle_reservations, auth.source_names, auth.source_id_ranges, audit.events CASCADE`.simple();
+    await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, final_observed_at = '-infinity', may_set_admin = false
+      WHERE id = 'freeipa'`;
+    bindProcessApplicationId("freeipa", ["accounts:source"]);
+  });
+  afterEach(() => clearProcessApplicationId());
+  afterAll(async () => {
+    await database?.drop();
+  });
+
+  test("only a declared application that owns its source may write", async () => {
+    clearProcessApplicationId();
+    bindProcessApplicationId("freeipa", []);
+    expect(await sync({ accounts: [] })).toMatchObject({ ok: false, error: { code: "account_source_not_declared" } });
+    clearProcessApplicationId();
+    bindProcessApplicationId("freeipa", ["accounts:source"]);
+    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    expect(await sync({ accounts: [] })).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
+    expect(await accountSource.reserveHandle({ kind: "account", handle: "x" })).toMatchObject({
+      ok: false,
+      error: { code: "account_source_not_owner" },
+    });
+  });
+
+  test("a final snapshot writes accounts, flat groups and memberships, and older readers' compatibility rows", async () => {
+    const result = await sync({
+      accounts: [person("e-ada", "ada", { locked: true }), person("e-bob", "bob")],
+      groups: [group("g-staff", "staff"), group("g-ops", "ops")],
+      memberships: [
+        { group: "g-staff", account: "e-ada" },
+        { group: "g-ops", account: "e-ada" },
+        { group: "g-staff", account: "e-bob" },
+      ],
+      knownNames: ["ada", "bob", "staff", "ops", "retired"],
+      idRanges: [{ first: 100000, last: 299999 }],
+    });
+    expect(result).toMatchObject({ ok: true, data: { accounts: { created: 2 }, groups: { created: 2 }, memberships: 3, conflicts: [] } });
+    expect(await memberships()).toEqual(["ada:ops", "ada:staff", "bob:staff"]);
+    expect((await account("e-ada"))?.status).toBe("locked");
+    const [mirror] = await sql`SELECT d.ipa_entry_id, d.locked_at IS NOT NULL AS locked FROM auth.user_ipa_data d
+      JOIN auth.users u ON u.id = d.user_id WHERE u.uid = 'ada'`;
+    expect(mirror).toMatchObject({ ipa_entry_id: "e-ada", locked: true });
+    expect(
+      (
+        await sql`SELECT group_name FROM auth.ipa_user_effective_groups eg JOIN auth.users u ON u.id = eg.user_id
+        WHERE u.uid = 'ada' ORDER BY group_name`
+      ).map((row: { group_name: string }) => row.group_name),
+    ).toEqual(["ops", "staff"]);
+    expect(await sql<{ first_id: number; last_id: number }[]>`SELECT first_id::int, last_id::int FROM auth.source_id_ranges`).toEqual([
+      { first_id: 100000, last_id: 299999 },
+    ]);
+    // An older snapshot is refused as a whole.
+    expect(
+      await accountSource.sync({ generation: 1, observedAt: at(11), final: false, accounts: [], groups: [], memberships: [] }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: "stale_generation" },
+    });
+  });
+
+  test("renames keep account and group IDs; an older observation never overwrites a newer one, but a lock always applies", async () => {
+    await sync({
+      accounts: [person("e-ada", "ada")],
+      groups: [group("g-staff", "staff")],
+      memberships: [{ group: "g-staff", account: "e-ada" }],
+    });
+    const before = await account("e-ada");
+    const [staff] = await sql`SELECT id FROM auth.groups WHERE cn = 'staff'`;
+    await sync({
+      observedAt: at(20),
+      accounts: [person("e-ada", "ada.l", { displayName: "Ada L" })],
+      groups: [group("g-staff", "team")],
+      memberships: [{ group: "g-staff", account: "e-ada" }],
+    });
+    expect(await account("e-ada")).toMatchObject({ id: before?.id, uid: "ada.l", display_name: "Ada L" });
+    expect(await sql<{ id: string }[]>`SELECT id FROM auth.groups WHERE cn = 'team'`).toEqual([{ id: staff?.id }]);
+    const stale = await accountSource.upsert({
+      observedAt: at(15),
+      account: person("e-ada", "ada.l", { displayName: "Old name", locked: true }),
+      groups: [],
+    });
+    expect(stale).toMatchObject({ ok: true, data: { accounts: { skipped: 1 } } });
+    expect(await account("e-ada")).toMatchObject({ display_name: "Ada L", status: "locked" });
+    expect(await memberships()).toEqual(["ada.l:team"]);
+    expect(await accountSource.upsert({ observedAt: at(30), account: person("e-ada", "ada.l"), groups: [] })).toMatchObject({ ok: true });
+    expect(await memberships()).toEqual([]);
+    expect((await account("e-ada"))?.status).toBe("active");
+  });
+
+  test("omissions remove sign-in within the destruction limits; above them nothing changes", async () => {
+    await sync({ accounts: [person("e-ada", "ada"), person("e-bob", "bob"), person("e-cy", "cy")], groups: [group("g-a", "a")] });
+    await sync({ observedAt: at(20), accounts: [person("e-ada", "ada"), person("e-bob", "bob")], groups: [] });
+    expect((await account("e-cy"))?.status).toBe("removed");
+    expect(await sql`SELECT 1 FROM auth.groups`).toHaveLength(0);
+    await settings.set("freeipa.sync_guard.max_user_change_percent", 20);
+    const refused = await sync({ observedAt: at(30), accounts: [] });
+    expect(refused).toMatchObject({ ok: false, error: { code: "destruction_limit" } });
+    expect((await account("e-ada"))?.status).toBe("active");
+    expect((await sql`SELECT sync_generation::int AS g FROM auth.sources WHERE id = 'freeipa'`)[0]).toEqual({ g: generation - 1 });
+    // The omitted account returns with a newer snapshot.
+    await settings.set("freeipa.sync_guard.max_user_change_percent", 100);
+    await sync({ observedAt: at(40), accounts: [person("e-ada", "ada"), person("e-bob", "bob"), person("e-cy", "cy")] });
+    expect((await account("e-cy"))?.status).toBe("active");
+  });
+
+  test("handles: Core and other writers cannot take a name the source knows or reserved; conflicts never select by email", async () => {
+    await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('core.person', 'core', 'user', 'shared@example.test')`;
+    expect(await accountSource.reserveHandle({ kind: "account", handle: "core.person" })).toMatchObject({
+      ok: false,
+      error: { code: "handle_taken", suggestion: "core.person2" },
+    });
+    expect(await accountSource.reserveHandle({ kind: "account", handle: "newcomer" })).toEqual({ ok: true, data: { handle: "newcomer" } });
+    await sync({ accounts: [], knownNames: ["retired"] });
+    // The unreported reservation survives this cycle; the known name binds every other writer.
+    expect(await sql<{ handle: string }[]>`SELECT handle FROM auth.handle_reservations`).toEqual([{ handle: "newcomer" }]);
+    const writes = [
+      async () => sql`INSERT INTO auth.users (uid, source, profile) VALUES ('retired', 'core', 'user')`,
+      async () => sql`INSERT INTO auth.users (uid, source, profile) VALUES ('newcomer', 'core', 'user')`,
+      async () => sql`INSERT INTO auth.groups (cn, name, source) VALUES ('retired', 'retired', 'core')`,
+    ];
+    for (const write of writes) await expect(write()).rejects.toMatchObject({ errno: "23505", constraint: "source_handle_reserved" });
+    const result = await sync({
+      observedAt: at(20),
+      accounts: [person("e-new", "newcomer"), person("e-dup", "core.person"), person("e-mail", "mailer", { email: "x@example.test" })],
+      knownNames: ["newcomer", "mailer", "retired"],
+    });
+    expect(result).toMatchObject({ ok: true, data: { accounts: { created: 2 } } });
+    if (!result.ok) return;
+    expect(result.data.conflicts).toEqual([{ kind: "account", externalId: "e-dup", code: "handle_taken" }]);
+    expect(await sql<{ handle: string }[]>`SELECT handle FROM auth.handle_reservations`).toEqual([]);
+    await sql`UPDATE auth.users SET mail = 'shared@example.test' WHERE uid = 'mailer'`;
+    const mail = await accountSource.upsert({ observedAt: at(30), account: person("e-new", "newcomer", { email: "shared@example.test" }) });
+    expect(mail).toMatchObject({ ok: true, data: { conflicts: [{ externalId: "e-new", code: "email_taken" }] } });
+    expect((await account("e-new"))?.mail).toBe("newcomer@example.test");
+  });
+
+  test("remove signs out or purges, and administrator claims apply when the source may set them", async () => {
+    await sql`INSERT INTO auth.users (uid, source, profile, is_admin) VALUES ('keeper', 'core', 'user', true)`;
+    await sql`UPDATE auth.sources SET may_set_admin = true WHERE id = 'freeipa'`;
+    await sync({ accounts: [person("e-ada", "ada", { admin: true }), person("e-bob", "bob")] });
+    expect((await sql`SELECT is_admin FROM auth.users WHERE uid = 'ada'`)[0]).toEqual({ is_admin: true });
+    expect(await accountSource.remove({ externalId: "e-ada", purge: false })).toEqual({ ok: true, data: { removed: true } });
+    expect((await account("e-ada"))?.status).toBe("removed");
+    expect(await accountSource.remove({ externalId: "e-bob", purge: true })).toEqual({ ok: true, data: { removed: true } });
+    expect(await account("e-bob")).toBeUndefined();
+    expect(await sql<{ uid: string }[]>`SELECT uid FROM auth.deleted_accounts WHERE uid = 'bob'`).toEqual([{ uid: "bob" }]);
+    expect(await accountSource.endSessions({ externalId: "e-bob" })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+});

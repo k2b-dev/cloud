@@ -312,6 +312,12 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
     log.info("Sync skipped", { reason: "freeipa_disabled" });
     return;
   }
+  // Once the FreeIPA application owns the source, it is the only writer of its accounts and groups.
+  const [owned] = await sql`SELECT 1 FROM auth.sources WHERE id = 'freeipa' AND app_owned`;
+  if (owned) {
+    log.info("Sync skipped", { reason: "source_owned_by_app" });
+    return;
+  }
   if (!config.configured) {
     throw new Error(`FreeIPA is enabled but not fully configured. Missing: ${config.missingSettings.join(", ")}.`);
   }

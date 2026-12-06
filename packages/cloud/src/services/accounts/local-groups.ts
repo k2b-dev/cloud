@@ -130,7 +130,11 @@ export const create = async (params: { name: string; description?: string }, db:
       }),
     };
   } catch (error) {
-    if (isUniqueViolation(error, "groups_cn_key") || isUniqueViolation(error, "groups_provider_name_unique")) {
+    if (
+      isUniqueViolation(error, "groups_cn_key") ||
+      isUniqueViolation(error, "groups_provider_name_unique") ||
+      isUniqueViolation(error, "source_handle_reserved")
+    ) {
       return { ok: false, error: "A local group with the same normalized name already exists.", status: 409 };
     }
     throw error;

@@ -201,10 +201,18 @@ const uidExists = async (uid: string): Promise<boolean> => {
 };
 
 /** Generate a unique abbreviation that doesn't exist in the database */
+/** Core issues no username an account source reserved or reports as known. */
+const uidAvailable = async (uid: string): Promise<boolean> =>
+  (
+    await sql`SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM auth.users WHERE uid = ${uid})
+      AND NOT EXISTS (SELECT 1 FROM auth.handle_reservations WHERE kind = 'account' AND handle = ${uid})
+      AND NOT EXISTS (SELECT 1 FROM auth.source_names WHERE name = ${uid})`
+  ).length > 0;
+
 export const generateUniqueAbbreviation = async (length: number, maxAttempts = 100): Promise<string> => {
   for (let i = 0; i < maxAttempts; i++) {
     const abbr = generateAbbreviation(length);
-    if (abbr !== EMERGENCY_ADMIN_UID && !(await uidExists(abbr))) {
+    if (abbr !== EMERGENCY_ADMIN_UID && (await uidAvailable(abbr))) {
       return abbr;
     }
   }

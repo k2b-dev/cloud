@@ -5,7 +5,7 @@ section: Accounts & sign-in
 order: 1083
 description: Connect a Cloud deployment to FreeIPA identity infrastructure.
 tags: [freeipa, identity, directory]
-updated: 2026-11-11
+updated: 2026-12-06
 ---
 
 # FreeIPA setup
@@ -300,6 +300,15 @@ original sign-in time and expiry. Cloud Login devices stay paired; a reset link
 also unpairs those devices. API keys, passkeys and background mandates stay valid.
 A password changed directly in FreeIPA, outside Cloud, ends no Cloud sign-in.
 No configuration change or migration is needed.
+
+## Source ownership
+
+Core prepares FreeIPA to move into its own application, which will write
+accounts through the [account-source contract](/en/docs/platform/account-sources).
+Until a later release hands the source to that application, Core's FreeIPA
+sync described here stays the only writer, and nothing changes for
+operators. Core then also refuses new Core accounts and groups whose name
+FreeIPA reports as known.
 
 ## Failure and recovery behavior
 

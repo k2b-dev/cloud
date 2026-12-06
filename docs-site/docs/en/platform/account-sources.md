@@ -1,0 +1,131 @@
+---
+title: Write accounts and groups from an account source
+navTitle: Account sources
+section: Platform services
+order: 552
+description: Let an application own a directory of accounts and groups, such as FreeIPA, and keep Core's identities current through one write contract with handle reservations, flat memberships, and destruction limits.
+tags: [identity, accounts, groups, contracts]
+updated: 2026-12-06
+---
+
+# Write accounts and groups from an account source
+
+An account source is an application that owns people and groups outside
+Core, such as a directory. Core keeps the identity that sign-in, grants,
+sessions, and every other application use. The source tells Core what its
+directory contains; Core applies it with the same rules for every source.
+
+The contract is `accountSource` from `@k2b/cloud`, with input schemas from
+`@k2b/cloud/contracts`. It runs in your application's process and writes
+Core's identity tables in one transaction per call.
+
+## Declare the source
+
+1. Declare the permission in `defineApp`:
+
+   ```ts
+   export const app = defineApp({
+     id: "freeipa",
+     platformPermissions: ["accounts:source"],
+     // ...
+   });
+   ```
+
+2. The application ID is the source ID. Core accepts writes only after the
+   operator made the application the owner of that source. Until then every
+   call returns `account_source_not_owner`, and Core's built-in directory
+   sync stays the only writer.
+
+Each call returns a `Result`. Errors carry a fixed `code`; Core never says in
+a public response whether an account exists.
+
+| Code | Meaning |
+| --- | --- |
+| `account_source_not_declared` | The application does not declare `accounts:source` |
+| `account_source_not_owner` | The application does not own its source in Core |
+| `invalid_input` | The input does not match the schema, or repeats an ID or handle |
+| `stale_generation` | Core already applied a newer snapshot |
+| `destruction_limit` | A final snapshot would remove or downgrade too much at once |
+| `handle_taken` | The handle belongs to someone else; `suggestion` names a free one |
+| `not_found` | No account of this source has that external ID |
+| `account_source_unavailable` | Core could not store the write; retry later |
+
+## Reserve handles
+
+Core is the only issuer of usernames and group handles, one namespace for
+every source. Before your source creates a directory entry with a new name,
+reserve it:
+
+```ts
+const reserved = await accountSource.reserveHandle({ kind: "account", handle: "ada" });
+if (!reserved.ok && reserved.error.code === "handle_taken") offer(reserved.error.suggestion);
+```
+
+A handle is taken when an account or group of that kind uses it, another
+source or account reserved it, or another source reports it as a known
+name. Core itself obeys the same rule: it cannot create a Core account or
+group with a name your source knows or reserved.
+
+To move an existing Core account into your source, reserve its own username
+with `account: <account ID>`.
+
+A reservation ends when the entry is created, when your final snapshot
+reports the name, or when it is still unused one full snapshot cycle later.
+
+## Send snapshots
+
+`accountSource.sync()` applies one snapshot:
+
+```ts
+await accountSource.sync({
+  generation: run.number, // increases with every snapshot
+  observedAt: run.startedAt, // when the source started reading
+  final: true,
+  accounts: [{ externalId, handle, profile: "user", givenName, familyName, displayName,
+    email, expiresAt: null, locked: false, admin: false }],
+  groups: [{ externalId, handle: "staff", label: "Staff", description: null }],
+  memberships: [{ group: groupExternalId, account: externalId }],
+  knownNames: ["ada", "staff", "retired-user"],
+  idRanges: [{ first: 100000, last: 299999 }],
+});
+```
+
+- **External IDs identify entries.** Core finds an account or group by its
+  external ID, and by its handle only while it has none yet. A renamed group
+  keeps its ID, members, and grants. Email never selects an account.
+- **Groups are flat.** Resolve nesting in your source and send every
+  effective (group, account) pair. Core keeps no nesting and no managers for
+  source groups.
+- **Order.** Core refuses a snapshot whose `generation` is not above the
+  last one. Within an account, a newer `observedAt` always wins; a lock
+  applies at once and signs the account out everywhere.
+- **Final snapshots** are complete. Accounts they omit can no longer sign
+  in (`status` `removed`) and lose their sessions; groups they omit are
+  deleted with their grants. Their `knownNames` and `idRanges` replace the
+  stored ones. Core refuses the whole snapshot when it would remove or
+  downgrade more than the operator's destruction limits allow.
+- **Partial snapshots** (`final: false`) add and update only what they carry.
+- **Administrators.** `admin` is the source's claim. It applies only while
+  the operator lets the source set administrators; Core never removes the
+  last usable administrator this way.
+
+Each call accepts at most 10,000 accounts, 5,000 groups, 100,000 memberships,
+20,000 known names, and 32 ID ranges.
+
+Entries Core cannot apply come back in `conflicts` with a code such as
+`handle_taken` or `email_taken`; the rest of the snapshot still applies.
+Show them to your administrators.
+
+## Change one account
+
+Use `accountSource.upsert()` after a change in your source, for example a
+new account from an approved request. `groups`, when present, is the
+account's complete list of group external IDs.
+
+```ts
+await accountSource.upsert({ observedAt, account, groups: ["g-staff"] });
+```
+
+`accountSource.endSessions({ externalId })` signs the account out
+everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
+`purge: true` Core deletes the account and records it as deleted.
