@@ -78,8 +78,8 @@ describe("Grids v2 › Automationen", () => {
       }
     }
   });
-  test("template install failure keeps its retry and works at 1440 and 390", async () => {
-    for (const view of [wide, phone]) {
+  for (const view of [wide, phone]) {
+    test(`template install failure keeps its retry at ${view.name} px`, async () => {
       const { context, tab, errors } = await openV2(view, `${PAGE}?s=vorlage`);
       try {
         expect(await tab.locator('.cp-new [data-k2-part="Notice"][data-inset]').count()).toBe(1);
@@ -93,8 +93,8 @@ describe("Grids v2 › Automationen", () => {
       } finally {
         await context.close();
       }
-    }
-  });
+    });
+  }
   test("keeps the v2 rules and axe at 1440 and 390 px: with Code, without, a run refused at the base, for a reader", async () => {
     const pages: [string, string][] = [
       [PAGE, "automationen"],
