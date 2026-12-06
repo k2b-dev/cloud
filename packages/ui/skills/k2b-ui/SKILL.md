@@ -206,7 +206,7 @@ place: [primitives](references/primitives.md).
    (`--k2-line-subtle`) parts rows; nothing inside one thing (under a section
    head, inside a group). Measure text bottom to next text top: before a group head ≥ 1.5 × the row-to-row gap,
    after it ≤ 0.75 × (8 px-padded `Row`s and centred 44 px table rows alike; [examples](references/look.md#6-two-line-weights)).
-   List group heads stay 43 px high (the normal one-line `ListGroup` box), table group heads keep their own measure; only quiet text-link actions, no button or hint inside.
+   List group heads stay 43 px high (the normal one-line `ListGroup` box), a small table and its phone form draw theirs the same way, the large table and a virtual one keep a tinted or fixed 36 px head; only quiet text-link actions, no button or hint inside.
    Detail sub-heads: 16 px above, 4 below. Hero padding is the primitive's (`Band` 12/12, `Figures` 16/16), as are the [section sizes](references/look.md#9-dense-not-busy). A list's head and its status row are one block with one line under it; a toolbar in a row of its own under a head draws no line (only tabs keep theirs). No head row of actions alone: they go in the pane's `head` beside its `status`, ending the title row ("5 Buckets … +"); a FilterBar with nothing set ends it too, before that action (`measureV2Layout` reports both).
 
 One primary action per page: the filled `Button variant="primary"` in the head, mirrored as `Workspace primary` so the

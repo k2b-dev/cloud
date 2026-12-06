@@ -157,7 +157,7 @@ const CHECKED: Partial<Transfer> = {
   status: "running",
   checks: [
     { code: "is-base", state: "done" },
-    { code: "readable", state: "done", records: 3400 },
+    { code: "readable", state: "done", tables: 12, records: 3400 },
     { code: "sums", state: "running" },
   ],
 };
@@ -165,7 +165,7 @@ const SEARCHING: Partial<Transfer> = {
   status: "running",
   checks: [
     { code: "is-base", state: "done" },
-    { code: "readable", state: "done", records: 3400 },
+    { code: "readable", state: "done", tables: 12, records: 3400 },
     { code: "sums", state: "done" },
     { code: "search", state: "running", done: 1700, total: 3400 },
   ],
@@ -176,13 +176,13 @@ const READY: Partial<Transfer> = {
   baseId: EMPTY_BASE.id,
   checks: [
     { code: "is-base", state: "done" },
-    { code: "readable", state: "done", records: 3400 },
+    { code: "readable", state: "done", tables: 12, records: 3400 },
     { code: "sums", state: "done" },
     { code: "search", state: "done", done: 3400, total: 3400 },
   ],
 };
-/** What the check "readable" of `CHECKED` and `READY` says. */
-const READ = "Alle 3.400 Datensätze und Verweise sind lesbar.";
+/** What the checks of `CHECKED` and `READY` say: the counts the job reports. */
+const READ = "3.400 Datensätze in 12 Tabellen sind lesbar.";
 
 /** A file whose part k holds only the byte k + 1, so each part sent shows which part of the file it is. */
 const fileBytes = (size: number) => {
@@ -315,9 +315,20 @@ describe("Grids v2 › a new base from a file", () => {
         // the field the person types in stays where it is while the checks arrive (the phone's sheet grows up)
         await settled(tab);
         const typing = await fieldTop(box);
+        // the name stands beside its field on a wide screen, as in mockup v19, and over it on the phone's sheet
+        const [label, field] = await Promise.all([
+          box.getByText("Name", { exact: true }).boundingBox(),
+          box.getByRole("textbox", { name: "Name" }).boundingBox(),
+        ]);
+        if (!label || !field) throw new Error("the name field has no box");
+        if (view.name === "390") expect(label.y + label.height).toBeLessThanOrEqual(field.y);
+        else {
+          expect(label.x + label.width).toBeLessThanOrEqual(field.x);
+          expect(label.y).toBeLessThan(field.y + field.height);
+        }
         release();
         await steps.first().getByText("Die Datei ist hochgeladen.").waitFor();
-        // the checks say the counts the job reports and how far the search is
+        // the checks say the counts the job reports, the search how far it is, then that it is built
         await box.getByText(READ).waitFor();
         await settled(tab);
         expect(await fieldTop(box)).toBe(typing);
@@ -325,7 +336,7 @@ describe("Grids v2 › a new base from a file", () => {
         await settled(tab);
         expect(await fieldTop(box)).toBe(typing);
         await shoot(tab, `import-checking-light-${view.name}`);
-        await box.getByText("Grids baut die Suche auf (3.400 von 3.400).").waitFor();
+        await box.getByText("Die Suche ist aufgebaut.").waitFor();
         expect(await box.getByRole("button", { name: "Base öffnen" }).isDisabled()).toBe(false);
         expect(await box.getByRole("textbox", { name: "Name" }).evaluate((field) => field === document.activeElement)).toBe(true);
         await settled(tab);
@@ -506,30 +517,64 @@ describe("Grids v2 › a new base from a file", () => {
     }
   }, 60_000);
 
-  test("a failed import says why from its code, never the code; one that may work again runs again", async () => {
+  test("a failed import says why from its stable code, never the code; one Grids may finish when it runs again offers that", async () => {
+    // one code of each reason: the file's own failures want another file, Grids' own may work again
     for (const [code, words, again] of [
       ["foreign_triggers", "Jemand hat die Datei außerhalb von Grids verändert.", false],
       ["import", "Grids kann die Datei nicht als Base lesen.", false],
+      ["sum_mismatch", "Eine Summe in der Datei passt nicht zu ihrer Liste.", false],
+      ["upload_incomplete", "Die hochgeladene Datei ist unvollständig. Wähle sie noch einmal.", false],
+      ["import_too_large", "Die Datei ist größer, als eine Base sein darf.", false],
+      ["access_revoked", "Du darfst diesen Import nicht ausführen.", false],
+      ["artifact_expired", "Grids hat die hochgeladene Datei nicht mehr.", false],
+      ["rsql_timeout", "Grids hat seinen Speicher nicht erreicht. Versuche es noch einmal.", true],
+      ["worker_stopped", "Der Import wurde unterbrochen. Versuch es noch einmal.", true],
+      ["rebuild_timeout", "Grids konnte die Base aus der Datei nicht fertig aufbauen.", true],
       ["transfer_failed", "Der Import ließ sich nicht abschließen.", true],
+      // a code of a newer server, and a name every object inherits: the general words, and it may run again
+      ["future_code", "Der Import ließ sich nicht abschließen.", true],
+      ["constructor", "Der Import ließ sich nicht abschließen.", true],
     ] as const) {
       const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
       try {
         const failed: Partial<Transfer> = {
           status: "failed",
-          error: code,
+          // a newer server's code lies outside this page's type of codes
+          error: code as Transfer["error"],
           checks:
-            code === "foreign_triggers"
-              ? [{ code: "foreign-triggers", state: "failed" }]
-              : [
-                  { code: "is-base", state: "done" },
-                  { code: "readable", state: "failed" },
-                ],
+            code === "transfer_failed"
+              ? // the server's own combination: an internal failure while the job checked the file
+                [{ code: "is-base", state: "failed" }]
+              : code === "foreign_triggers"
+                ? [{ code: "foreign-triggers", state: "failed" }]
+                : code === "sum_mismatch"
+                  ? [
+                      { code: "is-base", state: "done" },
+                      { code: "readable", state: "done", tables: 12, records: 3400 },
+                      { code: "sum-mismatch", state: "failed", record: "rechnungen/r-103", field: "netto", list: "positionen" },
+                    ]
+                  : [
+                      { code: "is-base", state: "done" },
+                      { code: "readable", state: "failed" },
+                    ],
         };
         const calls = await transfers(tab, { steps: [RUNNING, failed, READY] });
         await pick(tab, fromCard(tab));
         const box = tab.getByRole("dialog", { name: "Import abgebrochen" });
         await box.getByText(words).waitFor();
         if (code === "foreign_triggers") await shoot(tab, "import-failed-light-1440");
+        // the failed sum names where it is; a check that failed says so, never that the file is readable
+        if (code === "sum_mismatch") {
+          await box.getByText("In rechnungen/r-103 passt „netto“ nicht zu „positionen“.").waitFor();
+          await box.getByText(READ).waitFor();
+        } else if (code === "transfer_failed") {
+          // the job's own failure while it checked the file never says the file is no base
+          await box.getByText("Grids konnte die Datei nicht prüfen.").waitFor();
+          expect(await box.getByText(/keine Grids-Base/).count()).toBe(0);
+        } else if (code !== "foreign_triggers") {
+          await box.getByText("Grids konnte nicht alle Datensätze lesen.").waitFor();
+          expect(await box.getByText(/lesbar/).count()).toBe(0);
+        }
         expect(await box.getByText(code, { exact: true }).count()).toBe(0);
         if (!again) expect(await box.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
         else {
@@ -546,7 +591,7 @@ describe("Grids v2 › a new base from a file", () => {
         await context.close();
       }
     }
-  }, 60_000);
+  }, 200_000);
 
   test("after a reload the upload waits for its file: another or a changed one is refused, the same one goes on where it stopped", async () => {
     const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
@@ -736,7 +781,7 @@ describe("Grids v2 › a new base from a file", () => {
   test("a transfer that is gone or no longer the person's ends the import instead of a connection to try on", async () => {
     for (const [method, status, words] of [
       ["PUT", 404, "Grids hat die hochgeladene Datei nicht mehr."],
-      ["PUT", 403, "Der Import ließ sich nicht abschließen."],
+      ["PUT", 403, "Du darfst diesen Import nicht ausführen."],
       ["GET", 404, "Grids hat die hochgeladene Datei nicht mehr."],
     ] as const) {
       const { context, tab, errors } = await openV2(wide, "/app/grids/v2");
