@@ -2332,8 +2332,8 @@ describe("Assistant on v2", () => {
         const zip = bar.getByRole("button", { name: "Als ZIP" });
         if (view.width >= 768) {
           expect(await bar.locator(".cp-path").textContent()).toBe("me/c_3mfa / code.ts");
-          expect(await zip.isVisible()).toBe(true);
-        } else expect(await zip.isVisible()).toBe(false);
+          await zip.waitFor({ state: "visible" });
+        } else await zip.waitFor({ state: "hidden" });
         const place = async () => ({
           bar: await bar.boundingBox(),
           switcher: await switcher.boundingBox(),
