@@ -11,12 +11,17 @@ let calls = [];
 try { calls = readFileSync(process.env.FAKE_LOG, "utf8").trim().split("\\n").map(JSON.parse); } catch {}
 appendFileSync(process.env.FAKE_LOG, JSON.stringify(args) + "\\n");
 if (args.includes("--command=SELECT 1")) {
-  process.exit(calls.filter(call => call.includes("--command=SELECT 1")).length < 2 ? 2 : 0);
+  const attempt = calls.filter(call => call.includes("--command=SELECT 1")).length + 1;
+  if (attempt <= 2 || process.env.FAKE_PROBE_TIMEOUT === "1") {
+    console.error("probe " + attempt + ": FATAL: database cloud_test does not exist");
+    process.exit(2);
+  }
+  process.exit(0);
 }
 process.exit(Number(process.env.FAKE_SQL_EXIT || 0));
 `;
 
-const run = async (options: { timeout?: boolean; sqlExit?: number } = {}) => {
+const run = async (options: { timeout?: boolean; probeTimeout?: boolean; sqlExit?: number } = {}) => {
   const root = await mkdtemp(join(tmpdir(), "cloud-ci-psql-"));
   try {
     await Promise.all([
@@ -26,7 +31,15 @@ const run = async (options: { timeout?: boolean; sqlExit?: number } = {}) => {
         '#!/usr/bin/env bash\n[[ "$1" == 60s ]] || exit 99\n[[ "$FAKE_TIMEOUT" == 1 ]] && exit 124\nshift\nexec "$@"\n',
         { mode: 0o755 },
       ),
-      writeFile(join(root, "sleep"), "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 }),
+      writeFile(
+        join(root, "sleep"),
+        `#!/usr/bin/env bun
+import { readFileSync } from "node:fs";
+if (process.env.FAKE_PROBE_TIMEOUT === "1" && readFileSync(process.env.FAKE_LOG, "utf8").trim().split("\\n").length >= 2)
+  process.kill(process.ppid, "SIGTERM");
+`,
+        { mode: 0o755 },
+      ),
     ]);
     const log = join(root, "calls.jsonl");
     const child = Bun.spawn(
@@ -36,6 +49,7 @@ const run = async (options: { timeout?: boolean; sqlExit?: number } = {}) => {
           PATH: `${root}:${process.env.PATH}`,
           FAKE_LOG: log,
           FAKE_TIMEOUT: options.timeout ? "1" : "0",
+          FAKE_PROBE_TIMEOUT: options.probeTimeout ? "1" : "0",
           FAKE_SQL_EXIT: String(options.sqlExit ?? 0),
         },
         stdout: "pipe",
@@ -91,4 +105,14 @@ test("preserves SQL failure status without retrying the command", async () => {
   expect(result.code).toBe(17);
   expect(result.calls).toHaveLength(4);
   expect(result.calls.filter((call) => call.includes("CREATE EXTENSION pg_textsearch"))).toHaveLength(1);
+});
+
+test("prints the last failed probe stderr on timeout without running SQL", async () => {
+  const result = await run({ probeTimeout: true });
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain("probe 2: FATAL: database cloud_test does not exist");
+  expect(result.stderr).not.toContain("probe 1:");
+  expect(result.stderr).toContain("did not accept a TCP query within 60 seconds");
+  expect(result.calls).toHaveLength(2);
+  expect(result.calls.every((call) => call.includes("--command=SELECT 1"))).toBe(true);
 });
