@@ -387,7 +387,7 @@ test.skipIf(isServer)("a version's unchanged rows unfold from their one line on 
   const rows = () => [...dom.root.querySelectorAll(".cp-vers .cp-diff li")].map((node) => node.textContent?.replace(/\s+/g, " ").trim());
   try {
     await tick();
-    expect(rows().at(-1)).toBe("= 5 more stay the same. See everything");
+    expect(rows().at(-1)).toBe("=5 more stay the same. See everything");
     const open = [...dom.root.querySelectorAll<HTMLButtonElement>(".cp-vers .cp-diff button")].find(
       (node) => node.textContent === "See everything",
     );
