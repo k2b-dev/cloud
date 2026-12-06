@@ -681,11 +681,15 @@ suite("mail baseline schema", () => {
   });
 
   test("builds the BM25 index once at a time without session locks, and replaces a broken one", async () => {
-    const [extension] = await sql<{ installed: boolean }[]>`
-      SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch') AS installed
+    const [extension] = await sql<{ available: boolean; installed: boolean }[]>`
+      SELECT
+        EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_textsearch') AS available,
+        EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch') AS installed
     `;
-    // The extension is optional and CI databases run without it; run this file against one that has it.
-    if (!extension?.installed) return;
+    // Native-only servers still cover the fallback above. An extension-capable server must
+    // exercise the build: a missing preload or failed template setup must never pass silently.
+    if (!extension?.available) return;
+    expect(extension.installed, "pg_textsearch is available but was not enabled by integration setup; check its preload").toBe(true);
     const index = async () => {
       const [row] = await sql<{ method: string | null; valid: boolean | null }[]>`
         SELECT
