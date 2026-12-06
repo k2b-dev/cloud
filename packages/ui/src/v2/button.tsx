@@ -196,25 +196,13 @@ const loadTip = () => {
  * own are not read: an ai button's visible words never name the assistant (the `ai-button-words` check enforces it),
  * so such a button always carries its description.
  */
-const textOf = (value: unknown): string => {
-  if (typeof value === "string" || typeof value === "number") return String(value);
-  if (Array.isArray(value)) return value.map(textOf).join(" ");
-  return "";
-};
+const textOf = (value: unknown): string => (Array.isArray(value) ? value.map(textOf).join(" ") : typeof value === "string" ? value : "");
 
 /**
  * Whether `text` holds `word` as a word of its own, also with a short ending ("Assistant settings", "den Assistenten
  * fragen"), but not inside a longer word ("Apply for assistantship", "Assistentenrechte").
  */
-const hasWord = (text: string, word: string, locale: string): boolean => {
-  const wanted = word.toLocaleLowerCase(locale);
-  for (const part of new Intl.Segmenter(locale, { granularity: "word" }).segment(text))
-    if (part.isWordLike) {
-      const found = part.segment.toLocaleLowerCase(locale);
-      if (found.startsWith(wanted) && found.length - wanted.length <= 3) return true;
-    }
-  return false;
-};
+const hasWord = (text: string, word: string) => new RegExp(`(?<![\\p{L}\\p{N}])${word}\\p{L}{0,3}(?![\\p{L}\\p{N}])`, "iu").test(text);
 
 /** `Button` with the look of the phone's floating main action (`fab`), for `Workspace` only. */
 export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
@@ -262,7 +250,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
     if (props.variant !== "ai") return;
     const word = assistantWord(locale());
     // the name assistive technology hears: the `label`, else the plain words (words in an element are not read)
-    return hasWord(props.label ?? textOf(label()), word, locale()) ? undefined : word;
+    return hasWord(props.label ?? textOf(label()), word) ? undefined : word;
   };
   const description = () => [whose(), reason()].filter(Boolean).join(". ") || undefined;
   const [box, setBox] = createSignal<HTMLElement>();
