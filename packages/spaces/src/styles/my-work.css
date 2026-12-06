@@ -452,6 +452,14 @@
     flex: none;
     overflow: visible;
   }
+  /* nothing to do takes the free height above the activity (or the whole page without it); no last row needs the
+     reserve under the phone's floating New task */
+  .xp-lpane.xp-nothing {
+    flex: 1 0 auto;
+  }
+  .xp-lpane.xp-nothing > .xp-reserve {
+    display: none;
+  }
   .xp-aside {
     width: auto;
     border-left: 0;
@@ -514,14 +522,6 @@
     padding: 0;
   }
   .xp-aside {
-    display: none;
-  }
-  /* the list is the whole page here, so nothing to do takes the page's free height; no last row needs the reserve
-     under the floating New task */
-  .xp-lpane.xp-nothing {
-    flex: 1 0 auto;
-  }
-  .xp-lpane.xp-nothing > .xp-reserve {
     display: none;
   }
   .xp-show-p {

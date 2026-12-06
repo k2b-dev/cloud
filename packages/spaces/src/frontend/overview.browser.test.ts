@@ -66,20 +66,34 @@ describe("the Spaces home on v2", () => {
       }, 60_000);
 
   // Nothing to do (the shared rule of 06.12.): the check alone in the middle of the free list, its sentence for
-  // assistive technology only, no Empty with words beside it.
-  for (const view of [wide, phone])
-    test(`${view.name}: a view with nothing left to do shows the check alone in the middle of the free list`, async () => {
-      const { context, tab, errors } = await open(view, "/app/spaces", "empty");
+  // assistive technology only, no Empty with words beside it. At 768 px the activity stands under the list (or is
+  // gone without any), so the free list is the height above it.
+  const tablet: View = { width: 768, height: 1024, touch: true, name: "768" };
+  for (const [view, state] of [
+    [wide, "empty"],
+    [tablet, "empty"],
+    [tablet, "empty-quiet"],
+    [phone, "empty"],
+  ] as const)
+    test(`${view.name} ${state}: a view with nothing left to do shows the check alone in the middle of the free list`, async () => {
+      const { context, tab, errors } = await open(view, "/app/spaces", state);
       try {
         if (process.env.SPACES_SCREENSHOTS) {
           const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
           await mkdir(directory, { recursive: true });
-          await tab.screenshot({ path: resolve(directory, `overview-done-${view.width}.png`) });
+          await tab.screenshot({ path: resolve(directory, `overview-done-${view.width}-${state}.png`) });
         }
         const found = await tab.evaluate(() => {
           const done = document.querySelector<HTMLElement>('[data-k2-part="Done"]')!;
           const room = done.parentElement!.getBoundingClientRect();
           const sign = done.querySelector(".k2-sign")!.getBoundingClientRect();
+          const split = done.closest<HTMLElement>(".xp-split")!;
+          const stacked = getComputedStyle(split).flexDirection === "column";
+          const under = [...split.children].filter((part) => part !== done.parentElement && part.getBoundingClientRect().height > 0);
+          const limit =
+            stacked && under.length
+              ? Math.min(...under.map((part) => part.getBoundingClientRect().top))
+              : split.getBoundingClientRect().bottom;
           return {
             place: done.parentElement!.className,
             role: done.getAttribute("role"),
@@ -87,8 +101,11 @@ describe("the Spaces home on v2", () => {
             across: sign.left + sign.width / 2 - (room.left + room.width / 2),
             height: sign.top + sign.height / 2 - (room.top + room.height / 2),
             empties: document.querySelectorAll('.xp-lpane [data-k2-part="Empty"]').length,
-            // the list pane reaches the split's bottom: a pane that shrank to the check would centre it trivially
-            reach: room.bottom - done.closest(".xp-split")!.getBoundingClientRect().bottom,
+            // the list pane reaches the activity under it, or the split's bottom: a pane that shrank to the check
+            // would centre it trivially
+            reach: room.bottom - limit,
+            stacked,
+            content: Math.round(split.getBoundingClientRect().width),
           };
         });
         expect(found.place).toContain("xp-lpane");
@@ -98,6 +115,12 @@ describe("the Spaces home on v2", () => {
         expect(Math.abs(found.height)).toBeLessThanOrEqual(1);
         expect(found.empties).toBe(0);
         expect(Math.abs(found.reach)).toBeLessThanOrEqual(1);
+        // 768 px is the stacked width between the phone and the side-by-side split
+        if (view === tablet)
+          expect({ stacked: found.stacked, inRange: found.content > 600 && found.content <= 960 }).toEqual({
+            stacked: true,
+            inRange: true,
+          });
         expect(await layoutProblems(tab)).toEqual([]);
         expect(errors).toEqual([]);
       } finally {

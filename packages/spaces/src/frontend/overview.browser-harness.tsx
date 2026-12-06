@@ -16,14 +16,15 @@ import SpacesOverview from "./SpacesOverview.island";
 /**
  * The Spaces home for a browser test, as the page renders it for the address; `data-state="worst"` takes the worst case,
  * `data-state="mockup"` the approved mockup's world (experiment XP's side-by-side), `data-state="empty"` a view with nothing
- * left to do.
+ * left to do, `data-state="empty-quiet"` the same without any activity.
  */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const worst = document.documentElement.dataset.state === "worst";
 const mockup = document.documentElement.dataset.state === "mockup";
 const failedActivity = document.documentElement.dataset.state === "failed-activity";
-const empty = document.documentElement.dataset.state === "empty";
+const quiet = document.documentElement.dataset.state === "empty-quiet";
+const empty = document.documentElement.dataset.state === "empty" || quiet;
 const view = new URL(location.href).searchParams.get("view");
 const initialView = view === "today" || view === "upcoming" ? view : "mine";
 const locale = document.documentElement.lang;
@@ -44,8 +45,8 @@ render(
               : overviewWorkFor(initialView, worst),
         )}
         initialActivity={{
-          items: failedActivity ? [] : mockup ? mockupActivity : worst ? overviewWorstActivity : overviewActivity,
-          nextCursor: failedActivity ? null : "next",
+          items: failedActivity || quiet ? [] : mockup ? mockupActivity : worst ? overviewWorstActivity : overviewActivity,
+          nextCursor: failedActivity || quiet ? null : "next",
         }}
         initialActivityError={failedActivity ? "Activity unavailable" : null}
         dateConfig={{ ...OVERVIEW_DATES, locale }}
