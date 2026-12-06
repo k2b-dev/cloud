@@ -1813,7 +1813,12 @@ a.cp-rrow:hover {
 }
 .cp-new-cli .cp-mono {
   color: var(--k2-n800);
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.cp-new-cli .cp-cli-word {
+  white-space: nowrap;
 }
 /* The copy button stands in the sentence without making its line taller. */
 .cp-new-copy {

@@ -52,7 +52,12 @@ export default function Automations(props: AutomationsProps) {
           <CodeProject
             data={props.code}
             access={access}
-            empty={{ text: t().emptyText, suggestions: [t().suggestion1, t().suggestion2, t().suggestion3] }}
+            empty={{
+              text: t().emptyText,
+              suggestions: [t().suggestion1, t().suggestion2, t().suggestion3],
+              // Keep Unicode spelling: JavaScript and database case mappings can differ.
+              ownerReference: `grids/${props.base.name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`,
+            }}
           />
         </Canvas>
       </Pane>
