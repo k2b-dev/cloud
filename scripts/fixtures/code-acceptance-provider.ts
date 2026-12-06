@@ -11,8 +11,9 @@ import {
 import { invokeCapabilityStream } from "../../packages/cloud/src/_internal/capability-streams";
 import { withCapabilityRequestTimeout } from "../../packages/cloud/src/_internal/capability-timeout";
 import { createCodeOwnerRoutes } from "../../packages/cloud/src/_internal/code-owner";
-import { appInstancePrefix, appInstanceRegistry } from "../../packages/cloud/src/_internal/registry";
+import { appInstancePrefix, appInstanceRegistry, capabilityRegistry } from "../../packages/cloud/src/_internal/registry";
 import { createAppWorkloadCredential } from "../../packages/cloud/src/_internal/workload-credential";
+import { createNestedCapabilityQuery } from "../../packages/cloud/src/capabilities/nested";
 import {
   CAPABILITY_MAX_REQUEST_BYTES,
   type CapabilityDefinitions,
@@ -27,6 +28,7 @@ import { issueAppWorkloadCredential } from "../../packages/cloud/src/services/id
 /** Checked callable boundary for loading another app's fixture under its own tsconfig aliases. */
 export const AcceptanceProviderSchema = z.object({
   manifest: CapabilityManifestSchema,
+  publishManifest: z.function({ input: [], output: z.promise(z.void()) }).optional(),
   authority: z.function({ input: [z.instanceof(Request)], output: z.promise(z.instanceof(Response)) }),
   invoke: z.function({ input: [z.unknown()], output: z.promise(z.instanceof(Response)) }),
   fetch: z.function({ input: [z.instanceof(Request)], output: z.promise(z.instanceof(Response)) }).optional(),
@@ -77,6 +79,7 @@ export function acceptanceProvider(appId: string, definitions: CapabilityDefinit
       const authority = auth.getAuthority(c);
       return {
         authority,
+        query: createNestedCapabilityQuery(c.req.raw),
         actor: authority.actor,
         accessSubject: authority.accessSubject,
         user: userFromActor(authority.actor),
@@ -134,6 +137,12 @@ export function acceptanceProvider(appId: string, definitions: CapabilityDefinit
   }
   return {
     manifest: compiled.manifest,
+    publishManifest: async () => {
+      await capabilityRegistry().upsert({
+        key: `capabilities/${appId}`,
+        value: { appId, manifest: compiled.manifest, presentation: compiled.presentation },
+      });
+    },
     routes: router,
     fetch: async (request: Request): Promise<Response> => router.fetch(request),
     authority: async (request: Request) => authority.fetch(request),

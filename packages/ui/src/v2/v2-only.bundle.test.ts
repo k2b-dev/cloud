@@ -164,6 +164,10 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A FilterBar beside its StatusRow is one pair (`data-pair`): the pane tells it from the toolbars that count themselves
 // in, so "+ Filter" ends the status row's row while nothing is set, on the server and live alike (#5791). Measured
 // 06.12.2026 on main 309520fa34: 80 838 bytes, with it 80 995 (157 more); the reserve stays.
+// A menu entry may carry the state of its thing as a dot (`status`) and quiet words after its name (`aside`), as the
+// Code page's version choice has them: entries render in every `Menu`, so they load with it; the colours and the
+// stronger words are CSS on the lead's `data-status`, the aside one shared template. Measured 06.12.2026 on main
+// 7d81e67b84: 80 995 bytes, with it 81 226 (231 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -184,7 +188,8 @@ const leanBudget =
   1_990 +
   730 +
   70 +
-  157;
+  157 +
+  231;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

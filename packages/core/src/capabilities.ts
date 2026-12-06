@@ -35,6 +35,7 @@ import {
   capabilityPage,
   codeOwnerAccount,
   codeOwnerPages,
+  codeOwnerProjectInstall,
   defineCapabilities,
   geoContract,
   geoMapContract,
@@ -67,6 +68,7 @@ import { listCodeRunsWithEvents, replayCodeEventDelivery } from "./code/events";
 import { generatedFileQueries } from "./code/files/capabilities";
 import { readCodeOwnerAccount } from "./code/owner-account";
 import { readCodeOwnerPages } from "./code/owner-pages";
+import { installCodeOwnerProject } from "./code/owner-project";
 import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, updateCodePolicy } from "./code/policy";
 import { CODE_POLICY_ROWS, codePolicyContracts } from "./code/policy-contracts";
 import { runCodeQuery } from "./code/queries";
@@ -1283,6 +1285,19 @@ export const aiCapabilities = defineCapabilities({
     },
   },
   actions: {
+    "code.owner.project.install": {
+      title: "Install an owner's Code project",
+      description:
+        "Save the first checked Code version for a resource you manage. Target grants, version approval and activation remain explicit.",
+      ...codeOwnerProjectInstall,
+      code: false,
+      unattended: false,
+      destructive: false,
+      openWorld: false,
+      idempotency: "none",
+      approval: "none",
+      run: (input, context) => runCodeQuery(context, (ctx) => installCodeOwnerProject(input, ctx)),
+    },
     "code.event.catchup": {
       title: "Catch up Code events",
       description:

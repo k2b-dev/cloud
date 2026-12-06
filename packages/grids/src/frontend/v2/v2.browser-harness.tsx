@@ -106,16 +106,20 @@ const dispose = render(
         // `?s=leer` a base without Code, `?s=verweigert` its newest run refused at the base, `?s=ohnezugriff` a member who
         // may not see it, `?as=read` a reader, `?dot` a Code that needs someone (a refused run needs someone too); `?tab=` opens a tab
         <Automations
+          templateCode={params.get("s") === "vorlage"}
           base={base}
           bases={automationBases}
           code={werkstattCode({
-            empty: params.get("s") === "leer",
+            empty: ["leer", "vorlage"].includes(params.get("s") ?? ""),
             hidden: params.get("s") === "ohnezugriff",
             refused: params.get("s") === "verweigert",
             reader: params.get("as") === "read",
             tab: params.get("tab"),
           })}
-          nav={werkstattBaseCode(params.has("dot") || params.get("s") === "verweigert", params.get("s") !== "leer")}
+          nav={werkstattBaseCode(
+            params.has("dot") || params.get("s") === "verweigert",
+            !["leer", "vorlage"].includes(params.get("s") ?? ""),
+          )}
         />
       ) : baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
         <TrashScreen
