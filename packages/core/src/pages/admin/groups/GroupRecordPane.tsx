@@ -7,7 +7,7 @@ import {
   GroupRecordSchema,
 } from "@k2b/cloud/contracts";
 import { groupDisplayName } from "@k2b/cloud/shared";
-import { query as dataQuery } from "@k2b/stdlib/solid";
+import { query as dataQuery, mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Canvas, Dialog, Failed, Icon, Input, Mark, Menu, Notice, Pane, RecordHead, useToast, VirtualList } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js";
@@ -87,6 +87,26 @@ export default function GroupRecordPane(props: {
         const name = () => groupDisplayName(record(), locale());
         const core = () => record().source === "core";
         const managers = () => record().managers;
+        const remove = mutation.create({
+          onBefore: async (_intent: void, { cancel }) => {
+            if (
+              !(await Dialog.confirm({
+                title: t().deleteQuestion({ group: name() }),
+                description: t().deleteText({ members: t().memberCount({ count: all() ?? 0, text: number(all() ?? 0) }) }),
+                confirm: t().deleteForGood,
+                cancel: t().cancel,
+                danger: true,
+              }))
+            )
+              return cancel();
+          },
+          mutation: async () => {
+            const result = await deed("DELETE", `/${record().id}`, undefined, t().notDone);
+            if (!result.ok) throw new Error(result.message);
+          },
+          onSuccess: () => location.assign(back()),
+          onError: (error) => toast(error.message, { status: "bad" }),
+        });
         return (
           <Pane
             detail
@@ -145,7 +165,8 @@ export default function GroupRecordPane(props: {
                       </Button>
                     </Show>
                     <Menu
-                      label={t().moreActions}
+                      label={remove.loading() ? t().deletingGroup : t().moreActions}
+                      icon={remove.loading() ? "hourglass" : "dots"}
                       items={[
                         {
                           label: t().copyId,
@@ -163,21 +184,8 @@ export default function GroupRecordPane(props: {
                                 label: t().deleteGroup,
                                 icon: "trash",
                                 danger: true,
-                                onClick: async () => {
-                                  const agreed = await Dialog.confirm({
-                                    title: t().deleteQuestion({ group: name() }),
-                                    description: t().deleteText({
-                                      members: t().memberCount({ count: all() ?? 0, text: number(all() ?? 0) }),
-                                    }),
-                                    confirm: t().deleteForGood,
-                                    cancel: t().cancel,
-                                    danger: true,
-                                  });
-                                  if (!agreed) return;
-                                  const result = await deed("DELETE", `/${record().id}`, undefined, t().notDone);
-                                  if (result.ok) location.assign(back());
-                                  else toast(result.message, { status: "bad" });
-                                },
+                                disabled: remove.status() === "pending" || remove.loading(),
+                                onClick: () => void remove.mutate(),
                               },
                             ]
                           : []),

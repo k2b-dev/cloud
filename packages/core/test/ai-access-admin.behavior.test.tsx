@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { AccessEntry } from "@k2b/cloud/contracts";
-import type { JSX } from "solid-js";
+import { type JSX, onCleanup } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
 
@@ -211,7 +211,7 @@ describe("AI administration access", () => {
       await until(() => dialog() !== undefined);
       disposeExtras = render(() => dialog()!.props.extraSections, extras);
     }
-    return { dom, dialog, extras, saved, failure: () => failure, leave: () => leave.abort() };
+    return { dom, dialog, extras, saved, failure: () => failure, leave: () => leave.abort(), disposeExtras: () => disposeExtras() };
   };
 
   for (const kind of ["skill", "project"] as const) {
@@ -240,6 +240,31 @@ describe("AI administration access", () => {
     ui.dialog()!.close(true);
     expect(calls).toEqual(["skill PATCH 2 write"]);
     expect(await ui.saved).toBe(true);
+  });
+
+  test("closing the dialog disposes its project section while its request is still pending", async () => {
+    state.projectsHeld = Promise.withResolvers<void>();
+    const held = state.projectsHeld;
+    const ui = await import("@k2b/ui/v2");
+    const Loading = ui.Loading;
+    let disposed = false;
+    // Keep the actual loading surface, with a sentinel in its lifecycle. Production Solid does not emit warnings.
+    const loading = spyOn(ui, "Loading").mockImplementation((props) => {
+      onCleanup(() => {
+        disposed = true;
+      });
+      return Loading(props);
+    });
+    try {
+      const screen = await setup("skill");
+      expect(loading).toHaveBeenCalledTimes(1);
+      expect(disposed).toBe(false);
+      screen.disposeExtras();
+      expect(disposed).toBe(true);
+    } finally {
+      loading.mockRestore();
+      held.resolve();
+    }
   });
 
   test("a Skill opens before its projects answer, and failed projects can be loaded again", async () => {

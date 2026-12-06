@@ -7,6 +7,7 @@ import type { BaseCaller } from "../../../v2/access";
 import { tableView } from "../../../v2/record-views";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
+import { type BaseCodeRead, startBaseCode } from "../code/code-nav";
 import { type ViewTable, viewTable } from "../record-values";
 import { viewMessages } from "../views/messages";
 import { type OpenedView, resolveView, viewScreen, viewTabs } from "../views/page";
@@ -23,6 +24,8 @@ export async function tablePageProps<E extends AuthContext>(
   c: Context<E>,
   opened: OpenedView | null,
   liveCursor?: string,
+  /** The base's Code for the sidebar, started before the page's reads (`startBaseCode`). */
+  code?: BaseCodeRead,
 ): Promise<TableScreenProps | Response> {
   const locale = getLocale(c);
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
@@ -47,8 +50,9 @@ export async function tablePageProps<E extends AuthContext>(
   const table = viewTable(view.data.table, view.data.tables, view.data.schemaVersion, hasPermission(view.data.base.permission, "write"));
   const timeZone = getDateConfig(c).timeZone ?? "UTC";
   const page = view.data.page;
+  const nav = await code?.settle(view.data.base.permission === "admin");
   return {
-    base: frameBase(view.data.base, basesMessages.resolve([locale]).t.tables),
+    base: frameBase(view.data.base, basesMessages.resolve([locale]).t.tables, nav),
     table,
     state: parsed!.state,
     page,
@@ -75,11 +79,15 @@ export async function tablePageProps<E extends AuthContext>(
  * (slice 8).
  */
 export default ssr<AuthContext>(async (c) => {
+  const code = startBaseCode(c, c.req.param("baseId") ?? "");
   const opened = await resolveView(c);
   if (opened instanceof Response) return opened;
   const liveCursor = await gridsLive.cursor();
-  if (opened && opened.kind !== "table") return viewScreen(c, opened, liveCursor);
-  const props = await tablePageProps(c, opened, liveCursor);
+  if (opened && opened.kind !== "table") {
+    const nav = await code.settle(opened.base.permission === "admin");
+    return viewScreen(c, nav ? { ...opened, frame: { ...opened.frame, code: nav } } : opened, liveCursor);
+  }
+  const props = await tablePageProps(c, opened, liveCursor, code);
   if (props instanceof Response) return props;
   return () => (
     <Layout c={c} fullWidth ui="v2" title={props.table.name} headTitle="page">

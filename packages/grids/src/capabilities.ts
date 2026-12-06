@@ -1954,7 +1954,12 @@ const prepareViewCreate = async (input: z.infer<typeof ViewCreateInputSchema>, c
 
 export const gridsCapabilities = defineCapabilities({
   protocolVersion: 2,
-  code: { owners: ["v2_base"], ownerRead: "code.owner.read" },
+  // a base's Code page, "Automationen" (`v2Paths.automations`); links to a base's Code lead there
+  code: {
+    owners: ["v2_base"],
+    ownerRead: "code.owner.read",
+    pages: { v2_base: "/app/grids/v2/{id}/-/automationen" },
+  },
   events: gridsEvents,
   presentation: gridsCapabilityPresentation,
   types: {

@@ -1,6 +1,7 @@
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import { finaliseColumns, searchDdl, storedColumns, systemColumns, tableSupport, tableTriggers } from "./ddl";
+import { checkFileCollectionGrowth } from "./files";
 import { conditionSql, FormulaError, formulaRefs } from "./formula";
 import { type BaseSchema, type Condition, type Field, type Formula, type ListField, stored, type Table } from "./model";
 import { GridsDbError } from "./store";
@@ -203,6 +204,7 @@ export function parseSchema(input: unknown): BaseSchema {
 
 /** Limits guard growth, never opening or restoring a previously accepted schema. */
 export function checkSchemaGrowth(next: BaseSchema, current?: BaseSchema): void {
+  checkFileCollectionGrowth(next.tables, current?.tables);
   for (const table of next.tables) {
     const old = current?.tables.find((t) => t.name === table.name);
     if (table.fields.length > Math.max(TABLE_FIELDS_MAX, old?.fields.length ?? 0))
