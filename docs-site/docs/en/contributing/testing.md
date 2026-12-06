@@ -1187,8 +1187,12 @@ running, or its transaction keeps holding locks, and every later hook would
 wait on them. In a private database that the process owns, nothing else runs,
 so after each test the fixture ends that leftover work: a statement still
 running for more than 250 ms is cancelled, and a transaction left open is
-ended. It logs each with its statement and blocking processes, so the report
-also names what held the timed-out test. `useFreshDatabase()` and
+ended. Termination waits for the backend to exit and release its locks, within
+the existing five-second hook budget shared across all ended transactions.
+If a backend does not exit, cleanup fails rather than reporting it ended.
+Ordinary cleanup with no leftover work adds no wait. It logs each with its
+statement and blocking processes, so the report also names what held the
+timed-out test. `useFreshDatabase()` and
 `useMigratedDatabase()` mark their database as owned; a preload that binds
 its own private database calls `ownTestDatabase(name)`, as Filesv2's does.
 The shared test database is never touched this way, because other processes
