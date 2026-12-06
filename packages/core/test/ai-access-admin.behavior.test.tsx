@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import type { JSX } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
@@ -232,14 +232,20 @@ describe("AI administration access", () => {
   }
 
   test("a Skill's dialog names the projects that include it and saves a change on Save", async () => {
-    const ui = await setup("skill");
-    await until(() => ui.extras.textContent?.includes("Support desk") === true);
-    expect(ui.extras.textContent).toContain("Access through projects");
-    expect(calls).toEqual([]);
-    await ui.dialog()!.props.updateAccess(lea.id, "write");
-    ui.dialog()!.close(true);
-    expect(calls).toEqual(["skill PATCH 2 write"]);
-    expect(await ui.saved).toBe(true);
+    const warnings = spyOn(console, "warn");
+    try {
+      const ui = await setup("skill");
+      await until(() => ui.extras.textContent?.includes("Support desk") === true);
+      expect(ui.extras.textContent).toContain("Access through projects");
+      expect(calls).toEqual([]);
+      await ui.dialog()!.props.updateAccess(lea.id, "write");
+      ui.dialog()!.close(true);
+      expect(calls).toEqual(["skill PATCH 2 write"]);
+      expect(await ui.saved).toBe(true);
+      expect(warnings.mock.calls.filter((args) => String(args[0]).includes("computations created outside"))).toEqual([]);
+    } finally {
+      warnings.mockRestore();
+    }
   });
 
   test("a Skill opens before its projects answer, and failed projects can be loaded again", async () => {
