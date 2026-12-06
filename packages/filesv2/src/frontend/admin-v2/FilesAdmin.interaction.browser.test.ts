@@ -600,6 +600,53 @@ test("versions opened on a narrower screen do not retain the previous container 
   }
 }, 60_000);
 
+// The rows measured in one layout never shape the pending rows of another: the phone's two-line rows are 52 px, the
+// wide dialog's 40 px.
+test.each([1024, 1440])(
+  "versions measured on the phone and reopened wider reserve the wide rows (%s)",
+  async (width) => {
+    const page = await open("ablagen-inhalt");
+    const gate = responseGate();
+    try {
+      await page.setViewportSize({ width: 390, height: 900 });
+      let calls = 0;
+      await page.route("**/api/filesv2/admin/versions*", async (route) => {
+        if (calls++ > 0) await gate.hold();
+        await route.fulfill({
+          json: [
+            { id: "v2", created: "2026-11-30T09:31:00Z", size: 42, comment: "Neue Fassung", author: "Mira", pinned: true },
+            { id: "v1", created: "2026-11-29T12:00:00Z", size: 42, comment: "Alte Fassung", author: "Mira", pinned: false },
+          ],
+        });
+      });
+      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      await settled(page);
+      await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      const table = dialog.locator("table");
+      await dialog.locator("table[data-loading]").waitFor();
+      await settled(page);
+      const rows = () => table.locator("tbody tr").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+      const pending = await rows();
+      const before = (await table.boundingBox())!.height;
+      await gate.release();
+      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      await settled(page);
+      expect({ rows: await rows(), table: (await table.boundingBox())!.height }).toEqual({ rows: pending, table: before });
+    } finally {
+      gate.close();
+      await page.close();
+    }
+  },
+  60_000,
+);
+
 // break-ui: a path wider than the phone wraps inside the dialog's edge; the table and the confirmation keep that edge.
 test.each([1440, 390])(
   "versions show a long path inside the dialog's edge (%s)",
