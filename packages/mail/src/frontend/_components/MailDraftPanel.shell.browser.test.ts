@@ -342,7 +342,7 @@ beforeAll(async () => {
       if (path === "/app/mail/Box001/compose/Draft1/panel")
         return page(
           "de",
-          `<body class="k2b-ui app-accent-scope" style="--app-accent:#0f766e"><div id="root" class="cloud-panel-page" data-cloud-panel-page data-panel-provider="mail"></div><script type="module" src="/composer.js"></script></body>`,
+          `<body class="k2b-ui app-accent-scope" style="--app-accent:#0f766e"><div id="root" class="cloud-panel-page k2-ui" data-ui="v2" data-cloud-panel-page data-panel-provider="mail"></div><script type="module" src="/composer.js"></script></body>`,
           '<meta name="view-transition" content="same-origin"><link rel="stylesheet" href="/mail.css">',
         );
       if (path === "/harness.js") return new Response(script, { headers: { "content-type": "text/javascript" } });

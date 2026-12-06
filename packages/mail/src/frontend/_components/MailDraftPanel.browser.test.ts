@@ -69,6 +69,8 @@ let draft = initial();
 const reviewRequests: unknown[] = [];
 const sends: Array<Record<string, unknown>> = [];
 let cancelled = false;
+/** The next undo fails this many times before Mail reopens the draft. */
+let failCancel = 0;
 let failReview = false;
 let stored: ChatWorkspaceSnapshot = { revision: 0, state: { tabs: [], layout: null, front: null } };
 let server: ReturnType<typeof Bun.serve>;
@@ -182,6 +184,10 @@ beforeAll(async () => {
         return Response.json({ result: { outboxSubmissionId: "Sub001", conversationId: "Con001" } });
       }
       if (path.endsWith("/scheduled-sends/Sub001/cancel")) {
+        if (failCancel > 0) {
+          failCancel -= 1;
+          return Response.json({ code: "UNAVAILABLE", message: "Mail is busy right now." }, { status: 503 });
+        }
         cancelled = true;
         return Response.json({ draftId: draft.id });
       }
@@ -189,7 +195,7 @@ beforeAll(async () => {
         return Response.json({ code: "NOT_FOUND", message: `Unexpected ${request.method} ${path}` }, { status: 404 });
       const isComposer = path.endsWith("/panel");
       return new Response(
-        `<!doctype html><html lang="en" class="light"><meta charset="utf-8"><meta name="view-transition" content="same-origin"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><body class="k2b-ui app-accent-scope" style="--app-accent:#0f766e"><div id="root" ${isComposer ? 'class="cloud-panel-page" data-cloud-panel-page data-panel-provider="mail"' : 'style="position:fixed;inset:0;display:flex;flex-direction:column"'}></div><script type="module" src="/${isComposer ? "composer" : "bundle"}.js"></script>`,
+        `<!doctype html><html lang="en" class="light"><meta charset="utf-8"><meta name="view-transition" content="same-origin"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><body class="k2b-ui app-accent-scope" style="--app-accent:#0f766e"><div id="root" ${isComposer ? 'class="cloud-panel-page k2-ui" data-ui="v2" data-cloud-panel-page data-panel-provider="mail"' : 'style="position:fixed;inset:0;display:flex;flex-direction:column"'}></div><script type="module" src="/${isComposer ? "composer" : "bundle"}.js"></script>`,
         { headers: { "content-type": "text/html" } },
       );
     },
@@ -209,6 +215,7 @@ for (const width of [1440, 390])
       reviewRequests.length = 0;
       sends.length = 0;
       cancelled = false;
+      failCancel = 0;
       failReview = false;
       stored = { revision: 0, state: { tabs: [], layout: null, front: null } };
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -330,7 +337,23 @@ for (const width of [1440, 390])
             animations: "disabled",
             path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-sent-light-${width}.png`,
           });
+        // The panel's states are UI v2: the sent state is v2's Empty with the way to the current draft, never v1's
+        // Placeholder, and a failed Undo is a v2 Notice whose Retry reopens the same draft.
+        const sent = frame.locator('[data-k2-part="Empty"]');
+        await sent.getByText("Sending", { exact: true }).waitFor();
+        expect(await sent.getByRole("link", { name: "Show the current draft", exact: true }).getAttribute("href")).toBe("/app/mail/Box001");
+        expect(await frame.locator(".k2b-placeholder, .k2b-notice-card").count()).toBe(0);
+        failCancel = 1;
         await frame.getByRole("button", { name: "Undo", exact: true }).click();
+        const failed = frame.locator('[data-k2-part="Notice"]');
+        await failed.getByText("Mail is busy right now.", { exact: true }).waitFor();
+        expect(cancelled).toBe(false);
+        if (process.env.ASSISTANT_SCREENSHOT_DIR)
+          await page.screenshot({
+            animations: "disabled",
+            path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-reopen-failed-light-${width}.png`,
+          });
+        await failed.getByRole("button", { name: "Retry", exact: true }).click();
         await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
         await frame.getByRole("textbox", { name: "Message body", exact: true }).waitFor();
         expect(cancelled).toBe(true);

@@ -266,6 +266,8 @@ test("the provider draft frame authorizes its writer and renders only PanelLayou
   const html = await response.text();
   expect(html).toContain("MailDraftPanel");
   expect(html).toContain("data-cloud-panel-page");
+  // The panel page is the v2 scope (PanelLayout ui="v2"): its 16 px text edge and v2 states.
+  expect(html).toMatch(/class="cloud-panel-page k2-ui"[^>]*data-ui="v2"/);
   expect(html).toContain("--app-accent:#0f766e");
   expect(html).toContain('data-panel-provider="mail"');
   expect(html).not.toContain('id="cloud-panel"');
@@ -281,9 +283,23 @@ test("the provider frame fails closed without leaking a composer, mailbox or dra
   expect(response.status).toBe(403);
   const html = await response.text();
   expect(html).toContain("data-cloud-panel-page");
+  // Unavailable is v2's Empty in the tone of waiting, with the one sentence; no v1 Placeholder.
+  expect(html).toMatch(/data-k2-part="Empty"[\s\S]*data-tone="warn"[\s\S]*This draft is unavailable or you no longer have access\./);
+  expect(html).not.toContain("k2b-placeholder");
   expect(html).not.toContain("MailDraftPanel");
   expect(html).not.toContain("customer@example.test");
   expect(html).not.toContain('id="cloud-panel"');
+});
+
+test("the provider frame says a failed draft read in v2's tone of wrong, without the composer", async () => {
+  spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
+  spies.push(spyOn(drafts, "getDraft").mockResolvedValue(fail(err.internal("Database unavailable"))));
+  const response = await request("Drf001/panel");
+  expect(response.status).toBe(500);
+  const html = await response.text();
+  expect(html).toMatch(/data-k2-part="Empty"[\s\S]*data-tone="bad"/);
+  expect(html).not.toContain("MailDraftPanel");
+  expect(html).not.toContain("Database unavailable");
 });
 
 for (const page of pages) {

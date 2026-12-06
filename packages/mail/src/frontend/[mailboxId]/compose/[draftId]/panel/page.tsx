@@ -2,7 +2,7 @@ import { getLiveDictationStatus } from "@k2b/cloud/ai";
 import { type AuthContext, getDateConfig, getLocale, loadPendingApprovals } from "@k2b/cloud/server";
 import { appAccessAuthority } from "@k2b/cloud/services";
 import { PanelLayout } from "@k2b/cloud/ssr";
-import { Placeholder } from "@k2b/ui";
+import { Empty } from "@k2b/ui/v2";
 import { ssr } from "../../../../../config";
 import {
   calendarInvitations,
@@ -24,8 +24,8 @@ export default ssr<AuthContext>(async (c) => {
   const failure = (status: number) => {
     c.status(status === 403 ? 403 : status === 404 ? 404 : 500);
     return () => (
-      <PanelLayout c={c} title={t.draft}>
-        <Placeholder state="error" variant="panel" title={t.draftUnavailable} />
+      <PanelLayout c={c} ui="v2" title={t.draft}>
+        <Empty icon="mail-off" tone={status === 403 || status === 404 ? "warn" : "bad"} text={t.draftUnavailable} />
       </PanelLayout>
     );
   };
@@ -93,7 +93,7 @@ export default ssr<AuthContext>(async (c) => {
     editable: draft.data.state === "draft" && approvals.count === 0,
   };
   return () => (
-    <PanelLayout c={c} title={t.draft}>
+    <PanelLayout c={c} ui="v2" title={t.draft}>
       <MailDraftPanel {...page} />
     </PanelLayout>
   );
