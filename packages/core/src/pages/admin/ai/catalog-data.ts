@@ -4,6 +4,7 @@ import {
   aiModelAccess,
   aiModelCatalog,
   aiModelUsage,
+  aiQuotas,
   backgroundCostState,
   quotaAdminConfig,
   quotaReport,
@@ -30,9 +31,22 @@ const budgetConfig = (config: AiBudgetConfig) => config;
 
 export type AiClassAssignment = Awaited<ReturnType<typeof aiModelCatalog.assignmentsForAdmin>>[number];
 
-/** Model classes and tools: the catalog the overview reads, and for an open slot who uses it in the last 14 days. */
+/**
+ * Model classes and tools: the catalog the overview reads, the calls and cost of every class in the last 14 days (one
+ * statement for all of them) with the accounting unit they are counted in, and for an open slot who uses it.
+ */
 export const loadAiClasses = async (index: AiCatalogIndex, overview: AiAdminOverview, query: AiAreaQuery) => {
-  const details = query.slot ? await aiModelCatalog.assignmentsForAdmin().catch(quiet) : null;
+  const [details, classUsage, config] = await Promise.all([
+    query.slot ? aiModelCatalog.assignmentsForAdmin().catch(quiet) : null,
+    aiModelCatalog.classUsage().catch((error: unknown) => {
+      console.error("[admin/ai] class usage failed", error);
+      return null;
+    }),
+    aiQuotas.config().catch((error: unknown) => {
+      console.error("[admin/ai] accounting unit failed", error);
+      return null;
+    }),
+  ]);
   const assignment = details && details !== failed ? (details.find((entry) => entry.slot === query.slot) ?? null) : null;
   return {
     overview,
@@ -41,6 +55,10 @@ export const loadAiClasses = async (index: AiCatalogIndex, overview: AiAdminOver
     slot: (query.slot ?? null) as AiModelSlot | null,
     assignment,
     detailFailed: details === failed,
+    /** `null` when the calls could not be read; a class without calls has no entry. */
+    classUsage,
+    /** `null` when the accounting unit could not be read: then the page shows no amounts, never a guessed currency. */
+    unit: config?.unit ?? null,
   };
 };
 

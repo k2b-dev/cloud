@@ -133,6 +133,76 @@ test("a class without a model says Missing at its row; no line above the list re
   expect(errors).toEqual([]);
 });
 
+/** A row of the classes table by its class or tool. */
+const classRow = (name: string) => main().getByRole("table").first().locator("tbody tr", { hasText: name }).first();
+
+test("a missing class offers Choose model at its row, which opens the class", async () => {
+  await goto("sec=classes&state=unassigned");
+  const maximum = classRow("Maximum");
+  expect(await maximum.innerText()).toContain("Missing · uses Thorough");
+  const choose = maximum.getByRole("link", { name: "Choose model" });
+  expect(new URL((await choose.getAttribute("href")) ?? "", fixture.url).searchParams.get("slot")).toBe("maximum");
+  await choose.click();
+  await page.waitForURL((url) => url.searchParams.get("slot") === "maximum");
+  // the open class offers its model choice where its value stands (the link carries no fixture locale, so no words)
+  await chooser().waitFor();
+  // a class with a model offers no such way: its model stands there
+  expect(await classRow("Fast").getByRole("link", { name: "Choose model" }).count()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("every class shows its model with provider, effort, price and its calls and cost of 14 days", async () => {
+  await goto("sec=classes");
+  const heads = await main()
+    .getByRole("table")
+    .first()
+    .locator("thead th")
+    .evaluateAll((cells) => cells.map((cell) => cell.textContent?.trim() ?? ""));
+  expect(heads).toEqual(["Class or tool", "Model", "Effort", "Price per 1M tokens", "Calls 14 days", "Cost 14 days"]);
+  const figures = {
+    Fast: ["3,412", "€1.92"],
+    Balanced: ["12,880", "€18.40"],
+    Thorough: ["1,204", "€9.75"],
+    Maximum: ["86", "€0.71"],
+  };
+  for (const [name, [calls, cost]] of Object.entries(figures)) {
+    const cells = await classRow(name)
+      .locator("td")
+      .evaluateAll((list) => list.map((cell) => cell.textContent?.trim() ?? ""));
+    expect({ name, calls: cells[4], cost: cells[5] }).toEqual({ name, calls, cost });
+  }
+  // the effort is a value inside the row, in lower case as the mockup writes it
+  expect(await classRow("Balanced").locator("td").nth(2).innerText()).toBe("medium");
+  // "Model · Provider" is one value with the provider quiet
+  expect(await classRow("Fast").locator("td").nth(1).innerText()).toMatch(/^Mistral Small( · \S+)? · Cortecs$/);
+  // tools record no class: their figures stay empty, never a made-up zero
+  const vision = await classRow("Image tool")
+    .locator("td")
+    .evaluateAll((list) => list.map((cell) => cell.textContent?.trim() ?? ""));
+  expect([vision[4], vision[5]]).toEqual(["–", "–"]);
+  // figures line up: tabular digits in the number columns
+  expect(
+    await classRow("Fast")
+      .locator("td")
+      .nth(5)
+      .evaluate((cell) => getComputedStyle(cell).fontVariantNumeric),
+  ).toContain("tabular-nums");
+  expect(errors).toEqual([]);
+});
+
+test("an accounting unit that cannot be read shows no amounts and offers to read again", async () => {
+  await goto("sec=classes&state=unitfail");
+  await main().getByText("Calls and costs could not be read.").waitFor();
+  await main().getByRole("button", { name: "Try again" }).waitFor();
+  const cells = await classRow("Fast")
+    .locator("td")
+    .evaluateAll((list) => list.map((cell) => cell.textContent?.trim() ?? ""));
+  // the calls stay, the price and the cost stay empty: no amount in a guessed currency
+  expect({ price: cells[3], calls: cells[4], cost: cells[5] }).toEqual({ price: "–", calls: "3,412", cost: "–" });
+  expect(await main().getByRole("table").first().innerText()).not.toMatch(/€|EUR/);
+  expect(errors).toEqual([]);
+});
+
 // k2b-ui gap: virtual Table (MW, #4211); until it lands a list that can grow shows its first 100 rows and a search.
 test("a provider with 1,000 models is ready at once with its first 100, a search in the address, and every model reachable", async () => {
   // the rows of the provider's models table ("1003 models"), not those of the providers beside it

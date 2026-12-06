@@ -381,6 +381,8 @@ The primitives draw two lines. Do not add your own.
   draws no line: the head's line parts the head, the rows and column heads
   after it draw theirs. Only a bar of tabs keeps the line under its tabs.
   `describeV2` reports such a line.
+- A `Notice` that stands first under a pane's head meets the head: its tint is
+  the edge, and the head draws no line above it.
 - Air carries the same hierarchy, measured **text edge to text edge**:
   last row text bottom → head text top is at least **1.5 ×** the median
   row text bottom → next row text top; head text bottom → first row text
