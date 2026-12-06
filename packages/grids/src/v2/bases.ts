@@ -11,7 +11,8 @@ import {
 } from "@k2b/cloud/server";
 import { audit, backgroundWork, logger } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
-import { icons } from "@k2b/cloud/shared";
+import { get as settingsGet } from "@k2b/cloud/services/settings";
+import { icons, normalizeTimeZone } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
 import { app } from "../config";
@@ -409,7 +410,7 @@ async function baseHome(
 export const createBase = async (
   input: { name: string; template?: TemplateId; examples?: boolean },
   caller: BaseCaller,
-  opts: { signal?: AbortSignal } = {},
+  opts: { signal?: AbortSignal; clock?: () => string } = {},
 ): Promise<Result<V2Base>> => {
   const name = cleanName(input.name);
   if (!name.ok) return name;
@@ -455,10 +456,28 @@ export const createBase = async (
           opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline,
         )
       : host;
-    const engine = await GridsBase.create(installationHost, created.data.id, template?.schema ?? { version: 1, tables: [] }, clock);
+    const creationClock = opts.clock ?? clock;
+    const now = creationClock();
+    const engine = await GridsBase.create(installationHost, created.data.id, template?.schema ?? { version: 1, tables: [] }, creationClock);
     if (template) {
       phase = "template_installation";
-      await installTemplate(engine, { id: actorIdOf(caller.actor) }, template, input.examples === true);
+      const weekDates =
+        input.examples === true &&
+        template.examples.some(({ values }) =>
+          Object.values(values).some((value) => value !== null && typeof value === "object" && "day" in value),
+        );
+      await installTemplate(
+        engine,
+        { id: actorIdOf(caller.actor) },
+        template,
+        input.examples === true,
+        weekDates
+          ? {
+              now,
+              timeZone: caller.timeZone ?? normalizeTimeZone(await settingsGet<string>("app.timezone"), "UTC"),
+            }
+          : undefined,
+      );
       phase = "publication";
       const published = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
         if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
@@ -925,12 +944,14 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
  * What a base holds in rsql and its own budget, as its namespace reports them, for a caller already checked; `limit` is
  * `null` where rsql sets none. `null` while rsql cannot answer: the settings say so instead of failing.
  */
-export const baseStorage = async (id: string): Promise<{ used: number; limit: number | null } | null> => {
+export const baseStorage = async (id: string): Promise<{ used: number; limit: number | null; files: number } | null> => {
   try {
     const store = await baseStore(id);
     if (!store) return null;
     const { used, quota } = await baseUsage(store.name);
-    return { used, limit: quota > 0 ? quota : null };
+    // Published, hash-deduplicated headers only: never load file chunks or count an unfinished upload.
+    const [files] = await store.query("SELECT coalesce(sum(size), 0) AS bytes FROM grids_files");
+    return { used, limit: quota > 0 ? quota : null, files: Number(files!.bytes) };
   } catch (error) {
     if (!(error instanceof GridsDbError)) throw error;
     log.warn("The base's storage could not be read", { baseId: id, code: error.code });

@@ -13,6 +13,8 @@ const appCss = `html,body{margin:0}.vt-scroll{height:600px;overflow:auto}.vt{bor
 .vt th,.vt td{height:44px;padding:0 8px;border-bottom:1px solid #ddd;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vt th:last-child{width:200px}.vt-group td{height:34px}@media (max-width:600px){.vt td{height:58px}.vt-group td{height:34px}}`;
 const RECORDS = 10_000;
+// the first view before the body knows its view (VIRTUAL_FIRST_VIEW_PX in behavior/virtual.ts)
+const FIRST_VIEW_PX = 1_600;
 // 600 px of view over rows of 44 px (58 on the phone): 14 rows, four on either side, a partial row, a group head and a
 // focused row kept outside the window
 const BOUND = 26;
@@ -26,18 +28,33 @@ afterAll(async () => {
   await browser?.close();
 });
 
-/** The page as the server drew it, then mounted; `widths` are its head cells' widths in the server's page. */
-const open = async (width: number, css = appCss) => {
+/**
+ * The page as the server drew it, then mounted; `widths` are its head cells' widths in the server's page. `place` is a
+ * place stored under the demo's `restoreKey` before it mounts, as a reload finds it; the page has an origin of its own
+ * for session storage.
+ */
+const open = async (
+  width: number,
+  css = appCss,
+  place?: { offset: number; count: number },
+  beforeMount?: (page: Page) => Promise<void>,
+) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const warnings: string[] = [];
   page.on("console", (message) => {
     if (message.type() === "warning" && message.text().startsWith("VirtualTableBody:")) warnings.push(message.text());
   });
-  await page.setContent(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${v2Css}${css}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
-  );
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${v2Css}${css}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`;
+  await page.route("http://virtual-table.test/", (route) => route.fulfill({ contentType: "text/html", body: html }));
+  await page.goto("http://virtual-table.test/");
+  if (place)
+    await page.evaluate((stored) => {
+      sessionStorage.setItem("k2-virtual:virtual-table-demo", JSON.stringify(stored));
+      sessionStorage.setItem("k2-virtual", JSON.stringify(["virtual-table-demo"]));
+    }, place);
   await settled(page);
+  await beforeMount?.(page);
   const widths = await headWidths(page);
   await page.addScriptTag({ content: client });
   await page.waitForFunction(() => window.__mounted === true);
@@ -54,11 +71,20 @@ const scrollTo = async (page: Page, top: number) => {
   await settled(page);
 };
 
-test("the server draws every row of its page, without the window's marks", () => {
-  // 100 records and the group head before the first thousand
-  expect(markup.match(/<tr/g)?.length).toBe(1 + 101 + 1);
+test("the server draws the rows of a first view and one spacer for the rest of its page, without the window's marks", () => {
+  // the page: the group head before the first thousand (34 px) and 100 records (44 px). The first view holds the rows
+  // that start within FIRST_VIEW_PX, and the client's first render draws the same (#4942: a page drew each of
+  // its 100 rows before it knew its view).
+  const starts = [0, ...Array.from({ length: 100 }, (_, n) => 34 + 44 * n)];
+  const first = starts.filter((start) => start < FIRST_VIEW_PX).length;
+  expect(first).toBeLessThan(101);
+  const body = markup.slice(markup.indexOf('data-k2-part="VirtualTableBody"'));
+  expect(body.slice(0, body.indexOf("</tbody>")).match(/<tr/g)?.length).toBe(first + 1);
+  expect(markup).toContain(`href="#r${first - 2}"`);
+  expect(markup).not.toContain(`href="#r${first - 1}"`);
+  // the spacer keeps the page's whole scroll height: the estimated rows after the first view
+  expect(markup).toContain(`height:${34 + 44 * 100 - starts[first]!}px`);
   expect(markup).not.toContain("data-virtual-index");
-  expect(markup).not.toContain("k2-virtual-gap");
 });
 
 for (const width of [1440, 390])
@@ -103,6 +129,75 @@ for (const width of [1440, 390])
       await page.getByRole("button", { name: "More", exact: true }).waitFor();
       expect(errors).toEqual([]);
       expect(page.warnings).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+// Only the first view is measured when a reload comes back to its place: the rows after it stand at their estimates.
+// Records from the 40th on are drawn 88 px high against an estimate of 44. At 1440 px the place lies beyond the end as
+// estimated; on the phone the rows drawn at the place change the estimates of the rows above it. Either way the list
+// stands at the stored offset once the rows on the way are measured, instead of at the estimated end or moved by them.
+for (const width of [1440, 390])
+  test(`${width}: a stored place among rows taller than their estimate is reached after a reload`, async () => {
+    const page = await open(width, `${appCss}.vt tr[data-late] td{height:88px}`, { offset: 5200, count: 101 });
+    const errors = pageErrors(page);
+    try {
+      await settled(page);
+      const place = await page.locator(".vt-scroll").evaluate((element) => ({
+        top: element.scrollTop,
+        drawn: [...element.querySelectorAll<HTMLElement>("tr[data-virtual-key]")].some((row) => {
+          const box = row.getBoundingClientRect();
+          const view = element.getBoundingClientRect();
+          return box.bottom > view.top && box.top < view.bottom;
+        }),
+      }));
+      expect(place).toEqual({ top: 5200, drawn: true });
+      expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+// A person who scrolls while the list goes to its stored place takes over: the restore is over where they are, and its
+// step waiting for its frame is cancelled as the wheel turns, so it never writes the place again. Here the wheel turns
+// right after the list's first step, which leaves the place still ahead.
+for (const width of [1440, 390])
+  test(`${width}: a person who scrolls while a stored place is restored stays where they scrolled to`, async () => {
+    const page = await open(width, `${appCss}.vt tr[data-late] td{height:88px}`, { offset: 5200, count: 101 }, (page) =>
+      page.evaluate(() => {
+        // the frames cancelled while the wheel turns, on the body for the test to read
+        const cancel = window.cancelAnimationFrame.bind(window);
+        let turning = false;
+        let cancelled = 0;
+        window.cancelAnimationFrame = (id) => {
+          if (turning) cancelled++;
+          cancel(id);
+        };
+        // on the document: the island draws its scroller anew when it mounts
+        const turn = (event: Event) => {
+          const element = event.target;
+          if (!(element instanceof HTMLElement) || !element.matches(".vt-scroll") || element.scrollTop < 1000) return;
+          document.removeEventListener("scroll", turn, true);
+          turning = true;
+          element.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -100 }));
+          turning = false;
+          document.body.dataset.cancelled = String(cancelled);
+          element.scrollTop = 900;
+        };
+        document.addEventListener("scroll", turn, true);
+      }),
+    );
+    const errors = pageErrors(page);
+    try {
+      await settled(page);
+      expect(await page.evaluate(() => document.body.dataset.cancelled)).toBe("1");
+      // the rows in view stay in place as the rows around them are measured, which may move the offset by a part of a row
+      const top = await page.locator(".vt-scroll").evaluate((element) => element.scrollTop);
+      expect(Math.abs(top - 900)).toBeLessThan(44);
+      expect(await rows(page).count()).toBeLessThanOrEqual(BOUND);
+      expect(errors).toEqual([]);
     } finally {
       await page.close();
     }

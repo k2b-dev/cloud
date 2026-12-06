@@ -398,17 +398,168 @@
   font-weight: 500;
   color: var(--k2-n950);
 }
-.cp-t .cp-sub2 {
-  color: var(--k2-n600);
-  margin-top: 2px;
-  max-width: 520px;
-}
 .cp-t .cp-end {
   text-align: right;
   white-space: nowrap;
 }
 .cp-t .cp-nw {
   white-space: nowrap;
+}
+
+/* ── Routes tab (code-ueberall v4 `.rx`, `.tb`, `.grp`): lead, one table, a group row per kind of route.
+   Mockup numbers kept: 12.5 px lead and mono, 36 px head and group rows, 40 px rows, 44 px method column. ── */
+.cp-routes {
+  padding-bottom: 22px;
+}
+.cp-routes-lead {
+  font-size: 12.5px;
+  color: var(--k2-n600);
+}
+.cp-routes-lead .cp-mono {
+  font-size: 12.5px;
+}
+.cp-routes-trunc {
+  color: var(--k2-warn-ink);
+}
+.cp-routes-t {
+  margin-top: 10px;
+  width: 100%;
+  border-collapse: collapse;
+}
+.cp-routes-t thead th {
+  height: 36px;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-n500);
+  text-align: left;
+  padding: 0 12px 0 0;
+  border-bottom: 1px solid var(--k2-line);
+  white-space: nowrap;
+}
+.cp-routes-t td {
+  height: 40px;
+  padding: 0 12px 0 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.cp-routes-t tbody tr:last-child td {
+  border-bottom-color: var(--k2-line);
+}
+.cp-routes-t tbody:last-child tr:last-child td {
+  border-bottom: 0;
+}
+.cp-routes-grp th {
+  height: 36px;
+  padding: 0;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-n950);
+  border-bottom: 1px solid var(--k2-line-subtle);
+  white-space: nowrap;
+}
+.cp-routes-c {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--k2-n500);
+  margin-left: 6px;
+}
+.cp-routes-gd {
+  font-weight: 400;
+  color: var(--k2-n500);
+  margin-left: 10px;
+}
+.cp-routes-t .cp-routes-w {
+  width: 100%;
+  /* A long path breaks after its slashes (`<wbr>`), never through the table's edge. */
+  white-space: normal;
+}
+.cp-routes-t .cp-routes-end {
+  text-align: right;
+  padding-right: 0;
+  padding-left: 20px;
+}
+.cp-routes-num {
+  font-variant-numeric: tabular-nums;
+}
+.cp-routes-num[data-bad] {
+  color: var(--k2-bad);
+}
+.cp-routes-meth {
+  display: inline-block;
+  width: 44px;
+  font-family: var(--cp-mono);
+  font-size: 12.5px;
+  color: var(--k2-n500);
+}
+.cp-routes-path {
+  font-family: var(--cp-mono);
+  font-size: 12.5px;
+  color: var(--k2-n950);
+}
+.cp-routes-pwho {
+  display: none;
+}
+.cp-pub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--k2-warn-ink);
+}
+.cp-pub .ti {
+  font-size: 14px;
+}
+.cp-routes-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--k2-n600);
+  font-weight: 500;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.cp-routes-act .ti {
+  font-size: 15px;
+}
+.cp-routes-act:hover {
+  color: var(--k2-n950);
+}
+/* Narrower than the table's one-line width (v4 shows 1440 and 390): access moves under the path, as on the phone. */
+@container cp (max-width: 1040px) {
+  .cp-routes-acc {
+    display: none;
+  }
+  .cp-routes-t td {
+    white-space: normal;
+  }
+  .cp-routes-t td.cp-routes-w {
+    width: auto;
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+  .cp-routes-pwho {
+    display: block;
+    color: var(--k2-n600);
+    font-size: 13px;
+    margin-top: 3px;
+  }
+}
+@container cp (max-width: 640px) {
+  .cp-routes-hp {
+    display: none;
+  }
+  .cp-routes-gd {
+    display: none;
+  }
+  .cp-routes-path {
+    overflow-wrap: anywhere;
+  }
+  .cp-routes-lead {
+    margin-bottom: 10px;
+  }
 }
 
 /* ── context column: facts, command line ── */
@@ -1441,7 +1592,7 @@ a.cp-rrow:hover {
   color: var(--k2-blue-ink);
 }
 
-/* ── the list of all Code projects (Gustav › Code) ── */
+/* ── the list of all Code (Gustav › Code), mockup code-ueberall v4 `gustavList`: one table at every width ── */
 .cp-bar {
   display: flex;
   align-items: center;
@@ -1452,55 +1603,125 @@ a.cp-rrow:hover {
   flex: none;
 }
 .cp-bar .cp-stmt {
-  font-weight: 500;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--k2-n950);
 }
-.cp-grp td {
-  padding-top: 18px;
-  color: var(--k2-n500);
-  font: var(--k2-t-meta);
-  font-weight: 500;
-}
-.cp-grp .cp-c {
+.cp-bar .cp-stmt .cp-c {
   font-weight: 400;
-}
-.cp-err {
-  color: var(--k2-bad);
-  margin-top: 2px;
-}
-.cp-plist {
-  display: none;
-}
-.cp-plist-h {
-  padding: 14px 16px 4px;
   color: var(--k2-n500);
-  font: var(--k2-t-meta);
-  font-weight: 500;
 }
-.cp-plist-h .cp-c {
+/* columns in shares, so 1920 has no empty middle; rows of two lines (52 px) with the mark beside the name */
+.cp-clist {
+  table-layout: fixed;
+}
+.cp-clist .cp-ci {
+  width: 29%;
+}
+.cp-clist .cp-cz {
+  width: 24%;
+}
+.cp-clist .cp-cl {
+  width: 12%;
+}
+.cp-clist .cp-cr {
+  width: 15%;
+}
+.cp-clist .cp-cs {
+  width: 20%;
+}
+.cp-clist td {
+  height: 52px;
+  padding: 8px 12px 8px 0;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.cp-clist th {
+  padding: 8px 12px 8px 0;
+}
+.cp-clist .cp-grp td {
+  height: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
+  vertical-align: middle;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--k2-n950);
+}
+.cp-clist .cp-grp .cp-c {
+  font-size: 12px;
   font-weight: 400;
+  color: var(--k2-n500);
 }
-.cp-prow {
-  display: block;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--k2-line-subtle);
+/* the section line above a group: the list marks the row before it */
+.cp-clist tr[data-end] td {
+  border-bottom-color: var(--k2-line);
 }
-.cp-prow .cp-ttl {
+.cp-lead {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-width: 0;
+}
+.cp-lead > [data-k2-part="Mark"] {
+  margin-top: -2px;
+}
+.cp-lt {
+  min-width: 0;
+}
+.cp-lt .cp-ttl {
   display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 500;
   color: var(--k2-n950);
 }
-.cp-block {
-  display: block;
-  margin-top: 2px;
+.cp-l2 {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--k2-n500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.cp-prow:last-child {
-  border-bottom: 0;
+.cp-l2.cp-ph {
+  display: none;
 }
-.cp-prow-line {
-  display: flex;
-  gap: 10px;
-  margin-top: 4px;
-  flex-wrap: wrap;
+.cp-why {
+  color: var(--k2-bad);
+}
+.cp-ell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* runs of 30 days: one bar per day, failed red, a day without runs a hairline */
+.cp-spark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1px;
+  height: 14px;
+  vertical-align: -1px;
+}
+.cp-spark i {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--k2-n400);
+}
+.cp-spark i[data-tone="bad"] {
+  background: var(--k2-bad-dot);
+}
+.cp-spark i[data-tone="none"] {
+  background: var(--k2-n200);
+}
+/* places that did not answer: the words beside the group and the same read again */
+.cp-gnote td {
+  height: auto;
+  padding: 6px 24px;
+  white-space: normal;
+}
+.cp-gnote .cp-err {
+  margin-right: 12px;
+  color: var(--k2-bad);
 }
 
 @container cp (max-width: 640px) {
@@ -1567,11 +1788,39 @@ a.cp-rrow:hover {
   .cp-bar {
     padding: 8px 16px;
   }
-  .cp-full .cp-t {
+  /* the list on the phone: no head row, only the first column, which then says the state and the last run */
+  .cp-clist {
+    table-layout: auto;
+  }
+  .cp-clist colgroup,
+  .cp-clist thead,
+  .cp-clist .cp-hp {
     display: none;
   }
-  .cp-plist {
+  .cp-full .cp-clist td:first-child {
+    padding-left: 16px;
+    padding-right: 16px;
+    white-space: normal;
+  }
+  .cp-clist .cp-l2.cp-desk {
+    display: none;
+  }
+  .cp-clist .cp-l2.cp-ph {
     display: block;
+  }
+  /* "Aktiv" and "Läuft gerade" in ink as on wide screens; tones keep theirs, a draft and the last run stay quiet */
+  .cp-ph .cp-state {
+    gap: 6px;
+  }
+  .cp-ph .cp-state:is([data-tone="ok"], [data-tone="run"]) {
+    color: var(--k2-n950);
+  }
+  .cp-ph .cp-state::before {
+    width: 6px;
+    height: 6px;
+  }
+  .cp-gnote td {
+    padding: 6px 16px;
   }
   .cp-hide-phone {
     display: none !important;

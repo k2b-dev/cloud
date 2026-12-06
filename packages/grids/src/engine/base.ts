@@ -679,6 +679,17 @@ export class GridsBase {
     );
   }
 
+  /** Count headers only, bounded by the platform pagination cap plus one to detect an inexact total. */
+  async countTrashed(table: string): Promise<{ total: number; totalCapped: boolean }> {
+    this.table(table);
+    const [row] = await this.store.query("SELECT count(*) AS total FROM (SELECT 1 FROM grids_trash WHERE table_name = ? LIMIT ?)", [
+      table,
+      PAGE_MAX + 1,
+    ]);
+    const total = Number(row!.total);
+    return { total: Math.min(total, PAGE_MAX), totalCapped: total > PAGE_MAX };
+  }
+
   /** Restore a draft through today's input/formula/rule guards, preserving its original identity and creation stamps. */
   async restore(actor: Actor, table: string, id: number, opts: { expectRevision: number }): Promise<void> {
     const saved = await this.getTrashed(table, id);

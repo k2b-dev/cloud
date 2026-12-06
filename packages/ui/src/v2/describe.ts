@@ -679,12 +679,15 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const detailIsPage = [...root.querySelectorAll('.k2-pane[data-detail] > [data-k2-part="Back"]')].some((back) => !hidden(back));
   // While entries are chosen the floating main action gives way to the SelectionBar on the phone, on purpose.
   const choosing = [...root.querySelectorAll(".k2-selbar[data-on]")].some((bar) => !hidden(bar));
+  // A pane for a wide screen only (`Pane wideOnly`) says its note on the phone in place of its content: a main action
+  // inside it stays on the wide screen on purpose, as the pane's whole work does.
+  const wideOnlyPane = (button: Element) => !!button.closest(".k2-pane[data-wide-only]");
   if (
     options.layout &&
     !detailIsPage &&
     !choosing &&
     !bySurface.get(root)!.length &&
-    allPrimaries.some((button) => surfaceOf(button) === root && !button.classList.contains("k2-fab"))
+    allPrimaries.some((button) => surfaceOf(button) === root && !button.classList.contains("k2-fab") && !wideOnlyPane(button))
   )
     problems.push("the primary action is hidden at this width: give Workspace a `primary` action so the phone shows it");
   // Gustav's own deed (a filled button inside a `data-k2b-primary="ai"` scope of the page) is plum and its own role: it
@@ -753,6 +756,25 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         problems.push(
           `${part(control) || "control"} ${quote(control.getAttribute("aria-label") ?? control.textContent, 30)} cuts its label: give it the room of its whole label`,
         );
+    }
+    // A toolbar or status row in a row of its own under a pane's head draws no line: the head's line parts the head, the
+    // rows and column heads after it draw theirs; so does a bar first in the column right under the head. Only a bar of
+    // tabs keeps the line under its tabs.
+    for (const place of root.querySelectorAll('[data-slot="status"], .k2-scroll')) {
+      const siblings = parentOf(place) ? kids(parentOf(place)!) : [];
+      if (!siblings[siblings.indexOf(place) - 1]?.matches('[data-slot="head"]')) continue;
+      const bars = place.matches(".k2-scroll")
+        ? kids(place)
+            .slice(0, 1)
+            .filter((first) => first.matches(".k2-bar"))
+        : kidsMatching(place, ".k2-bar, .k2-fbar");
+      for (const bar of bars) {
+        if (hidden(bar) || bar.querySelector(".k2-tabs")) continue;
+        if (Number.parseFloat(getComputedStyle(bar).borderBottomWidth) > 0)
+          problems.push(
+            `${part(bar) || "Bar"} ${quote(bar.textContent, 30)} under the head draws a line under it: a toolbar or status row draws no line of its own; lines part rows and stand under tabs and column heads`,
+          );
+      }
     }
     for (const line of root.querySelectorAll(".k2-row[data-lines='3'] > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3)")) {
       if (hidden(line)) continue;

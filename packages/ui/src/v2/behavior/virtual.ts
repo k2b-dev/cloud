@@ -102,6 +102,12 @@ export const useVirtualPaging = <T>(options: {
 export const VIRTUAL_OVERSCAN = 4;
 // Fetch one phone screen ahead, independent of page size or the speed of the connection.
 export const VIRTUAL_PREFETCH_PX = 600;
+/**
+ * Before a list knows its view (on the server and in the browser's first render, which must draw the same), it draws the
+ * rows that fill this many px by their heights, as VirtualFeed's server render does: taller than the visible area of
+ * almost every screen, so the first picture is full. A spacer stands for the rest; once mounted, the window takes over.
+ */
+export const VIRTUAL_FIRST_VIEW_PX = 1_600;
 
 // The status-height failure owns its compact control and touch target; loading reserves three real rows.
 export const virtualTailHeight = (rowHeight: number, failed: boolean) => (failed ? heights.status : 3 * rowHeight);
@@ -312,8 +318,16 @@ export const useVirtualRows = (options: {
     // The continuation stays in flow after the data spacer, but its estimate belongs to this same engine.
     return Math.max(0, (core?.size() ?? 0) - (options.endHeight?.() ?? 0));
   };
+  /** How many rows the first view holds before the list knows its view: those that start within its height. */
+  const firstView = createMemo(() => {
+    const at = starts();
+    let end = 0;
+    while (end < at.length && at[end]! < VIRTUAL_FIRST_VIEW_PX) end++;
+    return end;
+  });
   const indices = createMemo(() => {
-    if (!enabled() || !mounted()) return Array.from({ length: options.count() }, (_, index) => index);
+    if (!enabled()) return Array.from({ length: options.count() }, (_, index) => index);
+    if (!mounted()) return Array.from({ length: firstView() }, (_, index) => index);
     // A shrinking query/tree updates its rows before the SDK refresh effect. Never expose stale tail indices.
     const count = options.count();
     if (!visible() && !drawn()) return [];
@@ -336,7 +350,14 @@ export const useVirtualRows = (options: {
     return result;
   });
   const tail = () => {
-    if (!enabled() || !mounted() || !(visible() || drawn())) return 0;
+    if (!enabled()) return 0;
+    if (!mounted()) {
+      // the rows after the first view, by the same heights: the server's page has the list's whole scroll height
+      const count = options.count();
+      const end = firstView();
+      return end < count ? starts()[count - 1]! + options.height(count - 1) - starts()[end]! : 0;
+    }
+    if (!(visible() || drawn())) return 0;
     const last = snapshot().findLast((item) => item.index < options.count());
     const reserve = restore() ? restore()!.offset + view().height : 0;
     return Math.max(total(), reserve) - (last ? last.start + last.size : 0);
@@ -689,6 +710,54 @@ export const useVirtualRows = (options: {
       ),
     );
   });
+  /**
+   * Goes to the place of a restore whose rows are all loaded. Rows not drawn yet stand at their estimates, and after a
+   * reload only the first view is measured, so the place can lie beyond the end as estimated, and the rows a step draws
+   * change the estimates of the rows above them. Each frame the list goes to the place, as far as the end as estimated
+   * lets it, and measures the rows it drew; the restore is over once the end stayed the same for two frames, and the
+   * offset is taken then. Each step that moves the end has measured rows, so the steps are bounded by the rows the list
+   * had when the restore began. A person who scrolls meanwhile gives the place up (`abandon`), as `scrollToIndex` does;
+   * the step waiting for its frame is then cancelled and writes no offset.
+   */
+  let settling: Place | undefined;
+  let settleFrame = 0;
+  const settle = (place: Place, end?: number, calm = 0, left = untrack(options.count)) => {
+    settleFrame = 0;
+    if (restore() !== place) return;
+    // out of sight the scroller shows other content; the restore goes on when the list shows again
+    if (!inSight()) {
+      settling = undefined;
+      return;
+    }
+    // the rows the last step drew, measured, in the end
+    options.measure?.();
+    core?.refresh();
+    const now = origin + total();
+    const still = end !== undefined && Math.abs(now - end) < 0.5 ? calm + 1 : 0;
+    const further = still < 2 && left > 0;
+    const offset = further ? Math.max(0, Math.min(place.offset, now - view().height)) : Math.min(place.offset, now);
+    if (!further) {
+      settling = undefined;
+      setRestore(undefined);
+    }
+    if (scroller) scroller.scrollTop = offset;
+    core?.refresh();
+    read();
+    retainedOffset = scroller?.scrollTop;
+    if (further) settleFrame = requestAnimationFrame(() => settle(place, now, still, left - 1));
+  };
+  // a place given up or replaced ends its steps (read first: `settling` is no signal, and the effect must follow `restore`)
+  createEffect(() => {
+    const current = restore();
+    if (!settling || current === settling) return;
+    if (settleFrame) cancelAnimationFrame(settleFrame);
+    settleFrame = 0;
+    settling = undefined;
+  });
+  // (a server render disposes too, and has no frames)
+  onCleanup(() => {
+    if (settleFrame) cancelAnimationFrame(settleFrame);
+  });
   createEffect(() => {
     if (!mounted() || !visible()) return;
     const failed = options.failed?.();
@@ -705,15 +774,12 @@ export const useVirtualRows = (options: {
         }
       }
       if (options.count() < restoring.count && !failed && options.more?.()) untrack(() => batch(() => options.load?.()));
-      else {
-        const offset = Math.min(restoring.offset, origin + total());
-        setRestore(undefined);
-        if (scroller) scroller.scrollTop = offset;
-        untrack(() => {
-          core?.refresh();
-          read();
-          retainedOffset = scroller?.scrollTop;
-        });
+      else if (settling !== restoring) {
+        if (settleFrame) cancelAnimationFrame(settleFrame);
+        settling = restoring;
+        // each step in a frame of its own: inside this effect the spacers of a new window are not drawn yet, and the
+        // browser would clamp the offset to the old height
+        settleFrame = requestAnimationFrame(() => settle(restoring));
       }
     } else if (total() - view().top - view().height <= VIRTUAL_PREFETCH_PX && !failed && options.more?.())
       untrack(() => batch(() => options.load?.()));
@@ -732,6 +798,7 @@ export const useVirtualRows = (options: {
       snapshot().find((item) => item.index === index)?.size ??
       (index === options.count() ? (options.endHeight?.() ?? 0) : options.height(index)),
     scrollToIndex: (index: number) => {
+      setRestore(undefined);
       core?.scrollToIndex(index);
       read();
     },

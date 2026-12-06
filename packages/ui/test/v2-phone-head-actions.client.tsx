@@ -10,13 +10,13 @@ import { defineListQuery, field } from "../src/v2/list-query";
 // a list whose head repeats the workspace's `primary` without `floats` ("twin"), the mistake the layout check names;
 // a list whose head says only how many there are, quietly, beside its search ("quiet"), and the same words as a link
 // ("linked"); a folder whose head holds its path and search, with a quiet toolbar of count, order and layout ("folder",
-// as Files draws it).
+// as Files draws it); a pane for a wide screen only whose content holds the main action, the phone showing its note ("wide").
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     /** Set before the fixture mounts: the shape of the page. */
-    __k2HeadKind?: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet" | "linked" | "folder";
+    __k2HeadKind?: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet" | "linked" | "folder" | "wide";
     /** What the head's search sent with Enter. */
     __k2Searched?: string;
     /** What the chat's menu opened. */
@@ -74,7 +74,7 @@ const head = () => (
             items={[{ label: "In diesem Chat", icon: "layout-list", onClick: () => (window.__k2HeadOpened = "context") }]}
           />
         ) : null}
-        {kind !== "bare" && kind !== "quiet" && kind !== "linked" && kind !== "folder" ? (
+        {kind !== "bare" && kind !== "quiet" && kind !== "linked" && kind !== "folder" && kind !== "wide" ? (
           <Button variant="primary" icon="plus" floats={kind === "list" || kind === "nofab"}>
             Neuer Chat
           </Button>
@@ -135,8 +135,14 @@ render(
               />
             ) : undefined
           }
+          wideOnly={kind === "wide" ? { title: "Am Computer", text: "Auf dem Telefon liest du nur." } : undefined}
         >
           <Text>Die erste Zeile des Inhalts.</Text>
+          {kind === "wide" ? (
+            <Button variant="primary" icon="plus">
+              Neue Regel
+            </Button>
+          ) : null}
         </Pane>
       )}
     </Workspace>

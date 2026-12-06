@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { TrashBase } from "../../../v2/bases";
 import type { V2Person } from "../../../v2/people";
-import type { TrashRecord } from "../../../v2/records";
+import type { TrashRecordsPage } from "../../../v2/records";
 import type { TrashPage } from "../../../v2/trash-contracts";
 import { baseColor } from "../bases/identity";
 import { GRIDS_ACCENT } from "../paths";
@@ -19,7 +19,7 @@ export type TrashEntry = {
   purge: boolean;
   purgeStarted: boolean;
 };
-export type TrashView = TrashPage<TrashEntry>;
+export type TrashView = TrashPage<TrashEntry> & { total?: number; totalCapped?: boolean };
 export type TrashTable = { name: string; label: string; fields: readonly { name: string; type: string }[] };
 
 export const baseTrashView = (page: TrashPage<TrashBase> & { people: Record<string, V2Person> }): TrashView => ({
@@ -39,8 +39,10 @@ export const baseTrashView = (page: TrashPage<TrashBase> & { people: Record<stri
   })),
 });
 
-export const recordTrashView = (page: TrashPage<TrashRecord>, table: TrashTable, permission: "read" | "write" | "admin"): TrashView => ({
+export const recordTrashView = (page: TrashRecordsPage, table: TrashTable, permission: "read" | "write" | "admin"): TrashView => ({
   next: page.next,
+  total: page.total,
+  totalCapped: page.totalCapped,
   entries: page.entries.map(({ record, deletion, people, purgeStartedAt }) => {
     const id = z.number().int().positive().safe().parse(record.id);
     const revision = z.number().int().nonnegative().safe().parse(record.revision);

@@ -27,6 +27,7 @@ export {
   CodeRouteSchema,
   canDescribeCodePages,
   codeOwnPath,
+  codeRouteHref,
   matchCodeRoute,
 } from "./code-routes";
 export * from "./code-secrets";

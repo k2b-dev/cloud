@@ -85,6 +85,21 @@ test("only the entry hosting would select for GET can open, including ALL, param
   expect(withPost.pages).toHaveLength(1);
 });
 
+test("a page path under /code/ is a page of this Code, and a page whose URL cannot be built is left out without throwing", () => {
+  const result = describeCodePages(
+    "c_demo",
+    version([route("/code/import", { page: true }), route("/code/c_demo/archive", { page: true }), route("/../x", { page: true })]),
+  );
+  expect(CodePageLinksSchema.parse(result)).toEqual(result);
+  expect(result.pages.map(({ path, href }) => ({ path, href }))).toEqual([
+    { path: "/code/import", href: "/code/c_demo/code/import" },
+    { path: "/code/c_demo/archive", href: "/code/c_demo/code/c_demo/archive" },
+  ]);
+  expect(result.homeUrl).toBe("/code/c_demo/code/import");
+  // A Code ID that needs encoding stays one segment.
+  expect(describeCodePages("c demo", version([route("/code/import")])).homeUrl).toBe("/code/c%20demo/code/import");
+});
+
 test("every projection requires a current member, a matching Code and the surface's read permission", () => {
   const v = version([route("/", { title: "Member page" })]);
   const member = viewer("c_demo");
