@@ -15,8 +15,6 @@ packages/contacts/src/frontend/_components/ContactAddressGeo.browser.test.ts
 packages/core/src/code/page-frame.browser.test.ts
 packages/core/src/pages/admin/ai/AiInsight.browser.test.ts
 packages/core/src/pages/me/profile-picture.browser.test.ts
-packages/filesv2/src/frontend/History.browser.test.ts
-packages/filesv2/src/frontend/Selection.browser.test.ts
 packages/mail/src/frontend/_components/MailComposerEditor.browser.test.ts
 packages/mail/src/frontend/_components/MailRemoteImages.browser.test.ts
 packages/mail/src/frontend/_components/MailboxDetails.browser.test.ts
