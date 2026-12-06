@@ -498,6 +498,7 @@ const codeProjectOf = (url: URL) => {
           versions: versions(data.state.versions),
           code: { ...data.state.code, title: personal.owner.title },
           runSelected: url.searchParams.has("run"),
+          versionSelected: tab === "versions" && url.searchParams.has("version"),
           fileCount: 4,
           failures: { count: failed?.length ?? 0, latest: failed?.[0] ? { id: failed[0].id, createdAt: failed[0].createdAt } : null },
           // Rights names what the Code may do with the registry's words, and lists its secrets (none here).
@@ -2401,9 +2402,38 @@ describe("Assistant on v2", () => {
             expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
           }
           if (tab === "versions") {
-            // All versions live under the files' bar, its switcher named after them.
+            // All versions live under the files' bar in the frame of Runs: a flat list and the chosen version (the
+            // waiting one until the address names another), each scrolling in itself; no v1 islands, no approval box.
             await pane.locator(".cp-versions .cp-fbar").getByText("Alle Versionen").waitFor();
-            await pane.locator(".cp-versions .cloud-code__md").waitFor();
+            expect(await pane.locator(".cp-vrow").count()).toBeGreaterThan(0);
+            expect(await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1)).toBe(true);
+            expect(await pane.locator(".cp-vers .cloud-code__island").count()).toBe(0);
+            expect(await pane.locator(".cp-vers .cloud-approval-slot").count()).toBe(0);
+            if (view === phone) {
+              // The phone shows the list alone; a tapped version is its own page with "‹ Alle Versionen" in the bar.
+              await pane.locator(".cp-rdet").waitFor({ state: "hidden" });
+              // The detail is not shown, so the head keeps its "Review approval".
+              await pane.locator('.cp-head [data-k2b-primary="blue"] a').waitFor();
+              expect(await layoutProblems(page)).toEqual([]);
+              const chosen = await pane.locator(".cp-vrow").first().getAttribute("href");
+              await page.goto(`${ORIGIN}${chosen}`);
+              await page.waitForSelector('body[data-ready="true"]');
+              await settled(page);
+              await shoot(page, "390-code-versions-version");
+              const back = page.locator('[data-k2-part="Back"]');
+              expect(await back.count()).toBe(1);
+              expect((await back.textContent())?.trim()).toBe("Alle Versionen");
+              expect(await back.getByRole("link").getAttribute("href")).toBe("/app/assistant/code/c_woche1?tab=versions");
+              await pane.locator(".cp-head").waitFor({ state: "hidden" });
+              await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
+            }
+            await pane.locator("#cp-version-title").waitFor();
+            // The waiting version decides flat under its head: one visible blue primary on the page.
+            await pane.locator(".cp-vapp").getByRole("button", { name: "Version 5 einschalten" }).waitFor();
+            const blue = await pane
+              .locator('[data-k2b-primary="blue"] :is(a, button)')
+              .evaluateAll((nodes) => nodes.filter((node) => (node as HTMLElement).offsetParent !== null).length);
+            expect(blue).toBe(1);
           }
           expect(await layoutProblems(page)).toEqual([]);
           expect(errors).toEqual([]);

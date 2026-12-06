@@ -1,7 +1,9 @@
 import { openPanel } from "@k2b/cloud/browser/panel";
+import { mutation } from "@k2b/stdlib/solid";
 import { Canvas, Dialog, type MenuEntry, Pane, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
+import type { BaseCode } from "../model";
 import { GRIDS_V2_BASE, v2Paths } from "../paths";
 import type { ImportAsked } from "../transfer/ImportFlow";
 import { type BaseLink, type BaseView, basesApi } from "./api";
@@ -30,6 +32,8 @@ export type BaseHomeProps = {
   importing?: ImportAsked;
   liveCursor?: string;
   since?: string;
+  /** The base's Code for the sidebar (`startBaseCode`); absent when the person does not see it. */
+  code?: BaseCode;
 };
 
 /**
@@ -72,20 +76,25 @@ export default function BaseHome(props: BaseHomeProps) {
   ];
   const toast = useToast();
   // the base to the trash, as its settings do it; an administrator can restore it from there
-  const remove = async () => {
-    const yes = await Dialog.confirm({
-      title: t().deleteQuestion({ base: base().name }),
-      description: t().deleteDetail,
-      confirm: t().delete,
-    });
-    if (!yes) return;
-    try {
+  const remove = mutation.create({
+    onBefore: async (_intent: void, { cancel }) => {
+      if (
+        !(await Dialog.confirm({
+          title: t().deleteQuestion({ base: base().name }),
+          description: t().deleteDetail,
+          confirm: t().delete,
+        }))
+      )
+        return cancel();
+    },
+    mutation: async () => {
       await basesApi.remove(base().id, { failed: t().deleteFailed, needsManage: t().needsManage });
+    },
+    onSuccess: () => {
       location.assign(GRIDS_V2_BASE);
-    } catch (failure) {
-      toast(failure instanceof Error ? failure.message : t().deleteFailed, { status: "bad" });
-    }
-  };
+    },
+    onError: (failure) => toast(failure.message, { status: "bad" }),
+  });
   // the base's "…": in its head on a wide screen, beside the search of the shell's bar on the phone; its trash stands
   // at the foot of the navigation
   const baseMenu = () => ({
@@ -93,7 +102,17 @@ export default function BaseHome(props: BaseHomeProps) {
     items: [
       { label: t().settings, icon: "settings", href: v2Paths.settings(base().id) },
       { label: t().access, icon: "lock-access", href: v2Paths.settings(base().id, "zugriff") },
-      ...(manages() ? [{ label: t().toTrash, icon: "trash", danger: true, onClick: remove }] : []),
+      ...(manages()
+        ? [
+            {
+              label: t().toTrash,
+              icon: "trash",
+              danger: true,
+              disabled: remove.status() === "pending" || remove.loading(),
+              onClick: () => void remove.mutate(),
+            },
+          ]
+        : []),
     ],
   });
   // an empty base has its own "Tabelle" in the middle, the page's one main action
@@ -101,7 +120,7 @@ export default function BaseHome(props: BaseHomeProps) {
 
   return (
     <GridsV2Frame
-      base={frameBase(base(), t().tables)}
+      base={frameBase(base(), t().tables, props.code)}
       bases={props.bases}
       newBase={props.newBase}
       importing={props.importing}
@@ -131,6 +150,7 @@ export default function BaseHome(props: BaseHomeProps) {
             timeZone={props.timeZone}
             create={creates() ? create() : undefined}
             menu={baseMenu()}
+            removing={remove.loading()}
             onFirstTable={() => setCreating(true)}
           />
         </Canvas>

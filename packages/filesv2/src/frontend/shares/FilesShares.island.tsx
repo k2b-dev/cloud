@@ -139,6 +139,12 @@ export default function FilesShares(props: FilesSharesProps) {
   };
 
   const revoke = mutation.create<unknown, ShareView>({
+    onBefore: async (share, { cancel }) => {
+      if (
+        !(await confirm({ title: t().revokeQuestion(share.title), description: t().revokeText, confirm: t().revoke, cancel: t().cancel }))
+      )
+        return cancel();
+    },
     mutation: async (share, { abortSignal }) => {
       const response = await apiClient.shares[":id"].revoke.$post({ param: { id: share.id } }, { init: { signal: abortSignal } });
       if (!response.ok) await apiFailure(response, t().revokeFailed);
@@ -150,14 +156,21 @@ export default function FilesShares(props: FilesSharesProps) {
     },
     onError: (error, _share, run) => toast(error.message, { status: "bad", retry: run.retry }),
   });
-  const askRevoke = async (share: ShareView) => {
-    if (await confirm({ title: t().revokeQuestion(share.title), description: t().revokeText, confirm: t().revoke, cancel: t().cancel }))
-      await revoke.mutate(share);
-  };
+  const askRevoke = (share: ShareView) => revoke.mutate(share);
   /** The deeds of a link: open it beside the list, and revoke it while it works. */
   const deeds = (share: ShareView) => [
     { label: t().open, icon: "layout-sidebar-right", href: sharesUrl(props.tab, share.id, search()) },
-    ...(share.state === "active" ? [{ label: t().revoke, icon: "link-off", danger: true, onClick: () => askRevoke(share) }] : []),
+    ...(share.state === "active"
+      ? [
+          {
+            label: t().revoke,
+            icon: "link-off",
+            danger: true,
+            disabled: revoke.status() === "pending" || revoke.loading(),
+            onClick: () => void askRevoke(share),
+          },
+        ]
+      : []),
   ];
 
   /** A link's title, with a lock where it needs a password: in its row on every width. */

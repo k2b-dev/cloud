@@ -30,14 +30,16 @@ export const loadPersonRecord = async (id: string, now: Date = new Date()): Prom
       (SELECT json_build_object('count', COUNT(*)::int, 'lastUsedAt', MAX(w.last_used_at))
         FROM auth.webauthn_credentials w WHERE w.user_id = p.id) AS passkeys,
       (SELECT COALESCE(json_agg(json_build_object(
-          'id', g.id, 'name', g.name, 'description', NULLIF(g.description, ''), 'source', g.source,
+          'id', g.id, 'name', g.name, 'label', g.label, 'description', NULLIF(g.description, ''), 'source', g.source,
           'manages', EXISTS (SELECT 1 FROM auth.group_manager_users_v2 gm WHERE gm.group_id = g.id AND gm.user_id = p.id)
             OR EXISTS (SELECT 1 FROM auth.group_manager_service_accounts gm WHERE gm.group_id = g.id AND gm.service_account_id = p.id)
-        ) ORDER BY g.name), '[]'::json)
+        ) ORDER BY COALESCE(NULLIF(g.label, ''), g.name), g.name), '[]'::json)
         FROM direct d JOIN auth.groups g ON g.id = d.id
         WHERE NOT EXISTS (SELECT 1 FROM auth.personal_groups pg WHERE pg.group_id = g.id)) AS groups,
-      (SELECT COALESCE(json_agg(json_build_object('id', i.id, 'name', i.name, 'via', i.via) ORDER BY i.name), '[]'::json) FROM (
-        SELECT g.id, g.name, json_agg(DISTINCT v.name) AS via
+      (SELECT COALESCE(json_agg(json_build_object('id', i.id, 'name', i.name, 'label', i.label, 'via', i.via)
+        ORDER BY COALESCE(NULLIF(i.label, ''), i.name), i.name), '[]'::json) FROM (
+        SELECT g.id, g.name, g.label,
+          json_agg(COALESCE(NULLIF(v.label, ''), v.name) ORDER BY COALESCE(NULLIF(v.label, ''), v.name), v.name) AS via
         FROM above a JOIN auth.groups g ON g.id = a.group_id JOIN auth.groups v ON v.id = a.via
         WHERE a.group_id NOT IN (SELECT id FROM direct)
         GROUP BY g.id, g.name

@@ -12,6 +12,7 @@ export type DraftLevel = { permission: PermissionLevel; scope?: string };
 /** Display facts the server returns with an entry, kept for a principal that is only in the draft. */
 export type DraftDisplay = {
   displayName: string;
+  groupLabel?: string;
   avatarHash?: string | null;
   serviceAccountKind?: ServiceAccountKind;
   /** The server's line under a service account's name, such as "Service account of a mailbox". */
@@ -111,6 +112,7 @@ export const draftRows = (draft: AccessDraft): DraftRow[] => [
       principal: entry.principal,
       display: {
         displayName: entry.displayName ?? "",
+        groupLabel: entry.groupLabel,
         avatarHash: entry.avatarHash,
         serviceAccountKind: entry.serviceAccountKind,
         serviceAccountDescription: entry.serviceAccountDescription,

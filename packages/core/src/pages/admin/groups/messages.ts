@@ -112,6 +112,7 @@ export const groupsMessages = i18n.define({
       editTitle: ({ group }: { group: string }) => `Edit ${group}`,
       edit: "Edit",
       deleteGroup: "Delete group",
+      deletingGroup: "Deleting group…",
       deleteQuestion: ({ group }: { group: string }) => `Delete ${group}?`,
       deleteText: ({ members }: { members: string }) =>
         `${members} lose what only this group opens; its apps and shares end. The accounts and the groups inside stay. This cannot be undone.`,
@@ -233,6 +234,7 @@ export const groupsMessages = i18n.define({
       editTitle: ({ group }) => `${group} bearbeiten`,
       edit: "Bearbeiten",
       deleteGroup: "Gruppe löschen",
+      deletingGroup: "Gruppe wird gelöscht…",
       deleteQuestion: ({ group }) => `${group} löschen?`,
       deleteText: ({ members }) =>
         `${members} verlieren, was nur diese Gruppe öffnet; ihre Apps und Freigaben entfallen. Die Konten und die enthaltenen Gruppen bleiben. Das lässt sich nicht rückgängig machen.`,
