@@ -46,6 +46,7 @@ import {
   getRetentionPolicy,
   listHolds,
   listRetentionPolicies,
+  readTableRetention,
   releaseHold,
   retentionSummary,
   setRetentionPolicy,
@@ -1050,6 +1051,52 @@ describe("Grids v2 retention foundations", () => {
       ),
     );
   };
+
+  retentionTest("table period reads authorize before opening storage", async () => {
+    const id = await fixture();
+    const opening = spyOn(PlatformHost.prototype, "open");
+    try {
+      await withRetentionApi(outsider.id, async (request) => {
+        expect((await request(`/${id}/retention/tables/entry/policy`)).status).toBe(404);
+      });
+      expect(opening).not.toHaveBeenCalled();
+    } finally {
+      opening.mockRestore();
+    }
+  });
+
+  retentionTest("table period reads leave the base unlocked while storage is waiting", async () => {
+    const id = await fixture();
+    await withRetentionApi(anna.id, async (request) => {
+      const entered = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const original = GridsBase.open;
+      const opening = spyOn(GridsBase, "open").mockImplementationOnce(async (...args) => {
+        entered.resolve();
+        await resume.promise;
+        return original(...args);
+      });
+      const reading = request(`/${id}/retention/tables/entry/policy`);
+      try {
+        await Promise.race([
+          entered.promise,
+          reading.then(() => {
+            throw new Error("The read did not reach storage");
+          }),
+        ]);
+        await sql.begin(async (tx) => {
+          expect(await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE NOWAIT`).toHaveLength(1);
+        });
+      } finally {
+        resume.resolve();
+        try {
+          expect((await reading).status).toBe(200);
+        } finally {
+          opening.mockRestore();
+        }
+      }
+    });
+  });
 
   retentionTest(
     "table period routes read the active incarnation and require base Manage, revision and identity to set or clear",
@@ -2450,7 +2497,7 @@ describe("Grids v2 retention foundations", () => {
     expect(await releaseHold(id, input.id, { reason: "Keep the release history" }, caller)).toEqual(released);
   });
 
-  retentionTest("DATA-13: each policy read and each bounded list takes two SQL statements", async () => {
+  retentionTest("DATA-13: policy and list reads use two statements; the table period snapshot uses three without locks", async () => {
     const id = await fixture();
     await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller);
     await setPolicy(id, "other", { revision: 0, minimumDays: 30 }, caller);
@@ -2476,6 +2523,11 @@ describe("Grids v2 retention foundations", () => {
         });
         expect(statements).toHaveLength(2);
       }
+      const tableRead = await meter.during(async () => {
+        expect((await readTableRetention(id, "entry", caller)).ok).toBe(true);
+      });
+      expect(tableRead).toHaveLength(3);
+      expect(tableRead.some((statement) => /FOR UPDATE|BEGIN|COMMIT/i.test(statement))).toBe(false);
     } finally {
       await meter.close();
     }

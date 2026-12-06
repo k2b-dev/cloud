@@ -925,6 +925,9 @@ describe("Code page loader", () => {
           content: input.content ? { text: JSON.stringify(checkedManifest), nextOffset: null } : null,
         };
       if (capabilityId === "code.run.list") return { items: [run], nextCursor: null };
+      if (capabilityId === "code.run.failures")
+        return { failed: 3, latestFailure: { runId: run.id, at: run.createdAt, outcome: null, reason: null } };
+      if (capabilityId === "code.run.routes") return { items: [{ entrypoint: "home", calls: 12, failed: 1 }], truncated: false };
       if (capabilityId === "code.owner.account") return { account: codeAccount };
       if (capabilityId === "code.secret.list") return { items: [], nextCursor: null };
       if (capabilityId === "code.run.read")
@@ -983,6 +986,8 @@ describe("Code page loader", () => {
       words?: (versionId: string) => unknown;
       apps?: Record<string, unknown>;
       spaces?: CatalogApp;
+      /** Core refuses these capabilities. */
+      refused?: string[];
       /** Core's answer by capability, over the default; null fails that read. */
       core?: Record<string, unknown>;
       /** The person's profile; null: no person on the request. */
@@ -1000,6 +1005,8 @@ describe("Code page loader", () => {
         return { ok: false, error: { code: "APP_UNAVAILABLE", message: "Another app was asked", status: 503 } };
       }
       coreCalls.push(invocation.capabilityId);
+      if (overrides.refused?.includes(invocation.capabilityId))
+        return { ok: false, error: { code: "CAPABILITY_UNAVAILABLE", message: "Core refused", status: 503 } };
       const input = invocation.input as { content?: unknown; cursor?: number; versionId?: string };
       const answer = overrides.core?.[invocation.capabilityId];
       if (answer === null) return { ok: false, error: { code: "CORE_UNAVAILABLE", message: "Core did not answer", status: 503 } };
@@ -1062,6 +1069,19 @@ describe("Code page loader", () => {
     }
   };
 
+  test("the head's failures come from Core's grouped count of seven days, and stay unknown when Core cannot answer", async () => {
+    const { data, coreCalls } = await load("reader");
+    if (data.state.kind !== "ready") throw new Error("Expected ready page");
+    // Core's count, not the loaded runs: one failed run is loaded, Core counts three.
+    expect(data.state.failures).toEqual({ count: 3, latest: { id: failedRun.id, createdAt: failedRun.createdAt } });
+    expect(coreCalls.filter((call) => call === "code.run.failures")).toEqual(["code.run.failures"]);
+    const refused = await load("reader", "?tab=runs", failedRun, policyCall, manifest, undefined, ["user"], {
+      refused: ["code.run.failures"],
+    });
+    if (refused.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(refused.data.state.failures).toBeNull();
+  });
+
   test("manifest reads carry Core's page selection and titles unchanged; another version's projection is ignored", async () => {
     const checkedManifest = {
       ...manifest,
@@ -1086,6 +1106,28 @@ describe("Code page loader", () => {
     if (stale.data.state.kind !== "ready") throw new Error("Expected ready page");
     expect(stale.data.state.pages).toBeNull();
     expect(stale.data.state.automations![0]!.pageLink).toBeUndefined();
+  });
+
+  test("the routes tab reads Core's route counts in one call; no other tab and no unreadable manifest asks for them", async () => {
+    const checkedManifest = {
+      ...manifest,
+      entrypoints: [{ kind: "route", entrypoint: "home", route: { method: "GET", path: "/", public: false, page: true }, cron: null }],
+    };
+    const routes = await load("reader", "?tab=routes", failedRun, policyCall, checkedManifest);
+    if (routes.data.state.kind !== "ready") throw new Error("Expected ready page");
+    expect(routes.coreCalls.filter((call) => call === "code.run.routes")).toEqual(["code.run.routes"]);
+    expect(routes.data.state.routeCounts).toEqual({ items: [{ entrypoint: "home", calls: 12, failed: 1 }], truncated: false });
+    for (const query of ["", "?tab=runs", "?tab=rights"]) {
+      const other = await load("reader", query, failedRun, policyCall, checkedManifest);
+      expect(other.coreCalls).not.toContain("code.run.routes");
+      if (other.data.state.kind !== "ready") throw new Error("Expected ready page");
+      expect(other.data.state.routeCounts).toBeUndefined();
+    }
+    // A manifest that cannot be read shows the error; there is nothing to count.
+    const unreadable = await load("reader", "?tab=routes", failedRun, policyCall, { entrypoints: "broken" });
+    expect(unreadable.coreCalls).not.toContain("code.run.routes");
+    // ...and hands out no route URLs.
+    expect(unreadable.data.state.kind === "ready" ? unreadable.data.state.routeLinks : undefined).toBeUndefined();
   });
 
   // sol review of #5720: the v2 overview took each automation's last run from the newest 30 runs of the whole Code, so

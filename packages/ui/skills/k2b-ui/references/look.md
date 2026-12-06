@@ -395,8 +395,9 @@ The primitives draw two lines. Do not add your own.
   gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
   (0.67 ×): both pass. The same padding does not give the same ratio.
 - Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
-  box (16 + 20 + 6 + 1 px). Table group heads keep their own measure
-  (36 px in the large table of Grids, 34 px in the app mockups). Place the text within that fixed box to meet
+  box (16 + 20 + 6 + 1 px). A small `Table` and its phone form draw their
+  group heads the same way; the large table (`select`, `sticky`) keeps its
+  tinted 36 px band and a virtual table its fixed 36 px head. Place the text within that fixed box to meet
   the ratios; taller rows may need more space before the box. Its title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.

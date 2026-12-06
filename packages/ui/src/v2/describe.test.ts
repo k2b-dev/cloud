@@ -218,6 +218,30 @@ describe("describeV2", () => {
     expect(outline(bar(split + button("Speichern")))).toContain('- 2 primary buttons ("Ausführen", "Speichern")');
   });
 
+  test("a head's wide-only primary and its twin in a phone-only foot are one action, each at its own width", () => {
+    const head = (label: string) =>
+      `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary" data-wide-only="">${label}</button></div></div>`;
+    const foot = (label: string) =>
+      `<div class="k2-slot" data-slot="foot" data-phone-only=""><div class="k2-bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button">Speichern</button><button class="k2-btn" data-k2-part="Button" data-variant="primary">${label}</button></div></div></div>`;
+    expect(outline(head("Finalisieren") + foot("Finalisieren"))).not.toContain("primary buttons");
+    // the line a scrolled-away head leaves repeats its deeds: its copy is no second action
+    const line = `<div class="k2-ohead-line" inert=""><span class="k2-ohead-line-end k2-ohead-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary" data-wide-only="">Finalisieren</button></span></div>`;
+    expect(outline(line + head("Finalisieren") + foot("Finalisieren"))).not.toContain("primary buttons");
+    // another action in the foot is a second primary
+    expect(outline(head("Finalisieren") + foot("Senden"))).toContain('- 2 primary buttons ("Finalisieren", "Senden")');
+    // one head button has one twin: a second foot primary of the same words still counts
+    const twoFeet = outline(head("Finalisieren") + foot("Finalisieren") + foot("Finalisieren"));
+    expect(twoFeet).toContain('- 2 primary buttons ("Finalisieren", "Finalisieren")');
+    // the whole label decides, not its shortened start
+    const long = (kind: string) => `Abrechnung finalisieren: ${kind}`;
+    expect(outline(head(long("Rechnung")) + foot(long("Gutschrift")))).toContain("- 2 primary buttons");
+    expect(outline(head(long("Rechnung")) + foot(long("Rechnung")))).not.toContain("primary buttons");
+    // a foot in another pane is no twin of this head
+    const pane = (inner: string) => `<section class="k2-pane" data-k2-part="Pane">${inner}</section>`;
+    expect(outline(pane(head("Finalisieren")) + pane(foot("Finalisieren")))).toContain("- 2 primary buttons");
+    expect(outline(pane(head("Finalisieren") + foot("Finalisieren")))).not.toContain("primary buttons");
+  });
+
   test("counts the primary action per surface: an open dialog has its own beside the page's", () => {
     const head = `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary">Schlüssel erstellen</button></div></div>`;
     const dialog = (label: string, buttons: string) =>

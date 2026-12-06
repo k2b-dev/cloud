@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type BoundNotificationMap, type NotificationDeliveryPolicy, notification } from "@k2b/cloud";
-import { codeOwnPath } from "@k2b/cloud/code";
+import { codeRouteHref } from "@k2b/cloud/code";
 import { validateNotificationTargetHref } from "@k2b/cloud/contracts";
 import { APP_LOGIN_CONTEXT_BROWSERS, APP_LOGIN_CONTEXT_OSES } from "@k2b/cloud/contracts/app-approval";
 import {
@@ -200,6 +200,12 @@ const absoluteUrl = async (path: string): Promise<string> => {
 const accountExtensionUrl = (): Promise<string> => absoluteUrl("/auth/extend");
 /** The automation in Administration › Code, where admins resolve reports. */
 const codeAdminHref = (codeId: string): `/${string}` => `/admin/code?sec=code&id=${encodeURIComponent(codeId)}`;
+/** A reported page, from the Code-relative path hosting matched; a report only ever carries such a path. */
+const codePageHref = (codeId: string, path: string): string => {
+  const href = codeRouteHref(codeId, path);
+  if (!href) throw new Error("code_foreign_path");
+  return href;
+};
 
 /** A notice's time in the installation's timezone, named so that nobody has to guess it. */
 const installationTime = async (at: string, locale: string): Promise<string> => {
@@ -405,7 +411,7 @@ export const NOTIFICATIONS = {
         path: data.path,
         reason: data.reason ? text(locale).reportReason({ reason: data.reason }) : null,
       })}\n\n${text(locale).codePageReportedEmail({
-        page: await absoluteUrl(codeOwnPath(data.codeId, data.path)),
+        page: await absoluteUrl(codePageHref(data.codeId, data.path)),
         admin: await absoluteUrl(codeAdminHref(data.codeId)),
       })}`,
     }),
@@ -420,7 +426,7 @@ export const NOTIFICATIONS = {
     render: (data, { locale }) => ({
       title: text(locale).codePageReportResolvedTitle,
       body: text(locale).codePageReportResolvedBody,
-      targetHref: validateNotificationTargetHref(codeOwnPath(data.codeId, data.path)),
+      targetHref: validateNotificationTargetHref(codePageHref(data.codeId, data.path)),
     }),
   }),
   oauthNewAccess: notification({

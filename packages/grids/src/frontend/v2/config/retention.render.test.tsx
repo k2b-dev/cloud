@@ -36,7 +36,9 @@ describe("table retention on the server", () => {
     expect(html).not.toContain("10 Jahre</b>");
   });
   test("a reader sees the policy without a writable control; unavailable reads offer recovery", () => {
-    expect(render("de", false)).toContain("Regeln ändern braucht Verwalten-Rechte");
+    expect(render("de", false)).toContain("Aufbewahrung ändern braucht Verwalten-Rechte");
+    expect(render("de", false)).not.toContain("Regeln ändern braucht Verwalten-Rechte");
+    expect(render("en", false)).toContain("Changing retention needs Manage on the base.");
     expect(render("de", true, false)).toContain("Die Frist konnte nicht gelesen werden.");
     expect(render("de", true, false)).toContain("Frist neu laden");
   });

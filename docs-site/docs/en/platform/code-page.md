@@ -118,7 +118,9 @@ cannot be built is listed without Copy URL. Core's server-only `describeCodePage
 { id: versionId, manifest })` in `packages/core/src/code/page-links.ts`
 is the single selection for the Code page and version handoffs. It returns
 `{ versionId, homeUrl, pages: [{ entrypoint, title, path, isRoot, href }] }`;
-`homeUrl` is null when no route qualifies. Only the first matching GET entry
+`homeUrl` is null when no route qualifies. Each `href` is the checked route
+path appended under `/code/<id>`, so a page at `/code/import` opens at
+`/code/<id>/code/import`; a page whose URL cannot be built is left out. Only the first matching GET entry
 for an address can qualify: an earlier ALL or parameter route can hide a later
 page. `title` is the declared title or null; each caller localizes a missing
 root title using its request locale, and otherwise displays the path. Authorize the Code and
@@ -228,12 +230,25 @@ tinted head with the name and the place it belongs to, its facts and the tabs
 **Overview**, **Runs**, **Routes**, **Files** and **Rights**. The facts name
 whether the automations run, the active version and one that waits, whose
 rights the Code runs with, and **Failures, 7 days** with a link to the newest
-failed run. Until Core counts failures per Code, the page counts the failed
-runs it loaded when they reach back seven days, adds runs that fail while it
-is open, and leaves the fact out when it cannot know. The phone keeps the
+failed run. The count comes from `core.code.run.failures` (failed and
+cancelled runs of seven rolling days); the page adds runs that fail while it
+is open and leaves the fact out when Core cannot answer. The phone keeps the
 automations and the failures. **Routes** always shows its number, also 0; when
 the manifest cannot be read, it shows an error with **Try again** and no
-number. **Overview** shows the description, the pages the Code opens, each
+number. The tab groups the running version's routes into **Pages and
+downloads**, **Forms and API** and **Webhooks**, reading only the checked
+manifest, the same for every viewer: a checked page is a page, a GET or ALL
+route whose last segment names a file is a download, a public route that is not
+GET (ALL included) is a webhook, other GET or ALL routes are pages unless the
+checker proved they return data, and the rest take input. Public routes are marked. Each route shows its calls and failures
+of the last seven days from Core's `core.code.run.routes`, read once when the
+tab opens. When Core cannot count, or its result is `truncated`, the tab says
+so and the routes without a count show no number, never zero. Pages open
+through Core's page links; download links, **Copy URL** on public routes and
+the routes' base come from one server projection that follows the same
+page-link selection, `canDescribeCodePages` from `@k2b/cloud/contracts`; the
+browser does not build them, and a route whose URL cannot be built is listed
+without one. **Overview** shows the description, the pages the Code opens, each
 automation with its last and next run, the last runs, and on the side whom the
 Code runs as, its quota and, for editors, the pull command. **Files** shows how
 many files the active version has; its version switcher ends with **All
@@ -299,7 +314,12 @@ page loaded them, with a link to **Rights**. There the refused right says
 **Access missing** and offers one way on: **Give access** when the application
 handles that target's access, else **Who manages it** to the target's page,
 else **Copy handle** for a resource's Code, else **See run**. Secrets stand as
-flat rows with **Replace** and **Add secret** under them.
+flat rows with **Replace** and **Add secret** under them. Adding a secret,
+entering or replacing a value, changing its URL and deleting it open v2
+dialogs, and what just happened to a secret (replaced, refused, not yet in a
+version) stands as a notice above the rows. They write as the v1 Secrets tab
+does: the URL is checked before the value is sent, the value never stays in the
+page, and a new URL submits a version.
 
 An application offers **Give access** for its own resources with `access`:
 

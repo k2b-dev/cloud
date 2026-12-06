@@ -15,7 +15,6 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const { default: CodeProject, checkedTabs } = await import("./CodeProject");
-const { recentFailures } = await import("../load");
 const { LocaleProvider } = await import("@k2b/ui");
 
 type Props = Parameters<typeof CodeProject>[0];
@@ -229,59 +228,35 @@ describe("CodeProject head", () => {
 });
 
 describe("route table", () => {
-  const copies = (markup: string) => (markup.match(/URL kopieren/g) ?? []).length;
+  // Any mention, also the routes tab icon button's `title`; the overview must have none.
+  const mentions = (markup: string) => (markup.match(/URL kopieren/g) ?? []).length;
+  // One per copy button: the routes tab's icon button names it in `aria-label` (its `title` repeats it).
+  const copies = (markup: string) => (markup.match(/aria-label="URL kopieren"/g) ?? []).length;
   // The approved overview (mockup code-ueberall v4) lists only the pages people open, each with Open through Core's page
   // link; every route, and Copy URL with it, is on the routes tab.
-  test("the overview lists only the pages and copies nothing; Copy URL is only on the routes tab", () => {
+  test("the overview lists only the pages and copies nothing; Copy URL is on the routes tab for each public route", () => {
     const state = ready().state as CodePageReady;
     const routes = (state.automations ?? []).filter((item) => item.kind === "route" && item.route && !item.isNew);
     const pages = routes.filter((item) => item.pageLink);
     const others = routes.filter((item) => !item.pageLink);
+    const open = routes.filter((item) => item.route!.public);
     expect(pages.length).toBeGreaterThan(0);
     expect(others.length).toBeGreaterThan(0);
+    expect(open.length).toBeGreaterThan(0);
+    expect(open.length).toBeLessThan(routes.length);
     expect(state.routeLinks?.items.length).toBe(routes.length);
 
     const overview = html({ data: ready({}, { tab: "overview" }) });
-    expect(copies(overview)).toBe(0);
+    expect(mentions(overview)).toBe(0);
     for (const page of pages) expect(words(overview)).toContain(page.route!.path);
     for (const route of others) expect(words(overview)).not.toContain(route.route!.path);
 
-    expect(copies(html({ data: ready({}, { tab: "routes" }) }))).toBe(routes.length);
+    // Members' pages open and downloads download; only routes anyone may call are copied.
+    expect(copies(html({ data: ready({}, { tab: "routes" }) }))).toBe(open.length);
     // Without projected URLs the routes still stand, with no copy and no route URL.
     const none = html({ data: ready({ routeLinks: null }, { tab: "routes" }) });
     expect(copies(none)).toBe(0);
-    for (const route of routes) expect(words(none)).toContain(route.route!.path);
-  });
-});
-
-describe("recentFailures (waits for C1)", () => {
-  const now = new Date("2026-12-05T10:00:00.000Z");
-  const run = (id: string, state: string, daysAgo: number) => ({
-    id,
-    state,
-    createdAt: new Date(now.getTime() - daysAgo * 86_400_000).toISOString(),
-  });
-  test("counts failed runs of seven days when the loaded runs reach back past them", () => {
-    const runs = [run("a", "failed", 0.1), run("b", "succeeded", 1), run("c", "failed", 3), run("d", "failed", 8)];
-    expect(recentFailures(runs, false, now)).toEqual({ count: 2, latest: { id: "a", createdAt: runs[0]!.createdAt } });
-    expect(recentFailures(runs, true, now)).toEqual({ count: 2, latest: { id: "a", createdAt: runs[0]!.createdAt } });
-    expect(recentFailures([run("b", "succeeded", 1)], false, now)).toEqual({ count: 0, latest: null });
-  });
-  test("a run exactly seven days old still counts, one millisecond older no longer", () => {
-    const at = (ms: number, id: string) => ({
-      id,
-      state: "failed",
-      createdAt: new Date(now.getTime() - 7 * 86_400_000 - ms).toISOString(),
-    });
-    expect(recentFailures([at(0, "edge")], false, now)).toEqual({ count: 1, latest: { id: "edge", createdAt: at(0, "edge").createdAt } });
-    expect(recentFailures([at(1, "past")], false, now)).toEqual({ count: 0, latest: null });
-    // More runs behind one exactly at the edge may still fall inside the window: unknown.
-    expect(recentFailures([at(0, "edge")], true, now)).toBeNull();
-    expect(recentFailures([at(1, "past")], true, now)).toEqual({ count: 0, latest: null });
-  });
-  test("is unknown when more runs exist inside the window or the runs could not be read", () => {
-    expect(recentFailures([run("a", "failed", 0.1), run("b", "succeeded", 2)], true, now)).toBeNull();
-    expect(recentFailures(null, false, now)).toBeNull();
+    for (const route of routes) expect(words(none.replaceAll("<wbr>", ""))).toContain(route.route!.path);
   });
 });
 

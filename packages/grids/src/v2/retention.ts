@@ -155,27 +155,28 @@ export async function getRetentionPolicy(baseId: string, tableId: string, caller
   return ok(row ? policyView(row) : null);
 }
 
-/** Read the active incarnation and its policy together; schema changes and restores take the exclusive base lock. */
+/** Display read without a row lock; policy writes recheck the incarnation and revision under the base lock. */
 export async function readTableRetention(baseId: string, table: string, caller: BaseCaller): Promise<Result<TableRetention>> {
   if (!Uuid.safeParse(baseId).success) return fail(err.notFound("Base"));
   if (!RetentionTableSchema.safeParse(table).success) return fail(err.badInput("Invalid table name."));
-  return sql.begin(async (tx): Promise<Result<TableRetention>> => {
-    const store = await baseStore(baseId, tx);
-    if (!store || (await basePermission(baseId, caller, tx)) === "none") return fail(err.notFound("Base"));
-    try {
-      const engine = await GridsBase.open(store, () => new Date().toISOString());
-      if (!engine.schema.tables.some((entry) => entry.name === table)) return fail(err.notFound("Table"));
-      const tableId = await activeTableIdentity(store, table);
-      const [row] = await tx<
-        PolicyRow[]
-      >`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
-      return ok({ tableId, schemaVersion: engine.schema.version, policy: row ? policyView(row) : null });
-    } catch (error) {
-      if (!(error instanceof GridsDbError) && !(error instanceof RsqlTransportError)) throw error;
-      log.warn("The table retention policy could not be read", { baseId, table, code: error.code });
-      return fail(err.unavailable("The table retention policy cannot be read right now."));
-    }
-  });
+  const allowed = await mayRead(baseId, caller);
+  if (!allowed.ok) return allowed;
+  try {
+    const store = await baseStore(baseId);
+    if (!store) return fail(err.notFound("Base"));
+    const engine = await GridsBase.open(store, () => new Date().toISOString());
+    if (!engine.schema.tables.some((entry) => entry.name === table)) return fail(err.notFound("Table"));
+    const tableId = await activeTableIdentity(store, table);
+    const [row] = await sql<
+      PolicyRow[]
+    >`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
+    return ok({ tableId, schemaVersion: engine.schema.version, policy: row ? policyView(row) : null });
+  } catch (error) {
+    if (!(error instanceof GridsDbError) && !(error instanceof RsqlTransportError)) throw error;
+    if (error instanceof GridsDbError && error.code === "not_found") return fail(err.notFound("Base"));
+    log.warn("The table retention policy could not be read", { baseId, table, code: error.code });
+    return fail(err.unavailable("The table retention policy cannot be read right now."));
+  }
 }
 
 /** Policy and hold lists run two statements (authorization and page), including empty pages. */

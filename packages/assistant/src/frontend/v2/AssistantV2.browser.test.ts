@@ -449,7 +449,16 @@ const codeProjectOf = (url: URL) => {
   const tab = url.searchParams.get("tab");
   const chosen = url.searchParams.get("state") as CodePageFixtureState | null;
   const data = codePageFixture(
-    chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : tab === "versions" ? "versions" : "personal"),
+    chosen ??
+      (tab === "runs"
+        ? "run-failed"
+        : tab === "code"
+          ? "code"
+          : tab === "versions"
+            ? "versions"
+            : tab === "routes"
+              ? "routes"
+              : "personal"),
   );
   const personal = codePageFixture("personal");
   // As the server says it: a run named in the address is the phone's second step.
@@ -1824,6 +1833,21 @@ describe("Assistant on v2", () => {
           await pane.locator('a.cp-ttl[href$="/code"]:visible').evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
         ).toEqual(["/app/grids/b_werk01/code", "/app/mail/mb_kont1/code"]);
         await pane.locator(".cp-ttl:visible", { hasText: "Code von Messe Frühjahr" }).waitFor();
+        const waiting = pane.locator(view === phone ? ".cp-ph .cp-state" : "td.cp-hp > .cp-state").filter({
+          hasText: "Version 4 wartet auf Freigabe",
+        });
+        await waiting.waitFor();
+        expect(await waiting.getAttribute("data-tone")).toBe("warn");
+        expect(await pane.locator(".cp-l2.cp-desk").allTextContents()).not.toContain("Version 4 wartet auf Freigabe");
+        const orders = pane.getByRole("link", { name: "Bestellungen", exact: true });
+        if (view !== phone) expect(await orders.getAttribute("href")).toBe("/code/c_werk01/orders");
+        if (view === wide) {
+          const pages = pane.locator(".cp-pages").first();
+          expect((await pages.textContent())?.trim()).toBe("Bestellungen, Archiv");
+          expect(await pages.locator("a").evaluateAll((links) => new Set(links.map((link) => link.getBoundingClientRect().top)).size)).toBe(
+            1,
+          );
+        }
         if (view === phone) {
           // On the phone the shell's bar holds the one search; "Mit Gustav anlegen" is the list's one main action.
           expect(await page.locator(".k2-fab:visible").count()).toBe(0);
@@ -1927,7 +1951,7 @@ describe("Assistant on v2", () => {
     }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
-    for (const tab of ["overview", "runs", "code", "versions"] as const)
+    for (const tab of ["overview", "runs", "code", "versions", "routes"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
         // The overview shows a Code with a page, two automations and a database, so pages, last runs and quota all stand.
         const address = tab === "overview" ? "/app/assistant/code/c_woche1?state=with-pages" : `/app/assistant/code/c_woche1?tab=${tab}`;
@@ -1955,7 +1979,7 @@ describe("Assistant on v2", () => {
             const label = (text: string | null) => (text ?? "").replace(/\s*\d+$/, "");
             expect((await tabs.locator("a").allTextContents()).map(label)).toEqual(["Übersicht", "Läufe", "Routen", "Dateien", "Rechte"]);
             expect(label(await tabs.locator('a[aria-current="page"]').textContent())).toBe(
-              { overview: "Übersicht", runs: "Läufe", code: "Dateien", versions: "Dateien" }[tab],
+              { overview: "Übersicht", runs: "Läufe", code: "Dateien", versions: "Dateien", routes: "Routen" }[tab],
             );
             // Gustav's deed is plum in every app.
             const edit = head.getByRole("button", { name: "Mit Gustav bearbeiten" });
@@ -2032,6 +2056,29 @@ describe("Assistant on v2", () => {
             await pane.locator(".cp-day").last().locator(".cp-ctip").waitFor({ state: "visible" });
             expect(await pane.locator(".cp-day").last().getAttribute("aria-label")).toBe("heute: 2 erfolgreich, 0 fehlgeschlagen");
           }
+          if (tab === "routes") {
+            // Mockup code-ueberall v4 `routes()`: one table, a group row per kind, the public webhook marked.
+            expect(await pane.locator(".cp-routes-grp").allTextContents()).toEqual([
+              "Seiten und Downloads3Öffnet man im Browser.",
+              "Formulare und API2Rufen die Seiten des Codes auf.",
+              "Webhooks1Rufen andere Dienste von außen auf.",
+            ]);
+            expect(await pane.locator("tr:has([data-public]) .cp-routes-path").allTextContents()).toEqual(["/zahlung"]);
+            // Nothing runs out sideways inside the page, which scrolls only down (a borrowed nowrap once clipped the lead at 390).
+            expect(await pane.locator(".cp").evaluate((root) => root.scrollWidth <= root.clientWidth)).toBe(true);
+            // Worst case: the longest path the checker allows (200 characters) and a long title still stay inside.
+            const worst = await pane.locator(".cp").evaluate((root) => {
+              const row = root.querySelector('tr[data-entrypoint="route:POST:/rechnung/:id/ausstellen"]')!;
+              const path = `/${Array.from({ length: 20 }, (_, index) => `abschnitt-${index}`).join("/")}`.slice(0, 200);
+              row.querySelector(".cp-routes-path")!.innerHTML = (path.match(/[^/]*\/|[^/]+$/g) ?? [path]).join("<wbr>");
+              row.querySelectorAll("td")[1]!.textContent = "Rechnung mit allen Positionen, Rabatten und Zahlungsbedingungen ausstellen";
+              return root.scrollWidth <= root.clientWidth;
+            });
+            expect(worst).toBe(true);
+            const row = await pane.locator('tr[data-entrypoint="route:GET:/rechnung"] td').first().boundingBox();
+            // 40 px rows as in v4 (the collapsed border may add its pixel).
+            if (view === wide || view === large) expect([40, 41]).toContain(Math.round(row!.height));
+          }
           if (tab === "code") {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();
             expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
@@ -2099,6 +2146,71 @@ describe("Assistant on v2", () => {
           await context.close();
         }
       }, 60_000);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: Rights opens the secret dialogs on v2 (add, replace, change URL) and shows its notices`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?tab=rights&state=secrets", {
+        open: false,
+      });
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+        const row = pane.locator('section[aria-labelledby="cp-rx-secrets"] li.cp-grant').first();
+        const dialog = page.getByRole("dialog");
+        await pane.locator(".cp-rx").waitFor();
+        await settled(page);
+        const shootDialog = async (name: string) => {
+          await dialog.waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-code-secret-${name}`);
+          // a v2 Dialog with v2 fields; the v1 dialogs stay on the v1 page only
+          expect(await page.locator('[data-k2-part="Dialog"]').count()).toBe(1);
+          expect(await dialog.locator(".k2b-text-input, .cloud-code__secret-form").count()).toBe(0);
+          // its main button is the Code page's blue primary, not Gustav's plum deed
+          const fill = (node: Element) => getComputedStyle(node).backgroundColor;
+          expect(await dialog.locator('[data-variant="primary"]').evaluate(fill)).not.toBe(
+            await pane.getByRole("button", { name: "Mit Gustav bearbeiten" }).first().evaluate(fill),
+          );
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "detached" });
+        };
+        await pane.getByRole("button", { name: "Secret hinzufügen" }).click();
+        await dialog.waitFor();
+        // name, URL, path, header and value in mono; the value hidden behind its eye
+        expect(await dialog.locator("[data-mono]").count()).toBe(5);
+        expect(await dialog.getByRole("button", { name: "Passwort anzeigen" }).count()).toBe(1);
+        await shootDialog("create");
+        await row.getByRole("button", { name: "Ersetzen" }).click();
+        await shootDialog("replace");
+        await row.locator("button[aria-haspopup]").click();
+        await page.getByRole("menuitem", { name: "URL ändern …" }).click();
+        // a typical API address stays whole in its full-width field (about 34 mono characters on the phone)
+        await dialog
+          .locator('input[type="url"]')
+          .fill(view === phone ? "https://api.lager-beispiel.de" : "https://api.buchhaltung-beispiel.de");
+        expect(
+          await dialog.locator('input[type="url"]').evaluate((input: HTMLInputElement) => input.scrollWidth <= input.clientWidth),
+        ).toBe(true);
+        await dialog.locator('input[type="url"]').fill("https://api.neu-beispiel.de");
+        await dialog.locator(".cp-diff").waitFor();
+        await shootDialog("binding");
+        expect(await layoutProblems(page)).toEqual([]);
+        // What happened to a secret stands as an inset v2 notice at the top of the secrets.
+        for (const state of ["secrets-unsubmitted", "secrets-refused"] as const) {
+          await page.goto(new URL(`/app/assistant/code/c_woche1?tab=rights&state=${state}`, page.url()).href);
+          const secrets = pane.locator('section[aria-labelledby="cp-rx-secrets"]');
+          await secrets.waitFor();
+          await secrets.scrollIntoViewIfNeeded();
+          await settled(page);
+          await shoot(page, `${view.name}-code-secret-${state}`);
+          expect(await secrets.locator('[data-k2-part="Notice"][data-inset]').count()).toBe(1);
+          expect(await layoutProblems(page)).toEqual([]);
+        }
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
     test(`${view.name}: a Project shows its object head and views, its chats under the composer, and its instructions and files`, async () => {
@@ -2174,6 +2286,22 @@ describe("Assistant on v2", () => {
             const pane = page.locator(`[data-k2-part="Pane"][aria-label="${screen.pane}"]`).first();
             await pane.waitFor({ timeout: 10_000 }).catch(() => undefined);
             await settled(page);
+            if (screen.name === "apps" && state === "worst" && view === wide) {
+              const links = pane.locator(".cp-pages a").first();
+              await links.focus();
+              await settled(page);
+              expect(
+                await links.evaluate((link) => {
+                  const bounds = link.getBoundingClientRect();
+                  const cell = link.closest("td")!.getBoundingClientRect();
+                  return bounds.width > 0 && bounds.left >= cell.left && bounds.right <= cell.right && bounds.bottom <= cell.bottom;
+                }),
+              ).toBe(true);
+              expect(await pane.getByRole("link", { name: "+45 weitere Seiten", exact: true }).getAttribute("href")).toBe(
+                "/app/grids/b_werk01/code",
+              );
+              expect(await pane.locator(".cp-pages").first().getByRole("link").count()).toBe(6);
+            }
             await shoot(page, `${view.name}-break-${screen.name}-${state}`);
             const found = [
               ...((await pane.count()) === 0 ? [`no pane "${screen.pane}"`] : []),

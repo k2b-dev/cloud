@@ -7,6 +7,7 @@ import { getBase } from "../../../v2/bases";
 import { listExpiredRecords } from "../../../v2/retention-review";
 import { trashBasesScreenPage, trashRecordsPage } from "../../../v2/trash-views";
 import { switcherOf } from "../bases/page";
+import { belowBase } from "../titles";
 import ExpiredScreen from "./ExpiredScreen.island";
 import { REVIEW_PAGE } from "./expired-api";
 import { baseTrashView, recordTrashView } from "./model";
@@ -46,7 +47,7 @@ export const recordsTrashPage = ssr<AuthContext>(async (c) => {
   const initial = page && table ? recordTrashView(page, table, base.permission) : page === null ? null : { entries: [], next: null };
   const timeZone = getDateConfig(c).timeZone ?? "UTC";
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={base.name}>
+    <Layout c={c} fullWidth ui="v2" title={belowBase(base, base.name)}>
       <TrashScreen base={base} bases={bases} table={table} page={initial} after={after} timeZone={timeZone} />
     </Layout>
   );
@@ -62,7 +63,7 @@ export const expiredPage = ssr<AuthContext>(async (c) => {
   // a page of an older generation or a review that cannot be read now: the screen offers to read again
   if (!page.ok && page.error.status !== 503 && page.error.status !== 409) return ssr.error(c, page.error.status);
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={base.data.name}>
+    <Layout c={c} fullWidth ui="v2" title={belowBase(base.data, base.data.name)}>
       <ExpiredScreen
         base={base.data}
         bases={bases}

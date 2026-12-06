@@ -40,13 +40,23 @@ const checkText = (check: ImportCheck, t: Words, number: (value: number) => stri
   switch (check.code) {
     case "upload":
       return check.state === "done" ? t.uploaded : t.upload({ sent: size(check.sent), total: size(check.total) });
+    // a check that failed says so: never the words of its success. A failed "is-base" only says Grids could not check
+    // the file (the job may have stopped on its own error); that the file is no base is said by the reason
     case "is-base":
-      return t.isBase;
-    case "readable":
-      return check.records === undefined ? t.readableAll : t.readable({ records: number(check.records) });
+      return check.state === "failed" ? t.isBaseFailed : t.isBase;
+    case "readable": {
+      if (check.state === "failed") return t.readableFailed;
+      // the counts describe what was read: a check that runs says it without them, as does an older result
+      const counted = (value: number) => ({ count: value, text: number(value) });
+      return check.state !== "done" || check.records === undefined
+        ? t.readableAll
+        : t.readable({ tables: check.tables === undefined ? undefined : counted(check.tables), records: counted(check.records) });
+    }
     case "sums":
-      return t.sums;
+      return check.state === "failed" ? t.sumsFailed : t.sums;
     case "search":
+      if (check.state === "failed") return t.searchFailed;
+      if (check.state === "done") return t.searchDone;
       return check.done === undefined || check.total === undefined
         ? t.searchBuilding
         : t.search({ done: number(check.done), total: number(check.total) });
@@ -64,19 +74,32 @@ const reasonText = (reason: ImportReason | undefined, file: string, t: Words) =>
       return t.changedOutside;
     case "not-a-base":
       return t.notABase;
+    case "sum-mismatch":
+      return t.sumMismatchReason;
+    case "incomplete":
+      return t.incomplete;
     case "gone":
       return t.gone;
     case "too-large":
       return t.tooLarge;
     case "busy":
       return t.busy;
+    case "denied":
+      return t.denied;
+    case "unavailable":
+      return t.unavailable;
+    case "interrupted":
+      return t.interrupted;
+    case "rebuild":
+      return t.rebuild;
     case "connection":
       return t.connection;
     case "refile":
       return t.refile({ file });
     case "wrong-file":
       return t.wrongFile({ file });
-    default:
+    case "failed":
+    case undefined:
       return t.importFailed;
   }
 };
@@ -173,10 +196,13 @@ export default function ImportDialog(props: ImportDialogProps) {
         </Show>
       }
     >
+      {/* the name beside its field, as in "Neue Base"; on the phone's sheet over it */}
       <Show when={!failed()}>
-        <Field label={t().name} name="name" error={props.nameError}>
-          <Input value={props.name} maxLength={200} onInput={props.onNameChange} />
-        </Field>
+        <Field.Beside>
+          <Field label={t().name} name="name" error={props.nameError}>
+            <Input value={props.name} maxLength={200} onInput={props.onNameChange} />
+          </Field>
+        </Field.Beside>
       </Show>
       <Canvas label={t().checks}>
         <div class="gt-body">

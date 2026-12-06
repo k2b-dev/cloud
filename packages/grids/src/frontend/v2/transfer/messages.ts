@@ -1,5 +1,8 @@
 import { i18n } from "@k2b/stdlib";
 
+/** A count as the sentence needs it: the number for its grammar, and its text in the page's language. */
+type Count = { count: number; text: string };
+
 /** Words of exporting a base to a file and of a new base from a file (mockup `cloud-dev/grids-v2-neu` v19, part 7). */
 export const transferMessages = i18n.define({
   baseLocale: "en",
@@ -26,11 +29,24 @@ export const transferMessages = i18n.define({
       name: "Name",
       checks: "Checks of the file",
       isBase: "The file is a Grids base.",
-      readable: ({ records }: { records: string }) => `All ${records} records and references can be read.`,
+      isBaseFailed: "Grids could not check the file.",
+      readable: ({ tables, records }: { tables?: Count; records: Count }) => {
+        if (tables?.count === 0) return "The file has no tables.";
+        const where = tables === undefined ? "" : tables.count === 1 ? " in 1 table" : ` in ${tables.text} tables`;
+        if (records.count === 0) return `The file has no records${where}.`;
+        if (records.count === 1) return `1 record${where} can be read.`;
+        return tables === undefined
+          ? `All ${records.text} records and references can be read.`
+          : `${records.text} records${where} can be read.`;
+      },
       readableAll: "All records and references can be read.",
+      readableFailed: "Grids could not read every record.",
       sums: "All sums and formulas are correct.",
+      sumsFailed: "Not every sum and formula is correct.",
       search: ({ done, total }: { done: string; total: string }) => `Grids builds the search (${done} of ${total}).`,
       searchBuilding: "Grids builds the search.",
+      searchDone: "The search is built.",
+      searchFailed: "Grids could not build the search.",
       upload: ({ sent, total }: { sent: string; total: string }) => `Grids uploads the file (${sent} of ${total}).`,
       uploaded: "The file is uploaded.",
       sumMismatch: ({ record, field, list }: { record: string; field: string; list: string }) =>
@@ -48,6 +64,12 @@ export const transferMessages = i18n.define({
       notABase: "Grids cannot read the file as a base.",
       gone: "Grids no longer keeps the uploaded file.",
       tooLarge: "The file is larger than a base may be.",
+      sumMismatchReason: "A sum in the file does not match its list.",
+      incomplete: "The uploaded file is incomplete. Choose it again.",
+      denied: "You may not run this import.",
+      unavailable: "Grids could not reach its storage. Try again.",
+      interrupted: "The import was interrupted. Try again.",
+      rebuild: "Grids could not finish building the base from the file.",
       busy: "Two transfers of yours are running already. Try again once one is done.",
       importFailed: "The import could not be finished.",
       connection: "The connection dropped. Grids continues where the upload stopped.",
@@ -87,11 +109,24 @@ export const transferMessages = i18n.define({
       name: "Name",
       checks: "Prüfungen der Datei",
       isBase: "Die Datei ist eine Grids-Base.",
-      readable: ({ records }: { records: string }) => `Alle ${records} Datensätze und Verweise sind lesbar.`,
+      isBaseFailed: "Grids konnte die Datei nicht prüfen.",
+      readable: ({ tables, records }: { tables?: Count; records: Count }) => {
+        if (tables?.count === 0) return "Die Datei hat keine Tabellen.";
+        const where = tables === undefined ? "" : tables.count === 1 ? " in 1 Tabelle" : ` in ${tables.text} Tabellen`;
+        if (records.count === 0) return `Die Datei hat keine Datensätze${where}.`;
+        if (records.count === 1) return `1 Datensatz${where} ist lesbar.`;
+        return tables === undefined
+          ? `Alle ${records.text} Datensätze und Verweise sind lesbar.`
+          : `${records.text} Datensätze${where} sind lesbar.`;
+      },
       readableAll: "Alle Datensätze und Verweise sind lesbar.",
+      readableFailed: "Grids konnte nicht alle Datensätze lesen.",
       sums: "Alle Summen und Formeln stimmen.",
+      sumsFailed: "Nicht alle Summen und Formeln stimmen.",
       search: ({ done, total }: { done: string; total: string }) => `Grids baut die Suche auf (${done} von ${total}).`,
       searchBuilding: "Grids baut die Suche auf.",
+      searchDone: "Die Suche ist aufgebaut.",
+      searchFailed: "Grids konnte die Suche nicht aufbauen.",
       upload: ({ sent, total }: { sent: string; total: string }) => `Grids lädt die Datei hoch (${sent} von ${total}).`,
       uploaded: "Die Datei ist hochgeladen.",
       sumMismatch: ({ record, field, list }: { record: string; field: string; list: string }) =>
@@ -109,6 +144,12 @@ export const transferMessages = i18n.define({
       notABase: "Grids kann die Datei nicht als Base lesen.",
       gone: "Grids hat die hochgeladene Datei nicht mehr.",
       tooLarge: "Die Datei ist größer, als eine Base sein darf.",
+      sumMismatchReason: "Eine Summe in der Datei passt nicht zu ihrer Liste.",
+      incomplete: "Die hochgeladene Datei ist unvollständig. Wähle sie noch einmal.",
+      denied: "Du darfst diesen Import nicht ausführen.",
+      unavailable: "Grids hat seinen Speicher nicht erreicht. Versuche es noch einmal.",
+      interrupted: "Der Import wurde unterbrochen. Versuch es noch einmal.",
+      rebuild: "Grids konnte die Base aus der Datei nicht fertig aufbauen.",
       busy: "Es laufen schon zwei deiner Übertragungen. Versuche es, wenn eine fertig ist.",
       importFailed: "Der Import ließ sich nicht abschließen.",
       connection: "Die Verbindung brach ab. Grids lädt weiter, wo es stand.",

@@ -25,7 +25,7 @@ export const RetentionPolicySchema = z
   .strict();
 export type RetentionPolicy = z.infer<typeof RetentionPolicySchema>;
 
-/** The current table and its policy, read from one locked base generation. */
+/** Display snapshot without a row lock; writes verify the current table identity and policy revision under lock. */
 export const TableRetentionSchema = z.object({
   tableId: z.string().uuid(),
   schemaVersion: z.number().int().nonnegative(),

@@ -665,8 +665,28 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     const split = button.closest("[data-k2-part='SplitButton']");
     return !!split && split.querySelector("[data-k2-part='Button']") !== button;
   };
+  // The line a scrolled-away head leaves (`Pane headScrolls`) repeats the head's deeds: its copy is no action of its own.
+  const headLine = (button: Element) => !!button.closest(".k2-ohead-line");
+  // A head's `Button wideOnly` and its twin in a `Pane footPhoneOnly` are one action, each at its own width (Pane): the
+  // foot's counts only where the head's has left. Each head button has at most one twin: the first foot primary of the
+  // same surface and pane with the same whole label.
+  const wholeLabel = (button: Element) => (button.textContent ?? "").replace(/\s+/g, " ").trim();
+  const paneOf = (button: Element) => button.closest(".k2-pane");
+  const footPrimaries = [...root.querySelectorAll('[data-slot="foot"][data-phone-only] [data-k2-part="Button"][data-variant="primary"]')];
+  const phoneTwins = new Set<Element>();
+  for (const head of root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'][data-wide-only]")) {
+    if (headLine(head) || head.closest('[data-slot="foot"]')) continue;
+    const twin = footPrimaries.find(
+      (foot) =>
+        !phoneTwins.has(foot) &&
+        surfaceOf(foot) === surfaceOf(head) &&
+        paneOf(foot) === paneOf(head) &&
+        wholeLabel(foot) === wholeLabel(head),
+    );
+    if (twin) phoneTwins.add(twin);
+  }
   const allPrimaries = [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'], .k2-fab")].filter(
-    (button) => !button.closest(floating) && !menuOfSplit(button),
+    (button) => !button.closest(floating) && !menuOfSplit(button) && !headLine(button) && (options.layout || !phoneTwins.has(button)),
   );
   const shownPrimaries = allPrimaries.filter((button) => (options.layout ? !hidden(button) : !button.classList.contains("k2-fab")));
   const bySurface = new Map<Element, Element[]>([[root, []]]);
@@ -679,12 +699,15 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const detailIsPage = [...root.querySelectorAll('.k2-pane[data-detail] > [data-k2-part="Back"]')].some((back) => !hidden(back));
   // While entries are chosen the floating main action gives way to the SelectionBar on the phone, on purpose.
   const choosing = [...root.querySelectorAll(".k2-selbar[data-on]")].some((bar) => !hidden(bar));
+  // A pane for a wide screen only (`Pane wideOnly`) says its note on the phone in place of its content: a main action
+  // inside it stays on the wide screen on purpose, as the pane's whole work does.
+  const wideOnlyPane = (button: Element) => !!button.closest(".k2-pane[data-wide-only]");
   if (
     options.layout &&
     !detailIsPage &&
     !choosing &&
     !bySurface.get(root)!.length &&
-    allPrimaries.some((button) => surfaceOf(button) === root && !button.classList.contains("k2-fab"))
+    allPrimaries.some((button) => surfaceOf(button) === root && !button.classList.contains("k2-fab") && !wideOnlyPane(button))
   )
     problems.push("the primary action is hidden at this width: give Workspace a `primary` action so the phone shows it");
   // Gustav's own deed (a filled button inside a `data-k2b-primary="ai"` scope of the page) is plum and its own role: it

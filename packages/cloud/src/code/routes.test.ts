@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { CodeRouteSchema, codeOwnPath, matchCodeRoute } from "../contracts/code-routes";
+import { CodeRouteSchema, codeOwnPath, codeRouteHref, matchCodeRoute } from "../contracts/code-routes";
 import { analyzeCode } from "./checker-analysis";
 import { generateCodeSdk } from "./generator";
 import { type CodeRouteRequest, CodeRouteRequestSchema } from "./request-contract";
@@ -123,6 +123,15 @@ test("redirects resolve within the Code namespace and cannot escape through URL 
   expect(codeOwnPath("c_one", "/code/c_one/items")).toBe("/code/c_one/items");
   for (const path of ["//evil.test", "https://evil.test", "/../admin", "/%2E%2e/admin", "/x%2fy", "/x\\y", "/code/c_two/"])
     expect(() => codeOwnPath("c_one", path)).toThrow();
+});
+test("a Code-relative route path is appended under its Code, also under /code/; anything else has no URL", () => {
+  expect(codeRouteHref("c_one", "/")).toBe("/code/c_one/");
+  expect(codeRouteHref("c_one", "/items/")).toBe("/code/c_one/items/");
+  expect(codeRouteHref("c_one", "/code/import")).toBe("/code/c_one/code/import");
+  expect(codeRouteHref("c_one", "/code/c_one/items")).toBe("/code/c_one/code/c_one/items");
+  expect(codeRouteHref("c one", "/x")).toBe("/code/c%20one/x");
+  const foreign = ["", "x", "//evil.test", "https://evil.test", "/../admin", "/%2E%2e/admin"];
+  for (const path of [...foreign, "/x%2fy", "/x\\y", "/x?q=1", "/x#a", "/a b", "/%E0"]) expect(codeRouteHref("c_one", path)).toBeNull();
 });
 test("SDK runtime routes return description responses without cookies, HTML or arbitrary headers", async () => {
   const runtime = await import(`data:text/javascript;base64,${Buffer.from(sdk.runtime).toString("base64")}`);
