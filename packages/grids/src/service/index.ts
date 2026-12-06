@@ -86,6 +86,7 @@ export const gridsService = {
     },
   },
   table: {
+    listByShortIds: tables.listByShortIds,
     listByBase: tables.listByBase,
     adminOverview: tableAdminOverview,
     listTrashedByBase: tables.listTrashedByBase,

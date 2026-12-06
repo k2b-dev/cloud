@@ -279,7 +279,7 @@ jobs:
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           docker run --detach --name nats --network cloud-smoke --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
           docker run --detach --name valkey --network cloud-smoke valkey/valkey:8-alpine
-          timeout 60s bash -c 'until docker exec postgres pg_isready -U ipa -d ipa; do sleep 1; done'
+          .github/psql.sh postgres ipa ipa -c 'SELECT 1'
           # Apps restart until Core has migrated the shared schemas, as in compose.prod.yml.
           common=(--network cloud-smoke --restart unless-stopped
             --env NODE_ENV=production

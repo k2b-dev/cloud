@@ -4,10 +4,10 @@ import { useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { PendingAccessEntry } from "../../../access/access-draft";
 import type { CloudResourceRef } from "../../../contracts/capabilities";
+import type { CodeReadModelRight } from "../../../contracts/code-read-model";
 import { CodeRefusalNotice } from "../CodeRefusalNotice";
 import type { CodePageData, CodePageReady, CodePageTarget } from "../data";
 import { personal, withQuery } from "../page-kit";
-import { codeOperationText, codeTargetName } from "../targets";
 import type { CodeProjectText } from "./CodeProject";
 import { CodeProjectApproval } from "./CodeProjectApproval";
 import { codeRoutes } from "./CodeProjectRoutes";
@@ -36,7 +36,7 @@ export type CodeProjectAccess = {
 };
 
 /** One right of the active version: an operation at one target, and whether the newest run was refused there. */
-type Right = { operation: string; target: CodePageTarget; refused: boolean };
+type Right = CodeReadModelRight & { pageTarget: CodePageTarget | null; refused: boolean };
 
 /**
  * The Rights tab (mockup cloud-dev/code-ueberall v4, `rights()`): a version that waits for a decision, whose rights the
@@ -67,20 +67,50 @@ export function CodeProjectRights(props: {
   };
   const refusal = () => props.state.refusal;
   const refusedTarget = () => (refusal()?.kind === "target_refused" ? (refusal()?.call ?? null) : null);
+  const activeWords = () => {
+    const words = props.state.words?.current;
+    return words?.versionId === props.state.code.activeVersionId ? words : null;
+  };
+  const activeApproval = () =>
+    activeWords()?.mayDo.rights?.items.find((right) => !right.removedIn && right.granted?.version.id === props.state.code.activeVersionId)
+      ?.granted;
   const rights = (): Right[] | null => {
-    const rows = props.state.targets;
+    if (!props.state.code.activeVersionId) return [];
+    const rows = activeWords()?.mayDo.rights;
     if (!rows) return null;
     const refused = refusedTarget();
-    return rows.flatMap((row) =>
-      row.operations.map((operation) => ({
-        operation,
-        target: row.target,
-        refused: Boolean(refused?.target && refused.target.key === row.target.key && refused.capability === operation),
-      })),
-    );
+    return rows.items
+      .filter((row) => !row.removedIn)
+      .map((row) => ({
+        ...row,
+        pageTarget:
+          props.state.targets?.find((item) => item.target.ref.type === row.target?.type && item.target.ref.id === row.target.id)?.target ??
+          null,
+        refused: Boolean(
+          !row.removedIn &&
+            refused?.target &&
+            row.target &&
+            refused.target.ref.type === row.target.type &&
+            refused.target.ref.id === row.target.id &&
+            refused.capability === row.operation,
+        ),
+      }));
   };
-  const reading = () => (rights() ?? []).filter((right) => props.state.operationLabels[right.operation]?.kind === "query");
-  const changing = () => (rights() ?? []).filter((right) => props.state.operationLabels[right.operation]?.kind !== "query");
+  const groups = () => {
+    const all = rights() ?? [];
+    const current = all.filter((right) => !right.removedIn);
+    const unknown = current.filter((right) => right.policy === null || (right.policy === "automatic" && !right.kind));
+    return [
+      { title: r().groupRead, rights: current.filter((right) => right.policy === "automatic" && right.kind === "query") },
+      { title: r().groupChange, rights: current.filter((right) => right.policy === "automatic" && right.kind === "action") },
+      {
+        title: r().withApproval,
+        rights: current.filter((right) => right.policy === "admin"),
+      },
+      { title: r().groupForbidden, rights: current.filter((right) => right.policy === "never") },
+      { title: r().groupUnknown, rights: unknown },
+    ];
+  };
   // A refusal no right of the list carries (a policy, an approval, a target the Code picked at run time) keeps its notice.
   const looseRefusal = () => {
     const current = refusal();
@@ -151,17 +181,38 @@ export function CodeProjectRights(props: {
       <section class="cp-sx" aria-labelledby="cp-rx-may">
         <div>
           <h2 id="cp-rx-may">{r().mayTitle}</h2>
-          <Show when={props.state.active}>{(active) => <p class="cp-lead">{r().mayLead({ version: active().number })}</p>}</Show>
+          <Show when={activeWords()}>
+            {(words) => (
+              <p class="cp-lead">
+                {r().mayLead({ version: words().number })}
+                <Show when={activeApproval()}>
+                  {(approval) => (
+                    <>
+                      {" "}
+                      {r().granted({
+                        version: approval().version.number,
+                        when: props.text.day(approval().at),
+                        name: approval().by?.name ?? null,
+                      })}
+                    </>
+                  )}
+                </Show>
+              </p>
+            )}
+          </Show>
         </div>
         <div>
           <Show when={rights()} fallback={<p class="cp-muted">{r().mayUnknown}</p>}>
             {(list) => (
-              <Show when={list().length} fallback={<p class="cp-muted">{r().mayNone}</p>}>
-                <Group title={r().groupRead} rights={reading()} {...props} r={r()} />
-                <Group title={r().groupChange} rights={changing()} {...props} r={r()} />
+              <Show
+                when={list().length}
+                fallback={<p class="cp-muted">{props.state.code.activeVersionId ? r().mayNone : r().mayInactive}</p>}
+              >
+                <For each={groups()}>{(group) => <Group {...props} {...group} r={r()} />}</For>
               </Show>
             )}
           </Show>
+          <Show when={activeWords()?.mayDo.rights?.moreText}>{(more) => <p class="cp-muted">{more()}</p>}</Show>
           <Show when={looseRefusal()}>
             {(current) => (
               <div class="cp-after">
@@ -261,19 +312,13 @@ function RightRow(props: {
 }): JSX.Element {
   const toast = useToast();
   const v = props.text.v;
-  const label = () => props.state.operationLabels[props.right.operation];
-  const where = () => {
-    const name = codeTargetName(props.right.target, props.data.owner.title);
-    const app = label()?.app;
-    return app && name !== app ? `${app} · ${name}` : name;
-  };
   // "Give access" needs the Code account and an app that opens this target's access dialog; else the handle helps.
   const grant = () => {
     const account = props.state.account;
     if (!props.right.refused || !account || account.status !== "active") return null;
-    if (!props.access?.types.includes(props.right.target.ref.type)) return null;
+    if (!props.right.pageTarget || !props.access?.types.includes(props.right.pageTarget.ref.type)) return null;
     const { serviceAccountHandle: _handle, ...display } = account.display;
-    return { target: props.right.target.ref, operation: props.right.operation, account: { principal: account.principal, display } };
+    return { target: props.right.pageTarget.ref, operation: props.right.operation, account: { principal: account.principal, display } };
   };
   const handle = () => (props.right.refused && !personal(props.data) ? (props.state.code.serviceAccountHandle ?? null) : null);
   const [opening, setOpening] = createSignal(false);
@@ -290,13 +335,22 @@ function RightRow(props: {
   };
   return (
     <li class="cp-grant" data-refused={props.right.refused ? "" : undefined}>
-      <span class="cp-w">{label()?.title ?? codeOperationText(props.right.operation, props.state.operationLabels)}</span>
-      <span class="cp-o">{where()}</span>
+      <span class="cp-w">{props.right.title}</span>
+      <span class="cp-o">{props.right.targetLabel}</span>
+      <span class="cp-right-history" data-tone={props.right.revoked ? "bad" : undefined}>
+        {props.right.revoked
+          ? props.r.revoked({ when: props.text.day(props.right.revoked.at) })
+          : props.right.introduced
+            ? props.r.introduced({ version: props.right.introduced.number })
+            : props.r.historyUnknown}
+      </span>
       <Show when={props.right.refused}>
         <span class="cp-s">
-          <span class="cp-state" data-tone="bad">
-            {props.r.accessMissing}
-          </span>
+          <Show when={!props.right.revoked}>
+            <span class="cp-state" data-tone="bad">
+              {props.r.accessMissing}
+            </span>
+          </Show>
           {/* Every refused right offers one way on: the app's access dialog, its managers, the handle, else the run. */}
           <Switch>
             <Match when={grant()}>
@@ -306,7 +360,7 @@ function RightRow(props: {
                 </button>
               )}
             </Match>
-            <Match when={props.right.target.href}>
+            <Match when={props.right.pageTarget?.href}>
               {(href) => (
                 <a class="cp-sbtn" href={href()}>
                   {props.r.whoManages}

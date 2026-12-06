@@ -292,7 +292,7 @@ test.each([1440, 390])(
       await shot(page, "versions-loaded", width);
       const row = await dialog.getByRole("cell", { name: /Alte Fassung/ }).elementHandle();
       await dialog.getByRole("button", { name: /^Version vom/ }).click();
-      await dialog.getByRole("textbox").fill((await dialog.locator("code").textContent())!);
+      await dialog.getByRole("textbox").fill((await dialog.locator(".k2-fact-value[data-mono]").textContent())!);
       await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
       const notice = dialog.locator('[data-k2-part="Notice"][data-tone="bad"]');
       await notice.waitFor();
@@ -315,8 +315,8 @@ test.each([1440, 390])(
       }));
       expect(textShape.width).toBeLessThanOrEqual(textShape.available + 1);
       expect(textShape.cells.every((cell) => cell.fits)).toBe(true);
-      // The port keeps date, size and comment on their original single text line, also at 390.
-      expect(textShape.cells.every((cell) => cell.height <= 21)).toBe(true);
+      // The port keeps date, size and comment on one text line; on the phone a row takes two (comment over author).
+      expect(textShape.cells.every((cell) => cell.height <= (width < 768 ? 37 : 21))).toBe(true);
       const strip = await notice.elementHandle();
       const height = (await notice.boundingBox())!.height;
       expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
@@ -599,6 +599,161 @@ test("versions opened on a narrower screen do not retain the previous container 
     await page.close();
   }
 }, 60_000);
+
+// The rows measured in one layout never shape the pending rows of another: the phone's two-line rows are 52 px, the
+// wide dialog's 40 px.
+test.each([1024, 1440])(
+  "versions measured on the phone and reopened wider reserve the wide rows (%s)",
+  async (width) => {
+    const page = await open("ablagen-inhalt");
+    const gate = responseGate();
+    try {
+      await page.setViewportSize({ width: 390, height: 900 });
+      let calls = 0;
+      await page.route("**/api/filesv2/admin/versions*", async (route) => {
+        if (calls++ > 0) await gate.hold();
+        await route.fulfill({
+          json: [
+            { id: "v2", created: "2026-11-30T09:31:00Z", size: 42, comment: "Neue Fassung", author: "Mira", pinned: true },
+            { id: "v1", created: "2026-11-29T12:00:00Z", size: 42, comment: "Alte Fassung", author: "Mira", pinned: false },
+          ],
+        });
+      });
+      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      await settled(page);
+      await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      const table = dialog.locator("table");
+      await dialog.locator("table[data-loading]").waitFor();
+      await settled(page);
+      const rows = () => table.locator("tbody tr").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+      const pending = await rows();
+      const before = (await table.boundingBox())!.height;
+      await gate.release();
+      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      await settled(page);
+      expect({ rows: await rows(), table: (await table.boundingBox())!.height }).toEqual({ rows: pending, table: before });
+    } finally {
+      gate.close();
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+// break-ui: a path wider than the phone wraps inside the dialog's edge; the table and the confirmation keep that edge.
+test.each([1440, 390])(
+  "versions show a long path inside the dialog's edge (%s)",
+  async (width) => {
+    const page = await open("ablagen-inhalt-lang");
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await page.route("**/api/filesv2/admin/versions*", (route) =>
+        route.fulfill({
+          json: [
+            {
+              id: "v2",
+              created: "2026-11-30T09:31:00Z",
+              size: 248_000,
+              pinned: true,
+              comment: "Unterschrieben vom Kunden",
+              author: "Mira",
+            },
+            { id: "v1", created: "2026-11-29T12:00:00Z", size: 231_000, pinned: false, comment: "Erste Fassung", author: "Mira" },
+            {
+              id: "v0",
+              created: "2026-11-18T16:45:00Z",
+              size: 1_240_000,
+              pinned: true,
+              comment: "Entwurf für die Abstimmung mit der Schreinerei",
+              author: "Mira",
+            },
+          ],
+        }),
+      );
+      await page
+        .getByRole("button", { name: /^Versionen von/, includeHidden: true })
+        .first()
+        .evaluate((node: HTMLButtonElement) => node.click());
+      const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+      await dialog.getByRole("cell", { name: /Erste Fassung/ }).waitFor();
+      await settled(page);
+      await shot(page, "versions-long-path", width);
+      const path = (await dialog.locator(".k2-fact-value[data-mono]").textContent())!;
+      expect(path).toBe(
+        "homes/mira.sommer/Projekte/Kundenprojekte_2026_Nord/Kueche_Lindqvist_Umbau_Erdgeschoss_mit_Kochinsel_und_Speisekammer/Angebot_2026-118_Kueche_Lindqvist_Eiche_Front_final_v3_unterschrieben_und_gegengezeichnet.pdf",
+      );
+      const edge = width < 768 ? 16 : 20;
+      const geometry = () =>
+        dialog.evaluate((node, edge) => {
+          const box = node.getBoundingClientRect();
+          const body = node.querySelector<HTMLElement>(".k2-dialog-body")!;
+          const textBox = (element: Element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            return range.getBoundingClientRect();
+          };
+          // every box in the body stays inside the dialog: nothing is cut by a clipping box or scrolls sideways
+          const outside = [...body.querySelectorAll<HTMLElement>("*")]
+            .filter((element) => element.getClientRects().length > 0 && !element.closest(".fa-sr"))
+            .filter((element) => {
+              const rect = element.getBoundingClientRect();
+              return rect.left < box.left - 0.5 || rect.right > box.right + 0.5;
+            })
+            .map((element) => element.className || element.tagName);
+          // the words of the path, the lead and the first column stand on the dialog's text edge, at both ends
+          const words = [
+            body.querySelector(".k2-fact-value[data-mono]")!,
+            body.querySelector(".k2-facts dt")!,
+            body.querySelector(".k2-dialog-body > .k2-text")!,
+            body.querySelector("thead th")!,
+          ].map(textBox);
+          return {
+            outside,
+            sideways: body.scrollWidth - body.clientWidth,
+            page: document.documentElement.scrollWidth - window.innerWidth,
+            starts: words.slice(1).map((rect) => Math.round(rect.left - box.left)),
+            pathLines: Math.round(words[0]!.height / 16),
+            pathEnd: Math.round(box.right - words[0]!.right),
+            signEnd: Math.round(box.right - body.querySelector("tbody td:last-child .k2-icon")!.getBoundingClientRect().right),
+          };
+        }, edge);
+      const shown = await geometry();
+      expect(shown.outside).toEqual([]);
+      expect(shown.sideways).toBe(0);
+      expect(shown.page).toBeLessThanOrEqual(0);
+      expect(shown.starts).toEqual([edge, edge, edge]);
+      // the path is whole: it wraps onto more lines rather than being cut, and never reaches past the edge
+      expect(shown.pathLines).toBeGreaterThan(1);
+      expect(shown.pathEnd).toBeGreaterThanOrEqual(edge);
+      expect(shown.signEnd).toBe(edge);
+      // the confirmation asks for the same whole path and keeps the edge
+      await dialog
+        .getByRole("button", { name: /^Version vom/ })
+        .last()
+        .click();
+      const confirm = dialog.getByRole("button", { name: "Endgültig löschen", exact: true });
+      expect(await confirm.isDisabled()).toBe(true);
+      await dialog.getByRole("textbox", { name: "Gib zur Bestätigung den vollständigen Pfad ein" }).fill(path);
+      expect(await confirm.isEnabled()).toBe(true);
+      await settled(page);
+      const confirming = await geometry();
+      expect(confirming.outside).toEqual([]);
+      expect(confirming.sideways).toBe(0);
+      expect(confirming.page).toBeLessThanOrEqual(0);
+      await shot(page, "versions-long-path-delete", width);
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
 
 test.each([1440, 390])(
   "activity footers retain their boxes and remove every prior word during a source read (%s)",

@@ -552,9 +552,10 @@ const mailboxRef = (id: string, name: string, description?: string | null) => ({
   ...(description ? { preview: description } : {}),
   icon: "ti ti-inbox",
 });
-const draftRef = (id: string, subject?: string | null, locale?: string) => ({
+const draftRef = (id: string, subject?: string | null, locale?: string, revision?: number) => ({
   type: "mail.draft" as const,
   id,
+  ...(revision !== undefined ? { revision: String(revision) } : {}),
   ...(subject !== undefined ? { title: mailSubject(subject, locale) } : {}),
   icon: "ti ti-mail-pencil",
 });
@@ -599,8 +600,8 @@ const deliveryRef = (id: string, subject: string | null | undefined, state?: str
   ...(state ? { preview: localizedState(state, locale) } : {}),
   icon: "ti ti-clock-send",
 });
-const draftMetadata = (mailboxId: string, draftId: string, subject?: string | null, locale?: string) => ({
-  refs: [draftRef(draftId, subject, locale)],
+const draftMetadata = (mailboxId: string, draftId: string, subject?: string | null, locale?: string, revision?: number) => ({
+  refs: [draftRef(draftId, subject, locale, revision)],
   links: [openLink(draftHref(mailboxId, draftId))],
 });
 const conversationMetadata = (
@@ -2435,8 +2436,11 @@ const queryDefinitions = {
       const envelope = {
         data,
         summary: capabilitySummary(t.readDraft({ subject: reviewSubject(data.subject, context) })),
-        refs: [draftRef(input.id, data.subject, context.locale)],
-        links: [openLink(access.ok ? draftHref(mailboxShortId, input.id) : draftReadHref(mailboxShortId, input.id))],
+        refs: [{ ...draftRef(input.id, data.subject, context.locale, data.revision), preview: truncateText(data.body, 240).text }],
+        links: [
+          openLink(access.ok ? draftHref(mailboxShortId, input.id) : draftReadHref(mailboxShortId, input.id)),
+          ...(access.ok ? [{ rel: "frame" as const, href: `${draftHref(mailboxShortId, input.id)}/panel` }] : []),
+        ],
       };
       while (Buffer.byteLength(JSON.stringify(envelope)) > CAPABILITY_MAX_RESULT_BYTES - 1024) {
         data.editableSnapshotComplete = false;
@@ -3441,7 +3445,7 @@ const actionDefinitions = {
         summary: capabilitySummary(
           mailCapabilityMessages(context.locale).updatedDraft({ subject: reviewSubject(result.data.subject, context) }),
         ),
-        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale),
+        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -3637,7 +3641,7 @@ const actionDefinitions = {
               ? t.existingReplyDraft
               : t.createdDraft)({ subject: reviewSubject(result.data.subject, context) }),
         ),
-        ...draftMetadata(scope.data.shortId, publicDraftId, result.data.subject),
+        ...draftMetadata(scope.data.shortId, publicDraftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -3701,7 +3705,7 @@ const actionDefinitions = {
         data,
         receipt: mailReceipt("draft.update", context.locale, { draft: draftSlot(input.draftId, result.data.subject, context.locale) }),
         summary: capabilitySummary(t.updatedDraft({ subject: reviewSubject(result.data.subject, context) })),
-        ...draftMetadata(mailboxId, input.draftId, result.data.subject),
+        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -3763,7 +3767,7 @@ const actionDefinitions = {
         data: mapDraftMutation(result.data, await draftPublicIds([result.data])),
         receipt: mailReceipt("draft.intent", context.locale, { draft: draftSlot(input.draftId, result.data.subject, context.locale) }),
         summary: capabilitySummary(mailCapabilityMessages(context.locale).updatedDraft({ subject: result.data.subject })),
-        ...draftMetadata(mailboxId, input.draftId, result.data.subject),
+        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -3810,7 +3814,7 @@ const actionDefinitions = {
           draft: draftSlot(input.draftId, result.data.subject, context.locale),
         }),
         summary: capabilitySummary(mailCapabilityMessages(context.locale).acknowledgedDraftConsolidation({ subject: result.data.subject })),
-        ...draftMetadata(mailboxId, input.draftId, result.data.subject),
+        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },
@@ -4054,7 +4058,7 @@ const actionDefinitions = {
         summary: capabilitySummary(
           t.addedAttachment({ filename: input.attachment.filename, subject: reviewSubject(result.data.subject, context) }),
         ),
-        ...draftMetadata(mailboxId, input.draftId, result.data.subject),
+        ...draftMetadata(mailboxId, input.draftId, result.data.subject, context.locale, result.data.revision),
       });
     },
   },

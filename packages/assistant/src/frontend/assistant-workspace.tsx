@@ -87,11 +87,12 @@ import {
 import { assistantApi } from "../api/client";
 import { revokeChatWebsite } from "../chat-code/approval-preferences";
 import { artifactMessages } from "../chat-code/messages";
+import { PresentedResourceCard } from "../chat-code/PresentedResourceCard";
 import { SecretRequestEntry } from "../chat-code/SecretRequestEntry";
 import { createChatSecretRuntime } from "../chat-code/secret-runtime";
 import { createSecretTitleStore } from "../chat-code/secret-title-store";
 import { createChatWorkspace } from "../chat-code/workspace-controller";
-import { contextTab, fileTab, webTab } from "../chat-code/workspace-state";
+import { contextTab, fileTab, resourceTab, webTab } from "../chat-code/workspace-state";
 import type { AssistantChatContextSnapshot } from "../chat-context";
 import type { ChatWorkspaceSnapshot } from "../chat-workspace";
 import type { CodeVersionCardEntry } from "../code-version-cards";
@@ -1351,6 +1352,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     );
   };
   const createAndFocusConversation = async () => {
+    if (!artifactWorkspace.canLeave()) return false;
     if (!activeChatIsBlank()) return createConversation(true);
     // The approvals and Code views open over the chat they came from; New chat returns to that empty chat instead of a
     // new one.
@@ -1401,6 +1403,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   );
   let navigationRequest = 0;
   const openAndFocusConversation = async (conversationId: string) => {
+    if (conversationId !== chat.activeConversationId() && !artifactWorkspace.canLeave()) return false;
     const requestId = ++navigationRequest;
     setProjectView(null);
     setMainView(null);
@@ -1438,6 +1441,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   let questionJump = 0;
   /** Jumps to a question from "Waiting for you"; one in another chat opens that chat as a new history entry. */
   const jumpToQuestion = async (question: Pick<AiOpenQuestion, "conversationId" | "anchor" | "href">) => {
+    if (question.conversationId !== chat.activeConversationId() && !artifactWorkspace.canLeave()) return;
     const jump = ++questionJump;
     // The question replaces any message the chat was opened at, also after a reload.
     const reveal = ++revealRequest;
@@ -2010,7 +2014,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     onOpen: (target) => {
       const actions = sidebarActions();
       if (target.kind === "file") actions.onOpenFile({ path: target.path, title: target.title });
-      else if (target.kind === "app") return;
+      else if (target.kind === "resource") {
+        const id = chat.activeConversationId();
+        if (id) artifactWorkspace.open(resourceTab(id, target.ref, target.title));
+      } else if (target.kind === "app") return;
       else if (target.kind === "jump") actions.onJump(target.target);
       else if (target.kind === "wakeup") {
         wakeupLineHost.act("edit", target.id);
@@ -3326,6 +3333,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   );
   /** The empty chat at a place: the next message creates the person's chat there. */
   const showEmptyPlaceChat = (view: Extract<AssistantPlaceView, { state: "available" }>) => {
+    if (!artifactWorkspace.canLeave()) return;
     setEmptyAt(view);
     navigationRequest++;
     setMainView(null);
@@ -3716,6 +3724,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                               if (!sent) throw new Error(t().authoringContinueFailed);
                             },
                             onOpenFile: (path) => void openFiles(path),
+                            renderPresentedResource: (ref) => (
+                              <PresentedResourceCard
+                                reference={ref}
+                                open={(resource) => {
+                                  const id = chat.activeConversationId();
+                                  if (id) artifactWorkspace.open(resourceTab(id, resource, resource.title));
+                                }}
+                              />
+                            ),
                             onOpenWebLink: (href, title) => {
                               const open = openWebPage();
                               if (!open) return false;

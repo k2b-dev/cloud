@@ -18,7 +18,14 @@ import { describeCodeNotices } from "./notices";
 export type ReadModelTarget = { name: string; readable: boolean; unavailable?: boolean; href?: string; app?: string; icon?: string };
 export type ReadModelNames = {
   target: (ref: { type: string; id: string | null }) => ReadModelTarget;
-  operation: (id: string) => { title: string; app?: string; icon?: string; policyRow?: CodePolicyRow; accessLabel?: string };
+  operation: (id: string) => {
+    title: string;
+    app?: string;
+    icon?: string;
+    kind?: "query" | "action";
+    policyRow?: CodePolicyRow;
+    accessLabel?: string;
+  };
   event: (type: string) => string;
 };
 export const readModelList = <T>(items: T[], locale: string, omitted = 0) => {

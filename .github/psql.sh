@@ -14,12 +14,16 @@ shift 3
 # and pg_isready succeeds even for a missing database. Require a real query
 # over TCP, which also excludes that temporary server. Keep the CI wait's 60 s budget.
 if ! timeout 60s bash -c '
-  until docker exec --env PGCONNECT_TIMEOUT=5 "$1" sh -ec '\''
+  last_error=""
+  report_error() { printf "%s\n" "${last_error:-(no completed probe)}" >&2; exit 1; }
+  trap report_error TERM
+  until error=$(docker exec --env PGCONNECT_TIMEOUT=5 "$1" sh -ec '\''
     export PGPASSWORD="$POSTGRES_PASSWORD"
     exec psql "$@"
   '\'' -- --host=127.0.0.1 \
     --username="$2" --dbname="$3" --no-password --no-psqlrc --set=ON_ERROR_STOP=1 \
-    --tuples-only --no-align --command="SELECT 1" >/dev/null 2>&1; do
+    --tuples-only --no-align --command="SELECT 1" 2>&1 >/dev/null); do
+    last_error=$error
     sleep 1
   done
 ' -- "$container" "$user" "$database"; then

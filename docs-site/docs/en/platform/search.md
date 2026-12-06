@@ -208,7 +208,13 @@ as the caller sees it, such as a mailbox, a base, a notebook, or a folder path
 the global search's preview head reads "Record in Invoices 2026 · 12.11.2026". A `preview` semantic link lets Cloud load a
 separate preview surface. A result row shows `context` below the title, or
 `preview` when there is no `context`; the details show every `metadata` entry
-and the `preview`.
+and the `preview` in the resource picker. The global dialog fallback shows
+facts without an additional preview paragraph.
+
+A mixed-type lookup sets each resource view's optional `tag` to that row's
+canonical search tag, such as `note`, `notebook`, `task`, or `event`. Cloud
+preserves it rather than assigning the lookup Query's first tag to every row.
+Ordinary searches without a row tag continue to use their Query's first tag.
 
 Give a date in `metadata` a `format` instead of formatting it yourself:
 `date` takes `YYYY-MM-DD` or RFC 3339, and `date-time` takes RFC 3339 with an
@@ -437,6 +443,13 @@ each reference through its Type's `reader`: the title, icon, context, and
 the person can no longer read, a deleted one, and an application that fails or
 does not answer in time are left out. `DELETE /api/search/recent` forgets
 everything the person opened.
+
+Grids bases and tables, Files entries, notebooks and notes, and Spaces and their tasks
+and events use lookup Queries. Notes and Space items keep their notebook or
+Space as the location; Files entries keep their storage and parent folder.
+Grids tables keep their base as the location, while top-level bases, notebooks
+and Spaces name their application. Recently opened rows show their resource
+kind and location instead of a content snippet.
 
 ### Describe known resources
 
