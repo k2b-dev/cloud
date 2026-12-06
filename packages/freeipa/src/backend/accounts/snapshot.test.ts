@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { SourceSyncInputSchema } from "@k2b/cloud/contracts";
-import { buildSourceSnapshot, type DirectoryLists, SnapshotRefused } from "./snapshot";
+import { buildSourceSnapshot, type DirectoryLists, readDirectoryLists, SnapshotRefused } from "./snapshot";
 
 const user = (uid: string, extra: Record<string, unknown> = {}) => ({
   uid: [uid],
@@ -18,7 +18,7 @@ const group = (cn: string, members: { users?: string[]; groups?: string[] } = {}
   member_user: members.users ?? [],
   member_group: members.groups ?? [],
 });
-const scope = { baseGroups: ["staff"], excludedGroups: ["admins"], adminGroups: ["admins"] };
+const scope = { baseGroups: ["staff"], realmGroups: ["staff"], excludedGroups: ["admins"], adminGroups: ["admins"] };
 const lists = (extra: Partial<DirectoryLists> = {}): DirectoryLists => ({
   users: [
     user("ada", { krbprincipalexpiration: [{ __datetime__: "20301231235959Z" }], displayname: ["Ada L."] }),
@@ -52,7 +52,15 @@ test("a snapshot carries in-scope accounts with effective flat memberships, and 
       locked: false,
       admin: true,
     },
-    expect.objectContaining({ externalId: "u-bob", locked: true, admin: false, displayName: "bob Example", expiresAt: null }),
+    // In scope through `everyone`, but in no realm group: a guest, as Core's FreeIPA sync classifies it.
+    expect.objectContaining({
+      externalId: "u-bob",
+      profile: "guest",
+      locked: true,
+      admin: false,
+      displayName: "bob Example",
+      expiresAt: null,
+    }),
   ]);
   // Nesting resolves to effective pairs; the excluded group is not sent, though it still grants the admin claim.
   expect(snapshot.memberships.sort((a, b) => `${a.account}${a.group}`.localeCompare(`${b.account}${b.group}`))).toEqual([
@@ -94,4 +102,23 @@ test("entries the contract cannot carry are skipped and named, a cycle ends, and
   expect(() => buildSourceSnapshot(lists({ users: many, groups: [group("staff", { users: many.map((u) => u.uid[0]!) })] }), scope)).toThrow(
     "one snapshot carries at most 2000",
   );
+});
+
+test("an oversized directory is refused as soon as a bound is exceeded, before the rest is read or resolved", async () => {
+  const many = Array.from({ length: 4_001 }, (_, i) => user(`p${i}`));
+  expect(() => buildSourceSnapshot(lists({ users: many }), scope)).toThrow("one snapshot carries at most 4000");
+
+  const sizes: Record<string, unknown>[] = [];
+  const answer = (entries: unknown[], truncated = false) => ({ result: { result: entries, truncated }, error: null, id: 0 });
+  const call = async (method: string, options: Record<string, unknown>) => {
+    sizes.push({ method, ...options });
+    if (method === "group_find") return answer([group("staff"), group("admins")]);
+    return method === "user_find" && !options.preserved ? answer(many.slice(0, 3_999), true) : answer([]);
+  };
+  await expect(readDirectoryLists(call, 1)).rejects.toBeInstanceOf(SnapshotRefused);
+  // Groups: the contract's 1000 plus the one excluded group; users: what the group names left of the 4000 names.
+  expect(sizes).toEqual([
+    { method: "group_find", all: true, no_members: false, sizelimit: 1_002 },
+    { method: "user_find", all: true, sizelimit: 3_999 },
+  ]);
 });
