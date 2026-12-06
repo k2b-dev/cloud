@@ -129,7 +129,19 @@ for (const device of [phone, laptop]) {
   test(`recent rows keep their kind and place without snippet prose, real shell at ${device.width}`, async () => {
     const { page, context } = await open(device, "/app/mail/inbox", { language: "en", attached: false });
     try {
-      await page.clock.setFixedTime(new Date("2026-12-06T12:00:00Z"));
+      await context.addInitScript((at: number) => {
+        const RealDate = Date;
+        class PinnedDate extends RealDate {
+          constructor(...args: ConstructorParameters<DateConstructor> | []) {
+            if (args.length === 0) super(at);
+            else super(...(args as ConstructorParameters<DateConstructor>));
+          }
+          static override now() {
+            return at;
+          }
+        }
+        globalThis.Date = PinnedDate as DateConstructor;
+      }, Date.parse("2026-12-06T12:00:00Z"));
       const markup = await html("/app/mail/inbox", { language: "en" });
       await page.route("https://recent-search.test/**", async (route) => {
         const path = new URL(route.request().url()).pathname;
