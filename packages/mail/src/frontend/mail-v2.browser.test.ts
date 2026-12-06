@@ -1316,10 +1316,8 @@ describe("Mail on the v2", () => {
       const composer = await openReply(page, "Danke, KW 49 passt uns.");
       const send = composer.locator('[data-k2-part="Button"][data-variant="primary"]');
       const first = api.nextSend();
+      // The pointer stays on Send, as a person's does after the press.
       await send.click();
-      // The failure's toast slides in where the pointer rests on Send; a resting pointer would fan the stack out late
-      // (WebKit's delayed hover) and start the close button's fade while the page settles. A person moves on.
-      await page.mouse.move(0, 0);
       await first;
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"][data-send-failed]').waitFor();
       // The reason is said, and the text waits in the same frame for the next try.
@@ -1329,7 +1327,7 @@ describe("Mail on the v2", () => {
       if (process.env.MAIL_V2_SCREENSHOTS)
         await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/send-failed-toast-light-1440.png` });
       // The failure's toast lands 8 px above Send, never on it, so Send stays in reach for the next try; and the stack
-      // stays folded, since no pointer came to it.
+      // stays folded with no close button fading in while the page settles, since no pointer came to it.
       const sendBox = (await send.boundingBox())!;
       const toastBox = (await page.locator(".k2b-toast").first().boundingBox())!;
       expect(toastBox.y + toastBox.height + 8).toBeLessThanOrEqual(sendBox.y + 0.5);
