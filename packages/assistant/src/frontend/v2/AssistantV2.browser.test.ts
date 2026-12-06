@@ -2424,8 +2424,8 @@ describe("Assistant on v2", () => {
               expect(await back.count()).toBe(1);
               expect((await back.textContent())?.trim()).toBe("Alle Versionen");
               expect(await back.getByRole("link").getAttribute("href")).toBe("/app/assistant/code/c_woche1?tab=versions");
-              expect(await pane.locator(".cp-head").isVisible()).toBe(false);
-              expect(await pane.locator(".cp-rlist").isVisible()).toBe(false);
+              await pane.locator(".cp-head").waitFor({ state: "hidden" });
+              await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
             }
             await pane.locator("#cp-version-title").waitFor();
             // The waiting version decides flat under its head: one visible blue primary on the page.
