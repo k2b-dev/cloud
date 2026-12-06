@@ -49,6 +49,18 @@ export const migrate = async (): Promise<void> => {
     END $$;
   `.simple();
 
+  // The parsed value of a JSON string, or NULL when the string is no JSON. Works on PostgreSQL 15, which has no
+  // pg_input_is_valid.
+  await sql`
+    CREATE OR REPLACE FUNCTION dashboard.parse_jsonb(value text) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE STRICT AS $$
+    BEGIN
+      RETURN value::jsonb;
+    EXCEPTION WHEN others THEN
+      RETURN NULL;
+    END $$
+  `.simple();
+
   // Widgets and shortcuts of a renamed application follow it; later starts only revisit rows that still name it.
   for (const [from, to] of Object.entries(RENAMED_APPS)) await moveRenamedApp(from, to);
 };
@@ -57,12 +69,11 @@ export const migrate = async (): Promise<void> => {
 const moveRenamedApp = async (from: string, to: string): Promise<void> => {
   const prefix = `${from}/`;
   await sql`WITH plain AS (SELECT user_id,
-      CASE WHEN jsonb_typeof(board) = 'string' AND pg_input_is_valid(board #>> '{}', 'jsonb')
-        THEN (board #>> '{}')::jsonb ELSE board END AS board,
-      CASE WHEN jsonb_typeof(shortcuts) = 'string' AND pg_input_is_valid(shortcuts #>> '{}', 'jsonb')
-        THEN (shortcuts #>> '{}')::jsonb ELSE shortcuts END AS shortcuts,
-      CASE WHEN jsonb_typeof(widget_layout) = 'string' AND pg_input_is_valid(widget_layout #>> '{}', 'jsonb')
-        THEN widget_layout #>> '{}' ELSE widget_layout::text END AS layout
+      CASE WHEN jsonb_typeof(board) = 'string' THEN coalesce(dashboard.parse_jsonb(board #>> '{}'), board) ELSE board END AS board,
+      CASE WHEN jsonb_typeof(shortcuts) = 'string'
+        THEN coalesce(dashboard.parse_jsonb(shortcuts #>> '{}'), shortcuts) ELSE shortcuts END AS shortcuts,
+      (CASE WHEN jsonb_typeof(widget_layout) = 'string'
+        THEN coalesce(dashboard.parse_jsonb(widget_layout #>> '{}'), widget_layout) ELSE widget_layout END)::text AS layout
     FROM dashboard.user_settings
     WHERE board::text LIKE ${`%${prefix}%`} OR shortcuts::text LIKE ${`%${from}%`}
       OR EXISTS (SELECT 1 FROM unnest(hidden_widgets) k WHERE starts_with(k, ${prefix}))
