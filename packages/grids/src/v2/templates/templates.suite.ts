@@ -63,6 +63,9 @@ export function templatesSuite(host: Host) {
         expect(audit.every((r) => r.actor === actor.id && r.op === "insert")).toBe(true);
         if (examples) expect(await base.get("rechnungen", 1)).toMatchObject({ netto: 10000, brutto: 11900, bezahlt: 5000, offen: 6900 });
         const imported = await importBase(host, name(), await base.store.exportFile(), frozenClock(), { bytes: 16 * 1024 * 1024 });
+        const code = await base.store.query("SELECT value FROM grids_meta WHERE key='template_code'");
+        expect(code).toEqual([{ value: JSON.stringify(template.code) }]);
+        expect(await imported.store.query("SELECT value FROM grids_meta WHERE key='template_code'")).toEqual(code);
         expect(imported.schema).toEqual(base.schema);
         expect(await imported.store.query("SELECT table_name, name, kind, config FROM grids_views ORDER BY id")).toEqual(views);
         expect(await imported.store.query("SELECT actor, op FROM grids_audit ORDER BY id")).toEqual(audit);

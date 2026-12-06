@@ -17,6 +17,29 @@ third-party application get the same page. It never names an application, and
 it never asks another application anything: foreign targets come from the
 registry, by type and ID.
 
+## Install prepared source for an owner
+
+Applications that declare `code.owners` can supply prepared source through the
+platform's `core.code.owner.project.install` Action. Import
+`codeOwnerProjectInstall` and `CodeProjectSourceSchema` from
+`@k2b/cloud/contracts`, then call it with the person's credentials through
+`invokeCapabilityWithDataSchema` from `@k2b/cloud/capabilities/server`.
+Its input is `{ owner: { type, id }, title, entry, files }`; `files` maps relative
+paths to source strings. Its result is `{ codeId, versionId }`.
+
+Publish the owner and its manager grant first. Core requires a Cloud member who
+currently manages that owner, initializes its Code through the ordinary authoring
+contract and checks and submits the immutable first version. Normal source limits,
+app policies and version approval rules apply. This Action is unavailable to Code
+and unattended callers. It creates no target grants, approves no version and
+activates nothing. Mount this shared page so the person can complete those steps.
+
+Repeating the same source returns its existing receipt. Different saved source
+returns a conflict and preserves the existing project. A failed check can leave
+an initialized project without a version; the application must retain its source
+and offer a visible retry. A source-only archive must bind `owner` again and must
+never carry accounts, grants, approvals or activation into a new installation.
+
 ## What people see
 
 The page shows what the Code does, in words. It shows no source except in the
@@ -251,11 +274,21 @@ browser does not build them, and a route whose URL cannot be built is listed
 without one. **Overview** shows the description, the pages the Code opens, each
 automation with its last and next run, the last runs, and on the side whom the
 Code runs as, its quota and, for editors, the pull command. **Files** shows how
-many files the active version has; its version switcher ends with **All
-versions**, the history of every version. Files and Rights appear only for
+many files the active version has. Its version switcher lists each version,
+newest first: a dot for its state (green while it runs, amber while it waits,
+grey before), when it ran ("on since 10/28", "10/21 to 10/28") or its state
+word, and below who switched it on or who made it. Choosing one shows that
+version's files, read only. Beside the switcher, an earlier version compares
+with the version that is on. The switcher ends with **All versions**, the
+history of every version. Files and Rights appear only for
 people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
 list, the chosen run, the tree and the file scroll in themselves.
+
+The host's `footer` appears inside the overview or empty-state content, after
+the shared page's information. Use it for an owner-specific recovery action,
+such as retrying a prepared-source installation. A v2 `Notice` there uses
+`inset` so it stays within the content column below the head.
 
 ```tsx
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
@@ -383,16 +416,25 @@ two sentences what Code brings this kind of resource; its optional
 `suggestions` are requests in the application's words. The page adds the title
 ("No Code for Inventory yet."), the button that opens the editing panel and,
 for people who may manage the owner, the suggestions and the `cld code init`
-command that creates the Code with an example. The sentence shows the whole
-command, with the title, owner type and owner ID, and its copy button copies
-it. A click on a suggestion copies it and opens the panel; the panel
+command that creates the Code with an example. When the application declares
+[`code.ownerLookup`](code-lifecycle.md#resolve-a-short-owner-reference), set
+`empty.ownerReference` to the complete `<app>/<reference>`, such as
+`inventory/main-store`. The page shows `cld code init inventory/main-store`;
+names with spaces or shell characters are quoted. Without a reference it
+shows the explicit title, owner type and owner ID flags. The copy button
+copies exactly the displayed command; line breaks occur only at spaces.
+A click on a suggestion copies it and opens the panel; the panel
 cannot yet receive the request itself. Without `empty` the page shows the
 title, the button and the command.
 
 ```tsx
 <CodeProject
   data={props.code}
-  empty={{ text: "Code gives an inventory its own pages and automations.", suggestions: ["Warn me when stock runs low"] }}
+  empty={{
+    text: "Code gives an inventory its own pages and automations.",
+    suggestions: ["Warn me when stock runs low"],
+    ownerReference: "inventory/main-store",
+  }}
 />
 ```
 
@@ -409,7 +451,7 @@ so the page does not say it. An application that keeps its own tabs shows the
 same lines in the overview.
 
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
-`?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
+`?tab=code&file=<path>&compare=<id>`, `?tab=code&version=<id>&file=<path>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
 shows all versions under the files' switcher in the frame of the runs: a list
 and the chosen version (the waiting, running or newest one until `&version=<id>`

@@ -13,8 +13,9 @@ import { codeReadModelMessages } from "./messages";
 import { readModelNames } from "./names";
 import { describeCodeNotices } from "./notices";
 import { presentCodeVersion, readModelList } from "./present";
+import { presentCodeRights, readCodeRightHistory } from "./rights";
 
-/** One authorized projection for Chat, Code pages, Waiting for you and /admin/code; never reads source. */
+/** One authorized projection for Chat, Code pages, Waiting for you and /admin/code; reads only the bounded README summary from source. */
 export async function loadCodeVersionReadModel(
   raw: z.input<typeof codeReadModelContracts.version.input>,
   context: CodeContext,
@@ -37,6 +38,7 @@ export async function loadCodeVersionReadModel(
       expected_comparison_id: string | null;
       evidence: unknown;
       explanation: string | null;
+      readme: string | null;
       chat_conversation_id: string | null;
       chat_schema_available: boolean;
       owner_name: string | null;
@@ -44,6 +46,7 @@ export async function loadCodeVersionReadModel(
   >`SELECT (SELECT row_to_json(p) FROM (${codePolicySnapshotQuery(sql)}) p) AS policy,
     (SELECT COALESCE(jsonb_agg(g),'[]'::jsonb) FROM (${codePolicyGroupRowsQuery(code.owner.kind === "person" ? code.owner.userId : null, sql, input.versionId)}) g) AS memberships,
     v.number,v.created_at,v.manifest,s.evidence,cmp.manifest AS comparison,cmp.id AS comparison_id,CASE WHEN ${input.comparisonVersionId !== undefined} THEN ${input.comparisonVersionId ?? null}::uuid ELSE (s.binding->>'comparisonVersionId')::uuid END AS expected_comparison_id,e.text AS explanation,
+    left(v.source_files->>'README.md',800) AS readme,
     (SELECT c.chat_conversation_id FROM code.codes c WHERE c.id=v.code_id) AS chat_conversation_id,
     to_regclass('ai.conversations') IS NOT NULL AS chat_schema_available,
     (SELECT COALESCE(NULLIF(trim(u.display_name),''),NULLIF(trim(concat_ws(' ',u.given_name,u.sn)),''),u.uid)
@@ -60,6 +63,22 @@ export async function loadCodeVersionReadModel(
   const evidence = CodeVersionEvidenceSchema.safeParse(row.evidence);
   const policy = row.policy ? codePolicySnapshotFromRow({ ...row.policy, updated_at: new Date(row.policy.updated_at) }) : null;
   const membership = codePolicyGroupsFromRows(row.memberships);
+  const rights = await readCodeRightHistory(input.codeId, input.versionId, context);
+  // Name dropped declarations through the same readers without loading their source or fabricating source locations.
+  const names = await readModelNames(
+    [manifest, ...(comparison.success ? [comparison.data] : [])],
+    context,
+    rights.items.map(({ permission }) => permission.operation),
+    rights.items.map(({ permission }) => permission.target ?? { type: "app", id: permission.operation.split(".")[0]! }),
+  );
+  const effectivePolicy = policy
+    ? Object.fromEntries(
+        policy.definition.rules.map(({ row: classification }) => [
+          classification,
+          effective(classification, code.owner, policy.definition, membership).value,
+        ]),
+      )
+    : {};
   const chatBinding =
     code.owner.kind === "person" && code.owner.userId === codePerson(context).id
       ? await codeChatReadModelState(
@@ -82,19 +101,14 @@ export async function loadCodeVersionReadModel(
     comparisonAvailable: row.expected_comparison_id === null || comparison.success,
     evidence: evidence.success ? evidence.data : null,
     explanation: row.explanation,
-    policy: policy
-      ? Object.fromEntries(
-          manifest.policyRows.map((classification) => [
-            classification,
-            effective(classification, code.owner, policy.definition, membership).value,
-          ]),
-        )
-      : {},
-    names: await readModelNames([manifest, ...(comparison.success ? [comparison.data] : [])], context),
+    readme: row.readme,
+    policy: effectivePolicy,
+    names,
     locale,
     limits: { cases: await codeSettings.get("core.code.test_cases") },
     boundChat: chatBinding.target,
   });
+  result.mayDo.rights = presentCodeRights(rights, names, effectivePolicy, locale);
   if (chatBinding.missing)
     result.notices = readModelList(
       [{ ...describeCodeNotices([{ code: "chat_missing" }], locale)[0]!, code: "chat_missing" as const }, ...result.notices.items],

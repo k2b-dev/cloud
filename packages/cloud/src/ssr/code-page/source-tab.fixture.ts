@@ -5,20 +5,20 @@ import { type CodeSourceTabInitial, type CodeSourceTabVersion, compareRows } fro
  * Fictional states of the Code tab for render tests and screenshots, after the approved mockup (`#code-code`):
  * version 4 of the automation of info@moebel-beispiel.de is switched on; versions 1 to 3 came before it.
  */
-export const SOURCE_TAB_ENABLED = { id: "00000000-0000-4000-8000-000000000004", number: 4, files: ["code.ts", "seite.tsx"] };
+export const SOURCE_TAB_ENABLED = { id: "00000000-0000-4000-8000-000100000004", number: 4, files: ["code.ts", "seite.tsx"] };
 const VERSION_3: CodeSourceTabVersion = {
-  versionId: "00000000-0000-4000-8000-000000000003",
+  versionId: "00000000-0000-4000-8000-000100000003",
   number: 3,
   submittedAt: "2026-10-21T08:12:00.000Z",
 };
 const VERSION_1: CodeSourceTabVersion = {
-  versionId: "00000000-0000-4000-8000-000000000001",
+  versionId: "00000000-0000-4000-8000-000100000001",
   number: 1,
   submittedAt: "2026-10-07T15:05:00.000Z",
 };
 export const SOURCE_TAB_VERSIONS: CodeSourceTabVersion[] = [
   VERSION_3,
-  { versionId: "00000000-0000-4000-8000-000000000002", number: 2, submittedAt: "2026-10-14T09:40:00.000Z" },
+  { versionId: "00000000-0000-4000-8000-000100000002", number: 2, submittedAt: "2026-10-14T09:40:00.000Z" },
   VERSION_1,
 ];
 
@@ -67,7 +67,7 @@ export const SOURCE_TAB_CORE_ROWS = [
   { path: "seite.tsx", lines: PAGE.map(same) },
 ];
 
-export type SourceTabFixtureState = "code" | "diff" | "one-version" | "none" | "error" | "long-file" | "long-line";
+export type SourceTabFixtureState = "code" | "diff" | "earlier" | "one-version" | "none" | "error" | "long-file" | "long-line";
 
 /** One state of the tab; the long line is 600 characters. `auswahl offen`, `lädt` and the phone are the `code` state opened, waiting or narrow. */
 export function sourceTabFixture(state: SourceTabFixtureState): CodeSourceTabInitial {
@@ -77,6 +77,11 @@ export function sourceTabFixture(state: SourceTabFixtureState): CodeSourceTabIni
   if (state === "diff") {
     const files = compareRows(SOURCE_TAB_CORE_ROWS);
     return { ...base, compare: VERSION_3.versionId, lines: null, diff: { kind: "rows", files, added: 2, removed: 1 } };
+  }
+  // Version 3 chosen in the switcher: its own files, read only, as they were before version 4.
+  if (state === "earlier") {
+    const shown = { id: VERSION_3.versionId, number: 3, files: ["code.ts"] };
+    return { ...base, shown, lines: [...head, ...removed, ...tail], diff: null };
   }
   if (state === "one-version") {
     const lines = [

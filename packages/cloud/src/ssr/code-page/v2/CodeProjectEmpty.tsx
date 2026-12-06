@@ -1,6 +1,6 @@
 import { useLocale } from "@k2b/ui";
 import { Button, useToast } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import { openPanel } from "../../../browser/panel";
 import type { CodePageData } from "../data";
 import type { CodeProjectText } from "./CodeProject";
@@ -15,17 +15,21 @@ export type CodeProjectEmptyText = {
   text: string;
   /** Requests a person could hand the panel, in the app's words; a click copies one and opens the panel. */
   suggestions?: readonly string[];
+  /** Optional `<app>/<reference>` accepted by the owning application's `code.ownerLookup` Query. */
+  ownerReference?: string;
 };
 
 /** A value for the shell, single-quoted: a quote inside closes, escapes and reopens. */
 const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /**
- * The `cld code init` line for a POSIX shell: every value single-quoted, since a title, a type and an ID may hold
- * spaces, quotes or `$(…)`, and a pasted line must not run anything but the command.
+ * The `cld code init` line for a POSIX shell. A simple owner reference stays readable; all other values are quoted
+ * so a pasted name containing spaces, quotes or `$(…)` stays a single argument.
  */
-export const codeInitCommand = (title: string, ref: { type: string; id: string }) =>
-  `cld code init --title ${quoted(title)} --owner-type ${quoted(ref.type)} --owner-id ${quoted(ref.id)}`;
+export const codeInitCommand = (title: string, ref: { type: string; id: string }, ownerReference?: string) =>
+  ownerReference
+    ? `cld code init ${/^[a-zA-Z0-9_./-]+$/.test(ownerReference) ? ownerReference : quoted(ownerReference)}`
+    : `cld code init --title ${quoted(title)} --owner-type ${quoted(ref.type)} --owner-id ${quoted(ref.id)}`;
 
 /**
  * An owner's page before it has Code (mockup cloud-dev/code-ueberall v4, `emptyPage`): the head with the Code's name
@@ -36,6 +40,7 @@ export function CodeProjectEmpty(props: {
   data: CodePageData;
   text: CodeProjectText;
   empty?: CodeProjectEmptyText;
+  footer?: JSX.Element;
   /** The head's name and context line, as a ready Code's head writes them. */
   name: string;
   place: string;
@@ -48,7 +53,7 @@ export function CodeProjectEmpty(props: {
   const panel = () => (props.data.canManageOwner ? props.data.editor : null);
   const command = () => {
     const ref = owner().ref;
-    return ref ? codeInitCommand(name(), ref) : null;
+    return ref ? codeInitCommand(name(), ref, props.empty?.ownerReference) : null;
   };
   // k2b gap: a panel cannot be opened with a request; the suggestion goes to the clipboard and the panel opens beside it.
   const suggest = async (suggestion: string, provider: string, label: string) => {
@@ -110,12 +115,20 @@ export function CodeProjectEmpty(props: {
             </ul>
           )}
         </Show>
-        {/* k2b gap: `cld code init` takes no short owner reference yet (mockup: `cld code init grids/werkstatt`), so the
-            sentence shows the whole command with title, owner type and ID; it wraps where the line ends. */}
         <Show when={props.data.canManageOwner && command()}>
           {(line) => (
             <p class="cp-new-cli">
-              {e().writeYourself} <span class="cp-mono">{line()}</span>
+              {e().writeYourself}{" "}
+              <span class="cp-mono">
+                <For each={line().split(" ")}>
+                  {(word, index) => (
+                    <>
+                      {index() > 0 ? " " : ""}
+                      <span class="cp-cli-word">{word}</span>
+                    </>
+                  )}
+                </For>
+              </span>
               <span class="k2-ui cp-new-copy">
                 <Button variant="ghost" icon="copy" label={e().copyCommand} onClick={() => void copy(line())} />
               </span>{" "}
@@ -123,6 +136,7 @@ export function CodeProjectEmpty(props: {
             </p>
           )}
         </Show>
+        {props.footer}
       </div>
     </div>
   );

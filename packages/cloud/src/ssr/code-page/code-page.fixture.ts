@@ -91,13 +91,17 @@ const versions = () => {
     active: true,
     decisionLabel: L("freigegeben von Jana Probe", "approved by Jana Probe"),
     decidedBy: jana,
+    ran: { from: "2026-10-28T09:12:00.000Z", until: null },
   });
-  const v3 = version(3, "approved", { decisionLabel: L("selbst freigegeben", "self-approved") });
+  const v3 = version(3, "approved", {
+    decisionLabel: L("selbst freigegeben", "self-approved"),
+    ran: { from: "2026-10-21T09:30:00.000Z", until: "2026-10-28T09:12:00.000Z" },
+  });
   const v2 = version(2, "rejected", {
     decidedBy: jana,
     decisionComment: L("Bitte ohne Zugriff auf status.example.", "Please without access to status.example."),
   });
-  const v1 = version(1, "approved");
+  const v1 = version(1, "approved", { ran: { from: "2026-10-14T09:30:00.000Z", until: "2026-10-21T09:30:00.000Z" } });
   return { v5, v4, v3, v2, v1 };
 };
 
@@ -316,22 +320,74 @@ const versionWords = (number: number, overrides: Partial<CodeVersionReadModel> =
     "Cloud begrenzt die Zugriffe auf die Apps und Ziele dieser Version.",
     "Cloud limits access to the apps and targets of this version.",
   ),
-  mayDo: list([
-    {
-      text: L(
-        "Unterhaltungen lesen, markieren, zuweisen und verschieben · Postfach info@moebel-beispiel.de",
-        "Read, tag, assign and move conversations · mailbox info@moebel-beispiel.de",
-      ),
-      app: "Mail",
-      icon: "tabler:mail",
-    },
-    {
-      text: L("Aufgaben anlegen · Space Logistik", "Create tasks · Logistics space"),
-      app: "Spaces",
-      icon: "tabler:layout-kanban",
-      href: "/app/spaces/Lg8x2q",
-    },
-  ]),
+  mayDo: {
+    ...list([
+      {
+        text: L(
+          "Unterhaltungen lesen, markieren, zuweisen und verschieben · Postfach info@moebel-beispiel.de",
+          "Read, tag, assign and move conversations · mailbox info@moebel-beispiel.de",
+        ),
+        app: "Mail",
+        icon: "tabler:mail",
+      },
+      {
+        text: L("Aufgaben anlegen · Space Logistik", "Create tasks · Logistics space"),
+        app: "Spaces",
+        icon: "tabler:layout-kanban",
+        href: "/app/spaces/Lg8x2q",
+      },
+    ]),
+    rights: list([
+      {
+        operation: "mail.conversation.list",
+        title: L("Unterhaltungen lesen", "Read conversations"),
+        targetLabel: L("Mail · info@moebel-beispiel.de", "Mail · info@moebel-beispiel.de"),
+        target: owner.ref,
+        kind: "query" as const,
+        introduced: { id: id(1, 1), number: 1, at: "2026-10-01T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+      {
+        operation: "mail.conversation.tag",
+        title: L("Unterhaltungen markieren", "Tag conversations"),
+        targetLabel: "Mail · info@moebel-beispiel.de",
+        target: owner.ref,
+        kind: "action" as const,
+        introduced: { id: id(1, 1), number: 1, at: "2026-10-01T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+      {
+        operation: "mail.conversation.assign",
+        title: L("Unterhaltungen zuweisen", "Assign conversations"),
+        targetLabel: "Mail · info@moebel-beispiel.de",
+        target: owner.ref,
+        kind: "action" as const,
+        introduced: { id: id(1, 2), number: 2, at: "2026-10-08T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+      {
+        operation: "spaces.task.create",
+        title: L("Aufgabe erstellen", "Create task"),
+        targetLabel: L("Spaces · Space Logistik", "Spaces · Logistics space"),
+        target: space.ref,
+        kind: "action" as const,
+        introduced: { id: id(1, 3), number: 3, at: "2026-10-15T09:00:00.000Z" },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+        policy: "automatic" as const,
+      },
+    ]),
+  },
   timing: list([{ text: L("alle 15 Minuten", "every 15 minutes") }, { text: L("montags um 07:00", "Mondays at 07:00") }]),
   changes: {
     state: "changed",
@@ -577,6 +633,7 @@ export const CODE_PAGE_FIXTURE_STATES = [
   "versions-long",
   // Code tab, personal Code, others
   "code",
+  "code-version",
   "reader",
   "personal",
   "personal-needs-you",
@@ -1124,6 +1181,9 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
     }
     case "code":
       return { ...base, tab: "code", state: ready({ sourceTab: sourceTabFixture("code") }) };
+    // Version 3 chosen in the files' switcher while version 5 is ready and still off.
+    case "code-version":
+      return { ...base, tab: "code", state: ready({ ...withProposal("approved"), sourceTab: sourceTabFixture("earlier") }) };
     case "personal":
     case "personal-needs-you":
     case "personal-chat-missing": {

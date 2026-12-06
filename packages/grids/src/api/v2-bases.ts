@@ -9,6 +9,7 @@ import {
   respond,
   setRequestTimeout,
 } from "@k2b/cloud/server";
+import { logger } from "@k2b/cloud/services";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -18,7 +19,8 @@ import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess
 import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, updateBase } from "../v2/bases";
 import { BASE_CREATE_MS } from "../v2/create-budget";
 import { setGroups } from "../v2/tables";
-import { AVAILABLE_TEMPLATE_IDS } from "../v2/templates/summaries";
+import { installTemplateCode } from "../v2/templates/code";
+import { AVAILABLE_TEMPLATE_IDS, templateSummaries } from "../v2/templates/summaries";
 import v2RetentionApi from "./v2-retention";
 import v2SqlApi from "./v2-sql";
 import v2TablesApi from "./v2-tables";
@@ -94,6 +96,20 @@ const errors = {
   404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
 };
 
+const codeInstallFailed = (baseId: string, error: unknown) => {
+  logger("grids:template-code").warn("Code installation failed; base kept", {
+    baseId,
+    code:
+      error && typeof error === "object" && "code" in error && typeof error.code === "string"
+        ? error.code
+        : error instanceof Error
+          ? error.name
+          : "unknown",
+    message: error instanceof Error ? error.message : "Unexpected Code installation error",
+  });
+  return false;
+};
+
 /**
  * Grids v2 bases, mounted at `/api/grids/v2/bases`. While the admin switch `grids.v2_preview` is off, every route
  * answers 404 before any access check, as if v2 did not exist.
@@ -133,17 +149,58 @@ const v2BasesApi = new Hono<AuthContext>()
       const input = c.req.valid("json");
       // Allow the installation deadline and the final response read; keep the shared socket's ordinary timeout afterwards.
       if (input.template) setRequestTimeout(c, BASE_CREATE_MS / 1000);
+      const started = performance.now();
       try {
-        return respond(
-          c,
-          await createBase(
-            input,
-            { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c), timeZone: getTimeZone(c) },
-            { signal: c.req.raw.signal },
-          ),
+        const created = await createBase(
+          input,
+          { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c), timeZone: getTimeZone(c) },
+          { signal: c.req.raw.signal },
         );
+        // The base and its manager grant must exist before Core can authorize the owner.
+        if (created.ok && input.template && templateSummaries(getLocale(c)).find((summary) => summary.id === input.template)?.code) {
+          // Keep the ordinary idle budget for delivering the already-created base's response.
+          const remaining = Math.floor(BASE_CREATE_MS - REQUEST_IDLE_TIMEOUT_SECONDS * 1000 - (performance.now() - started));
+          if (remaining > 0) {
+            const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(remaining)]);
+            await installTemplateCode(c, created.data.id, created.data.name, signal).catch((error) =>
+              codeInstallFailed(created.data.id, error),
+            );
+          } else codeInstallFailed(created.data.id, new DOMException("No request budget remains for Code installation", "TimeoutError"));
+        }
+        return respond(c, created);
       } finally {
         if (input.template) setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+      }
+    },
+  )
+  .post(
+    "/:id/template-code",
+    auth.requireOAuthScope("write", "admin"),
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Retry installing stored inactive Code for the base",
+      responses: {
+        200: jsonResponse(z.object({ installed: z.literal(true) }), "Code saved; approval and activation remain explicit"),
+        503: jsonResponse(ErrorResponseSchema, "Code was not saved; base and existing Code were kept"),
+        ...errors,
+      },
+    }),
+    v("param", Id),
+    async (c) => {
+      const base = await getBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+      if (!base.ok) return respond(c, base);
+      if (base.data.permission !== "admin") return respond(c, fail(err.forbidden("Manage required.")));
+      setRequestTimeout(c, BASE_CREATE_MS / 1000);
+      try {
+        const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(BASE_CREATE_MS - REQUEST_IDLE_TIMEOUT_SECONDS * 1000)]);
+        const installed = await installTemplateCode(c, base.data.id, base.data.name, signal).catch((error) =>
+          codeInstallFailed(base.data.id, error),
+        );
+        return installed
+          ? c.json({ installed: true as const })
+          : respond(c, fail(err.unavailable("Code could not be installed. Existing Code was kept.")));
+      } finally {
+        setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
       }
     },
   )

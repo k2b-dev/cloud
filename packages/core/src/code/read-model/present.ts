@@ -18,7 +18,14 @@ import { describeCodeNotices } from "./notices";
 export type ReadModelTarget = { name: string; readable: boolean; unavailable?: boolean; href?: string; app?: string; icon?: string };
 export type ReadModelNames = {
   target: (ref: { type: string; id: string | null }) => ReadModelTarget;
-  operation: (id: string) => { title: string; app?: string; icon?: string; policyRow?: CodePolicyRow; accessLabel?: string };
+  operation: (id: string) => {
+    title: string;
+    app?: string;
+    icon?: string;
+    kind?: "query" | "action";
+    policyRow?: CodePolicyRow;
+    accessLabel?: string;
+  };
   event: (type: string) => string;
 };
 export const readModelList = <T>(items: T[], locale: string, omitted = 0) => {
@@ -122,6 +129,8 @@ export function presentCodeVersion(input: {
   comparison: CodeCheckedVersionManifest | null;
   comparisonAvailable?: boolean;
   explanation: string | null;
+  /** Optional README summary, bounded to the existing 800-character explanation budget. */
+  readme?: string | null;
   evidence: CodeVersionEvidence | null;
   names: ReadModelNames;
   locale: string;
@@ -231,6 +240,8 @@ export function presentCodeVersion(input: {
           : input.comparison.hashes.bundle !== manifest.hashes.bundle
             ? "access_same_behavior_changed"
             : "same";
+  const readme = input.readme?.trim().slice(0, 800);
+  const description = input.explanation || readme;
   const tests = input.evidence?.tests ?? { state: "none" as const, passed: 0, total: 0 };
   return {
     versionId: input.versionId,
@@ -238,9 +249,9 @@ export function presentCodeVersion(input: {
     submittedAt: input.submittedAt,
     locale,
     description: {
-      state: !input.explanation ? "missing" : allReadable ? "visible" : "restricted",
-      text: !input.explanation ? null : allReadable ? input.explanation : restrictedText,
-      modelLabel: t.modelLabel,
+      state: !description ? "missing" : allReadable ? "visible" : "restricted",
+      text: !description ? null : allReadable ? description : restrictedText,
+      modelLabel: !input.explanation && readme ? t.readmeLabel : t.modelLabel,
     },
     assurance: t.assurance,
     mayDo: readModelList(mayDo, locale),
