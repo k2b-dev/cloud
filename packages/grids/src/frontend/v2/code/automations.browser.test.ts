@@ -47,6 +47,54 @@ const seiten = async (tab: Page) =>
     );
 
 describe("Grids v2 › Automationen", () => {
+  test("long event fallback labels stay inside the overview column", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab } = await openV2(view, PAGE);
+      try {
+        const table = tab.locator(".cp-tb").nth(1);
+        await table
+          .locator("tbody tr")
+          .first()
+          .locator("td")
+          .evaluateAll((cells) => {
+            for (const cell of cells.slice(0, 2))
+              cell.textContent = "Wenn das Ereignis „Record saved (Grids v2)“ eintritt · Invoice template.";
+          });
+        expect(
+          await table.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            const pane = element.closest(".cp-sec")!.getBoundingClientRect();
+            const name = element.querySelector("tbody td")!.getBoundingClientRect();
+            return (
+              box.right <= pane.right + 1 &&
+              element.scrollWidth <= box.width + 1 &&
+              name.width >= box.width * 0.35 &&
+              name.width <= box.width * 0.75
+            );
+          }),
+        ).toBe(true);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+  test("template install failure keeps its retry and works at 1440 and 390", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, `${PAGE}?s=vorlage`);
+      try {
+        expect(await tab.locator('.cp-new [data-k2-part="Notice"][data-inset]').count()).toBe(1);
+        await tab.route("**/template-code", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+        await tab.getByRole("button", { name: "Code installieren" }).click();
+        await tab.getByText("Die Installation ist fehlgeschlagen.", { exact: false }).waitFor();
+        expect(await tab.getByRole("button", { name: "Code installieren" }).isEnabled()).toBe(true);
+        await shoot(tab, `template-code-pending-light-${view.name}`);
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  });
   test("keeps the v2 rules and axe at 1440 and 390 px: with Code, without, a run refused at the base, for a reader", async () => {
     const pages: [string, string][] = [
       [PAGE, "automationen"],

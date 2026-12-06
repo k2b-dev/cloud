@@ -51,6 +51,13 @@ const words = (markup: string) => renderedText(markup, " ").replace(/\s+/g, " ")
 const openTab = (markup: string) => tabs(markup).find((tab) => tab.open)?.label;
 
 describe("CodeProject head", () => {
+  test("the host footer stays inside both the empty state and the overview", () => {
+    for (const data of [codePageFixture("empty"), ready()]) {
+      const markup = html({ data, footer: "Owner recovery action" });
+      expect(words(markup)).toContain("Owner recovery action");
+      expect(markup.indexOf("Owner recovery action")).toBeGreaterThan(markup.indexOf("</header>"));
+    }
+  });
   test("shows the five platform tabs in order, Routes always with its number", () => {
     const data = ready();
     const routes = data.state.kind === "ready" ? (data.state.automations ?? []).filter((a) => a.kind === "route" && !a.isNew).length : 0;

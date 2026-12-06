@@ -915,7 +915,7 @@ describe("Grids v2 › bases", () => {
         await dialog.getByText("Mit Beispieldaten").click();
         expect(await examples.isChecked()).toBe(false);
         await dialog.getByRole("button", { name: "Anlegen" }).click();
-        await tab.waitForURL(`${origin}${EMPTY}`);
+        await tab.waitForURL(`${origin}${EMPTY}/-/automationen`);
         expect(calls).toEqual([
           { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "inventar", examples: true } },
           { method: "POST", path: "/api/grids/v2/bases", body: { name: "Werkstatt-Lager", template: "rechnungen", examples: false } },
