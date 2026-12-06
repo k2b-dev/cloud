@@ -1026,9 +1026,10 @@ suite("Files activity with real storage", () => {
     await Bun.sleep(300);
     const reports = await endLingeringTestWork();
     expect(reports.some((report) => report.includes("idle in transaction") && report.includes("LOCK TABLE filesv2.activity"))).toBe(true);
+    // The fixture guarantees server-side lock release, independently of client rejection/continuation timing (#5022).
+    expect(await lockedElsewhere()).toBe(false);
     expect(await lingering).toBeInstanceOf(Error);
     release();
-    expect(await lockedElsewhere()).toBe(false);
     await sql`TRUNCATE filesv2.activity`;
   });
   test("account deletion removes the person link without deleting history", async () => {

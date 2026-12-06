@@ -1,4 +1,4 @@
-import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { Button } from "../actions/Button";
 import { FilterChip } from "../actions/FilterChip";
 import { Slider } from "../inputs/ChoiceInputs";
@@ -25,8 +25,9 @@ export type ChartFilterControlsProps = {
 
 /** Shared controls for a standalone explorer or an atomic group of charts. */
 export function ChartFilterControls(props: ChartFilterControlsProps) {
+  const steps = createMemo(() => props.steps);
   const validateOptions = () => {
-    for (const items of [props.steps, props.series]) {
+    for (const items of [steps(), props.series]) {
       const keys = items?.map((item) => item.key) ?? [];
       if (keys.some((key) => !key) || new Set(keys).size !== keys.length)
         throw new Error("Chart control options require nonempty unique keys");
@@ -39,13 +40,12 @@ export function ChartFilterControls(props: ChartFilterControlsProps) {
   const id = `k2b-chart-controls-${createUniqueId()}`;
   const [keyboardSteps, setKeyboardSteps] = createSignal(false);
   let pointerFocus = false;
-  const stepLabel = (key: string | undefined) => props.steps?.find((step) => step.key === key)?.label ?? key ?? "";
+  const stepLabel = (key: string | undefined) => steps()?.find((step) => step.key === key)?.label ?? key ?? "";
   // The step name reserves the width of the longest one, so stepping never resizes the slider under the finger.
-  const widestStep = () =>
-    props.steps?.reduce((widest, step) => ([...step.label].length > [...widest].length ? step.label : widest), "") ?? "";
+  const widestStep = () => steps()?.reduce((widest, step) => ([...step.label].length > [...widest].length ? step.label : widest), "") ?? "";
   return (
     <>
-      <Show when={props.steps?.length}>
+      <Show when={steps()?.length}>
         <div
           class="k2b-chart-explorer__dimension"
           role="group"
@@ -73,14 +73,14 @@ export function ChartFilterControls(props: ChartFilterControlsProps) {
             aria-describedby={`${id}-steps`}
             label={props.dimensionLabel ?? messages().range}
             min={0}
-            max={Math.max(0, (props.steps?.length ?? 1) - 1)}
+            max={Math.max(0, (steps()?.length ?? 1) - 1)}
             step={1}
-            value={Math.max(0, props.steps?.findIndex((step) => step.key === props.request.step) ?? 0)}
-            disabled={props.disabled || (props.steps?.length ?? 0) < 2}
-            formatValue={(index) => props.steps?.[index]?.label ?? ""}
+            value={Math.max(0, steps()?.findIndex((step) => step.key === props.request.step) ?? 0)}
+            disabled={props.disabled || (steps()?.length ?? 0) < 2}
+            formatValue={(index) => steps()?.[index]?.label ?? ""}
             aria-valuetext={stepLabel(props.request.step)}
             onValueChange={(index) => {
-              const step = props.steps?.[index];
+              const step = steps()?.[index];
               if (step) props.onRequest({ ...props.request, step: step.key });
             }}
           />
@@ -89,7 +89,7 @@ export function ChartFilterControls(props: ChartFilterControlsProps) {
             <span>{stepLabel(props.request.step)}</span>
           </output>
           <div id={`${id}-steps`} class="k2b-chart-explorer__steps">
-            <For each={props.steps}>
+            <For each={steps()}>
               {(step) => <span data-current={step.key === props.request.step ? "true" : undefined}>{step.label}</span>}
             </For>
           </div>
@@ -110,7 +110,7 @@ export function ChartFilterControls(props: ChartFilterControlsProps) {
             onValueChange={(visibleKeys) => props.onRequest({ ...props.request, visibleKeys })}
           />
         </Show>
-        <Show when={props.compare && props.steps?.length}>
+        <Show when={props.compare && steps()?.length}>
           <Button
             variant="secondary"
             class="k2b-chart-explorer__pin"
@@ -149,7 +149,7 @@ export function ChartFilterControls(props: ChartFilterControlsProps) {
           </Show>
           <Show when={props.failed}>
             · {chartMessages().chartPreviousData}
-            <Show when={props.steps?.length}>: {stepLabel(props.displayedRequest.step)}</Show>
+            <Show when={steps()?.length}>: {stepLabel(props.displayedRequest.step)}</Show>
           </Show>
         </div>
       </div>

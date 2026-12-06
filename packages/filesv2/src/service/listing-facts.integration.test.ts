@@ -4,6 +4,7 @@ import { resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities } from "@k2b/cloud/services";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { actorId, candidate, historyBinding, historyFixture, home, otherId, publicBaseId } from "../../test/activity-reader-fixture";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
@@ -31,6 +32,7 @@ suite("Files listing facts in one batched page read", () => {
     await sql`CREATE SCHEMA auth`.simple();
     await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,display_name text,avatar_hash text)`.simple();
     await sql`CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text)`.simple();
+    await migrateGroupLabels();
     await sql`CREATE TABLE auth.access(id uuid PRIMARY KEY)`.simple();
     await migrate();
   });

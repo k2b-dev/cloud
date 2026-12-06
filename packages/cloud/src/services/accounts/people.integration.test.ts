@@ -59,6 +59,7 @@ suite("the people of Administration › Sign-in (integration)", () => {
     };
     const sales = await group("sales");
     const board = await group("board");
+    await sql`UPDATE auth.groups SET label='Büro Leitung' WHERE id=${board}::uuid`;
     for (const of of [sales, board]) await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${ada}::uuid, ${of}::uuid)`;
     await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${key}::uuid, ${sales}::uuid)`;
     await sql`INSERT INTO auth.webauthn_credentials (user_id, name, credential_id, public_key)
@@ -89,7 +90,7 @@ suite("the people of Administration › Sign-in (integration)", () => {
       // Cloud never deletes a FreeIPA account, and a locked account waits for nobody
       expect(byName.get("Gero")).toMatchObject({ source: "freeipa", need: null });
       expect(byName.get("Finn")).toMatchObject({ locked: true, need: null });
-      expect(byName.get("Ada")).toMatchObject({ groupCount: 2, group: { name: `board-${tag}` } });
+      expect(byName.get("Ada")).toMatchObject({ groupCount: 2, group: { name: `board-${tag}`, label: "Büro Leitung" } });
 
       // a narrowed list is by name alone
       expect(await found()).toEqual(["Ada", "Ben", "Cleo", "Dora", "Emil", "Finn", "Gero", "Import", "Quiet"]);

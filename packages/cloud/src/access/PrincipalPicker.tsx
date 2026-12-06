@@ -26,7 +26,7 @@ type Entity =
 /** A service account found by its handle, ready to become a row. */
 export type FoundServiceAccount = {
   principal: Principal;
-  display: { displayName: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
+  display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
   /** The server's line under the name, such as "Service account of a mailbox". */
   description?: string;
 };
@@ -70,7 +70,7 @@ export default function PrincipalPicker(props: {
   /** `serviceAccountKind` is set for service accounts so a new row can show the same kind as the result. */
   onSelect: (
     principal: Principal,
-    display: { displayName: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind },
+    display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind },
   ) => void;
 }) {
   const locale = useLocale(),
@@ -119,6 +119,7 @@ export default function PrincipalPicker(props: {
         if (entry)
           props.onSelect(entry.principal, {
             displayName: entry.label,
+            groupLabel: entry.groupLabel,
             avatarHash: entry.avatarHash,
             serviceAccountKind: entry.serviceAccountKind,
           });

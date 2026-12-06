@@ -13,6 +13,7 @@ export const resolveDisplayNames = async <
   T extends {
     principal: Principal;
     displayName?: string;
+    groupLabel?: string;
     avatarHash?: string | null;
     serviceAccountKind?: ServiceAccountKind;
     serviceAccountHandle?: string;
@@ -25,9 +26,16 @@ export const resolveDisplayNames = async <
 ): Promise<
   (Omit<
     T,
-    "displayName" | "avatarHash" | "serviceAccountKind" | "serviceAccountHandle" | "serviceAccountDescription" | "serviceAccountHref"
+    | "displayName"
+    | "groupLabel"
+    | "avatarHash"
+    | "serviceAccountKind"
+    | "serviceAccountHandle"
+    | "serviceAccountDescription"
+    | "serviceAccountHref"
   > & {
     displayName?: string;
+    groupLabel?: string;
     avatarHash?: string | null;
     serviceAccountKind?: ServiceAccountKind;
     serviceAccountHandle?: string;
@@ -59,14 +67,16 @@ export const resolveDisplayNames = async <
   }
 
   const groupNames = new Map<string, string>();
+  const groupLabels = new Map<string, string>();
   if (groupIds.length > 0) {
-    const groups = await sql<{ id: string; name: string }[]>`
-      SELECT id, name
+    const groups = await sql<{ id: string; name: string; label: string | null }[]>`
+      SELECT id, name, label
       FROM auth.groups
       WHERE id = ANY(${toPgUuidArray(groupIds)}::uuid[])
     `;
     for (const group of groups) {
       groupNames.set(group.id, group.name);
+      if (group.label != null) groupLabels.set(group.id, group.label);
     }
   }
 
@@ -92,6 +102,7 @@ export const resolveDisplayNames = async <
     entries.map(async (entry) => {
       const {
         displayName: _name,
+        groupLabel: _label,
         avatarHash: _avatar,
         serviceAccountKind: _kind,
         serviceAccountHandle: _handle,
@@ -100,6 +111,7 @@ export const resolveDisplayNames = async <
         ...rest
       } = entry;
       let displayName: string | undefined;
+      let groupLabel: string | undefined;
       let avatarHash: string | null | undefined;
       let serviceAccountKind: ServiceAccountKind | undefined;
       switch (entry.principal.type) {
@@ -110,7 +122,8 @@ export const resolveDisplayNames = async <
           break;
         }
         case "group":
-          displayName = groupNames.get(entry.principal.groupId);
+          groupLabel = groupLabels.get(entry.principal.groupId);
+          displayName = groupLabel ?? groupNames.get(entry.principal.groupId);
           break;
         case "service_account": {
           const serviceAccount = serviceAccountsById.get(entry.principal.serviceAccountId);
@@ -131,7 +144,7 @@ export const resolveDisplayNames = async <
         case "public":
           break;
       }
-      return { ...rest, displayName, avatarHash, serviceAccountKind };
+      return { ...rest, displayName, ...(groupLabel !== undefined ? { groupLabel } : {}), avatarHash, serviceAccountKind };
     }),
   );
 };
