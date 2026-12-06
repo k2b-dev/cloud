@@ -301,12 +301,14 @@ application tab keeps its content and its place.
 **Rights** shows, in this order: a version that waits for a decision, flat in
 its section, with a sentence, what it changes against the running one and, in
 one row, **Switch on version n** and **See changes** (a version that waits for
-an administrator says so instead of offering the switch); whose rights the Code
+an administrator says so instead of offering the switch; the signs `+`, `−` and
+`=` are read out as words, and rows Core left out are named, not counted as unchanged); whose rights the Code
 runs with (the service account and its handle, or the person and the Code ID); what the active
 version may do, grouped into **Read** and **Change**; who sees and edits the
 Code, who opens its pages and its public routes; and the secrets. The head
 leads to it: **Review approval**, the page's primary on every tab while a version
-waits (on Rights only when Rights offers no switch of its own), and the note of
+waits (on Rights only when Rights offers no switch of its own, and beside all
+versions only while the chosen waiting version shows no switch there), and the note of
 a version that waits for an administrator open **Rights**, and its tab carries
 a dot while a version waits (amber) or a run was refused at a target (red). That refusal also shows as a
 note in the head on every tab, naming the target and the failed run when the
@@ -365,8 +367,9 @@ place. On a phone the list stands alone and a chosen run is its own screen.
 Its only way back is the host pane's: a host that shows `CodeProject` in a
 `Pane` passes `codeProjectPane(data, back, locale)` from
 `@k2b/cloud/ssr/code-project` as the pane's `back` and `detail`. It returns
-the host's own `back` everywhere else, and for a chosen run on the runs tab
-"‹ Runs" to the runs with their filters, as a detail page.
+the host's own `back` everywhere else, for a chosen run on the runs tab
+"‹ Runs" to the runs with their filters, and for a version named in the
+address (`?tab=versions&version=<id>`) "‹ All versions", each as a detail page.
 
 ```tsx
 const pane = () => codeProjectPane(data, { label: mailbox.name, href: `/app/mail/${mailbox.id}` }, locale());
@@ -378,7 +381,11 @@ const pane = () => codeProjectPane(data, { label: mailbox.name, href: `/app/mail
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
-shows all versions under the files' switcher, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
+shows all versions under the files' switcher in the frame of the runs: a list
+and the chosen version (the waiting, running or newest one until `&version=<id>`
+names another), each scrolling in itself; on a phone the list stands alone and
+a chosen version is its own screen. A waiting version decides under its head with
+the same flat approval as **Rights**. `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
 with the secrets. The v1 `CodePage` keeps its Versions and Secrets tabs and
 opens `?tab=routes` as the overview and `?tab=rights` as the secrets. The view
 keeps the deeds of `CodePage`: switching on a waiting version, running an

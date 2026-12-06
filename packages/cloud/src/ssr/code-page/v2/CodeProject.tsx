@@ -260,16 +260,20 @@ const PLATFORM_TAB_IDS: readonly CodePageTab[] = ["overview", "runs", "routes", 
  */
 /**
  * How the host's `Pane` around `CodeProject` stands: its way `back` and whether it is a `detail`. A run opened by its
- * address (`?tab=runs&run=<id>`) is, on the phone, a page of its own (mockup code-ueberall v4): its way back leads to
- * the runs with the same filters, and the shell shows it in its bar. Otherwise the pane keeps the host's own way back,
- * such as "‹ Code".
+ * address (`?tab=runs&run=<id>`) or a version (`?tab=versions&version=<id>`) is, on the phone, a page of its own
+ * (mockup code-ueberall v4): its way back leads to the runs with the same filters or to all versions, and the shell
+ * shows it in its bar. Otherwise the pane keeps the host's own way back, such as "‹ Code".
  */
 export const codeProjectPane = (data: CodePageData, back: Action, locale: string): { back: Action; detail?: true } => {
-  if (data.tab !== "runs" || data.state.kind !== "ready" || !data.state.runSelected) return { back };
+  if (data.state.kind !== "ready") return { back };
+  const words = codeProjectMessages.resolve([locale]).t;
+  if (data.tab === "versions" && data.state.versionSelected)
+    return { detail: true, back: { label: words.versionsAll, href: withQuery(data.href, { tab: "versions" }) } };
+  if (data.tab !== "runs" || !data.state.runSelected) return { back };
   return {
     detail: true,
     back: {
-      label: codeProjectMessages.resolve([locale]).t.backToRuns,
+      label: words.backToRuns,
       href: withQuery(data.href, {
         tab: "runs",
         filter: data.state.runFilter === "failed" ? "failed" : undefined,
@@ -343,6 +347,19 @@ function Ready(props: {
   // "Review approval" on every tab while a version waits (v4), except beside Rights' own switch: one blue primary.
   const reviewInHead = () =>
     editor() && (pendingApproval() || (readyToSwitch() && !(current() === "rights" && props.data.activation.allowed)));
+  // All versions show the waiting version's own switch beside the list when it is the chosen one and its words loaded;
+  // the head's "Review approval" then steps aside where the detail stands (CSS: not on the phone's list step).
+  const switchInVersions = () => {
+    const shown = state().diff?.version.id;
+    const words = state().words;
+    return (
+      props.data.tab === "versions" &&
+      props.data.activation.allowed &&
+      readyToSwitch() &&
+      shown === state().waiting?.id &&
+      [words?.selected, words?.proposal, words?.current].some((model) => model?.versionId === shown)
+    );
+  };
   // The dot on Rights: an approval waits (warn) or a run was refused at a target (bad), as the owner's navigation says.
   const rightsDot = (): "warn" | "bad" | undefined =>
     pendingApproval() || readyToSwitch() ? "warn" : accessMissing(state()) ? "bad" : undefined;
@@ -396,7 +413,7 @@ function Ready(props: {
   };
   // The platform's five tabs, then the app's own; Files and Rights are for the people who may change the Code.
   const hostTab = () => checkedTabs(props.tabs).find((tab) => tab.id === props.data.hostTab) ?? null;
-  // The tab that is marked; the layout follows what is shown (`versions` stands under Files but scrolls as a page).
+  // The tab that is marked; the layout follows what is shown (`versions` stands under Files with a list and a detail of its own).
   const current = () => hostTab()?.id ?? shownCodeTab(props.data.tab);
   const layout = () => (hostTab() ? "host" : props.data.tab === "versions" ? "versions" : current());
   const tabs = () => [
@@ -434,7 +451,14 @@ function Ready(props: {
       context={props.context}
       current={current()}
       layout={layout()}
-      step={props.data.tab === "runs" && state().runSelected ? "run" : undefined}
+      // On the phone a chosen run or version is a page of its own; the head and the list step aside.
+      step={
+        props.data.tab === "runs" && state().runSelected
+          ? "run"
+          : props.data.tab === "versions" && state().versionSelected
+            ? "version"
+            : undefined
+      }
       tabs={tabs()}
       below={
         <>
@@ -451,7 +475,7 @@ function Ready(props: {
           </Show>
           <Show when={reviewInHead()}>
             {/* The page's blue primary beside Gustav's plum deed, which is a role of its own (v4); blue also in the assistant. */}
-            <span class="k2-ui cp-ai" data-k2b-primary="blue">
+            <span class="k2-ui cp-ai" data-k2b-primary="blue" data-beside-switch={switchInVersions() ? "" : undefined}>
               <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
                 <span class="cp-lb">{v().reviewApproval}</span>
               </Button>

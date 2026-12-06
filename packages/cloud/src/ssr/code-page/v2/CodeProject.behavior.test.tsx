@@ -305,6 +305,105 @@ test.skipIf(isServer)("the version switcher in Files leads to all versions, afte
 });
 
 test.skipIf(isServer)(
+  "all versions load older ones on request, after the last number shown, and the way ends with the history",
+  async () => {
+    const dom = createDomTestHarness();
+    const { CodeProject, LocaleProvider, client, live } = modules!;
+    const data = codePageFixture("versions-long", "en");
+    if (data.state.kind !== "ready") throw new Error("Expected ready fixture");
+    const oldest = data.state.versions.at(-1)!;
+    const invoke = spyOn(client, "invokeCapabilityWithDataSchema").mockImplementation(async (_invocation, schema) => ({
+      ok: true,
+      data: capabilityResultSchema(schema).parse({
+        data: {
+          items: [
+            {
+              version: { id: "00000000-0000-4000-8000-0000000000e0", number: 0, createdBy: null, createdAt: "2026-10-01T09:00:00.000Z" },
+              status: "superseded",
+              decision: null,
+            },
+          ],
+          nextBefore: null,
+        },
+      }),
+    }));
+    const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+    delegateEvents(["click"]);
+    const dispose = render(
+      () =>
+        createComponent(LocaleProvider, {
+          locale: "en",
+          get children() {
+            return createComponent(CodeProject, { data });
+          },
+        }),
+      dom.root,
+    );
+    const rows = () => [...dom.root.querySelectorAll(".cp-vrow b")].map((node) => node.textContent);
+    try {
+      await tick();
+      expect(rows()).toHaveLength(data.state.versions.length);
+      const more = [...dom.root.querySelectorAll<HTMLButtonElement>(".cp-vers button")].find((node) =>
+        node.textContent?.includes("older versions"),
+      );
+      if (!more) throw new Error("Missing older versions button");
+      more.click();
+      await tick();
+      await tick();
+      expect(invoke).toHaveBeenCalledTimes(1);
+      expect(invoke.mock.calls[0]?.[0]).toMatchObject({
+        appId: "core",
+        capabilityId: "code.version.list",
+        input: { codeId: data.state.code.id, limit: 20, before: oldest.number },
+      });
+      expect(rows().at(-1)).toBe("Version 0");
+      // The history has no more: the button goes.
+      expect([...dom.root.querySelectorAll(".cp-vers button")].some((node) => node.textContent?.includes("older versions"))).toBe(false);
+    } finally {
+      dispose();
+      invoke.mockRestore();
+      follow.mockRestore();
+      dom.cleanup();
+    }
+  },
+);
+
+test.skipIf(isServer)("a version's unchanged rows unfold from their one line on request", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, live } = modules!;
+  const data = codePageFixture("versions", "en");
+  const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+  delegateEvents(["click"]);
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, { data });
+        },
+      }),
+    dom.root,
+  );
+  const rows = () => [...dom.root.querySelectorAll(".cp-vers .cp-diff li")].map((node) => node.textContent?.replace(/\s+/g, " ").trim());
+  try {
+    await tick();
+    expect(rows().at(-1)).toBe("=5 more stay the same. See everything");
+    const open = [...dom.root.querySelectorAll<HTMLButtonElement>(".cp-vers .cp-diff button")].find(
+      (node) => node.textContent === "See everything",
+    );
+    if (!open) throw new Error("Missing See everything");
+    open.click();
+    await tick();
+    expect(rows().filter((row) => row?.startsWith("="))).toHaveLength(5);
+    expect(rows().some((row) => row?.includes("See everything"))).toBe(false);
+  } finally {
+    dispose();
+    follow.mockRestore();
+    dom.cleanup();
+  }
+});
+
+test.skipIf(isServer)(
   "a scheduled run the page did not load updates its automation, and keeps its result when 30 runs of another follow",
   async () => {
     const dom = createDomTestHarness();

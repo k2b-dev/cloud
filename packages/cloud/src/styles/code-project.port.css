@@ -57,9 +57,10 @@
 .cp-sp {
   flex: 1;
 }
-/* Runs and Files fill the height: the head stands, their panes scroll in themselves. */
+/* Runs, Files and all versions fill the height: the head stands, their panes scroll in themselves. */
 .cp[data-tab="runs"],
-.cp[data-tab="code"] {
+.cp[data-tab="code"],
+.cp[data-tab="versions"] {
   overflow: hidden;
 }
 
@@ -1432,9 +1433,165 @@ a.cp-rrow:hover {
   min-height: 0;
   overflow: auto;
 }
-/* All versions (`?tab=versions`) under the files' bar; the page scrolls as a whole (`data-tab="versions"`). */
+/* ── all versions (`?tab=versions`) under the files' bar, in the frame of Runs (`code-project-runs.port.css`: `.cp-split`,
+   `.cp-rlist`, `.cp-rscroll`, `.cp-rmore`, `.cp-rdet`, `.cp-ds`). A version is a row of two lines as in code-ueberall
+   v4 `.vers .vr`: a dot 6 px down, 10 px to the number (500) and its state word (12 px), who and when below (12 px,
+   n500), 8 px above and below; the list is the mockup's 360 px. The chosen version is a detail of flat sections. The
+   list and the detail scroll in themselves. ── */
 .cp-versions {
   flex: 1;
+}
+.cp-vers .cp-split {
+  grid-template-columns: 360px minmax(0, 1fr);
+}
+.cp-vlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cp-vrow {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr);
+  column-gap: 10px;
+  padding: 8px 16px 8px 24px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  color: var(--k2-n950);
+}
+.cp-vlist > li:last-child > .cp-vrow {
+  border-bottom: 0;
+}
+.cp-vrow .cp-dot {
+  margin-top: 6px;
+}
+.cp-vt,
+.cp-vrow .cp-vm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-vt b,
+.cp-exs b {
+  font-weight: 500;
+  color: var(--k2-n950);
+}
+.cp-vrow[aria-current="true"] {
+  background: var(--cp-tint2);
+}
+.cp-vrow:hover:not([aria-current="true"]) {
+  background: var(--k2-n50);
+}
+.cp-vrow:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.cp-vst {
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-vst[data-tone="warn"] {
+  color: var(--k2-warn-ink);
+}
+.cp-vst[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-vm {
+  grid-column: 2 / -1;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-vhint {
+  flex: none;
+  padding: 12px 16px 14px 24px;
+  border-top: 1px solid var(--k2-line);
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+}
+.cp-vhint code {
+  font-family: var(--cp-mono);
+  color: var(--k2-n800);
+}
+/* the decision under the version's head, as Rights' approval: the sentence, then the blue primary 14 px below */
+.cp-vapp {
+  margin-top: 12px;
+  color: var(--k2-n800);
+}
+.cp-vers .cp-diff {
+  margin: 0;
+}
+.cp-vers .cp-ds h3 {
+  flex-wrap: wrap;
+}
+.cp-vers .cp-ds .cp-muted + .cp-diff {
+  margin-top: 6px;
+}
+.cp-exs {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.cp-exs li {
+  display: grid;
+  grid-template-columns: 7px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.cp-exs li:last-child {
+  border-bottom: 0;
+}
+.cp-exdiff {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 4px 0 0;
+  font: var(--k2-t-meta);
+}
+.cp-exdiff dt {
+  color: var(--k2-n500);
+}
+.cp-exdiff dd {
+  margin: 0;
+  color: var(--k2-n800);
+  overflow-wrap: anywhere;
+}
+.cp-exdiff .cp-exsub {
+  grid-column: 1 / -1;
+  font-weight: 500;
+  color: var(--k2-n800);
+}
+/* the waiting version's switch stands in the detail beside the list: the head's "Review approval" steps aside */
+@container cp (min-width: 641px) {
+  .cp-acts [data-beside-switch] {
+    display: none;
+  }
+}
+@container cp (max-width: 864px) and (min-width: 641px) {
+  .cp-vers .cp-split {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+}
+/* phone: the list alone; a chosen version (`&version=`) is its own page with the shell's way back, as a run */
+@container cp (max-width: 640px) {
+  .cp-vrow,
+  .cp-vhint {
+    padding-left: 16px;
+  }
+  .cp-vrow[aria-current="true"] {
+    background: none;
+  }
+  .cp[data-step="version"] .cp-head,
+  .cp[data-step="version"] .cp-versions > .cp-fbar,
+  .cp[data-step="version"] .cp-rlist {
+    display: none;
+  }
+  .cp[data-step="version"] .cp-rdet {
+    display: block;
+    flex: 1;
+  }
 }
 .cp-only-phone {
   display: none;
