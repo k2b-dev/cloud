@@ -245,6 +245,29 @@ describe("measureV2Layout", () => {
       TEST_TIMEOUT,
     );
 
+  // A detail on the phone is a page with its way back: a close × in its head beside it is a second way back, unless it
+  // is marked `Button closes` and gives way there (Storage's bucket, 06.12.).
+  const detail = (closes: boolean) =>
+    '<section class="k2-pane" data-k2-part="Pane" data-detail aria-label="Bucket">' +
+    '<div class="k2-pane-back" data-k2-part="Back"><a class="k2-btn" data-variant="text" href="#">Storage</a></div>' +
+    '<div class="k2-slot" data-slot="head"><div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-start">Bucket</div>' +
+    `<div class="k2-bar-end"><a class="k2-btn" data-variant="ghost" data-icon-only aria-label="Close" href="#"${closes ? " data-closes" : ""}>` +
+    '<i class="ti ti-x k2-icon" data-k2-part="Icon" data-name="x" aria-hidden="true"></i></a></div></div></div></section>';
+  for (const closes of [false, true])
+    test(
+      `${closes ? "green" : "red"}: a phone's detail with its way back ${closes ? "lets its × marked closes give way" : "and an unmarked close × in its head"}`,
+      async () => {
+        const page = await open(detail(closes), { width: 390 });
+        try {
+          const found = (await measureV2Layout(page)).back;
+          expect(found).toEqual(closes ? [] : [expect.stringContaining('close × "Close" in its head: two ways back on the phone')]);
+        } finally {
+          await page.close();
+        }
+      },
+      TEST_TIMEOUT,
+    );
+
   test(
     "red: a line in a padded wrapper stops short of its column edge (the flat build's 8 px)",
     async () => {
@@ -815,29 +838,6 @@ describe("measureV2Layout", () => {
     },
     TEST_TIMEOUT,
   );
-
-  // A detail on the phone is a page with its way back: a close × in its head beside it is a second way back, unless it
-  // is marked `Button closes` and gives way there (Storage's bucket, 06.12.).
-  const detail = (closes: boolean) =>
-    '<section class="k2-pane" data-k2-part="Pane" data-detail aria-label="Bucket">' +
-    '<div class="k2-pane-back" data-k2-part="Back"><a class="k2-btn" data-variant="text" href="#">Storage</a></div>' +
-    '<div class="k2-slot" data-slot="head"><div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-start">Bucket</div>' +
-    `<div class="k2-bar-end"><a class="k2-btn" data-variant="ghost" data-icon-only aria-label="Close" href="#"${closes ? " data-closes" : ""}>` +
-    '<i class="ti ti-x k2-icon" data-k2-part="Icon" data-name="x" aria-hidden="true"></i></a></div></div></div></section>';
-  for (const closes of [false, true])
-    test(
-      `${closes ? "green" : "red"}: a phone's detail with its way back ${closes ? "lets its × marked closes give way" : "and an unmarked close × in its head"}`,
-      async () => {
-        const page = await open(detail(closes), { width: 390 });
-        try {
-          const found = (await measureV2Layout(page)).back;
-          expect(found).toEqual(closes ? [] : [expect.stringContaining('close × "Close" in its head: two ways back on the phone')]);
-        } finally {
-          await page.close();
-        }
-      },
-      TEST_TIMEOUT,
-    );
 
   // v2's own parts: a Section owns one line, as a Band does; a Bar, a notice in it draw none, and a notice that ends
   // a Band or a Section meets its line (Chat's info, Valentin 28.11.: the filters on the line, the strip under the notice).
