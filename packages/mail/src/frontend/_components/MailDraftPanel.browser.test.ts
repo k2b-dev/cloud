@@ -332,17 +332,28 @@ for (const width of [1440, 390])
           bcc: [{ address: "hidden@example.test", name: null }],
           attachments: [{ id: "Att001" }],
         });
+        // The panel's states are UI v2: the sent state is v2's Empty, in the middle of the whole frame, and it is the one
+        // confirmation: the seconds left, Undo and the way to the current draft, with no toast over it that repeats its
+        // words. A failed Undo is a v2 Notice whose Retry reopens the same draft; never v1's Placeholder or NoticeCard.
+        const sent = frame.locator('[data-k2-part="Empty"][data-fill]');
+        await sent.getByText(/^The message goes out in \d+ s\.$/).waitFor();
+        expect(await sent.getByRole("link", { name: "Show the current draft", exact: true }).getAttribute("href")).toBe("/app/mail/Box001");
+        expect(await sent.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
+        expect(await frame.getByText("Sending", { exact: true }).count()).toBe(0);
+        expect(await frame.locator(".k2b-placeholder, .k2b-notice-card").count()).toBe(0);
+        const place = await sent.evaluate((state) => {
+          const sign = state.querySelector(".k2-sign")!.getBoundingClientRect();
+          const box = state.getBoundingClientRect();
+          return { across: sign.left + sign.width / 2 - window.innerWidth / 2, top: box.top, bottom: window.innerHeight - box.bottom };
+        });
+        expect(Math.abs(place.across)).toBeLessThan(1);
+        expect(place.top).toBeLessThan(1);
+        expect(Math.abs(place.bottom)).toBeLessThan(1);
         if (process.env.ASSISTANT_SCREENSHOT_DIR)
           await page.screenshot({
             animations: "disabled",
             path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-sent-light-${width}.png`,
           });
-        // The panel's states are UI v2: the sent state is v2's Empty with the way to the current draft, never v1's
-        // Placeholder, and a failed Undo is a v2 Notice whose Retry reopens the same draft.
-        const sent = frame.locator('[data-k2-part="Empty"]');
-        await sent.getByText("Sending", { exact: true }).waitFor();
-        expect(await sent.getByRole("link", { name: "Show the current draft", exact: true }).getAttribute("href")).toBe("/app/mail/Box001");
-        expect(await frame.locator(".k2b-placeholder, .k2b-notice-card").count()).toBe(0);
         failCancel = 1;
         await frame.getByRole("button", { name: "Undo", exact: true }).click();
         const failed = frame.locator('[data-k2-part="Notice"]');

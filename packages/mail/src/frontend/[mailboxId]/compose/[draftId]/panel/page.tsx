@@ -25,7 +25,7 @@ export default ssr<AuthContext>(async (c) => {
     c.status(status === 403 ? 403 : status === 404 ? 404 : 500);
     return () => (
       <PanelLayout c={c} ui="v2" title={t.draft}>
-        <Empty icon="mail-off" tone={status === 403 || status === 404 ? "warn" : "bad"} text={t.draftUnavailable} />
+        <Empty fill icon="mail-off" tone={status === 403 || status === 404 ? "warn" : "bad"} text={t.draftUnavailable} />
       </PanelLayout>
     );
   };

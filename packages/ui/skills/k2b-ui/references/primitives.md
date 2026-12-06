@@ -2176,7 +2176,10 @@ status row above it never move.
   waits and cannot be retried there, such as an error page; data to load
   again is `Failed`). With `illustration` (an `Illustration`) in place of
   `icon` and `tone`, it stands in the middle of its place: the picture, a
-  `title` of a few words, the sentence and the way out. `action.floats`
+  `title` of a few words, the sentence and the way out. `fill` for a state
+  that is all its place holds, such as a panel page whose content it
+  replaced: sign, sentence and ways out stand in the middle of the whole
+  free place, in a column of full height. `action.floats`
   marks the way out that `Workspace primary` repeats: on the phone it
   leaves the state, as `Button floats` leaves a head.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
