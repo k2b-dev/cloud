@@ -837,9 +837,18 @@ suiteFor(
             if (conflict.kind === "html") expect(conflict.body).toContain(examples ? "bereits ausgeliehen" : "already on loan");
             expect(await template.loans()).toEqual(borrowed);
             const personal = await invoke("GET", "/", ["borrowers"]);
+            if (personal.kind === "html") {
+              expect(personal.body).toContain(examples ? ">offen</td>" : ">Pending</td>");
+              expect(personal.body).toContain(examples ? "Es sind keine Gegenstände verfügbar." : "No items are available.");
+              expect(personal.body).not.toContain(examples ? "Blättere weiter" : "Check the next page");
+            }
             const desk = await invoke("GET", "/returns", ["return-desk"]);
             expect(desk).toMatchObject({ kind: "html", status: 200 });
-            if (desk.kind === "html") expect(desk.body).toContain("Example borrower");
+            if (desk.kind === "html") {
+              expect(desk.body).toContain("Example borrower");
+              expect(desk.body).toContain(examples ? "Von Example borrower ausgeliehen, " : "Borrowed by Example borrower, ");
+              expect(desk.body).not.toContain(examples ? "Ausgeliehen von:" : "Borrower:");
+            }
             if (process.env.CODE_TEMPLATE_ARTIFACTS && examples) {
               if (personal.kind === "html")
                 await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "inventory-mine.html"), personal.body);

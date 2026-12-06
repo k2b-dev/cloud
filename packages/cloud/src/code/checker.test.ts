@@ -133,6 +133,7 @@ const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
 
 test.each(["en", "de"])("the shipped inventory template checks with separate page audiences (%s)", async (locale) => {
+  expect(inventoryReadme(locale)).not.toMatch(/borrowerGroupIds|deskGroupIds/);
   const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
   const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {

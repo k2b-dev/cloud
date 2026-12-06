@@ -5,7 +5,7 @@ const messages = i18n.define({
   messages: {
     en: {
       readme:
-        "Two inventory pages: borrowers see only their own loans and borrow available items for themselves. The return desk records returns. Configure borrowerGroupIds and deskGroupIds separately, grant the Code account Edit access to the base, approve and activate explicitly. Both audiences start empty. Grids checks dates and permits only one open loan per item.",
+        "Two inventory pages: borrowers see only their own loans and borrow available items for themselves. The return desk records returns. Configure the borrowers' group and the return desk's group separately, grant the Code account Edit access to the base, approve and activate explicitly. Both audiences start empty. Grids checks dates and permits only one open loan per item.",
       mine: "My loans",
       intro: "Borrow an item for yourself. Bring it to the return desk when you are finished.",
       loans: "Your loans",
@@ -13,19 +13,20 @@ const messages = i18n.define({
       from: "From",
       until: "Until",
       returned: "Returned",
-      open: "On loan",
+      open: "Pending",
       empty: "You have no loans yet.",
       borrow: "Borrow an item",
       available: "Available items",
       choose: "Choose an item",
-      noItems: "No available items on this page. Check the next page or ask the return desk.",
+      noItems: "No items are available. Ask the return desk.",
+      noItemsOnPage: "No items are available on this page. Check the next page.",
       borrowAction: "Borrow",
       availabilityHint: "An item is reserved when the loan is saved.",
       saved: "Your loan is saved.",
       desk: "Return desk",
       deskIntro: "Check the item and record its return. It is then available for another loan.",
       noReturns: "No open loans.",
-      person: "Borrower",
+      loanSentence: "Borrowed by {person}, {period}.",
       unknownPerson: "No borrower assigned",
       returnedOn: "Returned on",
       returnAction: "Record return",
@@ -45,7 +46,7 @@ const messages = i18n.define({
     },
     de: {
       readme:
-        "Zwei Inventarseiten: Ausleihende sehen nur ihre eigenen Ausleihen und leihen verfügbare Gegenstände für sich selbst aus. Die Theke erfasst Rückgaben. Richte borrowerGroupIds und deskGroupIds getrennt ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Beide Gruppenlisten sind zunächst leer. Grids prüft die Termine und erlaubt je Gegenstand nur eine offene Ausleihe.",
+        "Zwei Inventarseiten: Ausleihende sehen nur ihre eigenen Ausleihen und leihen verfügbare Gegenstände für sich selbst aus. Die Theke erfasst Rückgaben. Richte die Gruppe der Ausleihenden und die Gruppe an der Theke getrennt ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Beide Gruppenlisten sind zunächst leer. Grids prüft die Termine und erlaubt je Gegenstand nur eine offene Ausleihe.",
       mine: "Meine Ausleihen",
       intro: "Leihe einen Gegenstand für dich aus. Bring ihn nach Gebrauch zur Theke zurück.",
       loans: "Deine Ausleihen",
@@ -53,20 +54,21 @@ const messages = i18n.define({
       from: "Von",
       until: "Bis",
       returned: "Zurück",
-      open: "Ausgeliehen",
+      open: "offen",
       empty: "Du hast noch keine Ausleihen.",
       borrow: "Gegenstand ausleihen",
       available: "Verfügbare Gegenstände",
       choose: "Gegenstand wählen",
-      noItems: "Auf dieser Seite sind keine Gegenstände verfügbar. Blättere weiter oder frage an der Theke nach.",
+      noItems: "Es sind keine Gegenstände verfügbar. Frage an der Theke nach.",
+      noItemsOnPage: "Auf dieser Seite sind keine Gegenstände verfügbar. Blättere weiter.",
       borrowAction: "Ausleihen",
       availabilityHint: "Mit dem Speichern ist der Gegenstand für dich ausgeliehen.",
       saved: "Deine Ausleihe ist gespeichert.",
       desk: "Rückgabe an der Theke",
       deskIntro: "Prüfe den Gegenstand und erfasse seine Rückgabe. Danach kann er erneut ausgeliehen werden.",
       noReturns: "Keine offenen Ausleihen.",
-      person: "Ausgeliehen von",
-      unknownPerson: "Keine Person zugeordnet",
+      loanSentence: "Von {person} ausgeliehen, {period}.",
+      unknownPerson: "einer nicht zugeordneten Person",
       returnedOn: "Zurück am",
       returnAction: "Rückgabe erfassen",
       returnSaved: "Die Rückgabe ist gespeichert.",
@@ -107,6 +109,8 @@ app.use(async (c, next) => {
 });
 const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
 const date = (value: unknown) => typeof value === "string" && validDate(value) ? dateFormat.format(new Date(value + "T00:00:00Z")) : "—";
+const period = (from: unknown, until: unknown) => typeof from === "string" && typeof until === "string" && validDate(from) && validDate(until) && from <= until
+  ? dateFormat.formatRange(new Date(from + "T00:00:00Z"), new Date(until + "T00:00:00Z")) : date(from) + "–" + date(until);
 function validDate(value: string) {
   if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
   const parsed = new Date(value + "T00:00:00Z");
@@ -127,6 +131,7 @@ app.get("/", async c => {
   const { data: items } = await owner.v2.records.list({ table: "gegenstaende", limit: 50, offset: itemsOffset });
   const { data: taken } = items.rows.length ? await owner.v2.records.list({ table: "ausleihen", filters: [{ field: "gegenstand", in: items.rows.map(row => Number(row.id)) }, { field: "zurueck_am", in: [null] }], limit: 50 }) : { data: { rows: [] } };
   const available = items.rows.filter(item => !taken.rows.some(loan => loan.gegenstand === item.id));
+  const moreItems = itemsOffset + 50 < items.matching && itemsOffset + 50 <= 100000;
   const key = c.req.query("key") ?? crypto.randomUUID();
   const item = c.req.query("item") ?? "";
   const error = errorText(c.req.query("error"));
@@ -141,8 +146,8 @@ app.get("/", async c => {
       \${available.length ? html\`<form method="post" action="/borrow"><input type="hidden" name="key" value="\${key}"><input type="hidden" name="items" value="\${itemsOffset}">
         <label class="field"><span>\${t.item}</span><select name="item" required><option value="">\${t.choose}</option>\${available.map(row => html\`<option value="\${String(row.id)}" \${String(row.id) === item ? "selected" : ""}>\${String(row.name)}\${typeof row.standort === "string" ? " · " + row.standort : ""}</option>\`)}</select></label>
         <div class="row"><label class="field"><span>\${t.from}</span><input type="date" name="from" value="\${c.req.query("from") ?? ""}" required></label><label class="field"><span>\${t.until}</span><input type="date" name="until" value="\${c.req.query("until") ?? ""}" required></label></div>
-        <button class="btn primary">\${t.borrowAction}</button></form>\` : html\`<p class="notice" data-tone="info">\${t.noItems}</p>\`}
-      <nav class="row" aria-label="\${t.itemPages}">\${itemsOffset > 0 ? html\`<a class="btn" href="/?offset=\${offset}&items=\${Math.max(0,itemsOffset-50)}">\${t.previous}</a>\` : ""}\${itemsOffset + 50 < items.matching && itemsOffset + 50 <= 100000 ? html\`<a class="btn" href="/?offset=\${offset}&items=\${itemsOffset+50}">\${t.next}</a>\` : ""}</nav>
+        <button class="btn primary">\${t.borrowAction}</button></form>\` : html\`<p class="notice" data-tone="info">\${moreItems ? t.noItemsOnPage : t.noItems}</p>\`}
+      <nav class="row" aria-label="\${t.itemPages}">\${itemsOffset > 0 ? html\`<a class="btn" href="/?offset=\${offset}&items=\${Math.max(0,itemsOffset-50)}">\${t.previous}</a>\` : ""}\${moreItems ? html\`<a class="btn" href="/?offset=\${offset}&items=\${itemsOffset+50}">\${t.next}</a>\` : ""}</nav>
     </section></main>\`;
 });
 app.post("/borrow", async c => {
@@ -169,7 +174,7 @@ app.get("/returns", async c => {
   return html\`<title>\${t.desk}</title><main class="page"><h1>\${t.desk}</h1><p>\${t.deskIntro}</p>
     \${error ? html\`<p class="notice" data-tone="bad" role="alert">\${error}</p>\` : c.req.query("saved") ? html\`<p class="notice" data-tone="ok">\${t.returnSaved}</p>\` : ""}
     \${data.rows.length ? data.rows.map(row => html\`<section class="section"><h2>\${data.titles.gegenstand?.[String(row.gegenstand)] ?? "—"}</h2>
-      <p>\${t.person}: \${data.people[String(row.person)]?.name ?? t.unknownPerson}</p><p class="muted">\${date(row.von)} – \${date(row.bis)}</p>
+      <p>\${t.loanSentence.replace("{person}", () => data.people[String(row.person)]?.name ?? t.unknownPerson).replace("{period}", period(row.von, row.bis))}</p>
       <form class="row" method="post" action="/returns/\${String(row.id)}"><input type="hidden" name="revision" value="\${String(row.revision)}"><input type="hidden" name="offset" value="\${offset}"><label class="field"><span>\${t.returnedOn}</span><input type="date" name="returned" min="\${String(row.von)}" value="\${c.req.query("returned") ?? ""}" required></label><button class="btn primary">\${t.returnAction}</button></form></section>\`) : html\`<p class="notice" data-tone="info">\${t.noReturns}</p>\`}
     <nav class="row" aria-label="\${t.loanPages}">\${offset > 0 ? html\`<a class="btn" href="/returns?offset=\${Math.max(0,offset-50)}">\${t.previous}</a>\` : ""}\${offset + 50 < data.matching && offset + 50 <= 100000 ? html\`<a class="btn" href="/returns?offset=\${offset+50}">\${t.next}</a>\` : ""}</nav></main>\`;
 });
