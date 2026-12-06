@@ -372,10 +372,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     <Switch
       fallback={
         <>
-          <div class="sq-meta">
-            <span class="sp" />
-            <span class="quiet">{t().limits}</span>
-          </div>
           <div class="sq-empty">
             <span class="sq-big">
               <Icon name="terminal-2" />
@@ -395,7 +391,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                 {t().running({ seconds: seconds(state().since) })}
               </span>
               <span class="sp" />
-              <span class="quiet">{t().limits}</span>
             </div>
             <div class="sq-tbl" aria-hidden="true">
               <table class="sq-skel">
@@ -441,7 +436,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             <div class="sq-meta">
               <span>{t().notRun({ ms: state().ms })}</span>
               <span class="sp" />
-              <span class="quiet">{t().limits}</span>
             </div>
             <div class="sq-err" role="alert">
               <Icon name="alert-circle" />

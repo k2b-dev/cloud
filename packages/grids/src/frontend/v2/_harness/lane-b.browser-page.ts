@@ -114,13 +114,14 @@ export const stop = async () => {
 const page = async (address: string) => {
   if (!setup) throw new Error("start() first");
   // a table's view names the table in the phone's head, as the server's page does (`headTitle="page"`)
-  const view = /\/(ersatzteile|termine|ausleihen|aufgaben|deals)\/view-/.exec(address)?.[1];
+  const view = /\/(ersatzteile|termine|ausleihen|aufgaben|deals|buchungen)\/view-/.exec(address)?.[1];
   const titles: Record<string, string> = {
     ersatzteile: "Ersatzteile",
     termine: "Termine",
     ausleihen: "Ausleihen",
     aufgaben: "Aufgaben",
     deals: "Deals",
+    buchungen: "Buchungen",
   };
   const html = view
     ? await setup.shell.page(address, [{ title: titles[view] ?? view }], "page")

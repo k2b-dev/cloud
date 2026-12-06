@@ -66,6 +66,26 @@ export function codeOwnPath(codeId: string, path: string): string {
   return pathname === base || pathname.startsWith(`${base}/`) ? path : base + path;
 }
 
+/**
+ * A path relative to one Code (a checked route path, or the path hosting matched under `/code/<id>`) as the URL
+ * hosting serves it at. It is appended, never resolved: `/code/import` is a route of this Code. Null when the path is
+ * not a plain Code-relative path (query, fragment, dot segment, encoded separator). Browser addresses that a page
+ * writes use `codeOwnPath` instead.
+ */
+export function codeRouteHref(codeId: string, path: string): string | null {
+  if (!path.startsWith("/") || path.startsWith("//") || /[?#\\\u0000- \u007f]/.test(path)) return null;
+  for (const segment of path.split("/")) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return null;
+    }
+    if (decoded === "." || decoded === ".." || /[\\/\u0000-\u001f\u007f]/.test(decoded)) return null;
+  }
+  return `/code/${encodeURIComponent(codeId)}${path}`;
+}
+
 /** Server-projected links for one immutable version; links do not grant page admission. */
 export const CodePageLinksSchema = z
   .object({

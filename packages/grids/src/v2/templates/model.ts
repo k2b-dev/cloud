@@ -10,6 +10,8 @@ export type ExampleValue =
   | null
   | { record: string }
   | { file: string }
+  /** Local time on day 0 (Monday) to 6 of the creation week. */
+  | { day: number; time: string }
   | Record<string, string | number | boolean | null>[];
 export type TemplateExample = { key: string; table: string; values: Record<string, ExampleValue> };
 /** A declaration, not executable SQL. References name earlier example keys, never guessed row IDs. */

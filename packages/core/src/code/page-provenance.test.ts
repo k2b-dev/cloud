@@ -228,8 +228,23 @@ test("a page delivered with another version answers code_page_changed, but only 
   expect((await routes().post("provenance", { codeId, path: "/receive", version: stale })).status).toBe(404);
 });
 
-test("paths with a query, a fragment or another Code, and malformed input, are refused as bad input", async () => {
-  for (const path of ["/open?x=1", "/open#top", "/code/c_other/", "/a/../open", "/a b"]) {
+test("a path under /code/ is a page of this Code, as hosting matched it", async () => {
+  const withCodePath = async () => ({
+    versionId,
+    manifest: manifest([{ path: "/code/open", public: true }]),
+    owner: lea,
+  });
+  const open = await routes(undefined, withCodePath).post("provenance", { codeId, path: "/code/open", version: current() });
+  expect(open.status).toBe(200);
+  expect(await open.json()).toEqual({ data: { viewer: "visitor", owner: null, automation: null, gives: "nothing", report: null } });
+  // Without such a route it is an unknown page of this Code, not bad input.
+  const unknown = await routes(undefined, withCodePath).post("provenance", { codeId, path: "/code/c_other/", version: current() });
+  expect(unknown.status).toBe(404);
+  expect(await unknown.json()).toEqual({ code: "code_route_not_found" });
+});
+
+test("paths with a query, a fragment or a dot segment, and malformed input, are refused as bad input", async () => {
+  for (const path of ["/open?x=1", "/open#top", "/a/../open", "/../x", "/a b", "//x", "/a%2Fb"]) {
     const response = await routes().post("provenance", { codeId, path, version: current() });
     expect(response.status).toBe(400);
     expect(((await response.json()) as { code: string }).code).toBe("BAD_INPUT");

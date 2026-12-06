@@ -14,6 +14,7 @@ import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
 import { CONFIG_TABS, type ConfigTab } from "../paths";
+import { belowTable } from "../titles";
 import ConfigPending from "./ConfigPending.island";
 import DisplayEditor from "./DisplayEditor.island";
 import DisplayScreen from "./DisplayScreen.island";
@@ -39,7 +40,7 @@ export default ssr<AuthContext>(async (c) => {
   if (known === "darstellung" && fixture && settings && preview) {
     const { t } = v2Messages.resolve([locale]);
     return () => (
-      <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: fixture.name })}>
+      <Layout c={c} fullWidth ui="v2" title={belowTable(WERKSTATT.id, fixture, t.configTitle({ table: fixture.name }))}>
         <DisplayScreen base={WERKSTATT} config={fixture} settings={settings} preview={preview} views={2} />
       </Layout>
     );
@@ -62,7 +63,7 @@ export default ssr<AuthContext>(async (c) => {
   if (display?.ok) {
     const editor = displayEditorProps(display.data, table.data, config, locale);
     return () => (
-      <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
+      <Layout c={c} fullWidth ui="v2" title={belowTable(baseId, config, t.configTitle({ table: config.name }))}>
         <DisplayEditor base={frame} config={config} {...editor} editable={hasPermission(base.data.permission, "admin")} />
       </Layout>
     );
@@ -90,7 +91,7 @@ export default ssr<AuthContext>(async (c) => {
     // the number the next finalised record takes; only a person who may write reads it
     const next = rules.data.rules.finalise ? await nextRecordNumber(baseId, tableId, caller) : undefined;
     return () => (
-      <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: current.name })}>
+      <Layout c={c} fullWidth ui="v2" title={belowTable(baseId, current, t.configTitle({ table: current.name }))}>
         <RulesScreen
           liveCursor={liveCursor}
           base={frame}
@@ -104,7 +105,7 @@ export default ssr<AuthContext>(async (c) => {
     );
   }
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
+    <Layout c={c} fullWidth ui="v2" title={belowTable(baseId, config, t.configTitle({ table: config.name }))}>
       {known === "felder" ? (
         <FieldsScreen liveCursor={liveCursor} base={frame} config={config} field={c.req.query("field") || undefined} />
       ) : (
