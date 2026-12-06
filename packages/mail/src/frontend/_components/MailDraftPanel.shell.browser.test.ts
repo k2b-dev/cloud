@@ -24,8 +24,8 @@ import { draftEditableContentInputSchema, type MailDraft } from "../../contracts
 // Assistant side is the v2 page harness with the props its server renders; the frame is Mail's composer harness with
 // the Mail API answers of MailDraftPanel.browser.test.ts. Set ASSISTANT_SCREENSHOT_DIR=<dir> to keep the pictures.
 
-// Sibling budget (MailDraftPanel.browser.test.ts: ten WebKit runs, max 9.353 s plus one 5 s action); this file loads the
-// whole Assistant page around the same steps.
+// Sibling budget (MailDraftPanel.browser.test.ts: ten WebKit runs, max 9.353 s plus one 5 s action). Measured here
+// before Undo was added: Chromium 4.12/4.13 s, WebKit 6.46/7.75 s (1440/390).
 const roundtripTimeout = 15_000;
 const shots = process.env.ASSISTANT_SCREENSHOT_DIR?.trim();
 const assistant = resolve(import.meta.dir, "../../../../assistant/src/frontend/v2/AssistantV2.browser-harness.tsx");
@@ -491,6 +491,13 @@ for (const [width, height] of [
         expect(sends).toHaveLength(1);
         expect(sends[0]).toMatchObject({ kind: "send", draftId: "Draft1", expectedDraftRevision: 8 });
         await shoot("gesendet");
+        // Undo inside the shell's frame: Mail cancels its scheduled send and the same draft is editable again.
+        const cancel = tab.waitForResponse((response) => response.url().endsWith("/scheduled-sends/Sub001/cancel"));
+        await frame.getByRole("button", { name: "Rückgängig", exact: true }).click();
+        expect((await cancel).ok()).toBe(true);
+        await send.and(frame.locator(":enabled")).waitFor();
+        expect(await frame.getByRole("textbox", { name: "Betreff", exact: true }).inputValue()).toBe(`${title}: Montage und Anfahrt`);
+        expect(sends).toHaveLength(1);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } catch (error) {

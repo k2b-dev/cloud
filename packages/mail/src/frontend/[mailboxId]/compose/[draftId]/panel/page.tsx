@@ -85,6 +85,8 @@ export default ssr<AuthContext>(async (c) => {
     dateConfig: getDateConfig(c),
     canShareAttachments: access.data.permission === "admin",
     canManageMailbox: access.data.permission === "admin",
+    // As the mailbox workspace decides it: saved input opens as a new message only with mailbox-wide write access.
+    canCreateMessage: access.data.scope === "mailbox",
     calendarIntegrationAvailable,
     liveDictation: liveDictation.available,
     contactDirectory: directory,
