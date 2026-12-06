@@ -167,6 +167,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
                 <Canvas label={t().switchBase({ name: props.base.name })}>
                   <div class="gv-switch">
                     <Menu
+                      switches
                       items={[
                         {
                           title: t().bases,

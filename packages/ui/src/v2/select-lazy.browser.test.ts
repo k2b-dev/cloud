@@ -151,6 +151,33 @@ test("a click opens the list, and a choice reaches the caller", async () => {
   });
 });
 
+test("with multiple, the field is one line of the chosen words in the options' order, and the list stays open to pick several", async () => {
+  await withPage(async (page) => {
+    const sentAll = () => page.locator("#form").evaluate((form: HTMLFormElement) => new FormData(form).getAll("pflicht"));
+    expect(await trigger(page, "Pflicht").innerText()).toBe("USt, PDF");
+    expect(await sentAll()).toEqual(["pdf", "ust"]);
+    const before = await trigger(page, "Pflicht").boundingBox();
+    await trigger(page, "Pflicht").click();
+    await page.locator(listbox).waitFor();
+    expect(await page.locator(listbox).getAttribute("aria-multiselectable")).toBe("true");
+    await page.locator(`${listbox} [role="option"]`, { hasText: "Brutto" }).click();
+    await page.locator(`${listbox} [role="option"]`, { hasText: "PDF" }).click();
+    // the list stays open while a person picks; Escape closes it and the focus is back on the field
+    await page.locator(listbox).waitFor({ state: "visible" });
+    expect(await page.evaluate(() => window.__k2Several)).toEqual([
+      ["pdf", "ust", "brutto"],
+      ["ust", "brutto"],
+    ]);
+    await page.keyboard.press("Escape");
+    await page.locator(listbox).waitFor({ state: "hidden" });
+    expect(await focusedOn(page, "Pflicht")).toBe(true);
+    expect(await trigger(page, "Pflicht").innerText()).toBe("USt, Brutto");
+    expect(await sentAll()).toEqual(["ust", "brutto"]);
+    // several words stay one line: the field keeps its height
+    expect((await trigger(page, "Pflicht").boundingBox())?.height).toBe(before?.height);
+  });
+});
+
 // (1) A late load takes no focus back from where the person went, and Escape lets the opening go.
 test("an opening that waits is let go by Tab and by Escape: the late behaviour takes neither the focus nor opens", async () => {
   const chunk = held();
@@ -266,6 +293,20 @@ test("the form's reset puts back the value the select began with, shown and sent
     expect(await sent(page, "farbe")).toBe("rot");
     expect(await trigger(page, "Farbe").innerText()).toBe("Rot");
   });
+});
+
+test("a required select with several values stays valid through the form's reset before anyone opens it", async () => {
+  await withPage(async (page) => {
+    // the single selects carry their name on this input; the one with several values sends its entries instead
+    const holds = page.locator('#form input[data-slot="select-form-input"]:not([name])');
+    const sentAll = () => page.locator("#form").evaluate((form: HTMLFormElement) => new FormData(form).getAll("pflicht"));
+    expect(await live(page, "Pflicht")).toBe(false);
+    expect(await holds.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(true);
+    await page.locator("#form").evaluate((form: HTMLFormElement) => form.reset());
+    expect(await holds.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(true);
+    expect(await trigger(page, "Pflicht").innerText()).toBe("USt, PDF");
+    expect(await sentAll()).toEqual(["pdf", "ust"]);
+  }, held().route);
 });
 
 // (6) A behaviour that cannot load leaves a visible state and no unhandled error; the next press asks again.
