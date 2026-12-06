@@ -1,11 +1,14 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import type { TransactionSQL } from "bun";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
 import type { SourceAccount } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
+import { freeipa } from "../../server/services";
 import { localGroups } from "../accounts";
+import { lockAdmins } from "../accounts/admin-guard";
 import { setAccountAdmin } from "../accounts/admins";
+import { updateProfile } from "../ipa/users";
 import * as settings from "../settings";
 import { accountSource } from ".";
 
@@ -335,6 +338,74 @@ suiteFor("database", "valkey")("account source writes", () => {
     await upsert;
     // No deadlock: the reservation ran after the rename and finds the username changed.
     expect(await reserved).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  });
+
+  test("an owner change holding Core's administrator lock and a snapshot's administrator step do not wait for each other", async () => {
+    await sql`UPDATE auth.sources SET may_set_admin = true WHERE id = 'freeipa'`;
+    const held = latch();
+    const release = latch();
+    // As changeSourceAdminOwner does: Core's administrator lock first, then the source row.
+    const owner = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      held.open();
+      await release.done;
+      await tx`SET LOCAL lock_timeout = '5s'`.simple();
+      await tx`SELECT may_set_admin FROM auth.sources WHERE id = 'freeipa' FOR NO KEY UPDATE`;
+      return "owner";
+    });
+    await held.done;
+    const snapshot = sync({ accounts: [person("e-ada", "ada", { admin: true })] });
+    // The accounts committed; the administrator step queues on Core's administrator lock and holds no source lock.
+    expect(await waitsOn("advisory", "pg_advisory_xact_lock(hashtextextended('core.auth.admins'")).toBe(true);
+    release.open();
+    expect(await owner).toBe("owner");
+    expect(await snapshot).toMatchObject({ ok: true });
+    expect((await sql`SELECT is_admin FROM auth.users WHERE uid = 'ada'`)[0]).toEqual({ is_admin: true });
+  });
+
+  test("a Core write that holds the account takes the fence's source lock without waiting for an owner change", async () => {
+    await sync({ accounts: [person("e-ada", "ada")] });
+    const ada = await account("e-ada");
+    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    const held = latch();
+    const release = latch();
+    // As changeSourceAdminOwner does before it applies the confirmed administrators: the source row, then accounts.
+    const owner = sql.begin(async (tx) => {
+      await tx`SELECT may_set_admin FROM auth.sources WHERE id = 'freeipa' FOR NO KEY UPDATE`;
+      held.open();
+      await release.done;
+      await tx`SELECT 1 FROM auth.users WHERE id = ${ada?.id}::uuid FOR UPDATE`;
+      return "owner";
+    });
+    await held.done;
+    // A Core profile write of an older release: the account row first, then a directory field, which the fence checks.
+    const profile = sql.begin(async (tx) => {
+      await tx`SET LOCAL lock_timeout = '5s'`.simple();
+      await tx`SELECT 1 FROM auth.users WHERE id = ${ada?.id}::uuid FOR UPDATE`;
+      release.open();
+      expect(await waitsOn("Lock", "auth.users WHERE id = ")).toBe(true);
+      await tx`UPDATE auth.users SET display_name = 'From Core' WHERE id = ${ada?.id}::uuid`;
+      return "profile";
+    });
+    expect(await profile).toBe("profile");
+    expect(await owner).toBe("owner");
+    expect(await account("e-ada")).toMatchObject({ display_name: "From Core" });
+  });
+
+  test("Core refuses a profile change of an account an application manages before it calls the directory", async () => {
+    await sync({ accounts: [person("e-ada", "ada")] });
+    const ada = await account("e-ada");
+    const call = spyOn(freeipa.client, "call");
+    try {
+      expect(await updateProfile({ ipaSession: "session", id: ada?.id, data: { displayName: "From Core" } })).toMatchObject({
+        ok: false,
+        status: 409,
+        code: "ACCOUNT_SOURCE_OWNED",
+      });
+      expect(call).not.toHaveBeenCalled();
+    } finally {
+      call.mockRestore();
+    }
   });
 
   test("a group name of another source is taken in both directions", async () => {

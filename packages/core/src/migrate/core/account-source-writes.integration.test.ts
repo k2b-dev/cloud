@@ -8,7 +8,7 @@ databaseSuite()("account source write storage", () => {
     const database = await createMigratedDatabase("account_source_writes");
     const clients = Array.from({ length: 4 }, () => new SQL({ url: database.url, max: 1 }));
     try {
-      await clients[0]!.unsafe(`DROP FUNCTION auth.account_source_handles(), auth.account_source_fence() CASCADE;
+      await clients[0]!.unsafe(`DROP FUNCTION auth.account_source_handles(), auth.account_source_fence(), auth.account_source_switch() CASCADE;
         DROP TABLE auth.handle_reservations, auth.source_id_ranges, auth.source_names;
         ALTER TABLE auth.sources DROP COLUMN app_owned, DROP COLUMN sync_generation, DROP COLUMN final_observed_at;
         ALTER TABLE auth.users DROP COLUMN source_observed_at;`);

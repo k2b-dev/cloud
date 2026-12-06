@@ -4,6 +4,7 @@ import { coreUserEventPublisher } from "../../events/core-user-created";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
+import { ACCOUNT_SOURCE_OWNED, coreMayWriteAccount } from "../account-source/fence";
 import { adminMutation } from "../accounts/admin-guard";
 import { remoteAdminMutation } from "../accounts/admin-remote";
 import { resolveProviderProfile } from "../accounts/base-user";
@@ -593,6 +594,7 @@ export const updateProfile = async (params: {
   const { ipaSession, id } = params;
   const data = { ...params.data };
   return sql.begin(async (tx): Promise<MutationResult<void>> => {
+    if (!(await coreMayWriteAccount(tx, id))) return ACCOUNT_SOURCE_OWNED;
     if (data.mail !== undefined) await lockAccountEmail(tx, data.mail);
     else await tx`LOCK TABLE auth.users IN ROW EXCLUSIVE MODE`;
 

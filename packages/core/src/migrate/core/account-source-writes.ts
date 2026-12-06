@@ -6,17 +6,22 @@ import { withTableLock } from "@k2b/cloud/services/migration-ddl";
  *
  * - Ownership fence: `auth.sources.app_owned` stays false until the switch release. Every write of what a source
  *   owns (its accounts' directory fields, its groups, their memberships and managers, the flat compatibility rows)
- *   locks that source's `auth.sources` row FOR SHARE inside its own transaction. While the source is app-owned, only
- *   a transaction that names it in `cloud.account_source` may write; every other writer, also an older release, fails.
- *   Setting `app_owned` waits for running writers. Core's administrator decisions (`is_admin`, `admin_claim`
- *   and the `cloud:admin` projection) are not source data and stay writable.
+ *   locks that source's `auth.sources` row FOR KEY SHARE inside its own transaction. While the source is app-owned,
+ *   only a transaction that names it in `cloud.account_source` may write; every other writer, also an older release,
+ *   fails. Core's administrator decisions (`is_admin`, `admin_claim` and the `cloud:admin` projection) are not
+ *   source data and stay writable.
+ * - Source row lock modes: writers take FOR KEY SHARE, other changes of the row (`sync_generation`, `may_set_admin`)
+ *   FOR NO KEY UPDATE, which does not conflict with it. Only changing `app_owned` takes FOR UPDATE (a trigger enforces
+ *   it), so the switch waits for running writers, and its transaction changes nothing else. A writer may therefore take
+ *   the source lock late, after rows it already holds: the only lock it can wait for belongs to a switch that holds no
+ *   other lock, so the source row never closes a wait cycle.
  *   `cloud.account_source` and `cloud.account_source_fenced` are cooperative writer markers inside the operator's
  *   trusted database boundary, which every Cloud process shares; they are no authenticated identity.
  * - Handles stay two namespaces (accounts `uid`, groups `name`); existing groups of another source, reservations
  *   and names a source knows bind them. Every handle write, reservation and known-name change takes one advisory
  *   lock, `core.auth.handles`.
- * - Lock order for every writer: the source row, then accounts and groups (also rows a foreign key check locks),
- *   then the handle lock. A trigger takes the handle lock only after the row it writes is locked.
+ * - Lock order: Core's administrator lock (`core.auth.admins`) first, then accounts and groups (also rows a foreign
+ *   key check locks), then the handle lock. A trigger takes the handle lock only after the row it writes is locked.
  */
 export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<void> => {
   // Reads pg_class with the statement's snapshot: to_regclass would use the session's name cache, which an advisory
@@ -104,7 +109,7 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
         FOREACH v_source IN ARRAY coalesce(v_sources, '{}') LOOP
           CONTINUE WHEN v_source IS NULL OR v_source = 'core'
             OR current_setting('cloud.account_source_fenced', true) = v_source;
-          SELECT s.app_owned INTO v_owned FROM auth.sources s WHERE s.id = v_source FOR SHARE;
+          SELECT s.app_owned INTO v_owned FROM auth.sources s WHERE s.id = v_source FOR KEY SHARE;
           IF coalesce(v_owned, false) AND current_setting('cloud.account_source', true) IS DISTINCT FROM v_source THEN
             RAISE EXCEPTION 'An application owns account source %', v_source
               USING ERRCODE = '55000', CONSTRAINT = 'account_source_owned';
@@ -131,6 +136,15 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
         FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence('group_id', 'groups');
       CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE ON auth.ipa_user_effective_groups
         FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence('user_id', 'users');
+
+      -- A plain UPDATE takes FOR NO KEY UPDATE, which running writers' FOR KEY SHARE does not block; the switch waits.
+      CREATE FUNCTION auth.account_source_switch() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        PERFORM 1 FROM auth.sources s WHERE s.id = OLD.id FOR UPDATE;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER account_source_switch BEFORE UPDATE OF app_owned ON auth.sources
+        FOR EACH ROW WHEN (OLD.app_owned IS DISTINCT FROM NEW.app_owned) EXECUTE FUNCTION auth.account_source_switch();
 
       -- Group handles are names: Core stores its own groups' cn as local:<name>. A group of another source holds its
       -- name against Core's own groups and app-owned sources; Core's built-in directory sync keeps its earlier rules.

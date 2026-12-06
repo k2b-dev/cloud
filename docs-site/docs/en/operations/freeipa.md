@@ -313,8 +313,11 @@ of a FreeIPA group; existing groups with the same name stay as they are.
 
 The database enforces the handover. Once the application owns the source,
 every other write of FreeIPA accounts, groups, and memberships fails, also
-from a Core instance of an older release that is still running. The
-handover itself waits until writes that already started have committed.
+from a Core instance of an older release that is still running. Core's own
+profile and account changes for such an account return
+`ACCOUNT_SOURCE_OWNED` before they call FreeIPA, so nothing changes there
+either. The handover itself waits until writes that already started have
+committed.
 
 ## Failure and recovery behavior
 
