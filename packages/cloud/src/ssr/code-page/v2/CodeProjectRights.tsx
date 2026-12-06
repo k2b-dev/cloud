@@ -71,25 +71,30 @@ export function CodeProjectRights(props: {
     const words = props.state.words?.current;
     return words?.versionId === props.state.code.activeVersionId ? words : null;
   };
+  const activeApproval = () =>
+    activeWords()?.mayDo.rights?.items.find((right) => !right.removedIn && right.granted?.version.id === props.state.code.activeVersionId)
+      ?.granted;
   const rights = (): Right[] | null => {
     if (!props.state.code.activeVersionId) return [];
     const rows = activeWords()?.mayDo.rights;
     if (!rows) return null;
     const refused = refusedTarget();
-    return rows.items.map((row) => ({
-      ...row,
-      pageTarget:
-        props.state.targets?.find((item) => item.target.ref.type === row.target?.type && item.target.ref.id === row.target.id)?.target ??
-        null,
-      refused: Boolean(
-        !row.removedIn &&
-          refused?.target &&
-          row.target &&
-          refused.target.ref.type === row.target.type &&
-          refused.target.ref.id === row.target.id &&
-          refused.capability === row.operation,
-      ),
-    }));
+    return rows.items
+      .filter((row) => !row.removedIn)
+      .map((row) => ({
+        ...row,
+        pageTarget:
+          props.state.targets?.find((item) => item.target.ref.type === row.target?.type && item.target.ref.id === row.target.id)?.target ??
+          null,
+        refused: Boolean(
+          !row.removedIn &&
+            refused?.target &&
+            row.target &&
+            refused.target.ref.type === row.target.type &&
+            refused.target.ref.id === row.target.id &&
+            refused.capability === row.operation,
+        ),
+      }));
   };
   const groups = () => {
     const all = rights() ?? [];
@@ -104,7 +109,6 @@ export function CodeProjectRights(props: {
       },
       { title: r().groupForbidden, rights: current.filter((right) => right.policy === "never") },
       { title: r().groupUnknown, rights: unknown },
-      { title: r().groupRemoved, rights: all.filter((right) => right.removedIn) },
     ];
   };
   // A refusal no right of the list carries (a policy, an approval, a target the Code picked at run time) keeps its notice.
@@ -178,6 +182,25 @@ export function CodeProjectRights(props: {
       <section class="cp-sx" aria-labelledby="cp-rx-may">
         <div>
           <h2 id="cp-rx-may">{r().mayTitle}</h2>
+          <Show when={activeWords()}>
+            {(words) => (
+              <p class="cp-lead">
+                {r().mayLead({ version: words().number })}
+                <Show when={activeApproval()}>
+                  {(approval) => (
+                    <>
+                      {" "}
+                      {r().granted({
+                        version: approval().version.number,
+                        when: props.text.day(approval().at),
+                        name: approval().by?.name ?? null,
+                      })}
+                    </>
+                  )}
+                </Show>
+              </p>
+            )}
+          </Show>
         </div>
         <div>
           <Show when={rights()} fallback={<p class="cp-muted">{r().mayUnknown}</p>}>
@@ -413,32 +436,6 @@ function RightRow(props: {
 }): JSX.Element {
   const toast = useToast();
   const v = props.text.v;
-  const provenance = () => {
-    const right = props.right;
-    const parts: { text: string; revoked?: true }[] = [
-      { text: right.introduced ? props.r.introduced({ version: right.introduced.number }) : props.r.historyUnknown },
-    ];
-    if (right.granted)
-      parts.push({
-        text: props.r.granted({
-          when: props.text.day(right.granted.at),
-          name: right.granted.by?.name ?? null,
-          version: right.granted.version.number,
-        }),
-      });
-    if (right.revoked)
-      parts.push({
-        revoked: true,
-        text: props.r.revoked({
-          when: props.text.day(right.revoked.at),
-          name: right.revoked.by?.name ?? null,
-          version: right.revoked.version.number,
-        }),
-      });
-    if (right.removedIn) parts.push({ text: props.r.removed({ version: right.removedIn.number }) });
-    if (right.policy === null) parts.push({ text: props.r.approvalUnknown });
-    return parts;
-  };
   // "Give access" needs the Code account and an app that opens this target's access dialog; else the handle helps.
   const grant = () => {
     const account = props.state.account;
@@ -464,14 +461,20 @@ function RightRow(props: {
     <li class="cp-grant" data-refused={props.right.refused ? "" : undefined}>
       <span class="cp-w">{props.right.title}</span>
       <span class="cp-o">{props.right.targetLabel}</span>
-      <span class="cp-right-history">
-        <For each={provenance()}>{(line) => <span data-tone={line.revoked ? "bad" : undefined}>{line.text}</span>}</For>
+      <span class="cp-right-history" data-tone={props.right.revoked ? "bad" : undefined}>
+        {props.right.revoked
+          ? props.r.revoked({ when: props.text.day(props.right.revoked.at) })
+          : props.right.introduced
+            ? props.r.introduced({ version: props.right.introduced.number })
+            : props.r.historyUnknown}
       </span>
       <Show when={props.right.refused}>
         <span class="cp-s">
-          <span class="cp-state" data-tone="bad">
-            {props.r.accessMissing}
-          </span>
+          <Show when={!props.right.revoked}>
+            <span class="cp-state" data-tone="bad">
+              {props.r.accessMissing}
+            </span>
+          </Show>
           {/* Every refused right offers one way on: the app's access dialog, its managers, the handle, else the run. */}
           <Switch>
             <Match when={grant()}>

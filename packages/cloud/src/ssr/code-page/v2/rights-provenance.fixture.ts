@@ -3,7 +3,7 @@ import { codePageFixture } from "../code-page.fixture";
 import type { CodePageData } from "../data";
 
 /** Fictional evidence from the same immutable version decisions the canonical projection reads. */
-export function codeRightsProvenanceFixture(locale: "de" | "en" = "de"): CodePageData {
+export function codeRightsProvenanceFixture(locale: "de" | "en" = "de", revoked = false): CodePageData {
   const data = codePageFixture("overview", locale);
   if (data.state.kind !== "ready" || !data.state.words?.current?.mayDo.rights) throw new Error("Missing rights fixture");
   const model = data.state.words.current;
@@ -13,6 +13,7 @@ export function codeRightsProvenanceFixture(locale: "de" | "en" = "de"): CodePag
   const rights: CodeReadModelRight[] = model.mayDo.rights!.items.map((right) => ({
     ...right,
     granted,
+    revoked: revoked ? { version: v4, at: "2026-10-29T14:00:00.000Z", by: { name: "Jana Probe" } } : null,
     policy: right.operation === "spaces.task.create" ? "admin" : "automatic",
   }));
   rights.push({

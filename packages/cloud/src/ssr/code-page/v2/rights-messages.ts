@@ -34,6 +34,8 @@ export const codeRightsMessages = i18n.define({
       runsAsAccountLead: "This Code runs as its own service account. It may do only what others give it in Access, by its handle.",
       runsAs: "Runs as",
       mayTitle: "What the Code may do",
+      mayLead: ({ version }: Version) =>
+        `From active version ${version}. Someone must confirm rights marked “With approval” when switching it on.`,
       mayNone: "Nothing. This Code calls no app.",
       mayInactive: "No version is active yet.",
       mayUnknown: "The rights of the active version cannot be read right now.",
@@ -41,15 +43,11 @@ export const codeRightsMessages = i18n.define({
       groupChange: "Change",
       groupUnknown: "Other rights",
       groupForbidden: "Not allowed",
-      groupRemoved: "No longer requested",
-      introduced: ({ version }: Version) => `First declared in version ${version}`,
+      introduced: ({ version }: Version) => `since version ${version}`,
       historyUnknown: "Version history unavailable",
-      approvalUnknown: "Approval requirement unavailable",
       granted: ({ when, name, version }: Version & { when: string; name: string | null }) =>
         `Version ${version} approved ${when}${name ? ` by ${name}` : ""}`,
-      revoked: ({ when, name, version }: Version & { when: string; name: string | null }) =>
-        `Approval for version ${version} revoked ${when}${name ? ` by ${name}` : ""}`,
-      removed: ({ version }: Version) => `No longer requested in version ${version}`,
+      revoked: ({ when }: { when: string }) => `Access revoked on ${when}`,
       accessMissing: "Access missing",
       grantAccess: "Give access",
       copyHandle: "Copy handle",
@@ -98,6 +96,8 @@ export const codeRightsMessages = i18n.define({
       runsAsAccountLead: "Der Code läuft als eigenes Dienstkonto. Es darf nur, was man ihm im Zugriff mit seiner Kennung gibt.",
       runsAs: "Läuft als",
       mayTitle: "Was der Code darf",
+      mayLead: ({ version }: Version) =>
+        `Aus der aktiven Version ${version}. Rechte „Mit Freigabe“ muss jemand beim Einschalten bestätigen.`,
       mayNone: "Nichts. Dieser Code ruft keine App auf.",
       mayInactive: "Es ist noch keine Version aktiv.",
       mayUnknown: "Die Rechte der aktiven Version lassen sich gerade nicht lesen.",
@@ -105,15 +105,11 @@ export const codeRightsMessages = i18n.define({
       groupChange: "Ändern",
       groupUnknown: "Weitere Rechte",
       groupForbidden: "Nicht erlaubt",
-      groupRemoved: "Nicht mehr angefordert",
-      introduced: ({ version }: Version) => `Erstmals in Version ${version}`,
+      introduced: ({ version }: Version) => `seit Version ${version}`,
       historyUnknown: "Versionsherkunft nicht verfügbar",
-      approvalUnknown: "Freigabeanforderung nicht verfügbar",
       granted: ({ when, name, version }: Version & { when: string; name: string | null }) =>
         `Version ${version} freigegeben ${when}${name ? ` von ${name}` : ""}`,
-      revoked: ({ when, name, version }: Version & { when: string; name: string | null }) =>
-        `Freigabe für Version ${version} widerrufen ${when}${name ? ` von ${name}` : ""}`,
-      removed: ({ version }: Version) => `Ab Version ${version} nicht mehr angefordert`,
+      revoked: ({ when }: { when: string }) => `Zugriff entzogen am ${when}`,
       accessMissing: "Zugriff fehlt",
       grantAccess: "Zugriff geben",
       copyHandle: "Kennung kopieren",

@@ -57,7 +57,7 @@ const server = new Hono<Env>()
             return createComponent(Dynamic, {
               component: "div",
               "data-rights-root": "",
-              children: createComponent(CodeProject, { data: codeRightsProvenanceFixture() }),
+              children: createComponent(CodeProject, { data: codeRightsProvenanceFixture("de", c.req.query("revoked") === "1") }),
             });
           },
         }),
@@ -65,7 +65,7 @@ const server = new Hono<Env>()
   );
 
 let browser: Browser;
-let documentHtml: string;
+const documents = new Map<boolean, string>();
 let browserScript: string;
 beforeAll(async () => {
   setSystemTime(new Date("2026-11-14T12:00:00.000Z"));
@@ -82,19 +82,22 @@ beforeAll(async () => {
     return css;
   };
   const stylesheet = `${await styles.outputs[0]!.text()}\n${await inlineFonts(iconPath)}\n${await inlineFonts(fontPath)}`;
-  const response = await server.request("/app/mail/Mb4kd2/code?tab=rights", {
-    headers: { "Accept-Language": "de", Cookie: "theme=light" },
-  });
-  expect(response.status).toBe(200);
-  documentHtml = (await response.text())
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "")
-    .replace(/<link\b[^>]*>/g, "")
-    .replace("</head>", `<style>${stylesheet}</style></head>`);
   const logo = await Bun.file(resolve(import.meta.dir, "../../../../public/logo.svg")).text();
-  documentHtml = documentHtml.replace('src="/branding/logo"', `src="data:image/svg+xml;base64,${Buffer.from(logo).toString("base64")}"`);
-  if (process.env.CODE_RIGHTS_SITE) {
-    mkdirSync(process.env.CODE_RIGHTS_SITE, { recursive: true });
-    await Bun.write(resolve(process.env.CODE_RIGHTS_SITE, "index.html"), documentHtml);
+  for (const revoked of [false, true]) {
+    const response = await server.request(`/app/mail/Mb4kd2/code?tab=rights${revoked ? "&revoked=1" : ""}`, {
+      headers: { "Accept-Language": "de", Cookie: "theme=light" },
+    });
+    expect(response.status).toBe(200);
+    let documentHtml = (await response.text())
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, "")
+      .replace(/<link\b[^>]*>/g, "")
+      .replace("</head>", `<style>${stylesheet}</style></head>`);
+    documentHtml = documentHtml.replace('src="/branding/logo"', `src="data:image/svg+xml;base64,${Buffer.from(logo).toString("base64")}"`);
+    documents.set(revoked, documentHtml);
+    if (process.env.CODE_RIGHTS_SITE) {
+      mkdirSync(process.env.CODE_RIGHTS_SITE, { recursive: true });
+      await Bun.write(resolve(process.env.CODE_RIGHTS_SITE, revoked ? "revoked.html" : "index.html"), documentHtml);
+    }
   }
   const ui = resolve(import.meta.dir, "../../../../../ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -133,50 +136,70 @@ afterAll(async () => {
 });
 
 for (const width of [390, 1440])
-  test(`Rights ${width}: canonical evidence survives the first client render in the real shell`, async () => {
-    const page = await browser.newPage({ viewport: { width, height: 1100 }, reducedMotion: "reduce" });
-    const errors = pageErrors(page);
-    try {
-      await page.route("**/*", (route) => route.fulfill({ status: 503, body: "Fixture: unavailable" }));
-      await page.setContent(documentHtml);
-      await settled(page);
-      expect(await page.locator(".layout-header").count()).toBeGreaterThan(0);
-      expect(await page.locator(".cp-rx").count()).toBe(1);
-      expect(await page.locator(".cp-rx").textContent()).toContain("Erstmals in Version 1");
-      expect(await page.locator(".cp-rx").textContent()).toContain("Jana Probe");
-      const geometry = await page.locator(".cp-rx").evaluate((root) =>
-        [...root.querySelectorAll(".cp-grant")].map((row) => {
-          const box = row.getBoundingClientRect();
-          return { left: box.left, right: box.right, scroll: row.scrollWidth, width: row.clientWidth };
-        }),
-      );
-      for (const row of geometry) {
-        expect(row.left).toBeGreaterThanOrEqual(0);
-        expect(row.right).toBeLessThanOrEqual(width);
-        expect(row.scroll).toBeLessThanOrEqual(row.width + 1);
+  for (const revoked of [false, true])
+    test(`Rights ${width} ${revoked ? "revoked" : "approved"}: canonical evidence survives the first client render in the real shell`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 1100 }, reducedMotion: "reduce" });
+      const errors = pageErrors(page);
+      try {
+        await page.route("**/*", (route) => route.fulfill({ status: 503, body: "Fixture: unavailable" }));
+        await page.setContent(documents.get(revoked)!);
+        await settled(page);
+        expect(await page.locator(".layout-header").count()).toBeGreaterThan(0);
+        expect(await page.locator(".cp-rx").count()).toBe(1);
+        const rightsText = await page.locator(".cp-rx").textContent();
+        expect(rightsText).toContain(revoked ? "Zugriff entzogen am 29.10." : "seit Version 1");
+        expect(rightsText?.match(/Version 4 freigegeben 28.10. von Ben Schulz/g)).toHaveLength(1);
+        expect(rightsText).not.toContain("Nicht mehr angefordert");
+        expect(rightsText).not.toContain("Unterhaltungen verschieben");
+        const metadata = await page.locator(".cp-right-history").evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return { lines: range.getClientRects().length, text: node.textContent, children: node.children.length };
+          }),
+        );
+        expect(metadata).toHaveLength(4);
+        for (const meta of metadata) {
+          expect(meta.lines).toBe(1);
+          expect(meta.children).toBe(0);
+          expect(meta.text).toMatch(revoked ? /^Zugriff entzogen am 29\.10\.$/ : /^seit Version \d+$/);
+        }
+        const geometry = await page.locator(".cp-rx").evaluate((root) =>
+          [...root.querySelectorAll(".cp-grant")].map((row) => {
+            const box = row.getBoundingClientRect();
+            return { left: box.left, right: box.right, scroll: row.scrollWidth, width: row.clientWidth };
+          }),
+        );
+        for (const row of geometry) {
+          expect(row.left).toBeGreaterThanOrEqual(0);
+          expect(row.right).toBeLessThanOrEqual(width);
+          expect(row.scroll).toBeLessThanOrEqual(row.width + 1);
+        }
+        const gaps = await page.locator(".cp-grant:has(.cp-right-history)").evaluateAll((rows) =>
+          rows.map((row) => {
+            const title = row.querySelector(".cp-w")!.getBoundingClientRect();
+            const target = row.querySelector(".cp-o")!.getBoundingClientRect();
+            return target.top - title.bottom;
+          }),
+        );
+        for (const gap of gaps) {
+          expect(gap).toBeGreaterThanOrEqual(-1);
+          expect(gap).toBeLessThanOrEqual(8);
+        }
+        const serverText = await page.locator(".cp-rx").textContent();
+        const dataScript = await page.addScriptTag({
+          type: "application/json",
+          content: JSON.stringify(codeRightsProvenanceFixture("de", revoked)),
+        });
+        await dataScript.evaluate((node) => {
+          if (node instanceof HTMLElement) node.id = "rights-data";
+        });
+        await page.addScriptTag({ type: "module", content: browserScript });
+        await page.waitForSelector("[data-rights-root][data-parity]");
+        expect(await page.locator(".cp-rx").textContent()).toBe(serverText);
+        expect(errors).toEqual([]);
+        expect(await page.locator(".cp-rx").count()).toBe(1);
+      } finally {
+        await page.close();
       }
-      const gaps = await page.locator(".cp-grant:has(.cp-right-history)").evaluateAll((rows) =>
-        rows.map((row) => {
-          const title = row.querySelector(".cp-w")!.getBoundingClientRect();
-          const target = row.querySelector(".cp-o")!.getBoundingClientRect();
-          return target.top - title.bottom;
-        }),
-      );
-      for (const gap of gaps) {
-        expect(gap).toBeGreaterThanOrEqual(-1);
-        expect(gap).toBeLessThanOrEqual(8);
-      }
-      const serverText = await page.locator(".cp-rx").textContent();
-      const dataScript = await page.addScriptTag({ type: "application/json", content: JSON.stringify(codeRightsProvenanceFixture()) });
-      await dataScript.evaluate((node) => {
-        if (node instanceof HTMLElement) node.id = "rights-data";
-      });
-      await page.addScriptTag({ type: "module", content: browserScript });
-      await page.waitForSelector("[data-rights-root][data-parity]");
-      expect(await page.locator(".cp-rx").textContent()).toBe(serverText);
-      expect(errors).toEqual([]);
-      expect(await page.locator(".cp-rx").count()).toBe(1);
-    } finally {
-      await page.close();
-    }
-  }, 15_000);
+    }, 15_000);

@@ -125,17 +125,20 @@ describe("CodeProject rights tab", () => {
     expect(group(missing, "Lesen")).toBeNull();
   });
 
-  test("canonical per-right facts own approval groups, removed declarations, decisions and unknown states", () => {
+  test("current rights keep one provenance line and share one active approval fact", () => {
     const data = codeRightsProvenanceFixture();
     if (data.state.kind !== "ready" || !data.state.words?.current?.mayDo.rights) throw new Error("Missing fixture");
     // Neither operation names nor page-local registry labels choose whether a right needs approval.
     data.state.operationLabels = {};
     const markup = html({ data });
     expect(group(markup, "Mit Freigabe")).toEqual(["Aufgabe erstellen | Spaces · Space Logistik"]);
-    expect(group(markup, "Nicht mehr angefordert")).toEqual(["Unterhaltungen verschieben | Mail · info@moebel-beispiel.de"]);
-    expect(words(markup)).toContain("Version 4 freigegeben 28.10. von Ben Schulz");
-    expect(words(markup)).toContain("Freigabe für Version 3 widerrufen 27.10. von Jana Probe");
-    expect(words(markup)).toContain("Ab Version 4 nicht mehr angefordert");
+    expect(group(markup, "Nicht mehr angefordert")).toBeNull();
+    expect(words(markup)).not.toContain("Unterhaltungen verschieben");
+    expect(words(markup).match(/Version 4 freigegeben 28.10. von Ben Schulz/g)).toHaveLength(1);
+    expect(words(markup)).toContain("Aus der aktiven Version 4. Rechte „Mit Freigabe“ muss jemand beim Einschalten bestätigen.");
+    const meta = [...markup.matchAll(/<span class="cp-right-history"[^>]*>(.*?)<\/span>/g)].map((match) => words(match[1]!));
+    expect(meta).toHaveLength(4);
+    expect(meta.every((text) => /^seit Version \d+$/.test(text))).toBe(true);
     const detailed = data.state.words.current.mayDo.rights;
     detailed.items[0] = {
       ...detailed.items[0]!,
@@ -149,7 +152,6 @@ describe("CodeProject rights tab", () => {
     const unknown = html({ data });
     expect(group(unknown, "Weitere Rechte")).toEqual(["Unterhaltungen lesen | Ziel nicht sichtbar"]);
     expect(words(unknown)).toContain("Versionsherkunft nicht verfügbar");
-    expect(words(unknown)).toContain("Freigabeanforderung nicht verfügbar");
     expect(words(unknown)).toContain("7 weitere");
     detailed.items[0] = { ...detailed.items[0]!, policy: "never" };
     const forbidden = html({ data });
@@ -162,6 +164,16 @@ describe("CodeProject rights tab", () => {
     expect(words(html({ data }))).toContain("Die Rechte der aktiven Version lassen sich gerade nicht lesen.");
   });
 
+  test("revoked approvals replace provenance with one red date and never invent a recovery action", () => {
+    const data = codeRightsProvenanceFixture("de", true);
+    const markup = html({ data });
+    const meta = [...markup.matchAll(/<span class="cp-right-history" data-tone="bad">(.*?)<\/span>/g)].map((match) => words(match[1]!));
+    expect(meta).toEqual(Array(4).fill("Zugriff entzogen am 29.10."));
+    expect(words(markup)).not.toContain("Jana Probe");
+    expect(words(markup)).not.toContain("seit Version");
+    expect(words(markup)).not.toContain("Zugriff geben");
+  });
+
   test("shows runs-as, what the Code may do grouped into reading and changing, who sees it and its secrets", () => {
     const noSecrets = { items: [], more: false, selected: null, notice: null, latest: null };
     const markup = html({ data: rights("overview", { secrets: noSecrets }) });
@@ -170,8 +182,8 @@ describe("CodeProject rights tab", () => {
     expect(text).toContain("Der Code läuft als eigenes Dienstkonto.");
     expect(text).toContain("Dienstkonto Code von info@moebel-beispiel.de");
     expect(text).toContain("Kennung code-7k2q9m4xwt");
-    expect(text).toContain("Erstmals in Version 1");
-    expect(text).not.toContain("Aus der aktiven Version");
+    expect(text).toContain("seit Version 1");
+    expect(text).toContain("Aus der aktiven Version 4.");
     expect(group(markup, "Lesen")).toEqual(["Unterhaltungen lesen | Mail · info@moebel-beispiel.de"]);
     expect(group(markup, "Ändern")).toEqual([
       "Unterhaltungen markieren | Mail · info@moebel-beispiel.de",

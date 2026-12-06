@@ -45,7 +45,7 @@ to this Code. Ordinary Code read permission suffices.
   (approval required), or `never` (forbidden). It is null when the operation or
   policy is unavailable. The UI groups allowed rows under Read, Change and
   With approval; forbidden rows appear under Not allowed. Declarations dropped against the immediately
-  preceding saved version appear separately with `removedIn`; their approval
+  preceding saved version carry `removedIn`; their approval
   evidence belongs to that preceding version. These are source declarations
   and version decisions, not resource sharing history or proof of current
   resource access. An operation reintroduced later keeps its original
@@ -54,7 +54,9 @@ to this Code. Ordinary Code read permission suffices.
   detailed history is unavailable.
   The Rights tab displays the active version's facts. A first version awaiting
   activation does not become active rights; a missing active snapshot stays
-  visibly unavailable.
+  visibly unavailable. Each current right shows one version label or revocation
+  date. The active version's approval is shown once beside the section heading.
+  Removed declarations stay out of the current rights list.
 - `timing` describes schedules, manual runs, pages and event triggers.
 - `changes` compares permissions, triggers, internet destinations, credential
   bindings, pages and database use. Rows contain `kind`, `text` and optional
