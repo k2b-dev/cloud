@@ -1602,8 +1602,10 @@ a.cp-rrow:hover {
   text-decoration-color: var(--k2-n300);
   text-underline-offset: 3px;
 }
+/* The command line takes the suggestions' width, so the whole command needs fewer breaks. */
 .cp-new > p.cp-new-cli {
   margin-top: 18px;
+  max-width: none;
   color: var(--k2-n500);
 }
 .cp-new-cli .cp-mono {
