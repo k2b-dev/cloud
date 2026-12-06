@@ -1652,7 +1652,8 @@ suiteFor(
               inputChunked: false,
               content: null,
               nextCursor: null,
-              calls: [{ ...stored, refusalKind: classification?.refusal_kind }],
+              // Core's call contract (`CodeCallSchema`) always carries when the call began.
+              calls: [{ ...stored, startedAt: now.toISOString(), refusalKind: classification?.refusal_kind }],
             },
           },
         }),
