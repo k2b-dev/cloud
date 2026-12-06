@@ -5,7 +5,7 @@ section: Operations
 order: 1200
 description: Durability, lazy projections and operating limits for shared Mail drafts.
 tags: [mail, collaboration, upgrade, scaling]
-updated: 2026-12-02
+updated: 2026-12-06
 ---
 
 # Mail collaborative drafts
@@ -381,6 +381,10 @@ technical document snapshot and cannot change the outbound content or prevent
 retirement. A definite snapshot rejection during dispatch releases its freeze
 immediately, so a content mismatch returns an editable draft without waiting for
 the lease to expire.
+
+A send command's stored result also records `undoUntil`, the Undo deadline
+Mail set, as an ISO time. The field is additive: results stored before this
+release lack it, and a rollback ignores it.
 
 Changing reply or forward mode replaces document content. Mail checks lifecycle
 authority under document admission, publishes the platform's ordered generation

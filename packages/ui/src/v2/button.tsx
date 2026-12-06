@@ -12,7 +12,9 @@ import {
   Show,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
+import { assistantWord } from "./button-messages";
 import { linkOr } from "./link";
 import type { MarkReason } from "./mark-reason";
 import { Icon } from "./marks";
@@ -46,7 +48,10 @@ type ButtonBase = {
   /**
    * The weight of the action: `primary` filled blue (one per page), `secondary` framed (default), `ghost` without a
    * frame, `text` a quiet text button in a head or at the end of a row, `ai` filled plum for a deed the assistant
-   * does with the person ("Mit Gustav klären"), which is not the page's one primary action and may stand beside it.
+   * does with the person ("Untersuchen" on a failed run), which is not the page's one primary action and may stand
+   * beside it. The plum already says "the assistant", so its words are the verb alone, never the assistant's name
+   * ("Untersuchen", not "Mit Gustav klären"); assistive technology hears "Assistant" as its description, unless
+   * its name already says so.
    * The height comes from the place.
    */
   variant?: "primary" | "secondary" | "ghost" | "text" | "ai";
@@ -225,6 +230,16 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // A disabled button with its reason keeps the focus (`aria-disabled`, not `disabled`), so every way reaches the reason:
   // its description, and a tip on hover, focus and press, loaded by the first such button (the browser's hint until).
   const reason = createMemo(() => (disabled() ? props.reason : undefined));
+  // the assistant's deed shows its verb alone ("Untersuchen"): assistive technology hears whose deed it is, before a
+  // reason, unless its name already says so (a `label` or words with "Assistent" in them), so it is never said twice
+  const locale = useLocale();
+  const whose = () => {
+    if (props.variant !== "ai") return;
+    const word = assistantWord(locale());
+    const name = props.label ?? label();
+    return typeof name === "string" && name.toLocaleLowerCase().includes(word.toLocaleLowerCase()) ? undefined : word;
+  };
+  const description = () => [whose(), reason()].filter(Boolean).join(". ") || undefined;
   const [box, setBox] = createSignal<HTMLElement>();
   // a press before the tip is there opens it at once when it comes, for the reason it saw: a new reason, or none in
   // between (enabled and disabled again, below), takes the question back
@@ -282,7 +297,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
       value={noMemo(() => (props.href ? undefined : props.value))}
       disabled={noMemo(() => (href() || reason() !== undefined ? undefined : disabled()))}
       aria-disabled={(props.href && props.disabled) || busy() || elsewhere() || reason() !== undefined ? "true" : undefined}
-      aria-description={reason()}
+      aria-description={description()}
       // a disabled link with its reason is an anchor without an address, which takes no focus by itself
       role={props.href !== undefined && reason() !== undefined ? "link" : undefined}
       tabindex={props.href !== undefined && reason() !== undefined ? 0 : undefined}

@@ -46,9 +46,8 @@ export default function CategoryPicker(props: Props) {
   const current = () => byValue.get([...chosen.selected()][0] ?? "");
   return (
     <Workspace
-      // the chosen category opens beside the list; its place says so while none is chosen
+      // the chosen category opens beside the list; its place shows "Nichts ausgewählt" while none is chosen
       detail
-      detailEmpty={{ icon: "package", text: "Keine Kategorie gewählt" }}
       head={<Bar start={<Text type="body">Kategorie wählen</Text>} />}
     >
       <Pane.Split>

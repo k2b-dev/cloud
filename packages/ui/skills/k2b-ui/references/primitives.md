@@ -84,10 +84,13 @@ The working surface of an app: one per screen.
   `Mark` in the accent, pass `color: "var(--k2-app-text)"` (the accent's ink
   of the theme).
 - `detail` (`true` or the detail's minimum, default 400) when a detail opens
-  beside the columns; `detailEmpty={{ icon, text }}` stands in its place while
-  none is open, so nothing moves when it opens. Keep the list's `width`.
-  `detailEmpty.hero` stands above its sentence: a picture of the place as a
-  whole, such as a `Heat` with a line that sums it up.
+  beside the columns; while none is open the workspace shows the same
+  placeholder in every app in its place (the `click` sign in a grey circle
+  over "Nichts ausgewählt", in the middle of the column), so nothing moves
+  when it opens. Pass no `detailEmpty` `icon` or `text`; only a column
+  that holds no choice of an entry may, with a comment why. Keep the list's
+  `width`. `detailEmpty.hero` stands above its sentence: a picture of the
+  place as a whole, such as a `Heat` with a line that sums it up.
 - Tablet: where the sidebar at its default does not fit beside every column
   at its minimum, it becomes a drawer with a button at the start of the head.
 - Phone (< 768 px): a standalone workspace with a sidebar shows its menu
@@ -1171,7 +1174,9 @@ screens. Compact buttons keep 28 px.
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
   `text` (quiet, in heads and at row ends), `ai` (filled plum, a deed the
-  assistant does with the person, such as "Mit Gustav klären"; no primary,
+  assistant does with the person, such as "Untersuchen" on a failed run; its
+  words are the verb alone, never the assistant's name, and assistive
+  technology hears "Assistant" as its description; no primary,
   so it may stand beside the page's one); `icon`, `avatar` (an
   `<Avatar {...person} decorative />`, such as the one a thread is assigned
   to; the face comes with `Avatar`, so a page without one loads none of
@@ -1929,6 +1934,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
   its sign with `mark` (`icon`, `color`: a 32 px `Mark` before the title)
   and one quiet line of facts under the title with `meta`
   ("werkstatt.sqlite · 24 MB"); the head grows with them.
+  The dialog sets its own room: its content starts 8 px under the head, so
+  its first part never touches the head's line (which spans the dialog and
+  shows while the content scrolls), and keeps the room of its sides under
+  its last part (20 px, 16 px on the phone); never add padding, margins or a
+  larger font. No words in it stand larger than its title. Write it short:
+  no head, band or notice that only repeats why it is open; a state is a
+  sentence ("Darf ab 16.03.2027 entsorgt werden."), not fields with bare
+  values; nothing a button already shows is written again.
   **Alternatives:** one primary path, chosen by default. When an alternative
   changes which fields are needed (assign, rebook, close with a reason), put
   a `Choice` at the top of the children, before those fields: `name`,
@@ -2078,13 +2091,17 @@ For a button whose only deed is its menu, use `Menu` with words or an
   number and runs the deed on the whole list. Use it in place of
   `StatusRow selection` in a list.
 - The floating bars (`SelectionBar`, `UnsavedBar`, `ActionBar`) share one
-  look: in light the app's colour with an edge a step darker, in dark a
-  light grey. In light their words, count, dot and text buttons are white:
-  the app's colour is darkened until white reads on it at 4.5:1 or more, and
-  a yellow, ochre or brown colour gives way to the neutral dark surface
-  (`--k2-n800`). In dark the ink is the darkest grey. The filled action is
-  the ink with the surface's colour as its words. Each is concentric:
-  its radius is that of the button in its corner plus the room around it.
+  look in every app, light and dark: the page's primary (`--k2-primary`,
+  blue) with an edge a step darker. Their words, count, dot, symbols and text
+  buttons are white (5.17:1 on the blue); a hover and a line on the bar are
+  reckoned from the blue. The filled action is inverted: white with the blue
+  as its words. The app's colour never reaches a bar. The room from the
+  bar's edge to its controls' surface is the same above, below and at both
+  ends (at the start only where a control leads; a count or statement keeps
+  its text edge), and no group at an end adds room of its own toward the
+  outside. Each is concentric: its radius is that of the button in its
+  corner plus that room. `readFloatingBars` of `@k2b/ui/v2/testing` reads
+  both for an app's own bar.
   An app's own floating toolbar (an editor's formatting pill) takes the
   same look with the class `k2-floatbar`: surface, edge, shadow and the
   variables `--k2-bar-bg`, `--k2-bar-ink`, `--k2-bar-quiet` and
@@ -2093,7 +2110,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   the bar; v2 buttons in it are 32 px. Its words take `--k2-bar-ink` in
   full, a hovered control or a track `--k2-bar-hover` (a ground that keeps
   the words' contrast), and a pressed control is filled with the ink, as the
-  filled action. With `k2-floatbar-dock` the bar docks where the app area is
+  filled action. An app whose toolbar is always part of its page (an
+  editor's formatting pill) may add `k2-floatbar-plain`: the page's surface
+  with its line as the edge, the float shadow and the page's words, light and
+  dark; the variables follow and its v2 buttons are the page's own. With
+  `k2-floatbar-dock` the bar docks where the app area is
   narrower than 75rem: the page's surface, words and a line above it, light
   and dark, and the variables follow. Put it last in a `Pane` (a child of
   its column, no position of its own): it sticks 22 px above the column's
@@ -2176,9 +2197,18 @@ status row above it never move.
   waits and cannot be retried there, such as an error page; data to load
   again is `Failed`). With `illustration` (an `Illustration`) in place of
   `icon` and `tone`, it stands in the middle of its place: the picture, a
-  `title` of a few words, the sentence and the way out. `action.floats`
+  `title` of a few words, the sentence and the way out. `fill` for a state
+  that is all its place holds, such as a panel page whose content it
+  replaced: sign, sentence and ways out stand in the middle of the whole
+  free place, in a column of full height. `action.floats`
   marks the way out that `Workspace primary` repeats: on the phone it
   leaves the state, as `Button floats` leaves a head.
+- `Done`: nothing to do, such as open cases that are all cleared: a check
+  in a green circle in the middle of the free place, no words, no way out.
+  `label` is the sentence assistive technology hears ("Nichts zu tun" when
+  not set). After a deed the view goes straight to the next entry, and to
+  `Done` after the last one: never a screen between ("Erledigt – Nächster
+  Fall"). A list empty for another reason, or behind a filter, is `Empty`.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
   `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
@@ -2207,7 +2237,8 @@ status row above it never move.
   `illustration` (`<Illustration name="error" />`) and `title`, it stands
   in the middle of its place like `Empty`.
 - `Illustration`: `name`, one motif of the set: `folder` (an empty folder
-  or collection), `inbox` (nothing new, all read or done), `search`
+  or collection), `inbox` (nothing new, all read; work that is
+  all done is `Done`), `search`
   (nothing found), `error` (could not be loaded), `upload` (a place to drop
   files), `calendar` (no dates), `lock` (no access), `welcome` (the first
   start). 160 × 120 px, drawn at 1:1 and never stretched, in the app's

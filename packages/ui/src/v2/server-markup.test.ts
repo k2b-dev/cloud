@@ -1015,6 +1015,24 @@ test("a button without a reason sends the markup it sent before; a disabled one 
   expect(why).not.toMatch(/ disabled[ >]/);
   for (const part of ['aria-disabled="true"', 'aria-description="Nur eine Admin-Person"', 'title="Nur eine Admin-Person"'])
     expect(why).toContain(part);
+  // the assistant's deed shows its verb alone, and the server already says whose deed it is, before a reason; a name
+  // that already says it is not told twice (English here: the server without a locale speaks English)
+  expect(draw({ variant: "ai", children: "Investigate" })).toContain('aria-description="Assistant"');
+  expect(draw({ variant: "ai", disabled: true, reason: "Only an admin", children: "Investigate" })).toContain(
+    'aria-description="Assistant. Only an admin"',
+  );
+  expect(draw({ variant: "ai", label: "Ask the assistant", children: "Ask" })).not.toContain("aria-description");
+  expect(draw({ variant: "ai", children: "Assistant settings" })).not.toContain("aria-description");
+  const { LocaleProvider } = await import("../intl/locale");
+  const german = renderToString(() =>
+    createComponent(LocaleProvider, {
+      locale: "de",
+      get children() {
+        return createComponent(Button, { variant: "ai", children: "Untersuchen" });
+      },
+    }),
+  );
+  expect(german).toContain('aria-description="Assistent"');
   // a disabled link with a reason is an anchor without an address that still takes the focus
   const link = draw({ disabled: true, href: "/x", reason: "Nur eine Admin-Person", children: "Öffnen" });
   for (const part of ['role="link"', 'tabindex="0"', 'aria-disabled="true"']) expect(link).toContain(part);

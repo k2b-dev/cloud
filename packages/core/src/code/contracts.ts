@@ -79,7 +79,9 @@ export const CODE_TABLES = {
   policyCoverage: "code.policy_coverage",
   policyPauseOutbox: "code.policy_pause_outbox",
 } as const;
-const timestamp = z.iso.datetime();
+// One definition keeps the repeated date-time pattern within the capability-manifest budget, as `CodeOutputAt` does.
+export const CodeTimestampSchema = z.iso.datetime().meta({ id: "CodeTimestamp" });
+const timestamp = CodeTimestampSchema;
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const CodeSchema = z
   .object({

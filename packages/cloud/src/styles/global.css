@@ -173,6 +173,11 @@ samp:not(.font-sans),
 pre:not(.font-sans) {
   font-family: var(--font-mono);
 }
+/* Their parts keep it: the `*` rule above names every element, so a highlighted line or token inside them would take
+   the sans face again. Without weight (`:where`), so any class that names its own face, such as an icon, still wins. */
+:where(code, kbd, samp, pre):where(:not(.font-sans)) :where(:not(.font-sans)) {
+  font-family: inherit;
+}
 
 /* @k2b/ui charts: make the SVG fill its wrapping element.
    The chart core emits `<svg viewBox="0 0 W H">` without `width`/`height`

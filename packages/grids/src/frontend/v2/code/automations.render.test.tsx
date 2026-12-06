@@ -87,6 +87,20 @@ describe("Grids v2 › Automationen on the server", () => {
     expect(words).toMatch(/cld code init (?:'|&#39;)grids\/İstanbul centre(?:'|&#39;)/);
   });
 
+  test.each(["Werkstatt", "WERKSTATT", "werkstatt"])("another visible base named %s makes the command use this base's ID", (name) => {
+    const html = render(() =>
+      createComponent(Automations, {
+        base: WERKSTATT_BASE,
+        bases: [...SWITCHER, { id: "22222222-2222-4222-8222-222222222222", name }],
+        code: werkstattCode({ empty: true }),
+        nav: werkstattBaseCode(false, false),
+      }),
+    );
+    const words = html.replace(/<[^>]*>/g, "");
+    expect(words).toContain(`cld code init grids/${WERKSTATT_BASE.id}`);
+    expect(words).not.toContain("cld code init grids/werkstatt");
+  });
+
   test("a run refused at the base: the head says access is missing, Rights offers Zugriff geben for the base", () => {
     const at = (tab?: string) =>
       render(() =>

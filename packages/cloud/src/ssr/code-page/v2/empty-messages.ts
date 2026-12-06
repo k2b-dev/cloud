@@ -8,6 +8,7 @@ export const codeProjectEmptyMessages = i18n.define({
   messages: {
     en: {
       title: ({ name }: Name) => `No Code for ${name} yet.`,
+      create: "Create",
       createWith: ({ name }: Name) => `Create with ${name}`,
       suggestionsLabel: "Suggestions",
       suggestion: ({ text }: { text: string }) => `“${text}”`,
@@ -21,7 +22,8 @@ export const codeProjectEmptyMessages = i18n.define({
     },
     de: {
       title: ({ name }) => `Noch kein Code für ${name}.`,
-      createWith: ({ name }) => `Mit ${name} anlegen`,
+      create: "Anlegen",
+      createWith: ({ name }) => `Anlegen mit ${name}`,
       suggestionsLabel: "Vorschläge",
       suggestion: ({ text }) => `„${text}“`,
       suggestionCopied: ({ name }) => `Vorschlag kopiert, füg ihn bei ${name} ein`,

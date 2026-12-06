@@ -129,14 +129,14 @@ suite("mail access to assigned conversations", () => {
         await meter.close();
       }
       await sql.begin(async (tx) => {
+        // Prove an indexed path exists for the small fixture without pinning a join strategy or index name.
         await tx`SET LOCAL enable_seqscan=off`;
         const plan = await tx`EXPLAIN SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
           WHERE m.short_id=ANY(${tx.array(ids, "text")}) AND m.deleted_at IS NULL AND EXISTS (
             SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id=ma.access_id
             WHERE ma.mailbox_id=m.id AND a.permission='admin' AND ${mailboxAccessPrincipalCondition(owner.context.accessSubject)}) ORDER BY m.short_id`;
         const text = JSON.stringify(plan);
-        expect(text).toMatch(/mailboxes_(?:short_id|active_created)_idx/);
-        expect(text).toContain("mailbox_access_pkey");
+        expect(text).not.toMatch(/Seq Scan on (?:mail\.)?(?:mailboxes|mailbox_access)\b/);
         console.info("Mail Code owner batch EXPLAIN", text);
       });
       const [mailbox] = await sql<{ id: string }[]>`SELECT id FROM mail.mailboxes WHERE short_id=${ids[0]!}`;

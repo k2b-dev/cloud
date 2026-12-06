@@ -61,6 +61,7 @@ const pointerSamples = (event: PointerEvent) => {
 
 export default function MarkupOverlay(props: MarkupOverlayProps) {
   const locale = useLocale();
+  const active = createMemo(() => props.active);
   const t = () => imageProcessorMessages.resolve([locale()]).t;
   const [draftElements, setDraftElements] = createSignal<MarkupElement[]>([]);
   const [hiddenIds, setHiddenIds] = createSignal<ReadonlySet<string>>(new Set<string>());
@@ -102,7 +103,7 @@ export default function MarkupOverlay(props: MarkupOverlayProps) {
   };
 
   createEffect(() => {
-    if (props.active) return;
+    if (active()) return;
     resetGesture();
   });
   createEffect(() => {
@@ -142,7 +143,7 @@ export default function MarkupOverlay(props: MarkupOverlayProps) {
   };
 
   const beginPointer = (event: PointerEvent) => {
-    if (!props.active || gesture || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return false;
+    if (!active() || gesture || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return false;
     event.preventDefault();
     return true;
   };
@@ -401,18 +402,18 @@ export default function MarkupOverlay(props: MarkupOverlayProps) {
         ref={interactionCanvas}
         class="absolute inset-0 h-full w-full touch-none"
         classList={{
-          "pointer-events-auto cursor-default": props.active && props.tool === "select",
-          "pointer-events-auto cursor-cell": props.active && props.tool === "eraser",
-          "pointer-events-auto cursor-crosshair": props.active && props.tool !== "select" && props.tool !== "eraser",
-          "pointer-events-none": !props.active,
+          "pointer-events-auto cursor-default": active() && props.tool === "select",
+          "pointer-events-auto cursor-cell": active() && props.tool === "eraser",
+          "pointer-events-auto cursor-crosshair": active() && props.tool !== "select" && props.tool !== "eraser",
+          "pointer-events-none": !active(),
         }}
-        aria-label={props.active ? t().markupCanvas : undefined}
+        aria-label={active() ? t().markupCanvas : undefined}
         tabIndex={-1}
         onPointerDown={startGesture}
         onLostPointerCapture={resetGesture}
       />
 
-      <Show when={props.active && props.tool === "select" && selectionBounds()}>
+      <Show when={active() && props.tool === "select" && selectionBounds()}>
         {(bounds) => (
           <div
             class="absolute border border-blue-500 pointer-events-none"

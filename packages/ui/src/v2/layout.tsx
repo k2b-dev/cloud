@@ -260,12 +260,13 @@ export type WorkspaceProps = {
    */
   detail?: true | number;
   /**
-   * What stands in the detail's place while none is open, such as `{ icon: "mail", text: "Keine Nachricht
-   * ausgewählt" }`; "Nothing selected" in the language of the page when not set. Not on the phone, where the list is
-   * the page. `hero` stands above the sentence: a picture of the place as a whole, such as a `Heat` of the mails
-   * received per day with a line that sums it up.
+   * What stands in the detail's place while none is open: the same placeholder in every app, the `click` sign in a
+   * grey circle over "Nichts ausgewählt" ("Nothing selected" in the language of the page), in the middle of the free
+   * place. Leave it out; an app passes no `icon` or `text` of its own unless the place is no choice of an entry (say
+   * why where it does). Not on the phone, where the list is the page. `hero` stands above the sentence: a picture of
+   * the place as a whole, such as a `Heat` of the mails received per day with a line that sums it up.
    */
-  detailEmpty?: { icon: string; text: string; hero?: JSX.Element };
+  detailEmpty?: { icon?: string; text?: string; hero?: JSX.Element };
   /**
    * The page's own accent, a colour from data (such as the colour a place or a team chose), as
    * `pageAccent("#c2410c")` works it out (`#rrggbb` or `#rgb`): a part of its own, so a page without an accent loads
