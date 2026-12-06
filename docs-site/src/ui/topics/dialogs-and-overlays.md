@@ -65,6 +65,8 @@ A toast floats at the bottom as the floating bars do and has their look: the app
 
 News that no element shows as it happens, such as a run that changed its state, is only said: `announce("Lauf 3 ist fertig.")` puts it in the live region that every `Workspace` brings; with several Workspaces the first one shown takes it. The same news twice is said twice, a burst is said as its last news and at least once a second, and said news leaves the region after five seconds. `{ assertive: true }` is for news that cannot wait, such as a run that failed.
 
+Pending news stays with its document. Removing a Workspace during a burst lets another region in that document take the news; closing the document cancels it.
+
 <Props of="ToastOptions" />
 
 The call returns an id; `toast.dismiss(id)` closes just that toast without running its action, also before the Workspace's live parts load; gone or unknown ids do nothing.
