@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,7 @@ import * as drafts from "../service/drafts";
 import * as mailboxes from "../service/mailboxes";
 import * as messages from "../service/messages";
 import * as publicResources from "../service/public-resources";
+import * as scheduledSends from "../service/scheduled-sends";
 import * as senderIdentities from "../service/sender-identities";
 
 const root = mkdtempSync(join(tmpdir(), "mail-compose-page-tests-"));
@@ -289,6 +290,61 @@ test("the provider frame fails closed without leaking a composer, mailbox or dra
   expect(html).not.toContain("MailDraftPanel");
   expect(html).not.toContain("customer@example.test");
   expect(html).not.toContain('id="cloud-panel"');
+});
+
+// A reload in the Undo window or after scheduling renders the same state the panel showed: from the server's send.
+const sentAt = Date.parse("2026-10-11T10:00:00.000Z");
+const submission = "44444444-4444-4444-8444-444444444444";
+for (const [name, delivery, sentence, action] of [
+  [
+    "in the Undo window",
+    { submissionId: submission, scheduledAt: null, undoUntil: new Date(sentAt + 15_000).toISOString(), waiting: true },
+    "The message goes out in 15 s.",
+    "Undo",
+  ],
+  [
+    "scheduled",
+    { submissionId: submission, scheduledAt: "2026-10-11T11:00:00.000Z", undoUntil: "2026-10-11T11:00:00.000Z", waiting: true },
+    "It goes out on",
+    "Change",
+  ],
+  [
+    "on its way",
+    { submissionId: submission, scheduledAt: null, undoUntil: new Date(sentAt - 1).toISOString(), waiting: false },
+    "The message is on its way.",
+    null,
+  ],
+] as const)
+  test(`a sent draft's frame renders its send ${name} on the server, as the panel showed it before the reload`, async () => {
+    setSystemTime(sentAt);
+    try {
+      spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
+      spies.push(spyOn(drafts, "getDraft").mockResolvedValue(ok({ ...draft, state: "scheduled" })));
+      const read = spyOn(scheduledSends, "getDraftDelivery").mockResolvedValue(ok(delivery));
+      spies.push(read);
+      const response = await request("Drf001/panel");
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(read).toHaveBeenCalledWith(expect.objectContaining({ mailboxId, draftId }));
+      expect(html).toMatch(/data-k2-part="Empty"[^>]*data-fill/);
+      expect(html).toContain(sentence);
+      if (action) expect(html).toMatch(new RegExp(`aria-label="${action}"`));
+      else expect(html).not.toMatch(/aria-label="(Undo|Change)"/);
+      // The send's id reaches the page as its public id only.
+      expect(html).not.toContain(submission);
+      expect(html).not.toContain("mail-inline-draft");
+    } finally {
+      setSystemTime();
+    }
+  });
+
+test("a draft still being written loads no send", async () => {
+  spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "mailbox", permission: "write", userId: user.id })));
+  const read = spyOn(scheduledSends, "getDraftDelivery");
+  spies.push(read);
+  const response = await request("Drf001/panel");
+  expect(response.status).toBe(200);
+  expect(read).not.toHaveBeenCalled();
 });
 
 test("the provider frame says a failed draft read in v2's tone of wrong, without the composer", async () => {

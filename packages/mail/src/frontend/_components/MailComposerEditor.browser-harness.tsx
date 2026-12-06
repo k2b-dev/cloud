@@ -17,7 +17,7 @@ import {
 import { openMailUserDraftStorage } from "../../lib/mail-user-draft-storage";
 import MailComposer from "./MailComposer";
 import MailComposerEditor from "./MailComposerEditor";
-import MailDraftPanel from "./MailDraftPanel.island";
+import MailDraftPanel, { type MailDraftPanelDelivery } from "./MailDraftPanel.island";
 import { readMailDraftSeed, storeMailDraftSeed } from "./mail-draft-seed-store";
 
 export type MailComposerEditorHarnessOptions = {
@@ -36,6 +36,8 @@ export type MailComposerHarnessOptions = {
   serverTransport?: boolean;
   serverDraft?: MailDraft;
   panel?: boolean;
+  /** The panel's send as its page loaded it; a sent draft is not edited there. */
+  delivery?: MailDraftPanelDelivery | null;
 };
 
 declare global {
@@ -44,6 +46,8 @@ declare global {
     composerEditorState: () => { source: string; focused: boolean; caret: number };
     setComposerCaret: (position: number) => void;
     mountComposer: (options: MailComposerHarnessOptions) => void;
+    /** Removes the mounted composer, as leaving the page does. */
+    unmountComposer: () => void;
     mountComposerEditor: (options: MailComposerEditorHarnessOptions) => void;
     /** Replaces the preview, as a new compose preview response does. */
     setFormattingWarnings: (warnings: ComposeFormattingWarning[]) => void;
@@ -289,12 +293,14 @@ window.mountComposer = (options) => {
     ? (props: ComponentProps<typeof MailComposer>) => (
         <MailDraftPanel
           {...props}
-          editable
+          editable={!options.delivery}
+          delivery={options.delivery ?? null}
+          now={Date.now()}
           contactDirectory={{ suggest: null, resolve: null, read: null, listWritableBooks: null, create: null }}
         />
       )
     : MailComposer;
-  render(
+  const dispose = render(
     () => (
       <LocaleProvider locale={options.locale}>
         <Show when={options.panel}>
@@ -337,4 +343,5 @@ window.mountComposer = (options) => {
     ),
     host,
   );
+  window.unmountComposer = dispose;
 };

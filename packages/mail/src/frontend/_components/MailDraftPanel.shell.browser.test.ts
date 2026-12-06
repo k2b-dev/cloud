@@ -357,6 +357,7 @@ beforeAll(async () => {
         );
       // Mail's own API, as in MailDraftPanel.browser.test.ts.
       if (path === "/fixture-draft") return Response.json(draft);
+      if (path === "/fixture-delivery") return Response.json(null);
       if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 2, apps: [app], page: { hasMore: false } });
       if (path === "/api/capabilities/v1/queries/mail/draft.read")
         return Response.json({
@@ -390,7 +391,9 @@ beforeAll(async () => {
         if (path.endsWith("/safety-review")) return Response.json({ contentHash: "a".repeat(64), warnings: [] });
         if (path.endsWith("/commands")) {
           sends.push((await request.json()) as Record<string, unknown>);
-          return Response.json({ result: { outboxSubmissionId: "Sub001", conversationId: "Con001" } });
+          return Response.json({
+            result: { outboxSubmissionId: "Sub001", conversationId: "Con001", undoUntil: new Date(Date.now() + 20_000).toISOString() },
+          });
         }
         if (path.endsWith("/scheduled-sends/Sub001/cancel")) return Response.json({ draftId: draft.id });
       }

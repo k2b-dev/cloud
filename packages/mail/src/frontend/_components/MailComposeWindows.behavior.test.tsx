@@ -215,7 +215,7 @@ describe.skipIf(isServer)("Mail draft windows", () => {
     mount();
     m.windows.openDraftWindow("Drf001", { fresh: true });
     await waitFor(() => frames().length === 1);
-    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: null, undoSeconds: 18 });
+    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: null, undoSeconds: 18, undoUntil: "2026-11-13T07:00:18.000Z" });
     hosts.get("Drf001")!.leave("sent");
     await waitFor(() => frames().length === 0);
     // A short title for the outcome, what happens next as the description, Undo while it can still be taken back.
@@ -235,7 +235,12 @@ describe.skipIf(isServer)("Mail draft windows", () => {
     mount();
     m.windows.openDraftWindow("Drf001");
     await waitFor(() => frames().length === 1);
-    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: "2026-11-13T07:00:00.000Z", undoSeconds: 0 });
+    hosts.get("Drf001")!.delivered!({
+      submissionId: "Dlv001",
+      scheduledAt: "2026-11-13T07:00:00.000Z",
+      undoSeconds: 0,
+      undoUntil: "2026-11-13T07:00:00.000Z",
+    });
     hosts.get("Drf001")!.leave("sent");
     await waitFor(() => toastText().includes("Scheduled") && toastText().includes("It goes out on"));
     expect(document.querySelector(".k2b-toast__title")?.textContent).toBe("Scheduled");
@@ -253,7 +258,7 @@ describe.skipIf(isServer)("Mail draft windows", () => {
     mount();
     m.windows.openDraftWindow("Drf001");
     await waitFor(() => frames().length === 1);
-    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: null, undoSeconds: 18 });
+    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: null, undoSeconds: 18, undoUntil: "2026-11-13T07:00:18.000Z" });
     hosts.get("Drf001")!.leave("sent");
     await waitFor(() => Boolean(toastAction("Undo")));
     toastAction("Undo")!.click();
