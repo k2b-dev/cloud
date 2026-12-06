@@ -77,8 +77,8 @@ describe("CodeProject head", () => {
     });
   }
 
-  test("?tab=versions keeps its own layout under Files, so a long history scrolls as a page", () => {
-    // Files (`code`) holds its page still; the versions under it must not inherit that.
+  test("?tab=versions keeps its own layout under Files: its list and the chosen version scroll in themselves", () => {
+    // Files (`code`) is a tree and one file; the versions under it are a list and a detail, as Runs are.
     expect(html({ data: ready({}, { tab: "versions" }) })).toContain('data-tab="versions"');
     expect(html({ data: ready({}, { tab: "code" }) })).toContain('data-tab="code"');
     expect(html({ data: ready({}, { tab: "secrets" }) })).toContain('data-tab="rights"');
@@ -371,18 +371,108 @@ describe("CodeProject overview (code-ueberall v4)", () => {
 });
 
 describe("Files: all versions in the switcher", () => {
+  /** The versions part of the page: from the list to the end. */
+  const versionsPart = (markup: string) => markup.slice(markup.indexOf('class="cp-runs cp-vers"'));
+  /** Each version row's words: number, state word, who and when. */
+  const versionRows = (markup: string) =>
+    [...markup.matchAll(/<a class="cp-vrow"[^>]*>(.*?)<\/a>/g)].map((match) => words(match[1]!).trim());
+
   test("?tab=versions opens all versions under the files' bar, with the way back to the running version's files", () => {
     const markup = html({ data: ready({}, { tab: "versions" }) });
     expect(markup).toContain('class="cp-fileview cp-versions"');
     expect(words(markup.slice(markup.indexOf('class="cp-fbar"')))).toContain("Alle Versionen");
-    // The versions themselves: the same view as before, with approval and switching on.
-    expect(markup).toContain("cloud-code__md");
+    expect(markup).toContain('class="cp-runs cp-vers"');
   });
 
-  test("a reader who follows an old versions link gets the versions without the files' switcher", () => {
+  test("every version is a flat row with its state word; without a chosen version the detail asks for one", () => {
+    const markup = html({ data: codePageFixture("versions-list") });
+    const rows = versionRows(markup);
+    expect(rows.map((row) => row.split(" ").slice(0, 2).join(" "))).toEqual([
+      "Version 5",
+      "Version 4",
+      "Version 3",
+      "Version 2",
+      "Version 1",
+    ]);
+    expect(rows[0]).toContain("Bereit, noch aus");
+    expect(rows[1]).toContain("Eingeschaltet");
+    expect(markup).not.toContain('aria-current="true"');
+    expect(words(versionsPart(markup))).toContain("Wähle eine Version.");
+    expect(markup).not.toContain("data-step=");
+    // No v1 boxes: no islands, no master-detail of the old page.
+    expect(versionsPart(markup)).not.toContain("cloud-code__island");
+    expect(markup).not.toContain("cloud-code__md");
+  });
+
+  test("a waiting version says so under its head with the blue switch-on, and what changes stands as its own section", () => {
+    const markup = html({ data: codePageFixture("versions") });
+    const part = versionsPart(markup);
+    expect(markup).toContain('data-step="version"');
+    expect(part).toMatch(/<a class="cp-vrow"[^>]*aria-current="true"[^>]*>.*?Version 5/);
+    expect(part).toContain('<h2 id="cp-version-title">Version 5</h2>');
+    // Rights' flat approval (one shared part): a sentence and the page's blue primary, no approval box, no plum, no
+    // second difference and no "See changes" that would lead here.
+    expect(part).not.toContain("cloud-approval-slot");
+    expect(part).not.toContain('data-k2b-primary="ai"');
+    expect(part).toMatch(/<div class="cp-vapp"><p>Sie läuft erst, wenn [^<]*\. Bis dahin bleibt Version 4 eingeschaltet\./);
+    expect(part).toMatch(/data-k2b-primary="blue"><button[^>]*>.*?Version 5 einschalten/);
+    expect(words(part)).not.toContain("Änderungen ansehen");
+    expect(part.match(/class="cp-diff"/g)).toHaveLength(1);
+    expect(words(part)).toContain("Was sich an Zugriffen und Auslösern geändert hat");
+    expect(part).toMatch(/<li><span class="cp-pm" data-kind="(add|remove)" aria-hidden="true">[+−]<\/span>/);
+    expect(words(part)).toContain("5 weitere bleiben gleich. Alles ansehen");
+    // One blue primary on the page: the head's "Review approval" steps aside beside the switch.
+    expect(markup.match(/data-k2b-primary="blue"/g)).toHaveLength(1);
+    expect(words(part)).toContain("Was Gustav geändert hat");
+    expect(words(part)).toContain("Beispiele");
+    expect(part).not.toContain("cloud-code__island");
+  });
+
+  test("a version an administrator sent back says why and offers no switch-on, and still lists what changes", () => {
+    const part = versionsPart(html({ data: codePageFixture("versions-changes") }));
+    expect(part).toContain('<div class="cp-vapp">');
+    expect(words(part)).toContain("braucht noch Änderungen");
+    expect(part).not.toContain("einschalten</");
+    expect(words(part)).toContain("Was sich an Zugriffen und Auslösern geändert hat");
+  });
+
+  test("a version that does not wait says what changed as signed rows, the unchanged rest folded into one line", () => {
+    const markup = html({ data: codePageFixture("versions-active") });
+    const part = versionsPart(markup);
+    expect(part).toContain('<h2 id="cp-version-title">Version 4</h2>');
+    expect(part).not.toContain("cp-vapp");
+    expect(words(part)).toContain("Was sich an Zugriffen und Auslösern geändert hat");
+    expect(part).toMatch(/<li><span class="cp-pm" data-kind="(add|remove)" aria-hidden="true">[+−]<\/span>/);
+    expect(part).not.toContain("cloud-code__island");
+  });
+
+  test("the first version lists what it may do without a comparison", () => {
+    const part = versionsPart(html({ data: codePageFixture("versions-first") }));
+    expect(words(part)).toContain("Was sie darf und wann sie läuft");
+    expect(words(part)).toContain("Die erste Version. Es gibt nichts zu vergleichen.");
+    expect(part).toContain('<li><span class="cp-pm" data-kind="same" aria-hidden="true">=</span>');
+    expect(words(part)).not.toContain("Alles ansehen");
+  });
+
+  test("editors read where the code stands (the Files tab, not Code); a long history loads older versions", () => {
+    const editor = words(versionsPart(html({ data: codePageFixture("versions-long") })));
+    expect(editor).toContain("Den Code der eingeschalteten Version zeigt der Tab „Dateien“, nur zum Lesen.");
+    expect(editor).not.toContain("Tab „Code“");
+    expect(editor).toContain("Ältere Versionen laden");
+  });
+
+  test("a reader who follows an old versions link gets the versions without the files' switcher and the pull hint", () => {
     const markup = html({ data: ready({ permission: "reader" }, { tab: "versions" }) });
-    expect(markup).toContain("cloud-code__md");
+    expect(markup).toContain('class="cp-runs cp-vers"');
     expect(markup).not.toContain('class="cp-fbar"');
+    expect(markup).not.toContain('class="cp-vhint"');
+  });
+
+  test("versions that cannot load say so, and a chosen one that cannot load keeps the list", () => {
+    expect(words(html({ data: ready({ versionsFailed: true }, { tab: "versions" }) }))).not.toContain("Version 5");
+    const failed = html({ data: codePageFixture("versions-error") });
+    expect(versionRows(failed).length).toBe(5);
+    expect(failed).toContain('class="cp-empty"');
   });
 });
 

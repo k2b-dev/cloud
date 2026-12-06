@@ -365,8 +365,9 @@ place. On a phone the list stands alone and a chosen run is its own screen.
 Its only way back is the host pane's: a host that shows `CodeProject` in a
 `Pane` passes `codeProjectPane(data, back, locale)` from
 `@k2b/cloud/ssr/code-project` as the pane's `back` and `detail`. It returns
-the host's own `back` everywhere else, and for a chosen run on the runs tab
-"‹ Runs" to the runs with their filters, as a detail page.
+the host's own `back` everywhere else, for a chosen run on the runs tab
+"‹ Runs" to the runs with their filters, and for a version named in the
+address (`?tab=versions&version=<id>`) "‹ All versions", each as a detail page.
 
 ```tsx
 const pane = () => codeProjectPane(data, { label: mailbox.name, href: `/app/mail/${mailbox.id}` }, locale());
@@ -378,7 +379,11 @@ const pane = () => codeProjectPane(data, { label: mailbox.name, href: `/app/mail
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
-shows all versions under the files' switcher, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
+shows all versions under the files' switcher in the frame of the runs: a list
+and the chosen version (the waiting, running or newest one until `&version=<id>`
+names another), each scrolling in itself; on a phone the list stands alone and
+a chosen version is its own screen. A waiting version decides under its head with
+the same flat approval as **Rights**. `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
 with the secrets. The v1 `CodePage` keeps its Versions and Secrets tabs and
 opens `?tab=routes` as the overview and `?tab=rights` as the secrets. The view
 keeps the deeds of `CodePage`: switching on a waiting version, running an
