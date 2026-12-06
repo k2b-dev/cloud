@@ -596,19 +596,18 @@ test("invalid and mixed short init addresses never contact Cloud", async () => {
   }
 });
 
-test("short init preserves a lookup failure without creating Code", async () => {
-  const run = context(["init", "example/Invoices"], {}, "json", () =>
-    Response.json(
-      {
-        version: 1,
-        error: { code: "BAD_INPUT", message: "Ambiguous: Invoices (example.box, box_1234)", details: null },
-      },
-      { status: 400 },
-    ),
-  );
+test.each(["text", "json", "jsonl"] as const)("same-name Grids init lists both ID commands without creating Code (%s)", async (output) => {
+  const message = [
+    "Die Code-Kurzadresse ist mehrdeutig. Wähle eine passende ID:",
+    '"Werkstatt" (grids.v2_base, 11111111-1111-4111-8111-111111111111): cld code init grids/11111111-1111-4111-8111-111111111111',
+    '"Werkstatt" (grids.v2_base, 22222222-2222-4222-8222-222222222222): cld code init grids/22222222-2222-4222-8222-222222222222',
+  ].join("\n");
+  const failure = { version: 1, error: { code: "BAD_INPUT", message, details: null } };
+  const run = context(["init", "grids/werkstatt"], {}, output, () => Response.json(failure, { status: 400 }));
   expect(await code.run(run.ctx)).toBe(1);
-  expect(run.requests).toHaveLength(1);
-  expect(run.printed).toMatchObject([{ error: { code: "BAD_INPUT" } }]);
+  expect(run.requests).toEqual([{ path: "/api/code/authoring/ownerResolve", input: { appId: "grids", reference: "werkstatt" } }]);
+  if (output === "text") expect(run.errors).toEqual([message]);
+  else expect(run.printed).toEqual([failure]);
 });
 
 test("init reports the created Code config when a local checkout fails after the response", async () => {

@@ -30,6 +30,11 @@ export default function Automations(props: AutomationsProps) {
   const locale = useLocale();
   const t = () => codeMessages.resolve([locale()]).t;
   const label = () => t().codeOf({ base: props.base.name });
+  const ownerReference = () => {
+    const duplicate = props.bases.some((base) => base.id !== props.base.id && base.name.toLowerCase() === props.base.name.toLowerCase());
+    // Keep Unicode spelling: JavaScript and database case mappings can differ.
+    return `grids/${duplicate ? props.base.id : props.base.name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`;
+  };
   const access: CodeProjectAccess = {
     types: ["grids.v2_base"],
     open: ({ target, operation, account }) =>
@@ -55,8 +60,7 @@ export default function Automations(props: AutomationsProps) {
             empty={{
               text: t().emptyText,
               suggestions: [t().suggestion1, t().suggestion2, t().suggestion3],
-              // Keep Unicode spelling: JavaScript and database case mappings can differ.
-              ownerReference: `grids/${props.base.name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`,
+              ownerReference: ownerReference(),
             }}
           />
         </Canvas>

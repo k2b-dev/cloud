@@ -46,6 +46,9 @@ import TrashScreen from "./trash/TrashScreen";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const params = new URLSearchParams(location.search);
+const automationBases = params.has("duplicate-base")
+  ? [...SWITCHER, { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name: "WERKSTATT" }]
+  : SWITCHER;
 // what the server page reads from its query, as it reads it
 const query = Object.fromEntries(params);
 const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
@@ -104,7 +107,7 @@ const dispose = render(
         // may not see it, `?as=read` a reader, `?dot` a Code that needs someone (a refused run needs someone too); `?tab=` opens a tab
         <Automations
           base={base}
-          bases={SWITCHER}
+          bases={automationBases}
           code={werkstattCode({
             empty: params.get("s") === "leer",
             hidden: params.get("s") === "ohnezugriff",

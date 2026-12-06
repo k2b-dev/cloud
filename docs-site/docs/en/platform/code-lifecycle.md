@@ -140,7 +140,8 @@ Core resolves through this manifest binding with the original request
 authority. It accepts exactly one candidate only when `hasMore` is false;
 duplicate, foreign or undeclared references fail closed. An incomplete answer
 without candidates is a provider failure. Ambiguity lists
-authorized titles, types and IDs so the caller can use the explicit flags.
+authorized titles, types and IDs with `cld code init <app>/<id>` commands;
+the caller can also use the explicit owner flags.
 Lookup itself creates nothing. The existing creation service still checks
 live owner administration and the one-Code-per-resource rule.
 
