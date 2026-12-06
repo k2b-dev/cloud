@@ -280,9 +280,10 @@ people list, use labels for ordering, with identifiers breaking ties. Inherited
 membership explanations also show the direct groups' display names. If two direct
 groups in the same explanation have the same displayed name, each includes its
 identifier in parentheses, such as `Office (office-east)` and `Office (office-west)`.
-The person record's `via` entries retain `{ name, label }`. Format each with
-`groupDisplayName()` in the reader's locale before comparing displayed names
-with a locale-aware comparison and adding identifier hints. This preserves
+The person record's `via` entries are direct group names (`string[]`), not labels
+or formatted display text. Look up each name in the record's `groups` to get its
+label, then apply `groupDisplayName()` in the reader's locale. Compare the displayed
+names with a locale-aware comparison before adding identifier hints. This preserves
 explicit labels and the locale's formatting of legacy groups without labels.
 
 ## Create and prepare POSIX groups

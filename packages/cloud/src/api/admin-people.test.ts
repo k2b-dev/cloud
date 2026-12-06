@@ -37,7 +37,7 @@ const routes = () => {
   return { user, mails, send };
 };
 
-test("the person API and OpenAPI retain group identity and labels for locale-aware via rendering", async () => {
+test("the person API and OpenAPI keep via as direct group names, with labels in groups", async () => {
   const record: PersonRecord = {
     id: person,
     kind: "person",
@@ -55,15 +55,22 @@ test("the person API and OpenAPI retain group identity and labels for locale-awa
     sn: "Petersen",
     createdAt: "2026-12-01T09:00:00.000Z",
     lockedAt: null,
-    groups: [],
+    groups: [
+      { id: "44444444-4444-4444-8444-444444444445", name: "buchhaltung", label: null, description: null, source: "core", manages: false },
+      {
+        id: "44444444-4444-4444-8444-444444444446",
+        name: "accounting-east",
+        label: "Buchhaltung",
+        description: null,
+        source: "core",
+        manages: false,
+      },
+    ],
     inherited: [
       {
         id: group,
         name: "all-teams",
-        via: [
-          { name: "buchhaltung", label: null },
-          { name: "accounting-east", label: "Buchhaltung" },
-        ],
+        via: ["buchhaltung", "accounting-east"],
       },
     ],
     passkeys: { count: 0, lastUsedAt: null },
@@ -90,7 +97,7 @@ test("the person API and OpenAPI retain group identity and labels for locale-awa
                             properties: {
                               via: {
                                 type: "array",
-                                items: { type: "object", properties: { name: { type: "string" }, label: expect.anything() } },
+                                items: { type: "string" },
                               },
                             },
                           },

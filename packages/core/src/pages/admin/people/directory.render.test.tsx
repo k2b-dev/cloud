@@ -99,15 +99,16 @@ test("Personen: figures, groups and rows stand in the first HTML; the address as
 test("Personen: inherited group hints preserve exact labels and identifiers in the first German HTML", async () => {
   const record = {
     ...milan.record!,
+    groups: [
+      { ...milan.record!.groups[0]!, name: "stock-team", label: "aaa Team" },
+      { ...milan.record!.groups[1]!, name: "store-team", label: "aaa Team" },
+      { ...milan.record!.groups[0]!, id: "0193f2a4-71c8-7000-9000-000000000852", name: "office", label: "kleines Büro" },
+    ],
     inherited: [
       {
         id: "0193f2a4-71c8-7000-9000-000000000850",
         name: "all-teams",
-        via: [
-          { name: "stock-team", label: "aaa Team" },
-          { name: "store-team", label: "aaa Team" },
-          { name: "office", label: "kleines Büro" },
-        ],
+        via: ["stock-team", "store-team", "office"],
       },
     ],
   } satisfies PersonRecord;
@@ -124,10 +125,13 @@ test.each([
   const other = { name: "accounting-east", label: "Buchhaltung" };
   const record = {
     ...milan.record!,
-    groups: [{ id: "0193f2a4-71c8-7000-9000-000000000852", ...accounting, description: null, source: "core", manages: false }],
+    groups: [
+      { id: "0193f2a4-71c8-7000-9000-000000000852", ...accounting, description: null, source: "core", manages: false },
+      { id: "0193f2a4-71c8-7000-9000-000000000853", ...other, description: null, source: "core", manages: false },
+    ],
     inherited: [
-      { id: "0193f2a4-71c8-7000-9000-000000000850", name: "all-teams", via: [accounting, other] },
-      { id: "0193f2a4-71c8-7000-9000-000000000851", name: "only-accounting", via: [accounting] },
+      { id: "0193f2a4-71c8-7000-9000-000000000850", name: "all-teams", via: [accounting.name, other.name] },
+      { id: "0193f2a4-71c8-7000-9000-000000000851", name: "only-accounting", via: [accounting.name] },
     ],
   } satisfies PersonRecord;
   const { status, text } = await get(`/admin/people/${record.id}`, user, record, scenario.locale);

@@ -26,8 +26,8 @@ export const PersonRecordSchema = PeopleEntrySchema.omit({ group: true, groupCou
       id: z.string(),
       name: z.string(),
       label: z.string().nullish(),
-      /** Direct groups leading here. Resolve display names and collisions in the reader's locale. */
-      via: z.array(z.object({ name: z.string(), label: z.string().nullish() })),
+      /** Names of the direct groups leading here; labels are in `groups`. */
+      via: z.array(z.string()),
     }),
   ),
   passkeys: z.object({ count: z.number().int().nonnegative(), lastUsedAt: z.string().nullable() }),

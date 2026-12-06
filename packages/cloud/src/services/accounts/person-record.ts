@@ -39,8 +39,7 @@ export const loadPersonRecord = async (id: string, now: Date = new Date()): Prom
       (SELECT COALESCE(json_agg(json_build_object('id', i.id, 'name', i.name, 'label', i.label, 'via', i.via)
         ORDER BY COALESCE(NULLIF(i.label, ''), i.name), i.name), '[]'::json) FROM (
         SELECT g.id, g.name, g.label,
-          json_agg(json_build_object('name', v.name, 'label', v.label)
-            ORDER BY COALESCE(NULLIF(v.label, ''), v.name), v.name) AS via
+          json_agg(v.name ORDER BY COALESCE(NULLIF(v.label, ''), v.name), v.name) AS via
         FROM above a JOIN auth.groups g ON g.id = a.group_id JOIN auth.groups v ON v.id = a.via
         WHERE a.group_id NOT IN (SELECT id FROM direct)
         GROUP BY g.id, g.name

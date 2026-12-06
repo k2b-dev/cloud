@@ -3,7 +3,7 @@ import { groupDisplayName } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Button, Canvas, DangerZone, Dialog, Failed, Icon, Menu, Notice, Pane, RecordHead, type RecordNote, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { AddEntriesDialog, addEntry, removeEntry, searchEntries } from "../groups/group-deeds";
 import { GroupSign } from "../groups/groups.port";
 import { groupsMessages } from "../groups/messages";
@@ -284,8 +284,9 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
   const t = () => peopleMessages.resolve([locale()]).t;
   const count = () => props.record.groups.length + props.record.inherited.length;
   const me = () => ({ type: props.record.kind === "agent" ? ("service_account" as const) : ("user" as const), id: props.record.id });
+  const directGroups = createMemo(() => new Map(props.record.groups.map((group) => [group.name, group])));
   const viaNames = (via: PersonRecord["inherited"][number]["via"]) => {
-    const shown = via.map((group) => ({ name: group.name, label: groupDisplayName(group, locale()) }));
+    const shown = via.map((name) => ({ name, label: groupDisplayName(directGroups().get(name) ?? name, locale()) }));
     const collator = new Intl.Collator(locale(), { sensitivity: "variant" });
     const ordered = [...shown].sort((a, b) => collator.compare(a.label, b.label));
     const repeated = new Set<string>();

@@ -75,22 +75,14 @@ suite("one person of Administration › Sign-in (integration)", () => {
             id: house,
             name: `house-${tag}`,
             label: "kleines Büro",
-            via: [
-              { name: `stock-${tag}`, label: "aaa Team" },
-              { name: `store-${tag}`, label: "aaa Team" },
-              { name: `shop-${tag}`, label: "kleines Büro" },
-            ],
+            via: [`stock-${tag}`, `store-${tag}`, `shop-${tag}`],
           },
-          { id: storeOnly, name: `store-only-${tag}`, via: [{ name: `store-${tag}`, label: "aaa Team" }] },
+          { id: storeOnly, name: `store-only-${tag}`, via: [`store-${tag}`] },
           {
             id: all,
             name: `all-${tag}`,
             label: "zzz Team",
-            via: [
-              { name: `stock-${tag}`, label: "aaa Team" },
-              { name: `store-${tag}`, label: "aaa Team" },
-              { name: `shop-${tag}`, label: "kleines Büro" },
-            ],
+            via: [`stock-${tag}`, `store-${tag}`, `shop-${tag}`],
           },
         ],
       });
@@ -101,8 +93,8 @@ suite("one person of Administration › Sign-in (integration)", () => {
         passkeys: { count: 0, lastUsedAt: null },
         groups: [{ id: shop }],
         inherited: [
-          { id: house, via: [{ name: `shop-${tag}`, label: "kleines Büro" }] },
-          { id: all, via: [{ name: `shop-${tag}`, label: "kleines Büro" }] },
+          { id: house, via: [`shop-${tag}`] },
+          { id: all, via: [`shop-${tag}`] },
         ],
       });
       // a person's own keys are no account of the list, and nobody else reads a record
