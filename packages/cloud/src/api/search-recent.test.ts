@@ -256,6 +256,28 @@ test("an app with search lookups describes all of its references in one call, as
   });
 });
 
+test("lookup apps without per-row tags keep their Query's first tag on recent rows", async () => {
+  const { store } = fixture();
+  const view: CloudResourceView = {
+    ref: { type: "demo.item", id: "legacy" },
+    title: "Legacy lookup item",
+    links: [{ rel: "open", href: "/app/demo/legacy" }],
+  };
+  await store.remember(person.id, view.ref);
+  const api = createSearchRecentRoutes(
+    {
+      authenticate: signedIn,
+      store,
+      getCapability: async () => demoApp(true),
+      dispatch: async () => Response.json({ data: [view] }),
+    },
+    1_000,
+  );
+  expect(await (await api.request("/search/recent")).json()).toMatchObject({
+    items: [{ ref: view.ref, title: view.title, tag: "lookup" }],
+  });
+});
+
 test("the list asks at most the shown number of readers", async () => {
   const { reads, store, routes } = fixture();
   for (let index = 0; index < 20; index++) await store.remember(person.id, { type: "demo.item", id: `i${index}` });

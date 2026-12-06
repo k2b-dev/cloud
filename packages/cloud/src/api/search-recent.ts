@@ -70,9 +70,10 @@ const appRows = async (
     if (!response?.ok) return [];
     const body = await readBoundedJson(response, CAPABILITY_MAX_RESULT_BYTES, caller.signal);
     const result = body.ok ? LookupResultSchema.safeParse(body.data) : undefined;
+    const tag = lookup.universalSearch?.tags[0]?.tag.toLowerCase();
     // only what was asked: an app cannot add rows to the person's history
     return (result?.success ? result.data.data : []).flatMap((view) => {
-      const item = asked.has(refKey(view.ref)) ? searchItemFromView(context, view) : undefined;
+      const item = asked.has(refKey(view.ref)) ? searchItemFromView(context, view, tag) : undefined;
       return item ? [item] : [];
     });
   }
