@@ -243,6 +243,8 @@ export { railShortcuts } from "./rail-shortcuts";
 
 export type { WebVitalsOverview, WebVitalsQuery, WebVitalMetric, WebVitalName } from "./logging/web-vitals";
 
+/** Write side of an account source; the calling application declares "accounts:source". */
+export { accountSource } from "./account-source";
 export { mail } from "./outgoing-mail";
 export type {
   MailContent,
