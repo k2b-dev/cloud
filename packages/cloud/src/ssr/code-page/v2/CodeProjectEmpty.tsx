@@ -110,12 +110,12 @@ export function CodeProjectEmpty(props: {
             </ul>
           )}
         </Show>
-        {/* k2b gap: `cld code init` takes no short owner reference yet, so the page shows the command's start and
-            copies all of it (title, owner type and ID) instead of printing a raw ID. */}
+        {/* k2b gap: `cld code init` takes no short owner reference yet (mockup: `cld code init grids/werkstatt`), so the
+            sentence shows the whole command with title, owner type and ID; it wraps where the line ends. */}
         <Show when={props.data.canManageOwner && command()}>
           {(line) => (
             <p class="cp-new-cli">
-              {e().writeYourself} <span class="cp-mono">cld code init …</span>
+              {e().writeYourself} <span class="cp-mono">{line()}</span>
               <span class="k2-ui cp-new-copy">
                 <Button variant="ghost" icon="copy" label={e().copyCommand} onClick={() => void copy(line())} />
               </span>{" "}

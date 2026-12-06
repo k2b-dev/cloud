@@ -125,13 +125,15 @@ describe("Grids v2 › Automationen", () => {
         await suggestions.first().click();
         await tab.waitForFunction(() => (window as unknown as { asked: string[] }).asked.length === 1);
         expect(await tab.evaluate(() => (window as unknown as { asked: string[] }).asked)).toEqual(["assistant"]);
-        // the sentence shows the command's start, no raw ID; the copy button copies all of it
-        expect(await tab.getByText(WERKSTATT_BASE.id, { exact: false }).count()).toBe(0);
+        // the sentence shows the whole command, wrapped inside the pane; the copy button copies exactly that line
+        const line = `cld code init --title 'Code von Werkstatt' --owner-type 'grids.v2_base' --owner-id '${WERKSTATT_BASE.id}'`;
+        const shown = tab.locator(".cp-new-cli .cp-mono");
+        expect(await shown.innerText()).toBe(line);
+        const within = (el: Element) => el.getBoundingClientRect().right <= (el.closest(".cp-new")?.getBoundingClientRect().right ?? 0);
+        expect(await shown.evaluate(within)).toBe(true);
         await tab.getByRole("button", { name: "Ganzen Befehl kopieren" }).click();
         await tab.waitForFunction(() => (window as unknown as { copied: string[] }).copied.length === 2);
-        expect(await tab.evaluate(() => (window as unknown as { copied: string[] }).copied[1])).toBe(
-          `cld code init --title 'Code von Werkstatt' --owner-type 'grids.v2_base' --owner-id '${WERKSTATT_BASE.id}'`,
-        );
+        expect(await tab.evaluate(() => (window as unknown as { copied: string[] }).copied[1])).toBe(line);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

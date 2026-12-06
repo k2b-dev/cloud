@@ -240,12 +240,11 @@ describe("the app's words before the owner has Code (mockup v4 emptyPage)", () =
     expect(own).toContain("„Sortiere Rechnungen“");
     expect(own).toContain("„Antworte auf Anfragen“");
     expect(own).toContain("Mit Gustav anlegen");
-    // The sentence names the command's start; its copy button copies all of it (the Grids browser test reads the copy).
-    expect(own).toContain("Lieber selbst schreiben? cld code init … legt einen Ordner mit Beispiel an.");
-    expect(own).not.toContain("--owner-id");
-    const markup = html({ data: codePageFixture("empty"), empty });
-    expect(markup).not.toContain("--owner-id");
-    expect(markup).toContain('aria-label="Ganzen Befehl kopieren"');
+    // The sentence shows the whole command; its copy button copies it (the Grids browser test reads the copy).
+    expect(own).toMatch(
+      /Lieber selbst schreiben\? cld code init --title '[^']+' --owner-type 'mail\.mailbox' --owner-id 'Mb4kd2' legt einen Ordner mit Beispiel an\./,
+    );
+    expect(html({ data: codePageFixture("empty"), empty })).toContain('aria-label="Ganzen Befehl kopieren"');
     // who may not manage the owner reads the title and the sentence only
     const other = words(html({ data: { ...codePageFixture("empty"), canManageOwner: false }, empty }));
     expect(other).toContain("Mit Code bekommt das Postfach eigene Regeln.");

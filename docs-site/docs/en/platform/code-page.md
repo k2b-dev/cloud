@@ -380,9 +380,9 @@ two sentences what Code brings this kind of resource; its optional
 `suggestions` are requests in the application's words. The page adds the title
 ("No Code for Inventory yet."), the button that opens the editing panel and,
 for people who may manage the owner, the suggestions and the `cld code init`
-command that creates the Code with an example. The sentence shows the start of
-the command; its copy button copies all of it, with the title, owner type and
-owner ID. A click on a suggestion copies it and opens the panel; the panel
+command that creates the Code with an example. The sentence shows the whole
+command, with the title, owner type and owner ID, and its copy button copies
+it. A click on a suggestion copies it and opens the panel; the panel
 cannot yet receive the request itself. Without `empty` the page shows the
 title, the button and the command.
 

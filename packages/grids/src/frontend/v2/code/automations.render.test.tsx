@@ -52,8 +52,9 @@ describe("Grids v2 › Automationen on the server", () => {
     expect(html).toContain("Noch kein Code für Werkstatt.");
     expect(html).toContain("Mit Code bekommt die Base eigene Seiten");
     expect(html.match(/<li><button type="button"/g)?.length).toBe(3);
-    expect(html).toContain("cld code init …");
-    expect(html).not.toContain("--owner-id");
+    // the whole command stands in the sentence (quotes may be escaped in markup)
+    const command = html.match(/cld code init --title .*? --owner-id (?:'|&#39;)([^'&]+)(?:'|&#39;)/);
+    expect(command?.[1]).toBe(WERKSTATT_BASE.id);
   });
 
   test("a run refused at the base: the head says access is missing, Rights offers Zugriff geben for the base", () => {
