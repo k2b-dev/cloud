@@ -211,8 +211,10 @@ const test = async (value: string, context: StorageBucketAuditContext, signal?: 
     code = error.code;
     message = "Storage configuration is incomplete or unreadable.";
   }
+  signal?.throwIfAborted();
   await locked(async (tx) => {
     if (id !== DEFAULT_STORAGE_BUCKET_ID) connected(await rowFor(tx, id));
+    signal?.throwIfAborted();
     await tx`INSERT INTO platform.storage_bucket_checks(bucket_id, signature, ok, step, code, message, checked_at)
       VALUES (${id}, ${persistedSignature(signature)}, ${ok}, ${step}, ${code}, ${message}, now()) ON CONFLICT (bucket_id) DO UPDATE
       SET signature = EXCLUDED.signature, ok = EXCLUDED.ok, step = EXCLUDED.step, code = EXCLUDED.code, message = EXCLUDED.message, checked_at = EXCLUDED.checked_at`;

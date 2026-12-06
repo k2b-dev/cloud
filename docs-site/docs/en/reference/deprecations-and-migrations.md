@@ -10,6 +10,12 @@ updated: 2026-12-05
 
 # Deprecations and migrations
 
+## Storage connection tests require bucket listing
+
+Operator note: the connection test now also requires `s3:ListBucket`; before
+upgrading, grant it alongside the object Put/Get/Delete rights described in
+[Object store operations](/en/docs/operations/object-store).
+
 ## Code page tabs: Versions and Secrets move into Files and Rights
 
 The UI v2 Code page (`CodeProject`) shows the tabs Overview, Runs, Routes,

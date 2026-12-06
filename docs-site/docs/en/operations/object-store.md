@@ -63,6 +63,9 @@ connection to check. Provider messages, keys and signed URLs are never stored
 in the check. Correct the settings, then test again. If cleanup fails, remove
 leftover test objects after repair.
 
+Grant the key `s3:ListBucket` on the bucket and `s3:PutObject`, `s3:GetObject`
+and `s3:DeleteObject` on its objects so the connection test can complete.
+
 **Used by** names the applications sharing each storage package; packages whose
 applications are unavailable keep their package name. Reading this list stops
 when the request is cancelled or reaches Cloud's ten-second request budget.
