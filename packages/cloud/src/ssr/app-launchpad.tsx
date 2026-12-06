@@ -1,5 +1,5 @@
 import { IconButton, useLocale } from "@k2b/ui";
-import { createEffect } from "solid-js";
+import { createEffect, createMemo } from "solid-js";
 import { importOnDemand } from "../browser/reload";
 import type { AppLaunchpadApp, AppLaunchpadContext, AppLaunchpadLegalLink } from "./AppLaunchpadPanel";
 import { createBusyAction } from "./busy-action";
@@ -85,11 +85,13 @@ export function AppLaunchpadButton(
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
   const action = createBusyAction();
+  // The loaded launchpad reads this after an async boundary, outside a Solid owner.
+  const profile = createMemo(() => props.profile);
   const open = () =>
     action.run(
       () => importOnDemand(() => import("./launchpad-surface")),
       (loaded) => {
-        const context = { apps: props.apps, legalLinks: props.legalLinks, profile: props.profile };
+        const context = { apps: props.apps, legalLinks: props.legalLinks, profile: profile() };
         window.__cloudAppLaunchpad = context;
         loaded.openLaunchpadSurface(context);
       },

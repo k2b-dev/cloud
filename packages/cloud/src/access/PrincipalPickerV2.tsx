@@ -41,8 +41,10 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   // What the last search found, by key, so a pick knows its principal and face. The chosen ones come from `value`
   // itself, also when the caller set it after mount (a restored draft); a newer search replaces the older results.
   let found = new Map<string, PickedPrincipal>();
-  const lookup = (key: string) => props.value.find((picked) => principalKey(picked.principal) === key) ?? found.get(key);
-  const keys = createMemo(() => props.value.map((picked) => principalKey(picked.principal)));
+  // Picking resolves the current selection from input callbacks, outside a Solid owner.
+  const value = createMemo(() => props.value);
+  const lookup = (key: string) => value().find((picked) => principalKey(picked.principal) === key) ?? found.get(key);
+  const keys = createMemo(() => value().map((picked) => principalKey(picked.principal)));
   const itemOf = (entry: PrincipalSearchEntry, unavailable?: string): LookupItem => ({
     value: principalKey(entry.principal),
     label: entry.label,

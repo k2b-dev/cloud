@@ -6,9 +6,6 @@ packages/assistant/src/frontend/v2/AssistantV2.browser.test.ts
 packages/assistant/src/pwa/AssistantPwa.more.browser.test.ts
 packages/chat/src/frontend/ChatAttachments.browser.test.ts
 packages/chat/src/frontend/ChatWorkspace.browser.test.ts
-packages/cloud/src/access/AccessDialogV2.browser.test.ts
-packages/cloud/src/access/AppAccessEditor.browser.test.ts
-packages/cloud/src/access/PermissionEditorV2.browser.test.ts
 packages/cloud/src/ai/chat/map-widget.browser.test.ts
 packages/cloud/src/ai/chat/view-block.browser.test.ts
 packages/contacts/src/frontend/_components/ContactAddressGeo.browser.test.ts
