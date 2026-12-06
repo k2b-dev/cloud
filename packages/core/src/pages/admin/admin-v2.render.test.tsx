@@ -83,7 +83,7 @@ describe("v2 admin screens on the server", () => {
     expect(text).toContain("Speichern");
     expect(text).toContain("Auf Standard zurücksetzen");
     expect(text).toContain("mail.old_relay_host");
-    expect(text).toContain("Einstellungen-Cache");
+    expect(text).toContain("Einstellungen-Cache leeren");
     expect(body.querySelector('[data-k2-part="Nav.Item"][aria-current="page"]')?.textContent).toContain("Allgemein");
     expect(loaders(body)).toBe(0);
   });
