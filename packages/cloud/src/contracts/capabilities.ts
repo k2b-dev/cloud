@@ -691,6 +691,13 @@ export const CloudResourceViewSchema = z
     ref: CloudResourceRefSchema.describe("Stable identity of the result."),
     title: z.string().min(1).max(500).describe("Primary result label."),
     group: z.string().min(1).max(120).optional().describe("Localized result group within this app, such as At places."),
+    tag: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[^\s#]+$/)
+      .optional()
+      .describe("This row's canonical search tag, including in mixed-type lookups."),
     preview: z.string().max(2000).optional().describe("Short plain-text result preview."),
     icon: z.string().min(1).max(120).optional().describe("Optional presentation icon."),
     context: CloudResourceReferenceSchema.shape.context,

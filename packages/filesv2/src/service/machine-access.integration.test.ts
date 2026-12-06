@@ -11,11 +11,13 @@ import { Hono } from "hono";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { useTestAppRegistry } from "../../../../scripts/fixtures/app-registry";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { activityFilegate } from "../../test/activity-filegate";
 import { testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import api from "../api";
+import { filesCapabilities } from "../capabilities";
 import { app } from "../config";
 import type { EntriesResult, OfficeEditorLaunch } from "../contracts";
 import { entryRef } from "../data/references";
@@ -23,6 +25,7 @@ import { uploads } from "../data/uploads";
 import { fileActions, fileQueries } from "../file-capabilities";
 import { migrate } from "../migrate";
 import { publicApi } from "../public";
+import { entryRefId } from "../resource-ref";
 import { filesService as service } from ".";
 import { verifyEditorToken } from "./collabora";
 import { FilesRoot } from "./filegate-facade";
@@ -285,6 +288,84 @@ suite("Files machine storage through actual API tokens", () => {
       await sql`DELETE FROM filesv2.templates WHERE id=${template.id}::uuid`;
       await sql`DELETE FROM auth.service_accounts WHERE id IN (${code!.id}::uuid,${owner.data.id}::uuid)`;
     }
+  });
+  test("search lookup batches machine-storage path grants and omits revoked paths", async () => {
+    const account = await serviceAccounts.createStandalone({ name: "Lookup storage", kind: "agent", createdBy: admin.user.id });
+    if (!account.ok) throw new Error(account.error.code);
+    const credential = await token(account.data.id, ["admin"]);
+    const storage = await service.createMachineStorage(call(), { ownerId: account.data.id, area: "cloud" });
+    const principal = { type: "service_account" as const, serviceAccountId: account.data.id };
+    const grant = await service.grantStorage(call(), storage.id, { path: "", principal, permission: "admin" });
+    const refs: { type: string; id: string }[] = [];
+    for (let index = 0; index < 20; index++) {
+      const entry = await data<{ entry: { resourceId: string } }>(
+        await request(credential.token, `/bases/${storage.baseId}/directories`, "POST", { path: `folder-${index}` }),
+      );
+      expect(entry.entry.resourceId).toStartWith("n:");
+      refs.push({ type: "filesv2.entry", id: index % 2 ? entry.entry.resourceId : entryRefId(storage.baseId, `folder-${index}`)! });
+    }
+    const context = await capabilityContext(credential.token);
+    const read = async (count: number, requested = refs) => {
+      const result = await filesCapabilities.queries["entry.search"].run(
+        { query: "ignored", tags: [], limit: count, refs: requested.slice(0, count) },
+        context,
+      );
+      if (!result.ok) throw new Error("Search lookup failed");
+      return result.data.data;
+    };
+    await read(1);
+    const meter = await meterSql();
+    try {
+      const one = await meter.during(() => read(1));
+      const twenty = await meter.during(() => read(20));
+      expect([one.length, twenty.length]).toEqual([7, 7]);
+    } finally {
+      await meter.close();
+    }
+    expect(await read(20)).toHaveLength(20);
+    const otherOwner = await serviceAccounts.createStandalone({ name: "Second lookup storage", kind: "agent", createdBy: admin.user.id });
+    if (!otherOwner.ok) throw new Error(otherOwner.error.code);
+    const otherStorage = await service.createMachineStorage(call(), { ownerId: otherOwner.data.id, area: "cloud" });
+    const otherGrant = await service.grantStorage(call(), otherStorage.id, { path: "", principal, permission: "admin" });
+    const across = [refs[0]!];
+    for (let index = 0; index < 19; index++) {
+      const entry = await data<{ entry: { resourceId: string } }>(
+        await request(credential.token, `/bases/${otherStorage.baseId}/directories`, "POST", { path: `folder-${index}` }),
+      );
+      across.push({ type: "filesv2.entry", id: entry.entry.resourceId });
+    }
+    const acrossMeter = await meterSql();
+    try {
+      const one = await acrossMeter.during(() => read(1, across));
+      const twenty = await acrossMeter.during(() => read(20, across));
+      expect([one.length, twenty.length]).toEqual([7, 7]);
+    } finally {
+      await acrossMeter.close();
+    }
+    const [before] = await sql<{ id: number }[]>`SELECT COALESCE(max(id), 0)::int AS id FROM audit.events`;
+    expect(await read(20, across)).toHaveLength(20);
+    const audits = await sql<{ target_id: string; outcome: string; metadata: { paths: { pathHash: string; outcome: string }[] } }[]>`
+      SELECT target_id, outcome, metadata FROM audit.events WHERE id > ${before!.id} AND action = 'files.storage.read' AND metadata->>'lookup' = 'true'`;
+    expect(audits.map((row) => row.target_id).sort()).toEqual([storage.id, otherStorage.id].sort());
+    expect(
+      audits.every(
+        (row) =>
+          row.outcome === "allowed" &&
+          row.metadata.paths.every((path) => /^[a-f0-9]{64}$/.test(path.pathHash) && path.outcome === "allowed"),
+      ),
+    ).toBe(true);
+    await service.revokeStorage(call(), otherStorage.id, otherGrant.id);
+    await service.revokeStorage(call(), storage.id, grant.id);
+    const scoped = await service.grantStorage(call(), storage.id, { path: "folder-0", principal, permission: "read" });
+    expect((await read(20)).map((row) => row.ref)).toEqual([refs[0]!]);
+    const [partial] = await sql<
+      { outcome: string; metadata: { checked: number; readable: number; paths: { pathHash: string; outcome: string }[] } }[]
+    >`
+      SELECT outcome, metadata FROM audit.events WHERE action = 'files.storage.read' AND target_id = ${storage.id} AND metadata->>'lookup' = 'true' ORDER BY id DESC LIMIT 1`;
+    expect(partial).toMatchObject({ outcome: "denied", metadata: { checked: 20, readable: 1 } });
+    expect(partial!.metadata.paths.filter((path) => path.outcome === "allowed")).toHaveLength(1);
+    await service.revokeStorage(call(), storage.id, scoped.id);
+    expect(await read(20)).toEqual([]);
   });
   for (const kind of ["agent", "standalone"] as const) {
     test(`${kind}: no grant, exact grants, path/resource/scope caps, transfers, sharing, revoke and disable`, async () => {
