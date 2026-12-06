@@ -157,6 +157,37 @@ describe("FreeIPA RPC response validation", () => {
     });
   });
 
+  test("refuses an answer above maxResponseBytes while it arrives, declared or streamed", async () => {
+    const answer = JSON.stringify({ result: { result: ["x".repeat(4_096)], truncated: false }, error: null, id: 0 });
+    const json = { "Content-Type": "application/json" };
+    let streamed = false;
+    const host = startServer(() =>
+      streamed
+        ? new Response(
+            new ReadableStream({
+              start(controller) {
+                for (let chunk = 0; chunk < 8; chunk += 1) controller.enqueue(new TextEncoder().encode(answer.slice(0, 1_024)));
+                controller.close();
+              },
+            }),
+            { headers: json },
+          )
+        : new Response(answer, { headers: json }),
+    );
+    await expect(call({ url: host, ipaSession: "session", method: "user_find", maxResponseBytes: 1_024 })).resolves.toMatchObject({
+      result: null,
+      error: { code: 413, kind: "too_large" },
+    });
+    await expect(call({ url: host, ipaSession: "session", method: "user_find", maxResponseBytes: 8_192 })).resolves.toMatchObject({
+      result: { truncated: false },
+      error: null,
+    });
+    streamed = true;
+    await expect(call({ url: host, ipaSession: "session", method: "user_find", maxResponseBytes: 2_048 })).resolves.toMatchObject({
+      error: { kind: "too_large" },
+    });
+  });
+
   test("classifies non-JSON upstream failures", async () => {
     const host = startServer(() => new Response("unavailable", { status: 503 }));
     await expect(call({ url: host, ipaSession: "session", method: "ping" })).resolves.toMatchObject({

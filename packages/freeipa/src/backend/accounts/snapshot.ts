@@ -54,9 +54,16 @@ const tooLarge = (part: keyof typeof ACCOUNT_SOURCE_LIMITS, size: number | strin
  */
 export const directoryBounds = (excludedGroups: number) => ({
   names: ACCOUNT_SOURCE_LIMITS.knownNames,
-  groups: ACCOUNT_SOURCE_LIMITS.groups + excludedGroups,
+  groups: Math.min(ACCOUNT_SOURCE_LIMITS.groups + excludedGroups, ACCOUNT_SOURCE_LIMITS.knownNames),
   idRanges: ACCOUNT_SOURCE_LIMITS.idRanges,
 });
+
+/**
+ * Memory budget of one directory answer. Entry limits alone do not bound an answer: one group's member list can name
+ * a whole oversized directory. A directory at the contract's bounds with ordinary entries (4,000 entries of a few KiB,
+ * member lists within 20,000 memberships) stays well below it; a larger answer is refused while it arrives.
+ */
+export const DIRECTORY_RESPONSE_LIMIT_BYTES = 32 * 1024 * 1024;
 
 /**
  * Builds one final snapshot of the FreeIPA source from the directory lists. It refuses, rather than truncates, a
@@ -169,7 +176,7 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope)
   return { accounts, groups, memberships, knownNames, idRanges, skipped };
 };
 
-type Call = (method: string, options: Record<string, unknown>) => ReturnType<typeof freeipa.client.call>;
+type Call = (method: string, options: Record<string, unknown>, maxResponseBytes: number) => ReturnType<typeof freeipa.client.call>;
 
 /**
  * Reads one list with a size limit one above what a snapshot can carry: FreeIPA marks a list it cut as truncated, so
@@ -177,7 +184,11 @@ type Call = (method: string, options: Record<string, unknown>) => ReturnType<typ
  * other incomplete answer fails the snapshot.
  */
 const readList = async (call: Call, method: string, options: Record<string, unknown>, entity: string, limit: number) => {
-  const response = await call(method, { ...options, sizelimit: limit + 1 });
+  // FreeIPA reads `sizelimit: 0` as unlimited: without room for one entry, refuse before asking.
+  if (limit <= 0) throw new SnapshotRefused(`FreeIPA has more names than one snapshot carries; no room for ${entity} entries.`);
+  const response = await call(method, { ...options, sizelimit: limit + 1 }, DIRECTORY_RESPONSE_LIMIT_BYTES);
+  if (response.error?.kind === "too_large")
+    throw new SnapshotRefused(`FreeIPA's ${entity} list is larger than ${DIRECTORY_RESPONSE_LIMIT_BYTES} bytes.`);
   if (response.error) throw new Error(`FreeIPA ${entity} list failed: ${response.error.message}`);
   const result = response.result as { result?: unknown; truncated?: unknown } | null;
   if (!Array.isArray(result?.result)) throw new Error(`FreeIPA returned an incomplete ${entity} list`);
@@ -215,7 +226,8 @@ export const readSourceSnapshot = async (signal?: AbortSignal): Promise<SourceSn
     servicePassword: config.servicePassword,
     signal,
   });
-  const call: Call = (method, options) => freeipa.client.call({ url: config.url, ipaSession, method, args: [], options, signal });
+  const call: Call = (method, options, maxResponseBytes) =>
+    freeipa.client.call({ url: config.url, ipaSession, method, args: [], options, signal, maxResponseBytes });
   return buildSourceSnapshot(await readDirectoryLists(call, config.groupsExcluded.length), {
     baseGroups: config.groupsBaseSync,
     realmGroups: config.groupsBaseIpaRealm,
