@@ -2,25 +2,44 @@ import {
   type CodeCheckedVersionManifest,
   CodeCheckedVersionManifestSchema,
   type CodePageLinks,
+  CodePageLinksSchema,
   type CodePageViewer,
   canDescribeCodePages,
   codeRouteHref,
   matchCodeRoute,
 } from "@k2b/cloud/contracts";
+import { z } from "zod";
 
 import type { CodePermission } from "./contracts";
 
 // The rule lives in the public contract, so the Code page's route links follow the same check as these page links.
 export { type CodePageViewer, canDescribeCodePages };
 
-/** Stored page discovery requires the whole current checked manifest, including policy classifications. */
+/** Bump when validation or page selection changes; preserve the earlier version's snapshot. */
+export const CODE_PAGE_DERIVATION_VERSION = 1;
+const StoredCodePagesSchema = z
+  .object({
+    v: z.literal(CODE_PAGE_DERIVATION_VERSION),
+    pages: CodePageLinksSchema.shape.pages.nullable(),
+  })
+  .strict();
+
+/** Validate immutable evidence once at insertion or backfill, including strict fields and policy refinements. */
+export function deriveStoredCodePages(codeId: string, value: unknown): z.infer<typeof StoredCodePagesSchema> {
+  const manifest = CodeCheckedVersionManifestSchema.safeParse(value);
+  return { v: CODE_PAGE_DERIVATION_VERSION, pages: manifest.success ? selectCodePages(codeId, manifest.data.entrypoints) : null };
+}
+
+/** Pending, outdated and invalid derivations hide pages without loading the immutable manifest. */
 export function describeStoredCodePages(
   codeId: string,
-  version: { id: string; manifest: unknown },
+  version: { id: string; pages: unknown },
   viewer: CodePageViewer,
 ): CodePageLinks | null {
-  const manifest = CodeCheckedVersionManifestSchema.safeParse(version.manifest);
-  return manifest.success ? describeCodePages(codeId, { id: version.id, manifest: manifest.data }, viewer) : null;
+  const parsed = StoredCodePagesSchema.safeParse(version.pages);
+  if (!parsed.success || parsed.data.pages === null) return null;
+  const pages = canDescribeCodePages(viewer, "reader") && viewer.codeId === codeId ? parsed.data.pages : [];
+  return { versionId: version.id, homeUrl: pages[0]?.href ?? null, pages };
 }
 
 /**
@@ -36,7 +55,11 @@ export function describeCodePages(
 ): CodePageLinks {
   if (!canDescribeCodePages(viewer, minimumPermission) || viewer?.codeId !== codeId)
     return { versionId: version.id, homeUrl: null, pages: [] };
-  const entries = version.manifest.entrypoints;
+  const pages = selectCodePages(codeId, version.manifest.entrypoints);
+  return { versionId: version.id, homeUrl: pages[0]?.href ?? null, pages };
+}
+
+function selectCodePages(codeId: string, entries: CodeCheckedVersionManifest["entrypoints"]): CodePageLinks["pages"] {
   const eligible = entries.filter((candidate) => {
     const { kind, route } = candidate;
     return (
@@ -57,5 +80,5 @@ export function describeCodePages(
   });
   const home = linked.find((page) => page.isRoot) ?? linked[0];
   const pages = home ? [home, ...linked.filter((page) => page !== home)] : [];
-  return { versionId: version.id, homeUrl: pages[0]?.href ?? null, pages };
+  return pages;
 }

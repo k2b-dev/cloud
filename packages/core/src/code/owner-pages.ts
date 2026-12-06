@@ -7,14 +7,14 @@ import { type CodeRow, mapCode } from "./store";
 
 /**
  * One owner snapshot for API, CLI and host navigation, for every member of the owner. The unique resource-owner index
- * bounds the Code lookup; one active manifest and one live owner read serve every page, without per-page SQL or
+ * bounds the Code lookup; one active page derivation and one live owner read serve every page, without per-page SQL or
  * execution.
  */
 export async function readCodeOwnerPages(input: z.infer<typeof codeOwnerPages.input>, context: CodeContext): Promise<CodeOwnerPages> {
   const person = codePerson(context);
   const empty: CodeOwnerPages = { pages: [], hasMore: false };
   if (person.profile !== "user") return empty;
-  const [row] = await sql<(CodeRow & { manifest: unknown })[]>`SELECT c.*,v.manifest FROM code.codes c
+  const [row] = await sql<(CodeRow & { checked_pages: unknown })[]>`SELECT c.*,v.checked_pages FROM code.codes c
     JOIN code.versions v ON v.code_id=c.id AND v.id=c.active_version_id
     WHERE c.owner_kind='resource' AND c.owner_type=${input.owner.type} AND c.owner_id=${input.owner.id}
       AND c.service_account_id IS NOT NULL
@@ -24,7 +24,7 @@ export async function readCodeOwnerPages(input: z.infer<typeof codeOwnerPages.in
   const code = mapCode(row);
   // As links only, a member's navigation is the one a Code reader gets; it grants no Code read.
   const viewer = { codeId: code.id, person, permission: "reader" as const };
-  const links = describeStoredCodePages(code.id, { id: row.active_version_id, manifest: row.manifest }, viewer);
+  const links = describeStoredCodePages(code.id, { id: row.active_version_id, pages: row.checked_pages }, viewer);
   if (!links) return empty;
   // Members of the owner may open its Code's pages: whoever the owner app's canonical reader lets read the owner gets
   // their links (title and path), with or without Code rights; nothing else of the Code. The live read also hides
