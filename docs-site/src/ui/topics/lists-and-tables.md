@@ -266,7 +266,7 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 ### Do
 
 - Open an entry by `href`; add `onNavigate` to open it in place. Give every wide table a `phone(row)`.
-- Put the count in the `StatusRow`'s `lead`, which is never cut, and each key figure in its own `facts` entry, so it stands whole or gives way whole; an exception goes in a tinted chip in its `marks`. A key figure is one the rows do not show, such as a sum over 24 hours. Core's browser tests catch a cut lead with `cutStatusWords`.
+- Put the count in the `StatusRow`'s `lead`, which stands whole where the row holds it (only a lead longer than the row is cut, with "…", so keep it to the count and its word), and each key figure in its own `facts` entry, so it stands whole or gives way whole; an exception goes in a tinted chip in its `marks`. A key figure is one the rows do not show, such as a sum over 24 hours. Core's browser tests catch a cut lead with `cutStatusWords`.
 - Show a row's state at the row: a slot without a value says "Missing" in its warn or bad tone, a tool that is off says a quiet "Off", the default entry carries its mark after its name ("Standard · integriert").
 - Keep row text short; long text is cut with "…".
 

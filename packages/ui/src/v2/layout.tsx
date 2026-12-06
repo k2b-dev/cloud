@@ -785,7 +785,8 @@ export type PaneProps = {
    * covers nothing; toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar, which stays on the
    * window's bottom. The fixed bar is the one marked `footFixed`; every other foot stays a bar at the end of its pane.
    * A form whose main action must stay in reach takes a foot; a short one may end in a plain `Bar`, which as the pane's
-   * last part draws no line below, as the last section. A form whose foot
+   * last part draws no line below, as the last section. Bars and sections share one rule: the floating bars after them
+   * do not count, a foot does, so a bar or a section right before a foot keeps its line. A form whose foot
    * saves needs no `UnsavedBar`; where a pane has both, the bar stands 8 px above the fixed foot on the phone.
    */
   foot?: JSX.Element;

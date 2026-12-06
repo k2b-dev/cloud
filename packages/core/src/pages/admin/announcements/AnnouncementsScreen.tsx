@@ -13,6 +13,7 @@ import {
   Dialog,
   Field,
   Input,
+  Menu,
   type NavProps,
   Notice,
   Pane,
@@ -24,7 +25,7 @@ import {
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { leavePage } from "../../leave-page";
-import CacheSection from "../_area/CacheSection";
+import { useClearCache } from "../_area/clear-cache";
 import StateWord from "../_area/StateWord";
 import { adminMessages } from "../messages";
 
@@ -220,6 +221,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
   const remove = async () => removeMutation.mutate();
   const required = (value: string) => (tried() && !value.trim() ? t().required : undefined);
   const newAction = { label: t().newAnnouncement, icon: "plus", href: `${ANNOUNCEMENTS_PATH}?entry=new` };
+  const cache = useClearCache("announcements");
 
   return (
     <AdminWorkspace
@@ -234,7 +236,17 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
         <Pane
           label={t().announcements}
           // no head row of actions alone: the deed ends the list's title row; on the phone it floats
-          head={<Bar end={<Button variant="primary" icon="plus" label={t().newAnnouncement} href={newAction.href} floats />} />}
+          // the cache clears itself on every save, so clearing it by hand is a rare deed behind "…"
+          head={
+            <Bar
+              end={
+                <>
+                  <Menu items={[{ label: cache.label(), icon: "eraser", disabled: cache.busy(), onClick: cache.clear }]} />
+                  <Button variant="primary" icon="plus" label={t().newAnnouncement} href={newAction.href} floats />
+                </>
+              }
+            />
+          }
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={props.open && (creating() || entry()) ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-announcements"
@@ -269,7 +281,6 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               { title: t().expires, width: { min: 140, default: 140 }, drop: true, cell: (row) => row.expires },
             ]}
           />
-          <CacheSection area="announcements" />
         </Pane>
         {props.open && (creating() || entry()) ? (
           <Pane

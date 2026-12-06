@@ -41,6 +41,13 @@ const row = (name: string) => page.locator("main tbody tr").filter({ has: page.g
 const fact = (label: string) => page.locator('main [data-k2-part="Pane"][data-detail] dl > div').filter({ hasText: label });
 const notice = (text: string | RegExp) => page.locator('main [data-k2-part="Notice"]').filter({ hasText: text });
 
+/** The phone row of a route in the open app's routes, by its prefix. */
+const detail390Row = (prefix: string) =>
+  page
+    .locator('main [data-k2-part="Pane"][data-detail] [data-k2-part="Row"]')
+    .filter({ has: page.getByText(prefix, { exact: true }) })
+    .innerText();
+
 /** The rows of the open app's view beside the list. */
 const detailRows = () => page.locator('main [data-k2-part="Pane"][data-detail] [data-k2-part="Row"]');
 
@@ -243,8 +250,9 @@ test("a provider that does not answer says so, and its values say they are unava
 
 test("routes keep the five windows and say which prefix the router sends elsewhere", async () => {
   await open("?app=spaces&view=routes");
-  const tabs = page.locator("main").getByRole("navigation", { name: "Zeitfenster" }).getByRole("link");
-  expect(await tabs.allInnerTexts()).toEqual(["1 h", "6 h", "24 h", "7 Tage", "30 Tage"]);
+  const windows = page.locator("main").getByRole("navigation", { name: "Zeitfenster" }).getByRole("link");
+  expect(await windows.allInnerTexts()).toEqual(["1 h", "6 h", "24 h", "7 Tage", "30 Tage"]);
+  expect(await windows.filter({ hasText: "24 h" }).getAttribute("aria-current")).toBe("true");
   expect(
     await page.locator('main [data-k2-part="Pane"][data-detail] tbody tr').filter({ hasText: "fehlt im Router" }).innerText(),
   ).toContain("/caldav");
@@ -253,7 +261,16 @@ test("routes keep the five windows and say which prefix the router sends elsewhe
   for (const width of [1440, 390]) {
     await open("?app=grids&view=routes", width);
     expect({ width, trailing: await trailingLines(page) }).toEqual({ width, trailing: [] });
+    // the window choice stands whole inside the open app's column, its first value on the text edge, never cut by it
+    const detail = page.locator('main [data-k2-part="Pane"][data-detail]');
+    const column = (await detail.boundingBox())!;
+    const first = (await detail.getByRole("navigation", { name: "Zeitfenster" }).getByRole("link", { name: "1 h" }).boundingBox())!;
+    expect({ width, inside: first.x >= column.x + 16 }).toEqual({ width, inside: true });
+    // one provider: the column heads say what each figure is, with no sentence about where they come from above them
+    expect(await detail.getByText(/Zahlen von|Routen aus der Registry/).count()).toBe(0);
   }
+  // on the phone, without column heads, each figure carries its word
+  expect(await detail390Row("/grids")).toContain("Anfragen 4.847 · Fehler 114");
 }, 20_000);
 
 test("key states: a running app without a key starts with its environment, and its way out opens Create key", async () => {
