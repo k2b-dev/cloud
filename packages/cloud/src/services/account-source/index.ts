@@ -35,10 +35,11 @@ const sourceId = (): string => {
 
 /** Until the operator's switch release sets `app_owned`, Core's own directory sync is the only writer. */
 const ownSource = async (tx: SQL, source: string, mode: "share" | "update"): Promise<void> => {
+  // KEY SHARE as the fence takes it; snapshots serialize on NO KEY UPDATE, which writers' KEY SHARE does not block.
   const [row] =
     mode === "update"
-      ? await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source} FOR UPDATE`
-      : await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source} FOR SHARE`;
+      ? await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source} FOR NO KEY UPDATE`
+      : await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source} FOR KEY SHARE`;
   if (!row?.app_owned)
     throw new SourceWriteRefused("account_source_not_owner", "This application does not own an account source in Core.", 403);
   await writeAs(tx, source);
@@ -52,8 +53,9 @@ const writeAs = (tx: SQL, source: string) => tx`SELECT set_config('cloud.account
 
 /**
  * Handle writes, reservations and known-name changes take this lock; Core's handle trigger takes it too.
- * Lock order of every write here: the source row (`ownSource`), then accounts and groups, including rows a foreign key
- * check locks, then this lock. The handle trigger fires after its row is locked, so it keeps the same order.
+ * Lock order: Core's administrator lock, then accounts and groups, including rows a foreign key check locks, then this
+ * lock. The handle trigger fires after its row is locked, so it keeps the same order. The source row lock (`ownSource`,
+ * the fence) conflicts only with the ownership switch, which holds no other lock, so its place in the order is free.
  */
 const lockHandles = (tx: SQL) => tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.handles', 0))`;
 
@@ -113,9 +115,7 @@ const handleTaken = async (tx: SQL, params: { kind: "account" | "group"; handle:
 /** Reports, when given, apply after the account commit, as in Core's own directory sync. */
 const finishAdmins = async (source: string, reports: SourceAdminReport[] | null, before: UsableAdmin[]): Promise<string[]> =>
   sql.begin(async (tx) => {
-    // The source row first, as in every other write of this source; then accounts through the administrator report.
-    await tx`SELECT 1 FROM auth.sources WHERE id = ${source} FOR SHARE`;
-    await writeAs(tx, source);
+    // Administrator decisions are Core's, not source data: no source lock, so Core's administrator lock comes first.
     const kept = reports ? (await applySourceAdmins(tx, source, reports)).protected : [];
     const after = await listUsableAdmins(tx);
     // Effects of the source are authoritative; losing the last administrator is recorded, not refused.
