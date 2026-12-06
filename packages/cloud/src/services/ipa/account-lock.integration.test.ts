@@ -452,8 +452,10 @@ suiteFor(
       });
       const fullSync = await meter.during(() => syncFromIpa());
       console.info("P4 unchanged full-sync SQL statements", fullSync.length);
-      // Includes P4's source administrator observation and guard transaction.
-      expect(fullSync.length).toBe(44);
+      // Includes P4's source administrator observation and guard transaction, and two ownership reads: one before the
+      // directory read, so Core skips without calling FreeIPA once the application owns the source, and the fence's
+      // shared source lock in the write transaction (main: 44).
+      expect(fullSync.length).toBe(46);
     } finally {
       await meter.close();
     }
