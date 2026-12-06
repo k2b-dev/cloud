@@ -485,7 +485,8 @@ suiteFor(
       icon: "ti ti-folder",
       description: "Fixture",
       baseUrl: `http://${id}.test`,
-      routes: [],
+      // Readers' open links must stay within the provider's registered routes, as a real registration declares them.
+      routes: [`/app/${id}`],
       access: { kind: "signedIn" },
     }));
     capabilitySpy = spyOn(registry, "getCapability").mockImplementation(

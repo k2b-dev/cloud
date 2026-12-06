@@ -139,6 +139,22 @@ test("bounds concurrent reader calls while preserving reference order", async ()
   expect(result.map((item) => item.ref.id)).toEqual(references.map((item) => item.ref.id));
 });
 
+test("keeps a reader's frame link out of the stored resource view", async () => {
+  const item = reference("Framed1");
+  const [result] = await resolveReferenceViews([item], caller, null, {
+    getCatalogApp: async (appId) => ({ appId, manifest }),
+    invokeReader: async () => ({
+      refs: [],
+      links: [
+        { rel: "open", href: "/item" },
+        { rel: "frame", href: "/item/panel" },
+      ],
+    }),
+  });
+
+  expect(result?.resource?.links).toEqual([{ rel: "open", href: "/item" }]);
+});
+
 test("falls back to stored labels and Type icons when readers return bare refs", async () => {
   const item = reference("Bare1");
   const [result] = await resolveReferenceViews([item], caller, null, {
