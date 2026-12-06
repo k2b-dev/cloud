@@ -73,6 +73,7 @@ export type AccessEntry = {
   createdAt: string;
   // Resolved display info (populated by service)
   displayName?: string;
+  groupLabel?: string;
   avatarHash?: string | null;
   serviceAccountKind?: ServiceAccountKind;
   serviceAccountHandle?: string;

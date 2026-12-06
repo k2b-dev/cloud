@@ -5,7 +5,7 @@ section: Platform services
 order: 555
 description: Publish a small, versioned RPC surface for cross-app calls, agents, CLI, and MCP.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-11-18
+updated: 2026-12-06
 ---
 
 # App capabilities
@@ -2728,9 +2728,12 @@ manifest publishes direction and maximum bytes and includes them in the schema
 hash. Expiry must be in the future and at most 24 hours away.
 
 Handlers receive the original descriptor and a freshly authenticated execution
-context, including framework-derived `via` provenance. Check current resource
-permissions in **every** handler. Keep source
-identity/revision and destination/conflict policy in the reservation, not in
+context, including framework-derived `via` provenance. Current Core versions
+forward the original call’s `target` and `refs`. Retained references and older
+Core versions can omit them; handlers then keep their previous context and
+resolve resources from the descriptor. Supplied coordinates are validated
+against the current operation contract. Check current resource permissions in
+**every** handler. Keep source identity/revision and destination/conflict policy in the reservation, not in
 caller-supplied transfer parameters. Serialize concurrent writes to the same
 reservation and reconcile retries from its durable receipt. A write response
 must not promise success before publication. Do not emit another stream from a

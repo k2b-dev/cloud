@@ -32,7 +32,7 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
   const [entries, setEntries] = createStore<AccessEntry[]>(initialEntries.map((entry) => ({ ...entry })));
   type Draft = {
     principal: Principal;
-    display: { displayName: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
+    display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
   };
   const [draft, setDraft] = createSignal<Draft>();
   const [draftLevel, setDraftLevel] = createSignal("read");
@@ -77,7 +77,7 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
 
   const grant = async (
     principal: Principal,
-    display: { displayName: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind },
+    display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind },
     choice?: ResolvedLevel,
   ) => {
     if (!canStart()) return;
@@ -113,6 +113,7 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
       const saved = {
         ...entry,
         displayName: entry.displayName ?? display.displayName,
+        groupLabel: entry.groupLabel ?? display.groupLabel,
         avatarHash: entry.avatarHash !== undefined ? entry.avatarHash : display.avatarHash,
         serviceAccountKind: entry.serviceAccountKind ?? display.serviceAccountKind,
       };

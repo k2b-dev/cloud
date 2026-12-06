@@ -3,6 +3,7 @@ import * as publicAi from "@k2b/cloud/ai";
 import type { Provider } from "@k2b/nessi";
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { aiGenerationInput, aiGenerationQuery } from "../../../core/src/ai-generation-capability";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { sql } from "../runtime/clients";
 import { geoTestContext } from "../services/geo/geo.test-fixture";
 import { type TraceContext, trace } from "../services/logging";
@@ -84,6 +85,7 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await sql`CREATE SCHEMA ai`;
     await sql`CREATE TABLE auth.users(id UUID PRIMARY KEY,uid TEXT,display_name TEXT)`;
     await sql`CREATE TABLE auth.groups(id UUID PRIMARY KEY,name TEXT,provider TEXT)`;
+    await migrateGroupLabels();
     await sql`CREATE TABLE auth.service_accounts(id UUID PRIMARY KEY,name TEXT,kind TEXT,title TEXT,handle TEXT,status TEXT NOT NULL DEFAULT 'active')`;
     // Match Core's auth/service-account-groups migration for machine quota checks.
     await sql`CREATE TABLE auth.service_account_groups(

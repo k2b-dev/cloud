@@ -186,13 +186,13 @@ describe("accounts CLI", () => {
     }
   });
   test("creates a local POSIX group in one request", async () => {
-    const { ctx, calls } = createContext(["groups", "create", "staff"], { provider: "local", posix: true }, [
-      jsonResponse({ ...group({ name: "staff" }), provider: "local", gidnumber: 200000 }),
+    const { ctx, calls } = createContext(["groups", "create", "Büro Leitung"], { provider: "local", posix: true }, [
+      jsonResponse({ ...group({ name: "bro-leitung" }), label: "Büro Leitung", provider: "local", gidnumber: 200000 }),
     ]);
     await accountsCli.run(ctx);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.path).toBe("/api/accounts/groups");
-    expect(JSON.parse(String(calls[0]?.init?.body))).toMatchObject({ provider: "local", name: "staff", posix: true });
+    expect(JSON.parse(String(calls[0]?.init?.body))).toMatchObject({ provider: "local", name: "Büro Leitung", posix: true });
   });
 
   test("lists users through the accounts API with filters", async () => {

@@ -10,7 +10,7 @@ import { type PrincipalSearchEntry, type PrincipalSearchOptions, searchPrincipal
 /** One principal the picker holds: who it is and how it shows. */
 export type PickedPrincipal = {
   principal: Principal;
-  display: { displayName: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
+  display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
 };
 
 export type PrincipalPickerV2Props = PrincipalSearchOptions & {
@@ -70,7 +70,12 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
       const key = principalKey(entry.principal);
       results.set(key, {
         principal: entry.principal,
-        display: { displayName: entry.label, avatarHash: entry.avatarHash, serviceAccountKind: entry.serviceAccountKind },
+        display: {
+          displayName: entry.label,
+          groupLabel: entry.groupLabel,
+          avatarHash: entry.avatarHash,
+          serviceAccountKind: entry.serviceAccountKind,
+        },
       });
       if (!existing.has(key)) items.push(itemOf(entry));
       else {
