@@ -82,6 +82,10 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
   await addColumns(db, "code.versions", { checked_pages: "JSONB" });
   await createIndexes(db, "code.versions", [
     {
+      name: "versions_permission_history",
+      definition: "USING gin ((manifest->'permissions') jsonb_path_ops)",
+    },
+    {
       name: `versions_unchecked_pages_v${CODE_PAGE_DERIVATION_VERSION}`,
       definition: `(id) WHERE (checked_pages->>'v') IS DISTINCT FROM '${CODE_PAGE_DERIVATION_VERSION}'`,
     },

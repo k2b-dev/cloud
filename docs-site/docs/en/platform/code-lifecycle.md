@@ -104,6 +104,51 @@ No binding is required for older applications: their canonical individual
 readers remain supported. Deploy batch-capable Core before applications publish
 the new binding; see [rollout](/en/docs/operations/upgrade-to-code#managed-code-owner-batches).
 
+## Resolve a short owner reference
+
+An application can let people create Code with `cld code init <app>/<owner>`.
+Declare an optional `code.ownerLookup` Query alongside `code.owners`:
+
+```ts
+import { codeOwnerLookup } from "@k2b/cloud/contracts";
+
+// In the application's capability declaration:
+const code = { owners: ["item"], ownerLookup: "code.owner.lookup" };
+const lookupSchemas = {
+  input: codeOwnerLookup.input,
+  data: codeOwnerLookup.data,
+};
+```
+
+The binding names an app-wide `code: false` Query with those exact schemas,
+no target or additional references. Input is `{ reference: string }`, a trimmed
+nonempty value of at most 500 characters. The application defines its exact
+ID, name or existing slug matching; it must not choose a likely fuzzy match.
+Grids and Mail prefer an authorized exact ID match before trying a
+case-insensitive exact name. Both accept UUIDs in either letter case; Mail also
+accepts its public short IDs and returns those in owner references.
+
+Return `{ items: [{ ref: { type, id }, title }], hasMore: boolean }`. Include
+only live owners the caller currently manages, using the request's `actor`
+for credential limits and `accessSubject` for grants. Apply permission and
+resource-binding restrictions before the result limit. Return at most
+`CODE_LIST_MAX_ITEMS` (50) candidates; fetch one extra to establish `hasMore`.
+Never include inaccessible candidates or denial counts. Every reference must
+belong to this application's declared `code.owners`.
+
+Core resolves through this manifest binding with the original request
+authority. It accepts exactly one candidate only when `hasMore` is false;
+duplicate, foreign or undeclared references fail closed. An incomplete answer
+without candidates is a provider failure. Ambiguity lists
+authorized titles, types and IDs with `cld code init <app>/<id>` commands;
+the caller can also use the explicit owner flags.
+Lookup itself creates nothing. The existing creation service still checks
+live owner administration and the one-Code-per-resource rule.
+
+Applications without the optional binding keep explicit owner references.
+See [Code CLI](/en/docs/platform/code-cli) and the
+[rollout note](/en/docs/operations/upgrade-to-code#short-code-owner-references).
+
 ## Check the owner before running
 
 A resource's canonical reader supplies `codeResourceTitle(tx, id)`. This

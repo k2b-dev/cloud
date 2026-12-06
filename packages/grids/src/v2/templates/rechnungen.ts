@@ -1,11 +1,13 @@
+import { invoiceReadme, invoiceSource } from "./invoice-source";
 import type { BaseTemplate } from "./model";
 import { invoiceTexts, templateSummaries } from "./summaries";
 
-/** The Werkstatt invoice model: embedded exact line totals, payments and an explicit reversal. No Code is installed. */
+/** Exact line totals, payments, reversal and an inactive invoice preparation/VAT Code project. */
 export function invoicesTemplate(locale: string): BaseTemplate {
   const t = invoiceTexts(locale);
   return {
     id: "rechnungen",
+    code: { entry: "code.ts", files: { "code.ts": invoiceSource(locale), "README.md": invoiceReadme(locale) } },
     sign: templateSummaries(locale)[0]!.sign,
     schema: {
       version: 1,

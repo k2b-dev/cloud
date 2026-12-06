@@ -7,6 +7,10 @@ export const codeMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      templatePending: "The Code is not saved yet",
+      templateHint: "Save the Code, then review its access and switch it on here.",
+      templateFailed: "Installation failed. Your base and existing Code were kept. Try again or review the Code with Gustav.",
+      installTemplate: "Install Code",
       automations: "Automations",
       /** A Code page whose root route has no title of its own. */
       homePage: "Home page",
@@ -20,6 +24,11 @@ export const codeMessages = i18n.define({
       codeOf: ({ base }: Base) => `Code of ${base}`,
     },
     de: {
+      templatePending: "Der Code ist noch nicht gespeichert",
+      templateHint: "Speichere den Code. Danach prüfst du hier seinen Zugriff und schaltest ihn ein.",
+      templateFailed:
+        "Die Installation ist fehlgeschlagen. Base und vorhandener Code bleiben erhalten. Versuche es erneut oder prüfe den Code mit Gustav.",
+      installTemplate: "Code installieren",
       automations: "Automationen",
       homePage: "Startseite",
       emptyText:

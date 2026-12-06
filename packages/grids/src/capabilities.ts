@@ -1995,6 +1995,7 @@ export const gridsCapabilities = defineCapabilities({
   code: {
     owners: ["v2_base"],
     ownerRead: "code.owner.read",
+    ownerLookup: "code.owner.lookup",
     pages: { v2_base: "/app/grids/v2/{id}/-/automationen" },
   },
   events: gridsEvents,

@@ -26,6 +26,17 @@ the checker. The analysis compiler host reads only supplied files and the
 TypeScript standard libraries. Bundler resolution uses only the supplied source
 and the generated SDK.
 
+The checker also accepts a root `README.md` as non-executable project text.
+It shares the existing file and source-byte budgets; operators need no new
+setting. Event registrations may carry a checked literal display title. Ship
+Core and checker from the same platform build when adopting these contracts.
+
+A failed bundle child logs its exit code, termination signal and the last 4096
+characters of stderr in the private runner diagnostics. These details never
+enter the caller's localized error. Core records the check failure codes before
+submission, and Grids records the installation error code and message while
+keeping the created base available for retry.
+
 ## Set administrator budgets
 
 `CODE_CHECK_LIMITS` and `CodeCheckLimitsSchema` in `@k2b/cloud/code` define the

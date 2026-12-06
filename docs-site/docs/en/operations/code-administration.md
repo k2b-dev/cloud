@@ -33,6 +33,14 @@ The admin bar's **Approvals** badge counts only approval requests.
 
 Guests cannot create Code or submit versions; authoring requires a Cloud member with the usual owner or editor rights.
 
+Application templates can save an owner's first checked Code version through
+the platform's [prepared-source installation Action](/en/docs/platform/code-page#install-prepared-source-for-an-owner).
+Deploy Core and the platform contract before an application uses it. Template
+installation creates inactive Code and follows the ordinary version policy;
+administrators still decide any required approval, and an owner manager switches
+it on. An application must offer retry after a failed source check or unavailable
+runner. Imported templates require fresh target grants and activation.
+
 ## Approve or reject a version
 
 A version lands under **Approvals** when one of its classifications resolves

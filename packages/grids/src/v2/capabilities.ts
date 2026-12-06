@@ -1,5 +1,11 @@
 import { sql } from "@k2b/cloud";
-import { type CapabilityExecutionContext, CloudResourceReaderViewSchema, codeOwnerRead } from "@k2b/cloud/contracts";
+import {
+  type CapabilityExecutionContext,
+  CloudResourceReaderViewSchema,
+  CODE_LIST_MAX_ITEMS,
+  codeOwnerLookup,
+  codeOwnerRead,
+} from "@k2b/cloud/contracts";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -7,7 +13,7 @@ import { app } from "../config";
 import type { Row } from "../engine/base";
 import { v2Paths } from "../frontend/v2/paths";
 import { gridsActionReview } from "../integrity-review";
-import { basePermission, listV2BaseManagers, managedV2Bases } from "./access";
+import { basePermission, listV2BaseManagers, lookupManagedV2Bases, managedV2Bases } from "./access";
 import { openBase } from "./bases";
 import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, recordPage, updateRecord } from "./records";
 
@@ -52,6 +58,26 @@ export const v2CapabilityTypes = {
 } as const;
 
 export const v2CapabilityQueries = {
+  "code.owner.lookup": {
+    title: "Find a managed Code owner",
+    description: "Match an exact base ID or case-insensitive exact base name among bases the caller manages.",
+    input: codeOwnerLookup.input,
+    data: codeOwnerLookup.data,
+    code: false as const,
+    openWorld: false,
+    run: async (input: z.infer<typeof codeOwnerLookup.input>, context: CapabilityExecutionContext) => {
+      if (!(await app.settings.get("grids.v2_preview"))) return ok({ data: { items: [], hasMore: false } });
+      const rows = await lookupManagedV2Bases(input.reference, { actor: context.actor, accessSubject: context.accessSubject });
+      return ok({
+        data: {
+          items: rows
+            .slice(0, CODE_LIST_MAX_ITEMS)
+            .map((row) => ({ ref: { type: "grids.v2_base", id: row.id }, title: row.name.slice(0, 500) })),
+          hasMore: rows.length > CODE_LIST_MAX_ITEMS,
+        },
+      });
+    },
+  },
   "code.owner.read": {
     title: "Read managed Code owners",
     description: "Read current titles of exact Code owners the caller manages, in one bounded batch.",

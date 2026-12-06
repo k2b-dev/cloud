@@ -7,8 +7,8 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-toast-action.client";
 
 // A toast that reports, or reports a success, wears the floating bars' surface and ink (approved mockup
-// cloud/toast-app-colour v2, #5589): in light the app's colour darkened under white words and signs, yellow, ochre and
-// brown on n800; in dark the bars' light grey with their dark ink. An error toast keeps its own look (n950, the theme's strongest ink) and red sign in
+// cloud/toast-app-colour v2, #5589): the page's primary under white words and signs, in both themes (rule
+// bar-primary-blue of 06.12.). An error toast keeps its own look (n950, the theme's strongest ink) and red sign in
 // every app colour, so a failure never looks like a success. Read from painted colours against a floating bar on the
 // same page, never from numbers in this test.
 
@@ -24,28 +24,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-// a blue, Mail's teal, Notebooks' yellow, Grids' green, a violet, a red, a cyan, a colour that once stood near the turn
-// between white and black ink, an amber, an ochre and a brown, and the edges of the yellow band (hue between 55° and
-// 115°, chroma above 0.03)
-const apps = [
-  "#2563eb",
-  "#0f766e",
-  "#eab308",
-  "#16a34a",
-  "#7c3aed",
-  "#dc2626",
-  "#0891b2",
-  "#0079c9",
-  "#ca8a04",
-  "#cc7722",
-  "#8b5e34",
-  "oklch(0.6 0.15 55)",
-  "oklch(0.6 0.15 56)",
-  "oklch(0.6 0.15 114)",
-  "oklch(0.6 0.15 115)",
-];
-/** Yellow, ochre and brown: like the bars, their toast is C's neutral surface (n800). */
-const neutral = new Set(["#eab308", "#ca8a04", "#cc7722", "#8b5e34", "oklch(0.6 0.15 56)", "oklch(0.6 0.15 114)"]);
+// a blue, Mail's teal, Notebooks' yellow, a red and a brown: the app's colour never reaches a toast
+const apps = ["#2563eb", "#0f766e", "#eab308", "#dc2626", "#8b5e34"];
 
 const open = async (width: number, theme: "light" | "dark", run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width, height: 700 } });
@@ -134,7 +114,7 @@ const readToasts = async (page: Page) => {
     return {
       toasts,
       bar: { surface: rgb(getComputedStyle(bar).backgroundColor).join(","), ink: rgb(getComputedStyle(bar).color).join(",") },
-      n800: colour("--k2-n800"),
+      primary: colour("--k2-primary"),
       n950: colour("--k2-n950"),
       page: colour("--k2-surface"),
       badDot: colour("--k2-bad-dot"),
@@ -151,7 +131,7 @@ for (const width of [1440, 390])
   for (const theme of ["light", "dark"] as const)
     test(`${width} ${theme}: a success or report toast takes the floating bars' surface and ink in every app colour, an error toast keeps its own`, async () => {
       await open(width, theme, async (page) => {
-        for (const app of theme === "dark" ? apps.slice(0, 3) : apps) {
+        for (const app of apps) {
           await page.evaluate((colour) => document.body.style.setProperty("--k2-app", colour), app);
           await settled(page);
           const found = await readToasts(page);
@@ -182,14 +162,8 @@ for (const width of [1440, 390])
               words: true,
               marks: true,
             });
-            if (theme === "light") {
-              // white words and sign; yellow, ochre and brown on n800, every other colour on its own darkened tone
-              expect({ app, ink: found.bar.ink, neutral: toast.surface === found.n800 }).toEqual({
-                app,
-                ink: "255,255,255",
-                neutral: neutral.has(app),
-              });
-            }
+            // white words and sign on the page's primary, in both themes and whatever the app's colour
+            expect({ app, ink: found.bar.ink, surface: toast.surface }).toEqual({ app, ink: "255,255,255", surface: found.primary });
           }
         }
       });

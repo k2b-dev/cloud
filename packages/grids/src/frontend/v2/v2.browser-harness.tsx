@@ -46,6 +46,9 @@ import TrashScreen from "./trash/TrashScreen";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const params = new URLSearchParams(location.search);
+const automationBases = params.has("duplicate-base")
+  ? [...SWITCHER, { id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", name: "WERKSTATT" }]
+  : SWITCHER;
 // what the server page reads from its query, as it reads it
 const query = Object.fromEntries(params);
 const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
@@ -103,16 +106,20 @@ const dispose = render(
         // `?s=leer` a base without Code, `?s=verweigert` its newest run refused at the base, `?s=ohnezugriff` a member who
         // may not see it, `?as=read` a reader, `?dot` a Code that needs someone (a refused run needs someone too); `?tab=` opens a tab
         <Automations
+          templateCode={params.get("s") === "vorlage"}
           base={base}
-          bases={SWITCHER}
+          bases={automationBases}
           code={werkstattCode({
-            empty: params.get("s") === "leer",
+            empty: ["leer", "vorlage"].includes(params.get("s") ?? ""),
             hidden: params.get("s") === "ohnezugriff",
             refused: params.get("s") === "verweigert",
             reader: params.get("as") === "read",
             tab: params.get("tab"),
           })}
-          nav={werkstattBaseCode(params.has("dot") || params.get("s") === "verweigert", params.get("s") !== "leer")}
+          nav={werkstattBaseCode(
+            params.has("dot") || params.get("s") === "verweigert",
+            !["leer", "vorlage"].includes(params.get("s") ?? ""),
+          )}
         />
       ) : baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
         <TrashScreen

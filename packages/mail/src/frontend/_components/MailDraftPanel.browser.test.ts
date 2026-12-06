@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { compileCapabilityManifest as compileCapabilities } from "@k2b/cloud/capabilities/testing";
 import { defineCapabilities } from "@k2b/cloud/contracts/capabilities";
-import { ok } from "@k2b/stdlib";
+import { dates, ok } from "@k2b/stdlib";
 import type { Browser, Page } from "playwright";
 import { z } from "zod";
 import type { ChatWorkspaceSnapshot, SaveChatWorkspaceInput } from "../../../../assistant/src/chat-workspace";
 import { launchBrowser, pageErrors } from "../../../../ui/test/browser";
 import { draftEditableContentInputSchema, type MailDraft } from "../../contracts";
+import type { MailDraftPanelDelivery } from "./MailDraftPanel.island";
 
 // Ten WebKit runs (30 Mail cases): p50 7.802 s, p95 8.474 s, max 9.353 s.
 // Max + one 5 s action budget rounds up to 15 s; individual locators retain 5 s.
@@ -69,6 +70,15 @@ let draft = initial();
 const reviewRequests: unknown[] = [];
 const sends: Array<Record<string, unknown>> = [];
 let cancelled = false;
+let cancelRequests = 0;
+/** The next undo fails this many times before Mail reopens the draft. */
+let failCancel = 0;
+/** Holds Undo's answer until the test lets it go. */
+let cancelAnswer: Promise<void> | null = null;
+/** The draft's send as the server keeps it: the panel page brings it along when it loads. */
+let delivery: MailDraftPanelDelivery | null = null;
+/** A moment relative to the pinned time. */
+const at = (milliseconds: number) => new Date(Date.parse(now) + milliseconds).toISOString();
 let failReview = false;
 let stored: ChatWorkspaceSnapshot = { revision: 0, state: { tabs: [], layout: null, front: null } };
 let server: ReturnType<typeof Bun.serve>;
@@ -142,6 +152,8 @@ beforeAll(async () => {
         return Response.json(stored);
       }
       if (path === "/fixture-draft") return Response.json(draft);
+      // The server's clock is the pinned time; a browser's clock may differ from it.
+      if (path === "/fixture-delivery") return Response.json({ delivery, now: Date.parse(now) });
       if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 2, apps: [app], page: { hasMore: false } });
       if (path === "/api/capabilities/v1/queries/mail/draft.read")
         return Response.json({
@@ -179,17 +191,27 @@ beforeAll(async () => {
       }
       if (path.endsWith("/commands")) {
         sends.push((await request.json()) as Record<string, unknown>);
-        return Response.json({ result: { outboxSubmissionId: "Sub001", conversationId: "Con001" } });
+        // As Mail's send: the Undo window ends 20 s after the server queued it, by the server's clock.
+        delivery = { submissionId: "Sub001", scheduledAt: null, undoUntil: at(20_000), waiting: true };
+        return Response.json({ result: { outboxSubmissionId: "Sub001", conversationId: "Con001", undoUntil: delivery.undoUntil } });
       }
       if (path.endsWith("/scheduled-sends/Sub001/cancel")) {
+        cancelRequests += 1;
+        await cancelAnswer;
+        if (failCancel > 0) {
+          failCancel -= 1;
+          return Response.json({ code: "UNAVAILABLE", message: "Mail is busy right now." }, { status: 503 });
+        }
         cancelled = true;
+        delivery = null;
+        draft = { ...draft, state: "draft" };
         return Response.json({ draftId: draft.id });
       }
       if (path.startsWith("/api/"))
         return Response.json({ code: "NOT_FOUND", message: `Unexpected ${request.method} ${path}` }, { status: 404 });
       const isComposer = path.endsWith("/panel");
       return new Response(
-        `<!doctype html><html lang="en" class="light"><meta charset="utf-8"><meta name="view-transition" content="same-origin"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><body class="k2b-ui app-accent-scope" style="--app-accent:#0f766e"><div id="root" ${isComposer ? 'class="cloud-panel-page" data-cloud-panel-page data-panel-provider="mail"' : 'style="position:fixed;inset:0;display:flex;flex-direction:column"'}></div><script type="module" src="/${isComposer ? "composer" : "bundle"}.js"></script>`,
+        `<!doctype html><html lang="en" class="light"><meta charset="utf-8"><meta name="view-transition" content="same-origin"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css"><body class="k2b-ui app-accent-scope" style="--app-accent:#0f766e"><div id="root" ${isComposer ? 'class="cloud-panel-page k2-ui" data-ui="v2" data-cloud-panel-page data-panel-provider="mail"' : 'style="position:fixed;inset:0;display:flex;flex-direction:column"'}></div><script type="module" src="/${isComposer ? "composer" : "bundle"}.js"></script>`,
         { headers: { "content-type": "text/html" } },
       );
     },
@@ -209,6 +231,10 @@ for (const width of [1440, 390])
       reviewRequests.length = 0;
       sends.length = 0;
       cancelled = false;
+      cancelRequests = 0;
+      cancelAnswer = null;
+      delivery = null;
+      failCancel = 0;
       failReview = false;
       stored = { revision: 0, state: { tabs: [], layout: null, front: null } };
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -325,12 +351,44 @@ for (const width of [1440, 390])
           bcc: [{ address: "hidden@example.test", name: null }],
           attachments: [{ id: "Att001" }],
         });
+        // The panel's states are UI v2: the sent state is v2's Empty, in the middle of the whole frame, and it is the one
+        // confirmation: the seconds left, Undo and the way to the current draft, with no toast over it that repeats its
+        // words. A failed Undo is a v2 Notice whose Retry reopens the same draft; never v1's Placeholder or NoticeCard.
+        const sent = frame.locator('[data-k2-part="Empty"][data-fill]');
+        await sent.getByText(/^The message goes out in \d+ s\.$/).waitFor();
+        expect(await sent.getByRole("link", { name: "Show the current draft", exact: true }).getAttribute("href")).toBe("/app/mail/Box001");
+        expect(await sent.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
+        expect(await frame.getByText("Sending", { exact: true }).count()).toBe(0);
+        expect(await frame.locator(".k2b-placeholder, .k2b-notice-card").count()).toBe(0);
+        const place = await sent.evaluate((state) => {
+          const sign = state.querySelector(".k2-sign")!.getBoundingClientRect();
+          const box = state.getBoundingClientRect();
+          return { across: sign.left + sign.width / 2 - window.innerWidth / 2, top: box.top, bottom: window.innerHeight - box.bottom };
+        });
+        expect(Math.abs(place.across)).toBeLessThan(1);
+        expect(place.top).toBeLessThan(1);
+        expect(Math.abs(place.bottom)).toBeLessThan(1);
+        // A reload in the Undo window returns to the same state: the page brings the server's deadline along.
+        await page.reload();
+        await sent.getByText("The message goes out in 20 s.", { exact: true }).waitFor();
+        expect(await sent.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
+        expect(await frame.getByRole("button", { name: "Send", exact: true }).count()).toBe(0);
         if (process.env.ASSISTANT_SCREENSHOT_DIR)
           await page.screenshot({
             animations: "disabled",
             path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-sent-light-${width}.png`,
           });
+        failCancel = 1;
         await frame.getByRole("button", { name: "Undo", exact: true }).click();
+        const failed = frame.locator('[data-k2-part="Notice"]');
+        await failed.getByText("Mail is busy right now.", { exact: true }).waitFor();
+        expect(cancelled).toBe(false);
+        if (process.env.ASSISTANT_SCREENSHOT_DIR)
+          await page.screenshot({
+            animations: "disabled",
+            path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-reopen-failed-light-${width}.png`,
+          });
+        await failed.getByRole("button", { name: "Retry", exact: true }).click();
         await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
         await frame.getByRole("textbox", { name: "Message body", exact: true }).waitFor();
         expect(cancelled).toBe(true);
@@ -358,6 +416,7 @@ test(
     draft = initial();
     reviewRequests.length = 0;
     sends.length = 0;
+    delivery = null;
     failReview = true;
     stored = { revision: 0, state: { tabs: [], layout: null, front: null } };
     const page = await browser.newPage();
@@ -386,3 +445,148 @@ test(
   },
   roundtripTimeout,
 );
+
+/**
+ * The sent state on Mail's panel page alone, on Playwright's clock: it stands still at the pinned server time, or
+ * `skew` away from it like a browser whose clock is wrong, so each case moves time itself and nothing waits.
+ */
+const sentPanel = async (
+  sent: MailDraftPanelDelivery,
+  run: (page: Page, state: ReturnType<Page["locator"]>) => Promise<void>,
+  skew = 0,
+) => {
+  draft = { ...initial(), state: "scheduled" };
+  delivery = sent;
+  cancelled = false;
+  cancelRequests = 0;
+  cancelAnswer = null;
+  failCancel = 0;
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  page.setDefaultTimeout(5000);
+  const errors = pageErrors(page);
+  try {
+    await page.clock.install({ time: Date.parse(now) + skew - 1_000 });
+    await page.clock.pauseAt(Date.parse(now) + skew);
+    await page.goto(new URL("/app/mail/Box001/compose/Draft1/panel", server.url).href);
+    const state = page.locator('[data-k2-part="Empty"][data-fill]');
+    await state.waitFor();
+    await run(page, state);
+    expect(errors).toEqual([]);
+  } catch (error) {
+    throw new AggregateError([error, ...errors], (await page.locator("body").textContent()) ?? "Mail panel failed");
+  } finally {
+    await page.close();
+  }
+};
+const undoWindow = (milliseconds: number): MailDraftPanelDelivery => ({
+  submissionId: "Sub001",
+  scheduledAt: null,
+  undoUntil: at(milliseconds),
+  waiting: true,
+});
+
+test("the countdown reads the server's deadline and ends Undo exactly when it passes", () =>
+  sentPanel(undoWindow(3_000), async (page, state) => {
+    await state.getByText("The message goes out in 3 s.", { exact: true }).waitFor();
+    await page.clock.runFor(1_000);
+    await state.getByText("The message goes out in 2 s.", { exact: true }).waitFor();
+    await page.clock.runFor(1_999);
+    await state.getByText("The message goes out in 1 s.", { exact: true }).waitFor();
+    expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
+    await page.clock.runFor(1);
+    await state.getByText("The message is on its way.", { exact: true }).waitFor();
+    expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(0);
+    expect(await state.getByRole("link", { name: "Show the current draft", exact: true }).count()).toBe(1);
+  }));
+
+for (const skew of [60_000, -60_000])
+  test(`a browser clock ${skew > 0 ? "ahead" : "behind"} by a minute counts by the server's clock and ends Undo at its deadline`, () =>
+    sentPanel(
+      undoWindow(3_000),
+      async (page, state) => {
+        await state.getByText("The message goes out in 3 s.", { exact: true }).waitFor();
+        await page.clock.runFor(2_999);
+        await state.getByText("The message goes out in 1 s.", { exact: true }).waitFor();
+        expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
+        await page.clock.runFor(1);
+        await state.getByText("The message is on its way.", { exact: true }).waitFor();
+        expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(0);
+      },
+      skew,
+    ));
+
+test("a throttled timer never keeps Undo past the deadline: Undo reads the clock before it asks Mail", () =>
+  sentPanel(undoWindow(20_000), async (page, state) => {
+    await state.getByText("The message goes out in 20 s.", { exact: true }).waitFor();
+    // A hidden tab's timers stay behind: the system time moves past the deadline, no timer fires.
+    // playwright clock: the fake timers are the subject; the time jumps while no timer fires
+    await page.clock.setSystemTime(Date.parse(now) + 25_000);
+    const undo = state.getByRole("button", { name: "Undo", exact: true });
+    expect(await undo.count()).toBe(1);
+    await undo.click();
+    await state.getByText("The message is on its way.", { exact: true }).waitFor();
+    expect(cancelRequests).toBe(0);
+  }));
+
+test("a panel shown again reads the clock at once, before any late timer", () =>
+  sentPanel(undoWindow(20_000), async (page, state) => {
+    await state.getByText("The message goes out in 20 s.", { exact: true }).waitFor();
+    // playwright clock: the fake timers are the subject; the time jumps while no timer fires
+    await page.clock.setSystemTime(Date.parse(now) + 25_000);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await state.getByText("The message is on its way.", { exact: true }).waitFor();
+    expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(0);
+  }));
+
+test("a scheduled send names its time and offers Change until that time, then it is on its way", () =>
+  sentPanel({ submissionId: "Sub001", scheduledAt: at(3_600_000), undoUntil: at(3_600_000), waiting: true }, async (page, state) => {
+    const planned = dates.formatDateTime(at(3_600_000), { locale: "en", timeZone: "UTC" });
+    await state.getByText(`It goes out on ${planned}.`, { exact: true }).waitFor();
+    expect(await state.getByRole("button", { name: "Change", exact: true }).count()).toBe(1);
+    await page.clock.runFor(3_599_999);
+    expect(await state.getByRole("button", { name: "Change", exact: true }).count()).toBe(1);
+    await page.clock.runFor(1);
+    await state.getByText("The message is on its way.", { exact: true }).waitFor();
+    expect(await state.getByRole("button", { name: "Change", exact: true }).count()).toBe(0);
+  }));
+
+test("Undo asks once: a second press and the deadline passing wait for Mail's late answer", () =>
+  sentPanel(undoWindow(5_000), async (page, state) => {
+    let answer = () => {};
+    cancelAnswer = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const undo = state.getByRole("button", { name: "Undo", exact: true });
+    await undo.click();
+    await page.waitForFunction(() => document.querySelector('[data-k2-part="Empty"] button[aria-busy="true"]'));
+    await undo.dispatchEvent("click");
+    await page.clock.runFor(10_000);
+    expect(await undo.count()).toBe(1);
+    expect(await state.getByText("The message goes out in 5 s.", { exact: true }).count()).toBe(1);
+    expect(cancelRequests).toBe(1);
+    await page.clock.resume();
+    const reopened = page.waitForEvent("load");
+    answer();
+    await reopened;
+    expect(cancelled).toBe(true);
+    expect(cancelRequests).toBe(1);
+  }));
+
+test("leaving the panel stops its clock", () =>
+  sentPanel(undoWindow(20_000), async (page, state) => {
+    await state.getByText("The message goes out in 20 s.", { exact: true }).waitFor();
+    await page.evaluate(() => {
+      const read = Date.now;
+      const reads = { count: 0 };
+      Object.assign(window, { clockReads: reads });
+      Date.now = () => {
+        reads.count += 1;
+        return read();
+      };
+      window.unmountComposer();
+    });
+    await page.clock.runFor(30_000);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(await page.evaluate(() => (window as unknown as { clockReads: { count: number } }).clockReads.count)).toBe(0);
+    expect(await state.count()).toBe(0);
+  }));

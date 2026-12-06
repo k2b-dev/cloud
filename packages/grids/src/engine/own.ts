@@ -8,6 +8,7 @@ import { GridsDbError } from "./store";
 export const VIEWS_PER_TABLE = 50;
 
 export type OwnOperation =
+  | { kind: "template.code.set"; table: string; value: unknown }
   | { kind: "view.create"; table: string; name: string; viewKind: "table" | "tiles" | "calendar"; config: unknown }
   | { kind: "view.update"; table: string; id: number; name: string; config: unknown }
   | { kind: "view.delete"; table: string; id: number }
@@ -23,6 +24,11 @@ const json = (value: unknown) => {
 /** Values only: callers cannot name an engine table, metadata key or SQL expression. */
 export function ownStatement(op: OwnOperation): Statement {
   switch (op.kind) {
+    case "template.code.set":
+      return {
+        sql: "INSERT INTO grids_meta (key, value) VALUES ('template_code', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        params: [json(op.value)],
+      };
     case "view.create":
       // a table that keeps its bound of views already returns no row: the caller says the table is full
       return {

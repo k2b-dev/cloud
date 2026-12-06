@@ -465,7 +465,7 @@ describe("MailComposer in a floating window", () => {
     commandFailure = null;
     sendButton()!.click();
     await waitFor(() => leaves.includes("sent"));
-    expect(delivered).toEqual([{ submissionId: "Dlv001", scheduledAt: null, undoSeconds: expect.any(Number) }]);
+    expect(delivered).toEqual([{ submissionId: "Dlv001", scheduledAt: null, undoSeconds: expect.any(Number), undoUntil: null }]);
   });
 
   test("Try again in the toast while the window is offline says so and sends nothing", async () => {
@@ -780,7 +780,7 @@ describe("MailComposer in a floating window", () => {
   test("a shared draft sent from the large window closes once with one toast, also when its own send arrives first live", async () => {
     const shown = await sendSharedClosedLive({});
     expect(leaves).toEqual(["sent"]);
-    expect(delivered).toEqual([{ submissionId: "Dlv001", scheduledAt: null, undoSeconds: expect.any(Number) }]);
+    expect(delivered).toEqual([{ submissionId: "Dlv001", scheduledAt: null, undoSeconds: expect.any(Number), undoUntil: null }]);
     // No notice, hint or lifecycle box, not even for a frame, and no toast that someone started sending.
     expect(shown.seen).toEqual([]);
     expect(shown.toasts.join(" ")).not.toContain("started sending");
@@ -790,7 +790,7 @@ describe("MailComposer in a floating window", () => {
   test("an own send whose answer got lost after the live close leaves with the delivery toast, without Undo", async () => {
     const shown = await sendSharedClosedLive({ command: "lost" });
     expect(leaves).toEqual(["sent"]);
-    expect(delivered).toEqual([{ submissionId: null, scheduledAt: null, undoSeconds: expect.any(Number) }]);
+    expect(delivered).toEqual([{ submissionId: null, scheduledAt: null, undoSeconds: expect.any(Number), undoUntil: null }]);
     expect(shown.seen).toEqual([]);
     expect(shown.toasts.join(" ")).not.toContain("started sending");
     expect(shown.toasts.join(" ")).not.toContain("Not sent");
@@ -799,7 +799,7 @@ describe("MailComposer in a floating window", () => {
   test("an own send whose error answer came before the live close leaves with the delivery toast too", async () => {
     const shown = await sendSharedClosedLive({ command: "failedFirst" });
     expect(leaves).toEqual(["sent"]);
-    expect(delivered).toEqual([{ submissionId: null, scheduledAt: null, undoSeconds: expect.any(Number) }]);
+    expect(delivered).toEqual([{ submissionId: null, scheduledAt: null, undoSeconds: expect.any(Number), undoUntil: null }]);
     expect(shown.toasts.join(" ")).not.toContain("started sending");
     expect(shown.toasts.join(" ")).not.toContain("Not sent");
   });

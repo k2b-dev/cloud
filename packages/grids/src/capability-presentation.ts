@@ -4,6 +4,9 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
   baseLocale: "en",
   translations: {
     de: {
+      events: {
+        "v2_record.saved": { title: "Datensatz gespeichert", description: "Ein Datensatz wurde in einer Base angelegt oder geändert." },
+      },
       types: {
         document: { title: "Grids-Dokument", description: "Ein gespeichertes unveränderliches Dokument mit Artefakt-Metadaten." },
         "workflow-run": { title: "Grids-Workflow-Lauf", description: "Status einer angenommenen Workflow-Ausführung." },
@@ -20,7 +23,7 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
           description: "Eine lesbare gespeicherte oder kombinierte Tabelle in einer Base.",
         },
         v2_base: {
-          title: "Grids-Base (v2)",
+          title: "Grids-Base",
           codeAccount: { name: "Code einer Grids-Base", description: "Dienstkonto einer Grids-Base" },
           description: "Eine Grids-v2-Base mit ihren Tabellen, solange v2 neben dem alten Grids entsteht.",
         },
@@ -30,6 +33,12 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        "code.owner.lookup": {
+          title: "Verwalteten Code-Ort finden",
+          description:
+            "Eine Base anhand ihrer genauen ID oder ihres genauen Namens ohne Beachtung der Groß- und Kleinschreibung mit Verwaltungsrecht finden.",
+          input: { reference: "Genaue Base-ID oder genauer Base-Name." },
+        },
         "code.owner.read": {
           title: "Verwaltete Code-Orte lesen",
           description: "Aktuelle Namen genau benannter Code-Orte mit Verwaltungsrecht lesen.",

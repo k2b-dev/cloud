@@ -471,7 +471,7 @@ const createSendOutbox = async (params: {
   actor: ActorRef;
   context?: MailRequestContext;
   frozenDrafts?: FrozenDraftSends;
-}): Promise<OutboundMessageProjection | null> => {
+}): Promise<(OutboundMessageProjection & { undoUntil: Date }) | null> => {
   const { prepared } = params;
   if (prepared.kind !== "send" || !prepared.draftId || !prepared.senderIdentityId) return null;
   if (params.actor.kind === "workflow") throw new Error("Mail rules are retired");
@@ -670,7 +670,7 @@ const createSendOutbox = async (params: {
       updated_at = now()
     WHERE id = ${prepared.draftId}::uuid
   `;
-  return projection;
+  return { ...projection, undoUntil };
 };
 
 type CreateActorCommandParams = {
@@ -842,6 +842,8 @@ const createActorCommandInTransaction = async (params: CreateActorCommandInterna
       outboxSubmissionId: projection.outboxId,
       outboundMessageId: projection.messageId,
       conversationId: projection.conversationId,
+      // The deadline Undo keeps, as the server set it: a client counts down to it, never to its own clock.
+      undoUntil: projection.undoUntil.toISOString(),
     };
     await tx`
       UPDATE mail.commands

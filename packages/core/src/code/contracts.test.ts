@@ -121,6 +121,7 @@ describe("Core Code data contracts", () => {
         "code.event.catchup.cancel",
         "code.event.catchup.resume",
         "code.event.redeliver",
+        "code.owner.project.install",
         "code.pause",
         "code.policy.update",
         "code.resume",
