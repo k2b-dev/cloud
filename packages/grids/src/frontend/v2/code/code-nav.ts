@@ -13,9 +13,10 @@ export const baseCodeRef = (baseId: string): CloudResourceRef => ({ type: "grids
 
 /**
  * The sidebar's Code of a base from Core's two answers. Who manages the base always sees "Automationen" (an empty
- * page offers to create Code); anyone else once Core says they may see the Code. Pages that did not answer in time
- * leave only "Automationen", which lists every route of the Code; a page without a title reads "Startseite" at the
- * root, else its path.
+ * page offers to create Code); anyone else once Core says they may see the Code, or once Core lists them pages of it:
+ * Core gives every member of the base the titles and paths of the pages they may open, and "Automationen" then shows
+ * them those pages without the Code. Pages that did not answer in time leave only "Automationen", which lists every
+ * route of the Code; a page without a title reads "Startseite" at the root, else its path.
  */
 export const baseCodeOf = (
   manages: boolean,
@@ -23,7 +24,7 @@ export const baseCodeOf = (
   pages: CodeOwnerPages | null,
   locale: string,
 ): BaseCode | undefined => {
-  if (!manages && !attention?.visible) return undefined;
+  if (!manages && !attention?.visible && !pages?.pages.length) return undefined;
   const t = codeMessages.resolve([locale]).t;
   return {
     attention: attention?.attention ?? false,

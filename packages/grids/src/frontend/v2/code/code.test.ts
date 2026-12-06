@@ -11,11 +11,20 @@ const pages = {
 };
 
 describe("Grids v2 › the sidebar's Code of a base", () => {
-  test("who manages the base sees Automationen even before Core answers; others only once Core lets them see the Code", () => {
+  test("who manages the base sees Automationen even before Core answers; others once Core shows them the Code or its pages", () => {
     expect(baseCodeOf(true, null, null, "de")).toEqual({ attention: false, pages: [] });
     expect(baseCodeOf(false, null, null, "de")).toBeUndefined();
-    expect(baseCodeOf(false, { visible: false, attention: false }, pages, "de")).toBeUndefined();
+    expect(baseCodeOf(false, { visible: false, attention: false }, null, "de")).toBeUndefined();
+    expect(baseCodeOf(false, { visible: false, attention: false }, { pages: [], hasMore: false }, "de")).toBeUndefined();
     expect(baseCodeOf(false, { visible: true, attention: true }, null, "de")).toEqual({ attention: true, pages: [] });
+  });
+
+  test("a member without Code rights sees the pages Core lists them, and Automationen without a dot", () => {
+    const member = baseCodeOf(false, { visible: false, attention: false }, pages, "de");
+    expect(member?.attention).toBe(false);
+    expect(member?.pages.map((page) => page.href)).toEqual(pages.pages.map((page) => page.href));
+    // Core did not answer about the Code in time: the listed pages still stand.
+    expect(baseCodeOf(false, null, pages, "de")?.pages).toHaveLength(3);
   });
 
   test("a page without a title reads Startseite at the root, else its path", () => {
