@@ -722,9 +722,12 @@ export default function StorageScreen(props: StorageScreenProps) {
               current={currentKey()}
               open={(row) => ({ href: storageBucketHref(row.id) })}
               empty={{ icon: "database", text: t().noFurther, action: add }}
-              group={(row) => ({ key: row.isDefault ? "default" : "further", head: () => (row.isDefault ? t().defaultName : t().further) })}
+              // one list: the default bucket leads it and carries its mark at the row, never a group that repeats its name
               phone={(row) => ({
-                lines: [storageBucketName(t(), row), storageBucketLine(t(), row)],
+                lines: [
+                  row.isDefault ? `${storageBucketName(t(), row)} · ${t().builtIn}` : storageBucketName(t(), row),
+                  storageBucketLine(t(), row),
+                ],
                 marks: <StateChip t={t()} bucket={row} />,
               })}
               columns={[
@@ -734,7 +737,8 @@ export default function StorageScreen(props: StorageScreenProps) {
                   // the minimum widths add up to less than the list's room beside an open bucket, so the table keeps its form
                   width: { min: 150, default: 200 },
                   // slot for #4208 (DP): Column mark "database"
-                  cell: (row) => storageBucketName(t(), row),
+                  // a plain value like Outgoing mail's default profile ("Name · Standard"), so a long name is cut with "…"
+                  cell: (row) => (row.isDefault ? `${storageBucketName(t(), row)} · ${t().builtIn}` : storageBucketName(t(), row)),
                 },
                 { title: t().where, drop: true, cell: (row) => storageBucketLine(t(), row) },
                 { title: t().state, width: { min: 160, default: 170 }, cell: (row) => <StateChip t={t()} bucket={row} /> },

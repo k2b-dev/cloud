@@ -142,7 +142,9 @@ describe("v2 admin screens on the server", () => {
         },
       }),
     );
-    expect(text).toContain("11 Apps · 6 laufen · 2 gestört · 2 laufen nicht · 1 nicht gestartet");
+    // the count leads; how many run is the State column's, so the status row does not repeat it
+    expect(body.querySelector('[data-k2-part="StatusRow"]')?.textContent).toStartWith("11 Apps");
+    expect(text).not.toContain("laufen nicht");
     expect(body.querySelectorAll("tbody tr").length).toBe(apps.length);
     expect(text).toContain("Fehlerquote 4,3% in 24 h");
     expect(body.querySelector('a[href="/admin/apps?app=grids"]')).not.toBeNull();

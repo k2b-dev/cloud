@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../ui/test/browser";
+import { cutStatusWords, trailingLines } from "../head-rule.test-fixture";
 import { adminAppsBrowserFixture } from "./AdminApps.browser-fixture";
 import { FIXTURE_NOW } from "./AdminApps.fixture-data";
 
@@ -182,9 +183,11 @@ test("the list names every app with its state in words and its most important hi
     .locator("main tbody tr")
     .evaluateAll((rows) => rows.map((row) => row.querySelector("a")?.textContent?.trim() ?? ""));
   expect(names.length).toBe(11);
-  expect(await page.locator('main [data-k2-part="StatusRow"]').innerText()).toContain(
-    "11 Apps · 6 laufen · 2 gestört · 2 laufen nicht · 1 nicht gestartet",
-  );
+  // The count leads; the 24-hour sums follow as figures. How many run is the State column's (maintainer, 05.12.).
+  const status = await page.locator('main [data-k2-part="StatusRow"]').innerText();
+  expect(status).toStartWith("11 Apps");
+  expect(status).toContain("Anfragen in 24 Std.");
+  expect(status).not.toContain("laufen nicht");
   expect(await row("Grids").innerText()).toContain("Gestört");
   expect(await row("Grids").innerText()).toContain("Fehlerquote 4,3% in 24 h · +2");
   for (const width of [1440, 1024, 390]) {
@@ -195,6 +198,9 @@ test("the list names every app with its state in words and its most important hi
     });
     expect(await page.locator('main [data-k2-part="Loading"]').count()).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // the list's title row stays whole beside an open app, and on the phone without one
+    if (width === 390) await open("", width);
+    expect({ width, cut: await cutStatusWords(page) }).toEqual({ width, cut: [] });
   }
 }, 40_000);
 
@@ -243,6 +249,11 @@ test("routes keep the five windows and say which prefix the router sends elsewhe
     await page.locator('main [data-k2-part="Pane"][data-detail] tbody tr').filter({ hasText: "fehlt im Router" }).innerText(),
   ).toContain("/caldav");
   expect(await notice("/caldav erklärt Spaces, der Router leitet es an Dateien weiter.").count()).toBe(1);
+  // the links out of the view end it and draw no line below
+  for (const width of [1440, 390]) {
+    await open("?app=grids&view=routes", width);
+    expect({ width, trailing: await trailingLines(page) }).toEqual({ width, trailing: [] });
+  }
 }, 20_000);
 
 test("key states: a running app without a key starts with its environment, and its way out opens Create key", async () => {
@@ -387,7 +398,7 @@ test("keys: the private key shows once, and closing it unsaved asks first", asyn
   expect(await detailRows().count()).toBe(1);
   await page.getByRole("button", { name: /Widerrufen \(1\)/ }).click();
   expect(await detailRows().count()).toBe(2);
-  await page.getByRole("button", { name: /Tokens für Host-Betrieb \(1\)/ }).click();
+  await page.getByRole("button", { name: "Tokens für Host-Betrieb", exact: true }).click();
   expect(await detailRows().filter({ hasText: "host-override" }).isVisible()).toBe(true);
 
   // The button turns on once the browser check finds Ed25519, which both test engines have; click waits for that.
@@ -485,11 +496,14 @@ test("keys: a refused revocation says so above the keys, and a new token shows o
 test("keys: the view keeps the v2 rules at desktop and phone width", async () => {
   for (const width of [1440, 390]) {
     await open("?app=grids&view=keys", width);
+    // the tokens are the view's last part: folded or open, they draw no line below
+    expect({ width, folded: await trailingLines(page) }).toEqual({ width, folded: [] });
     await page.getByRole("button", { name: /Tokens für Host-Betrieb/ }).click();
     expect({ width, problems: (await measureV2Layout(page, { root: "main.k2-ui", skip: ".k2b-field" })).problems }).toEqual({
       width,
       problems: [],
     });
+    expect({ width, open: await trailingLines(page) }).toEqual({ width, open: [] });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
 }, 30_000);

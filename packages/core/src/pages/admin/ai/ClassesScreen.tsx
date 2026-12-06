@@ -26,7 +26,6 @@ import {
   Path,
   Row,
   Section,
-  StatusRow,
   Table,
   Text,
   useLocale,
@@ -86,18 +85,18 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
   };
   const assigned = (slot: AiModelSlot) => overview().assignments[slot]?.variantId ?? null;
   const classCount = () => AI_MODEL_CLASSES.filter((slot) => assigned(slot)).length;
-  const toolCount = () => TOOLS.filter((slot) => assigned(slot)).length;
-  const offTools = () => TOOLS.filter((slot) => !assigned(slot)).map((slot) => aiSlotLabel(t(), slot));
   const nothing = () => data().models.length === 0;
   const issue = (slot: AiModelSlot) => {
     const found = find(assigned(slot));
     const state = found ? aiProviderState(found.provider) : "ok";
     return state === "unreachable" || state === "badkey" || state === "off" ? aiProviderStateLabel(t(), state) : null;
   };
+  /** The class people stand in when this empty class is chosen, or none when no class has a model. */
+  const standIn = (slot: AiModelSlot) => (isAiModelClass(slot) ? overview().effective[slot]?.class : undefined);
   const emptyText = (slot: AiModelSlot) => {
     if (!isAiModelClass(slot)) return t().off;
-    const effective = overview().effective[slot];
-    return effective?.class ? t().clsUses({ p: aiSlotLabel(t(), effective.class) }) : t().clsUnassigned;
+    const next = standIn(slot);
+    return next ? `${t().clsMissing} · ${t().clsMissingUses({ p: aiSlotLabel(t(), next) })}` : t().clsMissing;
   };
   const rows = () => [...AI_MODEL_CLASSES, ...TOOLS];
   const open = () => data().slot;
@@ -122,18 +121,6 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
           label={aiSectionLabel(locale(), "classes")}
           width={open() ? { min: 420, default: 600 } : undefined}
           scrollKey="admin-ai-classes"
-          status={
-            // k2b-ui gap: Hero figure (#4360); "n von 4 Klassen belegt" stands in the status row until the hero band exists
-            <StatusRow
-              lead={t().classesLead({ p: classCount() })}
-              // the tools that are off by name, since an operator acts on which ones, not on how many
-              facts={
-                offTools().length
-                  ? [{ before: t().toolsOff, value: offTools().join(", ") }]
-                  : [{ value: toolCount(), after: t().toolsSet({ of: TOOLS.length }) }]
-              }
-            />
-          }
         >
           <Show when={classCount() === 0}>
             <Show
@@ -187,13 +174,16 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
                   return found ? (
                     // slot for #4208/#4223 (DP): the model's mark (its picture, or its kind's symbol in its provider's colour) before the name
                     <Text>{aiVariantName(found.model, found.variant, data().variants)}</Text>
+                  ) : !isAiModelClass(slot) ? (
+                    // a tool that is off is a quiet value; a class without a model is missing (maintainer, 05.12.)
+                    <Text muted>{t().off}</Text>
                   ) : (
-                    <Text
-                      tone={isAiModelClass(slot) && !overview().effective[slot]?.class ? "bad" : undefined}
-                      muted={!isAiModelClass(slot)}
-                    >
-                      {emptyText(slot)}
-                    </Text>
+                    <>
+                      <Text tone={standIn(slot) ? "warn" : "bad"}>{t().clsMissing}</Text>
+                      <Show when={standIn(slot)}>
+                        {(next) => <Text muted>{` · ${t().clsMissingUses({ p: aiSlotLabel(t(), next()) })}`}</Text>}
+                      </Show>
+                    </>
                   );
                 },
               },

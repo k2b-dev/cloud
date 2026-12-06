@@ -1036,6 +1036,12 @@
   min-width: 0;
   flex: none;
 }
+/* The line separates a bar from what follows: a bar that ends a pane's content (a short form's buttons, links at the
+   end of a view) has nothing below it, so it draws none, as the last section. The floating bars after it do not count.
+   A bar in a slot (the head, a toolbar before a table) is not in the scroll area and keeps its own rule. */
+.k2-ui .k2-pane > .k2-scroll > .k2-bar:nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
+  border-bottom: 0;
+}
 .k2-ui .k2-bar-start,
 .k2-ui .k2-bar-end {
   display: flex;

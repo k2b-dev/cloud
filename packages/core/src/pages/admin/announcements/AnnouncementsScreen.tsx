@@ -149,7 +149,6 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
   const [error, setError] = createSignal<string | null>(null);
   const [tried, setTried] = createSignal(false);
   const change = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
-  const count = (state: AnnouncementRow["state"]) => props.rows.filter((row) => row.state === state).length;
   const message = async (response: { json(): Promise<unknown> }, fallback: string) => {
     const body = await response.json().catch(() => null);
     return body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : fallback;
@@ -238,15 +237,8 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={props.open && (creating() || entry()) ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-announcements"
-          status={
-            <StatusRow
-              lead={t().entriesCount({ count: props.rows.length })}
-              facts={[
-                { value: String(count("active")), after: t().activeLower },
-                { value: String(count("scheduled")), after: t().scheduledLower },
-              ]}
-            />
-          }
+          // the list's title row: how many; each entry's state stands at its row, so no count of states repeats it
+          status={<StatusRow lead={t().entriesCount({ count: props.rows.length })} />}
         >
           <Table
             label={t().announcements}
