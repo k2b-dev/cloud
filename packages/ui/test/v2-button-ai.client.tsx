@@ -2,7 +2,8 @@ import { render } from "solid-js/web";
 import { Bar, Button, Pane, Section, Text, Workspace } from "../src/v2";
 
 // A failed run on a Code page (cloud-dev/code-ueberall v4, `runDetail()`): the head keeps the page's one primary action,
-// and the run offers the assistant's deed, "Mit Gustav klären", in plum beside its framed "Erneut ausführen".
+// and the run offers the assistant's deed, "Untersuchen", in plum beside its framed "Erneut ausführen": the plum says
+// whose deed it is, so its words are the verb alone.
 
 declare global {
   interface Window {
@@ -20,7 +21,7 @@ render(
           start={<Text type="body">Rechnungen sortieren</Text>}
           end={
             <Button variant="primary" icon="sparkles">
-              Mit Gustav bearbeiten
+              Bearbeiten
             </Button>
           }
         />
@@ -33,7 +34,7 @@ render(
             end={
               <>
                 <Button variant="ai" icon="sparkles">
-                  Mit Gustav klären
+                  Untersuchen
                 </Button>
                 <Button icon="refresh">Erneut ausführen</Button>
               </>
@@ -43,13 +44,13 @@ render(
           <Bar
             end={
               <Button variant="ai" icon="sparkles" pressed>
-                Vorschläge von Gustav
+                Vorschläge
               </Button>
             }
           />
           <div class="k2-floatbar">
             <Button variant="ai" icon="sparkles">
-              Gustav fragen
+              Fragen
             </Button>
           </div>
         </Section>
