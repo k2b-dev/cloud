@@ -101,7 +101,6 @@ export function CodeProjectRights(props: {
       {
         title: r().withApproval,
         rights: current.filter((right) => right.policy === "admin"),
-        empty: !activeWords()?.mayDo.rights?.more && !unknown.length ? r().none : undefined,
       },
       { title: r().groupForbidden, rights: current.filter((right) => right.policy === "never") },
       { title: r().groupUnknown, rights: unknown },
@@ -393,14 +392,10 @@ function Group(props: {
   text: CodeProjectText;
   access?: CodeProjectAccess;
   r: CodeRightsMessages;
-  empty?: string;
 }) {
   return (
-    <Show when={props.rights.length || props.empty}>
+    <Show when={props.rights.length}>
       <h3 class="cp-gtitle">{props.title}</h3>
-      <Show when={!props.rights.length}>
-        <p class="cp-muted">{props.empty}</p>
-      </Show>
       <ul class="cp-grants">
         <For each={props.rights}>{(right) => <RightRow right={right} {...props} />}</For>
       </ul>
