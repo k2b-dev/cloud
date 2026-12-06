@@ -241,13 +241,16 @@ export const aiModelCatalog = {
    * Calls and cost of the last 14 days for every class, by the class people asked for: one statement and at most one
    * row per class, however many calls there are (the `started_at` index bounds the scan to the 14 days).
    */
-  async classUsage(db = sql): Promise<{ class: AiModelClass; calls: number; cost: number | null }[]> {
-    const rows = await db<{ class: string; calls: number; cost: number | null }[]>`SELECT requested_class AS class,count(*)::int AS calls,
+  async classUsage(db = sql): Promise<{ class: AiModelClass; calls: number; cost: number | null; unknownCosts: number }[]> {
+    const rows = await db<
+      { class: string; calls: number; cost: number | null; unknownCosts: number }[]
+    >`SELECT requested_class AS class,count(*)::int AS calls,
+      count(*) FILTER (WHERE cost IS NULL)::int AS "unknownCosts",
       sum(cost)::float8 AS cost FROM ai.inference_calls WHERE requested_class IS NOT NULL AND started_at>=now()-interval '14 days'
       GROUP BY requested_class`;
     return rows.flatMap((row) => {
       const modelClass = AI_MODEL_CLASSES.find((value) => value === row.class);
-      return modelClass ? [{ class: modelClass, calls: row.calls, cost: row.cost }] : [];
+      return modelClass ? [{ class: modelClass, calls: row.calls, cost: row.cost, unknownCosts: row.unknownCosts }] : [];
     });
   },
   async assignmentsForAdmin(db = sql) {
