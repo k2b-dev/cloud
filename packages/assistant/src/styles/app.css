@@ -1319,3 +1319,13 @@
   .assistant-code-decision__pages-pending { flex-direction: column; justify-content: center; align-items: stretch; }
   .assistant-code-decision__pages-pending .k2b-button { width: 100%; }
 }
+
+/* A delivered title and its refreshed presentation reserve the same row height. */
+.k2b-ui .assistant-presented-resource { display: flex; align-items: center; gap: 0.5rem; height: 3.25rem; min-width: 0; max-width: 100%; overflow: hidden; }
+/* A provider owns its frame content and edge, as in the shell panel slot. */
+.k2b-ui .artifact-pane[data-kind="resource"] > .artifact-pane__body { padding: 0; overflow: hidden; }
+.assistant-resource-tab { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.assistant-resource-tab__frame { flex: 1; min-height: 0; display: flex; }
+.assistant-resource-tab__frame[hidden] { display: none; }
+.assistant-resource-tab__frame > iframe { width: 100%; height: 100%; flex: 1; border: 0; }
+.assistant-resource-tab__summary { padding: 1rem; }

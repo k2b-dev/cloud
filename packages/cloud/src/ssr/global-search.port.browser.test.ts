@@ -463,7 +463,7 @@ describe("global search v2 (mockup port)", () => {
         await port(page).getByText("Zuletzt geöffnet", { exact: true }).waitFor();
         await waitForRows(page, 8);
         expect(await port(page).locator(".gs-gh").allTextContents()).toEqual(["Zuletzt geöffnet", "Befehle"]);
-        // each one is the row its app's search shows now: its own date, its context and preview
+        // Recent rows identify the resource by its kind and place rather than its content snippet.
         expect(await rows(page).locator(".gs-dt").allTextContents()).toEqual([
           "09:14",
           "12.11.",
@@ -474,7 +474,9 @@ describe("global search v2 (mockup port)", () => {
           "Notizen",
           "Gustav",
         ]);
-        expect(await rows(page).nth(0).textContent()).toContain("Sabine Berger · die Rechnung 2026-118");
+        expect(await rows(page).nth(0).locator(".gs-t2").textContent()).toBe("Nachricht in Buchhaltung");
+        expect(await rows(page).nth(3).locator(".gs-t2").textContent()).toBe("Notiz in Werkstatt-Handbuch");
+        expect(await rows(page).nth(4).locator(".gs-t2").textContent()).toBe("Aufgabe in Montageplanung");
         // the commands name their app at the end, as the mockup does
         expect(await rows(page).nth(5).textContent()).toContain("Neue Mail");
         expect(await rows(page).nth(5).locator(".gs-dt").textContent()).toBe("Mail");
@@ -569,7 +571,8 @@ describe("global search v2 (mockup port)", () => {
       expect(await chips.allTextContents()).toEqual(["Alle 3", "Notizen 2", "Notizbücher 1"]);
       await port(page).locator(".gs-pvh h3").getByText("Montage Küche Berger – Ablauf").waitFor();
       // without a reader view the preview shows the search facts
-      await port(page).locator(".gs-txt").waitFor();
+      await port(page).locator(".gs-det").waitFor();
+      expect(await port(page).locator(".gs-txt").count()).toBe(0);
       await shoot(page, "scenario-3-1440");
       await chips.filter({ hasText: "Notizbücher" }).click();
       expect(await chips.filter({ hasText: "Notizbücher" }).getAttribute("aria-pressed")).toBe("true");

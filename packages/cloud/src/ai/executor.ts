@@ -71,6 +71,7 @@ import { withPlaceAssistantContext } from "./place-prompt";
 import { loadPlaceAssistantRound } from "./place-round";
 import { rejectUnavailablePlaceCalls, resolveAiPlaceTools } from "./place-tools";
 import { type AiUserPrefs, aiActorUser, aiUserPrefs } from "./prefs";
+import { CloudAiPresentedResourceSchema } from "./present-resources";
 import { createCloudAiReadProjectKnowledgeTool, createCloudAiSearchProjectTool } from "./project-tool";
 import { aiProjects } from "./projects";
 import type { AiResourceContext } from "./projects-authorization";
@@ -254,6 +255,18 @@ const indexConversationToolSource = async (input: {
       // One entry per query: each search is something the user may want to see that the assistant looked up.
       const key = query ? `web_search:${query.replace(/\s+/gu, " ").toLocaleLowerCase()}` : "web_search";
       source = { kind: "activity", key, title: query || "Web search", preview: "Searched the web", icon: "ti ti-world" };
+    } else if (input.name === "present" && result.resource) {
+      const resource = CloudAiPresentedResourceSchema.safeParse(result.resource);
+      if (!resource.success) return;
+      const { type, id, title, preview, icon } = resource.data;
+      source = {
+        kind: "result",
+        key: `resource:${JSON.stringify([type, id])}`,
+        ref: { type, id },
+        title,
+        preview,
+        icon,
+      };
     } else if (input.name === "present" && text(result.path)) {
       const path = text(result.path);
       // A view records what it shows, so lists name it ("Chart") with its sign instead of a file size.
@@ -1258,6 +1271,7 @@ export class AiTurnExecutor {
     const capabilityOperations = new Map<string, AiCapabilityCatalogEntry>();
     const storedReviews = new Map<string, AiStoredActionReview>();
     const dynamicToolRuntimeContext = {
+      authority: toolAuthority ?? undefined,
       effectiveArguments: (callId: string, name: string, args: unknown) =>
         editedDraftArguments({ conversationId, turnId, callId, name, args }),
       turnId,

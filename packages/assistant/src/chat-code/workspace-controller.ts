@@ -104,7 +104,7 @@ const snapshotOf = (state: TabsState): ChatWorkspaceSnapshot["state"] => {
     tabs: tabs.map((tab) => ({
       id: workspaceTabId(tab.key),
       key: tab.key,
-      title: tab.title.slice(0, 200),
+      title: tab.kind === "resource" ? "" : tab.title.slice(0, 200),
       ...(state.pinned.includes(tab.key) ? { pinned: true } : {}),
     })),
     layout,
@@ -141,6 +141,11 @@ export function createChatWorkspace(
   const [state, setState] = createSignal<TabsState>(start());
   const [mobile, setMobile] = createSignal(state().tabs.length && initialTab ? "workspace" : "chat");
   const dirty = new Set<string>();
+  const leaveGuards = new Map<string, (notify?: boolean) => boolean>();
+  const canLeave = (key?: string, notify = true) =>
+    key ? leaveGuards.get(key)?.(notify) !== false : [...leaveGuards.values()].every((guard) => guard(notify));
+  const canReplace = (next: TabsState) =>
+    [...leaveGuards].every(([key, guard]) => next.tabs.some((tab) => tab.key === key) || guard(false));
   let chatId: string | null = options.initial?.chatId ?? null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> = Promise.resolve();
@@ -167,7 +172,7 @@ export function createChatWorkspace(
           return;
         }
         const theirs = tabsFromSnapshot(result);
-        const newer = chatId === chat && state() !== sent;
+        const newer = chatId === chat && (state() !== sent || !canReplace(theirs));
         cache.set(chat, { state: newer ? state() : theirs, revision: result.revision });
         if (chatId === chat && !newer) setState(theirs);
         // Changes made meanwhile go out again on the server's revision.
@@ -210,6 +215,8 @@ export function createChatWorkspace(
     setMobile("workspace");
   };
   const close = (key: string) => {
+    if (!canLeave(key)) return;
+    leaveGuards.delete(key);
     dirty.delete(key);
     update((current) => {
       const closed = closeWorkspaceTab(current, key);
@@ -268,13 +275,20 @@ export function createChatWorkspace(
       const key = fileTab(conversationId, path).key;
       if (state().tabs.some((tab) => tab.key === key)) close(key);
     },
-    hasDirty: () => dirty.size > 0,
+    canLeave,
+    registerLeaveGuard: (key: string, guard: (notify?: boolean) => boolean) => {
+      leaveGuards.set(key, guard);
+      return () => {
+        if (leaveGuards.get(key) === guard) leaveGuards.delete(key);
+      };
+    },
+    hasDirty: () => dirty.size > 0 || !canLeave(undefined, false),
     /**
      * Shows the tabs of another chat: what this device last had for it at once, then the server's, unless the person
      * changed something meanwhile. Unsaved changes of the chat left are sent first.
      */
     bindChat: (next: string | null) => {
-      if (next === chatId) return;
+      if (next === chatId || !canLeave()) return;
       if (chatId && timer) flush(chatId);
       chatId = next;
       dirty.clear();
@@ -293,8 +307,9 @@ export function createChatWorkspace(
         .then((snapshot) => {
           const theirs = tabsFromSnapshot(snapshot);
           if (chatId !== next) return cache.set(next, { state: theirs, revision: snapshot.revision });
-          cache.set(next, { state: state() === shown ? theirs : state(), revision: snapshot.revision });
-          if (state() === shown) {
+          const replace = state() === shown && canReplace(theirs);
+          cache.set(next, { state: replace ? theirs : state(), revision: snapshot.revision });
+          if (replace) {
             setState(theirs);
             if (named && belongs(named)) open(named);
             else syncUrl();
