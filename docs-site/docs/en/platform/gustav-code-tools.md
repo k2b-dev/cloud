@@ -31,7 +31,7 @@ background tasks cannot use these tools to edit lasting Code.
 | `code_check({codeId})` | Checks the draft and lists permissions with source file and line. The checked bundle stays on the server; its hash is in `manifest.hashes.bundle`. |
 | `code_test({codeId})` | Checks the draft and runs its `test/NAME.json` fixtures against fake data. Write fixtures through `code_write`. |
 | `code_simulate({codeId,fixture})` | Checks the draft and simulates one fixture with exactly one invocation. |
-| `code_submit({codeId})` | Checks and saves the draft as an immutable version against its saved base. Core runs the draft's fixtures and shows the result to reviewers; a successful submit advances the draft's base to that version. |
+| `code_submit({codeId, summary})` | Checks and saves the draft as an immutable version against its saved base. Core runs the draft's fixtures and shows the result to reviewers; a successful submit advances the draft's base to that version. `summary` is one line (at most 120 characters) on what the version changes; the Code page's version switcher shows it. |
 | `code_diff` | Returns complete file differences and permissions for a submitted version. |
 
 Guests are offered neither these authoring tools nor the `code-authoring` Skill; Gustav explains that creating Code and submitting versions requires a Cloud member.

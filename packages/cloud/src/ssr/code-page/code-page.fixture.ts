@@ -86,18 +86,29 @@ const version = (number: number, status: CodePageVersion["status"], extra: Parti
   ...extra,
 });
 const versions = () => {
-  const v5 = version(5, "submitted", { createdAt: "2026-11-14T12:41:00.000Z" });
+  const v5 = version(5, "submitted", {
+    createdAt: "2026-11-14T12:41:00.000Z",
+    summary: L("Frist von 14 auf 10 Tage", "Deadline from 14 to 10 days"),
+  });
   const v4 = version(4, "approved", {
     active: true,
     decisionLabel: L("freigegeben von Jana Probe", "approved by Jana Probe"),
     decidedBy: jana,
+    ran: { from: "2026-10-28T09:12:00.000Z", until: null },
+    summary: L("Lieferungen auch aus dem Lager-Postfach", "Deliveries from the warehouse inbox too"),
   });
-  const v3 = version(3, "approved", { decisionLabel: L("selbst freigegeben", "self-approved") });
+  const v3 = version(3, "approved", {
+    decisionLabel: L("selbst freigegeben", "self-approved"),
+    ran: { from: "2026-10-21T09:30:00.000Z", until: "2026-10-28T09:12:00.000Z" },
+    summary: L("CSV-Download dazu", "CSV download added"),
+  });
   const v2 = version(2, "rejected", {
     decidedBy: jana,
     decisionComment: L("Bitte ohne Zugriff auf status.example.", "Please without access to status.example."),
+    summary: L("Störungen von status.example dazu", "Outages from status.example added"),
   });
-  const v1 = version(1, "approved");
+  // version 1 came before Core kept a summary: it says who made it
+  const v1 = version(1, "approved", { ran: { from: "2026-10-14T09:30:00.000Z", until: "2026-10-21T09:30:00.000Z" } });
   return { v5, v4, v3, v2, v1 };
 };
 
@@ -629,6 +640,7 @@ export const CODE_PAGE_FIXTURE_STATES = [
   "versions-long",
   // Code tab, personal Code, others
   "code",
+  "code-version",
   "reader",
   "personal",
   "personal-needs-you",
@@ -1176,6 +1188,9 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
     }
     case "code":
       return { ...base, tab: "code", state: ready({ sourceTab: sourceTabFixture("code") }) };
+    // Version 3 chosen in the files' switcher while version 5 is ready and still off.
+    case "code-version":
+      return { ...base, tab: "code", state: ready({ ...withProposal("approved"), sourceTab: sourceTabFixture("earlier") }) };
     case "personal":
     case "personal-needs-you":
     case "personal-chat-missing": {

@@ -251,8 +251,14 @@ browser does not build them, and a route whose URL cannot be built is listed
 without one. **Overview** shows the description, the pages the Code opens, each
 automation with its last and next run, the last runs, and on the side whom the
 Code runs as, its quota and, for editors, the pull command. **Files** shows how
-many files the active version has; its version switcher ends with **All
-versions**, the history of every version. Files and Rights appear only for
+many files the active version has. Its version switcher lists each version,
+newest first: a dot for its state (green while it runs, amber while it waits,
+grey before), when it ran ("on since 10/28", "10/21 to 10/28") or its state
+word, and below who switched on the running one; for another, its author's
+one-line summary, or who made it when it has none. Choosing one shows that
+version's files, read only. Beside the switcher, an earlier version compares
+with the version that is on. The switcher ends with **All versions**, the
+history of every version. Files and Rights appear only for
 people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
 list, the chosen run, the tree and the file scroll in themselves.
@@ -409,7 +415,7 @@ so the page does not say it. An application that keeps its own tabs shows the
 same lines in the overview.
 
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
-`?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
+`?tab=code&file=<path>&compare=<id>`, `?tab=code&version=<id>&file=<path>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
 shows all versions under the files' switcher in the frame of the runs: a list
 and the chosen version (the waiting, running or newest one until `&version=<id>`
