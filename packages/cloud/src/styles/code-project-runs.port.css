@@ -34,8 +34,8 @@
   align-items: center;
   gap: 16px;
   height: 44px;
+  /* no line toward the runs it filters (they belong together); the height stays */
   padding: 0 16px 0 24px;
-  border-bottom: 1px solid var(--k2-line);
   flex: none;
 }
 .cp-seg {
@@ -69,8 +69,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 16px 8px 24px;
-  border-bottom: 1px solid var(--k2-line);
+  /* no line toward the runs it filters; the line's pixel stays as padding, so nothing moves */
+  padding: 8px 16px 9px 24px;
   flex: none;
 }
 .cp-fchip {
@@ -387,7 +387,7 @@
     padding: 0 12px 0 16px;
   }
   .cp-rfbar {
-    padding: 8px 16px;
+    padding: 8px 16px 9px;
   }
   .cp-rtable .cp-dh {
     padding: 14px 16px 6px;

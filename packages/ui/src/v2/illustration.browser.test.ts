@@ -144,7 +144,7 @@ test("every role has a colour in light and dark, and follows the app's colour", 
 const appColours = ["", "#0f766e", "#1e1b4b", "#eab308", "#a16207", "#d4d4d8", "#cbd5e1", "#fef08a", "#ffffff"];
 
 // A browser without relative colours skips every `@supports (color: oklch(from …))` block: the same sheet without them
-// (the illustrations' clamp, and the floating bars' surface in the app's colour).
+// (the illustrations' clamp).
 const relativeBlocks: string[] = [];
 const withoutRelative = (() => {
   let sheet = css;
@@ -165,11 +165,11 @@ const sheets = [
   ["without relative colours", withoutRelative],
 ] as const;
 
-test("the sheet for a browser without relative colours lacks exactly the clamp and the bars' app colour", () => {
+test("the sheet for a browser without relative colours lacks exactly the clamp", () => {
   expect(css).toContain("oklch(from");
   expect(withoutRelative).not.toContain("oklch(from");
-  // two small blocks: the illustrations' clamp and the floating bars' surface, nothing else
-  expect(relativeBlocks.map((block) => block.includes("--k2-ill-") || block.includes("--k2-bar-bg"))).toEqual([true, true]);
+  // one small block: the illustrations' clamp, nothing else
+  expect(relativeBlocks.map((block) => block.includes("--k2-ill-"))).toEqual([true]);
   for (const block of relativeBlocks) expect(block.length).toBeLessThan(2000);
 });
 

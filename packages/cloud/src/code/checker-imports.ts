@@ -13,5 +13,5 @@ export function resolveLocal(specifier: string, containing: string, files: Recor
   const base = posix.normalize(posix.join(posix.dirname(containing), specifier));
   if (base.startsWith("../") || base.startsWith("/")) return undefined;
   const candidates = [base, `${base}.ts`, `${base}.tsx`, base.replace(/\.js$/, ".ts"), `${base}/index.ts`];
-  return candidates.find((name) => Object.hasOwn(files, name));
+  return candidates.find((name) => /\.tsx?$/.test(name) && Object.hasOwn(files, name));
 }

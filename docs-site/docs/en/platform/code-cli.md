@@ -81,7 +81,7 @@ Folder names never derive from titles or addresses. Linked filesystem paths
 are refused. Source collection excludes generated `sdk`, `test`, dependencies,
 build output at the project root, and hidden folders. Nested TypeScript
 source directories such as `lib/test/` remain source. The checker accepts
-`.ts` and `.tsx` source files.
+`.ts` and `.tsx` source files and the optional root `README.md` summary.
 
 `sdk pull` refreshes the generated SDK and TypeScript configuration. Code may
 import `@sdk`, its own source files, and the platform's

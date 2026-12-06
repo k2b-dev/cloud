@@ -5,7 +5,7 @@ section: Reference
 order: 551
 description: Create a Grids v2 base from a typed template, with optional example records.
 tags: [grids, templates]
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # Grids v2 base templates
@@ -53,12 +53,43 @@ amounts, a payment total, an outstanding amount, dates, attachments and an
 optional reference to the invoice it reverses. Finalization checks that gross
 equals net plus VAT, assigns a consecutive `RE-` number and locks the invoice.
 The due date cannot be before the invoice date. Corrections use the normal
-reversal action. VAT and gross amounts are entered explicitly; the template
-does not calculate VAT or generate PDF or electronic invoices.
+reversal action. The prepared Code calculates VAT and gross amounts from the
+line items. It does not generate PDF or electronic invoices.
 
 The template stores an All invoices table view and a Due dates calendar view,
-with the calendar date taken from the due-date field. No Code pages,
-automations, company details or additional access grants are installed.
+with the calendar date taken from the due-date field. With or without examples,
+creation also saves a checked, inactive Code version with an invoice list, a
+preparation page and an automation for saved invoices. It leaves issued invoices
+alone and skips writes when the amounts already match.
+The Code pages' text and euro formatting use the template's installation locale
+(German or English). That locale travels with the source in the base archive.
+
+After creation, **Automations** opens in the base. Before using its Code:
+
+1. Configure the allowed groups in the Code source (`allowedGroupIds`). The
+   supplied empty list denies access to every visitor.
+2. Grant the Code account **Edit** on the base through its access dialog.
+3. Review the saved version, obtain any approval required by Cloud policy and
+   switch it on through the shared Code page.
+
+Code prepares the amounts; a person reviews and finalizes each invoice in Grids.
+Finalization still requires confirmation and is forbidden to unattended Code.
+The template supplies no company details or access grants.
+
+If Code cannot be saved, the base and its records remain available. **Automations**
+offers **Install Code** until a version is saved. The notice describes stored
+source neutrally, including source from imported or restored archives. Retrying identical
+source returns the saved version; it never replaces different saved source.
+Creation and Code installation share the server's request budget, leaving the
+ordinary response budget for the created base. When no installation time
+remains, the base opens with the same retry notice. Templates without Code
+skip this work.
+
+Base export includes the original template source. After importing, open
+**Automations** and install it for the new base. It binds to that base through
+the SDK's `owner`; accounts, grants, approvals and activation do not transfer.
+Changes made later in Core's Code editor are separate from the original template
+source: use the Code source download to preserve those edits.
 
 With `examples: true`, it adds three invented customers, four draft invoices
 and two payments. Their dates are fixed examples, not current deadlines.
@@ -159,7 +190,10 @@ The template installs no booking Code page, automation or extra access grant.
 
 The application owns the typed TypeScript declarations in
 `packages/grids/src/v2/templates/`: schema, table display settings, saved views
-and optional examples. Example references name an earlier example key; the
+and optional examples and Code source. Optional `code: { entry, files }` stores
+portable source in the base archive. Grids asks the platform to save its first
+checked version after publishing the base and manager grant. This step never
+grants target access or switches Code on. Example references name an earlier example key; the
 installer resolves the actual record ID. Optional `exampleFiles` declare named
 file bytes; an example's `{ file: key }` value attaches one to a file field.
 For timed dates, `{ day: 0, time: "09:00" }` means Monday at 09:00 in the
@@ -173,3 +207,9 @@ exercises Memory and rsql, its rules, single-query table pages and export/import
 templates and describes their localized tables, views, rules, available
 example counts and sign. It imports no engine, database or example rows.
 Server-side installation is exported separately by `index.ts`.
+
+The invoice project includes a localized README summary and a checked display
+title for its VAT automation. Its trigger uses the translated Grids event
+catalog. The README and title travel with the source in a base archive.
+The README supplies a labelled fallback description when there is no generated
+explanation. Incomplete invoice drafts are skipped until their line items are complete.
