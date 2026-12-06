@@ -20,3 +20,16 @@ to the mounted card and resource tab. Integration checks that snapshot loading
 does not discover or call providers and ignores retired `code_open` results.
 The first card render keeps the delivered title or a fixed-height loading label,
 so provider latency cannot block SSR or move the surrounding content.
+
+Two contract slips surfaced in a whole-package run after merging `main`. Adding `frame`
+to the shared semantic link enum also changed every data schema that embeds
+links, such as Universal Search results, so manifests compiled by earlier
+releases no longer matched their hashes. `frame` now exists only in the result
+envelope's links; the pinned earlier-release hash tests in
+`capabilities.test.ts` and `file-provider.test.ts` catch the class. Re-exporting
+the frame host from `@k2b/cloud/browser/panel` pulled `@k2b/ui` rendering into
+every provider's small panel module and broke its DOM-free imports; the host
+now has its own `@k2b/cloud/browser/panel-frame` entry, and `panel.test.ts`
+imports the small module without a DOM. The reader route check also needs the
+app registration in every dispatch path; MCP tests now supply it.
+
