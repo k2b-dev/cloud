@@ -177,7 +177,7 @@ export function CodeProjectOverview(props: {
               {v().automationsTitle}
               <span class="cp-c">{automations().length}</span>
             </h2>
-            <table class="cp-tb">
+            <table class="cp-tb cp-ta">
               <thead>
                 <tr>
                   <th scope="col" class="cp-w">

@@ -61,6 +61,8 @@ with the calendar date taken from the due-date field. With or without examples,
 creation also saves a checked, inactive Code version with an invoice list, a
 preparation page and an automation for saved invoices. It leaves issued invoices
 alone and skips writes when the amounts already match.
+The Code pages' text and euro formatting use the template's installation locale
+(German or English). That locale travels with the source in the base archive.
 
 After creation, **Automations** opens in the base. Before using its Code:
 

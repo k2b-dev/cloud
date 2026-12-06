@@ -1,19 +1,92 @@
-/** Checked as Code, never executed by Grids. `owner` binds again when a base is imported. */
-export const INVOICE_SOURCE = `import { app, owner, html, CodeError } from "@sdk";
+import { i18n } from "@k2b/stdlib";
+
+const messages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: {
+      accessDenied: "Ask the base manager to configure access to this page.",
+      expectedInteger: "Expected a scaled integer",
+      expectedLines: "Expected invoice lines",
+      invalidLine: "Invalid invoice line",
+      netMismatch: "Invoice net differs from line totals",
+      alreadyIssued: "Already issued",
+      upToDate: "Amounts are up to date",
+      prepared: "Amounts prepared",
+      invalidPage: "Invalid page",
+      listTitle: "Prepare invoices",
+      intro: "Code calculates VAT and gross amounts. Review and issue each invoice yourself in Grids.",
+      invoices: "Invoices",
+      invoice: "Invoice",
+      status: "Status",
+      gross: "Gross",
+      issued: "Issued",
+      draft: "Draft",
+      empty: "No invoices yet. Create a draft in Grids, then return here.",
+      previous: "Previous",
+      next: "Next",
+      detailTitle: "Prepare invoice",
+      draftInvoice: "Draft invoice",
+      net: "Net",
+      vat: "VAT",
+      preparationHint: "Preparation saves the amounts. Review the invoice in Grids before you issue it.",
+      issuedHint: "This invoice is already issued.",
+      prepare: "Prepare amounts",
+      allInvoices: "All invoices",
+    },
+    de: {
+      accessDenied: "Bitte die Base-Verwaltung, den Zugriff auf diese Seite einzurichten.",
+      expectedInteger: "Eine skalierte Ganzzahl wird erwartet",
+      expectedLines: "Rechnungspositionen werden erwartet",
+      invalidLine: "Ungültige Rechnungsposition",
+      netMismatch: "Der Nettobetrag stimmt nicht mit den Positionen überein",
+      alreadyIssued: "Bereits ausgestellt",
+      upToDate: "Die Beträge sind aktuell",
+      prepared: "Beträge vorbereitet",
+      invalidPage: "Ungültige Seite",
+      listTitle: "Rechnungen vorbereiten",
+      intro: "Code berechnet Umsatzsteuer und Bruttobeträge. Prüfe jede Rechnung und stelle sie selbst in Grids aus.",
+      invoices: "Rechnungen",
+      invoice: "Rechnung",
+      status: "Status",
+      gross: "Brutto",
+      issued: "Ausgestellt",
+      draft: "Entwurf",
+      empty: "Noch keine Rechnungen. Lege in Grids einen Entwurf an und kehre dann hierher zurück.",
+      previous: "Zurück",
+      next: "Weiter",
+      detailTitle: "Rechnung vorbereiten",
+      draftInvoice: "Rechnungsentwurf",
+      net: "Netto",
+      vat: "USt.",
+      preparationHint: "Die Vorbereitung speichert die Beträge. Prüfe die Rechnung in Grids, bevor du sie ausstellst.",
+      issuedHint: "Diese Rechnung ist bereits ausgestellt.",
+      prepare: "Beträge vorbereiten",
+      allInvoices: "Alle Rechnungen",
+    },
+  },
+});
+
+/** Checked as Code, never executed by Grids. Installation locale and source travel with the base's archive. */
+export function invoiceSource(locale: string): string {
+  const resolved = messages.resolve([locale]);
+  return `import { app, owner, html, CodeError } from "@sdk";
 import { money } from "@k2b/stdlib";
 import { einvoice } from "@k2b/stdlib/finance";
+
+const t = ${JSON.stringify(resolved.t)};
+const locale = ${JSON.stringify(locale)};
 
 // Set the groups allowed to prepare invoices before switching this page on.
 // Empty denies every visitor. The automation separately needs this Code's explicit Edit grant on the base.
 const allowedGroupIds: string[] = [];
 app.use(async (c, next) => {
   if (!c.user?.groupIds.some(id => allowedGroupIds.includes(id)))
-    return c.json({ error: "Ask the base manager to configure access to this page." }, 403);
+    return c.json({ error: t.accessDenied }, 403);
   return next();
 });
 
 function integer(value: unknown): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value)) throw new Error("Expected a scaled integer");
+  if (typeof value !== "number" || !Number.isSafeInteger(value)) throw new Error(t.expectedInteger);
   return value;
 }
 function decimal(value: unknown, scale: number): string {
@@ -22,58 +95,58 @@ function decimal(value: unknown, scale: number): string {
   return (n < 0 ? "-" : "") + digits.slice(0, -scale) + "." + digits.slice(-scale);
 }
 function totals(record: Record<string, unknown>) {
-  if (!Array.isArray(record.positionen)) throw new Error("Expected invoice lines");
+  if (!Array.isArray(record.positionen)) throw new Error(t.expectedLines);
   if (!record.positionen.length) return { ust: null, brutto: null };
   const calculated = einvoice.calculate(record.positionen.map((line, i) => {
-    if (!line || typeof line !== "object" || typeof line.bezeichnung !== "string") throw new Error("Invalid invoice line");
+    if (!line || typeof line !== "object" || typeof line.bezeichnung !== "string") throw new Error(t.invalidLine);
     return { id: String(i + 1), name: line.bezeichnung, quantity: decimal(line.menge, 3),
       unitPrice: decimal(line.einzelpreis, 4), taxRate: decimal(line.ust_satz, 2), unitCode: "C62" as const };
   }));
   if (!calculated.ok) throw new Error(calculated.error.message);
-  if (calculated.data.netAmount !== decimal(record.netto, 2)) throw new Error("Invoice net differs from line totals");
+  if (calculated.data.netAmount !== decimal(record.netto, 2)) throw new Error(t.netMismatch);
   return { ust: money.fromDecimal(calculated.data.taxAmount, { currency: "EUR" }).amount,
     brutto: money.fromDecimal(calculated.data.grossAmount, { currency: "EUR" }).amount };
 }
 async function prepare(recordId: string) {
   const { data: { record } } = await owner.v2.record.read({ table: "rechnungen", record: recordId });
-  if (record.state === "final") return "Already issued";
+  if (record.state === "final") return t.alreadyIssued;
   const wanted = totals(record);
-  if (record.ust === wanted.ust && record.brutto === wanted.brutto) return "Amounts are up to date";
+  if (record.ust === wanted.ust && record.brutto === wanted.brutto) return t.upToDate;
   await owner.v2.record.update({ table: "rechnungen", record: recordId, revision: integer(record.revision), values: wanted,
     idempotencyKey: "invoice-vat:" + recordId + ":" + record.revision });
-  return "Amounts prepared";
+  return t.prepared;
 }
 app.on("grids.v2_record.saved", async event => {
   if (event.data.table === "rechnungen") await prepare(String(event.data.record));
 });
 
-const euro = new Intl.NumberFormat("en", { style: "currency", currency: "EUR" });
+const euro = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" });
 const amount = (value: unknown) => typeof value === "number" ? euro.format(value / 100) : "—";
 app.get("/", async c => {
   const raw = c.req.query("offset") ?? "0";
   const offset = Number(raw);
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return c.json({ error: "Invalid page" }, 400);
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return c.json({ error: t.invalidPage }, 400);
   const { data } = await owner.v2.records.list({ table: "rechnungen", limit: 50, offset });
-  return html\`<title>Prepare invoices</title><main class="page">
-    <h1>Prepare invoices</h1><p>Code calculates VAT and gross amounts. Review and issue each invoice yourself in Grids.</p>
-    <section class="section"><h2>Invoices</h2>
-    \${data.rows.length ? html\`<table class="table"><thead><tr><th>Invoice</th><th>Status</th><th class="num">Gross</th></tr></thead>
+  return html\`<title>\${t.listTitle}</title><main class="page">
+    <h1>\${t.listTitle}</h1><p>\${t.intro}</p>
+    <section class="section"><h2>\${t.invoices}</h2>
+    \${data.rows.length ? html\`<table class="table"><thead><tr><th>\${t.invoice}</th><th>\${t.status}</th><th class="num">\${t.gross}</th></tr></thead>
       <tbody>\${data.rows.map(row => html\`<tr><td><a href="/invoices/\${String(row.id)}">\${String(row.nr ?? row.bestellnummer ?? row.id)}</a></td>
-        <td>\${row.state === "final" ? "Issued" : "Draft"}</td><td class="num">\${amount(row.brutto)}</td></tr>\`)}</tbody></table>\`
-      : html\`<p>No invoices yet. Create a draft in Grids, then return here.</p>\`}
-    \${offset > 0 ? html\`<a href="/?offset=\${Math.max(0, offset - 50)}">Previous</a>\` : ""}
-    \${offset + data.rows.length < data.matching && offset + 50 <= 100000 ? html\`<a href="/?offset=\${offset + 50}">Next</a>\` : ""}
+        <td>\${row.state === "final" ? t.issued : t.draft}</td><td class="num">\${amount(row.brutto)}</td></tr>\`)}</tbody></table>\`
+      : html\`<p>\${t.empty}</p>\`}
+    \${offset > 0 ? html\`<a href="/?offset=\${Math.max(0, offset - 50)}">\${t.previous}</a>\` : ""}
+    \${offset + data.rows.length < data.matching && offset + 50 <= 100000 ? html\`<a href="/?offset=\${offset + 50}">\${t.next}</a>\` : ""}
     </section></main>\`;
 });
 app.get("/invoices/:record", async c => {
   const { data: { record } } = await owner.v2.record.read({ table: "rechnungen", record: c.req.param("record") });
   const wanted = totals(record);
-  return html\`<title>Prepare invoice</title><main class="page"><h1>\${String(record.nr ?? record.bestellnummer ?? "Draft invoice")}</h1>
-    <p>Net: \${amount(record.netto)} · VAT: \${amount(wanted.ust)} · Gross: \${amount(wanted.brutto)}</p>
-    <p>Preparation saves the amounts. Review the invoice in Grids before you issue it.</p>
-    \${record.state === "final" ? html\`<p>This invoice is already issued.</p>\` : html\`<form method="post" action="/invoices/\${String(record.id)}">
-      <button class="btn primary">Prepare amounts</button></form>\`}
-    <p><a href="/">All invoices</a></p></main>\`;
+  return html\`<title>\${t.detailTitle}</title><main class="page"><h1>\${String(record.nr ?? record.bestellnummer ?? t.draftInvoice)}</h1>
+    <p>\${t.net}: \${amount(record.netto)} · \${t.vat}: \${amount(wanted.ust)} · \${t.gross}: \${amount(wanted.brutto)}</p>
+    <p>\${t.preparationHint}</p>
+    \${record.state === "final" ? html\`<p>\${t.issuedHint}</p>\` : html\`<form method="post" action="/invoices/\${String(record.id)}">
+      <button class="btn primary">\${t.prepare}</button></form>\`}
+    <p><a href="/">\${t.allInvoices}</a></p></main>\`;
 });
 app.post("/invoices/:record", async c => {
   try {
@@ -86,3 +159,4 @@ app.post("/invoices/:record", async c => {
 });
 export default app;
 `;
+}

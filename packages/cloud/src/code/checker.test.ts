@@ -19,7 +19,7 @@ import {
 import { generatedFileQueries } from "../../../core/src/code/files/capabilities";
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
-import { INVOICE_SOURCE } from "../../../grids/src/v2/templates/invoice-source";
+import { invoiceSource } from "../../../grids/src/v2/templates/invoice-source";
 import { mailCapabilities } from "../../../mail/src/capabilities";
 import { buildCodeStdlib, codeStdlibDeclarationNames } from "../../scripts/code-check-stdlib";
 import { capabilityHash } from "../_internal/capability-schemas";
@@ -106,7 +106,11 @@ afterAll(async () => {
 const check = (source: string, extra: Partial<CodeCheckRequest> = {}) =>
   checkCode({ ...base, entry: "code.ts", files: { "code.ts": source }, ...extra }, host);
 
-test("the shipped invoice template checks against the Grids owner contract", async () => {
+test.each([
+  ["en", "[]"],
+  ["en", '["invoice-preparers"]'],
+  ["de", '["invoice-preparers"]'],
+])("the shipped invoice template checks against the Grids owner contract (%s, %s)", async (locale, audience) => {
   // Load the app through its own tsconfig; validate its public manifest at this boundary.
   const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
@@ -114,14 +118,12 @@ test("the shipped invoice template checks against the Grids owner contract", asy
     mode: "resource",
     owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
   });
-  for (const audience of ["[]", '["invoice-preparers"]']) {
-    const source = INVOICE_SOURCE.replace("const allowedGroupIds: string[] = [];", `const allowedGroupIds: string[] = ${audience};`);
-    const request = { ...base, entry: "code.ts", files: { "code.ts": source }, sdk, locale: "en" };
-    const result = await checkCode(request, { ...host, worker: join(directory, "image/check-worker.js") });
-    if (!result.ok) throw new Error(JSON.stringify({ audience, diagnostics: result.diagnostics }));
-    expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
-    expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);
-  }
+  const source = invoiceSource(locale).replace("const allowedGroupIds: string[] = [];", `const allowedGroupIds: string[] = ${audience};`);
+  const request = { ...base, entry: "code.ts", files: { "code.ts": source }, sdk, locale };
+  const result = await checkCode(request, { ...host, worker: join(directory, "image/check-worker.js") });
+  if (!result.ok) throw new Error(JSON.stringify({ locale, audience, diagnostics: result.diagnostics }));
+  expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
+  expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);
 });
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;

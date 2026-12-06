@@ -9,6 +9,7 @@ import { CodeProjectSourceSchema } from "@k2b/cloud/contracts";
 import { AppAccessRuleSchema } from "@k2b/cloud/contracts/app-access";
 import { PlatformPermissionSchema } from "@k2b/cloud/contracts/outgoing-mail";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import type { AuthContext } from "@k2b/cloud/server";
 import { accounts } from "@k2b/cloud/services";
 import { appEventBroker, startAppEventBroker } from "@k2b/cloud/services/app-events";
 import { appKeys } from "@k2b/cloud/services/app-keys";
@@ -34,6 +35,7 @@ import {
 } from "../../../scripts/fixtures/code-acceptance-provider";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../scripts/fixtures/platform";
 import { connectTestNats, requireInfraUrl, suiteFor, testSyncNamespace, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { loadCodePage } from "../../cloud/src/ssr/code-page/load";
 import { createIdentityInvocationRoutes } from "../src/api/identity-invocation";
 import { aiCapabilities } from "../src/capabilities";
 import type { CodeContext } from "../src/code/access";
@@ -517,6 +519,11 @@ suiteFor(
               'const allowedGroupIds: string[] = ["invoice-preparers"];',
             ),
           };
+          if (process.env.CODE_TEMPLATE_ARTIFACTS)
+            await Bun.write(
+              join(process.env.CODE_TEMPLATE_ARTIFACTS, `configured-source-${examples ? "de" : "en"}.json`),
+              JSON.stringify(files),
+            );
           const saved = await codeAuthoringServices.submit(
             { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
             context,
@@ -569,10 +576,15 @@ suiteFor(
           await template.update({ ust: 0, brutto: 0 });
           const invoicePage = await invoke("GET", ["invoice-preparers"]);
           expect(invoicePage).toMatchObject({ kind: "html", status: 200 });
+          if (invoicePage.kind === "html") {
+            expect(invoicePage.body).toContain(examples ? "Beträge vorbereiten" : "Prepare amounts");
+            expect(invoicePage.body).toContain(examples ? "119,00" : "119.00");
+          }
           if (process.env.CODE_TEMPLATE_ARTIFACTS && invoicePage.kind === "html")
             await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoice.html"), invoicePage.body);
           const invoiceList = await invoke("GET", ["invoice-preparers"], true);
           expect(invoiceList).toMatchObject({ kind: "html", status: 200 });
+          if (invoiceList.kind === "html") expect(invoiceList.body).toContain(examples ? "Rechnungen vorbereiten" : "Prepare invoices");
           if (process.env.CODE_TEMPLATE_ARTIFACTS && invoiceList.kind === "html")
             await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoices.html"), invoiceList.body);
           expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
@@ -585,6 +597,30 @@ suiteFor(
           const preparedTemplate = await template.read();
           expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
           expect(await template.read()).toEqual(preparedTemplate);
+          if (process.env.CODE_TEMPLATE_ARTIFACTS) {
+            const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
+            pageApp.get("/page", async (c) => {
+              c.set("actor", { kind: "user", user });
+              c.set("user", user);
+              c.set("accessSubject", { type: "user", userId: user.id });
+              c.set("credentialKind", "session");
+              c.set("runtime", { apps: [] });
+              return c.json(
+                await loadCodePage(c, {
+                  owner: { ref: input.owner, title: "Rechnungen" },
+                  href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                  canManageOwner: true,
+                  ui: "v2",
+                }),
+              );
+            });
+            const response = await pageApp.request("http://grids.test/page", {
+              headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": examples ? "de" : "en" },
+            });
+            const model = await response.text();
+            expect(JSON.parse(model)).toMatchObject({ state: { kind: "ready", code: { state: "active" } } });
+            await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "code-page.json"), model);
+          }
           await template.revoke(grant);
           expect([403, 404]).toContain((await invoke("POST", ["invoice-preparers"])).status);
           expect(await template.read()).toEqual(preparedTemplate);

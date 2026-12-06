@@ -66,20 +66,23 @@ export default function Automations(props: AutomationsProps) {
     >
       {/* On the phone the sidebar is out of sight: the way back to the base stands above the Code's own head. */}
       <Pane label={label()} back={{ label: props.base.name, href: v2Paths.base(props.base.id) }} ownHead>
-        <Show when={props.templateCode}>
-          <Notice
-            tone="warn"
-            title={t().templatePending}
-            primary={{ label: t().installTemplate, busy: installing(), onClick: () => void install() }}
-          >
-            {failed() ? t().templateFailed : t().templateHint}
-          </Notice>
-        </Show>
         <Canvas label={label()} height="fill">
           <CodeProject
             data={props.code}
             access={access}
             empty={{ text: t().emptyText, suggestions: [t().suggestion1, t().suggestion2, t().suggestion3] }}
+            footer={
+              <Show when={props.templateCode}>
+                <Notice
+                  inset
+                  tone={failed() ? "bad" : "warn"}
+                  title={t().templatePending}
+                  primary={{ label: t().installTemplate, busy: installing(), onClick: () => void install() }}
+                >
+                  {failed() ? t().templateFailed : t().templateHint}
+                </Notice>
+              </Show>
+            }
           />
         </Canvas>
       </Pane>

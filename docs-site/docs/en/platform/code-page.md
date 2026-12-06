@@ -280,6 +280,11 @@ people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
 list, the chosen run, the tree and the file scroll in themselves.
 
+The host's `footer` appears inside the overview or empty-state content, after
+the shared page's information. Use it for an owner-specific recovery action,
+such as retrying a prepared-source installation. A v2 `Notice` there uses
+`inset` so it stays within the content column below the head.
+
 ```tsx
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
 import CodeProject from "@k2b/cloud/ssr/code-project";

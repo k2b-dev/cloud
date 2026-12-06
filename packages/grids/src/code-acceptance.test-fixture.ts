@@ -29,7 +29,11 @@ export const meta = app.meta;
 export async function createTemplateScenario(userId: string, examples: boolean) {
   const user = await accounts.users.get({ id: userId });
   if (!user) throw new Error("Missing template manager");
-  const caller = { actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId } };
+  const caller = {
+    actor: { kind: "user" as const, user },
+    accessSubject: { type: "user" as const, userId },
+    locale: examples ? "de" : "en",
+  };
   const made = await createBase({ name: "Invoice template", template: "rechnungen", examples }, caller);
   if (!made.ok) throw new Error(made.error.message);
   const baseId = made.data.id;
