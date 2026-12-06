@@ -78,7 +78,6 @@ export default function OfferActions(props: Props) {
   return (
     <Workspace
       detail
-      detailEmpty={{ icon: "file-invoice", text: "Kein Angebot ausgewählt" }}
       primary={{ label: "Neues Angebot", icon: "plus" }}
       sidebar={
         <Nav

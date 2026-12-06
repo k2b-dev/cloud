@@ -60,7 +60,7 @@ import { OUTBOX_MAX_ATTEMPTS } from "./outbound-delivery";
 import { outboundDraftSnapshotSchema } from "./outbound-mime";
 import { createProviderConnection } from "./provider-connections";
 import * as replyBox from "./reply-draft-box";
-import { cancelScheduledSend, cancelSendCommand, getScheduledSend } from "./scheduled-sends";
+import { cancelScheduledSend, cancelSendCommand, getDraftDelivery, getScheduledSend } from "./scheduled-sends";
 import { enqueueFolderReconciliation, hydrateMessageBatch, ingestEnvelope, syncFolderBatch } from "./sync-runtime";
 import { loadMailboxPageData, resolveWorkspaceRequest } from "./workspace";
 
@@ -3331,6 +3331,12 @@ suite("mail sent message projection", () => {
       const mailbox = await connect(provider);
       const draft = await newDraft(mailbox, "Due during an outage");
       const outbox = await schedule(mailbox, draft.id, draft.revision, "auth-required");
+      // The draft's own page reads its send back: planned, and still to be called back.
+      const planned = await getDraftDelivery({ context, mailboxId: mailbox.mailboxId, draftId: draft.id });
+      expect(planned).toMatchObject({
+        ok: true,
+        data: { submissionId: outbox.id, scheduledAt: expect.any(String), undoUntil: null, waiting: true },
+      });
       await sql`UPDATE mail.mailboxes SET health = 'auth_required' WHERE id = ${mailbox.mailboxId}::uuid`;
       // More looks than a send has attempts: waiting for the login uses none of them.
       for (let look = 0; look <= OUTBOX_MAX_ATTEMPTS; look += 1) expect(await sendRetryNow(outbox.id)).toBe("scheduled");
@@ -3898,6 +3904,15 @@ suite("mail sent message projection", () => {
         enqueue: false,
       });
       if (!command.ok) throw new Error(JSON.stringify(command.error));
+      // The send names the server's Undo deadline, and the draft's own page reads the same send back.
+      const [queued] = await sql<{ id: string; undo_until: Date }[]>`
+        SELECT id, undo_until FROM mail.outbox_submissions WHERE command_id = ${command.data.id}::uuid
+      `;
+      expect(command.data.result.undoUntil).toBe(queued!.undo_until.toISOString());
+      expect(await getDraftDelivery({ context, mailboxId: mailbox.mailboxId, draftId: draft.id })).toEqual({
+        ok: true,
+        data: { submissionId: queued!.id, scheduledAt: null, undoUntil: queued!.undo_until.toISOString(), waiting: true },
+      });
       const dates = async () => {
         const [row] = await sql<{ latest_message_at: Date; inbound_at: Date; reply_at: Date }[]>`
           SELECT conversation.latest_message_at, inbound.internal_date AS inbound_at, reply.internal_date AS reply_at

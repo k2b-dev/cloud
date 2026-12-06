@@ -2,7 +2,7 @@ import { getLiveDictationStatus } from "@k2b/cloud/ai";
 import { type AuthContext, getDateConfig, getLocale, loadPendingApprovals } from "@k2b/cloud/server";
 import { appAccessAuthority } from "@k2b/cloud/services";
 import { PanelLayout } from "@k2b/cloud/ssr";
-import { Placeholder } from "@k2b/ui";
+import { Empty } from "@k2b/ui/v2";
 import { ssr } from "../../../../../config";
 import {
   calendarInvitations,
@@ -11,21 +11,28 @@ import {
   type MailRequestContext,
   mailboxAccess,
   mailboxes,
+  scheduledSends,
   senderIdentities,
 } from "../../../../../service";
 import { requestContactDirectory } from "../../../../../service/contact-directory";
 import MailDraftPanel from "../../../../_components/MailDraftPanel.island";
 import { readMailComposerPanesFromCookieHeader } from "../../../../_components/mail-composer-panes";
 import { mailPageMessages } from "../../../../pages-messages";
-import { pageReadStatus, projectComposeData, resolveSsrMailboxId, resolveSsrMailboxResourceId } from "../../../../ssr-public-boundary";
+import {
+  pageReadStatus,
+  projectComposeData,
+  projectSsrPaths,
+  resolveSsrMailboxId,
+  resolveSsrMailboxResourceId,
+} from "../../../../ssr-public-boundary";
 
 export default ssr<AuthContext>(async (c) => {
   const { t } = mailPageMessages.resolve([getLocale(c)]);
   const failure = (status: number) => {
     c.status(status === 403 ? 403 : status === 404 ? 404 : 500);
     return () => (
-      <PanelLayout c={c} title={t.draft}>
-        <Placeholder state="error" variant="panel" title={t.draftUnavailable} />
+      <PanelLayout c={c} ui="v2" title={t.draft}>
+        <Empty fill icon="mail-off" tone={status === 403 || status === 404 ? "warn" : "bad"} text={t.draftUnavailable} />
       </PanelLayout>
     );
   };
@@ -50,15 +57,24 @@ export default ssr<AuthContext>(async (c) => {
   if (!access.ok) return failure(403);
   if (!mailbox.ok) return failure(await pageReadStatus(context, mailboxId, mailbox.error.status));
   const normalHref = `/app/mail/${encodeURIComponent(mailboxShortId)}/compose/${encodeURIComponent(draftShortId)}`;
-  const [identities, signatures, defaults, approvals, calendarIntegrationAvailable, liveDictation, directory] = await Promise.all([
-    senderIdentities.listSenderIdentities(context, mailboxId),
-    composeTemplates.listComposeTemplates(context, mailboxId),
-    composeTemplates.listComposeSignatureDefaults(context, mailboxId),
-    loadPendingApprovals(c, { app: "mail", link: normalHref }),
-    calendarInvitations.composerIntegrationAvailable(appAccessAuthority(c)),
-    getLiveDictationStatus(c.get("accessSubject")),
-    requestContactDirectory(c),
-  ]);
+  const [identities, signatures, defaults, approvals, calendarIntegrationAvailable, liveDictation, directory, delivery] = await Promise.all(
+    [
+      senderIdentities.listSenderIdentities(context, mailboxId),
+      composeTemplates.listComposeTemplates(context, mailboxId),
+      composeTemplates.listComposeSignatureDefaults(context, mailboxId),
+      loadPendingApprovals(c, { app: "mail", link: normalHref }),
+      calendarInvitations.composerIntegrationAvailable(appAccessAuthority(c)),
+      getLiveDictationStatus(c.get("accessSubject")),
+      requestContactDirectory(c),
+      // A sent draft shows its send again after a reload: the Undo deadline or the planned time, as the server set them.
+      draft.data.state === "draft" || draft.data.state === "discarded"
+        ? null
+        : scheduledSends.getDraftDelivery({ context, mailboxId, draftId }),
+    ],
+  );
+  if (delivery && !delivery.ok) return failure(await pageReadStatus(context, mailboxId, delivery.error.status));
+  const sent =
+    delivery?.ok && delivery.data ? await projectSsrPaths(delivery.data, [{ table: "deliveries", segments: ["submissionId"] }]) : null;
   const publicData = await projectComposeData({
     mailbox: mailbox.data,
     draft: draft.data,
@@ -91,9 +107,11 @@ export default ssr<AuthContext>(async (c) => {
     liveDictation: liveDictation.available,
     contactDirectory: directory,
     editable: draft.data.state === "draft" && approvals.count === 0,
+    delivery: sent,
+    now: Date.now(),
   };
   return () => (
-    <PanelLayout c={c} title={t.draft}>
+    <PanelLayout c={c} ui="v2" title={t.draft}>
       <MailDraftPanel {...page} />
     </PanelLayout>
   );

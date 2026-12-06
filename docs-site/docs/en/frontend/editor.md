@@ -189,6 +189,25 @@ editor styles (`@k2b/ui/styles.css`), the Tabler icons
 all but the last; an application imports `@k2b/editor/field.css` in its own
 stylesheet, as Mail does with `@k2b/editor/composer.css`.
 
+## Frame a message being written
+
+`Composer` from `@k2b/editor/composer` is the frame of a message: a head line,
+labelled rows, the text and a foot with tools and the send action. The
+application supplies every part and puts its editor in `children`. It imports
+`@k2b/editor/composer.css`, on the v2 tokens, inside a v2 scope.
+
+- `variant="card"` (the default) stands as a card. `variant="band"` is a band of
+  its column that grows with its text.
+- `variant="fill"` takes the whole box it stands in, such as a window. It has no
+  frame of its own. The rows and the foot keep their place, and only the text
+  scrolls between them.
+- `fields` are labelled rows between the head and the text, such as "Von", "An"
+  and "Betreff". Each row has a `label`, a `value` and an optional `end`, such
+  as Cc and Bcc. All labels stand in one column, and all values start on one
+  edge.
+- In a band or a fill, a click in the room around the text calls `onWrite`.
+  Editable text and controls take their own clicks.
+
 ## Dictate into the note
 
 Pass `dictation={{ source }}` to `<Toolbar>` to add **Dictate** as the first
