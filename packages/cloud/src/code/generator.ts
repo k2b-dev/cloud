@@ -315,7 +315,7 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
 };`,
       `export type CodeEvents = { ${events.join("; ")} };`,
       `/** \`public\` admits visitors without sign-in; \`layout: "plain"\` renders pages alone; \`audience: "owner-data"\` skips the read check; \`scripts: true\` lets its pages run their own scripts, which needs approval like any other policy row. */
-export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: "owner-data"; scripts?: true };`,
+export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: "owner-data"; scripts?: true; title?: string };`,
       `export type CodeApp<Variables extends object = {}> = {
   /** Applies to later HTTP routes, optionally within a literal path prefix. Capture the return to type variables. */
   use<Added extends object = {}>(middleware: CodeMiddleware<Variables & Added>): CodeApp<Variables & Added>;
