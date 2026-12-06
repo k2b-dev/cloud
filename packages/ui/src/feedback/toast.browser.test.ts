@@ -274,7 +274,9 @@ test("a window that grows back while the stack still glides lifts it from its pl
     );
     const halfway = await page.evaluate(() => {
       const rail = document.querySelector<HTMLElement>("[data-k2b-toast-container]")!;
-      const glide = rail.getAnimations().find((animation) => animation instanceof CSSTransition && animation.transitionProperty === "translate");
+      const glide = rail
+        .getAnimations()
+        .find((animation) => animation instanceof CSSTransition && animation.transitionProperty === "translate");
       if (!glide) return null;
       glide.pause();
       glide.currentTime = Number(glide.effect?.getTiming().duration) / 2;
