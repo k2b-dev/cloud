@@ -282,11 +282,11 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     where.push(`${q(grouping.name)} IS ${bind(key)}`);
   }
   const continues = keys.length
-    ? `(${keys
-        .map((k, i) =>
-          [...keys.slice(0, i).map((e) => `${e.expr} = ${bind(e.value)}`), `${k.expr} ${k.asc ? ">" : "<"} ${bind(k.value)}`].join(" AND "),
-        )
-        .join(" OR ")})`
+    ? either(
+        keys.map((k, i) =>
+          allSql([...keys.slice(0, i).map((e) => `${e.expr} = ${bind(e.value)}`), `${k.expr} ${k.asc ? ">" : "<"} ${bind(k.value)}`]),
+        ),
+      )
     : "";
 
   const numbers = [...cols.values()].filter((c) => c.kind === "number" && c.name !== "revision");

@@ -43,7 +43,15 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { type OwnOperation, ownStatement } from "./own";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
-import { allSql, checkSchemaStatements, checkSchemaTransaction, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql, writeEnvelope } from "./schema-sql";
+import {
+  allSql,
+  checkSchemaStatements,
+  checkSchemaTransaction,
+  SQL_TRANSACTION_STATEMENTS,
+  schemaBatches,
+  sumSql,
+  writeEnvelope,
+} from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl, tableLifetimeSchemaGuard } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
