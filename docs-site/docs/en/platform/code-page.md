@@ -341,8 +341,19 @@ its reason below. Core's sentence about a run is read only for the chosen run,
 so the page costs the same for any number of runs. **All** and **Failures**
 show their numbers once every run is loaded, and **+ Filter** narrows the list
 to one automation. A run that is still running says so in its duration's
-place. On a phone the list stands alone and a chosen run is its own screen
-with a way back.
+place. On a phone the list stands alone and a chosen run is its own screen.
+Its only way back is the host pane's: a host that shows `CodeProject` in a
+`Pane` passes `codeProjectPane(data, back, locale)` from
+`@k2b/cloud/ssr/code-project` as the pane's `back` and `detail`. It returns
+the host's own `back` everywhere else, and for a chosen run on the runs tab
+"‹ Runs" to the runs with their filters, as a detail page.
+
+```tsx
+const pane = () => codeProjectPane(data, { label: mailbox.name, href: `/app/mail/${mailbox.id}` }, locale());
+<Pane label={title} back={pane().back} detail={pane().detail} ownHead>
+  <CodeProject data={data} />
+</Pane>
+```
 
 The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
