@@ -825,7 +825,8 @@ describe("Mail on the v2", () => {
       expect(calendar).toBeGreaterThan(0);
       expect(frame.tools[calendar + 1]).toBe("Entwurf verwerfen");
       expect(frame.tools.at(-1)).toBe("Senden");
-      expect(frame.toEnd).toBe("Cc · Bcc");
+      // one quiet "Cc · Bcc": two words around a dot, spaced by the row end's gap
+      expect(frame.toEnd).toBe("Cc·Bcc");
       if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-1440.png` });
       expect(api.calls).toContain("POST /draft-seeds/materialize");
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("compose"));
