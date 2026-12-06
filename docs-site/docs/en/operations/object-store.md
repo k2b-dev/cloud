@@ -55,7 +55,7 @@ rate-limit setting; that is not credential isolation.
 
 The credentials use Core's encrypted secret fields. They are not environment
 variables. Require TLS outside a trusted internal network. Do not let
-application users choose the endpoint. Save changes, then use **Test connection**:
+application users choose the endpoint. Save changes, then use **Test**:
 Cloud writes, reads and deletes one small `cloud-connection-test/<random-id>`
 object. A failed check leaves a visible error and can be retried after correcting
 the saved settings. If cleanup fails, remove leftover test objects after repair.
@@ -87,7 +87,10 @@ For each bucket, choose the access:
 Keys are encrypted in the database with the installation `APP_SECRET`, like AI
 provider keys, and are never shown again. There is no environment variable.
 Saving always saves; Cloud then tests the connection at once and shows the
-result, also on the bucket's list row. A test result counts only for the
+result, also on the bucket's list row with the time of its last test. A failed
+or untested bucket can be tested again from its row (**Test again**, **Test**).
+Opening a bucket shows its connection, the apps that use it and who changed it
+last; **Edit** opens its form. A test result counts only for the
 configuration it tested: after any change of endpoint, region, bucket or keys,
 including the default's for **Like Default**, the bucket shows **Not tested**
 until the next test. Cloud does not poll.
@@ -98,8 +101,9 @@ those settings. A change applies to the next operation in every process.
 Objects never move: after a change of target, apps and public links read the
 new target. To move data, copy the objects in the S3 service first.
 
-**Usage** reads the package names with objects under `private/` and `public/`
-directly from the bucket, so it also shows stopped apps. It reads one listing
+**Used by** reads the package names with objects under `private/` and `public/`
+directly from the bucket on request and shows the apps by name, so it also
+shows stopped apps. It reads one listing
 page of each prefix and says when there are more.
 
 **Remove** only disconnects the bucket: Cloud deletes its stored keys and keeps
