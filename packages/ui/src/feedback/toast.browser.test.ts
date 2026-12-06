@@ -131,6 +131,103 @@ test("the folded stack fans out under the pointer and every timer waits until it
   }
 }, 30_000);
 
+test("a toast lands clear of the control just pressed, and one under the resting pointer fans out only once it moves", async () => {
+  const page = await open();
+  try {
+    // A reply's Send where Mail's stands at 1440 × 900: in the rail's corner, where its toast would stand at rest.
+    await page.evaluate(() => {
+      const send = document.createElement("button");
+      send.id = "send";
+      send.textContent = "Send";
+      send.style.cssText = "position:fixed;right:30px;bottom:77px;width:96px;height:32px";
+      send.addEventListener("click", () =>
+        (window as unknown as ToastWindow).toast.error("The mail server does not answer.", {
+          title: "Not sent",
+          duration: 0,
+          action: { label: "Try again", onClick: () => {} },
+        }),
+      );
+      document.body.append(send);
+    });
+    const rail = page.locator("[data-k2b-toast-container]");
+    await settled(page);
+    const send = (await page.locator("#send").boundingBox())!;
+    await page.mouse.click(send.x + send.width / 2, send.y + send.height / 2);
+    await arrived(page);
+    // fixed wait: WebKit reports the hover of a card that slid under a resting pointer only after a delay
+    await page.waitForTimeout(600);
+    await settled(page);
+    const card = (await page.locator(".k2b-toast").boundingBox())!;
+    // 8 px above Send, never on it, and still folded with its close button hidden
+    expect(card.y + card.height + 8).toBeLessThanOrEqual(send.y + 0.5);
+    expect(await rail.getAttribute("data-expanded")).toBe("false");
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".k2b-toast__close")!).opacity)).toBe("0");
+
+    // A toast nobody pressed for lands at rest, also where the pointer rests; it holds the stack only after a move.
+    await page.evaluate(() => (window as unknown as ToastWindow).toast.dismissAll());
+    await page.waitForFunction(() => document.querySelectorAll(".k2b-toast").length === 0);
+    await page.mouse.click(700, 450);
+    await page.mouse.move(1300, 850);
+    await page.evaluate(() => (window as unknown as ToastWindow).toast("Link copied", { duration: 0 }));
+    await arrived(page);
+    // fixed wait: as above, the late hover WebKit reports
+    await page.waitForTimeout(600);
+    await settled(page);
+    const resting = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(resting.y).toBeLessThan(850);
+    expect(resting.y + resting.height).toBeGreaterThan(850);
+    expect(await rail.getAttribute("data-expanded")).toBe("false");
+    await page.mouse.move(1302, 850);
+    await page.waitForFunction(() => document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded") === "true");
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
+test("a lifted stack stays whole in the window when the window shrinks: it falls back to its place at rest", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(() => {
+      const save = document.createElement("button");
+      save.id = "save";
+      save.textContent = "Save";
+      save.style.cssText = "position:fixed;right:30px;bottom:260px;width:96px;height:32px";
+      save.addEventListener("click", () =>
+        // long enough that the toast (its message at most 15rem high) reaches the button: the stack lifts by about 280 px
+        (window as unknown as ToastWindow).toast.error(
+          "The server did not answer in time. Your changes are still here; try again in a moment. ".repeat(8),
+          { title: "Not saved", duration: 0, action: { label: "Try again", onClick: () => {} } },
+        ),
+      );
+      document.body.append(save);
+    });
+    await settled(page);
+    const save = (await page.locator("#save").boundingBox())!;
+    await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2);
+    await arrived(page);
+    await settled(page);
+    const lifted = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(lifted.y + lifted.height + 8).toBeLessThanOrEqual(save.y + 0.5);
+    expect(lifted.y + lifted.height).toBeLessThan(900 - 16 - 200);
+    await page.setViewportSize({ width: 1440, height: 481 });
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLElement>("[data-k2b-toast-container]")?.style.getPropertyValue("--k2b-toast-lift"),
+    );
+    await settled(page);
+    const boxes = await page.evaluate(() =>
+      [".k2b-toast", ".k2b-toast__title", ".k2b-toast__close"].map(
+        (selector) => document.querySelector(selector)!.getBoundingClientRect().top,
+      ),
+    );
+    for (const top of boxes) expect(top).toBeGreaterThanOrEqual(0);
+    // at rest: 16 px above the window's bottom
+    const rest = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(Math.round(rest.y + rest.height)).toBe(481 - 16);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
 test("Alt+T focuses the stack, Tab reaches each round close button by name, and Escape returns focus", async () => {
   const page = await open();
   try {
