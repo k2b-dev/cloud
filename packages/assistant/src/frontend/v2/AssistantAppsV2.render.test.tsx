@@ -28,7 +28,10 @@ const list = (state: import("../code-overview.fixture").AppsState, locale: Local
       ...fixture.initial,
       items: fixture.initial.items.map((item) => (item.state === "paused" ? { ...item, pauseReason } : item)),
     };
-  return renderToString(() =>
+  return renderList(fixture, locale);
+};
+const renderList = (fixture: ReturnType<typeof fixtures.myAppsFixture>, locale: Locale) =>
+  renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
       get children() {
@@ -41,7 +44,6 @@ const list = (state: import("../code-overview.fixture").AppsState, locale: Local
       },
     }),
   );
-};
 const visible = (html: string) =>
   html
     .replace(/<!--[\s\S]*?-->/g, "")
@@ -109,8 +111,10 @@ describe("Code list on v2", () => {
     expect(managed).toContain('data-k2-part="Mark"');
     expect(managed).toContain("#008f4c");
     for (const part of ["Grids · Base Werkstatt", "Mail · Postfach Kontakt", "Spaces · Messe Frühjahr"]) expect(text).toContain(part);
-    // The newest run failed: "Fehler" and Core's reason beside it; the rest say "Aktiv".
-    expect(managed).toMatch(/data-tone="bad"[^>]*>Fehler[\s\S]*?class="cp-l2 cp-why"[^>]*>Mail hat das Senden abgelehnt/);
+    // Waiting approval takes the state; Core's reason for the last failed run remains below it.
+    expect(managed).toMatch(
+      /data-tone="warn"[^>]*>Version 4 wartet auf Freigabe[\s\S]*?class="cp-l2 cp-why"[^>]*>Mail hat das Senden abgelehnt/,
+    );
     expect(managed).toMatch(/data-tone="ok"[^>]*>Aktiv/);
     // Runs of 30 days: 30 bars, named in words for a screen reader, with the numbers below.
     expect(managed).toMatch(/class="cp-spark" role="img" aria-label="\d+ Läufe in 30 Tagen, 3 Fehler"/);
@@ -152,6 +156,41 @@ describe("Code list on v2", () => {
     );
     for (const part of ["Dein Code 4", "Code der Orte, die du verwaltest, konnte nicht geladen werden.", "Erneut versuchen"])
       expect(failed).toContain(part);
+  });
+
+  test.each([
+    ["de", "Version 4 wartet auf Freigabe"],
+    ["en", "Version 4 is awaiting approval"],
+  ] as const)("managed Code carries its waiting version and page links in %s", (locale, waiting) => {
+    const html = list("normal", locale);
+    expect(visible(html)).toContain(waiting);
+    expect(html).toMatch(/href="\/code\/c_werk01\/orders"[^>]*>Bestellungen</);
+    expect(html).toMatch(/href="\/code\/c_werk01\/archive"[^>]*>Archiv</);
+    expect(count(html, waiting)).toBe(2); // The shared state appears in the desktop column and the phone's state line.
+    expect(html.replace(/<!--[\s\S]*?-->/g, "")).toMatch(
+      new RegExp(`<td class="cp-hp"><span class="cp-state" data-tone="warn"[^>]*>${waiting}</span>`),
+    );
+    expect(visible(html)).toContain("Bestellungen , Archiv");
+    expect(visible(html)).not.toContain("Version 0");
+  });
+
+  test.each([
+    ["de", "+2 weitere Seiten"],
+    ["en", "+2 more pages"],
+  ] as const)("managed pages omit untitled URLs and name the remaining pages in %s", (locale, more) => {
+    const fixture = structuredClone(fixtures.myAppsFixture("normal"));
+    const row = fixture.managed!.items[0]!;
+    row.pages = [
+      { title: null, href: "/code/c_werk01/untitled" },
+      { title: "Orders", href: "/code/c_werk01/orders" },
+    ];
+    row.pageCount = 3;
+    const html = renderList(fixture, locale);
+    expect(html).not.toContain("/code/c_werk01/untitled");
+    expect(html).toMatch(/href="\/code\/c_werk01\/orders"[^>]*>Orders</);
+    expect(visible(html)).toContain(more);
+    expect(html).toMatch(new RegExp(`href="/app/grids/b_werk01/code"[^>]*>${more.replace("+", "\\+")}<`));
+    expect(html).toContain('class="cp-hp cp-pages"');
   });
 
   test("Core's newest failure names why only the run the row shows", () => {

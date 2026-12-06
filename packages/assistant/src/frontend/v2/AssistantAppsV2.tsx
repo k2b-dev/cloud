@@ -117,6 +117,8 @@ export default function AssistantAppsV2(
       .filter((automation) => automation.kind === "route" && automation.title)
       .map((automation) => automation.title)
       .join(", ");
+  const namedPages = (row: ManagedCodeRow) => row.pages.filter((page) => page.title);
+  const remainingPages = (row: ManagedCodeRow) => Math.max(0, row.pageCount - namedPages(row).length);
   // Core's newest failure names why only the run the row shows: a newer failure keeps its own reason or none.
   const overviewReason = (item: CodeOverviewItem) => {
     const latest = stats()[item.id]?.failures?.latest;
@@ -262,7 +264,41 @@ export default function AssistantAppsV2(
                               state={managedState(row)}
                               last={row.lastRunAt ? when(row.lastRunAt) : t().appsNoRun}
                               stats={stats()[row.id]}
-                              pages=""
+                              waitingVersion={row.waitingVersion}
+                              linkedPages
+                              pages={
+                                namedPages(row).length || remainingPages(row) ? (
+                                  <>
+                                    <For each={namedPages(row)}>
+                                      {(page, index) => (
+                                        <>
+                                          <Show when={index() > 0}>, </Show>
+                                          <a href={page.href} title={page.title ?? undefined}>
+                                            {page.title}
+                                          </a>
+                                        </>
+                                      )}
+                                    </For>
+                                    <Show when={remainingPages(row)}>
+                                      {(count) => (
+                                        <>
+                                          <Show when={namedPages(row).length}>, </Show>
+                                          <Show
+                                            when={row.href}
+                                            fallback={<span class="cp-muted">{v2().codeMorePages({ count: count() })}</span>}
+                                          >
+                                            {(href) => (
+                                              <a class="cp-muted" href={href()}>
+                                                {v2().codeMorePages({ count: count() })}
+                                              </a>
+                                            )}
+                                          </Show>
+                                        </>
+                                      )}
+                                    </Show>
+                                  </>
+                                ) : null
+                              }
                             />
                           )}
                         </For>
@@ -349,15 +385,21 @@ function CodeRow(props: {
   state: { tone: Tone; word: string; why: string | null };
   last: string;
   stats: CodeListStats | undefined;
-  pages: string;
+  pages: JSX.Element;
+  waitingVersion?: number | null;
+  linkedPages?: boolean;
   /** The row before the next group draws that group's section line. */
   end?: boolean;
 }) {
   const locale = useLocale();
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
   const state = () => (
-    <span class="cp-state" data-tone={props.state.tone}>
-      {props.state.word}
+    <span
+      class="cp-state"
+      data-tone={props.waitingVersion ? "warn" : props.state.tone}
+      data-waiting={props.waitingVersion ? "" : undefined}
+    >
+      {props.waitingVersion ? v2().codeWaitingVersion({ number: props.waitingVersion }) : props.state.word}
     </span>
   );
   return (
@@ -374,7 +416,7 @@ function CodeRow(props: {
               )}
             </Show>
             <div class="cp-l2 cp-desk">{props.meta}</div>
-            <div class="cp-l2 cp-ph">
+            <div class="cp-l2 cp-ph" data-waiting={props.waitingVersion ? "" : undefined}>
               {state()}
               <span class="cp-muted"> · {props.last}</span>
             </div>
@@ -391,7 +433,7 @@ function CodeRow(props: {
           {(days) => <Spark days={days()} label={v2().codeRunsLabel} runs={v2().codeRuns} failures={v2().codeRunFailures} />}
         </Show>
       </td>
-      <td class="cp-hp cp-ell">
+      <td class={props.linkedPages ? "cp-hp cp-pages" : "cp-hp cp-ell"}>
         <Show when={props.pages} fallback={<span class="cp-muted">–</span>}>
           {props.pages}
         </Show>

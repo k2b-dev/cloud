@@ -1833,6 +1833,21 @@ describe("Assistant on v2", () => {
           await pane.locator('a.cp-ttl[href$="/code"]:visible').evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
         ).toEqual(["/app/grids/b_werk01/code", "/app/mail/mb_kont1/code"]);
         await pane.locator(".cp-ttl:visible", { hasText: "Code von Messe Frühjahr" }).waitFor();
+        const waiting = pane.locator(view === phone ? ".cp-ph .cp-state" : "td.cp-hp > .cp-state").filter({
+          hasText: "Version 4 wartet auf Freigabe",
+        });
+        await waiting.waitFor();
+        expect(await waiting.getAttribute("data-tone")).toBe("warn");
+        expect(await pane.locator(".cp-l2.cp-desk").allTextContents()).not.toContain("Version 4 wartet auf Freigabe");
+        const orders = pane.getByRole("link", { name: "Bestellungen", exact: true });
+        if (view !== phone) expect(await orders.getAttribute("href")).toBe("/code/c_werk01/orders");
+        if (view === wide) {
+          const pages = pane.locator(".cp-pages").first();
+          expect((await pages.textContent())?.trim()).toBe("Bestellungen, Archiv");
+          expect(await pages.locator("a").evaluateAll((links) => new Set(links.map((link) => link.getBoundingClientRect().top)).size)).toBe(
+            1,
+          );
+        }
         if (view === phone) {
           // On the phone the shell's bar holds the one search; "Mit Gustav anlegen" is the list's one main action.
           expect(await page.locator(".k2-fab:visible").count()).toBe(0);
@@ -2271,6 +2286,22 @@ describe("Assistant on v2", () => {
             const pane = page.locator(`[data-k2-part="Pane"][aria-label="${screen.pane}"]`).first();
             await pane.waitFor({ timeout: 10_000 }).catch(() => undefined);
             await settled(page);
+            if (screen.name === "apps" && state === "worst" && view === wide) {
+              const links = pane.locator(".cp-pages a").first();
+              await links.focus();
+              await settled(page);
+              expect(
+                await links.evaluate((link) => {
+                  const bounds = link.getBoundingClientRect();
+                  const cell = link.closest("td")!.getBoundingClientRect();
+                  return bounds.width > 0 && bounds.left >= cell.left && bounds.right <= cell.right && bounds.bottom <= cell.bottom;
+                }),
+              ).toBe(true);
+              expect(await pane.getByRole("link", { name: "+45 weitere Seiten", exact: true }).getAttribute("href")).toBe(
+                "/app/grids/b_werk01/code",
+              );
+              expect(await pane.locator(".cp-pages").first().getByRole("link").count()).toBe(6);
+            }
             await shoot(page, `${view.name}-break-${screen.name}-${state}`);
             const found = [
               ...((await pane.count()) === 0 ? [`no pane "${screen.pane}"`] : []),

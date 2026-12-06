@@ -1,4 +1,5 @@
 import type { AiOpenQuestion } from "@k2b/cloud/ai";
+import { CODE_OVERVIEW_MAX_PAGES } from "@k2b/cloud/contracts";
 import type { ApprovalPage, PendingApproval } from "@k2b/cloud/contracts/approvals";
 import type { CodeActivityReadModel } from "@k2b/cloud/contracts/code-read-model";
 import type { WaitingAutomation } from "../waiting-automations";
@@ -240,6 +241,12 @@ const PLACES: ManagedCodePage = {
       href: "/app/grids/b_werk01/code",
       state: "active",
       pauseReason: null,
+      waitingVersion: 4,
+      pages: [
+        { title: "Bestellungen", href: "/code/c_werk01/orders" },
+        { title: "Archiv", href: "/code/c_werk01/archive" },
+      ],
+      pageCount: 2,
       lastRunAt: local("10:24"),
     },
     {
@@ -250,6 +257,9 @@ const PLACES: ManagedCodePage = {
       href: "/app/mail/mb_kont1/code",
       state: "active",
       pauseReason: null,
+      waitingVersion: null,
+      pages: [],
+      pageCount: 0,
       lastRunAt: local("09:41"),
     },
     {
@@ -260,6 +270,9 @@ const PLACES: ManagedCodePage = {
       href: null,
       state: "active",
       pauseReason: null,
+      waitingVersion: null,
+      pages: [],
+      pageCount: 0,
       lastRunAt: "2026-11-13T17:00:00.000Z",
     },
   ],
@@ -295,7 +308,27 @@ export const myAppsFixture = (state: AppsState): AppsFixture => {
   if (state === "leer") return withPlaces({ items: [], nextCursor: null }, { items: [], nextCursor: null, partial: false, stats: {} });
   if (state === "chat" || state === "chat-fehlt")
     return withPlaces({ items: [BRIEFING(state === "chat-fehlt"), ...CARDS()], nextCursor: null });
-  if (state === "schlimm") return withPlaces({ items: WORST(), nextCursor: "c_worst7" });
+  if (state === "schlimm")
+    return withPlaces(
+      { items: WORST(), nextCursor: "c_worst7" },
+      {
+        ...PLACES,
+        items: PLACES.items.map((row, index) =>
+          index
+            ? row
+            : {
+                ...row,
+                waitingVersion: 2147483647,
+                pageCount: 50,
+                pages: Array.from({ length: CODE_OVERVIEW_MAX_PAGES }, (_, i) => ({
+                  title:
+                    i === 0 ? "Benachrichtigungseinstellungen für internationale Bestellungen" : i === 1 ? "配送状況 📦" : `Archiv ${i}`,
+                  href: `/code/c_werk01/page-${i}`,
+                })),
+              },
+        ),
+      },
+    );
   if (state === "ohne-orte")
     return withPlaces({ items: CARDS(), nextCursor: null }, { items: [], nextCursor: null, partial: false, stats: {} });
   if (state === "orte-fehlen")

@@ -1699,6 +1699,20 @@ a.cp-rrow:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.cp-clist .cp-pages {
+  white-space: normal;
+}
+.cp-pages {
+  overflow-wrap: anywhere;
+}
+.cp-state[data-waiting] {
+  max-width: 100%;
+  align-items: baseline;
+  white-space: normal;
+}
+.cp-ph[data-waiting] {
+  white-space: normal;
+}
 /* runs of 30 days: one bar per day, failed red, a day without runs a hairline */
 .cp-spark {
   display: inline-flex;
