@@ -7,7 +7,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
 import type { CodeContext } from "../access";
-import { type CodePolicyRow, codeOperationPolicyRow } from "../policy-contracts";
+import { codeOperationPolicyRow } from "../policy-contracts";
 import { codeReadModelMessages } from "./messages";
 import type { ReadModelNames, ReadModelTarget } from "./present";
 
@@ -37,7 +37,7 @@ export async function readModelNames(
   // The platform allows one child Query. The owner answer may already have used it.
   let childReaderUsed = Boolean(context.ownerReaderAnswer);
   const targets = new Map<string, ReadModelTarget>();
-  const operations = new Map<string, { title: string; app?: string; icon?: string; policyRow?: CodePolicyRow }>();
+  const operations = new Map<string, ReturnType<ReadModelNames["operation"]>>();
   const events = new Map<string, string>();
   const refs = new Map<string, { type: string; id: string | null }>();
   for (const manifest of manifests) {
@@ -105,6 +105,7 @@ export async function readModelNames(
     for (const operation of [...data.manifest.queries, ...data.manifest.actions])
       operations.set(`${appId}.${operation.localId}`, {
         title: operation.title,
+        kind: "idempotency" in operation ? "action" : "query",
         policyRow: codeOperationPolicyRow(
           `${appId}.${operation.localId}`,
           "idempotency" in operation ? "action" : "query",

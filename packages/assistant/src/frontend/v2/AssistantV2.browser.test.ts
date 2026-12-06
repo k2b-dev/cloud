@@ -2379,6 +2379,12 @@ describe("Assistant on v2", () => {
         await page.keyboard.press("Escape");
         await page.getByRole("menuitemradio").first().waitFor({ state: "hidden" });
         expect(await place()).toEqual(closed);
+        // The bar and the code it controls belong together: no line or shadow between them.
+        expect(await bar.evaluate((node) => [getComputedStyle(node).borderBottomWidth, getComputedStyle(node).boxShadow])).toEqual([
+          "0px",
+          "none",
+        ]);
+        await shoot(page, `${view.name}-code-files`);
         if (view.width >= 768) {
           // The chosen version's files as one archive, read from Core in the page's bounded chunks.
           const [download] = await Promise.all([page.waitForEvent("download"), zip.click()]);

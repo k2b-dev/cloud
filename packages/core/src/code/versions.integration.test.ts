@@ -13,6 +13,8 @@ import {
   CapabilityActionCallReviewSchema,
   CapabilityFileMetadataSchema,
   CloudResourceReaderViewSchema,
+  type CodeVersionReadModel,
+  CodeVersionReadModelSchema,
 } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { auth } from "@k2b/cloud/server";
@@ -49,6 +51,7 @@ import { codeAuthoringContracts } from "./authoring-contracts";
 import { createCodeAuthoringChatTools } from "./chat-tools";
 import type { Code, CodeSourceFiles } from "./contracts";
 import type { CodePolicyRow } from "./policy-contracts";
+import { codeReadModelQueries } from "./read-model/capabilities";
 import * as explanations from "./read-model/explanation";
 import { loadCodeVersionReadModel } from "./read-model/load";
 import { codeRequestVersion } from "./requests";
@@ -305,7 +308,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     }
   });
 
-  test("the shared version read marks the changed access that needs approval without extra SQL", async () => {
+  test("the shared version read marks changed access and keeps its SQL budget", async () => {
     const code = await newCode();
     const submission = await submitCodeVersion(input(code, "approval cause"), author);
     const reader = spyOn(provider, "invokeCapabilityWithDataSchema").mockImplementation(async (_invocation, schema) => ({
@@ -322,9 +325,132 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
         });
         expect(words.changes.approval?.reason).toContain("andere sehen");
       });
-      expect(statements).toHaveLength(3);
+      expect(statements).toHaveLength(4);
       await sql`UPDATE code.policy_rules SET value='automatic' WHERE group_id IS NULL AND row='silent_shared'`;
       expect((await loadCodeVersionReadModel({ codeId: code.id, versionId: submission.version.id }, author)).changes.approval).toBeNull();
+    } finally {
+      reader.mockRestore();
+      await meter.close();
+    }
+  });
+
+  test("per-right provenance follows immutable add/drop history and explicit version approvals, with bounded SQL", async () => {
+    const code = await newCode();
+    const first = await submitCodeVersion(input(code, "first read", null, ["read"]), author);
+    const second = await submitCodeVersion(input(code, "adds change", first.version.id, ["read", "silent_shared"]), author);
+    await decideCodeVersion(second.binding, { outcome: "approved" }, reviewer);
+    const reader = spyOn(provider, "invokeCapabilityWithDataSchema").mockImplementation(async (_invocation, schema) => ({
+      ok: true as const,
+      data: { data: schema.parse({ view: { title: "Visible fixture", permission: "read" } }) },
+    }));
+    const api = async (versionId: string, ctx = author) => {
+      const authority = ctx.authority;
+      return codeReadModelQueries["code.version.words"].run(
+        { codeId: code.id, versionId },
+        {
+          authority,
+          actor: authority.actor,
+          accessSubject: authority.accessSubject,
+          user: person(ctx === author ? authorId : strangerId),
+          locale: "de",
+          origin: "http",
+          requestId: "right-history",
+          signal: new AbortController().signal,
+        },
+      );
+    };
+    const meter = await meterSql();
+    try {
+      const models: CodeVersionReadModel[] = [];
+      const statements = await meter.during(async () => {
+        const answer = await api(second.version.id);
+        if (!answer.ok) throw new Error(answer.error.message);
+        models.push(CodeVersionReadModelSchema.parse(JSON.parse(JSON.stringify(answer.data.data))));
+      });
+      expect(statements).toHaveLength(4);
+      const model = models[0]!;
+      expect(model.mayDo.rights?.items).toHaveLength(2);
+      const rights = model.mayDo.rights!.items;
+      expect(rights.find((right) => right.kind === "query")).toMatchObject({
+        introduced: { id: first.version.id, number: 1 },
+        policy: "automatic",
+      });
+      expect(rights.find((right) => right.kind === "action")).toMatchObject({
+        introduced: { id: second.version.id, number: 2 },
+        policy: "admin",
+        granted: { version: { id: second.version.id, number: 2 }, by: null },
+        revoked: null,
+        removedIn: null,
+      });
+      // Approval is the version's decision, not a claim that a target's current sharing grants access.
+      await revokeCodeVersion({ codeId: code.id, versionId: second.version.id }, reviewer);
+      const revoked = await loadCodeVersionReadModel({ codeId: code.id, versionId: second.version.id }, author);
+      expect(revoked.mayDo.rights?.items.every((right) => right.revoked?.version.id === second.version.id && right.granted)).toBe(true);
+      const third = await submitCodeVersion(input(code, "drops change", second.version.id, ["read"]), author);
+      const dropped = await loadCodeVersionReadModel({ codeId: code.id, versionId: third.version.id }, author);
+      expect(dropped.mayDo.rights?.items.find((right) => right.kind === "action")).toMatchObject({
+        introduced: { number: 2 },
+        removedIn: { id: third.version.id, number: 3 },
+        revoked: { version: { number: 2 } },
+      });
+      expect(dropped.mayDo.rights?.items.find((right) => right.kind === "query")).toMatchObject({
+        introduced: { number: 1 },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+      });
+      const fourth = await submitCodeVersion(input(code, "reintroduces change", third.version.id, ["read", "silent_shared"]), author);
+      expect(
+        (await loadCodeVersionReadModel({ codeId: code.id, versionId: fourth.version.id }, author)).mayDo.rights?.items.find(
+          (right) => right.kind === "action",
+        ),
+      ).toMatchObject({
+        introduced: { id: second.version.id, number: 2 },
+        granted: null,
+        revoked: null,
+        removedIn: null,
+      });
+      // Directory membership reveals the recorded deciding person; a guest keeps the decision without the name.
+      const member = context();
+      if (member.authority.actor.kind !== "user") throw new Error("Expected a person");
+      member.authority.actor.user.roles = ["user"];
+      const visibleDecision = await loadCodeVersionReadModel({ codeId: code.id, versionId: second.version.id }, member);
+      expect(visibleDecision.mayDo.rights?.items[0]?.granted?.by?.name).toBeTruthy();
+      expect(visibleDecision.mayDo.rights?.items[0]?.revoked?.by?.name).toBeTruthy();
+      // A later addition cannot rewrite a historical response, and an unavailable source version is never invented.
+      expect((await loadCodeVersionReadModel({ codeId: code.id, versionId: first.version.id }, author)).mayDo.rights?.items).toHaveLength(
+        1,
+      );
+      expect(await api(third.version.id, context(strangerId))).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      // Code access alone does not authorize target names, links, IDs or other people's directory names.
+      reader.mockResolvedValue({ ok: false, error: { code: "FORBIDDEN", message: "Hidden", status: 403 } });
+      const hidden = await api(third.version.id);
+      if (!hidden.ok) throw new Error(hidden.error.message);
+      expect(JSON.stringify(hidden.data.data.mayDo.rights)).not.toContain("Visible fixture");
+      expect(hidden.data.data.mayDo.rights?.items.every((right) => right.target === null && !right.targetHint)).toBe(true);
+      const many = input(code, "many distinct rights", fourth.version.id, ["read"]);
+      many.manifest.permissions = Array.from({ length: 57 }, (_, index) => ({
+        ...many.manifest.permissions[0]!,
+        target: { type: "example.item", id: `item-${index}` },
+      }));
+      // Repeated source occurrences describe one right; bounded history also reports the omitted distinct rights.
+      many.manifest.permissions.push({ ...many.manifest.permissions[0]!, file: "same.ts", line: 2 });
+      const fifth = await submitCodeVersion(many, author);
+      const bounded = await loadCodeVersionReadModel({ codeId: code.id, versionId: fifth.version.id }, author);
+      expect(bounded.mayDo.rights?.items).toHaveLength(50);
+      expect(bounded.mayDo.rights?.more).toBe(7); // Only the 57 current rights count toward the remainder.
+      expect(bounded.mayDo.rights?.items.every((right) => right.introduced?.id === fifth.version.id)).toBe(true);
+      const reduced = input(code, "drops all but one right", fifth.version.id, ["read"]);
+      reduced.manifest.permissions = [many.manifest.permissions[0]!];
+      const sixth = await submitCodeVersion(reduced, author);
+      const mostlyRemoved = await loadCodeVersionReadModel({ codeId: code.id, versionId: sixth.version.id }, author);
+      expect(mostlyRemoved.mayDo.rights?.items).toHaveLength(50);
+      expect(mostlyRemoved.mayDo.rights?.items.filter((right) => !right.removedIn)).toHaveLength(1);
+      expect(mostlyRemoved.mayDo.rights?.more).toBe(0); // Seven omitted dropped declarations are not current rights.
+      expect(mostlyRemoved.mayDo.rights?.moreText).toBeNull();
+      await sql`UPDATE code.policy_rules SET value='never' WHERE group_id IS NULL AND row='read'`;
+      const forbidden = await loadCodeVersionReadModel({ codeId: code.id, versionId: fifth.version.id }, author);
+      expect(forbidden.mayDo.rights?.items.every((right) => right.policy === "never")).toBe(true);
     } finally {
       reader.mockRestore();
       await meter.close();
