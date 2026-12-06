@@ -12,4 +12,3 @@ packages/filesv2/src/frontend/History.browser.test.ts
 packages/filesv2/src/frontend/Selection.browser.test.ts
 packages/notebooks/src/frontend/[id]/_components/editor/page-templates.browser.test.ts
 packages/notebooks/src/frontend/_components/AdminNotebooksAppSettings.browser.test.ts
-packages/tools/src/frontend/tools-v2.browser.test.ts
