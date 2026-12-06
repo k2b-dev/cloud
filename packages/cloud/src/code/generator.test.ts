@@ -763,6 +763,15 @@ test("SDK secrets contain only placeholders and HTTP dispatches those placeholde
   expect(() => sdk.secrets["bad name"]).toThrow("code_sdk_invalid_secret_name");
 });
 
+test("SDKs without events reject owner and foreign event registrations", async () => {
+  const manifest = sdkFixture();
+  manifest.events = [];
+  const sdk = await runtime(options, manifest);
+  expect(() => sdk.app.on("work-shop.changed", () => {})).toThrow("code_event_owner");
+  expect(() => sdk.app.on(sdk.owner, "work-shop.changed", () => {})).toThrow("code_event_owner");
+  expect(sdk.__codeSdk.entries()).toEqual([]);
+});
+
 test("resource app.on registers one checked event and passes its reference envelope", async () => {
   const manifest = sdkFixture();
   manifest.events![0]!.place = "workshop";
