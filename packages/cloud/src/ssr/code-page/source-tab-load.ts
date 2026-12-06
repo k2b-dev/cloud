@@ -78,11 +78,18 @@ const readVersion = async (invoke: CodePageInvoke, codeId: string, versionId: st
   return result.ok ? result.data.data : null;
 };
 /** One whole file of a version, chunk by chunk, within the reads `budget` has left; null when Core refuses or it runs out. */
-const readVersionFile = async (invoke: CodePageInvoke, codeId: string, versionId: string, path: string, budget: { left: number }) => {
+const readVersionFile = async (
+  invoke: CodePageInvoke,
+  codeId: string,
+  versionId: string,
+  path: string,
+  budget: { left: number },
+  signal?: AbortSignal,
+) => {
   let text = "";
   let next: number | null = 0;
   while (next !== null) {
-    if (budget.left-- <= 0) return null;
+    if (signal?.aborted || budget.left-- <= 0) return null;
     const more = await readVersion(invoke, codeId, versionId, path, next);
     if (!more?.content) return null;
     text += more.content.text;
@@ -92,19 +99,22 @@ const readVersionFile = async (invoke: CodePageInvoke, codeId: string, versionId
 };
 /**
  * Every file of one version, for a download: the same bounded chunks as one file, all files together within Core's
- * source limit (one read per file more, for its last chunk). Null when Core refuses a read or a file is missing.
+ * source limit (one read per file more, for its last chunk). Null when Core refuses a read or a file is missing, or
+ * once `signal` aborts: no read starts after that.
  */
 export async function readVersionFiles(
   invoke: CodePageInvoke,
   codeId: string,
   versionId: string,
+  signal?: AbortSignal,
 ): Promise<{ number: number; files: Record<string, string> } | null> {
+  if (signal?.aborted) return null;
   const about = await readVersion(invoke, codeId, versionId, null, 0);
   if (!about) return null;
   const budget = { left: SOURCE_REQUESTS + about.version.files.length };
   const files: Record<string, string> = {};
   for (const path of about.version.files) {
-    const text = await readVersionFile(invoke, codeId, versionId, path, budget);
+    const text = await readVersionFile(invoke, codeId, versionId, path, budget, signal);
     if (text === null) return null;
     files[path] = text;
   }

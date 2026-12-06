@@ -113,8 +113,8 @@ export async function writeCodeProject(root: string, config: CodeProject, files:
     await assertCodePath(existingPath);
     const existing = CodeProjectSchema.parse(JSON.parse(await readFile(existingPath, "utf8")));
     if (existing.codeId === config.codeId) throw error;
-    // @ cannot occur in a short resource ID, so this namespace cannot collide with a normal resource folder.
-    directory = resolve(root, segment(config.owner.ref.type.split(".")[0]!), `@${config.codeId}`);
+    // Another Code holds the resource's folder (two resource types share the ID): the shared rule's `@` folder.
+    directory = resolve(root, codeFolder(config.owner, config.codeId, true));
     await assertCodePath(directory);
     await mkdir(directory); // Refuse existing fallback checkouts too.
   }

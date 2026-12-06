@@ -209,6 +209,12 @@ describe("another version's files (`?version=`)", () => {
       ["alt.ts", 0],
     ]);
     expect(await readVersionFiles(invoke, "c_lea", SOURCE_TAB_ENABLED.id)).toBeNull();
+    // Once its signal aborts, no file read starts any more.
+    const before = calls.length;
+    const ended = new AbortController();
+    ended.abort();
+    expect(await readVersionFiles(invoke, "c_lea", three, ended.signal)).toBeNull();
+    expect(calls.length).toBe(before);
   });
 
   test("a file the chosen version lacks opens its first file; the version that is on is the plain view", async () => {

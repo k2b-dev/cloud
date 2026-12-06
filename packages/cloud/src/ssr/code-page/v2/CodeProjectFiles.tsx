@@ -1,5 +1,4 @@
 import { highlight } from "@k2b/stdlib";
-import { downloadAsZip } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, Menu, type MenuChoiceItem, type MenuEntry, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
@@ -132,9 +131,19 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
   const [view, setView] = createSignal<CodeSourceTabInitial | null>(props.state.sourceTab ?? null);
   const [pending, setPending] = createSignal(false);
   // The shown version's files as one archive, read in Core's bounded chunks, as `cld code pull` would write them.
+  // Leaving the files ends the reads in flight, starts no further one and downloads nothing.
   const zip = mutation.create({
-    mutation: async (versionId: string) => {
-      const read = await readVersionFiles(browserInvoke, props.state.code.id, versionId);
+    abortOnCleanup: true,
+    mutation: async (versionId: string, { abortSignal }) => {
+      const invoke: CodePageInvoke = (invocation, schema) =>
+        invokeCapabilityWithDataSchema(invocation, schema, {
+          fetch: (input, init) => globalThis.fetch(input, { ...init, signal: abortSignal }),
+        });
+      const [read, { downloadAsZip }] = await Promise.all([
+        readVersionFiles(invoke, props.state.code.id, versionId, abortSignal),
+        import("./code-zip"),
+      ]);
+      if (abortSignal.aborted) return;
       if (!read) throw new Error("Code version files unavailable");
       await downloadAsZip(
         Object.entries(read.files).map(([filename, source]) => ({ filename, source })),
