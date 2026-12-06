@@ -26,6 +26,11 @@ the checker. The analysis compiler host reads only supplied files and the
 TypeScript standard libraries. Bundler resolution uses only the supplied source
 and the generated SDK.
 
+HTTP route options may include a constant `title` for the page list and owner
+navigation. The checker stores its trimmed, bounded plain text in the checked
+entrypoint, and the runner verifies the same title when registering the route.
+Deploy Core and the checker from the same platform build when adopting it.
+
 ## Set administrator budgets
 
 `CODE_CHECK_LIMITS` and `CodeCheckLimitsSchema` in `@k2b/cloud/code` define the

@@ -843,6 +843,7 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
             let plain = false;
             let ownerData = false;
             let scripts = false;
+            let title: string | undefined;
             let validOptions = !opts;
             if (opts && ts.isObjectLiteralExpression(opts)) {
               const seen = new Set<string>();
@@ -852,6 +853,14 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
                 if (seen.has(name)) return false;
                 seen.add(name);
                 const value = prop.initializer;
+                if (name === "title") {
+                  if (checker.getTypeAtLocation(value).flags & ts.TypeFlags.Undefined) return true;
+                  const titles = literals(value);
+                  const parsed = titles?.length === 1 ? CodeAutomationTitleSchema.safeParse(titles[0]) : null;
+                  if (!parsed?.success) report(value, "code_static_title", t.static_title);
+                  else title = parsed.data;
+                  return true;
+                }
                 if (name === "public" && (value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword)) {
                   isPublic = value.kind === ts.SyntaxKind.TrueKeyword;
                   return true;
@@ -905,6 +914,7 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
               result.entrypoints.push({
                 kind: "route",
                 entrypoint: name,
+                ...(title === undefined ? {} : { title }),
                 route: { ...route.data, ...(page === undefined ? {} : { page }) },
                 cron: null,
                 file: sf.fileName.slice(root.length),

@@ -1240,7 +1240,7 @@ app.get("/hello/:name", c => c.json({
   hello: c.req.param("name"),
   visitor: c.user?.id,
 }));
-app.get("/health", { public: true }, c => c.text("Ready"));
+app.get("/health", { public: true, title: "Service status" }, c => c.text("Ready"));
 app.post("/save", async c => {
   const allowedUserIds = ["u_example"];
   if (!c.user || !allowedUserIds.includes(c.user.id))
@@ -1252,7 +1252,7 @@ app.post("/save", async c => {
 ```
 
 `get`, `post`, `put`, `delete` and `all` accept a handler and optional
-`{ public: true | false, layout: "plain", scripts: true }`; `scripts` lets the
+`{ public: true | false, layout: "plain", scripts: true, title: "Page name" }`; `scripts` lets the
 route's pages run their own JavaScript and needs the `page_scripts` policy row
 ([Code policy](/en/docs/platform/code-policy#pages-with-their-own-scripts)); `layout` is described in
 [Where a page appears](#where-a-page-appears). Paths contain literal segments and named parameters
@@ -1265,6 +1265,15 @@ Handlers return a page (`` html`…` ``), `c.json(value, status?)`,
 or cookies. Routes support `app.get(path, options, handler)` (and the same
 order for `post`, `put`, `delete` and `all`) so the handler stays last.
 `app.get(path, handler, options)` remains a compatibility overload.
+
+An optional `title` names a page in the Code page list and its owner's
+navigation. It must be constant plain text of 1–200 characters after trimming,
+without markup, control, formatting or line-separator characters, just like a
+schedule title. Choose the title in the Code's language. Without a title, the
+root keeps the translated “Home page” label and other pages use their path.
+The title is checked version metadata; it changes no route, permission or
+approval requirement. The HTML `<title>` still names the opened page's header
+and browser tab.
 
 `c.file` accepts text, a `Uint8Array`, an `ArrayBuffer`, a
 `ReadableStream<string | Uint8Array>`, or a synchronous/asynchronous iterable

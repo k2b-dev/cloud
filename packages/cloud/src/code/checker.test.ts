@@ -1178,6 +1178,26 @@ export default app;`,
   });
 }, 90_000);
 
+test("titled route bundles keep their checked title through the registration fence and execute by path", async () => {
+  const source = `import { app, html } from "@sdk";
+app.get("/returns", { title: "  Rückgabe an der Theke  " }, () => html\`<h1>Rückgabe</h1>\`);
+export default app;`;
+  const result = await check(source);
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.manifest.entrypoints[0]).toMatchObject({ entrypoint: "route:GET:/returns", title: "Rückgabe an der Theke" });
+  const module = await import(`data:text/javascript;base64,${Buffer.from(result.bundle).toString("base64")}`);
+  expect(
+    await module["route:GET:/returns"](
+      { method: "GET", path: "/returns", query: "", params: {}, contentType: "text/plain", body: "", user: null },
+      { call: async () => null },
+    ),
+  ).toMatchObject({ body: "<h1>Rückgabe</h1>" });
+  const changed = await check(source.replace("Rückgabe an der Theke", "Meine Ausleihen"));
+  if (!changed.ok) throw new Error(JSON.stringify(changed.diagnostics));
+  expect(changed.manifest.entrypoints[0]?.title).toBe("Meine Ausleihen");
+  expect(changed.manifest.hashes.bundle).not.toBe(result.manifest.hashes.bundle);
+});
+
 test("checked route bundles execute the selected request handler without a web framework", async () => {
   const result = await check(`import { app } from "@sdk";
 app.get("/hello/:name", c => c.json({ person: c.user?.id ?? null, kind: c.user?.kind, username: c.user?.username, displayName: c.user?.name, name: c.req.param("name") }));
