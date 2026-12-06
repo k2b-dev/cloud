@@ -1,5 +1,6 @@
 import {
   type CodeCheckedVersionManifest,
+  CodeCheckedVersionManifestSchema,
   type CodePageLinks,
   type CodePageViewer,
   canDescribeCodePages,
@@ -11,6 +12,16 @@ import type { CodePermission } from "./contracts";
 
 // The rule lives in the public contract, so the Code page's route links follow the same check as these page links.
 export { type CodePageViewer, canDescribeCodePages };
+
+/** Stored page discovery requires the whole current checked manifest, including policy classifications. */
+export function describeStoredCodePages(
+  codeId: string,
+  version: { id: string; manifest: unknown },
+  viewer: CodePageViewer,
+): CodePageLinks | null {
+  const manifest = CodeCheckedVersionManifestSchema.safeParse(version.manifest);
+  return manifest.success ? describeCodePages(codeId, { id: version.id, manifest: manifest.data }, viewer) : null;
+}
 
 /**
  * The authorized page selection for every version read, SSR page and chat handoff. Missing viewers and guests

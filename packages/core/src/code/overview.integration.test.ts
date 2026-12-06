@@ -37,6 +37,7 @@ import * as access from "./access";
 import { chatPageManifest } from "./chat-pages.test-fixture";
 import * as overview from "./overview";
 import { countOverviewFailures, countOverviewRunDays, listManagedOverviewCode } from "./overview";
+import { readCodeOwnerPages } from "./owner-pages";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
 import { CodeRequestError } from "./requests";
 
@@ -298,9 +299,7 @@ suiteFor(
           page = await listManagedOverviewCode({}, context());
         });
         expect(statements).toHaveLength(2); // Same two candidate batches as before, no statement per Code or page.
-        expect(
-          statements.every((statement) => statement.includes("v.manifest->'entrypoints'") && !statement.includes("v.manifest END")),
-        ).toBe(true);
+        expect(statements.every((statement) => statement.includes("v.manifest END"))).toBe(true);
         const item = page!.items.find((item) => item.codeId === codeId)!;
         expect(item.waitingVersion).toBe(4);
         expect(item.pages).toHaveLength(5);
@@ -323,6 +322,37 @@ suiteFor(
       }
       await sql`UPDATE approvals.requests SET status='expired' WHERE id=ANY(${sql.array([approvals[2]!, approvals[3]!], "uuid")})`;
       const read = async () => (await listManagedOverviewCode({}, context())).items.find((item) => item.codeId === codeId)!;
+      expect((await readCodeOwnerPages({ owner: { type: "fixture0.item", id: "details" } }, context())).pages.length).toBeGreaterThan(0);
+      for (const invalid of [
+        { ...manifest, policyRows: undefined },
+        { ...manifest, policyRows: [] },
+        { ...manifest, unknown: true },
+        { ...manifest, version: 2 },
+      ]) {
+        expect(CodeCheckedVersionManifestSchema.shape.entrypoints.safeParse(invalid.entrypoints).success).toBe(true);
+        expect(CodeCheckedVersionManifestSchema.safeParse(invalid).success).toBe(false);
+        const [invalidVersion] = await sql<
+          { id: string }[]
+        >`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,
+          manifest,source_bytes,bundle_bytes) VALUES(${codeId},${versions.length + 1},'{}','',${"a".repeat(64)},${"b".repeat(64)},
+          ${JSON.stringify(invalid)}::text::jsonb,0,0) RETURNING id`;
+        versions.push(invalidVersion!.id);
+        await sql`UPDATE code.codes SET active_version_id=${invalidVersion!.id}::uuid WHERE id=${codeId}`;
+        const meter = await meterSql();
+        try {
+          const statements = await meter.during(async () => {
+            expect(await read()).toMatchObject({ pages: [], pageCount: 0 });
+          });
+          expect(statements).toHaveLength(2);
+        } finally {
+          await meter.close();
+        }
+        expect(await readCodeOwnerPages({ owner: { type: "fixture0.item", id: "details" } }, context())).toEqual({
+          pages: [],
+          hasMore: false,
+        });
+      }
+      await sql`UPDATE code.codes SET active_version_id=${versions[1]!}::uuid WHERE id=${codeId}`;
       expect((await read()).waitingVersion).toBeNull(); // Old pending, expired, decided, withdrawn and unsent versions do not wait.
       await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
       expect((await read()).pages).toHaveLength(5);
