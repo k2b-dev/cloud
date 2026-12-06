@@ -984,11 +984,12 @@ function WorkingGroupRow(props: {
       },
     ),
   );
+  const results = createMemo(() => props.results);
   const remove = async () => {
     const folder = props.group.folder;
     if (folder === null) return;
     const confirmed = await prompts.confirm(
-      copy().deleteGroupDetail({ count: props.group.count, results: props.results.map((result) => result.title) }),
+      copy().deleteGroupDetail({ count: props.group.count, results: results().map((result) => result.title) }),
       { title: copy().deleteGroupNamed({ name: name() }), confirmText: text("Delete"), variant: "danger" },
     );
     if (!confirmed) return;
