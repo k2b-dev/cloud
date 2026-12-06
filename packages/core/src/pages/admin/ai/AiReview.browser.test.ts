@@ -171,6 +171,8 @@ test("every class shows its model with provider, effort, price and its calls and
       .evaluateAll((list) => list.map((cell) => cell.textContent?.trim() ?? ""));
     expect({ name, calls: cells[4], cost: cells[5] }).toEqual({ name, calls, cost });
   }
+  // the effort is a value inside the row, in lower case as the mockup writes it
+  expect(await classRow("Balanced").locator("td").nth(2).innerText()).toBe("medium");
   // "Model · Provider" is one value with the provider quiet
   expect(await classRow("Fast").locator("td").nth(1).innerText()).toMatch(/^Mistral Small( · \S+)? · Cortecs$/);
   // tools record no class: their figures stay empty, never a made-up zero

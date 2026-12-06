@@ -239,7 +239,8 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
                       width: { min: 90, default: 100 },
                       cell: (slot: AiModelSlot) => {
                         const effort = find(assigned(slot))?.variant.reasoningEffort;
-                        return effort ? effortLabel(t(), effort) : "–";
+                        // a value inside the row, in lower case as the mockup writes it: "mittel", "hoch"
+                        return effort ? effortLabel(t(), effort).toLocaleLowerCase(locale()) : "–";
                       },
                     },
                     {
