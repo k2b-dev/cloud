@@ -148,3 +148,70 @@ await accountSource.upsert({ observedAt, account, groups: ["g-staff"] });
 `accountSource.endSessions({ externalId })` signs the account out
 everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
 `purge: true` Core deletes the account and records it as deleted.
+
+## Declare sign-in checks
+
+When people sign in with the password of your source, Core asks your
+application to check it. Declare the source and its sign-in Actions in
+`defineCapabilities`:
+
+```ts
+import { AccountSourceVerifyDataSchema, AccountSourceVerifyInputSchema } from "@k2b/cloud/contracts";
+
+export const capabilities = defineCapabilities({
+  protocolVersion: 2,
+  actions: {
+    "verify-sign-in": {
+      title: "Check a sign-in", description: "Checks a password in the directory.",
+      input: AccountSourceVerifyInputSchema, data: AccountSourceVerifyDataSchema,
+      openWorld: false, destructive: false, idempotency: "none",
+      run: async () => ({ ok: false, error: { code: "FORBIDDEN", message: "Core only", status: 403 } }),
+      app: { permission: "accounts:sign-in", callers: ["core"], run: verifySignIn },
+    },
+  },
+  accountSource: {
+    title: "FreeIPA",
+    signIn: { verify: "verify-sign-in" },
+    manageHref: "/app/freeipa/me",
+    adminHref: "/app/freeipa/accounts/{accountId}",
+  },
+});
+```
+
+- `signIn.verify` names the Action that checks a password;
+  `signIn.changeExpired` optionally names the Action that replaces an
+  expired one (`AccountSourceChangeExpiredInputSchema` and
+  `AccountSourceChangeExpiredDataSchema`).
+- Both Actions take app authority with `permission: "accounts:sign-in"` and
+  `callers: ["core"]`. Only Core may call them; people, Code, mandates, and
+  other applications get 403, and their `run` never executes. They have no
+  stream and are not destructive.
+- `manageHref` is the page where people manage their own account of your
+  source; `adminHref` is an account's administration page, where
+  `{accountId}` stands for Core's account ID. Both are paths of your
+  application.
+
+Core refuses to start your application when a declaration does not match
+these rules. A registry that receives a non-matching declaration ignores
+only `accountSource` and logs it once.
+
+The check is complete, not only the password: verify that the directory
+entry with `externalId` exists and accepts this password, is not locked, and
+has not expired. Return one fixed `outcome`:
+
+| Outcome | Meaning |
+| --- | --- |
+| `ok` | The password is right; `externalId` names the verified entry |
+| `invalid` | Wrong password, unknown name, or another entry than `externalId` |
+| `password_expired` | Right password, but it expired; offer `changeExpired` |
+| `locked` | The entry is locked in the source |
+| `expired` | The account expired in the source |
+| `unavailable` | The source cannot check now |
+
+`changeExpired` returns `ok`, `invalid`, `rejected` (your password policy
+refused the new password), `locked`, or `unavailable`.
+
+Each call carries `attempt`, an ID Core chooses per sign-in attempt. Retries
+are new attempts, so the Actions declare no idempotency. Passwords travel
+only in Core's signed application call. Execution history stores input
+field names, never values.
