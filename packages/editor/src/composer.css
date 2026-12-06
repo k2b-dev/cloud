@@ -244,21 +244,6 @@
   .k2-ui .k2-composer-tools .k2-btn:not([data-icon-only]) > .k2-btn-label ~ * {
     display: none;
   }
-  /* Where the symbols and Send still do not share one row (a 320 px panel with every tool), the tools give way: the
-     status and Send take a second row at its end, and tools that do not fit their row wrap. Send never leaves the
-     foot. One row keeps the foot's height: Send's 36 px and 8 px above and below. */
-  .k2-ui .k2-composer[data-variant="fill"] .k2-composer-foot {
-    flex-wrap: wrap;
-    row-gap: 8px;
-    height: auto;
-    min-height: var(--k2-h-status);
-    padding-block: 8px;
-  }
-  .k2-ui .k2-composer[data-variant="fill"] .k2-composer-tools {
-    flex-wrap: wrap;
-    flex-shrink: 1;
-    min-width: 0;
-  }
 }
 
 /* The fill (cloud-dev/m-mail-v2, "Neue Nachricht"): the whole box it stands in, such as a window, without a frame of its
@@ -293,4 +278,23 @@
   flex: none;
   padding: 0 calc(var(--k2-edge) - 8px) 0 calc(var(--k2-edge) - 6px);
   border-top: 1px solid var(--k2-line);
+}
+/* Where the symbols and Send still do not share one row (a 320 px panel with every tool), the tools give way: the status
+   and Send take a second row at its end, and tools that do not fit their row wrap. Send never leaves the foot, and its
+   focus ring keeps 8 px below it. After the fill's foot above, so its padding holds; one row keeps the foot's 52 px
+   (the 1 px line, 7 px, Send's 36 px, 8 px). */
+@container k2-composer-fill (max-width: 599px) {
+  .k2-ui .k2-composer[data-variant="fill"] .k2-composer-foot {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    height: auto;
+    min-height: var(--k2-h-status);
+    padding-top: 7px;
+    padding-bottom: 8px;
+  }
+  .k2-ui .k2-composer[data-variant="fill"] .k2-composer-tools {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+    min-width: 0;
+  }
 }

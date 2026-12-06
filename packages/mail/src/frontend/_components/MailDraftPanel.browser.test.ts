@@ -313,6 +313,8 @@ for (const width of [1440, 390, 320])
               ...composer.querySelectorAll('.mail-compose-content [role="listitem"]'),
             ].map((element) => element.getBoundingClientRect().left),
             footBottom: window.innerHeight - foot.getBoundingClientRect().bottom,
+            footHeight: Math.round(foot.getBoundingClientRect().height),
+            sendRoomBelow: foot.getBoundingClientRect().bottom - send.getBoundingClientRect().bottom,
             sendRight: window.innerWidth - send.getBoundingClientRect().right,
             tools: tools.map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim()),
             // every tool, the status and Send whole inside the bar, none on another
@@ -395,6 +397,10 @@ for (const width of [1440, 390, 320])
         ]);
         expect(framed.inBar).toEqual({ inside: true, overlaps: false, sendWidth: expect.any(Number), sendScroll: 0 });
         expect(framed.inBar.sendWidth).toBeGreaterThan(60);
+        // Send's focus ring keeps room above the panel's bottom edge; one row keeps the foot's 52 px, 320 px takes two
+        expect(framed.sendRoomBelow).toBeGreaterThanOrEqual(4);
+        if (width === 320) expect(framed.footHeight).toBeGreaterThan(52);
+        else expect(framed.footHeight).toBe(52);
         expect(framed.sideways).toBe(0);
         // The phone heading for the conversation history below a reply has no entries under a standalone draft.
         expect(await frame.locator(".mail-inline-draft").evaluate((composer) => getComputedStyle(composer, "::after").content)).toBe(
