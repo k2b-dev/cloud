@@ -2330,7 +2330,7 @@ describe("Assistant on v2", () => {
         const entries = await page.getByRole("menuitemradio").evaluateAll((nodes) =>
           nodes.map((node) => ({
             name: node.querySelector(".k2-mi-label")?.textContent,
-            dot: node.querySelector(".k2-mi-dot")?.getAttribute("data-status") ?? null,
+            dot: node.querySelector(".k2-mi-lead")?.getAttribute("data-status") ?? null,
             chosen: node.getAttribute("aria-checked"),
           })),
         );

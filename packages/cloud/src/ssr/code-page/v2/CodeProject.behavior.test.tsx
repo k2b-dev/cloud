@@ -326,7 +326,7 @@ test.skipIf(isServer)("the version switcher in Files shows a chosen version's fi
     expect(
       entries.map((node) => [
         node.querySelector(".k2-mi-label")?.textContent,
-        node.querySelector(".k2-mi-dot")?.getAttribute("data-status"),
+        node.querySelector(".k2-mi-lead")?.getAttribute("data-status"),
       ]),
     ).toEqual([
       ["Version 4 · on since 10/28", "ok"],
