@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
-import { toAutomations } from "./page";
+import { baseCodePageOptions, toAutomations } from "./page";
 
 // The addresses a base's Code had in mockup v3 (a settings tab and a runs page) lead to its page "Automationen", with
 // their query, so a bookmark, a reload or the browser's back still lands on the Code.
@@ -36,5 +36,19 @@ describe("Grids v2 › the Code's earlier addresses", () => {
       status: 302,
       location: `/app/grids/v2/${BASE}/-/automationen?tab=rights`,
     });
+  });
+});
+
+describe("Grids v2 › what Automationen asks Core", () => {
+  // Without `ui: "v2"` the loader reads the v1 page's runs and ignores `?automation=`, so the runs tab's filter would
+  // show every automation's runs.
+  test("the v2 page's loading, the base as owner and this page as the Code's address", () => {
+    expect(baseCodePageOptions({ id: BASE, name: "Werkstatt" }, true)).toEqual({
+      owner: { ref: { type: "grids.v2_base", id: BASE }, title: "Werkstatt" },
+      href: `/app/grids/v2/${BASE}/-/automationen`,
+      canManageOwner: true,
+      ui: "v2",
+    });
+    expect(baseCodePageOptions({ id: BASE, name: "Werkstatt" }, false).canManageOwner).toBe(false);
   });
 });

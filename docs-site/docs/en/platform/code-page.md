@@ -398,7 +398,8 @@ name, the place and the number of pages, the line "Only people who may edit
 the Code see it." with who can give them Edit, and the pages they can open with
 path and **Open**. `loadCodePage` reads these pages with `loadCodeOwnerPages`,
 the same links and the same 800 ms budget as the navigation, and nothing else of
-the Code. Core lists to the owner's members the titles and paths of the pages
+the Code. A host that already asked for these links for its navigation passes
+that answer as `ownerPages`, so the request asks Core once. Core lists to the owner's members the titles and paths of the pages
 they may open; without pages, or without an answer within the budget, the list
 and the number stay out. Core does not tell this person whether the automations run,
 so the page does not say it. An application that keeps its own tabs shows the

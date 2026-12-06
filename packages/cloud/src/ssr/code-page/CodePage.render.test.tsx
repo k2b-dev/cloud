@@ -1724,6 +1724,14 @@ test("a resource Code the person may not see reads only the pages Core lets them
     const stalled = await (await routes.request("http://example.test/code")).json();
     expect(stalled.state).toEqual({ kind: "no-access", pages: null });
     expect(forwarded?.aborted).toBe(true);
+    // A host that already asked for the pages (its navigation) passes that answer: Core is asked once per request.
+    asked.length = 0;
+    const shared = new Hono().get("/code", async (c) =>
+      c.json(await loadCodePage(c, { owner, href: "/code", canManageOwner: false, ownerPages: Promise.resolve(pages) })),
+    );
+    const reused = await (await shared.request("http://example.test/code")).json();
+    expect(reused.state).toEqual({ kind: "no-access", pages });
+    expect(asked.map((call) => call.capability).filter((id) => id.startsWith("code."))).toEqual(["code.list"]);
   } finally {
     invoke.mockRestore();
     catalog.mockRestore();

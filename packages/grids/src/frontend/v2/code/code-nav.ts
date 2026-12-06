@@ -43,6 +43,8 @@ export const startBaseCode = (c: Context, baseId: string) => {
   const attention = loadCodeAttention(c, ref);
   const pages = loadCodeOwnerPages(c, ref).catch(() => null);
   return {
+    /** Core's page links of this request, also for the Code page's view of Code the person may not see. */
+    pages,
     settle: async (manages: boolean): Promise<BaseCode | undefined> => {
       const late = Bun.sleep(BASE_CODE_GRACE_MS).then(() => null);
       const [answer, listed] = await Promise.all([Promise.race([attention, late]), Promise.race([pages, late])]);
