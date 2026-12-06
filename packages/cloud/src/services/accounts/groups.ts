@@ -17,7 +17,7 @@ type GroupListScope = "all" | "member" | "managed" | "direct";
 
 const getGroup = async (id: string): Promise<BaseGroup | null> => {
   const [row] = await sql<DbRow[]>`
-    SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*
+    SELECT g.id, g.provider, g.name, g.label, g.description, g.gid_number, personal_owner.*
     FROM auth.groups g
     ${personalOwnerJoin()}
     WHERE g.id = ${id}::uuid
@@ -62,7 +62,7 @@ const listCanonical = async (params: {
   }
 
   const rows = await sql<DbRow[]>`
-    SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*, COUNT(*) OVER() AS total
+    SELECT g.id, g.provider, g.name, g.label, g.description, g.gid_number, personal_owner.*, COUNT(*) OVER() AS total
     FROM auth.groups g
     ${personalOwnerJoin()}
     WHERE (${params.provider ?? null}::text IS NULL OR g.provider = ${params.provider ?? null})
@@ -77,7 +77,7 @@ const listCanonical = async (params: {
       )
       AND (
         ${pattern}::text IS NULL
-        OR LOWER(g.name) LIKE ${pattern} ESCAPE '\\'
+        OR (LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.label) LIKE ${pattern} ESCAPE '\\')
         OR LOWER(COALESCE(g.description, '')) LIKE ${pattern} ESCAPE '\\'
       )
     ORDER BY g.name
@@ -158,12 +158,13 @@ export const create = async (params: {
   actor: AccountsActor;
   provider: UserProvider;
   name: string;
+  label?: string;
   description?: string;
   posix?: boolean;
 }): Promise<MutationResult<BaseGroup>> => {
   if (params.provider === "local") {
     if (params.posix) return { ok: true, data: await posix.createGroup({ id: params.actor.userId, roles: params.actor.roles }, params) };
-    return localGroups.create({ name: params.name, description: params.description });
+    return localGroups.create({ name: params.name, label: params.label, description: params.description });
   }
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;

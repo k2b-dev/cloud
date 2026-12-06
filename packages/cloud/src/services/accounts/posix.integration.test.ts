@@ -39,7 +39,7 @@ suite("isolated Linux identity migration and provisioning", () => {
     await db`ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS mail TEXT, ADD COLUMN IF NOT EXISTS given_name TEXT, ADD COLUMN IF NOT EXISTS sn TEXT, ADD COLUMN IF NOT EXISTS admin BOOLEAN DEFAULT false, ADD COLUMN IF NOT EXISTS emergency_admin BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS account_expires TIMESTAMPTZ`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.user_ipa_data(user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE, uid_number INTEGER)`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.groups(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), cn TEXT UNIQUE NOT NULL, name TEXT NOT NULL, provider TEXT NOT NULL, gid_number INTEGER, UNIQUE(provider,name))`.simple();
-    await db`ALTER TABLE auth.groups ADD COLUMN IF NOT EXISTS description TEXT, ADD COLUMN IF NOT EXISTS synced_at TIMESTAMPTZ`.simple();
+    await db`ALTER TABLE auth.groups ADD COLUMN IF NOT EXISTS description TEXT, ADD COLUMN IF NOT EXISTS label TEXT, ADD COLUMN IF NOT EXISTS synced_at TIMESTAMPTZ`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.user_groups_v2(user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, group_id UUID REFERENCES auth.groups(id) ON DELETE CASCADE, PRIMARY KEY(user_id,group_id))`.simple();
     await db`ALTER TABLE auth.user_ipa_data ADD COLUMN ipa_entry_id TEXT, ADD COLUMN locked_at TIMESTAMPTZ`.simple();
     await migrateAccountSources(db);

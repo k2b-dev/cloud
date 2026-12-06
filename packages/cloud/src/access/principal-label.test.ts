@@ -4,6 +4,13 @@ import { principalLabel } from "./principal-label";
 
 const id = "11111111-1111-4111-8111-111111111111";
 describe("principalLabel", () => {
+  test("a group label stays verbatim beside an unchanged grant principal", () => {
+    for (const locale of ["de", "en"]) {
+      expect(principalLabel({ principal: { type: "group", groupId: id }, displayName: "bro-it", groupLabel: "büro IT" }, locale)).toBe(
+        "büro IT",
+      );
+    }
+  });
   const cases: { principal: Principal; serviceAccountKind?: ServiceAccountKind; en: string; de: string }[] = [
     { principal: { type: "user", userId: id }, en: "Unknown person", de: "Unbekannte Person" },
     { principal: { type: "group", groupId: id }, en: "Deleted group", de: "Gelöschte Gruppe" },

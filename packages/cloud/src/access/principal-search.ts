@@ -8,13 +8,14 @@ import { findTargetServiceAccount } from "./service-account-lookup";
 
 type Entity =
   | { kind: "user"; user: { id: string; displayName: string; uid: string; mail: string | null; avatarHash?: string | null } }
-  | { kind: "group"; group: { id: string; name: string; description: string | null } }
+  | { kind: "group"; group: { id: string; name: string; label?: string; description: string | null } }
   | { kind: "service_account"; serviceAccount: PrincipalPickerServiceAccount };
 
 /** One principal a search found, with what its row shows. */
 export type PrincipalSearchEntry = {
   principal: Principal;
   label: string;
+  groupLabel?: string;
   /** A v1 icon class, such as `ti ti-user`. */
   icon: string;
   description?: string;
@@ -122,7 +123,11 @@ export async function searchPrincipals(
       else if (e.kind === "group")
         entries.push({
           principal: { type: "group", groupId: e.group.id },
-          label: principalLabel({ principal: { type: "group", groupId: e.group.id }, displayName: e.group.name }, locale),
+          label: principalLabel(
+            { principal: { type: "group", groupId: e.group.id }, displayName: e.group.name, groupLabel: e.group.label },
+            locale,
+          ),
+          groupLabel: e.group.label,
           icon: "ti ti-users-group",
           description: e.group.description ?? undefined,
         });

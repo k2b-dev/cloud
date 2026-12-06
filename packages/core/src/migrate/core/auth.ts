@@ -395,6 +395,8 @@ export const migrate = async (): Promise<void> => {
     ON auth.groups(name)
   `.simple();
   console.log("  ✓ auth.groups table");
+  // Labels never replace the directory/POSIX name; old groups need no backfill.
+  await addColumns(sql, "auth.groups", { label: "TEXT" });
   await migratePosix();
 
   await sql`

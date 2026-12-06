@@ -11,6 +11,7 @@ type LocalGroupRow = {
   id: string;
   provider: "local";
   name: string;
+  label?: string;
   description: string | null;
   gidNumber: number | null;
 };
@@ -19,6 +20,7 @@ const toBaseGroup = (row: LocalGroupRow): BaseGroup => ({
   id: row.id,
   provider: row.provider,
   name: row.name,
+  ...(row.label ? { label: row.label } : {}),
   description: row.description,
   gidnumber: row.gidNumber,
   personalOwner: null,
@@ -90,7 +92,7 @@ export const lockLocalGroupNesting = async (db: TransactionSQL): Promise<string>
 
 export const get = async (params: { id: string }): Promise<BaseGroup | null> => {
   const [row] = await sql<DbRow[]>`
-    SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*
+    SELECT g.id, g.provider, g.name, g.label, g.description, g.gid_number, personal_owner.*
     FROM auth.groups g
     ${personalOwnerJoin()}
     WHERE g.id = ${params.id}::uuid AND g.provider = 'local'
@@ -98,13 +100,27 @@ export const get = async (params: { id: string }): Promise<BaseGroup | null> => 
   return row ? buildBaseGroup(row) : null;
 };
 
-export const create = async (params: { name: string; description?: string }, db: typeof sql = sql): Promise<MutationResult<BaseGroup>> => {
-  const storedCn = `local:${params.name}`;
+export const create = async (
+  params: { name: string; label?: string; description?: string },
+  db: typeof sql = sql,
+): Promise<MutationResult<BaseGroup>> => {
+  const label = params.label?.trim();
+  const name =
+    label === undefined
+      ? params.name
+      : label
+          .toLowerCase()
+          .replace(/[_ ]/g, "-")
+          .replace(/[^a-z0-9-]/g, "");
+  if (label !== undefined && (!name || !label || label.includes("\0") || label.length > 120)) {
+    return { ok: false, error: "Choose a group name containing an ASCII letter, digit or hyphen (at most 120 characters).", status: 400 };
+  }
+  const storedCn = `local:${name}`;
   try {
     const rows = await db<DbRow[]>`
-      INSERT INTO auth.groups (id, cn, source, name, description, synced_at)
-      VALUES (gen_random_uuid(), ${storedCn}, 'core', ${params.name}, ${params.description ?? null}, now())
-      RETURNING id, provider, name, description, gid_number
+      INSERT INTO auth.groups (id, cn, source, name, label, description, synced_at)
+      VALUES (gen_random_uuid(), ${storedCn}, 'core', ${name}, ${label ?? null}, ${params.description ?? null}, now())
+      RETURNING id, provider, name, label, description, gid_number
     `;
 
     return {
@@ -113,13 +129,14 @@ export const create = async (params: { name: string; description?: string }, db:
         id: rows[0]!.id as string,
         provider: "local",
         name: rows[0]!.name as string,
+        ...(label !== undefined ? { label } : {}),
         description: rows[0]!.description as string | null,
         gidNumber: rows[0]!.gid_number as number | null,
       }),
     };
   } catch (error) {
     if (isUniqueViolation(error, "groups_cn_key") || isUniqueViolation(error, "groups_provider_name_unique")) {
-      return { ok: false, error: "A local group with this name already exists.", status: 409 };
+      return { ok: false, error: "A local group with the same normalized name already exists.", status: 409 };
     }
     throw error;
   }
@@ -137,16 +154,16 @@ export const list = async (params: { page?: number; perPage?: number; search?: s
     FROM auth.groups g
     WHERE g.provider = 'local'
       AND NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = g.id)
-      AND (${pattern}::text IS NULL OR LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.description) LIKE ${pattern} ESCAPE '\\')
+      AND (${pattern}::text IS NULL OR (LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.label) LIKE ${pattern} ESCAPE '\\') OR LOWER(g.description) LIKE ${pattern} ESCAPE '\\')
   `;
   const total = Number(countRow?.count ?? 0);
   const rows = await sql<DbRow[]>`
-    SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*
+    SELECT g.id, g.provider, g.name, g.label, g.description, g.gid_number, personal_owner.*
     FROM auth.groups g
     ${personalOwnerJoin()}
     WHERE g.provider = 'local'
       AND NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = g.id)
-      AND (${pattern}::text IS NULL OR LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.description) LIKE ${pattern} ESCAPE '\\')
+      AND (${pattern}::text IS NULL OR (LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.label) LIKE ${pattern} ESCAPE '\\') OR LOWER(g.description) LIKE ${pattern} ESCAPE '\\')
     ORDER BY g.name
     LIMIT ${perPage} OFFSET ${offset}
   `;

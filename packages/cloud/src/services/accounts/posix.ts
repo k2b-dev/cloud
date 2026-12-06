@@ -396,7 +396,7 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
         return { ...candidate(row), identity: { ...candidate(row).identity!, ...parsed.data } };
       });
     },
-    async createGroup(actor: Actor, input: { name: string; description?: string }) {
+    async createGroup(actor: Actor, input: { name: string; label?: string; description?: string }) {
       requireAdmin(actor);
       const ranges = await readRanges();
       return db().begin(async (tx) => {

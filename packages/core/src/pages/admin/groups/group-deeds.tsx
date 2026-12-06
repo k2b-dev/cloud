@@ -85,7 +85,7 @@ export const searchEntries =
           ? [
               {
                 value: entryKey({ type: "group", id: item.group.id }),
-                label: groupDisplayName(item.group.name, locale),
+                label: groupDisplayName(item.group, locale),
                 meta: [t.group, item.group.description].filter(Boolean).join(" · "),
               },
             ]
@@ -171,7 +171,7 @@ export function AddEntriesDialog(props: {
   );
 }
 
-/** A new Core group: its name in Core's short form, what it is for, and who is in it and manages it from the start. */
+/** A new Core group: its display name, what it is for, and who is in it and manages it from the start. */
 export function NewGroupDialog(props: {
   t: GroupsMessages;
   load: (kinds: readonly Entry["type"][]) => LookupLoad;
@@ -197,12 +197,6 @@ export function NewGroupDialog(props: {
         return result;
       });
   };
-  const short = () =>
-    name()
-      .trim()
-      .toLowerCase()
-      .replace(/[_ ]/g, "-")
-      .replace(/[^a-z0-9-]/g, "");
   /**
    * Adds the entries to the group that stands; whoever is there already counts as added. The dialog shows the outcome
    * only once every entry has answered: the group and whom it is missing arrive together, never a notice without names.
@@ -223,18 +217,18 @@ export function NewGroupDialog(props: {
     const id = made();
     // the group stands already: only whom it could not take in is tried again
     if (id) return fill(id, refused());
-    if (!short()) return setError(props.t.nameNeeded);
+    if (!name().trim()) return setError(props.t.nameNeeded);
     if (description().length > DESCRIPTION_MAX) return setError(props.t.descriptionTooLong);
     setError(null);
-    const name = short();
+    const submittedName = name().trim();
     const response = await fetch(BASE, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name, description: description().trim() || undefined }),
+      body: JSON.stringify({ name: submittedName, description: description().trim() || undefined }),
     }).catch(() => null);
     const body = (await response?.json().catch(() => null)) as { id?: string; message?: string } | null;
     if (!response?.ok || !body?.id) return setError(body?.message ?? props.t.notDone);
-    setSent(name);
+    setSent(submittedName);
     await fill(body.id, [
       ...members().map((key) => ({ role: "members" as const, key })),
       ...managers().map((key) => ({ role: "managers" as const, key })),
@@ -273,11 +267,7 @@ export function NewGroupDialog(props: {
         when={made()}
         fallback={
           <>
-            <Field
-              name="name"
-              label={props.t.name}
-              hint={short() && short() !== name().trim() ? props.t.storedAs({ name: short() }) : undefined}
-            >
+            <Field name="name" label={props.t.name}>
               <Input value={name()} onInput={setName} disabled={busy()} />
             </Field>
             <Field name="description" label={props.t.purpose} optional={props.t.optional}>

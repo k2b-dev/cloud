@@ -470,7 +470,7 @@ describe("Gruppen in the Cloud shell", () => {
       slow.resolve();
       // no silent end: the dialog says the group stands and who is missing, and why
       // the notice comes with the names it is about, never before them
-      const notice = dialog.locator('[data-k2-part="Notice"]').filter({ hasText: "einkauf ist angelegt, aber nicht alle sind dabei" });
+      const notice = dialog.locator('[data-k2-part="Notice"]').filter({ hasText: "Einkauf ist angelegt, aber nicht alle sind dabei" });
       await notice.waitFor();
       expect(await notice.textContent()).toContain("Hannah Stein (Mitglied): Keine Berechtigung.");
       await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
@@ -481,6 +481,47 @@ describe("Gruppen in the Cloud shell", () => {
       await context.close();
     }
   }, 60_000);
+
+  test("a typed group label reaches creation verbatim and survives a reload in the real shell", async () => {
+    const saved = { ...groups[0]!, id: "0193f2a4-71c8-7000-9000-000000000998", name: "bro-leitung", label: "Büro Leitung" };
+    for (const width of [390, 1440]) {
+      const persisted = { ...all, items: [saved, ...groups] };
+      const { context, tab, errors } = await openGroups("", persisted, width, page(persisted.items), membersPage([]), {
+        "/api/accounts/entities": DIRECTORY,
+      });
+      let submitted: unknown;
+      try {
+        await tab.route("**/api/admin/core/groups", (route) => {
+          if (route.request().method() !== "POST") return route.fallback();
+          submitted = route.request().postDataJSON();
+          return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(saved) });
+        });
+        // Keep the new record load within this fixture; the directory is the persisted snapshot.
+        await tab.route(`**/api/admin/core/groups/${saved.id}`, (route) =>
+          route.fulfill({ status: 404, contentType: "application/json", body: "{}" }),
+        );
+        await tab.getByRole("button", { name: "Neue Gruppe" }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Neue Gruppe" });
+        await dialog.getByRole("textbox", { name: "Gruppe" }).fill(saved.label);
+        await settled(tab);
+        if (shots) await tab.screenshot({ path: join(shots, `create-after-light-${width}.png`) });
+        await dialog.getByRole("button", { name: "Gruppe anlegen" }).click();
+        await dialog.waitFor({ state: "hidden" });
+        expect(submitted).toEqual({ name: saved.label });
+        // Back to the directory, then a document reload: the SSR snapshot carries the same label.
+        await tab.goto(new URL("/admin/groups", tab.url()).href);
+        await tab.getByRole("list", { name: "Gruppen" }).getByText(saved.label, { exact: true }).waitFor();
+        await tab.reload();
+        await tab.getByRole("list", { name: "Gruppen" }).getByText(saved.label, { exact: true }).waitFor();
+        await settled(tab);
+        if (shots) await tab.screenshot({ path: join(shots, `groups-after-light-${width}.png`) });
+        expect(await tab.getByRole("list", { name: "Gruppen" }).getByText(saved.name, { exact: true }).count()).toBe(0);
+        expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
 
   test("a narrow record shows its members or its details, and the address says which", async () => {
     const { context, tab, errors } = await openGroups("", { ...all, open: workshop }, 1024);

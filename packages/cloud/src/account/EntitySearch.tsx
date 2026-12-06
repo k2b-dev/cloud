@@ -288,7 +288,7 @@ const EntitySearch = (props: EntitySearchProps) => {
               {(group) => (
                 <ResultRow
                   icon="ti-users-group"
-                  title={groupDisplayName(group.name, locale())}
+                  title={groupDisplayName(group, locale())}
                   subtitle={group.description ?? undefined}
                   disabled={props.disabled}
                   onSelect={() =>

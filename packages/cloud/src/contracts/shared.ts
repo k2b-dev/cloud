@@ -177,6 +177,8 @@ export const BaseGroupSchema = z.object({
   id: z.uuid(),
   provider: UserProviderSchema,
   name: z.string(),
+  /** Person-chosen display text. Absent for older groups; `name` remains the identifier. */
+  label: z.string().optional(),
   description: z.string().nullable(),
   gidnumber: z.number().nullable(),
   /** Set when the group is a user's personal Linux group; `null` for ordinary groups. */
@@ -527,6 +529,8 @@ export const AccessEntrySchema = z.object({
   permission: PermissionLevelSchema,
   createdAt: z.string(),
   displayName: z.string().optional(),
+  /** Explicit group label, kept verbatim in every locale. */
+  groupLabel: z.string().optional(),
   avatarHash: z.string().nullable().optional(),
   /** Kind of a `service_account` principal; presentation only, never authorization. */
   serviceAccountKind: ServiceAccountKindSchema.optional(),
@@ -549,6 +553,7 @@ export const AccessMemberSchema = AccessEntrySchema.pick({
   principal: true,
   permission: true,
   displayName: true,
+  groupLabel: true,
   avatarHash: true,
   serviceAccountKind: true,
 });
@@ -559,6 +564,7 @@ export const toAccessMember = (entry: AccessEntry): AccessMember => ({
   principal: entry.principal,
   permission: entry.permission,
   ...(entry.displayName === undefined ? {} : { displayName: entry.displayName }),
+  ...(entry.groupLabel === undefined ? {} : { groupLabel: entry.groupLabel }),
   ...(entry.avatarHash === undefined ? {} : { avatarHash: entry.avatarHash }),
   ...(entry.serviceAccountKind === undefined ? {} : { serviceAccountKind: entry.serviceAccountKind }),
 });

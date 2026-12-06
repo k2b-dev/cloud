@@ -11,18 +11,13 @@ import { isMembersCursor, MEMBERS_SEARCH_MAX } from "../services/accounts/group-
 /** Longest description of a group the service takes. */
 const DESCRIPTION_MAX = 4000;
 const IdSchema = z.object({ id: z.uuid() });
-/** Core's short form of a group name, as the group dialogs have always made it. */
+/** Display text; the permission-aware service derives Core's stable identifier. */
 const GroupNameSchema = z
   .string()
+  .trim()
+  .min(1)
   .max(120)
-  .transform((value) =>
-    value
-      .trim()
-      .toLowerCase()
-      .replace(/[_ ]/g, "-")
-      .replace(/[^a-z0-9-]/g, ""),
-  )
-  .pipe(z.string().min(1));
+  .refine((value) => !value.includes("\0"), "Group names cannot contain null characters.");
 const EntryType = z.enum(["user", "group", "service_account"]);
 const EntrySchema = z.object({ type: EntryType, id: z.uuid() });
 const EntryParamSchema = z.object({ id: z.uuid(), type: EntryType, entry: z.uuid() });
@@ -110,7 +105,7 @@ export const createAdminGroupRoutes = (
       describeRoute({
         tags: ["Groups"],
         summary: "Create a Core group",
-        description: "Administrators only. The name takes Core's short form: lower case, hyphens for spaces, letters and digits.",
+        description: "Administrators only. The typed name is kept as label; name is the normalized, unique Core identifier.",
         ...requiresAdmin,
         responses: { 201: jsonResponse(BaseGroupSchema, "The new group") },
       }),
@@ -119,7 +114,7 @@ export const createAdminGroupRoutes = (
         const { name, description } = c.req.valid("json");
         return respond(
           c,
-          () => service.group.create({ actor: actorOf(c), provider: "local", name, description: description || undefined }),
+          () => service.group.create({ actor: actorOf(c), provider: "local", name, label: name, description: description || undefined }),
           201,
         );
       },
