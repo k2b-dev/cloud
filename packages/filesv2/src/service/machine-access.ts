@@ -107,6 +107,20 @@ const principalCondition = (actor: RequestActor) =>
       authenticatedOnly: sql`a.authenticated_only`,
     },
   });
+/** Search resolves only its requested storage bases, with presentation facts in the same statement. */
+export async function lookupStorageCandidates(actor: RequestActor, baseIds: string[]) {
+  const principal = principalCondition(actor);
+  return sql<(Binding & { server_url: string; owner: MachineOwner })[]>`
+    SELECT b.*, m.server_url,
+      jsonb_build_object('id', m.owner_id, 'kind', m.owner_kind, 'name', COALESCE(sa.name, m.owner_name)) AS owner
+    FROM filesv2.bases b JOIN filesv2.machine_storage m ON m.base_id = b.id
+      LEFT JOIN auth.service_accounts sa ON sa.id = m.owner_id
+    WHERE b.lifecycle = 'active'
+      AND b.area || ':' || b.kind || ':' || b.identity_id = ANY(${toPgTextArray(baseIds)}::text[])
+      AND EXISTS(SELECT 1 FROM filesv2.storage_access s JOIN auth.access a ON a.id = s.access_id
+        WHERE s.base_id = b.id AND ${principal} AND a.permission IN ('read', 'write', 'admin'))
+  `;
+}
 export async function storageCandidates(actor: RequestActor): Promise<Binding[]> {
   const [hasStorage] = await sql<{ exists: boolean }[]>`SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists`;
   if (!hasStorage?.exists) return [];
@@ -147,6 +161,37 @@ export async function storagePermission(actor: RequestActor, binding: Binding, p
   const granted = await getEffectivePermission({ accessIds: grants.map((row) => row.id), subject: filesSubject(actor) });
   const cap = filesScope(actor);
   return hasPermission(granted, cap) ? cap : granted;
+}
+
+/** Current read grants for a search lookup, evaluated together rather than once per file. No transfer authority. */
+export async function readableStoragePaths(actor: RequestActor, paths: { id: string; bindingId: string; path: string }[]) {
+  if (!paths.length) return new Set<string>();
+  if (actor.kind === "service_account") {
+    if (machineActor(actor)) await currentMachine(actor);
+    else if (actor.serviceAccount.kind === "user_delegated" && actor.delegatedUser) await currentCredential(actor);
+    else return new Set<string>();
+  }
+  if (!hasPermission(filesScope(actor), "read")) return new Set<string>();
+  for (const entry of paths) relativePath(entry.path);
+  const principal = principalCondition(actor);
+  const rows = await sql<{ id: string }[]>`
+    SELECT requested.id FROM jsonb_to_recordset(${JSON.stringify(paths)}::text::jsonb) AS requested(id text, "bindingId" uuid, path text)
+    JOIN filesv2.bases b ON b.id = requested."bindingId" AND b.lifecycle = 'active'
+    WHERE EXISTS (
+      SELECT 1 FROM filesv2.storage_access s JOIN auth.access a ON a.id = s.access_id
+      WHERE s.base_id = b.id AND ${principal} AND a.permission IN ('read', 'write', 'admin')
+        AND (s.path = '' OR s.path = requested.path OR left(requested.path, length(s.path) + 1) = s.path || '/')
+    )
+  `;
+  const allowed = new Set(rows.map((row) => row.id));
+  await audit.record({
+    action: "files.storage.read",
+    actor: filesAuditActor(actor),
+    outcome: allowed.size ? "allowed" : "denied",
+    requestId: requestIds.get(actor) ?? actor.delegation?.requestId,
+    metadata: { ...principalMetadata(actor), lookup: true, checked: paths.length, readable: allowed.size },
+  });
+  return allowed;
 }
 export async function checkStorage(
   actor: RequestActor,

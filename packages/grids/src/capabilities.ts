@@ -932,8 +932,9 @@ const runBaseSearch = async (input: UniversalSearchInput, context: CapabilityExe
   const result = await gridsService.base.listVisible({
     ...viewer,
     ...(boundBaseId ? { baseId: boundBaseId } : {}),
-    query: input.query,
-    limit: input.limit,
+    ...(input.refs ? { shortIds: input.refs.filter((ref) => ref.type === "grids.base").map((ref) => ref.id) } : {}),
+    query: input.refs ? "" : input.query,
+    limit: input.refs ? input.refs.length : input.limit,
     offset: 0,
   });
   const data: CloudResourceView[] = result.items.map((base) => ({
@@ -2014,7 +2015,7 @@ export const gridsCapabilities = defineCapabilities({
       input: UniversalSearchInputSchema,
       data: UniversalSearchDataSchema,
       openWorld: false,
-      universalSearch: { tags: [{ tag: "grid", title: "Grids", description: "Show Grids bases only.", aliases: ["grids"] }] },
+      universalSearch: { lookup: true, tags: [{ tag: "grid", title: "Grids", description: "Show Grids bases only.", aliases: ["grids"] }] },
       run: runBaseSearch,
     },
     "base.list": {

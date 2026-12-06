@@ -60,12 +60,12 @@ import {
   searchSort,
 } from "../contracts";
 import { activityRecoveryRecord } from "../data/activity-recovery";
-import { type Binding, bindings, type NewBinding } from "../data/bases";
+import { type Binding, type BindingInspection, bindings, type NewBinding } from "../data/bases";
 import { homeProvisioning } from "../data/home-provisioning";
 import { machineStorage } from "../data/machine-storage";
 import { favorites, type RecentKind, recent } from "../data/marks";
 import { operations, rootLockWait, withRootLock, withUploadLock } from "../data/operations";
-import { entryRef, persistedEntryRefId, resolveEntryRefId } from "../data/references";
+import { entryRef, persistedEntryRefId, resolveEntryRefId, resolveEntryRefIds } from "../data/references";
 import { maintainShareAccess } from "../data/share-access";
 import { shares } from "../data/shares";
 import { sameUploadExecution, sameUploadOptions, type Upload, uploadSessionId, uploads } from "../data/uploads";
@@ -104,9 +104,11 @@ import {
   filesSubject,
   grantStorage,
   listMachineStorage,
+  lookupStorageCandidates,
   machineActor,
   machineOwner,
   principalMetadata,
+  readableStoragePaths,
   readTransferTicket,
   revokeStorage,
   type StorageGrantAccounts,
@@ -331,6 +333,7 @@ export function createFilesService(
     call?: UserFilesCall,
     readOnly = false,
     budget?: ActivityReadBudget,
+    facts?: BindingInspection,
   ): Promise<Inspection> {
     const summary: BaseSummary = {
       id: `${item.area}:${item.kind}:${item.identity_id}`,
@@ -360,13 +363,13 @@ export function createFilesService(
       binding,
     });
     if (item.area === "freeipa" && !info.execution) return result("unknown", "execution_disabled");
-    let existing = await readStep(budget, () => deps.bindings.find(item));
-    if (!existing.length && (await readStep(budget, () => operations.retiredPath(item.root, item.path))))
+    let existing = facts ? facts.bindings : await readStep(budget, () => deps.bindings.find(item));
+    if (!existing.length && (facts ? facts.retired : await readStep(budget, () => operations.retiredPath(item.root, item.path))))
       return result("retired", "retired");
     if (existing.some((binding) => !sameBinding(binding, item))) return result("conflict", "binding_conflict");
     if (existing.some((binding) => ["retired", "archived", "deleted"].includes(binding.lifecycle)))
       return result("retired", "retired", existing[0] ?? null);
-    if (await readStep(budget, () => operations.pending(item.root, item.path)))
+    if (facts ? facts.pending : await readStep(budget, () => operations.pending(item.root, item.path)))
       return result("unknown", "operation_pending", existing[0] ?? null);
     let node: Node;
     try {
@@ -392,12 +395,12 @@ export function createFilesService(
     if (self.user.profile !== "user") throw new FilesError("forbidden", 403);
     return self;
   }
-  async function context(actor: RequestActor, budget?: ActivityReadBudget) {
+  async function context(actor: RequestActor, budget?: ActivityReadBudget, lookupBaseIds?: string[]) {
     if (machineActor(actor)) {
       const account = await currentMachine(actor);
       if (filesScope(actor) === "none") throw new FilesError("forbidden", 403);
       const config = await readStep(budget, () => deps.readConfiguration());
-      const candidates = await grantedStorage(actor, config);
+      const candidates = await grantedStorage(actor, config, lookupBaseIds);
       return {
         actor,
         machine: account,
@@ -447,11 +450,23 @@ export function createFilesService(
         );
     // Personal Linux groups are not offered as group areas; links that already name such a base keep working.
     const personalGroupIds = new Set(groups.filter((group) => group.personal).map((group) => group.id));
-    candidates.push(...(await grantedStorage(actor, config)));
+    candidates.push(...(await grantedStorage(actor, config, lookupBaseIds)));
     return { actor, self, config, unix, candidates, personalGroupIds, machine: null };
   }
-  async function grantedStorage(actor: RequestActor, config: Config): Promise<Candidate[]> {
+  async function grantedStorage(actor: RequestActor, config: Config, lookupBaseIds?: string[]): Promise<Candidate[]> {
     if (config.unreadable || !config.cloud.enabled) return [];
+    if (lookupBaseIds) {
+      const rows = await lookupStorageCandidates(actor, lookupBaseIds);
+      return rows
+        .filter(
+          (row) =>
+            row.server_url === config.url &&
+            row.area === "cloud" &&
+            row.root === config.cloud.root &&
+            row.path === joinPath(config.cloud.prefix, config.cloud.homes, row.identity_name),
+        )
+        .map((row) => ({ ...row, name: row.identity_name, storage: row }));
+    }
     const rows = await storageCandidates(actor);
     const result: Candidate[] = [];
     for (const row of rows) {
@@ -562,6 +577,7 @@ export function createFilesService(
     readOnly = false,
     budget?: ActivityReadBudget,
     signal?: AbortSignal,
+    facts?: BindingInspection,
   ) {
     const state = snapshot ?? (await context(actor, budget));
     const item = state.candidates.find((candidate) => `${candidate.area}:${candidate.kind}:${candidate.identity_id}` === baseId);
@@ -575,7 +591,7 @@ export function createFilesService(
     signal?.throwIfAborted();
     const service = deps.connect(state.config, signal ?? budget?.signal).root(item.root);
     const info = await readStep(budget, () => service.info());
-    let inspection = await inspect(service, item, info, state.config.url, actor, false, undefined, readOnly, budget);
+    let inspection = await inspect(service, item, info, state.config.url, actor, false, undefined, readOnly, budget, facts);
     if (!readOnly && !item.storage && inspection.summary.status === "missing" && item.area === "cloud" && state.config.cloud.autoCreate) {
       await provisionCandidate(state.config, item, state.self.user.id, state.self.user.username);
       inspection = await inspect(service, item, info, state.config.url, actor);
@@ -2926,6 +2942,88 @@ export function createFilesService(
       await uploads.finish(row.id, "aborted", null);
     },
     entry: (call: UserFilesCall, input: { baseId: string; path: string }) => entry(call.actor, input),
+    /** One bounded search lookup: resolve refs together, inspect each base once, and check current path access. */
+    async lookupEntries(call: UserFilesCall, ids: string[], signal?: AbortSignal) {
+      const paths = await resolveEntryRefIds(ids);
+      const baseIds = [
+        ...new Set(
+          ids.flatMap((id) => {
+            const ref = parseStableEntryRefId(id) ?? paths.get(id);
+            return ref ? [ref.baseId] : [];
+          }),
+        ),
+      ];
+      if (!baseIds.length) return [];
+      const state = await context(call.actor, undefined, baseIds);
+      const inspections = await deps.bindings.inspectMany(
+        state.candidates.filter((item) => baseIds.includes(`${item.area}:${item.kind}:${item.identity_id}`)),
+      );
+      const bases = new Map<string, Awaited<ReturnType<typeof authorizedBase>> | null>();
+      const located: { id: string; base: Awaited<ReturnType<typeof authorizedBase>>; path: string; fileId?: string }[] = [];
+      for (const id of new Set(ids)) {
+        signal?.throwIfAborted();
+        const stable = parseStableEntryRefId(id);
+        const ref = stable ?? paths.get(id);
+        if (!ref) continue;
+        try {
+          if (!bases.has(ref.baseId)) {
+            try {
+              bases.set(
+                ref.baseId,
+                await authorizedBase(call.actor, ref.baseId, state, true, undefined, signal, inspections.get(ref.baseId)),
+              );
+            } catch (error) {
+              if (!unreachable(error)) throw error;
+              bases.set(ref.baseId, null);
+            }
+          }
+          const base = bases.get(ref.baseId);
+          if (!base) continue;
+          let path = paths.get(id)?.path;
+          if (stable) {
+            let node: Node;
+            try {
+              node = await base.service.resolve(stable.fileId);
+            } catch (error) {
+              if (error instanceof FilegateError && [400, 404, 409].includes(error.status)) continue;
+              throw error;
+            }
+            if (node.root !== base.item.root || !node.path.startsWith(`${base.item.path}/`)) continue;
+            path = node.path.slice(base.item.path.length + 1);
+          }
+          if (path === undefined || path.split("/")[0] === "trash") continue;
+          try {
+            userPath(path);
+          } catch {
+            continue;
+          }
+          located.push({ id, base, path, ...(stable ? { fileId: stable.fileId } : {}) });
+        } catch (error) {
+          if (!unreachable(error)) throw error;
+        }
+      }
+      const readable = await readableStoragePaths(
+        call.actor,
+        located.flatMap(({ id, base, path }) => (base.item.storage ? [{ id, bindingId: base.item.storage.id, path }] : [])),
+      );
+      const output: { id: string; base: BaseSummary; entry: FileEntry }[] = [];
+      for (const entry of located) {
+        signal?.throwIfAborted();
+        if (entry.base.item.storage && !readable.has(entry.id)) continue;
+        try {
+          // The batch above authorized this exact storage path. Unix bases retain their execution-scoped root.
+          const base = entry.base.item.storage ? { ...entry.base, root: entry.base.service } : entry.base;
+          const current = await authorizedPath(base, entry.path);
+          if (entry.fileId && current.node.id !== entry.fileId) continue;
+          const summary = current.inspection.summary;
+          const projected = fileEntry(current.relative ? summary : { id: summary.id }, current.relative, current.node);
+          output.push({ id: entry.id, base: summary, entry: { ...projected, name: current.relative ? projected.name : summary.name } });
+        } catch (error) {
+          if (!unreachable(error)) throw error;
+        }
+      }
+      return output;
+    },
     /** Canonical discussion presentation uses the same current path authority as API reads. */
     async resourceEntry(call: UserFilesCall, id: string, folder = false, signal?: AbortSignal) {
       const current = await located(call.actor, id, folder ? true : undefined, signal);

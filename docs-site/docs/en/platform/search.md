@@ -438,6 +438,10 @@ the person can no longer read, a deleted one, and an application that fails or
 does not answer in time are left out. `DELETE /api/search/recent` forgets
 everything the person opened.
 
+Grids bases, Files entries, notebooks and notes, and Spaces and their tasks
+and events use lookup Queries. Notes and Space items keep their notebook or
+Space as the location; Files entries keep their storage and parent folder.
+
 ### Describe known resources
 
 A search Query that sets `lookup: true` also answers `input.refs`: up to 20
