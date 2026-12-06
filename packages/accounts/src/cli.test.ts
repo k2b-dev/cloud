@@ -498,6 +498,50 @@ describe("accounts CLI", () => {
     ]);
   });
 
+  test("resolves a unique exact group label as printed after creation", async () => {
+    const made = { ...group({ name: "bro-leitung" }), label: "Büro Leitung" };
+    const { ctx, tables, calls } = createContext(["groups", "get", "Büro Leitung"], {}, [
+      jsonResponse({ groups: [made, { ...group({ id: "g2", name: "bro-leitung-it" }), label: "Büro Leitung IT" }], pagination }),
+    ]);
+    await accountsCli.run(ctx);
+    expect(tables[0]).toEqual([expect.objectContaining({ id: made.id, name: "Büro Leitung" })]);
+    expect(calls).toHaveLength(1);
+    expect(new URL(calls[0]!.path, "http://cloud.test").searchParams.get("search")).toBe("Büro Leitung");
+  });
+
+  test("an exact identifier on a later page wins over an exact label", async () => {
+    const { ctx, tables, calls } = createContext(["groups", "get", "team"], {}, [
+      jsonResponse({ groups: [{ ...group({ id: "g1", name: "other" }), label: "team" }], pagination: { ...pagination, has_next: true } }),
+      jsonResponse({ groups: [{ ...group({ id: "g2", name: "team" }), label: "Team label" }], pagination }),
+    ]);
+    await accountsCli.run(ctx);
+    expect(tables[0]).toEqual([expect.objectContaining({ id: "g2", name: "Team label" })]);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("ambiguous exact labels across pages name identifiers before any mutation", async () => {
+    const { ctx, calls } = createContext(["groups", "members", "add", "Büro Leitung"], { user: "alice", yes: true }, [
+      jsonResponse({
+        groups: [{ ...group({ id: "g1", name: "bro-leitung" }), label: "Büro Leitung" }],
+        pagination: { ...pagination, has_next: true },
+      }),
+      jsonResponse({ groups: [{ ...group({ id: "g2", name: "office" }), label: "Büro Leitung" }], pagination }),
+    ]);
+    await expect(accountsCli.run(ctx)).rejects.toThrow(
+      'Group label "Büro Leitung" is ambiguous. Use one of: bro-leitung (g1), office (g2)',
+    );
+    expect(calls).toHaveLength(2);
+  });
+
+  test("a UUID identifies its group even when another group's label is that UUID", async () => {
+    const id = "10000000-0000-4000-8000-000000000001";
+    const { ctx, tables } = createContext(["groups", "get", id], {}, [
+      jsonResponse({ groups: [{ ...group({}), label: id }, group({ id, name: "target" })], pagination }),
+    ]);
+    await accountsCli.run(ctx);
+    expect(tables[0]).toEqual([expect.objectContaining({ id, name: "target" })]);
+  });
+
   test("creates local full accounts without --email and leaves the policy to the server", async () => {
     const { ctx, calls } = createContext(["users", "create"], { provider: "local", "given-name": "Ada", sn: "Lovelace" }, [
       jsonResponse({ id: "u1", uid: "ada", accountExpires: null, notificationSent: false }, 201),
