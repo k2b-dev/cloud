@@ -551,8 +551,9 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
 
   // The same entries serve "…", right-click, the keyboard, and a long press. Alt+click and keys show at the entry's end.
   // Each menu gets its own entries: a rendered shortcut is a DOM node and can live in only one menu.
+  const actions = createMemo(() => props.actions);
   const entries = () =>
-    (props.actions ?? []).map((entry): GestureMenuAction & Pick<Extract<DropdownAction, { action: () => void }>, "immediate"> => ({
+    (actions() ?? []).map((entry): GestureMenuAction & Pick<Extract<DropdownAction, { action: () => void }>, "immediate"> => ({
       label: entry.label,
       icon: entry.icon,
       description: entry.description,
@@ -565,12 +566,12 @@ export function MessageRow(props: MessageRowProps): JSX.Element {
     }));
   const menuItems = createMemo(entries);
   const gestureItems = createMemo(entries);
-  const hasMenu = () => (props.actions?.length ?? 0) > 0;
+  const hasMenu = () => (actions()?.length ?? 0) > 0;
 
   // Alt+click (Option+click) on the message, not on a link or control inside it, runs the entry that asks for it.
   const altClick = (event: MouseEvent) => {
     if (!event.altKey || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const entry = props.actions?.find((action) => action.altClick && !action.disabled);
+    const entry = actions()?.find((action) => action.altClick && !action.disabled);
     const target = event.target instanceof Element ? event.target : null;
     if (!entry || target?.closest(ALT_CLICK_IGNORE)) return;
     event.preventDefault();
