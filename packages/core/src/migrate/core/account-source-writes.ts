@@ -6,15 +6,14 @@ import { withTableLock } from "@k2b/cloud/services/migration-ddl";
  *
  * - Ownership fence: `auth.sources.app_owned` stays false until the switch release. Every write of what a source
  *   owns (its accounts' directory fields, its groups, their memberships and managers, the flat compatibility rows)
- *   locks that source's `auth.sources` row FOR KEY SHARE inside its own transaction. While the source is app-owned,
- *   only a transaction that names it in `cloud.account_source` may write; every other writer, also an older release,
- *   fails. Core's administrator decisions (`is_admin`, `admin_claim` and the `cloud:admin` projection) are not
- *   source data and stay writable.
- * - Source row lock modes: writers take FOR KEY SHARE, other changes of the row (`sync_generation`, `may_set_admin`)
- *   FOR NO KEY UPDATE, which does not conflict with it. Only changing `app_owned` takes FOR UPDATE (a trigger enforces
- *   it), so the switch waits for running writers, and its transaction changes nothing else. A writer may therefore take
- *   the source lock late, after rows it already holds: the only lock it can wait for belongs to a switch that holds no
- *   other lock, so the source row never closes a wait cycle.
+ *   takes that source's lock shared inside its own transaction (`auth.account_source_owned`) and then reads
+ *   `app_owned`. While the source is app-owned, only a transaction that names it in `cloud.account_source` may write;
+ *   every other writer, also an older release, fails. Core's administrator decisions (`is_admin`, `admin_claim` and
+ *   the `cloud:admin` projection) are not source data and stay writable.
+ * - The source lock is a transaction advisory lock, not a lock of the `auth.sources` row, which Core releases before
+ *   older Core releases lock FOR UPDATE. Only changing `app_owned` takes it exclusively (a trigger enforces it), so the switch
+ *   waits for running writers, and a writer may take it late, after rows it already holds: the only lock it can wait
+ *   for belongs to a switch, whose transaction changes nothing else.
  *   `cloud.account_source` and `cloud.account_source_fenced` are cooperative writer markers inside the operator's
  *   trusted database boundary, which every Cloud process shares; they are no authenticated identity.
  * - Handles stay two namespaces (accounts `uid`, groups `name`); existing groups of another source, reservations
@@ -75,7 +74,16 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
       CREATE INDEX source_names_name ON auth.source_names(name);
 
       -- Triggers run in name order: after account_source_compatibility, which completes NEW.source for older writers,
-      -- the fence locks the source row before the handle check takes the handle lock, as the application writer does.
+      -- the fence takes the source lock before the handle check takes the handle lock, as the application writer does.
+      -- Each statement of a volatile function takes a new snapshot: the read after the lock sees a committed switch.
+      CREATE FUNCTION auth.account_source_owned(p_source text) RETURNS boolean LANGUAGE plpgsql AS $$
+      DECLARE v_owned boolean;
+      BEGIN
+        PERFORM pg_advisory_xact_lock_shared(hashtextextended('core.auth.source:' || p_source, 0));
+        SELECT s.app_owned INTO v_owned FROM auth.sources s WHERE s.id = p_source;
+        RETURN coalesce(v_owned, false);
+      END $$;
+
       CREATE FUNCTION auth.account_source_fence() RETURNS trigger LANGUAGE plpgsql AS $$
       DECLARE v_new jsonb; v_old jsonb; v_sources text[]; v_source text; v_owned boolean;
       BEGIN
@@ -109,12 +117,12 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
         FOREACH v_source IN ARRAY coalesce(v_sources, '{}') LOOP
           CONTINUE WHEN v_source IS NULL OR v_source = 'core'
             OR current_setting('cloud.account_source_fenced', true) = v_source;
-          SELECT s.app_owned INTO v_owned FROM auth.sources s WHERE s.id = v_source FOR KEY SHARE;
+          v_owned := auth.account_source_owned(v_source);
           IF coalesce(v_owned, false) AND current_setting('cloud.account_source', true) IS DISTINCT FROM v_source THEN
             RAISE EXCEPTION 'An application owns account source %', v_source
               USING ERRCODE = '55000', CONSTRAINT = 'account_source_owned';
           END IF;
-          -- The row lock lasts until commit, so this transaction's later writes of the source need no second check.
+          -- The source lock lasts until commit, so this transaction's later writes of the source need no second check.
           PERFORM set_config('cloud.account_source_fenced', v_source, true);
         END LOOP;
         IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
@@ -137,10 +145,11 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
       CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE ON auth.ipa_user_effective_groups
         FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence('user_id', 'users');
 
-      -- A plain UPDATE takes FOR NO KEY UPDATE, which running writers' FOR KEY SHARE does not block; the switch waits.
+      -- The switch waits for running writers of the source. Switch code takes this lock before its UPDATE, so it never
+      -- holds the row while it waits.
       CREATE FUNCTION auth.account_source_switch() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
-        PERFORM 1 FROM auth.sources s WHERE s.id = OLD.id FOR UPDATE;
+        PERFORM pg_advisory_xact_lock(hashtextextended('core.auth.source:' || OLD.id, 0));
         RETURN NEW;
       END $$;
       CREATE TRIGGER account_source_switch BEFORE UPDATE OF app_owned ON auth.sources

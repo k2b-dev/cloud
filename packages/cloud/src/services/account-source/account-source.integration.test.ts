@@ -363,15 +363,16 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect((await sql`SELECT is_admin FROM auth.users WHERE uid = 'ada'`)[0]).toEqual({ is_admin: true });
   });
 
-  test("a Core write that holds the account takes the fence's source lock without waiting for an owner change", async () => {
+  test("a Core write that holds the account passes the fence while an owner change, also of an older release, holds the source row", async () => {
     await sync({ accounts: [person("e-ada", "ada")] });
     const ada = await account("e-ada");
     await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
     const held = latch();
     const release = latch();
     // As changeSourceAdminOwner does before it applies the confirmed administrators: the source row, then accounts.
+    // Older releases lock the row FOR UPDATE, the strongest mode; the fence must not need the row.
     const owner = sql.begin(async (tx) => {
-      await tx`SELECT may_set_admin FROM auth.sources WHERE id = 'freeipa' FOR NO KEY UPDATE`;
+      await tx`SELECT may_set_admin FROM auth.sources WHERE id = 'freeipa' FOR UPDATE`;
       held.open();
       await release.done;
       await tx`SELECT 1 FROM auth.users WHERE id = ${ada?.id}::uuid FOR UPDATE`;
