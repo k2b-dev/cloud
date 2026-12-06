@@ -25,7 +25,7 @@ import { draftEditableContentInputSchema, type MailDraft } from "../../contracts
 // the Mail API answers of MailDraftPanel.browser.test.ts. Set ASSISTANT_SCREENSHOT_DIR=<dir> to keep the pictures.
 
 // Sibling budget (MailDraftPanel.browser.test.ts: ten WebKit runs, max 9.353 s plus one 5 s action). Measured here
-// before Undo was added: Chromium 4.12/4.13 s, WebKit 6.46/7.75 s (1440/390).
+// with Undo: Chromium 4.16/4.12 s, WebKit 8.50/9.15 s (1440/390).
 const roundtripTimeout = 15_000;
 const shots = process.env.ASSISTANT_SCREENSHOT_DIR?.trim();
 const assistant = resolve(import.meta.dir, "../../../../assistant/src/frontend/v2/AssistantV2.browser-harness.tsx");
