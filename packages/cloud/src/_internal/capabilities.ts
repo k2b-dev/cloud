@@ -28,6 +28,7 @@ export { capabilityHash } from "./capability-schemas";
 
 import { isServiceError, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
+import { accountSourceIssues } from "../contracts/account-source";
 import { calendarSourceIssues } from "../contracts/calendar-source";
 import {
   CAPABILITY_ERROR_STATUSES,
@@ -36,11 +37,14 @@ import {
   CAPABILITY_MAX_REVIEW_RESPONSE_BYTES,
   CAPABILITY_PROTOCOL_VERSION,
   CAPABILITY_RESOURCE_COLORS,
+  type CapabilityAccountSourceDeclaration,
+  CapabilityAccountSourceManifestSchema,
   type CapabilityActionDefinition,
   type CapabilityActionManifest,
   CapabilityActionPolicySchema,
   type CapabilityActionReviewResult,
   type CapabilityActionSentences,
+  CapabilityAppCallersSchema,
   type CapabilityAppExecutionContext,
   type CapabilityCalendarSourceDeclaration,
   CapabilityCalendarSourceManifestSchema,
@@ -137,6 +141,7 @@ const DECLARATION_FIELDS = {
   commands: true,
   fileProvider: true,
   calendarSource: true,
+  accountSource: true,
   discussions: true,
   appStatus: true,
   events: true,
@@ -156,6 +161,12 @@ const FILE_PROVIDER_FIELDS = {
   title: true,
   icon: true,
 } satisfies DefinedFields<CapabilityFileProviderDeclaration>;
+const ACCOUNT_SOURCE_FIELDS = {
+  title: true,
+  signIn: true,
+  manageHref: true,
+  adminHref: true,
+} satisfies DefinedFields<CapabilityAccountSourceDeclaration>;
 const TYPE_FIELDS = {
   assistant: true,
   codeAccount: true,
@@ -898,8 +909,11 @@ const compileOperationSchemas = (definition: QueryDefinition | CapabilityActionD
     throw new Error(`${label} input field "idempotencyKey" is reserved for capability transports`);
   }
   if (definition.app !== undefined) {
-    assertDefinedFields(definition.app, { permission: true, run: true }, `${label} app`);
+    assertDefinedFields(definition.app, { permission: true, run: true, callers: true }, `${label} app`);
     if (typeof definition.app.run !== "function") throw new Error(`${label} app.run must be a function`);
+    const callers = definition.app.callers;
+    if (callers !== undefined && (!CapabilityAppCallersSchema.safeParse(callers).success || new Set(callers).size !== callers.length))
+      throw new Error(`${label} app.callers lists 1 to 16 distinct application IDs`);
     if (definition.stream) throw new Error(`${label} app calls cannot use streams`);
   }
   const resultZodSchema = capabilityResultSchema(definition.data);
@@ -918,6 +932,7 @@ const compileOperationSchemas = (definition: QueryDefinition | CapabilityActionD
         ? { unattended: z.literal(false).parse(definition.unattended) }
         : {}),
       ...(definition.app ? { appPermission: definition.app.permission } : {}),
+      ...(definition.app?.callers ? { appCallers: [...definition.app.callers] } : {}),
       ...("appOnly" in definition && definition.appOnly !== undefined ? { appOnly: definition.appOnly } : {}),
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
     }),
@@ -945,6 +960,11 @@ export const compileCapabilities = (
     CapabilityCalendarSourceManifestSchema.parse(definitions.calendarSource);
   }
   if (definitions.fileProvider) assertDefinedFields(definitions.fileProvider, FILE_PROVIDER_FIELDS, "fileProvider");
+  if (definitions.accountSource !== undefined) {
+    assertDefinedFields(definitions.accountSource, ACCOUNT_SOURCE_FIELDS, "accountSource");
+    assertDefinedFields(definitions.accountSource.signIn, { verify: true, changeExpired: true }, "accountSource.signIn");
+    CapabilityAccountSourceManifestSchema.parse(definitions.accountSource);
+  }
 
   if (definitions.appStatus !== undefined) CapabilityAppStatusManifestSchema.parse(definitions.appStatus);
   if (definitions.discussions !== undefined) CapabilityDiscussionsManifestSchema.parse(definitions.discussions);
@@ -1143,6 +1163,7 @@ export const compileCapabilities = (
         ? { unattended: z.literal(false).parse(definition.unattended) }
         : {}),
       ...(definition.app ? { appPermission: definition.app.permission } : {}),
+      ...(definition.app?.callers ? { appCallers: [...definition.app.callers] } : {}),
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
       openWorld: definition.openWorld,
       universalSearch: normalizeSearchTags(definition, label),
@@ -1252,6 +1273,7 @@ export const compileCapabilities = (
         ? { unattended: z.literal(false).parse(definition.unattended) }
         : {}),
       ...(definition.app ? { appPermission: definition.app.permission } : {}),
+      ...(definition.app?.callers ? { appCallers: [...definition.app.callers] } : {}),
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
       destructive: definition.destructive,
       openWorld: definition.openWorld,
@@ -1349,6 +1371,7 @@ export const compileCapabilities = (
   );
   const fileProvider = definitions.fileProvider;
   const calendarSource = definitions.calendarSource;
+  const accountSource = definitions.accountSource && CapabilityAccountSourceManifestSchema.parse(definitions.accountSource);
   const resourcePages = Object.entries(definitions.types ?? {})
     .sort(([a], [b]) => a.localeCompare(b))
     .flatMap(([type, definition]) => (definition.pages ?? []).map((path) => ({ type, path })));
@@ -1395,6 +1418,7 @@ export const compileCapabilities = (
     ...(Object.keys(policies).length ? { policies } : {}),
     // Omitted when unused so manifests without a provider keep their earlier hash.
     ...(calendarSource ? { calendarSource: { ...calendarSource } } : {}),
+    ...(accountSource ? { accountSource } : {}),
     ...(fileProvider
       ? {
           fileProvider: {
@@ -1447,6 +1471,11 @@ export const compileCapabilities = (
   if (calendarIssues.length)
     throw new Error(
       `calendarSource does not match the calendar-source contract:\n- ${calendarIssues.map((issue) => `${issue.function} (${issue.localId}) ${issue.path}: ${issue.message}`).join("\n- ")}`,
+    );
+  const sourceIssues = accountSourceIssues(manifest);
+  if (sourceIssues.length)
+    throw new Error(
+      `accountSource does not match the account-source contract:\n- ${sourceIssues.map((issue) => `${issue.function} (${issue.localId}) ${issue.path}: ${issue.message}`).join("\n- ")}`,
     );
   const providerIssues = fileProviderIssues(manifest);
   if (providerIssues.length > 0) {
@@ -1680,6 +1709,7 @@ export const resolveCapabilityManifestPresentation = (
       ...(current.discussions ? { discussions: current.discussions } : {}),
       ...(current.resourcePages ? { resourcePages: current.resourcePages } : {}),
       ...(current.calendarSource ? { calendarSource: current.calendarSource } : {}),
+      ...(current.accountSource ? { accountSource: current.accountSource } : {}),
       ...(current.fileProvider
         ? {
             fileProvider:
@@ -1734,6 +1764,7 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
     ...("code" in operation && operation.code !== undefined ? { code: operation.code } : {}),
     ...("unattended" in operation && operation.unattended !== undefined ? { unattended: operation.unattended } : {}),
     ...(operation.appPermission ? { appPermission: operation.appPermission } : {}),
+    ...(operation.appCallers ? { appCallers: operation.appCallers } : {}),
     ...("appOnly" in operation && operation.appOnly !== undefined ? { appOnly: operation.appOnly } : {}),
     ...(operation.stream ? { stream: operation.stream } : {}),
   });
@@ -2412,7 +2443,9 @@ export const invokeCompiledCapability = async (params: {
     let invoked: CapabilityInvocationResult<unknown>;
     if (isAppCapabilityContext(context)) {
       const definition = operation.definition;
-      if (definition.app && context.actor.keyId) {
+      if (definition.app?.callers && !definition.app.callers.includes(context.actor.appId)) {
+        return { ok: false, error: { code: "FORBIDDEN", message: "App caller is not allowed", status: 403 } };
+      } else if (definition.app && context.actor.keyId) {
         invoked = await definition.app.run(input.data, context);
       } else if (params.kind === "query" && "appOnly" in definition && definition.appOnly === true) {
         invoked = await definition.run(input.data, context);
@@ -2420,7 +2453,8 @@ export const invokeCompiledCapability = async (params: {
         return { ok: false, error: { code: "FORBIDDEN", message: "App caller is not allowed", status: 403 } };
       }
     } else {
-      if (operation.definition.appOnly) return { ok: false, error: { code: "FORBIDDEN", message: "App authority required", status: 403 } };
+      if (operation.definition.appOnly || operation.definition.app?.callers)
+        return { ok: false, error: { code: "FORBIDDEN", message: "App authority required", status: 403 } };
       if (params.kind === "action" && context.actor.delegation?.workloadType === "code.version") {
         // Version consent never widens a call that the owning app requires a person to confirm.
         const policy = capabilityActionPolicy(params.compiled.manifest, params.localId);

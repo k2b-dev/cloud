@@ -441,6 +441,9 @@ const runCapabilityDispatch = async (
     return errorResponse("FORBIDDEN", "This Action cannot execute unattended", 403);
   if ("appOnly" in operation && operation.appOnly !== undefined && !params.workload)
     return errorResponse("FORBIDDEN", "App authority required for this query", 403);
+  // An operation with listed callers runs only for those applications, never for people, Code, mandates or other apps.
+  if (operation.appCallers && !operation.appCallers.includes(params.appCaller?.appId ?? ""))
+    return errorResponse("APP_CAPABILITY_NOT_ADMITTED", "Only the listed applications may call this capability", 403);
   if (params.appCaller) {
     if (
       params.authority ||
