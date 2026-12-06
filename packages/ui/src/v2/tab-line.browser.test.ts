@@ -119,7 +119,13 @@ const headRow = (page: Page) =>
     // the baseline of an element's first words: they and a zero-height mark in a box of their own, as laid out
     const baseline = (element: Element) => {
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
-        acceptNode: (node) => (node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+        // the words in sight: not a keycap's other platform, not the words it says to assistive technology only
+        acceptNode: (node) =>
+          node.textContent?.trim() &&
+          node.parentElement?.getClientRects().length &&
+          !node.parentElement.closest(".k2-hidden-text, .k2-kbd-name")
+            ? NodeFilter.FILTER_ACCEPT
+            : NodeFilter.FILTER_REJECT,
       });
       const words = walker.nextNode();
       if (!words?.parentNode) return undefined;
@@ -147,22 +153,23 @@ const headRow = (page: Page) =>
       const middle = box.top + box.height / 2;
       return middle > tabBox.top && middle < tabBox.bottom;
     };
-    const words = [...bar.querySelectorAll(".k2-bar-start .k2-text, .k2-status-lead, .k2-btn-label, .k2-fbar-results")].filter(
-      (element) => inRow(element) && seen(element) && !element.closest("[data-k2-folded], [data-k2-wrapped]"),
-    );
+    // every kind of words: a name, a StatusRow's lead (18 px, 14 px while selecting, also as a link), its figures, keys
+    // and chips (12 and 13 px), a deed's words and a toolbar's
+    const words = [
+      ...bar.querySelectorAll(
+        ".k2-bar-start .k2-text, .k2-status-lead, .k2-fact, .k2-status-key, .k2-chip-text, .k2-btn-label, .k2-fbar-results",
+      ),
+    ].filter((element) => inRow(element) && seen(element) && !element.closest("[data-k2-folded], [data-k2-wrapped]"));
+    // every sign: a symbol beside the tabs, a deed with only a symbol, a face, a StatusRow's box, its state's sign and
+    // its link's "›"
     const symbols = [
       ...bar.querySelectorAll(
-        ".k2-bar-start > .k2-icon, .k2-bar-start .k2-inline > .k2-icon, .k2-bar-end .k2-btn:not(:has(> .k2-btn-label)), .k2-bar-end .k2-av",
+        ".k2-bar-start > .k2-icon, .k2-bar-start .k2-inline > .k2-icon, .k2-bar-end .k2-btn:not(:has(> .k2-btn-label)), .k2-bar-end .k2-av, .k2-mark, .k2-status-sign, .k2-number-link > [aria-hidden]",
       ),
     ].filter((element) => inRow(element) && seen(element));
     return {
       tabBase: round(tabBase),
-      words: words.map((element) => ({
-        text: element.textContent?.trim(),
-        off: round(baseline(element)! - tabBase),
-        size: parseFloat(getComputedStyle(element).fontSize),
-        tabSize: parseFloat(getComputedStyle(open).fontSize),
-      })),
+      words: words.map((element) => ({ text: element.textContent?.trim(), off: round(baseline(element)! - tabBase) })),
       symbols: symbols.map((element) => {
         const box = element.getBoundingClientRect();
         return { what: element.getAttribute("aria-label") ?? element.className, off: round(box.top + box.height / 2 - line) };
@@ -195,6 +202,45 @@ const switched = async (page: Page, next: Partial<LiveState>) => {
   await settled(page);
   return aboveList(page);
 };
+
+const oneRowCases = ["head", "titled", "space", "live", "selecting", "stated", "statedLink"] as const;
+
+// Words that stand in the tabs' row where the head has room for one row (on the phone the name and the count fold into
+// rows of their own, and a StatusRow stands under the head below 1080 px of pane; whatever stays beside the tabs is
+// measured all the same).
+const rowWords: Record<(typeof oneRowCases)[number], string[]> = {
+  head: ["Posten"],
+  titled: ["Werkstatt"],
+  space: ["Werkstatt", "Teilen", "Ansicht", "Aufgabe"],
+  live: ["Filter", "214 Posten", "Teilen", "Posten"],
+  selecting: ["3 ausgewählt", "Teilen", "Auswahl aufheben", "Teilen", "Posten"],
+  stated: ["214 Posten", "1 ohne Ort", "12 offen", "Summe 4.210 €", "Pfeil nach oben↑Pfeil nach unten↓Wählen", "Ort", "Posten"],
+  statedLink: ["214 Posten›", "1 ohne Ort", "12 offen", "Summe 4.210 €", "Pfeil nach oben↑Pfeil nach unten↓Wählen", "Ort", "Posten"],
+};
+
+/**
+ * One baseline per row (Valentin): in the head row with tabs every word stands on the tabs' baseline, whatever its
+ * size, and every sign on the middle of the tabs' words; no tolerance.
+ */
+const oneBaseline = (width: number, which: (typeof oneRowCases)[number], seen: readonly string[] = rowWords[which]) =>
+  withPage(width, which, async (page) => {
+    const row = await headRow(page);
+    if (width >= textEdge.phoneBelow) expect(row.words.map((word) => word.text)).toEqual([...seen]);
+    for (const word of row.words) expect({ word: word.text, off: word.off }).toEqual({ word: word.text, off: 0 });
+    for (const symbol of row.symbols) expect({ symbol: symbol.what, off: symbol.off }).toEqual({ symbol: symbol.what, off: 0 });
+  });
+
+// The boundary: a window of 1082 px gives the fixture's pane 1080 px (its two edge lines), where a StatusRow joins the
+// head's row; there the selection's first action and the StatusRow's filter fold into their "…".
+const without = (which: (typeof oneRowCases)[number], at: number) => rowWords[which].filter((_, index) => index !== at);
+describe("1080 px of pane", () => {
+  test.each([
+    ["live", rowWords.live],
+    ["selecting", without("selecting", 1)],
+    ["stated", without("stated", 5)],
+    ["statedLink", without("statedLink", 5)],
+  ] as const)("%s: one baseline in the head row with tabs", (which, seen) => oneBaseline(1082, which, seen));
+});
 
 describe.each([1440, 390])("%i px", (width) => {
   const edge = width < textEdge.phoneBelow ? textEdge.phone : textEdge.wide;
@@ -234,31 +280,7 @@ describe.each([1440, 390])("%i px", (width) => {
     });
   });
 
-  // Words that stand in the tabs' row where the head has room for one row (on the phone the name and the count fold
-  // into rows of their own; whatever stays beside the tabs is measured all the same).
-  const rowWords: Record<"head" | "titled" | "space" | "live" | "selecting", string[]> = {
-    head: ["Posten"],
-    titled: ["Werkstatt"],
-    space: ["Werkstatt", "Teilen", "Ansicht", "Aufgabe"],
-    live: ["Filter", "214 Posten", "Teilen", "Posten"],
-    selecting: ["3 ausgewählt", "Teilen", "Auswahl aufheben", "Teilen", "Posten"],
-  };
-
-  test.each(["head", "titled", "space", "live", "selecting"] as const)("%s: one baseline in the head row with tabs", async (which) => {
-    await withPage(width, which, async (page) => {
-      const row = await headRow(page);
-      if (width >= textEdge.phoneBelow) expect(row.words.map((word) => word.text)).toEqual(rowWords[which]);
-      // a deed's words, the toolbar's words and a name beside the tabs on the tabs' baseline
-      // (an offset within half a pixel counts as 0, a wrong one shows in the failure). Words larger than the tabs' (a
-      // selection's count of 14 px beside tabs of 13 px) stand on the middle of the same line: their baseline lies a
-      // third of a pixel lower, which the glyphs round to the next pixel.
-      const off = (value: number, within = 0.5) => (Math.abs(value) <= within ? 0 : value);
-      for (const word of row.words)
-        expect({ word: word.text, off: off(word.off, word.size > word.tabSize ? 1 : 0.5) }).toEqual({ word: word.text, off: 0 });
-      // a symbol, a face and a deed with only a symbol on the middle of the tabs' words
-      for (const symbol of row.symbols) expect({ symbol: symbol.what, off: off(symbol.off) }).toEqual({ symbol: symbol.what, off: 0 });
-    });
-  });
+  test.each([...oneRowCases])("%s: one baseline in the head row with tabs", (which) => oneBaseline(width, which));
 
   // Nothing above the list moves when its state changes; a count that gains a digit still moves the tabs after it
   // (#5899).

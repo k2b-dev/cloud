@@ -5,11 +5,13 @@ import {
   Avatar,
   Bar,
   Button,
+  Chip,
   FilterBar,
   HeadSearch,
   Icon,
   Inline,
   Menu,
+  menuKeys,
   Pane,
   RecordHead,
   StatusRow,
@@ -34,8 +36,22 @@ import { defineListQuery, field } from "../src/v2/list-query";
 // - `live`: a table's head (Grids): views with counts, a quiet FilterBar in the head's row, a deed with words, one with
 //   a symbol and the main action; `window.__k2TabLineSet` switches a selection, a filter, loading and a count;
 // - `selecting`: `live` with rows selected: the selection's bar in the head's row;
+// - `stated` and `statedLink`: views above a StatusRow with every kind of words it takes (the lead, a state's sign, a
+//   chip, figures, keys, a box that selects all, a filter with words), which joins the head's row from 1080 px; the
+//   second with its lead as a link;
 // - `statusRow`: no head, a quiet FilterBar with a count at its end: the list's status row (52 px).
-export type Case = "head" | "tabsHead" | "status" | "record" | "titled" | "space" | "live" | "selecting" | "statusRow";
+export type Case =
+  | "head"
+  | "tabsHead"
+  | "status"
+  | "record"
+  | "titled"
+  | "space"
+  | "live"
+  | "selecting"
+  | "stated"
+  | "statedLink"
+  | "statusRow";
 
 /** What the `live` case switches. */
 export type LiveState = { selecting: boolean; filtered: boolean; loading: boolean; count: number };
@@ -144,6 +160,44 @@ const Live = (props: { selecting?: boolean }) => {
   );
 };
 
+const Stated = (props: { link?: boolean }) => (
+  <Pane
+    label="Posten"
+    head={
+      <Bar
+        start={views()}
+        end={
+          <Button variant="primary" icon="plus">
+            Posten
+          </Button>
+        }
+      />
+    }
+    status={
+      <StatusRow
+        lead="214 Posten"
+        href={props.link ? "#posten" : undefined}
+        status={props.link ? undefined : "warn"}
+        loading={false}
+        select={{ label: "Alle auswählen", checked: false }}
+        marks={<Chip status="bad">1 ohne Ort</Chip>}
+        facts={[
+          { value: 12, after: "offen" },
+          { before: "Summe", value: "4.210 €" },
+        ]}
+        shortcuts={[{ keys: [menuKeys("arrowup"), menuKeys("arrowdown")], label: "Wählen" }]}
+        filters={
+          <Button variant="ghost" icon="map-pin">
+            Ort
+          </Button>
+        }
+      />
+    }
+  >
+    <Rows />
+  </Pane>
+);
+
 const cases: Record<Case, () => unknown> = {
   head: () => (
     <Pane
@@ -235,6 +289,8 @@ const cases: Record<Case, () => unknown> = {
   ),
   live: () => <Live />,
   selecting: () => <Live selecting />,
+  stated: () => <Stated />,
+  statedLink: () => <Stated link />,
   statusRow: () => (
     <Pane label="Posten" status={<Filters set={false} />}>
       <Rows />
