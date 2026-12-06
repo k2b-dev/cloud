@@ -12097,6 +12097,15 @@
   align-self: center;
   margin: auto 0 22px;
 }
+/* A list in a dialog: the bar stands in the dialog's body at its end, sticking 12 px above the body's bottom, so it
+   floats over the rows of a long list and never over the dialog's foot; its own height is the room at the end. */
+.k2-ui .k2-dialog-body > .k2-selbar {
+  position: sticky;
+  inset: auto auto 12px;
+  translate: none;
+  align-self: center;
+  margin-top: auto;
+}
 /* while entries are chosen the views and filters of the list rest: in place, at their height, quiet and out of reach */
 .k2-ui [data-k2-resting] :is(.k2-tab, .k2-btn, .k2-chip, .k2-fbar-item) {
   color: var(--k2-subtle);
@@ -12143,6 +12152,12 @@
   }
   .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
     --k2-selbar-room: calc(56px + 16px + 12px + env(safe-area-inset-bottom, 0px));
+  }
+  /* in a dialog's sheet across its body, 12 px from its edges */
+  .k2-ui .k2-dialog-body > .k2-selbar {
+    inset: auto auto 12px;
+    align-self: stretch;
+    margin: auto 12px 0;
   }
   /* a grid table gives way to its rows of two lines on the phone, which stand in the pane's own scroll */
   .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):has(> .k2-scroll > .k2-table-scroll[data-grid]) > .k2-scroll {
