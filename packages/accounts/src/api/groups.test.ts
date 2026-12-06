@@ -115,6 +115,17 @@ test("the same conversion route forwards the canonical provider and preserves PO
   expect(await response.json()).toMatchObject({ code: "setup_disabled" });
 });
 
+test.each([
+  { code: "invalid_name", message: "Choose a group name containing an ASCII letter, digit or hyphen.", status: 400 as const },
+  { code: "group_conflict", message: "A local group with the same normalized name already exists.", status: 409 as const },
+])("POSIX creation returns $code with its own status", async (error) => {
+  login(["admin"]);
+  create.mockResolvedValue({ ok: false, error });
+  const response = await post();
+  expect(response.status).toBe(error.status);
+  expect(await response.json()).toMatchObject({ code: error.code });
+});
+
 test("full group managers add and remove named machine recipients, without opening manager assignment", async () => {
   login(["user", "group-manager"]);
   get.mockResolvedValue(group);

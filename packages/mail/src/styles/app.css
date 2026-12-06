@@ -1887,6 +1887,26 @@
   }
 }
 
+/* A provider frame has no Mail reader supplying the phone inset. Keep its content on the
+   same 16 px edge at every width, without changing inline drafts inside conversations. */
+.k2b-ui .mail-draft-panel {
+  display: contents;
+}
+.k2b-ui .mail-draft-panel > .mail-inline-draft,
+.k2b-ui .mail-draft-panel > .mail-inline-draft[data-suggestion] {
+  --mail-compose-inset: 1rem;
+  margin-inline: 0;
+  padding-inline: var(--mail-compose-inset);
+}
+/* The phone "history below" heading belongs to replies inside a conversation; a standalone draft has no history. */
+.k2b-ui .mail-draft-panel > .mail-inline-draft::after {
+  content: none;
+}
+/* Controls keep their width; only the neighbouring suggestion/status text may shorten. */
+.k2b-ui .mail-draft-panel .mail-inline-draft-tools {
+  flex-shrink: 0;
+}
+
 /* The scroller keeps its scrollbar's room, so text never moves when the scrollbar appears. */
 .k2b-ui .mail-reader-scroll {
   scrollbar-gutter: stable;

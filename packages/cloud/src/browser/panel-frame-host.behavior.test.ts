@@ -1,14 +1,61 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, jest, mock, test } from "bun:test";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
 
 if (isServer) test.skip("requires browser conditions and solid-dom-preload", () => {});
 else {
   const bootstrap = createDomTestHarness();
-  const { createPanelFrameHost } = await import("./panel-frame-host");
+  const { createPanelFrameHost, PANEL_READY_TIMEOUT_MS } = await import("./panel-frame-host");
   bootstrap.cleanup();
   let cleanup = () => {};
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    jest.useRealTimers();
+  });
+
+  test("remount rejects the old window, and a disposed owner cannot remove an adopted frame or fire its timer", () => {
+    jest.useFakeTimers();
+    const dom = createDomTestHarness();
+    const onReady = mock(() => {});
+    const onStateChange = mock((_state: string) => {});
+    const options = {
+      container: dom.root,
+      locale: "en",
+      onReady,
+      onStateChange,
+      onClose: () => {},
+      onSearch: () => {},
+      onNavigate: () => {},
+      canNavigate: () => true,
+    };
+    const first = createPanelFrameHost(options);
+    first.mount({ href: "/app/fixture/old", provider: "fixture", title: "Old" });
+    const stale = first.frame!.contentWindow;
+    first.mount({ href: "/app/fixture/new", provider: "fixture", title: "New" });
+    const event = new Event("message");
+    Object.defineProperties(event, {
+      source: { value: stale },
+      origin: { value: location.origin },
+      data: { value: { type: "cloud.panel.ready", v: 1, provider: "fixture" } },
+    });
+    window.dispatchEvent(event);
+    expect(onReady).not.toHaveBeenCalled();
+    expect(first.frame!.className).toBe("");
+    expect(first.frame!.hasAttribute("data-cloud-panel-frame")).toBe(false);
+    const retained = first.frame!;
+    first.dispose({ keepFrame: true });
+    const next = createPanelFrameHost({ ...options, initialFrame: { element: retained, provider: "fixture" } });
+    cleanup = () => {
+      next.dispose();
+      dom.cleanup();
+    };
+    const states = onStateChange.mock.calls.length;
+    first.unload();
+    jest.advanceTimersByTime(PANEL_READY_TIMEOUT_MS);
+    expect(onStateChange.mock.calls.length).toBe(states);
+    expect(next.frame).toBe(retained);
+    expect(retained.isConnected).toBe(true);
+  });
 
   test("independent owners accept only their own frame and dispose their protocol and frame", () => {
     const dom = createDomTestHarness();

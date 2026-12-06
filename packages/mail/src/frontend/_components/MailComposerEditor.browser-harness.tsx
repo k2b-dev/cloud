@@ -1,6 +1,7 @@
 import { EditorView } from "@codemirror/view";
+import PanelRuntime from "@k2b/cloud/ssr/PanelRuntime.island";
 import { LocaleProvider, type PanesLayout } from "@k2b/ui";
-import { createSignal } from "solid-js";
+import { type ComponentProps, createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { z } from "zod";
 import {
@@ -16,6 +17,7 @@ import {
 import { openMailUserDraftStorage } from "../../lib/mail-user-draft-storage";
 import MailComposer from "./MailComposer";
 import MailComposerEditor from "./MailComposerEditor";
+import MailDraftPanel from "./MailDraftPanel.island";
 import { readMailDraftSeed, storeMailDraftSeed } from "./mail-draft-seed-store";
 
 export type MailComposerEditorHarnessOptions = {
@@ -33,6 +35,7 @@ export type MailComposerHarnessOptions = {
   split?: boolean;
   serverTransport?: boolean;
   serverDraft?: MailDraft;
+  panel?: boolean;
 };
 
 declare global {
@@ -282,10 +285,22 @@ window.mountComposer = (options) => {
   const seedStorage = openMailUserDraftStorage(localStorage, "Usr001");
   const restoredSeed = options.seed ? (readMailDraftSeed(seedStorage, "Box001", seed.id) ?? seed) : undefined;
   if (restoredSeed) storeMailDraftSeed(seedStorage, restoredSeed);
+  const Composer = options.panel
+    ? (props: ComponentProps<typeof MailComposer>) => (
+        <MailDraftPanel
+          {...props}
+          editable
+          contactDirectory={{ suggest: null, resolve: null, read: null, listWritableBooks: null, create: null }}
+        />
+      )
+    : MailComposer;
   render(
     () => (
       <LocaleProvider locale={options.locale}>
-        <MailComposer
+        <Show when={options.panel}>
+          <PanelRuntime provider="mail" />
+        </Show>
+        <Composer
           mailboxId="Box001"
           currentActor={{ kind: "user", id: "Usr001" }}
           identities={[identity("Send01", "Support", "Sign01"), identity("Send02", "Sales", "Sign01")]}

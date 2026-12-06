@@ -474,7 +474,10 @@ describe("Files administration on UI v2", () => {
     const locator = { area: "cloud", kind: "users", name: "alice", path: "report.txt" };
     expect(requests[0]!.input).toEqual({ query: locator });
     expect(lastDialog(dom).querySelector('table[aria-busy="true"]')).not.toBeNull();
-    expect(lastDialog(dom).querySelector('[data-k2-part="Facts"]')).toBeNull();
+    // while the rows load only the table waits; the path is known and stands whole, never as a loading placeholder
+    const path = lastDialog(dom).querySelector('[data-k2-part="Facts"]')!;
+    expect(path.getAttribute("aria-busy")).toBeNull();
+    expect(path.querySelector("[data-mono]")!.textContent).toBe("home/alice/report.txt");
     requests[0]!.resolve(
       Response.json([{ id: "v1", created: "2026-09-19T12:00:00Z", size: 42, pinned: false, comment: "Old draft", author: "Alice" }]),
     );
