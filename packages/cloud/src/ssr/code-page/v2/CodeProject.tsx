@@ -528,12 +528,14 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
     if (!other) return v().runsAsYou;
     return other.name ? v().runsAsPerson({ name: other.name }) : v().runsAsOwner;
   };
-  // The server's count plus the runs that failed while the page is open (the live list is bounded); newest first.
+  // Core's count plus the runs that failed while the page is open (the live list is bounded); newest first. Cancelled
+  // runs count as failures, as Core counts them.
   const failures = () => {
     const known = props.state.failures;
     if (!known) return null;
+    const failed = (state: string | undefined) => state === "failed" || state === "cancelled";
     const before = new Map((props.state.runs?.items ?? []).map((run) => [run.id, run.state]));
-    const fresh = props.live.runs().filter((run) => run.state === "failed" && before.get(run.id) !== "failed");
+    const fresh = props.live.runs().filter((run) => failed(run.state) && !failed(before.get(run.id)));
     const newest = fresh[0];
     if (!newest) return known;
     return { count: known.count + fresh.length, latest: { id: newest.id, createdAt: newest.createdAt } };
@@ -574,7 +576,7 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
         <dt>{v().factRunsAs}</dt>
         <dd>{runsAs()}</dd>
       </div>
-      {/* waits for C1: Core counts the failures of every Code; until then only a known count shows. */}
+      {/* Without Core's count the fact stays out rather than guess. */}
       <Show when={failures()}>
         {(failures) => (
           <div>

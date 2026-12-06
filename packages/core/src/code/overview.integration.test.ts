@@ -1,11 +1,18 @@
 import { afterAll, beforeAll, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { appRegistry, capabilityRegistry, redis, sql, startProcessSync } from "@k2b/cloud";
 import { migrateCloudCapabilities } from "@k2b/cloud/capabilities/store";
-import { codeOverviewContracts, type User } from "@k2b/cloud/contracts";
+import {
+  CAPABILITY_MAX_RESULT_BYTES,
+  type CodeCheckedVersionManifest,
+  CodeCheckedVersionManifestSchema,
+  codeOverviewContracts,
+  type User,
+} from "@k2b/cloud/contracts";
 import { type AuthContext, auth, CodeOverviewError, codeOverview } from "@k2b/cloud/server";
 import { requireOAuthMutationScope } from "@k2b/cloud/server/middleware/auth";
 import { requireInvocation } from "@k2b/cloud/server/middleware/invocation";
 import * as services from "@k2b/cloud/services";
+import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import {
   clearIdentityKeyCachesForTest,
   clearInvocationVerifierCachesForTest,
@@ -21,10 +28,13 @@ import { suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-in
 import { createCodeOverviewRoutes } from "../api/code-overview";
 import { migrate as migrateAuth } from "../migrate/core/auth";
 import { migrate as migrateCode } from "../migrate/core/code";
+import { migrate as migratePolicy } from "../migrate/core/code-policy";
+import { migrate as migrateVersions } from "../migrate/core/code-versions";
 import { migrate as migrateRailPreferences } from "../migrate/core/rail-preferences";
 import { migrate as migrateRailShortcuts } from "../migrate/core/rail-shortcuts";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
+import { chatPageManifest } from "./chat-pages.test-fixture";
 import * as overview from "./overview";
 import { countOverviewFailures, countOverviewRunDays, listManagedOverviewCode } from "./overview";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
@@ -80,6 +90,7 @@ suiteFor(
   let delayed = false;
   let gapFailure = false;
   let gapFailureReads = 0;
+  let longOwnerTitle: string | undefined;
   beforeAll(async () => {
     database = await useFreshDatabase("core_code_overview");
     await migrateAuth();
@@ -87,6 +98,9 @@ suiteFor(
     await migrateRailPreferences();
     await migrateRailShortcuts();
     await migrateCode();
+    await migrateApprovals();
+    await migrateVersions();
+    await migratePolicy();
     bindProcessApplicationId("core");
     runtime = await startProcessSync({ application: "core" });
     for (let i = 0; i < 3; i++)
@@ -149,7 +163,9 @@ suiteFor(
           return owner.ref.id === "private-54" ? { title: "Last owner", admin: true } : null;
         }
         ctx.signal?.throwIfAborted();
-        return owner.ref.id === "private-2" ? null : { title: `Owner ${owner.ref.id}`, admin: owner.ref.id !== "private-1" };
+        return owner.ref.id === "private-2"
+          ? null
+          : { title: longOwnerTitle ?? `Owner ${owner.ref.id}`, admin: owner.ref.id !== "private-1" };
       } finally {
         inFlight--;
       }
@@ -184,6 +200,150 @@ suiteFor(
       await expect(listManagedOverviewCode({ cursor: page!.nextCursor! }, context(other))).rejects.toThrow("cursor");
     } finally {
       await meter.close();
+    }
+  });
+
+  test("waiting versions and bounded active pages stay in the candidate batch and behind owner management", async () => {
+    const codeId = "c_details1";
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind,title,handle)
+      VALUES('code:fixture0.item:details','code','Details','code-0000009999') RETURNING id`;
+    await sql`INSERT INTO code.codes(id,owner_kind,owner_type,owner_id,title,service_account_id,state)
+      VALUES(${codeId},'resource','fixture0.item','details','Details',${account!.id}::uuid,'active')`;
+    const approvals: string[] = [];
+    const versions: string[] = [];
+    const route = (path: string) => ({
+      ...chatPageManifest.entrypoints[0]!,
+      entrypoint: `GET:${path}`,
+      title: `Page ${path}`,
+      route: { method: "GET" as const, path, public: false, page: true },
+    });
+    const manifest: CodeCheckedVersionManifest = {
+      ...chatPageManifest,
+      policyRows: ["public_routes"],
+      entrypoints: [
+        route("/archive"),
+        route("/"),
+        { ...route("/public"), route: { ...route("/public").route, public: true } },
+        { ...route("/data"), route: { ...route("/data").route, page: false } },
+        route("/item/:id"),
+        ...Array.from({ length: 51 }, (_, i) => route(`/page-${i}`)),
+      ],
+    };
+    expect(CodeCheckedVersionManifestSchema.safeParse(manifest).success).toBe(true);
+    try {
+      for (let number = 1; number <= 10; number++) {
+        const [version] = await sql<{ id: string }[]>`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,
+          manifest,source_bytes,bundle_bytes) VALUES(${codeId},${number},'{}','',${"a".repeat(64)},${"b".repeat(64)},
+          ${JSON.stringify(number === 2 ? manifest : number === 10 ? {} : chatPageManifest)}::text::jsonb,0,0) RETURNING id`;
+        versions.push(version!.id);
+        if (number >= 9) continue; // An unsent version is not awaiting approval.
+        const [approval] = await sql<{ id: string }[]>`INSERT INTO approvals.requests(app_id,action,kind,requester_kind,requester_ref,
+          requester_app_id,approver_role,assurance,sentence,args_digest,review_digest,status,expires_at)
+          VALUES('core','code_version','code_version','code_version',${version!.id},'core','admin','confirm','Review','a','b',
+            ${number === 8 ? "rejected" : "pending"},${number === 5 ? "2020-01-01" : "2099-01-01"}::timestamptz) RETURNING id`;
+        approvals.push(approval!.id);
+        await sql`INSERT INTO code.version_submissions(version_id,code_id,binding,approval_id)
+          VALUES(${version!.id}::uuid,${codeId},'{}',${approval!.id}::uuid)`;
+      }
+      await sql`UPDATE code.codes SET active_version_id=${versions[1]!}::uuid WHERE id=${codeId}`;
+      for (const index of [1, 5])
+        await sql`INSERT INTO code.version_decisions(version_id,binding,approved,sole_admin,decided_by,decided_via,auth_epoch,outcome)
+        VALUES(${versions[index]!}::uuid,'{}',true,false,${manager}::uuid,'web_session',0,'approved')`;
+      await sql`INSERT INTO code.version_withdrawals(version_id) VALUES(${versions[6]!}::uuid)`;
+      const meter = await meterSql();
+      try {
+        let page: Awaited<ReturnType<typeof listManagedOverviewCode>> | undefined;
+        const statements = await meter.during(async () => {
+          page = await listManagedOverviewCode({}, context());
+        });
+        expect(statements).toHaveLength(2); // Same two candidate batches as before, no statement per Code or page.
+        const item = page!.items.find((item) => item.codeId === codeId)!;
+        expect(item.waitingVersion).toBe(4);
+        expect(item.pages).toHaveLength(5);
+        expect(item.pageCount).toBe(53);
+        expect(item.pages[0]).toEqual({ title: "Page /", href: `/code/${codeId}/` });
+        expect(item.pages[1]).toEqual({ title: "Page /archive", href: `/code/${codeId}/archive` });
+        expect(JSON.stringify(item.pages)).not.toMatch(/public|data|:id/);
+        expect(codeOverviewContracts.managed.data.parse(page)).toEqual(page!);
+        expect(page!.items.find((item) => item.codeId === managed[0])).toMatchObject({ waitingVersion: null, pages: [] });
+        expect((await listManagedOverviewCode({}, context(other))).items).toEqual([]);
+        console.info("managed detail payload bytes", Buffer.byteLength(JSON.stringify(page)));
+      } finally {
+        await meter.close();
+      }
+      await sql`UPDATE approvals.requests SET status='expired' WHERE id=ANY(${sql.array([approvals[2]!, approvals[3]!], "uuid")})`;
+      const read = async () => (await listManagedOverviewCode({}, context())).items.find((item) => item.codeId === codeId)!;
+      expect((await read()).waitingVersion).toBeNull(); // Old pending, expired, decided, withdrawn and unsent versions do not wait.
+      await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${codeId}`;
+      expect((await read()).pages).toHaveLength(5);
+      await sql`UPDATE code.codes SET pause_reason='policy_changed' WHERE id=${codeId}`;
+      expect((await read()).pages).toEqual([]);
+      await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id=${codeId}`;
+      await sql`INSERT INTO code.version_revocations(version_id) VALUES(${versions[1]!}::uuid)`;
+      expect((await read()).pages).toEqual([]);
+      expect((await read()).waitingVersion).toBeNull();
+      await sql`UPDATE code.codes SET active_version_id=${versions[9]!}::uuid WHERE id=${codeId}`;
+      expect((await read()).pages).toEqual([]);
+    } finally {
+      await sql`DELETE FROM code.codes WHERE id=${codeId}`;
+      await sql`DELETE FROM approvals.requests WHERE id=ANY(${sql.array(approvals, "uuid")})`;
+    }
+  });
+
+  test("maximum multi-byte page previews and metadata paginate under the transport byte budget without losing a Code", async () => {
+    const originals = await sql`SELECT id,title,state,active_version_id FROM code.codes WHERE id=ANY(${sql.array(managed, "text")})`;
+    const manifest: CodeCheckedVersionManifest = {
+      ...chatPageManifest,
+      entrypoints: Array.from({ length: 55 }, (_, i) => {
+        const path = `/${String(i).padStart(199, "p")}`;
+        return {
+          ...chatPageManifest.entrypoints[0]!,
+          entrypoint: `GET:${path}`,
+          title: "界".repeat(200),
+          route: { method: "GET", path, public: false, page: true },
+        };
+      }),
+    };
+    expect(CodeCheckedVersionManifestSchema.safeParse(manifest).success).toBe(true);
+    await sql`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,
+      manifest,source_bytes,bundle_bytes) SELECT id,1,'{}','',${"a".repeat(64)},${"b".repeat(64)},${JSON.stringify(manifest)}::text::jsonb,0,0
+      FROM code.codes WHERE id=ANY(${sql.array(managed, "text")})`;
+    try {
+      longOwnerTitle = "界".repeat(500);
+      await sql`UPDATE code.codes c SET title=${"界".repeat(200)},state='active',active_version_id=v.id
+        FROM code.versions v WHERE c.id=ANY(${sql.array(managed, "text")}) AND v.code_id=c.id AND v.number=1`;
+      const meter = await meterSql();
+      let first: Awaited<ReturnType<typeof listManagedOverviewCode>>;
+      try {
+        let result: typeof first | undefined;
+        const statements = await meter.during(async () => {
+          result = await listManagedOverviewCode({}, context());
+        });
+        expect(statements).toHaveLength(2);
+        first = result!;
+      } finally {
+        await meter.close();
+      }
+      const size = Buffer.byteLength(JSON.stringify(first));
+      console.info("managed maximum metadata response bytes", size, "items", first.items.length);
+      expect(size).toBeLessThanOrEqual(CAPABILITY_MAX_RESULT_BYTES);
+      expect(first.items.length).toBeGreaterThan(0);
+      expect(first.items.length).toBeLessThan(50);
+      expect(first.items.every((item) => item.pages.length === 5 && item.pageCount === 55)).toBe(true);
+      expect(await codeOverview.managed({}, { authorization: "Bearer fixture", transport: async () => Response.json(first) })).toEqual(
+        first,
+      );
+      const second = await listManagedOverviewCode({ cursor: first.nextCursor! }, context());
+      expect(Buffer.byteLength(JSON.stringify(second))).toBeLessThanOrEqual(CAPABILITY_MAX_RESULT_BYTES);
+      expect(second.nextCursor).toBeNull();
+      const ids = [...first.items, ...second.items].map((item) => item.codeId);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids.sort()).toEqual(managed.filter((_, i) => i !== 1 && i !== 2).sort());
+      expect(codeOverviewContracts.managed.data.parse(second)).toEqual(second);
+    } finally {
+      longOwnerTitle = undefined;
+      await sql`UPDATE code.codes c SET title=p.title,state=p.state,active_version_id=p.active_version_id
+        FROM jsonb_to_recordset(${JSON.stringify(originals)}::text::jsonb) AS p(id text,title text,state text,active_version_id uuid) WHERE c.id=p.id`;
     }
   });
 

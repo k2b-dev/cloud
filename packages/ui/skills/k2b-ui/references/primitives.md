@@ -329,7 +329,8 @@ it draws the column), so the column never jumps when it appears.
 
 ### Bar
 
-A bar of fixed height with one line below: `start`, `end`. Height comes
+A bar of fixed height with one line below: `start`, `end`. A bar that ends
+a pane's content, such as a short form's buttons, draws none. Height comes
 from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
 controls take their size from it too: 28 px inside a pane (also a bar in
 markup ported from a mockup, such as a head's edge row with "‹ ›"), with
