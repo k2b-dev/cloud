@@ -230,9 +230,9 @@ tinted head with the name and the place it belongs to, its facts and the tabs
 **Overview**, **Runs**, **Routes**, **Files** and **Rights**. The facts name
 whether the automations run, the active version and one that waits, whose
 rights the Code runs with, and **Failures, 7 days** with a link to the newest
-failed run. Until Core counts failures per Code, the page counts the failed
-runs it loaded when they reach back seven days, adds runs that fail while it
-is open, and leaves the fact out when it cannot know. The phone keeps the
+failed run. The count comes from `core.code.run.failures` (failed and
+cancelled runs of seven rolling days); the page adds runs that fail while it
+is open and leaves the fact out when Core cannot answer. The phone keeps the
 automations and the failures. **Routes** always shows its number, also 0; when
 the manifest cannot be read, it shows an error with **Try again** and no
 number. The tab groups the running version's routes into **Pages and
@@ -314,7 +314,12 @@ page loaded them, with a link to **Rights**. There the refused right says
 **Access missing** and offers one way on: **Give access** when the application
 handles that target's access, else **Who manages it** to the target's page,
 else **Copy handle** for a resource's Code, else **See run**. Secrets stand as
-flat rows with **Replace** and **Add secret** under them.
+flat rows with **Replace** and **Add secret** under them. Adding a secret,
+entering or replacing a value, changing its URL and deleting it open v2
+dialogs, and what just happened to a secret (replaced, refused, not yet in a
+version) stands as a notice above the rows. They write as the v1 Secrets tab
+does: the URL is checked before the value is sent, the value never stays in the
+page, and a new URL submits a version.
 
 An application offers **Give access** for its own resources with `access`:
 

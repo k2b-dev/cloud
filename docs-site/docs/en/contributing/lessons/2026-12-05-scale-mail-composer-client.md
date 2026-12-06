@@ -1,0 +1,6 @@
+### A mailbox response alone does not open a Mail composer
+
+- **What happened:** Nightly scale acceptance stopped at a 302 from the retired composer location, so the dependent Mail editing scenarios never ran.
+- **Root cause:** The harness still required the old compose page to render the draft. The current mailbox URL uses `?draft=` and loads the draft, unfinished uploads, templates and signature defaults after hydration. The lease scenarios also relied on former defaults and session ownership: new mailboxes use shared drafts, while exclusive leases belong to a person across their sessions and editors. Closing one of several own editors retains the shared reservation until its heartbeat expires.
+- **Error class:** A stale acceptance client tests a former route and implicit defaults instead of the current complete client contract.
+- **Guard:** `scripts/scale-acceptance.test.ts` exercises the mailbox URL and all four composer reads with the same session, rejects redirects, failed reads, shared editing mode and invalid resources. The live scenario explicitly selects exclusive editing through the mailbox API, checks the loaded draft on the gateway and both named replicas, verifies that own editors retain their reservation, and provisions a distinct actor for a real takeover before proceeding with attachment and send scenarios.

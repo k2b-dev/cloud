@@ -206,6 +206,8 @@ Columns of like things: fixed widths, cut text, dropped columns and two-line row
 
 A cell with `{ lines: [first, second] }` makes data rows 52 px high, including tables with `select`. Text starts at the top with 8 px above it; the selection checkbox stays vertically centred.
 
+In a small table, a group's head stands as a `ListGroup` does: the clear line and 16 px of air above it, 6 px under its words, the row's type in 600, and no line under it; the first group has 12 px and no line, because the column heads already part it. The phone form of the table draws its group heads the same way. A large table (with `select` or `sticky`) keeps its tinted 36 px band, and a virtual table keeps a fixed 36 px head, because its window counts that height.
+
 `group(row)` can return an `action` alongside `key`, `head`, `meta` and `count`. It appears as one quiet text action after the group name and figures, with the same small control size on the table and phone list. Give it a meaningful `label` and an `href` or `onClick`.
 
 <Props of="Table Column" />
@@ -263,16 +265,16 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 
 ### Do
 
-- Open an entry by `href`; add `onNavigate` to open it in place.
-- Give every wide table a `phone(row)`.
-- Put the count and key figures in the `StatusRow`, an exception as a tinted chip in its `marks`.
+- Open an entry by `href`; add `onNavigate` to open it in place. Give every wide table a `phone(row)`.
+- Put the count in the `StatusRow`'s `lead`, which is never cut, and each key figure in its own `facts` entry, so it stands whole or gives way whole; an exception goes in a tinted chip in its `marks`. A key figure is one the rows do not show, such as a sum over 24 hours. Core's browser tests catch a cut lead with `cutStatusWords`.
+- Show a row's state at the row: a slot without a value says "Missing" in its warn or bad tone, a tool that is off says a quiet "Off", the default entry carries its mark after its name ("Standard · integriert").
 - Keep row text short; long text is cut with "…".
 
 ### Don't
 
-- Draw your own lines between rows or around a table.
-- Open entries with `onClick` when they have an address.
-- Put `Failed` beside rows that stay; a `Notice` with a retry says that a refresh or the next page failed.
+- Repeat the rows above them: no summary such as "4 of 4 classes assigned · Off: Live dictation, Decision" or a count of each state, and no group head over one row with the same name ("Standard" over the row "Standard"); keep one list and mark that row. Core's browser tests catch an echo group with `echoGroups` from `packages/core/src/pages/admin/head-rule.test-fixture.ts`.
+- Draw your own lines between rows or around a table, or end a pane with a line: the last section and a bar that ends a pane draw none, and a group that opens and closes is a `Section` with `open` and `onOpenChange`, not a `Bar` with a text button. Core's browser tests catch a line under the last part with `trailingLines`.
+- Open entries with `onClick` when they have an address, or put `Failed` beside rows that stay; a `Notice` with a retry says that a refresh or the next page failed.
 - Shrink columns on the phone; `drop` them.
 
 ## Next

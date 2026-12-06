@@ -83,6 +83,9 @@ const describeManaged = async (item: ManagedItem, catalog: Catalog, apps: Runtim
     state: item.state,
     pauseReason: item.pauseReason,
     lastRunAt: item.lastRunAt,
+    waitingVersion: item.waitingVersion,
+    pages: item.pages,
+    pageCount: item.pageCount,
   };
 };
 

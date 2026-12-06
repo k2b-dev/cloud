@@ -693,6 +693,11 @@
 .cp-diff li:last-child {
   border-bottom: 0;
 }
+/* the old and the new URL of a secret in its v2 dialog: on the dialog's text edges, its gap instead of margins */
+.k2-dialog-body > .cp-diff {
+  margin: 0;
+  padding-inline: var(--k2-edge);
+}
 .cp-pm {
   width: 14px;
   flex: none;
@@ -1693,6 +1698,20 @@ a.cp-rrow:hover {
 .cp-ell {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.cp-clist .cp-pages {
+  white-space: normal;
+}
+.cp-pages {
+  overflow-wrap: anywhere;
+}
+.cp-state[data-waiting] {
+  max-width: 100%;
+  align-items: baseline;
+  white-space: normal;
+}
+.cp-ph[data-waiting] {
+  white-space: normal;
 }
 /* runs of 30 days: one bar per day, failed red, a day without runs a hairline */
 .cp-spark {

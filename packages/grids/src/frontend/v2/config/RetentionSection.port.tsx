@@ -67,7 +67,10 @@ export default function RetentionSection(props: {
     if (result.ok) {
       setCurrent({ ...state, policy: result.policy });
       setSaved(true);
-    } else setProblem(result.reason);
+    } else {
+      if (result.reason !== "failed") setValue(String(state.policy?.minimumDays ?? "none"));
+      setProblem(result.reason);
+    }
     busy(false);
   };
   return (
@@ -90,7 +93,7 @@ export default function RetentionSection(props: {
           </span>
         </SetRow>
         <Show when={!props.editable}>
-          <p class="gr-desc">{t().needsManage}</p>
+          <p class="gr-desc">{t().periodNeedsManage}</p>
         </Show>
         <Show when={problem()}>
           {(reason) => (
@@ -101,8 +104,8 @@ export default function RetentionSection(props: {
                   : reason() === "failed"
                     ? t().periodFailed
                     : reason() === "needsManage"
-                      ? t().needsManage
-                      : t().changedMeanwhile}
+                      ? t().periodNeedsManage
+                      : t().periodChanged}
               </span>
               <Button disabled={pending()} onClick={() => void reload()}>
                 {t().reloadPeriod}

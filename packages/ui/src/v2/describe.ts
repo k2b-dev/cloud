@@ -665,8 +665,28 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     const split = button.closest("[data-k2-part='SplitButton']");
     return !!split && split.querySelector("[data-k2-part='Button']") !== button;
   };
+  // The line a scrolled-away head leaves (`Pane headScrolls`) repeats the head's deeds: its copy is no action of its own.
+  const headLine = (button: Element) => !!button.closest(".k2-ohead-line");
+  // A head's `Button wideOnly` and its twin in a `Pane footPhoneOnly` are one action, each at its own width (Pane): the
+  // foot's counts only where the head's has left. Each head button has at most one twin: the first foot primary of the
+  // same surface and pane with the same whole label.
+  const wholeLabel = (button: Element) => (button.textContent ?? "").replace(/\s+/g, " ").trim();
+  const paneOf = (button: Element) => button.closest(".k2-pane");
+  const footPrimaries = [...root.querySelectorAll('[data-slot="foot"][data-phone-only] [data-k2-part="Button"][data-variant="primary"]')];
+  const phoneTwins = new Set<Element>();
+  for (const head of root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'][data-wide-only]")) {
+    if (headLine(head) || head.closest('[data-slot="foot"]')) continue;
+    const twin = footPrimaries.find(
+      (foot) =>
+        !phoneTwins.has(foot) &&
+        surfaceOf(foot) === surfaceOf(head) &&
+        paneOf(foot) === paneOf(head) &&
+        wholeLabel(foot) === wholeLabel(head),
+    );
+    if (twin) phoneTwins.add(twin);
+  }
   const allPrimaries = [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'], .k2-fab")].filter(
-    (button) => !button.closest(floating) && !menuOfSplit(button),
+    (button) => !button.closest(floating) && !menuOfSplit(button) && !headLine(button) && (options.layout || !phoneTwins.has(button)),
   );
   const shownPrimaries = allPrimaries.filter((button) => (options.layout ? !hidden(button) : !button.classList.contains("k2-fab")));
   const bySurface = new Map<Element, Element[]>([[root, []]]);

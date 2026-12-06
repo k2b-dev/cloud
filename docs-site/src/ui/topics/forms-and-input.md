@@ -78,6 +78,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - Many options, or options that come from data, such as customers.
 - Takes little room; `placeholder` says what to pick.
 - An option that cannot be chosen now is `disabled`; so is the whole select while it cannot be changed.
+- `multiple` for a set of options in a column of settings, such as the fields a finalised record needs: the field stays one line with the chosen words, and the list stays open while a person picks. Values that people type or order are `TagsInput`.
 - A long address, such as a sender, keeps its start and its domain and gives way in the middle; the whole address is its hint.
 
 ## Parts
@@ -122,7 +123,7 @@ Fields and choices in a `<fieldset disabled>` look disabled like fields that are
 
 ### Select
 
-One choice from many options, in a list that opens.
+One choice from many options, in a list that opens; with `multiple` several, shown as one line of words.
 
 <Props of="Select SelectOption" />
 
@@ -260,7 +261,7 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 - Put every control in a `Field`; give it a `label` unless the control names itself. Use `Field.Row` for fields side by side, which stack on the phone, and one `Field.Beside` for the fields of a short form in a dialog, so their controls start on one edge.
 - Put an error at its field, and a conflict in a `Notice` that names the deed.
-- End a form with a page of its own in its pane's `foot`: "Abbrechen", then the save. Mark the foot with the page's main action `footFixed`, so it stays in reach on the phone. A short form whose save stays in reach on the phone may end in a plain `Bar` right after the fields instead.
+- End a form with a page of its own in its pane's `foot`: "Abbrechen", then the save. Mark the foot with the page's main action `footFixed`, so it stays in reach on the phone. A short form whose save stays in reach on the phone may end in a plain `Bar` right after the fields instead; as the pane's last part it draws no line below.
 - Show `busy` while saving, and `disabled` while saving cannot work.
 
 ### Don't
