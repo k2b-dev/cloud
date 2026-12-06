@@ -1,0 +1,77 @@
+import { describe, expect, spyOn, test } from "bun:test";
+import * as services from "@k2b/cloud/services";
+import { createProxyStats, proxyRequest } from "./proxy";
+import { buildRouteTable } from "./trie";
+
+test.each([false, true])("resolves only the registered baseUrl despite request-controlled hosts (public: %s)", async (publicHost) => {
+  const resolve = spyOn(Bun.dns, "lookup").mockResolvedValue([{ address: "127.0.0.1", family: 4, ttl: 0 }]);
+  const send = spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+  const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+  const baseUrl = "http://registered.invalid:3000";
+  const table = buildRouteTable([{ prefix: "/", appId: "fixture", baseUrl }]);
+  try {
+    const response = await proxyRequest(
+      new Request("https://request.invalid//path-host.invalid/escape?upstream=https://query.invalid", {
+        headers: { Host: "header.invalid", "X-Forwarded-Host": "forwarded.invalid" },
+      }),
+      table,
+      createProxyStats(),
+      () => {},
+      null,
+      () => {},
+      publicHost ? { appId: "fixture", baseUrl, host: "public.invalid", authority: "public.invalid", scheme: "https" } : undefined,
+    );
+    expect(response.status).toBe(200);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledWith("registered.invalid", { backend: "system", socketType: "tcp" });
+    expect(new URL(String(send.mock.calls[0]?.[0])).origin).toBe("http://127.0.0.1:3000");
+    expect(new Headers(send.mock.calls[0]?.[1]?.headers).get("Host")).toBe("registered.invalid:3000");
+  } finally {
+    resolve.mockRestore();
+    send.mockRestore();
+    telemetry.mockRestore();
+  }
+});
+
+describe("gateway replica replacement", () => {
+  test("distributes requests and switches after a replica stops, including a connect refusal racing DNS", async () => {
+    const first = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("first") });
+    const second = Bun.serve({ hostname: "127.0.0.2", port: first.port, fetch: () => new Response("second") });
+    const firstAddress: Bun.DNSLookup = { address: "127.0.0.1", family: 4, ttl: 0 };
+    const secondAddress: Bun.DNSLookup = { address: "127.0.0.2", family: 4, ttl: 0 };
+    const resolve = spyOn(Bun.dns, "lookup").mockResolvedValue([firstAddress, secondAddress]);
+    const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+    const stats = createProxyStats();
+    const table = buildRouteTable([{ prefix: "/", appId: "replicas", baseUrl: `http://replicas.invalid:${first.port}` }]);
+    const gateway = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (req, server) => proxyRequest(req, table, stats, () => {}, null, server.timeout.bind(server)),
+    });
+    const request = async () => {
+      const response = await fetch(gateway.url, { signal: AbortSignal.timeout(2000) });
+      expect(response.status).toBe(200);
+      return response.text();
+    };
+    try {
+      const answers: string[] = [];
+      for (let i = 0; i < 6; i++) answers.push(await request());
+      expect(answers.filter((value) => value === "first")).toHaveLength(3);
+      expect(answers.filter((value) => value === "second")).toHaveLength(3);
+      await first.stop(true);
+      // The first resolution raced removal: the old address now refuses TCP.
+      // A fresh resolution on the one permitted retry contains only the survivor.
+      resolve.mockResolvedValueOnce([firstAddress, secondAddress]).mockResolvedValue([secondAddress]);
+      for (let i = 0; i < 20; i++) expect(await request()).toBe("second");
+      expect(stats.totalRequests).toBe(26);
+      expect(stats.byApp.get("replicas")).toMatchObject({ count: 26, errors: 0 });
+      expect(resolve).toHaveBeenCalledTimes(27);
+    } finally {
+      await gateway.stop(true);
+      await first.stop(true);
+      await second.stop(true);
+      resolve.mockRestore();
+      telemetry.mockRestore();
+    }
+  });
+});

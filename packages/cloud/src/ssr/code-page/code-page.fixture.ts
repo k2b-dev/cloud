@@ -3,6 +3,7 @@ import type {
   CodePageActivationRow,
   CodePageAutomation,
   CodePageData,
+  CodePageLatestRun,
   CodePageReady,
   CodePageRefusal,
   CodePageRun,
@@ -12,6 +13,7 @@ import type {
   CodePageVersion,
   CodePageWords,
 } from "./data";
+import { linkedRoutes } from "./launch";
 import { sourceTabFixture } from "./source-tab.fixture";
 
 /**
@@ -175,6 +177,20 @@ const runWords = (list: CodePageRun[]): Record<string, CodeRunReadModel> =>
     }),
   );
 
+/** A run as `code.automation.list` answers an automation's newest one, with the reason the run's words give. */
+export const latestRunOf = (run: CodePageRun | null | undefined): CodePageLatestRun | null => {
+  if (!run) return null;
+  return {
+    id: run.id,
+    state: run.state === "succeeded" || run.state === "failed" || run.state === "running" ? run.state : "queued",
+    createdAt: run.createdAt,
+    endedAt: run.endedAt,
+    reason: run.state === "failed" ? (runWords([run])[run.id]?.reason ?? null) : null,
+  };
+};
+const latestOf = (list: CodePageRun[], entrypoint: string) =>
+  latestRunOf(list.find((item) => item.entrypoint === entrypoint && item.state !== "skipped" && item.state !== "cancelled"));
+
 const automations = (list: CodePageRun[], extra: Partial<CodePageAutomation> = {}): CodePageAutomation[] => [
   {
     entrypoint: "lieferungenEintragen",
@@ -184,6 +200,7 @@ const automations = (list: CodePageRun[], extra: Partial<CodePageAutomation> = {
     cron: "*/15 * * * *",
     isNew: false,
     lastRun: list.find((run) => run.state === "succeeded" || run.state === "failed") ?? null,
+    latestRun: latestOf(list, "lieferungenEintragen"),
     nextRunAt: "2026-11-14T13:00:00.000Z",
     ...extra,
   },
@@ -195,6 +212,7 @@ const automations = (list: CodePageRun[], extra: Partial<CodePageAutomation> = {
     cron: "0 7 * * 1",
     isNew: false,
     lastRun: null,
+    latestRun: latestOf(list, "wochenbericht"),
     nextRunAt: "2026-11-16T06:00:00.000Z",
   },
 ];
@@ -483,7 +501,9 @@ const ready = (overrides: Partial<CodePageReady> = {}, words: Partial<CodePageWo
     },
     ...overrides,
   };
-  return base;
+  // As the loader projects them for a signed-in member; a state may set its own.
+  if ("routeLinks" in overrides || !base.automations) return base;
+  return { ...base, routeLinks: { base: `/code/${base.code.id}`, items: linkedRoutes(base.code.id, base.automations) } };
 };
 /** Version 5 is ready and still off: the approval card above the situation, its new trigger marked. */
 const withProposal = (status: CodePageVersion["status"], extra: Partial<CodePageVersion> = {}): Partial<CodePageReady> => {

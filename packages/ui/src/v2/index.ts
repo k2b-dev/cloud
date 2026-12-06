@@ -274,6 +274,7 @@ export { ProgressTray, type ProgressTrayProps, type ProgressTrayRow } from "./pr
 // Reactions to a thing: a chip per emoji with its count, and "+".
 export { type Reaction, type ReactionChoices, type ReactionPicker, Reactions, type ReactionsProps } from "./reactions";
 export type { PagerTarget, RecordPager } from "./record-pager";
+export { RowBox, type RowBoxColumn, type RowBoxProps, type RowBoxState } from "./row-box";
 export { SectionSearch, type SectionSearchProps } from "./section-search";
 // a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";

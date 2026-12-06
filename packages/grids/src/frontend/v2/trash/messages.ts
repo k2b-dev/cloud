@@ -11,6 +11,8 @@ export const trashMessages = i18n.define({
       bases: "Deleted bases",
       records: "Deleted drafts",
       drafts: "Drafts",
+      draftCount: ({ count, more }: { count: string; more: boolean }) =>
+        more ? `More than ${count} drafts` : `${count} ${count === "1" ? "draft" : "drafts"}`,
       table: "Table",
       restore: "Restore",
       purge: "Delete permanently",
@@ -38,6 +40,9 @@ export const trashMessages = i18n.define({
       held: "A preservation hold protects this draft. It cannot be removed from the trash.",
       policyRequired: "This table needs a retention period before drafts can be removed from the trash.",
       retained: "The retention period for this draft has not elapsed. It must remain in the trash.",
+      baseHeld: "A preservation hold protects this base. It cannot be deleted permanently.",
+      basePolicy: "A table of this base keeps its records without a period. Restore the base to change its retention.",
+      baseRetained: "A table retention period of this base has not elapsed. The base must remain in the trash.",
       ruleRefused: "A table rule prevents restoration.",
       adjustRules: "Adjust table rules",
       pending: "Deletion has started and must be completed before this entry can leave the trash.",
@@ -101,6 +106,8 @@ export const trashMessages = i18n.define({
       bases: "Gelöschte Bases",
       records: "Gelöschte Entwürfe",
       drafts: "Entwürfe",
+      draftCount: ({ count, more }: { count: string; more: boolean }) =>
+        more ? `Mehr als ${count} Entwürfe` : `${count} ${count === "1" ? "Entwurf" : "Entwürfe"}`,
       table: "Tabelle",
       restore: "Wiederherstellen",
       purge: "Endgültig löschen",
@@ -129,6 +136,10 @@ export const trashMessages = i18n.define({
       policyRequired:
         "Für diese Tabelle muss eine Aufbewahrungsfrist festgelegt sein, bevor Entwürfe aus dem Papierkorb entfernt werden können.",
       retained: "Die Aufbewahrungsfrist für diesen Entwurf ist noch nicht abgelaufen. Er bleibt im Papierkorb.",
+      baseHeld: "Eine Aufbewahrungssperre schützt diese Base. Sie lässt sich nicht endgültig löschen.",
+      basePolicy:
+        "Eine Tabelle dieser Base bewahrt ihre Einträge ohne Frist auf. Stelle die Base wieder her, um die Aufbewahrung zu ändern.",
+      baseRetained: "Eine Aufbewahrungsfrist einer Tabelle dieser Base ist noch nicht abgelaufen. Die Base bleibt im Papierkorb.",
       ruleRefused: "Eine Tabellenregel verhindert die Wiederherstellung.",
       adjustRules: "Tabellenregeln anpassen",
       pending: "Das Löschen wurde begonnen und muss für diesen Eintrag fortgesetzt werden.",

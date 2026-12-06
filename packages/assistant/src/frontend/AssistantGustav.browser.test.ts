@@ -329,6 +329,9 @@ const propsOf = (scenario: Scenario, url: URL) => ({
                   .map(summaryOf),
                 nextCursor: null,
               },
+          // Gustav's own harness manages no further places; the v2 harness shows that group.
+          managed: scenario.listFails ? null : { items: [], nextCursor: null, partial: false, stats: {} },
+          stats: {},
           today: { runs: 9, failed: 1 },
         }
       : {}),
@@ -636,6 +639,8 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       if (capabilityId === "code.version.words") return route.fulfill({ json: { data: { ...cardWords, ...scenario.cardWords } } });
     }
     if (url.pathname === "/api/capabilities/v1/catalog") return route.fulfill({ json: mailCatalog });
+    // Runs of 30 days are not this harness's subject; it answers that it has none.
+    if (url.pathname === "/api/assistant/code-list/stats") return route.fulfill({ json: {} });
     if (url.pathname === "/api/assistant/workspace/sidebar")
       return route.fulfill({
         json: {
@@ -789,18 +794,19 @@ describe("Gustav", () => {
       try {
         const list = appsPane(h.page);
         await list.locator("text=Wochenbericht Vertrieb >> visible=true").first().waitFor();
-        // The port of mockup code-projekte v21 `#list`: the count in the bar, one row per Code.
-        expect((await list.locator(".cp-stmt").textContent())?.trim()).toBe("4 Code-Projekte");
+        // The port of mockup code-ueberall v4 `gustavList`: the count in the bar, one row per Code.
+        expect((await list.locator(".cp-stmt").textContent())?.trim()).toBe("Code 4");
         // Explanations stand in the empty state only.
         expect(await list.getByText("Dein Code läuft als du, mit deinen Rechten und nicht mehr.").count()).toBe(0);
-        // The schedule is the second line of the name, at every width.
-        await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
-        // The failed run and the pause are the states that need the person; the rest say "An".
+        // The second line of the name: its schedule, on the phone its state and last run (v4 keeps the first cell there).
+        if (view === phone) await list.locator(".cp-ph:visible", { hasText: "Aktiv" }).first().waitFor();
+        else await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
+        // The failed run and the pause are the states that need the person; the rest say "Aktiv".
         await until(async () => (await appRows(h.page)).length === 4);
         const rows = await appRows(h.page);
         expect(rows).toHaveLength(4);
-        expect(rows[0]).toContain("An");
-        expect(rows[2]).toContain("Letzter Lauf fehlgeschlagen");
+        expect(rows[0]).toContain("Aktiv");
+        expect(rows[2]).toContain("Fehler");
         expect(rows[3]).toContain("Pausiert");
         if (view === desktop) {
           // The v2 sidebar leads with what waits and the person's own Code; Personalize stands at its foot.

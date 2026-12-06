@@ -43,7 +43,11 @@ const serve = async (tab: Page, initial: TrashView, answer?: (call: Call) => { s
     if (response) return route.fulfill(response);
     if (call.method === "GET") return route.fulfill({ json: rawTrashFixture(page) });
     const id = call.path.split("/").at(-1) === "restore" ? call.path.split("/").at(-2) : call.path.split("/").at(-1);
-    page = { ...page, entries: page.entries.filter((entry) => entry.id !== id) };
+    page = {
+      ...page,
+      total: page.total === undefined || page.totalCapped ? page.total : page.total - 1,
+      entries: page.entries.filter((entry) => entry.id !== id),
+    };
     return route.fulfill({ json: null });
   });
   return calls;
@@ -56,6 +60,21 @@ const purge = async (tab: Page, name: string, base = false) => {
 };
 
 describe("Grids v2 trash", () => {
+  test("the draft count comes from the server total, never the number of loaded rows", async () => {
+    const { context, tab } = await openV2(wide, RECORDS, async (tab) => {
+      await serve(tab, { ...trashFixture(), total: 1000, totalCapped: true });
+    });
+    try {
+      await tab.getByText("12 Entwürfe", { exact: true }).waitFor();
+      await row(tab, trashFixture().entries[0]!.name)
+        .getByRole("button", { name: /^Wiederherstellen:/ })
+        .click();
+      await tab.getByText("Mehr als 1.000 Entwürfe", { exact: true }).waitFor();
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("initial data, long names, missing people and both trash lists fit the shell at 1440, 1024 and 390", async () => {
     for (const view of [wide, { ...wide, width: 1024, name: "1024" }, phone]) {
       for (const [address, motif] of [
@@ -71,6 +90,15 @@ describe("Grids v2 trash", () => {
         try {
           expect(await tab.getByText(page.entries[0]!.name, { exact: true }).count()).toBe(1);
           expect(calls).toEqual([]);
+          if (motif === "trash-records") {
+            const selector = await tab.getByRole("button", { name: "Rechnungen", exact: true }).boundingBox();
+            const count = await tab.getByText("12 Entwürfe", { exact: true }).boundingBox();
+            expect(selector).not.toBeNull();
+            expect(count).not.toBeNull();
+            expect(count!.x - selector!.x - selector!.width).toBeGreaterThanOrEqual(0);
+            expect(count!.x - selector!.x - selector!.width).toBeLessThanOrEqual(24);
+            expect(Math.abs(count!.y + count!.height / 2 - selector!.y - selector!.height / 2)).toBeLessThan(3);
+          }
           expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
           expect(await tab.getByRole("button", { name: "Aktualisieren", exact: true }).count()).toBe(0);
           expect(
@@ -357,6 +385,36 @@ describe("Grids v2 trash", () => {
         expect(await toast.locator(".k2-toast-text").innerText()).toBe(expected);
         expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
         await toast.getByRole("button", { name: "Aktualisieren", exact: true }).waitFor();
+        expect(await row(tab, page.entries[0]!.name).count()).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("retention refusals of a base purge speak of the base, not of a draft", async () => {
+    for (const [code, expected] of [
+      ["PURGE_HELD", "Eine Aufbewahrungssperre schützt diese Base. Sie lässt sich nicht endgültig löschen."],
+      [
+        "RETENTION_POLICY_REQUIRED",
+        "Eine Tabelle dieser Base bewahrt ihre Einträge ohne Frist auf. Stelle die Base wieder her, um die Aufbewahrung zu ändern.",
+      ],
+      ["RETENTION_PENDING", "Eine Aufbewahrungsfrist einer Tabelle dieser Base ist noch nicht abgelaufen. Die Base bleibt im Papierkorb."],
+    ] as const) {
+      const page = trashFixture(true);
+      const { context, tab, errors } = await openV2(phone, BASES, async (tab) => {
+        await serve(tab, page, (call) =>
+          call.method === "DELETE" ? { status: 409, json: { code, message: "Internal English diagnostic" } } : undefined,
+        );
+      });
+      try {
+        const dialog = await purge(tab, page.entries[0]!.name, true);
+        await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
+        const toast = tab.locator(".k2-toast");
+        await toast.waitFor();
+        expect(await toast.locator(".k2-toast-text").innerText()).toBe(expected);
+        expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
         expect(await row(tab, page.entries[0]!.name).count()).toBe(1);
         expect(errors).toEqual([]);
       } finally {

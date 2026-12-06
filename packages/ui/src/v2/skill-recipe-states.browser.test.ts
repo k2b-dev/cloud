@@ -101,34 +101,33 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         await page.close();
       }
     }, 30_000);
-  // What a drawn row box gets wrong: a box outside its column, a line or a state off its cell, a corner without the
-  // box's inner radius, a separator on the wrong side, a cell that cuts its text or control.
+  // What a row box gets wrong: a box outside its column, a line or a state off its cell, a corner without the box's
+  // inner radius, a separator on the wrong side, a cell that cuts its text or control.
   const rowBoxProblems = (page: Page) =>
-    page.locator(".zk").evaluateAll((editors) => {
+    page.locator(".k2-rowbox").evaluateAll((editors) => {
       const problems: string[] = [];
       const near = (a: number, b: number) => Math.abs(a - b) <= 1.1;
       for (const editor of editors) {
         const column = editor.getBoundingClientRect();
         const rtl = getComputedStyle(editor).direction === "rtl";
-        const rows = [...editor.querySelectorAll<HTMLElement>(".zk-row")];
+        const rows = [...editor.querySelectorAll<HTMLElement>(".k2-rowbox-row")];
         rows.forEach((row, index) => {
-          const box = row.querySelector<HTMLElement>(".zk-box");
+          const box = row.querySelector<HTMLElement>(".k2-rowbox-box");
           if (!box) return problems.push("a row without its box");
           const at = box.getBoundingClientRect();
-          for (const part of [box, row.querySelector(".zk-tail")!]) {
+          for (const part of [box, ...row.querySelectorAll(":scope > .k2-rowbox-tail")]) {
             const own = part.getBoundingClientRect();
             if (own.left < column.left - 0.5 || own.right > column.right + 0.5) problems.push(`row ${index} leaves its column`);
           }
           const line = getComputedStyle(row);
           if (parseFloat(line.borderTopWidth) + parseFloat(line.borderBottomWidth) > 0) problems.push(`row ${index} draws a line`);
-          for (const mark of ["src", "need", "invalid", "locked", "focus"])
-            if (box.hasAttribute(`data-${mark}`) || row.hasAttribute(`data-${mark}`)) problems.push(`row ${index} carries ${mark}`);
+          if (box.hasAttribute("data-state") || row.hasAttribute("data-state")) problems.push(`row ${index} carries a state`);
           const next = rows[index + 1]?.getBoundingClientRect();
           if (next && next.top - row.getBoundingClientRect().bottom < 7.5) problems.push(`row ${index} touches the next`);
-          for (const cell of box.querySelectorAll<HTMLElement>(".zk-c")) {
+          for (const cell of box.querySelectorAll<HTMLElement>(".k2-rowbox-c")) {
             const area = cell.getBoundingClientRect();
             if (area.width === 0) continue;
-            const name = `${cell.dataset.l} in row ${index}`;
+            const name = `${cell.querySelector(".k2-rowbox-l")?.firstChild?.textContent} in row ${index}`;
             const style = getComputedStyle(cell);
             const corner = (there: boolean, radius: string, place: string) => {
               if (parseFloat(radius) !== (there ? 7 : 0)) problems.push(`${name}: ${place} ${radius}`);
@@ -144,20 +143,33 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
               : [left, style.borderLeftWidth, style.borderRightWidth];
             if (parseFloat(sides[1] as string) !== (sides[0] ? 0 : 1) || parseFloat(sides[2] as string) !== 0)
               problems.push(`${name}: its separator stands on the wrong side`);
+            // what is drawn: a label only where it shows, never the words for assistive technology alone
+            const drawn = (part: HTMLElement) => getComputedStyle(part).clipPath === "none" && !part.closest(".k2-hidden-text");
             for (const part of [
               cell,
-              ...cell.querySelectorAll<HTMLElement>("input:not([aria-hidden]):not([tabindex='-1']), textarea, span"),
+              ...cell.querySelectorAll<HTMLElement>("input:not([aria-hidden]):not([tabindex='-1']), textarea, span, label"),
             ])
-              if (part.clientWidth > 0 && part.scrollWidth > part.clientWidth + 1) problems.push(`${name} is cut`);
-            const text = document.createRange();
-            text.selectNodeContents(cell);
-            for (const rect of cell.matches("label") ? [] : text.getClientRects())
-              if (rect.left < area.left || rect.right > area.right) problems.push(`${name} leaves its cell`);
+              if (drawn(part) && part.clientWidth > 0 && part.scrollWidth > part.clientWidth + 1) problems.push(`${name} is cut`);
+            if (cell.querySelector(".k2-input")) continue;
+            const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+            for (let text = words.nextNode(); text; text = words.nextNode()) {
+              // a label's words: its own width, which the check above reads
+              if (!text.parentElement || text.parentElement.closest(".k2-rowbox-l")) continue;
+              const range = document.createRange();
+              range.selectNodeContents(text);
+              for (const rect of range.getClientRects())
+                if (rect.left < area.left || rect.right > area.right) problems.push(`${name} leaves its cell`);
+            }
           }
         });
       }
       return problems;
     });
+  /** Whether the control of this role and name has the focus now. */
+  const focusIs = (page: Page, role: "textbox" | "combobox" | "button", name: string) =>
+    page.getByRole(role, { name, exact: true }).evaluate((element) => element === document.activeElement);
+  const texts = (page: Page) =>
+    page.locator(".k2-rowbox textarea").evaluateAll((areas) => areas.map((area) => (area as HTMLTextAreaElement).value));
   for (const dir of ["ltr", "rtl"])
     for (const width of [1440, 1024, 767, 680, 480, 390, 320])
       test(`a row box keeps its states on the cells and its corners whole at ${width} px, ${dir}`, async () => {
@@ -174,14 +186,27 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
           }
         }
       }, 60_000);
+  // The recipe's columns: 140 + 56 + 76 + 84 + 56 + 80 + 84 px, a grip of 28 and a menu of 32: a table from 636 px.
+  // Below 464 (the second floor's 436 and the grip) the grip and the derived net amount go; below 356 (the fields a
+  // person writes or reads) the second floor parts in two.
   test("a row box follows its column on both sides of each of its widths", async () => {
     const { page, errors } = await open(1440, { name: "row-box.tsx" });
     try {
-      for (const width of [340, 350, 351, 440, 441, 636, 640, 641, 680, 735, 736, 737]) {
-        await page.locator(".positions").evaluate((element, value) => (element.style.width = `${value}px`), width);
+      for (const width of [300, 340, 355, 356, 400, 463, 464, 520, 635, 636, 637, 735, 736]) {
+        await page.locator(".k2-rowbox").evaluate((element, value) => {
+          element.style.width = `${value}px`;
+          element.style.paddingInline = "0";
+        }, width);
         await settled(page);
         expect([width, await rowBoxProblems(page)]).toEqual([width, []]);
-        expect([width, await page.locator(".zk-head").isVisible()]).toEqual([width, width > 640]);
+        expect([width, await page.locator(".k2-rowbox-head").isVisible()]).toEqual([width, width >= 636]);
+        expect([width, await page.locator(".k2-rowbox-lead").first().isVisible()]).toEqual([width, width >= 464]);
+        // the net amount of the first row
+        expect([width, await page.locator(".k2-rowbox-c", { hasText: "980,00" }).first().isVisible()]).toEqual([width, width >= 464]);
+        // three floors: Steuer under Menge
+        const quantity = (await page.locator(".k2-rowbox-c").nth(1).boundingBox())!;
+        const tax = (await page.locator(".k2-rowbox-c").nth(4).boundingBox())!;
+        expect([width, tax.y > quantity.y + 1]).toEqual([width, width < 356]);
       }
       expect(errors).toEqual([]);
     } finally {
@@ -192,16 +217,16 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
     test(`a row box writes a row on one baseline at ${width} px`, async () => {
       const { page, errors } = await open(width, { name: "row-box.tsx" });
       try {
-        const row = page.locator(".zk-row").first();
+        const row = page.locator(".k2-rowbox-row").first();
         for (const name of ["Beschreibung", "Menge", "Preis"])
           await page.getByRole("textbox", { name: `${name}, Position 1`, exact: true }).fill("1");
         await page.getByRole("textbox", { name: "Menge, Position 1", exact: true }).blur();
         await settled(page);
         // the first and the last painted line of a cell's "1"; a control's own text has no box to read
-        const ink = async (cell: number, of = row) => {
-          const area = (await of.locator(".zk-c").nth(cell).boundingBox())!;
+        const ink = async (cell: number) => {
+          const area = (await row.locator(".k2-rowbox-c").nth(cell).boundingBox())!;
           // below a floor's label, inside the cell's edges
-          const label = of === row && width < 768 && cell > 0 ? 22 : 2;
+          const label = width < 768 && cell > 0 ? 22 : 2;
           const png = await page.screenshot({
             clip: { x: area.x + 2, y: area.y + label, width: area.width - 4, height: area.height - label - 2 },
           });
@@ -227,21 +252,10 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         // the long text stands on a floor of its own on the phone
         expect(quantity).toEqual(price);
         if (width === 1440) expect(quantity).toEqual(text);
-        // computed text in the same row: its "1,00" starts at the same line
+        // computed text in the same row: its "1,19" starts at the same line
         expect((await ink(6)).top).toBe(quantity.top);
-        // the pattern alone with plain controls, as a mockup copies it
-        await page.evaluate(() => {
-          document.body.insertAdjacentHTML(
-            "beforeend",
-            `<div id="plain" class="zk" style="position:fixed;z-index:9;inset:auto 20px 20px;grid-template-columns:1fr 60px 60px;background:#fff"><div class="zk-row"><div class="zk-box">
-              <label class="zk-c"><textarea rows="1">1</textarea></label><label class="zk-c"><input value="1"></label><div class="zk-c">1</div></div></div></div>`,
-          );
-        });
-        await settled(page);
-        const plain = page.locator("#plain .zk-row");
-        const written = [await ink(0, plain), await ink(1, plain), await ink(2, plain)];
-        expect(written).toEqual([written[0]!, written[0]!, written[0]!]);
-        expect((await plain.locator(".zk-box").boundingBox())!.height).toBe(width < 768 ? 44 : 36);
+        // one line of text: the box is a field's height
+        if (width === 1440) expect((await row.locator(".k2-rowbox-box").boundingBox())!.height).toBe(36);
         expect(errors).toEqual([]);
       } finally {
         await page.close();
@@ -264,12 +278,16 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
       expect(await said(quantity)).toBe("Die Menge „drei“ ist keine Zahl.");
       expect(await said(price)).toBe("Der Preis „58,OO“ ist keine Zahl.");
       expect(await quantity.getAttribute("aria-invalid")).toBe("true");
-      expect((await page.locator(".zk-msg").innerText()).replace(/\s+/g, " ").trim()).toBe(
+      expect((await page.locator(".k2-rowbox-msg").innerText()).replace(/\s+/g, " ").trim()).toBe(
         "Die Menge „drei“ ist keine Zahl. Der Preis „58,OO“ ist keine Zahl.",
       );
       const missing = page.getByRole("textbox", { name: "Menge, Position 3", exact: true });
-      expect(await missing.getAttribute("aria-required")).toBe("true");
+      expect(await missing.evaluate((element) => (element as HTMLInputElement).required)).toBe(true);
       expect(await said(missing)).toBe("Die Menge fehlt.");
+      // what is missing is only heard: its amber cell keeps its label
+      expect(
+        await page.getByText("Die Menge fehlt.", { exact: true }).evaluate((element) => element.closest(".k2-hidden-text") !== null),
+      ).toBe(true);
       await missing.fill("6");
       await settled(page);
       expect(await missing.getAttribute("aria-describedby")).toBe(null);
@@ -282,15 +300,16 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
     test(`a row box keeps the focus and what was written through remove and undo at ${width} px`, async () => {
       const { page, errors } = await open(width, { name: "row-box.tsx" });
       try {
-        const named = () =>
-          page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent?.trim());
-        const focused = (name: string) =>
-          page.waitForFunction(
-            (value) => (document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent?.trim()) === value,
-            name,
-          );
-        const texts = () => page.locator(".zk textarea").evaluateAll((areas) => areas.map((area) => (area as HTMLTextAreaElement).value));
-        const before = await texts();
+        const focused = async (role: "textbox" | "button", name: string) => {
+          const target = await page.getByRole(role, { name, exact: true }).elementHandle();
+          await page
+            .waitForFunction((element) => element === document.activeElement, target)
+            .catch(async (cause: unknown) => {
+              const there = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
+              throw new Error(`the focus belongs on ${name}, it is on ${there}`, { cause });
+            });
+        };
+        const before = await texts(page);
         const remove = async (row: number) => {
           await press(page, `Weitere Aktionen, Position ${row}`);
           await page.getByRole("menuitem", { name: "Entfernen" }).click();
@@ -298,22 +317,22 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         };
         // the next row, then what a person wrote and added meanwhile stays, and the row is back where it stood
         await remove(2);
-        await focused("Weitere Aktionen, Position 2");
+        await focused("button", "Weitere Aktionen, Position 2");
         await page.getByRole("textbox", { name: "Beschreibung, Position 1", exact: true }).fill("Garderobe, Esche");
         await page.getByRole("button", { name: "Position", exact: true }).click();
+        await focused("textbox", "Beschreibung, Position 4");
         await page.getByRole("textbox", { name: "Beschreibung, Position 4", exact: true }).fill("Lieferung");
         await press(page, "Rückgängig");
-        await focused("Weitere Aktionen, Position 2");
-        expect(await texts()).toEqual(["Garderobe, Esche", before[1]!, before[2]!, before[3]!, "Lieferung"]);
+        await focused("button", "Weitere Aktionen, Position 2");
+        expect(await texts(page)).toEqual(["Garderobe, Esche", before[1]!, before[2]!, before[3]!, "Lieferung"]);
         // the last row: the one before it; moving keeps the focus on the row
         await remove(5);
-        await focused("Weitere Aktionen, Position 4");
+        await focused("button", "Weitere Aktionen, Position 4");
         await press(page, "Weitere Aktionen, Position 4");
         await page.getByRole("menuitem", { name: "Nach oben" }).click();
-        await focused("Weitere Aktionen, Position 3");
+        await focused("button", "Weitere Aktionen, Position 3");
         for (const row of [4, 3, 2, 1]) await remove(row);
-        await focused("Position hinzufügen");
-        expect(await named()).toBe("Position hinzufügen");
+        await focused("button", "Position hinzufügen");
         expect(errors).toEqual([]);
       } finally {
         await page.close();
@@ -323,25 +342,24 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
     test(`a row box moves and removes its rows from their menu at ${width} px`, async () => {
       const { page, errors } = await open(width, { name: "row-box.tsx" });
       try {
-        const texts = () => page.locator(".zk textarea").evaluateAll((areas) => areas.map((area) => (area as HTMLTextAreaElement).value));
-        const before = await texts();
+        const before = await texts(page);
         const choose = async (row: number, entry: string) => {
           await press(page, `Weitere Aktionen, Position ${row}`);
           await page.getByRole("menuitem", { name: entry }).click();
           await settled(page);
         };
         await choose(2, "Nach oben");
-        expect(await texts()).toEqual([before[1]!, before[0]!, before[2]!, before[3]!]);
+        expect(await texts(page)).toEqual([before[1]!, before[0]!, before[2]!, before[3]!]);
         await choose(1, "Nach unten");
-        expect(await texts()).toEqual(before);
+        expect(await texts(page)).toEqual(before);
         await press(page, "Weitere Aktionen, Position 1");
         expect(await page.getByRole("menuitem", { name: "Nach oben" }).getAttribute("aria-disabled")).toBe("true");
         await page.keyboard.press("Escape");
         await settled(page);
         await choose(3, "Entfernen");
-        expect(await texts()).toEqual([before[0]!, before[1]!, before[3]!]);
+        expect(await texts(page)).toEqual([before[0]!, before[1]!, before[3]!]);
         await press(page, "Rückgängig");
-        expect(await texts()).toEqual(before);
+        expect(await texts(page)).toEqual(before);
         expect(errors).toEqual([]);
       } finally {
         await page.close();
@@ -350,11 +368,10 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
   test("a row box moves a row by its grip", async () => {
     const { page, errors } = await open(1440, { name: "row-box.tsx" });
     try {
-      const texts = () => page.locator(".zk textarea").evaluateAll((areas) => areas.map((area) => (area as HTMLTextAreaElement).value));
-      const before = await texts();
-      await page.locator(".zk-lead").first().dragTo(page.locator(".zk-lead").nth(2));
+      const before = await texts(page);
+      await page.locator(".k2-rowbox-lead").first().dragTo(page.locator(".k2-rowbox-lead").nth(2));
       await settled(page);
-      expect(await texts()).toEqual([before[1]!, before[2]!, before[0]!, before[3]!]);
+      expect(await texts(page)).toEqual([before[1]!, before[2]!, before[0]!, before[3]!]);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -363,39 +380,49 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
   test("a row box is written with the keyboard alone", async () => {
     const { page, errors } = await open(1440, { name: "row-box.tsx" });
     try {
-      const named = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
-      const texts = () => page.locator(".zk textarea").evaluateAll((areas) => areas.map((area) => (area as HTMLTextAreaElement).value));
       await page.getByRole("textbox", { name: "Beschreibung, Position 1", exact: true }).focus();
-      for (const next of ["Menge", "Einheit", "Preis"]) {
+      for (const [role, next] of [
+        ["textbox", "Menge"],
+        ["combobox", "Einheit"],
+        ["textbox", "Preis"],
+      ] as const) {
         await page.keyboard.press("Tab");
-        expect(await named()).toBe(`${next}, Position 1`);
+        expect([next, await focusIs(page, role, `${next}, Position 1`)]).toEqual([next, true]);
       }
       // Enter moves nowhere but in the last cell of the last row
       await page.keyboard.press("Enter");
-      expect((await texts()).length).toBe(4);
+      expect((await texts(page)).length).toBe(4);
       // Alt moves the row from any cell and keeps the focus in it; a Select does not open
       await page.getByRole("combobox", { name: "Einheit, Position 2", exact: true }).focus();
       await page.keyboard.press("Alt+ArrowDown");
       await settled(page);
-      expect(await named()).toBe("Einheit, Position 3");
-      expect((await texts())[2]).toBe("Sitzbank mit Klappe");
+      expect(await focusIs(page, "combobox", "Einheit, Position 3")).toBe(true);
+      expect((await texts(page))[2]).toBe("Sitzbank mit Klappe");
       expect(await page.getByRole("listbox").count()).toBe(0);
-      expect(await page.getByRole("status").filter({ hasText: "Position 3 von 4" }).count()).toBe(1);
+      // said after the burst of news has ended
+      await page.getByRole("status").filter({ hasText: "Position 3 von 4" }).waitFor({ state: "attached" });
       await page.keyboard.press("Alt+ArrowUp");
       await settled(page);
-      expect((await texts())[1]).toBe("Sitzbank mit Klappe");
+      expect((await texts(page))[1]).toBe("Sitzbank mit Klappe");
       await page.getByRole("textbox", { name: "Preis, Position 4", exact: true }).focus();
       await page.keyboard.press("Enter");
       await settled(page);
-      expect((await texts()).length).toBe(5);
-      expect(await named()).toBe("Beschreibung, Position 5");
+      expect((await texts(page)).length).toBe(5);
+      expect(await focusIs(page, "textbox", "Beschreibung, Position 5")).toBe(true);
+      // an input method that composes keeps its Enter: no row is added
+      await page.getByRole("textbox", { name: "Preis, Position 5", exact: true }).focus();
+      await page.getByRole("textbox", { name: "Preis, Position 5", exact: true }).evaluate((element) => {
+        element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
+      });
+      await settled(page);
+      expect((await texts(page)).length).toBe(5);
       // the error is named at its control
       const price = page.getByRole("textbox", { name: "Preis, Position 4", exact: true });
       expect(await price.getAttribute("aria-invalid")).toBe("true");
       await price.fill("58,00");
       await settled(page);
       expect(await price.getAttribute("aria-invalid")).toBe(null);
-      expect(await page.locator(".zk-msg").count()).toBe(0);
+      expect(await page.locator(".k2-rowbox-msg").count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

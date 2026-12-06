@@ -2,6 +2,8 @@ import type { Actor, GridsBase, Row } from "../../engine/base";
 import { FILE_CHUNK } from "../../engine/files";
 import { GridsDbError } from "../../engine/store";
 import { receiptsTemplate } from "./belege";
+import { crmTemplate } from "./crm";
+import { inventoryTemplate } from "./inventar";
 import type { BaseTemplate } from "./model";
 import { projectsTemplate } from "./projekte";
 import { invoicesTemplate } from "./rechnungen";
@@ -15,7 +17,11 @@ export const baseTemplate = (id: string, locale: string): BaseTemplate | undefin
       ? projectsTemplate(locale)
       : id === "belege"
         ? receiptsTemplate(locale)
-        : undefined;
+        : id === "inventar"
+          ? inventoryTemplate(locale)
+          : id === "crm"
+            ? crmTemplate(locale)
+            : undefined;
 
 /** Ordinary engine writes enforce formulas, references, rules and creator audit stamps on the private base. */
 export async function installTemplate(base: GridsBase, actor: Actor, template: BaseTemplate, examples: boolean) {
