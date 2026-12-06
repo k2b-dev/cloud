@@ -2398,6 +2398,14 @@ cannot review person approvals, discover person catalogs, nest a person
 invocation, or use binary streams. Actions keep their declared idempotency
 and bounded result contract.
 
+To let only named applications call, list them in `app.callers`, such as
+`callers: ["core"]`. Core exposes the list as `appCallers`, refuses every
+other app with 403 `APP_CAPABILITY_NOT_ADMITTED`, and refuses people, Code
+and mandates for that operation altogether: its `run` never executes. The
+provider checks the caller again before `app.run`. A Core release that does
+not know `appCallers` leaves such an operation out of its registry instead
+of opening it to everyone.
+
 Core checks the app signature, current key and declaration on each request.
 The provider checks the key again immediately before execution; revoking the
 key rejects even an already-issued invocation. Execution history stores
