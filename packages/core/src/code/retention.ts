@@ -1,16 +1,15 @@
-import { logger, startRuntimeInterval } from "@k2b/cloud/services";
+import { backgroundWork, logger, startRuntimeInterval } from "@k2b/cloud/services";
 import { expireCodeChatDrafts } from "./chat-drafts";
 import { backfillCodePages } from "./page-backfill";
 import { expireCodePageReports } from "./page-reports";
 import { expireCodeRuns } from "./store";
 
-/** Core owns retention sweeps and the one-manifest-per-second upgrade sweep. Stop drains both in-flight batches. */
+/** Drain the upgrade backlog immediately; empty passes retry at the retention cadence for rolling deployments. */
 export const startCodeRunRetention = (): (() => Promise<void>) => {
   const pages = startRuntimeInterval({
-    // At most the existing 4 MiB manifest ceiling per second, independently of history size.
-    intervalMs: 1000,
+    intervalMs: 60_000,
     run: async (signal) => {
-      await backfillCodePages(undefined, signal);
+      while (!backgroundWork.paused() && (await backfillCodePages(undefined, signal))) {}
     },
     onError: (error) => {
       logger("core:code-pages").error("Code page backfill failed; the next batch will retry", {

@@ -50,8 +50,10 @@ query. It reads checked metadata and the owner's current read permission
 without using a runner slot. Every member who may read the owner receives the
 page links (title and path), also without Code rights; before, only people
 with Code rights did. Core stores the validated page derivation with each immutable
-version. Existing versions are backfilled automatically, one manifest per committed
-batch in the background; no operator action is needed. Until a version is backfilled,
+version, including the derivation format version. Missing or outdated derivations
+are backfilled automatically, active versions first, one manifest per committed
+batch without a delay between batches. Once empty, the background sweep retries
+every minute for rolling deployments; no operator action is needed. Until a version is backfilled,
 both owner navigation and the managed overview hide its pages. Invalid manifests
 remain hidden. A host should read it
 once per request and offer reload when Core or the owner provider is unavailable.

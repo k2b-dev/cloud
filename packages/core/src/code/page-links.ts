@@ -8,27 +8,37 @@ import {
   codeRouteHref,
   matchCodeRoute,
 } from "@k2b/cloud/contracts";
+import { z } from "zod";
 
 import type { CodePermission } from "./contracts";
 
 // The rule lives in the public contract, so the Code page's route links follow the same check as these page links.
 export { type CodePageViewer, canDescribeCodePages };
 
+/** Bump when validation or page selection changes; preserve the earlier version's snapshot. */
+export const CODE_PAGE_DERIVATION_VERSION = 1;
+const StoredCodePagesSchema = z
+  .object({
+    v: z.literal(CODE_PAGE_DERIVATION_VERSION),
+    pages: CodePageLinksSchema.shape.pages.nullable(),
+  })
+  .strict();
+
 /** Validate immutable evidence once at insertion or backfill, including strict fields and policy refinements. */
-export function deriveStoredCodePages(codeId: string, value: unknown): CodePageLinks["pages"] | null {
+export function deriveStoredCodePages(codeId: string, value: unknown): z.infer<typeof StoredCodePagesSchema> {
   const manifest = CodeCheckedVersionManifestSchema.safeParse(value);
-  return manifest.success ? selectCodePages(codeId, manifest.data.entrypoints) : null;
+  return { v: CODE_PAGE_DERIVATION_VERSION, pages: manifest.success ? selectCodePages(codeId, manifest.data.entrypoints) : null };
 }
 
-/** Discovery reads only the stored derivation; SQL NULL (pending) and JSON null (invalid) both hide pages. */
+/** Pending, outdated and invalid derivations hide pages without loading the immutable manifest. */
 export function describeStoredCodePages(
   codeId: string,
   version: { id: string; pages: unknown },
   viewer: CodePageViewer,
 ): CodePageLinks | null {
-  const parsed = CodePageLinksSchema.shape.pages.safeParse(version.pages);
-  if (!parsed.success) return null;
-  const pages = canDescribeCodePages(viewer, "reader") && viewer.codeId === codeId ? parsed.data : [];
+  const parsed = StoredCodePagesSchema.safeParse(version.pages);
+  if (!parsed.success || parsed.data.pages === null) return null;
+  const pages = canDescribeCodePages(viewer, "reader") && viewer.codeId === codeId ? parsed.data.pages : [];
   return { versionId: version.id, homeUrl: pages[0]?.href ?? null, pages };
 }
 
