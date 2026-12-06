@@ -9059,10 +9059,10 @@
 /* The lead gives way before a control is cut or covered. The lead and the figures share the room before the filters,
    each up to its own width, so what one does not need goes to the other: a short lead leaves the figures all the rest
    (the row's room without filters); a long lead is cut with "…" while short figures keep their width; where both are
-   long, the lead keeps 40 % and the later figures fold. In a row narrower than 600 px, where the controls fold, the
-   lead keeps 60 %, about a word beside two folded controls. The weights are large (2000 and 3000, the same 2 : 3) so
-   the shortcuts with their weight of 1 take nothing from the lead and the figures until both have their whole width,
-   and then all that is left: weights, not factors below 1, which would hand out only that part of the room. */
+   long, the lead keeps 40 % and the later figures fold. In a row narrower than 600 px the lead comes first (see below).
+   The weights are large (2000 and 3000, the same 2 : 3) so the shortcuts with their weight of 1 take nothing from the
+   lead and the figures until both have their whole width, and then all that is left: weights, not factors below 1,
+   which would hand out only that part of the room. */
 .k2-ui .k2-bar-start > .k2-status-lead {
   flex: 2000 1 0;
   min-width: 0;
@@ -9170,14 +9170,14 @@
   color: var(--k2-muted);
   white-space: nowrap;
 }
-/* a narrow row (below 600 px, where the controls fold): the lead keeps 60 % where both are long, about a word beside two
-   folded controls */
+/* A narrow row (below 600 px, where the controls fold: the phone, a list beside its detail): the lead comes first. It
+   takes its whole width where the row holds it, and the figures take what it leaves, whole figure by whole figure. A
+   share kept for the figures would stand empty where its first figure is wider than the share, and cut the lead for
+   nothing ("25.000 Automatio…" beside no figure at 390 px). Only a lead longer than the row is cut, at the row's end;
+   beside chips it starts from about a word and the chips keep their width, as in a wider row (see the chips above). */
 @container k2-status (max-width: 599px) {
   .k2-ui .k2-bar-start > .k2-status-lead {
-    flex-grow: 3000;
-  }
-  .k2-ui .k2-bar-start > .k2-status-facts {
-    flex-grow: 2000;
+    flex-grow: 10000000;
   }
 }
 .k2-ui .k2-bar[data-status-row] > .k2-bar-end {

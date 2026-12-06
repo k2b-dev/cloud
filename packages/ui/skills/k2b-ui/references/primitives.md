@@ -1628,10 +1628,11 @@ screens. Compact buttons keep 28 px.
   the row never refreshes), `facts: { before?, value?, after?, href?, onNavigate? }[]` (they
   share the room before the filters with the lead, each up to its own width:
   beside a short lead they take the rest, beside a long lead they keep their
-  width and the lead is cut; where both are long the lead keeps 40 % (60 %
-  below 600 px, where the controls fold) and the later figures give way
-  whole, so the filters keep their words; on the phone too, in the row's one
-  line where they fit; put what must stay in `lead`),
+  width and the lead is cut; where both are long the lead keeps 40 % and the
+  later figures give way whole, so the filters keep their words; below
+  600 px (the phone, a list beside its detail) the lead comes first: it
+  stands whole where the row holds it and the figures take what it leaves,
+  in the row's one line, whole; put what must stay in `lead`),
   `marks` (tinted chips of the statement, an exception such as
   `<Chip status="bad">1 ohne Zugriff</Chip>`: after the lead, they keep their
   width while the lead is cut, stay on the phone, and give way whole only
