@@ -32,4 +32,3 @@ every provider's small panel module and broke its DOM-free imports; the host
 now has its own `@k2b/cloud/browser/panel-frame` entry, and `panel.test.ts`
 imports the small module without a DOM. The reader route check also needs the
 app registration in every dispatch path; MCP tests now supply it.
-
