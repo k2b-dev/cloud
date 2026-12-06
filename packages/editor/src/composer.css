@@ -73,6 +73,15 @@
   align-items: center;
   gap: 4px;
 }
+/* The row's end speaks quietly, as the mockup's "Cc · Bcc": the meta type and ink, its words close together. */
+.k2-ui .k2-composer-field-end > .k2-btn[data-variant="text"] {
+  padding: 0 2px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-composer-field-end > .k2-btn[data-variant="text"]:hover:not(:disabled) {
+  color: var(--k2-text);
+}
 /* body text in its role (14/20); the mockup's 22 px reading line is not one of the four roles */
 .k2-ui .k2-composer-write {
   display: flex;

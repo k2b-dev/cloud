@@ -773,7 +773,7 @@ describe("Mail on the v2", () => {
     errorsOf.set(page, pageErrors(page));
     const api = await answerReplyApi(page);
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
-    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose&calendar`);
     await waitForMailV2(page);
     try {
       const window = page.locator('[data-mail-compose-window="DrfNew"]');
@@ -794,6 +794,17 @@ describe("Mail on the v2", () => {
           valueColumns: left(".k2-composer-field-value"),
           from: rows[0]!.textContent,
           headWords: head.querySelector(".k2b-floating-window__status")?.textContent?.trim() ?? "",
+          // the head is the title and three symbols, as the mockup: no word beside them
+          title: head.querySelector(".k2b-floating-window__title")?.textContent?.trim() ?? "",
+          subject: rows[2]!.querySelector("input")?.value ?? "",
+          headButtons: [...head.querySelectorAll("button")]
+            .filter((button) => !button.closest(".k2b-floating-window__heading"))
+            .map((button) => ({ label: button.getAttribute("aria-label"), words: button.textContent?.trim() ?? "" })),
+          // the bar as the mockup: Calendar right before Discard, then "Mehr", "Später senden"; Send at the end
+          tools: [...body.querySelectorAll<HTMLButtonElement>(".k2-composer-foot button")].map(
+            (button) => button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "",
+          ),
+          toEnd: rows[1]!.querySelector(".k2-composer-field-end")?.textContent?.replace(/\s+/g, " ").trim() ?? "",
           footBottom: Math.round(body.querySelector(".k2-composer-foot")!.getBoundingClientRect().bottom),
           bodyBottom: Math.round(body.getBoundingClientRect().bottom),
         };
@@ -806,6 +817,15 @@ describe("Mail on the v2", () => {
       // sender and save state left the window's head for the From row and the bar
       expect(frame.headWords).toBe("");
       expect(frame.footBottom).toBe(frame.bodyBottom);
+      // the subject names the window; without one it is "Neue Nachricht" (MailComposeWindows.behavior)
+      expect(frame.title).toBe(frame.subject || "Neue Nachricht");
+      expect(frame.headButtons.map((button) => button.words)).toEqual(["", "", ""]);
+      expect(frame.headButtons.every((button) => Boolean(button.label))).toBe(true);
+      const calendar = frame.tools.indexOf("Kalendereinladung");
+      expect(calendar).toBeGreaterThan(0);
+      expect(frame.tools[calendar + 1]).toBe("Entwurf verwerfen");
+      expect(frame.tools.at(-1)).toBe("Senden");
+      expect(frame.toEnd).toBe("Cc · Bcc");
       if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-1440.png` });
       expect(api.calls).toContain("POST /draft-seeds/materialize");
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("compose"));
@@ -834,6 +854,11 @@ describe("Mail on the v2", () => {
         const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!;
         return {
           from: window.querySelector(".k2-composer-field")?.textContent ?? "",
+          // beside a recipient the field shows no cut placeholder ("En…")
+          placeholderInk: (() => {
+            const input = window.querySelectorAll(".k2-composer-field")[1]!.querySelector("input")!;
+            return getComputedStyle(input, "::placeholder").color;
+          })(),
           footInside: [...foot.querySelectorAll("button, .mail-compose-window-status")].every(
             (part) => Math.round(part.getBoundingClientRect().right) <= right,
           ),
@@ -843,6 +868,7 @@ describe("Mail on the v2", () => {
         };
       });
       expect(measured.from).toContain("Absender auswählen");
+      expect(measured.placeholderInk).toBe("rgba(0, 0, 0, 0)");
       expect(measured.footInside).toBe(true);
       expect(measured.saveWhole).toBe(true);
       expect(measured.footSend).toBe(false);

@@ -69,6 +69,7 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
         <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc()}>
           Cc
         </Button>
+        <Text type="meta">·</Text>
         <Button variant="text" disabled={!parts().editable()} onClick={() => parts().showCc()}>
           Bcc
         </Button>
@@ -127,7 +128,6 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
               />
             )}
           </Show>
-          <Menu variant="ghost" icon="dots" label={parts().tools.more.label()} items={parts().tools.more.items()} />
           <Button
             variant="ghost"
             icon="trash"
@@ -135,6 +135,8 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
             disabled={parts().discard.disabled()}
             onClick={() => parts().discard.run()}
           />
+          {/* what the mockup's bar does not show (assistant, preview, options) waits here, after its own tools */}
+          <Menu variant="ghost" icon="dots" label={parts().tools.more.label()} items={parts().tools.more.items()} />
           {/* Send later beside the tools, as the mockup has it; on the phone its symbol alone keeps the bar one row. */}
           <Show
             when={!phone()}

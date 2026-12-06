@@ -265,10 +265,9 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
         const host = hostFor(entry, setTitle, slots);
         return (
           <FloatingWindow
-            title={title() || t().newMessage}
+            // The subject once there is one, otherwise "Neue Nachricht" as in the mockup; never empty.
+            title={title().trim() || t().newMessage}
             class="mail-compose-window"
-            // "Verkleinern" as words: written large, the window holds the draft, its conversation, and the preview.
-            sizeControl="text"
             placement="dock"
             area={props.area}
             state={entry.state()}

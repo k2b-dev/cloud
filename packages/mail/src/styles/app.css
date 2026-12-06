@@ -2785,6 +2785,11 @@
 .k2b-ui .mail-compose-frame-top:not(:has(> *)) {
   display: none;
 }
+/* Beside a recipient the field says nothing: a placeholder cut short next to a chip ("En…") reads as broken. An empty
+   field keeps it. */
+.k2b-ui .mail-compose-frame .mail-recipient-control:has(.mail-recipient-pill-shell) input::placeholder {
+  color: transparent;
+}
 /* Recipients and subject read as the row's own words: no field edge at rest, a quiet ground under the pointer, the
    focus edge while typing. Their words start where the label column ends, so the field's edge stands left of them. */
 .k2b-ui .mail-compose-frame :is(.mail-compose-frame-recipients, .mail-compose-frame-subject) {
