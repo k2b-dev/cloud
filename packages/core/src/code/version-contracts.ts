@@ -9,7 +9,7 @@ export {
 } from "@k2b/cloud/contracts";
 
 import { z } from "zod";
-import { CodeIdSchema, CodeSourceFilesSchema, CodeVersionSchema } from "./contracts";
+import { CodeTimestampSchema as at, CodeIdSchema, CodeSourceFilesSchema, CodeVersionSchema } from "./contracts";
 import { CodePolicyRowSchema } from "./policy-contracts";
 import { CodeReviewOutcomeSchema, CodeSubmissionOriginSchema } from "./review-contracts";
 
@@ -47,7 +47,7 @@ export const CodeVersionDecisionSchema = z
     outcome: CodeReviewOutcomeSchema,
     comment: z.string().nullable(),
     decidedBy: z.uuid().nullable(),
-    decidedAt: z.iso.datetime(),
+    decidedAt: at,
     soleAdmin: z.boolean(),
     label: z.string(),
   })
@@ -77,7 +77,7 @@ const submission = z
      * When the version last ran, in version lists only: from its latest switch-on until another version was switched on
      * after it (`until` null while it still is the one switched on); null when it never was switched on.
      */
-    active: z.object({ from: z.iso.datetime(), until: z.iso.datetime().nullable() }).strict().nullable().optional(),
+    active: z.object({ from: at, until: at.nullable() }).strict().nullable().optional(),
   })
   .strict();
 /** Submission metadata consumed by version lists, activation, CLI and approval UI. */
