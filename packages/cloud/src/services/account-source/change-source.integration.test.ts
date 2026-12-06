@@ -1,0 +1,213 @@
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
+import type { SourceAccount } from "../../contracts/account-source";
+import { sql } from "../../runtime/clients";
+import * as settings from "../settings";
+import { accountSource, accountSourceTickets } from ".";
+
+suiteFor("database")("account source changes", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  const person = (externalId: string, handle: string, extra: Partial<SourceAccount> = {}): SourceAccount => ({
+    externalId,
+    handle,
+    profile: "user",
+    givenName: handle,
+    familyName: "Example",
+    displayName: `${handle} Example`,
+    email: `${handle}@example.test`,
+    expiresAt: null,
+    locked: false,
+    admin: false,
+    ...extra,
+  });
+  const coreAccount = async (uid: string, admin = false) => {
+    const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, source, profile, admin, mail, display_name)
+      VALUES (${uid}, 'core', 'user', ${admin}, ${`${uid}@example.test`}, ${uid}) RETURNING id`;
+    return row!.id;
+  };
+  const state = async (id: string) =>
+    (
+      await sql<{ source: string; external_id: string | null; profile: string; status: string; account_expires: Date | null }[]>`
+        SELECT source, external_id, profile, status, account_expires FROM auth.users WHERE id = ${id}::uuid`
+    )[0];
+  const liveSessions = async (id: string) =>
+    (
+      await sql`SELECT 1 FROM auth.session_families f JOIN auth.users u ON u.id = f.user_id
+        WHERE f.user_id = ${id}::uuid AND f.revoked_at IS NULL AND f.auth_epoch = u.auth_epoch`
+    ).length;
+  const ticketFor = async (account: string) => {
+    const admin = await createTestBrowserSignIn(administrator);
+    const issued = await accountSourceTickets.issueForAdministrator({ signIn: admin, account, source: "freeipa" });
+    if (!issued.ok) throw new Error(`ticket refused: ${issued.error.code}`);
+    return issued.data.ticket;
+  };
+  const takeover = (ticket: string, account: SourceAccount, groups?: string[]) =>
+    accountSource.changeSource({
+      direction: "takeover",
+      ticket,
+      observedAt: "2030-01-02T03:04:05Z",
+      account,
+      ...(groups ? { groups } : {}),
+    });
+  let administrator = "";
+  /** A browser sign-in of now; the database drop removes its rows. */
+  const createTestBrowserSignIn = async (userId: string) => {
+    const sid = crypto.randomUUID();
+    await sql`INSERT INTO auth.signing_keys (purpose, state, kid, public_jwk, encrypted_private_jwk, encryption_key_id,
+        activate_at, activated_at, sign_until, retired_at, verify_until)
+      VALUES ('session', 'retired', ${sid}, '{}'::jsonb, 'test', 'test', now() - interval '2 days', now() - interval '2 days',
+        now() - interval '1 day', now() - interval '1 day', now() - interval '1 hour')`;
+    await sql`INSERT INTO auth.session_families (sid, user_id, auth_epoch, signing_kid, issued_at, expires_at)
+      SELECT ${sid}::uuid, id, auth_epoch, ${sid}, now(), now() + interval '1 hour' FROM auth.users WHERE id = ${userId}::uuid`;
+    return { userId, sid };
+  };
+  /** A directory group, written as the source that owns it. */
+  const directoryGroup = (externalId: string, handle: string) =>
+    sql.begin(async (tx) => {
+      await tx`SELECT set_config('cloud.account_source', 'freeipa', true)`;
+      await tx`INSERT INTO auth.groups (cn, name, source, external_id) VALUES (${handle}, ${handle}, 'freeipa', ${externalId})`;
+    });
+
+  beforeAll(async () => {
+    database = await useMigratedDatabase("account_source_change");
+  });
+  beforeEach(async () => {
+    await settings.set("app.url", "http://localhost:3000");
+    await settings.set("user.account.local_guest_expires_days", 30);
+    await sql`TRUNCATE auth.users, auth.groups, auth.handle_reservations, auth.source_names, audit.events CASCADE`.simple();
+    await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, may_set_admin = false WHERE id = 'freeipa'`;
+    administrator = await coreAccount("root.admin", true);
+    bindProcessApplicationId("freeipa", ["accounts:source"]);
+  });
+  afterEach(() => clearProcessApplicationId());
+  afterAll(async () => {
+    await database?.drop();
+  });
+
+  test("an administrator's ticket moves a Core account into the source once, and signs it out everywhere", async () => {
+    const ada = await coreAccount("ada");
+    await createTestBrowserSignIn(ada);
+    const ticket = await ticketFor(ada);
+    await directoryGroup("g-staff", "staff");
+
+    expect(await takeover(ticket, person("e-ada", "ada"), ["g-staff"])).toEqual({ ok: true, data: { accountId: ada } });
+    expect(await state(ada)).toMatchObject({ source: "freeipa", external_id: "e-ada", status: "active" });
+    expect(await liveSessions(ada)).toBe(0);
+    expect(
+      await sql`SELECT 1 FROM auth.user_groups_v2 ug JOIN auth.groups g ON g.id = ug.group_id WHERE ug.user_id = ${ada}::uuid AND g.cn = 'staff'`,
+    ).toHaveLength(1);
+    expect(await sql<{ ipa_entry_id: string }[]>`SELECT ipa_entry_id FROM auth.user_ipa_data WHERE user_id = ${ada}::uuid`).toEqual([
+      { ipa_entry_id: "e-ada" },
+    ]);
+    expect(
+      await sql<{ kind: string }[]>`SELECT metadata->>'ticket' AS kind FROM audit.events WHERE action = 'accounts.source.changed'`,
+    ).toEqual([{ kind: "administrator" }]);
+    // Used once.
+    expect(await takeover(ticket, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
+  });
+
+  test("a ticket ends with the epoch, its expiry, its administrator, and a newer ticket; a mismatch refuses and keeps the account", async () => {
+    const ada = await coreAccount("ada");
+    const epoch = await ticketFor(ada);
+    await sql`UPDATE auth.users SET auth_epoch = auth_epoch + 1 WHERE id = ${ada}::uuid`;
+    expect(await takeover(epoch, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
+
+    const expired = await ticketFor(ada);
+    await sql`UPDATE auth.source_change_tickets SET expires_at = now() - interval '1 second'`;
+    expect(await takeover(expired, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
+
+    const replaced = await ticketFor(ada);
+    const newer = await ticketFor(ada);
+    expect(await takeover(replaced, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
+
+    // A refused change rolls back as a whole: the ticket stays usable and the account stays in Core.
+    expect(await takeover(newer, person("e-ada", "ada.other"))).toMatchObject({ ok: false, error: { code: "account_conflict" } });
+    await sql`UPDATE auth.users SET admin = false WHERE id = ${administrator}::uuid`;
+    expect(await takeover(newer, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
+    expect(await state(ada)).toMatchObject({ source: "core", external_id: null });
+  });
+
+  test("only a recent administrator sign-in issues a ticket, and never for an administrator's or a directory account", async () => {
+    const ada = await coreAccount("ada");
+    const bob = await coreAccount("bob");
+    const stale = await createTestBrowserSignIn(administrator);
+    await sql`UPDATE auth.session_families SET issued_at = now() - interval '11 minutes' WHERE sid = ${stale.sid}::uuid`;
+    expect(await accountSourceTickets.issueForAdministrator({ signIn: stale, account: ada, source: "freeipa" })).toMatchObject({
+      ok: false,
+      error: { code: "reauthenticate" },
+    });
+    expect(
+      await accountSourceTickets.issueForAdministrator({ signIn: await createTestBrowserSignIn(bob), account: ada, source: "freeipa" }),
+    ).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
+    const admin = await createTestBrowserSignIn(administrator);
+    expect(await accountSourceTickets.issueForAdministrator({ signIn: admin, account: administrator, source: "freeipa" })).toMatchObject({
+      ok: false,
+      error: { code: "account_conflict" },
+    });
+    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    expect(await accountSourceTickets.issueForAdministrator({ signIn: admin, account: ada, source: "freeipa" })).toMatchObject({
+      ok: false,
+      error: { code: "account_source_not_owner" },
+    });
+  });
+
+  test("a person's ticket for their own request moves only them; a dropped ticket ends", async () => {
+    const ada = await coreAccount("ada");
+    const signIn = await createTestBrowserSignIn(ada);
+    const dropped = await accountSource.ticketForRequest(signIn, { request: "r-1" });
+    if (!dropped.ok) throw new Error("ticket refused");
+    expect(await accountSource.dropTicket({ ticket: dropped.data.ticket })).toEqual({ ok: true, data: { dropped: true } });
+    expect(await takeover(dropped.data.ticket, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "ticket_invalid" } });
+
+    const issued = await accountSource.ticketForRequest(signIn, { request: "r-2" });
+    if (!issued.ok) throw new Error("ticket refused");
+    expect(await sql<{ request: string; expires_at: null }[]>`SELECT request, expires_at FROM auth.source_change_tickets`).toEqual([
+      { request: "r-2", expires_at: null },
+    ]);
+    expect(await takeover(issued.data.ticket, person("e-ada", "ada"))).toMatchObject({ ok: true });
+    expect(
+      await sql<{ request: string }[]>`SELECT metadata->>'request' AS request FROM audit.events WHERE action = 'accounts.source.changed'`,
+    ).toEqual([{ request: "r-2" }]);
+  });
+
+  test("returning an account makes it a Core account with Core's expiry, outside the source's groups, signed out", async () => {
+    const ada = await coreAccount("ada");
+    const local = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.groups (cn, name, source) VALUES ('local:club', 'club', 'core') RETURNING id`;
+    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${ada}::uuid, ${local[0]!.id}::uuid)`;
+    await directoryGroup("g-staff", "staff");
+    expect(await takeover(await ticketFor(ada), person("e-ada", "ada", { locked: true }), ["g-staff"])).toMatchObject({ ok: true });
+    await createTestBrowserSignIn(ada);
+
+    expect(
+      await accountSource.changeSource({ direction: "return", externalId: "e-ada", profile: "guest", reason: "out_of_scope" }),
+    ).toEqual({ ok: true, data: { accountId: ada } });
+    const after = await state(ada);
+    expect(after).toMatchObject({ source: "core", external_id: null, profile: "guest", status: "active" });
+    expect(after?.account_expires).not.toBeNull();
+    expect(await liveSessions(ada)).toBe(0);
+    expect(
+      (
+        await sql<{ cn: string }[]>`SELECT g.cn FROM auth.user_groups_v2 ug JOIN auth.groups g ON g.id = ug.group_id
+          WHERE ug.user_id = ${ada}::uuid`
+      ).map((row) => row.cn),
+    ).toEqual(["local:club"]);
+    expect(await sql`SELECT 1 FROM auth.user_ipa_data WHERE user_id = ${ada}::uuid`).toHaveLength(0);
+    expect(
+      await accountSource.changeSource({ direction: "return", externalId: "e-ada", profile: "guest", reason: "administrator" }),
+    ).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+
+  test("a source that does not own its accounts changes none", async () => {
+    const ada = await coreAccount("ada");
+    const ticket = await ticketFor(ada);
+    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    expect(await takeover(ticket, person("e-ada", "ada"))).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
+    expect(
+      await accountSource.changeSource({ direction: "return", externalId: "e-ada", profile: "guest", reason: "administrator" }),
+    ).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
+    expect(await state(ada)).toMatchObject({ source: "core" });
+  });
+});

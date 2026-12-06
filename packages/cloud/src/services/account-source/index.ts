@@ -1,26 +1,33 @@
 import { fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import type { z } from "zod";
 import { getProcessApplicationId, getProcessPlatformPermissions } from "../../_internal/process-identity";
 import {
   type AccountSourceError,
   ReserveHandleInputSchema,
   SourceAccountRefSchema,
+  type SourceChangeInput,
+  SourceChangeInputSchema,
   type SourceRemoveInput,
   SourceRemoveInputSchema,
+  SourceRequestTicketInputSchema,
   type SourceStatus,
   SourceSyncInputSchema,
   type SourceSyncResult,
+  SourceTicketRefSchema,
   SourceUpsertInputSchema,
 } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { listUsableAdmins, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
+import { adminSql, emergencyIdentitySql, ordinaryAccountIdentity } from "../accounts/identity";
 import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
+import { resolveDefaultLocalAccountExpiry } from "../accounts/switching";
 import { audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 import { session } from "../session";
+import { LASTING_ACCESS_SIGN_IN_SECONDS, requireRecentWebSession } from "../session/recent";
 import { applySourceSnapshot, SourceWriteRefused } from "./apply";
 
 const log = logger("accounts:source");
@@ -135,6 +142,160 @@ const accountOf = async (tx: SQL, source: string, externalId: string) => {
     SELECT id, uid, mail, display_name, profile FROM auth.users WHERE source = ${source} AND external_id = ${externalId} FOR UPDATE`;
   if (!row) throw new SourceWriteRefused("not_found", "No account of this source has that external ID.", 404);
   return row;
+};
+
+/** An administrator's ticket is for the takeover they just confirmed. */
+const ADMINISTRATOR_TICKET_SECONDS = 15 * 60;
+
+/** Moving an account into a source is a change of sign-in: it needs a browser sign-in from the last ten minutes. */
+const rejectSignIn = (code: "REAUTHENTICATE" | "FORBIDDEN"): never => {
+  if (code === "REAUTHENTICATE") throw new SourceWriteRefused("reauthenticate", "Sign in again to confirm it is you.", 403);
+  throw new SourceWriteRefused("ticket_invalid", "This account cannot confirm a change of its source.", 403);
+};
+
+/** A web session of the person: the session family `sid` of the account `userId`. */
+export type SourceTicketSignIn = { userId: string; sid: string };
+
+/** One open ticket per account and source: a newer one replaces it. Only a Core account that is no administrator moves. */
+const issueTicket = async (tx: SQL, ticket: { account: string; source: string; issuedBy: string | null; request: string | null }) => {
+  const [account] = await tx<{ source: string; auth_epoch: string; admin: boolean }[]>`
+    SELECT source, auth_epoch::text, ${adminSql("u")} OR ${emergencyIdentitySql("u")} AS admin
+    FROM auth.users u WHERE id = ${ticket.account}::uuid`;
+  if (!account || account.source !== "core")
+    throw new SourceWriteRefused("ticket_invalid", "Only a Core account can move into an account source.", 409);
+  if (account.admin)
+    throw new SourceWriteRefused("account_conflict", "Remove administrator authority before the account changes its source.", 409);
+  const [owned] = await tx`SELECT 1 FROM auth.sources WHERE id = ${ticket.source} AND app_owned`;
+  if (!owned) throw new SourceWriteRefused("account_source_not_owner", "No application owns this account source in Core.", 403);
+  const [row] = await tx<{ id: string }[]>`INSERT INTO auth.source_change_tickets
+      (account_id, source, auth_epoch, issued_by, request, expires_at)
+    VALUES (${ticket.account}::uuid, ${ticket.source}, ${account.auth_epoch}::bigint, ${ticket.issuedBy}::uuid, ${ticket.request},
+      CASE WHEN ${ticket.issuedBy}::uuid IS NULL THEN NULL ELSE now() + ${ADMINISTRATOR_TICKET_SECONDS} * interval '1 second' END)
+    ON CONFLICT (account_id, source) DO UPDATE SET id = gen_random_uuid(), auth_epoch = EXCLUDED.auth_epoch,
+      issued_by = EXCLUDED.issued_by, request = EXCLUDED.request, expires_at = EXCLUDED.expires_at, created_at = now()
+    RETURNING id`;
+  return row!.id;
+};
+
+/**
+ * Core's own side of a takeover. Core's confirmation page calls this for an administrator who allowed moving one Core
+ * account into `source`; the ticket goes back to the source application, which uses it once with `changeSource`.
+ */
+export const accountSourceTickets = {
+  issueForAdministrator: (params: {
+    signIn: SourceTicketSignIn;
+    account: string;
+    source: string;
+  }): Promise<Result<{ ticket: string }, AccountSourceError>> =>
+    run(() =>
+      sql.begin(async (tx) => {
+        await requireRecentWebSession(tx, params.signIn, LASTING_ACCESS_SIGN_IN_SECONDS, rejectSignIn);
+        const [administrator] = await tx`SELECT 1 FROM auth.users u WHERE id = ${params.signIn.userId}::uuid AND ${adminSql("u")}`;
+        if (!administrator) throw new SourceWriteRefused("ticket_invalid", "Only an administrator confirms this change.", 403);
+        const ticket = await issueTicket(tx, {
+          account: params.account,
+          source: params.source,
+          issuedBy: params.signIn.userId,
+          request: null,
+        });
+        await audit.record(
+          {
+            action: "accounts.source.ticket_issued",
+            outcome: "allowed",
+            actor: { userId: params.signIn.userId },
+            target: { type: "account", id: params.account },
+            metadata: { source: params.source, kind: "administrator" },
+          },
+          tx,
+        );
+        return { ticket };
+      }),
+    ),
+};
+
+/** Takes over a Core account: the ticket is used once, in the transaction of the change, after every binding is checked again. */
+const takeOver = async (tx: TransactionSQL, source: string, change: Extract<SourceChangeInput, { direction: "takeover" }>) => {
+  await ownSource(tx, source);
+  const [ticket] = await tx<{ account_id: string; auth_epoch: string; issued_by: string | null; request: string | null }[]>`
+    DELETE FROM auth.source_change_tickets WHERE id = ${change.ticket}::uuid AND source = ${source}
+      AND (expires_at IS NULL OR expires_at > now())
+    RETURNING account_id, auth_epoch::text, issued_by, request`;
+  if (!ticket) throw new SourceWriteRefused("ticket_invalid", "The ticket is unknown, used, or expired.", 403);
+  const [account] = await tx<{ id: string; uid: string; source: string; auth_epoch: string; admin: boolean }[]>`
+    SELECT id, uid, source, auth_epoch::text, ${adminSql("u")} OR ${emergencyIdentitySql("u")} AS admin
+    FROM auth.users u WHERE id = ${ticket.account_id}::uuid FOR NO KEY UPDATE`;
+  // Signing out everywhere, a lock or a new password changes the epoch and ends the ticket.
+  if (!account || account.source !== "core" || account.auth_epoch !== ticket.auth_epoch)
+    throw new SourceWriteRefused("ticket_invalid", "The account changed since the ticket was issued.", 403);
+  if (account.admin)
+    throw new SourceWriteRefused("account_conflict", "Remove administrator authority before the account changes its source.", 409);
+  if (ticket.issued_by) {
+    const [administrator] = await tx`SELECT 1 FROM auth.users u WHERE id = ${ticket.issued_by}::uuid AND ${adminSql("u")}`;
+    if (!administrator) throw new SourceWriteRefused("ticket_invalid", "The administrator who confirmed the change no longer is one.", 403);
+  }
+  if (account.uid !== change.account.handle)
+    throw new SourceWriteRefused("account_conflict", "The directory entry must use the account's own username.", 409);
+  // The source change clears the external ID, status and administrator fields; the snapshot then binds the entry.
+  await tx`UPDATE auth.users SET source = ${source}, emergency_admin = false, source_observed_at = '-infinity'
+    WHERE id = ${account.id}::uuid`;
+  await tx`DELETE FROM auth.handle_reservations WHERE account_id = ${account.id}::uuid`;
+  const applied = await applySourceSnapshot(tx, {
+    source,
+    observedAt: change.observedAt,
+    final: false,
+    accounts: [change.account],
+    groups: [],
+    memberships: change.groups ? [...new Set(change.groups)].map((group) => ({ group, account: change.account.externalId })) : null,
+  });
+  const conflict = applied.result.conflicts[0];
+  if (conflict) throw new SourceWriteRefused("account_conflict", `Core could not take over the account: ${conflict.code}.`, 409);
+  await session.revokeAllForUserInTransaction(tx, account.id);
+  await audit.record(
+    {
+      action: "accounts.source.changed",
+      outcome: "allowed",
+      actor: ticket.issued_by ? { userId: ticket.issued_by } : { userId: account.id },
+      target: { type: "account", id: account.id },
+      metadata: { from: "core", to: source, ticket: ticket.issued_by ? "administrator" : "request", request: ticket.request },
+    },
+    tx,
+  );
+  return { accountId: account.id, adminReports: applied.adminReports };
+};
+
+/** Returns an account of the source to Core; the source decides when, so no ticket is needed. */
+const giveBack = async (
+  tx: TransactionSQL,
+  source: string,
+  change: Extract<SourceChangeInput, { direction: "return" }>,
+  accountExpires: Date | null,
+) => {
+  await ownSource(tx, source);
+  const account = await accountOf(tx, source, change.externalId);
+  // The source change clears the external ID, status and administrator fields; Core's local expiry applies.
+  await tx`UPDATE auth.users SET ${ordinaryAccountIdentity({ source: "core", profile: change.profile })},
+      account_expires = ${accountExpires}::timestamptz, source_observed_at = '-infinity'
+    WHERE id = ${account.id}::uuid`;
+  // Relations in the source's groups end; the account's Core groups stay.
+  await tx`DELETE FROM auth.user_groups_v2 WHERE user_id = ${account.id}::uuid
+    AND group_id IN (SELECT id FROM auth.groups WHERE source = ${source})`;
+  await tx`DELETE FROM auth.group_manager_users_v2 WHERE user_id = ${account.id}::uuid
+    AND group_id IN (SELECT id FROM auth.groups WHERE source = ${source})`;
+  if (source === "freeipa") {
+    await tx`DELETE FROM auth.ipa_user_effective_groups WHERE user_id = ${account.id}::uuid AND group_name <> 'cloud:admin'`;
+    await tx`DELETE FROM auth.user_ipa_data WHERE user_id = ${account.id}::uuid`;
+  }
+  await session.revokeAllForUserInTransaction(tx, account.id);
+  await audit.record(
+    {
+      action: "accounts.source.changed",
+      outcome: "allowed",
+      target: { type: "account", id: account.id },
+      metadata: { from: source, to: "core", reason: change.reason, profile: change.profile },
+    },
+    tx,
+  );
+  return account.id;
 };
 
 /**
@@ -286,6 +447,60 @@ export const accountSource = {
       });
       const protectedAdmins = await finishAdmins(source, applied.adminReports, before);
       return { ...applied.result, protectedAdmins };
+    }),
+
+  /**
+   * Moves one account between Core and this source and signs it out everywhere in the same transaction.
+   * `takeover` uses Core's ticket once; `return` makes an account of this source a Core account again.
+   */
+  changeSource: (input: unknown): Promise<Result<{ accountId: string }, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const change = parse(SourceChangeInputSchema, input);
+      const before = await listUsableAdmins(sql);
+      if (change.direction === "return") {
+        const accountExpires = await resolveDefaultLocalAccountExpiry(change.profile);
+        const accountId = await sql.begin((tx) => giveBack(tx, source, change, accountExpires));
+        await finishAdmins(source, null, before);
+        return { accountId };
+      }
+      const taken = await sql.begin((tx) => takeOver(tx, source, change));
+      await finishAdmins(source, taken.adminReports, before);
+      return { accountId: taken.accountId };
+    }),
+
+  /**
+   * A ticket for the signed-in person's own request to move into this source; it lasts until it is used, dropped or
+   * the person's sign-in epoch changes. Needs a browser sign-in from the last ten minutes, else `reauthenticate`.
+   */
+  ticketForRequest: (signIn: SourceTicketSignIn, input: unknown): Promise<Result<{ ticket: string }, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const { request } = parse(SourceRequestTicketInputSchema, input);
+      return sql.begin(async (tx) => {
+        await requireRecentWebSession(tx, signIn, LASTING_ACCESS_SIGN_IN_SECONDS, rejectSignIn);
+        const ticket = await issueTicket(tx, { account: signIn.userId, source, issuedBy: null, request });
+        await audit.record(
+          {
+            action: "accounts.source.ticket_issued",
+            outcome: "allowed",
+            actor: { userId: signIn.userId },
+            target: { type: "account", id: signIn.userId },
+            metadata: { source, kind: "request", request },
+          },
+          tx,
+        );
+        return { ticket };
+      });
+    }),
+
+  /** Drops an unused ticket of this source, for example when the person withdraws the request. */
+  dropTicket: (input: unknown): Promise<Result<{ dropped: true }, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const { ticket } = parse(SourceTicketRefSchema, input);
+      await sql`DELETE FROM auth.source_change_tickets WHERE id = ${ticket}::uuid AND source = ${source}`;
+      return { dropped: true as const };
     }),
 
   /** Signs the account out everywhere: sessions, tokens, phones and paired devices. */
