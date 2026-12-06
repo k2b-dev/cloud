@@ -5,9 +5,11 @@ import { app } from "./config";
 import { invoicesSchema, sampleLines } from "./engine/engine.test-fixture";
 import { applySchema } from "./engine/schema-change";
 import { grantBaseAccess, revokeBaseAccess } from "./v2/access";
-import { createBase, deleteBase, getTrashedBase, openEngine, purgeBase } from "./v2/bases";
+import { createBase, openEngine } from "./v2/bases";
 import { deliverChanges } from "./v2/changes";
-import { createRecord, getRecord, recordHistory, updateRecord } from "./v2/records";
+import { readFile } from "./v2/files";
+import { PlatformHost } from "./v2/platform-store";
+import { createRecord, getRecord, nextRecordNumber, recordHistory, updateRecord } from "./v2/records";
 
 /** App-owned data and real services; the explicit Core acceptance supplies the sandbox and HTTP transport. */
 export const provider = acceptanceProvider("grids", gridsCapabilities);
@@ -21,12 +23,9 @@ export async function createScenario(userId: string) {
   if (!base.ok) throw new Error(base.error.message);
   const baseId = base.data.id;
   const cleanup = async () => {
-    const deleted = await deleteBase(baseId, caller);
-    if (!deleted.ok) throw new Error(deleted.error.message);
-    const trash = await getTrashedBase(baseId, caller);
-    if (!trash.ok) throw new Error(trash.error.message);
-    const purged = await purgeBase(baseId, { deletionId: trash.data.deletion.deletionId }, caller);
-    if (!purged.ok) throw new Error(purged.error.message);
+    // The disposable test database owns directory rows; remove its rsql objects directly.
+    // Production purge correctly requires live hold/retention providers absent from this probe.
+    await new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes"))).remove(baseId);
   };
   try {
     const opened = await openEngine(baseId);
@@ -77,6 +76,26 @@ export async function createScenario(userId: string) {
         if (!found.ok) throw new Error(found.error.message);
         return found.data;
       },
+      async file(record: string, field: string) {
+        const found = await readFile(baseId, { table: "invoice", record, field }, caller);
+        if (!found.ok) throw new Error(found.error.message);
+        return { type: found.data.type, text: await new Response(found.data.stream()).text() };
+      },
+      async nextNumber() {
+        const found = await nextRecordNumber(baseId, "invoice", caller);
+        if (!found.ok) throw new Error(found.error.message);
+        return found.data.number;
+      },
+      async finalize(record: string, revision: number, expectNumber: string) {
+        const result = await updateRecord(
+          baseId,
+          "invoice",
+          record,
+          { revision, values: {}, options: { finalize: true, expectNumber } },
+          caller,
+        );
+        return result.ok ? { code: "OK", record: result.data.record } : { code: result.error.code, record: null };
+      },
       async update(record: string, revision: number, values: Record<string, unknown>) {
         const changed = await updateRecord(baseId, "invoice", record, { revision, values }, caller);
         if (!changed.ok) throw new Error(changed.error.message);
@@ -106,8 +125,7 @@ export async function createScenario(userId: string) {
 }
 
 /** These sources are checked, bundled and executed by the production runner, never imported by the host. */
-export const vatProject = {
-  "code.ts": String.raw`import { app, owner } from "@sdk";
+const calculations = String.raw`import { app, owner, core, pdf, CodeError } from "@sdk";
 import { money } from "@k2b/stdlib";
 import { einvoice } from "@k2b/stdlib/finance";
 
@@ -136,10 +154,55 @@ async function compute(recordId: string) {
   await owner.v2.record.update({ table: "invoice", record: recordId, revision: integer(record.revision), values: { vat_total: vat, gross_total: gross }, idempotencyKey: "vat:" + recordId + ":" + record.revision });
   return "written";
 }
+`;
+export const vatProject = {
+  "code.ts":
+    calculations +
+    String.raw`
 app.on("grids.v2_record.saved", async event => {
   if (event.data.table === "invoice") await compute(String(event.data.record));
 });
 app.get("/invoices/:record", async c => c.json(await owner.v2.record.read({ table: "invoice", record: c.req.param("record") })));
+export default app;
+`,
+};
+
+export const invoiceProject = {
+  "code.ts":
+    calculations +
+    String.raw`
+app.post("/invoices/:record", async c => {
+  const recordId = c.req.param("record");
+  try {
+    await compute(recordId);
+    const { data: { record } } = await owner.v2.record.read({ table: "invoice", record: recordId });
+    const { data: { number } } = await owner.v2.record.nextNumber({ table: "invoice" });
+    const lines = record.lines;
+    if (!Array.isArray(lines)) throw new Error("Expected invoice lines");
+    const xml = einvoice.serialize({
+      kind: "invoice", number, invoiceDate: "2026-11-30", dueDate: "2026-12-14", currency: "EUR",
+      seller: { name: "Example Seller GmbH", vatId: "DE123456789", address: { line1: "Hauptstrasse 1", city: "Ulm", postalCode: "89073", countryCode: "DE" } },
+      buyer: { name: "Mia Lindqvist", vatId: "DE987654321", address: { line1: "Am Markt 2", city: "Berlin", postalCode: "10115", countryCode: "DE" } },
+      buyerReference: "ACCEPTANCE", payment: { iban: "DE89370400440532013000", accountName: "Example Seller GmbH" },
+      lines: lines.map((line, i) => {
+        if (!line || typeof line !== "object" || typeof line.description !== "string") throw new Error("Invalid invoice line");
+        return { id: String(i + 1), name: line.description, quantity: decimal(line.qty, 3), unitPrice: decimal(line.unit_price, 4), taxRate: decimal(line.vat_rate, 2), unitCode: "C62" as const };
+      }),
+    }, { format: "zugferd-2.5-en16931" });
+    if (!xml.ok) throw new Error(xml.error.message);
+    const pdfFile = await pdf.render({ name: "invoice.pdf", html: "<!doctype html><html><body><h1>" + number + "</h1><p>257.87 EUR</p></body></html>" });
+    const xmlFile = await core.file.text.fromText.v1({ name: "invoice.xml", mediaType: "application/xml", text: xml.data.xml });
+    const pdfReceipt = await owner.v2.file.upload({ table: "invoice", field: "pdf", file: pdfFile, idempotencyKey: "pdf:" + recordId });
+    const xmlReceipt = await owner.v2.file.upload({ table: "invoice", field: "einvoice", file: xmlFile, idempotencyKey: "xml:" + recordId });
+    if (!pdfReceipt.file || !xmlReceipt.file) throw new Error("Missing uploaded file");
+    const result = await owner.v2.record.update({ table: "invoice", record: recordId, revision: integer(record.revision),
+      values: { pdf: pdfReceipt.file.ref, einvoice: xmlReceipt.file.ref }, idempotencyKey: "files:" + recordId + ":" + record.revision });
+    return c.json(result);
+  } catch (error) {
+    if (error instanceof CodeError) return c.json({ code: error.code }, error.status === 409 ? 409 : 403);
+    throw error;
+  }
+});
 export default app;
 `,
 };

@@ -27,10 +27,12 @@ import {
   AcceptanceProviderSchema,
   acceptanceCoreCapabilityRoutes,
   acceptanceProvider,
+  startAcceptanceAppWorkload,
   startAppEventDelivery,
 } from "../../../scripts/fixtures/code-acceptance-provider";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../scripts/fixtures/platform";
 import { connectTestNats, requireInfraUrl, suiteFor, testSyncNamespace, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { createIdentityInvocationRoutes } from "../src/api/identity-invocation";
 import { aiCapabilities } from "../src/capabilities";
 import type { CodeContext } from "../src/code/access";
 import { activateCodeVersion, processCodeActivation, readCodeActivation } from "../src/code/activation";
@@ -49,7 +51,7 @@ import { app as coreApp } from "../src/config";
 // It is not part of the infrastructure-only Core integration suite.
 if (Bun.argv.includes("--help")) {
   console.log(
-    "Usage: bun test ./test/grids-code-runtime.acceptance.ts\nRun from packages/core with CLOUD_TEST_DATABASE_URL, CLOUD_TEST_NATS_SERVERS, CLOUD_TEST_VALKEY_URL and CLOUD_TEST_RSQL_URL. Requires Docker and cloud-code-runner AppArmor in enforce mode.",
+    "Usage: bun test ./test/grids-code-runtime.acceptance.ts\nRun from packages/core with CLOUD_TEST_DATABASE_URL, CLOUD_TEST_NATS_SERVERS, CLOUD_TEST_VALKEY_URL, CLOUD_TEST_RSQL_URL and CLOUD_TEST_GOTENBERG_URL. Requires Docker and cloud-code-runner AppArmor in enforce mode.",
   );
   process.exit(0);
 }
@@ -66,6 +68,12 @@ const ScenarioSchema = z.object({
   read: z.function({ input: [z.string()], output: z.promise(Row) }),
   update: z.function({ input: [z.string(), z.number(), Row], output: z.promise(Row) }),
   history: z.function({ input: [z.string()], output: z.promise(z.object({ entries: z.array(Row), next: z.number().nullable() })) }),
+  file: z.function({ input: [z.string(), z.string()], output: z.promise(z.object({ type: z.string(), text: z.string() })) }),
+  nextNumber: z.function({ input: [], output: z.promise(z.string()) }),
+  finalize: z.function({
+    input: [z.string(), z.number(), z.string()],
+    output: z.promise(z.object({ code: z.string(), record: Row.nullable() })),
+  }),
   grant: z.function({ input: [z.uuid()], output: z.promise(z.uuid()) }),
   revoke: z.function({ input: [z.uuid()], output: z.promise(z.void()) }),
   deliver: z.function({ input: [], output: z.promise(z.number()) }),
@@ -85,6 +93,7 @@ const GridsFixtureSchema = z.object({
   meta: MetaSchema,
   createScenario: z.function({ input: [z.uuid()], output: z.promise(ScenarioSchema) }),
   vatProject: z.record(z.string(), z.string()),
+  invoiceProject: z.record(z.string(), z.string()),
 });
 
 async function publishProvider(
@@ -126,7 +135,7 @@ suiteFor(
   "rsql",
   "gotenberg",
 )("Grids invoice Code in the production sandbox", () => {
-  test("calculates VAT from real saved events, ends its own event chain and respects pause and grants", async () => {
+  test("prepares invoice files and VAT, respects pause and grants, and leaves finalisation to a person", async () => {
     let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
     let connection: Awaited<ReturnType<typeof connectTestNats>> | undefined;
     let sync: ReturnType<typeof createSync> | undefined;
@@ -206,7 +215,7 @@ suiteFor(
           },
         },
         locale: "en",
-        signal: AbortSignal.timeout(90_000),
+        signal: AbortSignal.timeout(180_000),
       };
       scenario = await grids.createScenario(user.id);
       const key = APP_KEY_FIXTURES[0];
@@ -228,6 +237,7 @@ suiteFor(
       });
       router.route("/", createCodeRunnerRoutes({ token }));
       router.route("/", createCodeBridgeRoutes({ token }));
+      router.route("/api/_internal/identity/v1", createIdentityInvocationRoutes());
       router.get(CLOUD_INVOCATION_JWKS_PATH, async (c) => c.json(await listIdentityJwks("invocation")));
       router.route("/api", acceptanceCoreCapabilityRoutes());
       router.all("*", (c) => coreProvider.fetch(c.req.raw));
@@ -237,6 +247,7 @@ suiteFor(
       invalidateIdentityRuntimeConfig();
       await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
       await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN);
+      stops.push(await startAcceptanceAppWorkload("core"));
       expect((await router.request(`http://core.test${RUNNER_PATHS.config}`, { method: "POST", body: "{}" })).status).toBe(401);
       container = await docker(
         "run",
@@ -310,16 +321,16 @@ suiteFor(
         });
         baseVersionId = submission.submission.version.id;
       };
-      const page = async () => {
+      const page = async (method: "GET" | "POST" = "GET") => {
         const version = await codeRequestVersion(codeId);
         return requestCodeRoute({
           codeId,
           versionId: version.versionId,
-          entrypoint: "route:GET:/invoices/:record",
+          entrypoint: `route:${method}:/invoices/:record`,
           signal: AbortSignal.timeout(30_000),
           request: {
             codeId,
-            method: "GET",
+            method,
             path: `/invoices/${scenario!.recordId}`,
             query: "",
             params: { record: scenario!.recordId },
@@ -397,18 +408,83 @@ suiteFor(
       expect(await page()).toMatchObject({ kind: "json", status: 200 });
       expect(await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND trigger='event'`).toHaveLength(2);
       phase = "grant revocation";
+      const revokedSnapshot = await scenario.read(scenario.recordId);
+      const revokedHistory = await scenario.history(scenario.recordId);
       await scenario.revoke(grantId);
       await expect(page()).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
       // Resume checks the event place afresh and cannot recreate the revoked share.
       await expect(setCodePaused(codeId, false, context)).rejects.toThrow();
+      expect(await scenario.read(scenario.recordId)).toEqual(revokedSnapshot);
+      expect(await scenario.history(scenario.recordId)).toEqual(revokedHistory);
+      phase = "prepare invoice PDF and XML through Code";
+      const invoiceGrant = await scenario.grant(code.serviceAccountId);
+      await activate(grids.invoiceProject);
+      const prepared = await page("POST");
+      expect(prepared).toMatchObject({ kind: "json", status: 200 });
+      const draft = await scenario.read(scenario.recordId);
+      expect(draft).toMatchObject({ state: "draft", vat_total: 4055, gross_total: 25787 });
+      expect(draft.pdf).toMatch(/^file:[a-f0-9]{64}:invoice\.pdf$/);
+      expect(draft.einvoice).toMatch(/^file:[a-f0-9]{64}:invoice\.xml$/);
+      const storedPdf = await scenario.file(scenario.recordId, "pdf");
+      expect(storedPdf.type).toBe("application/pdf");
+      expect(storedPdf.text.startsWith("%PDF-")).toBe(true);
+      const storedXml = await scenario.file(scenario.recordId, "einvoice");
+      expect(storedXml.type).toBe("application/xml");
+      expect(storedXml.text).toContain("CrossIndustryInvoice");
+      expect(storedXml.text).toContain(await scenario.nextNumber());
+      phase = "revoked invoice preparation cannot write";
+      const refusalHistory = await scenario.history(scenario.recordId);
+      await scenario.revoke(invoiceGrant);
+      expect(await page("POST")).toMatchObject({ kind: "json", status: 403, body: JSON.stringify({ code: "not_found" }) });
+      expect(await scenario.read(scenario.recordId)).toEqual(draft);
+      expect(await scenario.history(scenario.recordId)).toEqual(refusalHistory);
+      phase = "asking finalisation is refused without writes";
+      const historyBefore = await scenario.history(scenario.recordId);
+      const versionsBefore = await sql`SELECT id FROM code.versions WHERE code_id=${codeId}`;
+      const activeBefore = await findCode(codeId);
+      await expect(
+        codeAuthoringServices.submit(
+          {
+            codeId,
+            entry: "code.ts",
+            baseVersionId,
+            files: {
+              "code.ts": `import { app, owner } from "@sdk"; app.post("/invoices/:record", async c => c.json(await owner.v2.record.finalize({ table: "invoice", record: c.req.param("record"), revision: 0, idempotencyKey: "forbidden" }))); export default app;`,
+            },
+          },
+          context,
+        ),
+      ).rejects.toMatchObject({ code: "code_unattended_forbidden" });
+      expect(await sql`SELECT id FROM code.versions WHERE code_id=${codeId}`).toEqual(versionsBefore);
+      expect(await findCode(codeId)).toEqual(activeBefore);
+      expect(await scenario.read(scenario.recordId)).toEqual(draft);
+      expect(await scenario.history(scenario.recordId)).toEqual(historyBefore);
+      phase = "person finalises with number_changed protection";
+      const number = await scenario.nextNumber();
+      expect(await scenario.finalize(scenario.recordId, z.number().parse(draft.revision), "RE-STALE")).toMatchObject({
+        code: "NUMBER_CHANGED",
+        record: null,
+      });
+      expect(await scenario.read(scenario.recordId)).toEqual(draft);
+      expect(await scenario.history(scenario.recordId)).toEqual(historyBefore);
+      expect(await scenario.nextNumber()).toBe(number);
+      expect(await scenario.finalize(scenario.recordId, z.number().parse(draft.revision), number)).toMatchObject({
+        code: "OK",
+        record: { state: "final", number, pdf: draft.pdf, einvoice: draft.einvoice },
+      });
       await docker("stop", "--time", "10", container);
       expect(await docker("inspect", "--format", "{{.State.ExitCode}}", container)).toBe("0");
       await docker("rm", container);
       container = undefined;
     } catch (error) {
-      console.error(`Native runner acceptance failed during ${phase}`);
+      console.error(`Native runner acceptance failed during ${phase}`, error);
       try {
-        if (database) console.error(await sql`SELECT kind,state,result FROM code.jobs`);
+        if (database)
+          console.error(JSON.stringify(await sql`SELECT kind,state,result->'result'->'diagnostics' AS diagnostics FROM code.jobs`));
+        if (database)
+          console.error(
+            JSON.stringify(await sql`SELECT call->>'capability' AS capability,state,result FROM code.calls WHERE state='failed'`),
+          );
       } catch {
         console.error("Could not read runner failure diagnostics");
       }

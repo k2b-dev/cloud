@@ -11,6 +11,8 @@ import {
 import { invokeCapabilityStream } from "../../packages/cloud/src/_internal/capability-streams";
 import { withCapabilityRequestTimeout } from "../../packages/cloud/src/_internal/capability-timeout";
 import { createCodeOwnerRoutes } from "../../packages/cloud/src/_internal/code-owner";
+import { appInstancePrefix, appInstanceRegistry } from "../../packages/cloud/src/_internal/registry";
+import { createAppWorkloadCredential } from "../../packages/cloud/src/_internal/workload-credential";
 import {
   CAPABILITY_MAX_REQUEST_BYTES,
   type CapabilityDefinitions,
@@ -20,6 +22,7 @@ import {
 } from "../../packages/cloud/src/contracts";
 import { bindAppEvents } from "../../packages/cloud/src/events/app-events";
 import { type AuthContext, auth, locale, requireInvocation, userFromActor } from "../../packages/cloud/src/server";
+import { issueAppWorkloadCredential } from "../../packages/cloud/src/services/identity/workload-runtime";
 
 /** Checked callable boundary for loading another app's fixture under its own tsconfig aliases. */
 export const AcceptanceProviderSchema = z.object({
@@ -33,6 +36,19 @@ export const AcceptanceProviderSchema = z.object({
   accessList: z.function({ input: [z.string()], output: z.promise(z.array(z.unknown())) }).optional(),
 });
 export type AcceptanceProvider = z.infer<typeof AcceptanceProviderSchema>;
+
+/** Enroll a real disposable instance and use Core's normal workload issuer. */
+export async function startAcceptanceAppWorkload(appId: string) {
+  const instanceId = crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+  const key = `${appInstancePrefix(appId)}${instanceId}`;
+  await appInstanceRegistry().upsert({ key, value: { appId, instanceId, hostname: "acceptance", startedAt: Date.now(), entries: {} } });
+  const runtime = createAppWorkloadCredential({ appId, instanceId, request: issueAppWorkloadCredential });
+  await runtime.start();
+  return async () => {
+    await runtime.stop();
+    await appInstanceRegistry().delete({ key });
+  };
+}
 
 /** Real compiled providers, callable in-process or over signed HTTP including binary transfer. */
 export function acceptanceProvider(appId: string, definitions: CapabilityDefinitions) {
