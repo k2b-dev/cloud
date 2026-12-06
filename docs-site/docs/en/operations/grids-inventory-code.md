@@ -1,0 +1,21 @@
+---
+title: Inventory template Code
+description: Enable borrower and return-desk pages with explicit Code access.
+---
+
+# Inventory template Code
+
+New inventory bases can install a checked, inactive Code project using the same
+owner-installation contract as invoice bases. Existing bases keep their stored
+source. No migration, automatic activation or extra grant is performed.
+
+Managers configure the two page audiences independently, grant the Code account
+Edit access, review the version and activate it. A revoked grant stops subsequent
+reads and writes. The borrower page uses the signed-in visitor's ID; return-desk
+access is separate. See [Inventory template](/en/docs/reference/grids-v2-templates#inventory-template)
+for the setup and archive contract.
+
+This release also adds bounded filters and reference titles to the public
+`grids.v2.records.list` capability. Regenerate a project's SDK before using these
+fields. The permission-aware record page service owns filtering, counting and
+pagination. No new environment variable or background worker is required.

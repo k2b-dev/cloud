@@ -146,8 +146,31 @@ The saved views are item tiles configured for photos, an item table and a loan
 calendar. Loan entries are named by their number; the item appears beneath it.
 The base gets an amber archive sign. Optional examples contain three
 items, two movements and three loans with fixed December 2026 dates, including
-one returned loan. Example photos and people are left empty. No borrower or
-counter Code page, automation or extra access grant is installed.
+one returned loan. Example photos and people are left empty.
+
+With or without examples, creation saves an inactive Code project with two pages:
+**My loans** lists only the visiting borrower's loans and lets them borrow an
+available item for themselves. **Return desk** shows open loans and records
+returns. Returns check the displayed revision; a changed loan must be reviewed
+again. Borrow and return requests use explicit idempotency keys, and an item
+cannot have two open loans. The pages preserve entered dates after a known
+rejection and explain how to recover. They use the installation locale.
+
+Set `borrowerGroupIds` and `deskGroupIds` separately in the Code source before
+activation. Both are empty initially and admit nobody. Grant the Code account
+**Edit** on the base, obtain the required approval and activate it through the
+existing **Automations** page. An audience group does not grant the Code access
+to the base. Source export/import and installation retry follow the same
+contract as the invoice template. This project has no background automation.
+
+The public `grids.v2.records.list` capability accepts the record page's bounded
+`filters` before counting and applying `offset`/`limit`: membership (`in`,
+including `null`), text (`contains`) and inclusive ranges (`min`/`max`). It keeps
+the existing limit of 50 rows, at most 20 filters and 200 membership values per
+filter. Its result includes `titles[field][recordId]` for references already
+resolved by the record page, alongside the existing people map. The inventory
+pages use these titles without per-row queries. These are additions to the
+Grids record capability contract; existing list inputs remain valid.
 
 ## Project planning template
 

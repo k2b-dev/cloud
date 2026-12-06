@@ -9,6 +9,7 @@ import { v2Paths } from "../frontend/v2/paths";
 import { gridsActionReview } from "../integrity-review";
 import { basePermission, listV2BaseManagers, managedV2Bases } from "./access";
 import { openBase } from "./bases";
+import { RecordFilterSchema } from "./record-filter";
 import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, recordPage, updateRecord } from "./records";
 
 /**
@@ -122,6 +123,11 @@ const LIST_MAX = 50;
 const V2RecordsListInputSchema = z
   .object({
     table: TableName,
+    filters: z
+      .array(RecordFilterSchema)
+      .max(20)
+      .optional()
+      .describe("Filter before counting and paging, using the same field filters as Grids record pages."),
     search: z.string().min(1).max(200).optional().describe("Search the table's searchable fields."),
     sort: z
       .object({
@@ -136,7 +142,13 @@ const V2RecordsListInputSchema = z
   })
   .strict();
 const V2RecordsListDataSchema = z
-  .object({ rows: z.array(Row), matching: z.number(), total: z.number(), people: z.record(z.string(), Person) })
+  .object({
+    rows: z.array(Row),
+    matching: z.number(),
+    total: z.number(),
+    people: z.record(z.string(), Person),
+    titles: z.record(z.string(), z.record(z.string(), z.string())),
+  })
   .strict();
 const V2RecordReadInputSchema = z.object({ table: TableName, record: RecordId }).strict();
 const V2RecordReadDataSchema = z.object({ record: Row, people: z.record(z.string(), Person) }).strict();
@@ -208,7 +220,7 @@ export const v2RecordQueries = {
       const { table, ...query } = input;
       const page = await recordPage(context.target?.id ?? "", table, query, callerOf(context));
       return answered(page, (data) => ({
-        data: { rows: data.rows, matching: data.matching, total: data.total, people: data.people },
+        data: { rows: data.rows, matching: data.matching, total: data.total, people: data.people, titles: data.titles },
         summary: `${data.rows.length}/${data.matching}`,
       }));
     },

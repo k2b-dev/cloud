@@ -1,10 +1,12 @@
 import { inventorySummary, inventoryTexts } from "./inventar-texts";
+import { inventoryReadme, inventorySource } from "./inventory-source";
 import type { BaseTemplate } from "./model";
 
 export function inventoryTemplate(locale: string): BaseTemplate {
   const t = inventoryTexts(locale);
   return {
     id: "inventar",
+    code: { entry: "code.ts", files: { "code.ts": inventorySource(locale), "README.md": inventoryReadme(locale) } },
     sign: inventorySummary(locale).sign,
     schema: {
       version: 1,
