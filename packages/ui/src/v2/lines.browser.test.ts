@@ -234,7 +234,7 @@ test("a list ends without a line; only a grid table keeps its clear end line, wh
   }
 });
 
-test("a bar that ends a pane's content draws no line; one with content after it keeps its line, a bar in a slot its slot's", async () => {
+test("a bar that ends a pane's content draws no line; one with content or a foot after it keeps its line, a bar in a slot its slot's", async () => {
   const page = await open({ app: "#0f766e" });
   try {
     const clear = `1px ${await resolved(page, "var(--k2-line)")}`;
@@ -256,6 +256,21 @@ test("a bar that ends a pane's content draws no line; one with content after it 
       scroll.append(unsaved);
       const beforeFloating = line(end).split(" ")[0];
       unsaved.remove();
+      // a pane's foot counts as what follows: the bar keeps its line between the content and the foot's buttons, and a
+      // section in its place does the same (one rule for both, maintainer review of #5790)
+      const foot = document.createElement("div");
+      foot.className = "k2-slot";
+      foot.dataset.slot = "foot";
+      scroll.append(foot);
+      const beforeFoot = line(end);
+      end.replaceWith(Object.assign(document.createElement("section"), { className: "k2-sec" }));
+      const section = foot.previousElementSibling!;
+      const sectionBeforeFoot = line(section);
+      foot.remove();
+      scroll.append(unsaved);
+      const sectionBeforeFloating = line(section).split(" ")[0];
+      unsaved.remove();
+      section.replaceWith(end);
       // content after it: the bar parts it from that content
       const after = document.createElement("section");
       after.className = "k2-sec";
@@ -276,11 +291,24 @@ test("a bar that ends a pane's content draws no line; one with content after it 
       const toolbarUnderHead = line(toolbar).split(" ")[0];
       headSlot.remove();
       const toolbarWithoutHead = line(toolbar);
-      return { atEnd, beforeFloating, beforeContent, toolbarUnderHead, toolbarWithoutHead, head };
+      return {
+        atEnd,
+        beforeFloating,
+        beforeFoot,
+        sectionBeforeFoot,
+        sectionBeforeFloating,
+        beforeContent,
+        toolbarUnderHead,
+        toolbarWithoutHead,
+        head,
+      };
     });
     expect(found).toEqual({
       atEnd: "0px",
       beforeFloating: "0px",
+      beforeFoot: clear,
+      sectionBeforeFoot: clear,
+      sectionBeforeFloating: "0px",
       beforeContent: clear,
       toolbarUnderHead: "0px",
       toolbarWithoutHead: clear,
@@ -288,6 +316,86 @@ test("a bar that ends a pane's content draws no line; one with content after it 
     });
   } finally {
     await page.close();
+  }
+});
+
+test("a foot for the phone only counts where it shows: hidden on a wide screen, the bar and the section before it end the pane", async () => {
+  for (const width of [1440, 390]) {
+    const page = await open({ app: "#0f766e", width });
+    try {
+      const clear = `1px ${await resolved(page, "var(--k2-line)")}`;
+      const found = await page.evaluate(() => {
+        const line = (element: Element) => {
+          const style = getComputedStyle(element);
+          return `${style.borderBottomWidth} ${style.borderBottomColor}`;
+        };
+        // the pane in sight: on the phone a split shows one pane at a time
+        const pane = [...document.querySelectorAll(".k2-pane")].find((each) => each.getClientRects().length > 0)!;
+        const scroll = pane.querySelector(":scope > .k2-scroll")!;
+        const bar = Object.assign(document.createElement("div"), { className: "k2-bar" });
+        // `Pane footPhoneOnly`: the foot is there on every width and shows only under 768 px
+        const foot = Object.assign(document.createElement("div"), { className: "k2-slot" });
+        foot.dataset.slot = "foot";
+        foot.dataset.phoneOnly = "";
+        scroll.append(bar, foot);
+        const shown = getComputedStyle(foot).display !== "none";
+        const barLine = line(bar);
+        const section = Object.assign(document.createElement("section"), { className: "k2-sec" });
+        bar.replaceWith(section);
+        return { shown, bar: barLine, section: line(section) };
+      });
+      const phone = width < 768;
+      expect({ width, ...found }).toEqual({
+        width,
+        shown: phone,
+        bar: phone ? clear : expect.stringMatching(/^0px /),
+        section: phone ? clear : expect.stringMatching(/^0px /),
+      });
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test("a short form directly in a pane's column keeps 12 px before each field: no hint sits on the next label", async () => {
+  for (const width of [1440, 390]) {
+    const page = await open({ width });
+    try {
+      const gaps = await page.evaluate(() => {
+        // the pane in sight: on the phone a split shows one pane at a time
+        const pane = [...document.querySelectorAll(".k2-pane")].find((each) => each.getClientRects().length > 0)!;
+        const scroll = pane.querySelector(":scope > .k2-scroll")!;
+        scroll.replaceChildren();
+        const field = (label: string) => {
+          const element = document.createElement("div");
+          element.className = "k2-field";
+          element.innerHTML = `<label class="k2-field-label">${label}</label><div class="k2-input"></div><span class="k2-field-message">Ein Hinweis unter dem Feld.</span>`;
+          return element;
+        };
+        const first = field("Titel");
+        const second = field("Inhalt");
+        const row = document.createElement("div");
+        row.className = "k2-frow";
+        row.append(field("Veröffentlichung"), field("Ablaufdatum"));
+        // a setting is a row of its own height and keeps it
+        const setting = field("Sprache");
+        setting.dataset.setting = "";
+        scroll.append(first, second, row, setting);
+        const box = (element: Element) => element.getBoundingClientRect();
+        const label = (element: Element) => box(element.querySelector(".k2-field-label")!);
+        const hint = (element: Element) => box(element.querySelector(".k2-field-message")!);
+        return {
+          width: window.innerWidth,
+          top: Math.round(label(first).top - box(scroll).top),
+          field: Math.round(label(second).top - hint(first).bottom),
+          row: Math.round(box(row).top - hint(second).bottom),
+          setting: getComputedStyle(setting).marginTop,
+        };
+      });
+      expect(gaps).toEqual({ width, top: 12, field: 12, row: 12, setting: "0px" });
+    } finally {
+      await page.close();
+    }
   }
 });
 

@@ -1,0 +1,15 @@
+FROM ghcr.io/k2b-dev/mirror/postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+
+ARG INSTALL_LIMIT_SECONDS=120
+
+# Match the extension version verified in the deployment requirements. Build
+# against this PostgreSQL's headers and musl rather than using glibc binaries.
+RUN timeout "${INSTALL_LIMIT_SECONDS}s" apk add --no-cache build-base curl \
+    && curl --fail --location --retry 3 --max-time 60 -o /opt/pg_textsearch.tar.gz https://github.com/timescale/pg_textsearch/releases/download/v1.5.1/pg_textsearch-1.5.1.tar.gz \
+    && echo '5b90a160c4aa9ab78c72ab41eb761146a601485bff5e271f05a44d3da7493d5b  /opt/pg_textsearch.tar.gz' | sha256sum -c - \
+    && mkdir /opt/pg_textsearch \
+    && tar -xzf /opt/pg_textsearch.tar.gz -C /opt/pg_textsearch --strip-components=1 \
+    && make -C /opt/pg_textsearch with_llvm=no \
+    && make -C /opt/pg_textsearch with_llvm=no install
+
+CMD ["postgres", "-c", "shared_preload_libraries=pg_textsearch"]

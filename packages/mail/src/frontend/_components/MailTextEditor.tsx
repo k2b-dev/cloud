@@ -6,7 +6,7 @@ import { createLiveDictationSource } from "@k2b/cloud/ai/browser";
 import { isolateYjsHistory } from "@k2b/editor/collab";
 import { Button, type Completion, useLocale } from "@k2b/ui";
 import { type TableHost, TextEditor, type TextEditorController, type TextEditorControls } from "@k2b/ui/text-editor";
-import { type Accessor, createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { Portal } from "solid-js/web";
 import { yCollab } from "y-codemirror.next";
 import * as Y from "yjs";
@@ -56,6 +56,8 @@ export default function MailTextEditor(props: {
   const [unknownAction, setUnknownAction] = createSignal<UnknownTableAction | null>(null);
   const [editor, setEditor] = createSignal<TextEditorController>();
   const [mode, setMode] = createSignal<"formatted" | "source">("formatted");
+  // The editor reads this from focus and animation callbacks, outside a Solid owner.
+  const readOnly = createMemo(() => !props.editable() && !props.paused?.());
   let controls: TextEditorControls | undefined;
   let applying = false;
   const requests = new Set<AbortController>();
@@ -244,7 +246,7 @@ export default function MailTextEditor(props: {
           onModeChange={(next) => {
             if (next !== "plain") setMode(next);
           }}
-          readOnly={!props.editable() && !props.paused?.()}
+          readOnly={readOnly()}
           locked={props.paused?.()}
           dictation={props.liveDictation ? { source: liveDictationSource } : undefined}
           maxLength={2_097_152}
