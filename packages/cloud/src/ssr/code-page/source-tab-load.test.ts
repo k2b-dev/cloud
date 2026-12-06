@@ -142,3 +142,77 @@ describe("Code tab data", () => {
     expect(compareRows([{ path: "b.ts", lines: [{ kind: "same" as const, text: "x" }] }])[0]!.lines).toEqual([{ kind: "same", text: "x" }]);
   });
 });
+
+describe("another version's files (`?version=`)", () => {
+  const three = SOURCE_TAB_VERSIONS[0]!.versionId;
+  const earlier: Record<string, string> = { "code.ts": "const drei = 3;\n".repeat(3), "alt.ts": "export {};" };
+  type Read = { capabilityId: string; input: { versionId?: string; content?: { path: string }; offset?: number } };
+  /** The tab's Core, and `code.version.read` for version 3 in chunks of `size`; any other version is unknown. */
+  const withVersions = (size = 16_384) => {
+    const tab = core();
+    const calls: Read[] = [];
+    const invoke: CodePageInvoke = async (invocation, schema) => {
+      calls.push({ capabilityId: invocation.capabilityId, input: invocation.input as Read["input"] });
+      if (invocation.capabilityId !== "code.version.read") return tab.invoke(invocation, schema);
+      const input = invocation.input as Read["input"];
+      if (input.versionId !== three) return { ok: false, error: { code: "NOT_FOUND", message: "Code version not found.", status: 404 } };
+      const path = input.content?.path;
+      return {
+        ok: true,
+        data: capabilityResultSchema(schema).parse({
+          data: {
+            version: { id: three, number: 3, files: Object.keys(earlier) },
+            content: path ? chunk(earlier[path]!, input.offset ?? 0, size) : null,
+            pages: null,
+          },
+        }),
+      };
+    };
+    return { invoke, calls };
+  };
+
+  test("reads the chosen version's files and the chosen file in bounded chunks, without the running version's source", async () => {
+    const { invoke, calls } = withVersions(10);
+    const view = await loadSourceTabView(invoke, "c_lea", { file: "code.ts", compare: null, version: three });
+    expect(view).toMatchObject({
+      state: "ready",
+      enabled: { id: SOURCE_TAB_ENABLED.id },
+      shown: { id: three, number: 3, files: ["code.ts", "alt.ts"] },
+      file: "code.ts",
+      compare: null,
+      lines: ["const drei = 3;", "const drei = 3;", "const drei = 3;", ""],
+    });
+    // The tab's first answer only names the version that is on: no path, past the end of its source.
+    expect(calls[0]).toMatchObject({ capabilityId: "code.source.tab", input: { sourceOffset: Number.MAX_SAFE_INTEGER } });
+    expect(calls[0]!.input).not.toHaveProperty("path");
+    expect(calls.slice(1).map((call) => [call.capabilityId, call.input.content?.path ?? null, call.input.offset ?? null])).toEqual([
+      ["code.version.read", null, null],
+      ["code.version.read", "code.ts", 0],
+      ["code.version.read", "code.ts", 10],
+      ["code.version.read", "code.ts", 20],
+      ["code.version.read", "code.ts", 30],
+      ["code.version.read", "code.ts", 40],
+    ]);
+  });
+
+  test("a file the chosen version lacks opens its first file; the version that is on is the plain view", async () => {
+    const { invoke } = withVersions();
+    const missing = await loadSourceTabView(invoke, "c_lea", { file: "seite.tsx", compare: null, version: three });
+    expect(missing.state === "ready" && missing.file).toBe("code.ts");
+    const running = await loadSourceTabView(invoke, "c_lea", { file: null, compare: null, version: SOURCE_TAB_ENABLED.id });
+    expect(running.state === "ready" && running.shown).toBeUndefined();
+    expect(running.state === "ready" && running.lines?.[0]).toBe(SOURCE_TAB_CODE[0]);
+  });
+
+  test("a comparison wins over a chosen version; an address whose version is gone opens the running version's code", async () => {
+    const { invoke } = withVersions();
+    const compared = await loadSourceTabView(invoke, "c_lea", { file: null, compare: three, version: three });
+    expect(compared.state === "ready" && [compared.compare, compared.shown]).toEqual([three, undefined]);
+    const gone = await loadSourceTabInitial(
+      invoke,
+      "c_lea",
+      new URL(`https://cloud.test/mail/m/code?tab=code&version=${NEWER}&file=code.ts`),
+    );
+    expect(gone.state === "ready" && [gone.shown, gone.file]).toEqual([undefined, "code.ts"]);
+  });
+});

@@ -410,7 +410,10 @@ submission receipts and `nextBefore`. `before` is an exclusive version number;
 `limit` defaults to 20 and accepts at most 50. Pages may stop earlier at the
 transport byte budget; follow `nextBefore` until null. Decision receipts survive pruning
 of transient platform approval requests. An undecided expired request has
-`status: "expired"`; submit again to request a new review.
+`status: "expired"`; submit again to request a new review. Each receipt also says
+when the version last ran: `active: { from, until }` from its latest switch-on until
+another version was switched on after it (`until` is null while it is the one switched
+on), or `active: null` when it was never switched on.
 
 `core.code.pause` at the Code target manually pauses its automations: schedules,
 events and manual automation runs cannot start or make further calls. Its pages
