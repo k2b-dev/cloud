@@ -106,10 +106,11 @@ dbTest("widgets and shortcuts of a renamed application follow it to its new ID o
       { id: "weather/current", key: "weather/current", size: "small" },
     ];
     const shortcuts = [shortcut, { id: "hosts", kind: "app", appId: "ipa-hosts" }];
+    // Shortcuts as plain JSON; the layout and the board as a JSON string inside jsonb, as earlier writes stored them.
     await sql`
       INSERT INTO dashboard.user_settings (user_id, hidden_widgets, shortcuts, widget_layout, board)
-      VALUES (${userId}, ARRAY['ipa-hosts/sync', 'quotes/quote']::text[], ${JSON.stringify(shortcuts)}::jsonb,
-        ${JSON.stringify(layout)}::jsonb, ${JSON.stringify(board)}::jsonb)
+      VALUES (${userId}, ARRAY['ipa-hosts/sync', 'quotes/quote']::text[], ${JSON.stringify(shortcuts)}::text::jsonb,
+        to_jsonb(${JSON.stringify(layout)}::text), to_jsonb(${JSON.stringify(board)}::text))
     `;
     await migrate();
     await migrate();
