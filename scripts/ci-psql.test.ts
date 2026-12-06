@@ -11,6 +11,10 @@ let calls = [];
 try { calls = readFileSync(process.env.FAKE_LOG, "utf8").trim().split("\\n").map(JSON.parse); } catch {}
 appendFileSync(process.env.FAKE_LOG, JSON.stringify(args) + "\\n");
 if (args.includes("--command=SELECT 1")) {
+  if (process.env.FAKE_TIMEOUT === "1") {
+    process.kill(Number(process.env.FAKE_LOOP_PID), "SIGTERM");
+    process.exit(2);
+  }
   const attempt = calls.filter(call => call.includes("--command=SELECT 1")).length + 1;
   if (attempt <= 2 || process.env.FAKE_PROBE_TIMEOUT === "1") {
     console.error("probe " + attempt + ": FATAL: database cloud_test does not exist");
@@ -28,7 +32,7 @@ const run = async (options: { timeout?: boolean; probeTimeout?: boolean; sqlExit
       writeFile(join(root, "docker"), docker, { mode: 0o755 }),
       writeFile(
         join(root, "timeout"),
-        '#!/usr/bin/env bash\n[[ "$1" == 60s ]] || exit 99\n[[ "$FAKE_TIMEOUT" == 1 ]] && exit 124\nshift\nexec "$@"\n',
+        '#!/usr/bin/env bash\n[[ "$1" == 60s ]] || exit 99\nshift\nexport FAKE_LOOP_PID=$BASHPID\nexec "$@"\n',
         { mode: 0o755 },
       ),
       writeFile(
@@ -93,11 +97,13 @@ test("waits for successful TCP queries against the exact database, then runs SQL
   expect(result.calls[3]?.slice(-2)).toEqual(["-c", "CREATE EXTENSION pg_textsearch"]);
 });
 
-test("reports a bounded readiness timeout without executing SQL", async () => {
+test("reports a bounded timeout before the first probe completes without executing SQL", async () => {
   const result = await run({ timeout: true });
   expect(result.code).toBe(1);
   expect(result.stderr).toContain("database cloud_test in postgres did not accept a TCP query within 60 seconds");
-  expect(result.calls).toEqual([]);
+  expect(result.stderr).toContain("(no completed probe)");
+  expect(result.calls).toHaveLength(1);
+  expect(result.calls[0]).toContain("--command=SELECT 1");
 });
 
 test("preserves SQL failure status without retrying the command", async () => {

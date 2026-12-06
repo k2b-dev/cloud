@@ -15,7 +15,7 @@ shift 3
 # over TCP, which also excludes that temporary server. Keep the CI wait's 60 s budget.
 if ! timeout 60s bash -c '
   last_error=""
-  report_error() { printf "%s\n" "$last_error" >&2; exit 1; }
+  report_error() { printf "%s\n" "${last_error:-(no completed probe)}" >&2; exit 1; }
   trap report_error TERM
   until error=$(docker exec --env PGCONNECT_TIMEOUT=5 "$1" sh -ec '\''
     export PGPASSWORD="$POSTGRES_PASSWORD"

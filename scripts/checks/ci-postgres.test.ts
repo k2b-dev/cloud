@@ -34,6 +34,8 @@ test("allows the wrapper, container health checks, diagnostics and comments", ()
     "# docker exec postgres psql -d cloud_test\n.github/psql.sh postgres cloud cloud_test -c 'SELECT 1'",
     'docker exec postgres sh -c \'\n  stat -f "$PGDATA"\n\'\n.github/psql.sh postgres cloud cloud_test -c "SELECT 1"',
     "docker compose exec postgres sh -c '\n  echo ready\n'",
+    "docker exec postgres echo ready; .github/psql.sh postgres cloud cloud_test -c 'SELECT 1'",
+    "docker compose exec postgres echo ready; .github/psql.sh postgres cloud cloud_test -c 'SELECT 1'",
   ])
     expect(bypassesPostgresReadiness(command)).toBe(false);
 });

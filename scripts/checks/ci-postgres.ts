@@ -10,7 +10,7 @@ export const bypassesPostgresReadiness = (run: string): boolean => {
     .replace(/^\s*#.*$/gm, "")
     // A quoted sh -c script is one Docker command even when it spans lines.
     .replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g, (quoted) => quoted.replace(/\r?\n/g, " "));
-  return /\bdocker\s+(?:compose\s+[^\n]*?)?exec\b[^\n]*\b(?:psql|pg_isready)\b/.test(commands);
+  return /\bdocker\s+(?:compose\s+[^\n]*?)?exec\b[^\n]*\b(?:psql(?!\.sh)|pg_isready)\b/.test(commands);
 };
 
 export const rule: Rule = {
