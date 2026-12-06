@@ -4,11 +4,21 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { rule } from "./ai-button-words";
 
-const findings = async (source: string) => {
+/** A catalog beside the file, as `code-version-card-messages.ts` stands beside the card's state. */
+const catalog = [
+  'import { i18n } from "@k2b/stdlib";',
+  "export const cardMessages = i18n.define({",
+  '  baseLocale: "en",',
+  '  messages: { en: { rework: "Let Gustav revise", retry: "Try again" }, de: { rework: "Gustav überarbeiten lassen", retry: "Erneut versuchen" } },',
+  "});",
+].join("\n");
+
+const findings = async (source: string, file = "Run.tsx") => {
   const root = await mkdtemp(join(tmpdir(), "cloud-ai-button-words-"));
   try {
-    const path = join(root, "packages/demo/src/Run.tsx");
+    const path = join(root, "packages/demo/src", file);
     await mkdir(dirname(path), { recursive: true });
+    await writeFile(join(dirname(path), "card-messages.ts"), catalog);
     await writeFile(path, source);
     const found = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     return found.map((finding) => `${relative(root, finding.file ?? "")}:${finding.line}`);
@@ -57,4 +67,24 @@ test("accepts the verb alone, a label that names the assistant or AI, and button
       ].join("\n"),
     ),
   ).toEqual([]);
+});
+
+test("follows action objects and their maker into the catalog the file imports", async () => {
+  // the version card's state: its filled primary turns into a plum button, its words come from the card's catalog
+  expect(
+    await findings(
+      [
+        'import { cardMessages } from "./card-messages";',
+        "const t = cardMessages.resolve([locale]).t;",
+        "const action = (id: string, label: string, filled = false) => ({ id, label, filled });",
+        'export const rework = action("rework", t.rework, true);',
+        'export const quiet = action("rework", t.rework);',
+        'export const retry = action("retry", t.retry, true);',
+        'export const open = { id: "open", label: t.rework, filled: true };',
+        'export const confirm = { label: "Mit Gustav senden", variant: "ai" };',
+        'export const plain = { label: t.rework, variant: "secondary" };',
+      ].join("\n"),
+      "card-state.ts",
+    ),
+  ).toEqual([4, 7, 8].map((line) => `packages/demo/src/card-state.ts:${line}`));
 });
