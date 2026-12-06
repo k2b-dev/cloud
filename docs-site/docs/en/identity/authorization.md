@@ -886,10 +886,22 @@ the server's `serviceAccount.description`, such as "Service account of a mailbox
 for its second line; the new row keeps it. A name, a prefix, or a handle Core
 refuses finds nothing there. Without a target or lookup override the
 **Service accounts** section shows existing rows only. `extraSections` adds further sections, such
-as the resource's object API keys. The caller builds them before the dialog
-owns them, so they cannot rely on cleanup; tie their requests to the `signal`
-you pass. The dialog is a presentation of the same
-grants; the service still checks every change.
+as the resource's object API keys. When opening the dialog from an event handler,
+construct the section in a property getter:
+
+```tsx
+await openAccessDialog({
+  ...accessProps,
+  get extraSections() {
+    return <ResourceApiKeys {...keyProps} />;
+  },
+});
+```
+
+The dialog reads the getter within its render scope and owns the section's
+cleanup. If you pass an already-created section, construct it within the
+caller's own scope and tie its requests to the `signal` you pass. The service
+still checks every grant change.
 
 **Service accounts** lists only the accounts that Code of an object or an app
 runs as, with the kind `code`. The account behind an object's API keys

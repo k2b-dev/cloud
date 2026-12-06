@@ -31,7 +31,10 @@ const budgets = [
   // keep its server markup until its code arrives (#4419).
   // Measured 2026-12-05 on the test VM after the v2 runs tab (v4 rows, run detail, VirtualTableBody with paging):
   // 3,401,800 B (main with the old runs tab 3,372,723 B); about 0.4 % headroom.
-  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3336 },
+  // Measured 2026-12-06 on the test VM after the shared Code page got its empty state (`CodeProject.empty`, the copied
+  // cld command) and its view of Code the person may not see: 3,419,662 B (main 2eeed6e701 before it: 3,413,061 B);
+  // about 0.4 % headroom. Both views render on the server, so a lazy part would lose their first picture (#4419).
+  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3352 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },

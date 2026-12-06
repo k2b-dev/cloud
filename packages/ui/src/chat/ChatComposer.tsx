@@ -495,7 +495,9 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   const conversation = () => props.variant === "conversation";
   const [formattingOpen, setFormattingOpen] = createSignal(false);
   const [microphoneMenuOpen, setMicrophoneMenuOpen] = createSignal(false);
-  const dictation = () => props.microphone?.dictation ?? null;
+  const microphoneProp = createMemo(() => props.microphone);
+  const fileSelection = createMemo(() => props.fileSelection);
+  const dictation = () => microphoneProp()?.dictation ?? null;
   const showHint = () => conversation() || dictation() !== null || hasContent(hint.toArray());
 
   // Handlers such as sending read these outside any owner. A host's conditional prop is a getter that creates a
@@ -1284,8 +1286,8 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       !(running() && runningSubmitIntent() === "steer" && mentions().length),
   );
   const canSubmit = () => !submitting() && submittable();
-  const canSelectFiles = () => Boolean(props.fileSelection && !props.fileSelection.disabled && !running() && !blocked());
-  const hasAddMenu = () => Boolean(props.fileSelection || props.menuActions?.length);
+  const canSelectFiles = () => Boolean(fileSelection() && !fileSelection()?.disabled && !running() && !blocked());
+  const hasAddMenu = () => Boolean(fileSelection() || props.menuActions?.length);
   /** "+" opens the slash list, as long as there is one; otherwise it stays the add menu. */
   const addOpensCommands = () => Boolean(props.addOpensCommands && (props.commands?.length || props.searchCommands));
   const hasContextUsage = () => {
@@ -1301,10 +1303,10 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
 
   const menuItems = (): readonly DropdownItemData[] => {
     const items: DropdownItemData[] = [];
-    if (props.fileSelection) {
+    if (fileSelection()) {
       items.push({
         icon: addingFiles() ? "ti ti-loader-2 k2b-spin" : "ti ti-paperclip",
-        label: props.fileSelection.label ?? chatMessages().attachFiles,
+        label: fileSelection()?.label ?? chatMessages().attachFiles,
         disabled: !canSelectFiles(),
         action: () => chooseFiles(),
       });
@@ -1465,7 +1467,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
 
   /** `onNothing` runs when the person closes the selection without a file. */
   const chooseFiles = (onNothing?: () => void) => {
-    const selection = props.fileSelection;
+    const selection = fileSelection();
     if (!selection?.choose) {
       const input = fileInputRef;
       if (input && onNothing) {
@@ -1484,7 +1486,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     }
     const failed = (error: unknown) => {
       onNothing?.();
-      (props.fileSelection?.onError ?? props.onError)?.(error);
+      (fileSelection()?.onError ?? props.onError)?.(error);
     };
     let chosen: Promise<readonly File[]>;
     try {
@@ -1542,9 +1544,9 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     if (selected.length === 0) return;
     setAddingFiles(true);
     try {
-      await props.fileSelection?.onSelect(selected);
+      await fileSelection()?.onSelect(selected);
     } catch (error) {
-      (props.fileSelection?.onError ?? props.onError)?.(error);
+      (fileSelection()?.onError ?? props.onError)?.(error);
     } finally {
       setAddingFiles(false);
       if (fileInputRef) fileInputRef.value = "";
@@ -2036,16 +2038,16 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     holdTimer = undefined;
   };
   onCleanup(releaseHold);
-  const microphoneDisabled = () => Boolean(props.microphone?.disabled || blocked() || dictation() === "refining");
+  const microphoneDisabled = () => Boolean(microphoneProp()?.disabled || blocked() || dictation() === "refining");
   const microphoneItems = (): readonly DropdownItemData[] => {
-    const microphone = props.microphone;
+    const control = microphoneProp();
     const items: DropdownItemData[] = [];
-    if (microphone?.onDictate) {
-      const dictate = microphone.onDictate;
+    if (control?.onDictate) {
+      const dictate = control.onDictate;
       items.push({ icon: "ti ti-microphone", label: chatMessages().dictate, action: () => reportChatFailure(dictate, props.onError) });
     }
-    if (microphone?.onVoiceMessage) {
-      const record = microphone.onVoiceMessage;
+    if (control?.onVoiceMessage) {
+      const record = control.onVoiceMessage;
       items.push({
         icon: "ti ti-player-record",
         label: chatMessages().recordVoiceMessage,
@@ -2072,15 +2074,15 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   };
 
   const fileInput = () => (
-    <Show when={props.fileSelection}>
+    <Show when={fileSelection()}>
       <input
         ref={fileInputRef}
         class="k2b-sr-only"
         type="file"
         tabIndex={-1}
         aria-hidden="true"
-        accept={props.fileSelection?.accept}
-        multiple={props.fileSelection?.multiple ?? true}
+        accept={fileSelection()?.accept}
+        multiple={fileSelection()?.multiple ?? true}
         onChange={(event) => {
           if (event.currentTarget.files?.length) void runFiles(event.currentTarget.files);
         }}
@@ -2132,7 +2134,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
     <Show
       when={props.menuActions?.length || (conversation() && (props.emoji || props.formatting))}
       fallback={
-        <Show when={props.fileSelection}>
+        <Show when={fileSelection()}>
           {(selection) => (
             <Tooltip.Trigger
               type="button"
@@ -2216,7 +2218,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
   );
 
   const microphoneControl = () => (
-    <Show when={props.microphone?.onDictate || props.microphone?.onVoiceMessage ? props.microphone : undefined}>
+    <Show when={microphoneProp()?.onDictate || microphoneProp()?.onVoiceMessage ? microphoneProp() : undefined}>
       {(microphone) => (
         <div ref={microphoneRef} class="k2b-chat-composer__microphone">
           <Tooltip.Trigger
@@ -2247,7 +2249,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
               if (event.button !== 0 || !record || dictation() === "listening") return;
               holdTimer = setTimeout(() => {
                 // The composer may have become blocked, or recording withdrawn, during the press.
-                const current = props.microphone?.onVoiceMessage;
+                const current = microphoneProp()?.onVoiceMessage;
                 if (!current || microphoneDisabled()) return;
                 held = true;
                 reportChatFailure(current, props.onError);
@@ -2857,7 +2859,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
                     <i class={status().icon} aria-hidden="true" />
                     <span>{status().text}</span>
                   </span>
-                  <Show when={dictation() === "refined" ? props.microphone?.onRestoreOriginal : undefined}>
+                  <Show when={dictation() === "refined" ? microphoneProp()?.onRestoreOriginal : undefined}>
                     {(restore) => (
                       <button
                         type="button"
@@ -3117,7 +3119,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
           </div>
         </Show>
         {/* Files dropped anywhere in the surrounding workspace area attach to the message. */}
-        <Show when={props.fileSelection}>
+        <Show when={fileSelection()}>
           {(selection) => (
             <FileDropTarget
               label={chatMessages().dropFilesToAttach}

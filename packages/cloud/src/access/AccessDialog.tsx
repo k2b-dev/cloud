@@ -76,7 +76,10 @@ export type AccessDialogProps = {
   entryDetail?: (entry: AccessEntry) => string | undefined;
   /** Override the platform's targeted lookup, for example in an embedded test harness. */
   findServiceAccount?: (handle: string, signal: AbortSignal) => Promise<FoundServiceAccount | null>;
-  /** A further section, such as the resource's object API keys. */
+  /**
+   * A further section, such as the resource's object API keys. Use a getter to construct it inside the dialog's
+   * render scope, so the dialog owns its cleanup.
+   */
   extraSections?: JSX.Element;
   /**
    * Access that applies here because it is given on a container, such as the base of an app: shown read-only under

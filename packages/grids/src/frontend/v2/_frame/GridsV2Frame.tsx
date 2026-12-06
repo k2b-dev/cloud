@@ -1,4 +1,5 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
+import { codeNavAttentionLabel } from "@k2b/cloud/ssr/code-nav-status";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import {
   type Action,
@@ -20,6 +21,7 @@ import type { BaseLink } from "../bases/api";
 import CreateBaseDialog, { type NewBaseAsked } from "../bases/CreateBaseDialog";
 import { baseColor } from "../bases/identity";
 import { basesMessages } from "../bases/messages";
+import { codeMessages } from "../code/messages";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
 import { v2Paths } from "../paths";
@@ -31,6 +33,10 @@ import { type BaseLive, followBase } from "./base-live";
 export const OVERVIEW = "__overview";
 export const TRASH = "__trash";
 export const SQL = "__sql";
+/** The `current` of the base's Code page: its sidebar entry "Automationen". */
+export const AUTOMATIONS = "__automations";
+/** The mark of Code in the sidebar, its pages and "Automationen" (mockup cloud-dev/code-ueberall v4, `.mark.cd`). */
+const CODE_COLOR = "#7c3aed";
 
 export type GridsV2FrameProps = {
   base: Base;
@@ -68,6 +74,7 @@ export type GridsV2FrameProps = {
 export default function GridsV2Frame(props: GridsV2FrameProps) {
   const locale = useLocale();
   const t = () => v2Messages.resolve([locale()]).t;
+  const code = () => codeMessages.resolve([locale()]).t;
   const updates = followBase(
     () => props.base.id,
     () => props.live,
@@ -98,21 +105,28 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         current: props.current === place.id,
       })),
     })),
-    // a base without Code shows no group "Seiten" (mockup v20, part 8)
-    ...(props.base.pages.length === 0
-      ? []
-      : [
+    // "Seiten": the Code's pages, then "Automationen", its Code page, with a dot while the Code needs someone (mockup
+    // cloud-dev/code-ueberall v4, Grids); without a Code the group holds "Automationen" alone, which offers to create one
+    ...(props.base.code
+      ? [
           {
             label: t().pages,
-            items: props.base.pages.map((page) => ({
-              label: page.name,
-              icon: page.icon,
-              color: page.color,
-              href: v2Paths.page(props.base.id, page.id),
-              current: props.current === page.id,
-            })),
+            items: [
+              ...props.base.code.pages.map((page) => ({ label: page.title, icon: "code", color: CODE_COLOR, href: page.href })),
+              {
+                label: code().automations,
+                ...(props.base.code.attention
+                  ? { dot: "bad" as const, spokenLabel: `${code().automations}, ${codeNavAttentionLabel(locale())}` }
+                  : {}),
+                icon: "bolt",
+                color: CODE_COLOR,
+                href: v2Paths.automations(props.base.id),
+                current: props.current === AUTOMATIONS,
+              },
+            ],
           },
-        ]),
+        ]
+      : []),
   ];
   // at the foot of the navigation: the base's SQL console above its trash (mockup cloud-dev/grids-v2-gesamt v3)
   const foot = (): NavItem[] => [

@@ -194,8 +194,9 @@ test.skipIf(isServer)("the approval in Rights stands flat: sentence, difference,
   try {
     const section = ready.dom.document.querySelector('.cp-rx section[aria-labelledby="cp-rx-approval"]')!;
     const diff = [...section.querySelectorAll(".cp-diff li")].map((row) => row.textContent?.trim());
-    expect(diff).toContain("+Also runs Mon–Fri at 08:00");
-    expect(diff).toContain("+May now file documents · folder Delivery notes 2026");
+    // The sign is read out as a word before the line.
+    expect(diff).toContain("+New: Also runs Mon–Fri at 08:00");
+    expect(diff).toContain("+New: May now file documents · folder Delivery notes 2026");
     // No card of the v1 page in the section: the deeds stand in one row under the difference.
     expect(section.querySelector(".cloud-code__approval, .cloud-approval-slot")).toBeNull();
     const deeds = [...section.querySelectorAll(".cp-deeds > *")].map((node) => node.textContent?.trim());

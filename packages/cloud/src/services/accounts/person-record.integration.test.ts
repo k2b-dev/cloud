@@ -24,13 +24,23 @@ suite("one person of Administration › Sign-in (integration)", () => {
         VALUES (${`prs-${name}-${tag}`}, 'core', ${`${name}-${tag}`}, ${name === "shop" ? "Laden" : ""}) RETURNING id`;
       return row!.id;
     };
-    const [shop, store, house, all] = [await group("shop"), await group("store"), await group("house"), await group("all")];
+    const [shop, store, stock, house, all] = [
+      await group("shop"),
+      await group("store"),
+      await group("stock"),
+      await group("house"),
+      await group("all"),
+    ];
+    await sql`UPDATE auth.groups SET label='kleines Büro' WHERE id IN (${shop}::uuid,${house}::uuid)`;
+    await sql`UPDATE auth.groups SET label='aaa Team' WHERE id IN (${store}::uuid,${stock}::uuid)`;
+    await sql`UPDATE auth.groups SET label='zzz Team' WHERE id=${all}::uuid`;
     const contain = (parent: string, child: string) =>
       sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parent}::uuid, ${child}::uuid)`;
     await contain(house, shop);
     await contain(house, store);
+    await contain(house, stock);
     await contain(all, house);
-    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${person!.id}::uuid, ${shop}::uuid), (${person!.id}::uuid, ${store}::uuid)`;
+    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${person!.id}::uuid, ${shop}::uuid), (${person!.id}::uuid, ${store}::uuid), (${person!.id}::uuid, ${stock}::uuid)`;
     await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${store}::uuid, ${person!.id}::uuid)`;
     await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${agent!.id}::uuid, ${shop}::uuid)`;
     await sql`INSERT INTO auth.webauthn_credentials (user_id, name, credential_id, public_key, last_used_at)
@@ -52,13 +62,14 @@ suite("one person of Administration › Sign-in (integration)", () => {
         need: { reason: "ends" },
         passkeys: { count: 2, lastUsedAt: "2026-12-01T08:00:00.000Z" },
         groups: [
-          { id: shop, name: `shop-${tag}`, description: "Laden", source: "core", manages: false },
-          { id: store, name: `store-${tag}`, description: null, manages: true },
+          { id: stock, name: `stock-${tag}`, label: "aaa Team", description: null, manages: false },
+          { id: store, name: `store-${tag}`, label: "aaa Team", description: null, manages: true },
+          { id: shop, name: `shop-${tag}`, label: "kleines Büro", description: "Laden", source: "core", manages: false },
         ],
         // once each, with the groups the person stands in that lead there
         inherited: [
-          { id: all, name: `all-${tag}`, via: [`shop-${tag}`, `store-${tag}`] },
-          { id: house, name: `house-${tag}`, via: [`shop-${tag}`, `store-${tag}`] },
+          { id: house, name: `house-${tag}`, label: "kleines Büro", via: ["aaa Team", "aaa Team", "kleines Büro"] },
+          { id: all, name: `all-${tag}`, label: "zzz Team", via: ["aaa Team", "aaa Team", "kleines Büro"] },
         ],
       });
       const report = await read(agent!.id);
@@ -67,7 +78,10 @@ suite("one person of Administration › Sign-in (integration)", () => {
         handle: null,
         passkeys: { count: 0, lastUsedAt: null },
         groups: [{ id: shop }],
-        inherited: [{ id: all }, { id: house }],
+        inherited: [
+          { id: house, via: ["kleines Büro"] },
+          { id: all, via: ["kleines Büro"] },
+        ],
       });
       // a person's own keys are no account of the list, and nobody else reads a record
       for (const id of [key!.id, crypto.randomUUID()]) {

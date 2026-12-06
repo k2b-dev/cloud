@@ -1,4 +1,4 @@
-import type { Base } from "../model";
+import type { Base, BaseCode } from "../model";
 import { GRIDS_ACCENT } from "../paths";
 import { kindIcon } from "../views/view-kind";
 import type { BaseView } from "./api";
@@ -26,9 +26,13 @@ export const tableGroups = (base: Pick<BaseView, "tables" | "groups">, ungrouped
 
 /**
  * A stored base as the frame shows it: its own sign (icon and colour of the card palette), its
- * tables in their groups with their counts, and no Code pages (slice 10).
+ * tables in their groups with their counts, and its Code as the server read it (`startBaseCode`), when the person sees it.
  */
-export const frameBase = (base: Pick<BaseView, "id" | "name" | "icon" | "color" | "tables" | "groups">, ungroupedLabel: string): Base => ({
+export const frameBase = (
+  base: Pick<BaseView, "id" | "name" | "icon" | "color" | "tables" | "groups">,
+  ungroupedLabel: string,
+  code?: BaseCode,
+): Base => ({
   id: base.id,
   name: base.name,
   icon: base.icon,
@@ -44,5 +48,5 @@ export const frameBase = (base: Pick<BaseView, "id" | "name" | "icon" | "color" 
       count: table.records,
     })),
   })),
-  pages: [],
+  ...(code ? { code } : {}),
 });

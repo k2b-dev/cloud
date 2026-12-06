@@ -11,7 +11,7 @@ const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 // Lives only in memory; its path makes bare imports resolve from this package.
 const entry = resolve(import.meta.dir, "dialog-scroll.fixture.ts");
 const fixture = `
-import { createComponent } from "solid-js/web";
+import { createComponent, render } from "solid-js/web";
 import { BottomSheet, bottomSheetOptions, dialogCore, MarkdownView, PanelDialog, panelDialogFixedOptions, panelDialogOptions, panelDialogWideOptions, panelDialogWorkspaceOptions, prompts } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
 /** Content several viewports tall that ends in a marker the test scrolls to. */
@@ -97,7 +97,11 @@ fields.end = { type: "info", content: () => long().lastElementChild };
 
 window.openVariant = {
   alert: () => void prompts.alert(long(), { title: "Release notes" }),
-  "table alert": () => void prompts.alert(tableNotice(), { title: "Action notice" }),
+  "table alert": () => {
+    const host = document.createElement("div");
+    const dispose = render(tableNotice, host);
+    void prompts.alert(host, { title: "Action notice" }).finally(dispose);
+  },
   confirm: () => void prompts.confirm(long(), { title: "Apply changes" }),
   "typed confirm": () => void prompts.confirm(long(), { title: "Delete project", confirmationPhrase: "Atlas", variant: "danger" }),
   error: () => void prompts.error(long(), { title: "Import failed" }),
