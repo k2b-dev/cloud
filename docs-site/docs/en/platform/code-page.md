@@ -5,7 +5,7 @@ section: Platform services
 order: 967
 description: Mount the shared Code page at a resource so its administrators see automations, targets, refused calls, runs, versions and switch Code on.
 tags: [code, ssr, ui, permissions]
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # Show a resource's Code page
@@ -281,7 +281,12 @@ word, and below who switched on the running one; for another, its author's
 one-line summary, or who made it when it has none. Choosing one shows that
 version's files, read only. Beside the switcher, an earlier version compares
 with the version that is on. The switcher ends with **All versions**, the
-history of every version. Files and Rights appear only for
+history of every version. Before the file's name the bar names the folder
+`cld code pull` writes the Code into by default, such as `me/c_8f2k1m`. When
+that folder already holds another Code, as when two resource types share an
+ID, `pull` uses `<app>/@<code id>` instead. On a wide screen **As ZIP**
+downloads the shown version's files, read in the same bounded chunks; leaving
+**Files** stops the download. Files and Rights appear only for
 people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
 list, the chosen run, the tree and the file scroll in themselves.

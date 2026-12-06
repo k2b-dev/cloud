@@ -69,6 +69,58 @@ export type CodeSourceTabSelection = { file: string | null; compare: string | nu
 /** The same line split as Core: an empty file has no line, and a final newline leaves an empty last line. */
 const linesOf = (text: string) => (text === "" ? [] : text.split("\n"));
 
+/** Core's `code.version.read`: one version's file list, and one chunk of `path` from `offset` on. */
+const readVersion = async (invoke: CodePageInvoke, codeId: string, versionId: string, path: string | null, offset: number) => {
+  const result = await invoke(
+    coreQuery("code.version.read", { codeId, versionId, ...(path ? { content: { kind: "source", path }, offset } : {}) }),
+    VersionFilesSchema,
+  );
+  return result.ok ? result.data.data : null;
+};
+/** One whole file of a version, chunk by chunk, within the reads `budget` has left; null when Core refuses or it runs out. */
+const readVersionFile = async (
+  invoke: CodePageInvoke,
+  codeId: string,
+  versionId: string,
+  path: string,
+  budget: { left: number },
+  signal?: AbortSignal,
+) => {
+  let text = "";
+  let next: number | null = 0;
+  while (next !== null) {
+    if (signal?.aborted || budget.left-- <= 0) return null;
+    const more = await readVersion(invoke, codeId, versionId, path, next);
+    if (!more?.content) return null;
+    text += more.content.text;
+    next = more.content.nextOffset;
+  }
+  return text;
+};
+/**
+ * Every file of one version, for a download: the same bounded chunks as one file, all files together within Core's
+ * source limit (one read per file more, for its last chunk). Null when Core refuses a read or a file is missing, or
+ * once `signal` aborts: no read starts after that.
+ */
+export async function readVersionFiles(
+  invoke: CodePageInvoke,
+  codeId: string,
+  versionId: string,
+  signal?: AbortSignal,
+): Promise<{ number: number; files: Record<string, string> } | null> {
+  if (signal?.aborted) return null;
+  const about = await readVersion(invoke, codeId, versionId, null, 0);
+  if (!about) return null;
+  const budget = { left: SOURCE_REQUESTS + about.version.files.length };
+  const files: Record<string, string> = {};
+  for (const path of about.version.files) {
+    const text = await readVersionFile(invoke, codeId, versionId, path, budget, signal);
+    if (text === null) return null;
+    files[path] = text;
+  }
+  return { number: about.version.number, files };
+}
+
 /**
  * Core sends a changed file as all old rows, then all new rows, so the chunks of the same two versions never differ.
  * The tab compares the two sides line by line again; past the time budget the rows stay as Core sent them.
@@ -121,29 +173,15 @@ export async function loadSourceTabView(
   const versions = first.versions.filter((version) => version.number < enabled.number).sort((a, b) => b.number - a.number);
   if (chosen === enabled.id) return loadSourceTabView(invoke, codeId, { ...selection, version: null });
   if (chosen) {
-    const read = async (path: string | null, offset: number) => {
-      const result = await invoke(
-        coreQuery("code.version.read", { codeId, versionId: chosen, ...(path ? { content: { kind: "source", path }, offset } : {}) }),
-        VersionFilesSchema,
-      );
-      return result.ok ? result.data.data : null;
-    };
-    const about = await read(null, 0);
+    const about = await readVersion(invoke, codeId, chosen, null, 0);
     if (!about) return { state: "error" };
     const shown = about.version;
     const wanted = selection.file;
     const file = wanted && shown.files.includes(wanted) ? wanted : shown.files[0];
     if (!file) return { state: "error" };
-    let text = "";
-    let next: number | null = 0;
-    for (let request = 0; next !== null; request++) {
-      // Core's own source limit bounds every file, as for the version that is on.
-      if (request >= SOURCE_REQUESTS) return { state: "error" };
-      const more = await read(file, next);
-      if (!more?.content) return { state: "error" };
-      text += more.content.text;
-      next = more.content.nextOffset;
-    }
+    // Core's own source limit bounds every file, as for the version that is on.
+    const text = await readVersionFile(invoke, codeId, chosen, file, { left: SOURCE_REQUESTS });
+    if (text === null) return { state: "error" };
     return { state: "ready", enabled, shown, versions, file, compare: null, lines: linesOf(text), diff: null };
   }
 

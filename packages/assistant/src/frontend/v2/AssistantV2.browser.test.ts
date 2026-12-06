@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
+import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
 import { codeRunsFixture, codeRunsPage, RUNS_NOW, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
@@ -497,6 +498,8 @@ const codeProjectOf = (url: URL) => {
           ...data.state,
           versions: versions(data.state.versions),
           code: { ...data.state.code, title: personal.owner.title },
+          // personal Code: `cld code pull` writes it under me/
+          folder: `me/${data.state.code.id}`,
           runSelected: url.searchParams.has("run"),
           versionSelected: tab === "versions" && url.searchParams.has("version"),
           fileCount: 4,
@@ -986,6 +989,15 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.run.list") {
       const { input } = route.request().postDataJSON() as { input: { cursor: string; limit: number } };
       return route.fulfill({ json: { data: codeRunsPage(input.cursor, input.limit) } });
+    }
+    // "Als ZIP": Core's version read of the version the switcher shows, its file whole in one chunk.
+    if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.version.read") {
+      const { input } = route.request().postDataJSON() as { input: { versionId: string; content?: { path: string } } };
+      const earlier = sourceTabFixture("earlier");
+      if (earlier.state === "ready" && earlier.shown?.id === input.versionId) {
+        const content = input.content ? { text: (earlier.lines ?? []).join("\n"), nextOffset: null } : null;
+        return route.fulfill({ json: { data: { version: earlier.shown, content } } });
+      }
     }
     unanswered.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
@@ -2316,6 +2328,12 @@ describe("Assistant on v2", () => {
         const switcher = bar.getByRole("button", { name: "Version 3", exact: true });
         // Earlier than the running version: the bar compares it with that one, off until pressed.
         expect(await bar.getByRole("button", { name: "Mit der aktiven Version vergleichen" }).getAttribute("aria-pressed")).toBe("false");
+        // Before the file the folder `cld code pull` writes this Code into, and on a computer the files as a ZIP.
+        const zip = bar.getByRole("button", { name: "Als ZIP" });
+        if (view.width >= 768) {
+          expect(await bar.locator(".cp-path").textContent()).toBe("me/c_3mfa / code.ts");
+          await zip.waitFor({ state: "visible" });
+        } else await zip.waitFor({ state: "hidden" });
         const place = async () => ({
           bar: await bar.boundingBox(),
           switcher: await switcher.boundingBox(),
@@ -2370,6 +2388,17 @@ describe("Assistant on v2", () => {
           "none",
         ]);
         await shoot(page, `${view.name}-code-files`);
+        if (view.width >= 768) {
+          // The chosen version's files as one archive, read from Core in the page's bounded chunks.
+          const [download] = await Promise.all([page.waitForEvent("download"), zip.click()]);
+          expect(download.suggestedFilename()).toBe("c_3mfa-v3.zip");
+          // A stream, not `path()`: WebKit runs in a remote browser here.
+          const bytes: Buffer[] = [];
+          for await (const chunk of await download.createReadStream()) bytes.push(Buffer.from(chunk));
+          expect(Buffer.concat(bytes).subarray(0, 2).toString("latin1")).toBe("PK");
+          await settled(page);
+          expect(await zip.getAttribute("aria-busy")).toBeNull();
+        }
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);

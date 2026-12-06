@@ -482,6 +482,8 @@ export type CodePageReady = {
   /** Personal Code's chat for `chat.send`; null when it could not be read, absent for resource Code. */
   chatBinding?: CodeChatBinding | null;
   code: z.infer<typeof CodeSchema>;
+  /** The folder `cld code pull` writes this Code into, such as `me/c_8f2k1m` (codeFolder); absent when unknown. */
+  folder?: string;
   permission: "editor" | "reader";
   versions: CodePageVersion[];
   /** Core could not list the versions; switching on waits until it can. */
