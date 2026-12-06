@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
 import { CapabilityManifestSchema, CloudResourceReaderViewSchema } from "../contracts/capabilities";
+import { codeOwnerLookup } from "../contracts/code-owner-lookup";
 import { CODE_LIST_MAX_ITEMS } from "../contracts/code-owner-pages";
 import { codeOwnerRead } from "../contracts/code-owner-read";
 import { compileCapabilityManifest } from "./testing";
@@ -59,4 +60,32 @@ test("owner batches accept at most the Code page budget, without denial metadata
   expect(codeOwnerRead.input.safeParse({ owners: [] }).success).toBe(false);
   expect(codeOwnerRead.data.safeParse({ items: [], denied: 50 }).success).toBe(false);
   expect(codeOwnerRead.data.safeParse({ items: [{ ref: owners[0], title: "Private", permission: "read" }] }).success).toBe(false);
+});
+
+test("third-party owner lookup is optional and requires the exact app-wide public schemas", () => {
+  const withLookup = {
+    ...definitions,
+    code: { ...definitions.code, ownerLookup: "owner.lookup" },
+    queries: {
+      ...definitions.queries,
+      "owner.lookup": {
+        ...definitions.queries["owner.read"],
+        input: codeOwnerLookup.input,
+        data: codeOwnerLookup.data,
+        run: () => ({ ok: true as const, data: { data: { items: [], hasMore: false } } }),
+      },
+    },
+  };
+  const manifest = compileCapabilityManifest("third-party", withLookup);
+  expect(CapabilityManifestSchema.parse(manifest).code?.ownerLookup).toBe("owner.lookup");
+  expect(compileCapabilityManifest("third-party", definitions).code?.ownerLookup).toBeUndefined();
+  for (const change of [{ code: undefined }, { target: "item" }, { input: codeOwnerRead.input }, { data: codeOwnerRead.data }])
+    expect(() =>
+      compileCapabilityManifest("third-party", {
+        ...withLookup,
+        queries: { ...withLookup.queries, "owner.lookup": { ...withLookup.queries["owner.lookup"], ...change } },
+      }),
+    ).toThrow("ownerLookup");
+  expect(codeOwnerLookup.input.parse({ reference: " Workshop " })).toEqual({ reference: "Workshop" });
+  expect(codeOwnerLookup.data.safeParse({ items: [] }).success).toBe(false);
 });

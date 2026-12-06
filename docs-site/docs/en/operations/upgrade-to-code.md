@@ -45,6 +45,18 @@ contract let applications prepare explicit Code grants. Deploy Core with the
 consuming application update; no data migration or automatic grant is added.
 See [Code account lookup](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account).
 
+## Short Code owner references
+
+Deploy Core with `code.ownerLookup` support before providers publish that
+optional binding: older Core versions may discard Code metadata containing
+unknown fields. Deploy Grids and Mail with their lookup providers, then refresh
+the CLI module with `cld plugins update code`. The new form is
+`cld code init grids/werkstatt`; explicit `--owner-type` and `--owner-id` remain
+supported, including for applications without lookup support. No migration,
+configuration or new grants are needed. Lookup and creation require the
+caller's current resource management rights. See
+[the provider contract](/en/docs/platform/code-lifecycle#resolve-a-short-owner-reference).
+
 ## Managed Code owner batches
 
 Deploy Core with `code.ownerRead` support before updating Grids, Mail or a
