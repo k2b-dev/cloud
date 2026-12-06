@@ -55,7 +55,7 @@
   overflow: auto;
 }
 /* nothing to do (`Done`) stands in the middle of the whole list pane: the pane lays it out as a column it fills */
-.xp-lpane:has(> [data-k2-part="Done"]) {
+.xp-lpane.xp-nothing {
   display: flex;
   flex-direction: column;
 }
@@ -518,10 +518,10 @@
   }
   /* the list is the whole page here, so nothing to do takes the page's free height; no last row needs the reserve
      under the floating New task */
-  .xp-lpane:has(> [data-k2-part="Done"]) {
+  .xp-lpane.xp-nothing {
     flex: 1 0 auto;
   }
-  .xp-lpane:has(> [data-k2-part="Done"]) > .xp-reserve {
+  .xp-lpane.xp-nothing > .xp-reserve {
     display: none;
   }
   .xp-show-p {
