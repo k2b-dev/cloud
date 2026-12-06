@@ -1157,7 +1157,7 @@ export async function rebuildImport(
         out.run(
           "DELETE FROM grids_meta WHERE key IN ('expect','trash_restore','trash_purge','trash_install','identity_install','retired','trashed','events_sent','snapshot_at','snapshot_of')",
         );
-        out.run("DELETE FROM grids_meta WHERE key IN ('file_publish','file_maintenance','file_install')");
+        out.run("DELETE FROM grids_meta WHERE key IN ('file_publish','file_maintenance','file_collection','file_install')");
         copy("grids_context", ["id"]);
         copy("grids_sequences", ["name", "prefix", "width", "next"]);
         copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);

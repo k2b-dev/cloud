@@ -792,7 +792,18 @@ export function filesSuite(host: Host) {
       const id = await base.insert(anna, "document", { scan: file.ref });
       await base.finalise(ben, "document", id);
       const backup = await base.store.duplicate(`backup${n++}`);
-      const copy = await importBase(host, `files${n++}`, await base.store.exportFile(), frozenClock(), budget);
+      // Imports must discard scratch metadata rather than let it block the next collection turn.
+      const image = Database.deserialize(await base.store.exportFile());
+      let imported: Uint8Array;
+      try {
+        image.run("INSERT INTO grids_meta (key, value) VALUES ('file_collection', '[]')");
+        imported = new Uint8Array(image.serialize());
+      } finally {
+        image.close();
+      }
+      const copy = await importBase(host, `files${n++}`, imported, frozenClock(), budget);
+      expect(await copy.store.query("SELECT key FROM grids_meta WHERE key = 'file_collection'")).toEqual([]);
+      expect((await copy.collectUnusedFiles(anna, cleanup)).removed).toBe(0);
       for (const store of [backup, copy.store]) {
         expect(await store.query("SELECT * FROM grids_files")).toEqual(await base.store.query("SELECT * FROM grids_files"));
         expect(await store.query("SELECT sha256, n, hex(data) AS data FROM grids_file_chunks ORDER BY sha256, n")).toEqual(
