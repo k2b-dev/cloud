@@ -5,7 +5,7 @@ section: Reference
 order: 546
 description: Store record attachments inside a Grids v2 base and retain their bytes through finalisation, backup and import.
 tags: [grids, sqlite, files]
-updated: 2026-12-03
+updated: 2026-12-06
 ---
 
 # Grids v2 base files
@@ -122,6 +122,12 @@ return `{ uploadId, file: { ref, name, type, size } }`. The name defaults to
 The file is uploaded for that caller, table and field. Assign `file.ref` in a
 record write within the normal 24-hour claim window. Uploading does not assign
 a file to a record or change its revision.
+
+Lasting Code can prepare a draft invoice: calculate VAT, generate PDF and XML
+FileRefs, upload both files and attach their references with `v2.record.update`.
+A person then reviews and finalises the draft. `v2.record.finalize` requires
+confirmation (`cannot_undo`); a Code version that declares it is refused with
+`code_unattended_forbidden`. See [Code policy](/en/docs/platform/code-policy).
 
 Write is checked during preparation, review and every stream verb, including
 after receiving and storing the body. `grids.max_file_size_mb` is checked at
