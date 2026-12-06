@@ -328,8 +328,8 @@ for (const [name, delivery, sentence, action] of [
       expect(read).toHaveBeenCalledWith(expect.objectContaining({ mailboxId, draftId }));
       expect(html).toMatch(/data-k2-part="Empty"[^>]*data-fill/);
       expect(html).toContain(sentence);
-      if (action) expect(html).toMatch(new RegExp(`aria-label="${action}"`));
-      else expect(html).not.toMatch(/aria-label="(Undo|Change)"/);
+      if (action) expect(html).toContain(`<span class="k2-btn-label">${action}</span>`);
+      else expect(html).not.toMatch(/<span class="k2-btn-label">(Undo|Change)<\/span>/);
       // The send's id reaches the page as its public id only.
       expect(html).not.toContain(submission);
       expect(html).not.toContain("mail-inline-draft");
