@@ -1898,6 +1898,10 @@
   margin-inline: 0;
   padding-inline: var(--mail-compose-inset);
 }
+/* The phone "history below" heading belongs to replies inside a conversation; a standalone draft has no history. */
+.k2b-ui .mail-draft-panel > .mail-inline-draft::after {
+  content: none;
+}
 /* Controls keep their width; only the neighbouring suggestion/status text may shorten. */
 .k2b-ui .mail-draft-panel .mail-inline-draft-tools {
   flex-shrink: 0;

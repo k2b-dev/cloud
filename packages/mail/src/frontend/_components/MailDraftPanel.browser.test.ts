@@ -284,6 +284,10 @@ for (const width of [1440, 390])
         for (const edge of [...edges.left, ...edges.right]) expect(edge).toBeCloseTo(16, 0);
         // On wide screens To follows the intent in the same row; phones put it on its own row.
         if (width === 390) expect(edges.to).toBeCloseTo(16, 0);
+        // The phone heading for the conversation history below a reply has no entries under a standalone draft.
+        expect(await frame.locator(".mail-inline-draft").evaluate((composer) => getComputedStyle(composer, "::after").content)).toBe(
+          "none",
+        );
         const toolbarGap = await frame.locator(".mail-inline-draft-foot").evaluate((footer) => {
           const buttons = Array.from(footer.querySelectorAll(".mail-inline-draft-tools button")).filter(
             (button) => button.getClientRects().length > 0,
