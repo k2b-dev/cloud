@@ -137,7 +137,8 @@ describe("Grids scheduled attachment cleanup", () => {
         sweepBaseFiles(measured, { signal: new AbortController().signal, heartbeat: async () => {} }, { olderThan: cutoff, maxBytes: 1 }),
       );
       expect(perBase).toEqual([]);
-      expect({ reads, turns }).toEqual({ reads: 1, turns: [9, 8] }); // schema read, staging turn, header turn
+      // Schema read, staging turn, header turn: freezing the header page and marking its references add two statements.
+      expect({ reads, turns }).toEqual({ reads: 1, turns: [9, 10] });
     } finally {
       await meter.close();
       await sql`DELETE FROM grids.v2_bases`;
