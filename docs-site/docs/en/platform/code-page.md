@@ -389,16 +389,25 @@ two sentences what Code brings this kind of resource; its optional
 `suggestions` are requests in the application's words. The page adds the title
 ("No Code for Inventory yet."), the button that opens the editing panel and,
 for people who may manage the owner, the suggestions and the `cld code init`
-command that creates the Code with an example. The sentence shows the whole
-command, with the title, owner type and owner ID, and its copy button copies
-it. A click on a suggestion copies it and opens the panel; the panel
+command that creates the Code with an example. When the application declares
+[`code.ownerLookup`](code-lifecycle.md#resolve-a-short-owner-reference), set
+`empty.ownerReference` to the complete `<app>/<reference>`, such as
+`inventory/main-store`. The page shows `cld code init inventory/main-store`;
+names with spaces or shell characters are quoted. Without a reference it
+shows the explicit title, owner type and owner ID flags. The copy button
+copies exactly the displayed command; line breaks occur only at spaces.
+A click on a suggestion copies it and opens the panel; the panel
 cannot yet receive the request itself. Without `empty` the page shows the
 title, the button and the command.
 
 ```tsx
 <CodeProject
   data={props.code}
-  empty={{ text: "Code gives an inventory its own pages and automations.", suggestions: ["Warn me when stock runs low"] }}
+  empty={{
+    text: "Code gives an inventory its own pages and automations.",
+    suggestions: ["Warn me when stock runs low"],
+    ownerReference: "inventory/main-store",
+  }}
 />
 ```
 

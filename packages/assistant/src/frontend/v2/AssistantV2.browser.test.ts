@@ -2364,6 +2364,12 @@ describe("Assistant on v2", () => {
         await page.keyboard.press("Escape");
         await page.getByRole("menuitemradio").first().waitFor({ state: "hidden" });
         expect(await place()).toEqual(closed);
+        // The bar and the code it controls belong together: no line or shadow between them.
+        expect(await bar.evaluate((node) => [getComputedStyle(node).borderBottomWidth, getComputedStyle(node).boxShadow])).toEqual([
+          "0px",
+          "none",
+        ]);
+        await shoot(page, `${view.name}-code-files`);
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);

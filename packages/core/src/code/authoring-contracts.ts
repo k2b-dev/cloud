@@ -1,9 +1,11 @@
 import { CODE_CHECK_LIMITS, CodeCheckResultSchema, CodeTestCaseSchema, CodeTestMockSchema, CodeTestResultSchema } from "@k2b/cloud/code";
 import {
+  CapabilityAppIdSchema,
   CODE_READ_MODEL_LIST_LIMIT,
   CodeCheckedVersionManifestSchema,
   CodeReadModelExampleSchema,
   CodeReadModelNoticeSchema,
+  codeOwnerLookup,
 } from "@k2b/cloud/contracts";
 import { AppEventEnvelopeSchema } from "@k2b/cloud/events";
 import { z } from "zod";
@@ -207,6 +209,10 @@ export const codeAuthoringContracts = {
   init: {
     input: z.object({ title: z.string().min(1).max(200), owner: CodeOwnerSchema.optional() }).strict(),
     data: pulled,
+  },
+  ownerResolve: {
+    input: codeOwnerLookup.input.extend({ appId: CapabilityAppIdSchema }).strict(),
+    data: z.object({ version: z.literal(1), owner: CodeOwnerSchema, title: z.string().min(1).max(500) }).strict(),
   },
   show: { input: codeQueryContracts.read.input, data: codeQueryContracts.read.data.extend({ version: z.literal(1) }) },
   pull: { input: z.object({ codeId: CodeIdSchema }).strict(), data: pulled },

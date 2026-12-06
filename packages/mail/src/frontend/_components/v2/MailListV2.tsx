@@ -206,7 +206,9 @@ export default function MailListV2(props: {
               // waits for the Row primitive: an end makes a row of three lines grow from 72 to 80 px (reported to TI).
               return (
                 <Show when={entries().length > 0} fallback={row()}>
-                  <Menu.Context items={entries()}>{row()}</Menu.Context>
+                  <Menu.Context items={entries()} title={item.subject || t().noSubject} label={sender(item)}>
+                    {row()}
+                  </Menu.Context>
                 </Show>
               );
             }}

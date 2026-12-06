@@ -676,6 +676,45 @@
 .cp-grant .cp-state {
   font-size: 12.5px;
 }
+.cp-grant .cp-right-history {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: start;
+  font-size: 12.5px;
+  color: var(--k2-n600);
+  text-align: right;
+  white-space: nowrap;
+}
+.cp-right-history[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.cp-grant:has(.cp-right-history) {
+  grid-template-rows: min-content minmax(0, 1fr) auto;
+  align-items: start;
+}
+.cp-grant:has(.cp-right-history) .cp-s {
+  grid-row: 3;
+  margin-top: 6px;
+  white-space: normal;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+@container cp (max-width: 640px) {
+  .cp-grant .cp-right-history {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    margin-top: 4px;
+    max-width: none;
+    text-align: left;
+  }
+  .cp-grant:has(.cp-right-history) {
+    grid-template-rows: none;
+  }
+  .cp-grant:has(.cp-right-history) .cp-s {
+    grid-row: auto;
+    justify-content: flex-start;
+  }
+}
 .cp-sx p + .cp-diff,
 .cp-sx .cp-lead + p {
   margin-top: 8px;
@@ -1416,8 +1455,8 @@ a.cp-rrow:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 16px 8px 20px;
-  border-bottom: 1px solid var(--k2-line);
+  /* no line toward the code it controls (they belong together); the line's pixel stays as padding, so nothing moves */
+  padding: 8px 16px 9px 20px;
   min-height: 48px;
   flex: none;
 }
@@ -1774,7 +1813,12 @@ a.cp-rrow:hover {
 }
 .cp-new-cli .cp-mono {
   color: var(--k2-n800);
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.cp-new-cli .cp-cli-word {
+  white-space: nowrap;
 }
 /* The copy button stands in the sentence without making its line taller. */
 .cp-new-copy {
@@ -1789,8 +1833,8 @@ a.cp-rrow:hover {
   align-items: center;
   gap: 12px;
   min-height: 52px;
-  padding: 8px 24px;
-  border-bottom: 1px solid var(--k2-line);
+  /* no line toward the list it heads; the line's pixel stays as padding, so nothing moves */
+  padding: 8px 24px 9px;
   flex: none;
 }
 .cp-bar .cp-stmt {
@@ -1991,7 +2035,7 @@ a.cp-rrow:hover {
     padding: 18px 16px;
   }
   .cp-bar {
-    padding: 8px 16px;
+    padding: 8px 16px 9px;
   }
   /* the list on the phone: no head row, only the first column, which then says the state and the last run */
   .cp-clist {
@@ -2041,7 +2085,7 @@ a.cp-rrow:hover {
     display: none;
   }
   .cp-fbar {
-    padding: 8px 16px;
+    padding: 8px 16px 9px;
     flex-wrap: wrap;
   }
   .cp-code > div {
