@@ -360,7 +360,7 @@ suiteFor("database", "valkey")("account source writes", () => {
     release.open();
     expect(await owner).toBe("owner");
     expect(await snapshot).toMatchObject({ ok: true });
-    expect(await sql`SELECT is_admin FROM auth.users WHERE uid = 'ada'`).toEqual([{ is_admin: true }]);
+    expect((await sql`SELECT is_admin FROM auth.users WHERE uid = 'ada'`)[0]).toEqual({ is_admin: true });
   });
 
   test("a Core write that holds the account takes the fence's source lock without waiting for an owner change", async () => {
