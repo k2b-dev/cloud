@@ -420,7 +420,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
             // slot for #4208/#4223 (DP): the tinted object head (ObjectHead, #4360) with the slot's mark in AI_COLOR; the name stands in
             <Text type="body">{aiSlotLabel(t(), props.slot)}</Text>
           }
-          end={<Button variant="ghost" icon="x" label={t().close} href={aiAreaHref({ sec: "classes" })} />}
+          end={<Button variant="ghost" icon="x" closes label={t().close} href={aiAreaHref({ sec: "classes" })} />}
         />
       }
     >

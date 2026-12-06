@@ -13116,8 +13116,11 @@
     display: flex;
   }
   /* a detail with its way back has one way back: its head's close x (`Button closes`) leaves the head here; a sheet
-     keeps its x and the workspace's head behind it, as its way back gives way instead */
+     keeps its x and the workspace's head behind it, as its way back gives way instead. A detail whose head is its tabs
+     carries its name and its x in its status row: that x gives way too */
   .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-bar > .k2-bar-end > [data-closes],
+  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="status"] > .k2-bar > .k2-bar-end > [data-closes],
+  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > .k2-scroll > [data-slot="status"] > .k2-bar > .k2-bar-end > [data-closes],
   .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end > [data-closes],
   .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end > [data-closes] {
     display: none;
@@ -13655,15 +13658,39 @@
     padding: 4px 0 0;
     flex-wrap: wrap;
   }
-  /* a head action with a leading symbol keeps only the symbol; its words stay its title and name (not `display: none`,
-     which took them). One without a leading symbol keeps its words, also with a trailing chevron (forward, menu) */
-  .k2-ui .k2-pane:not([data-side]) .k2-sh .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
+  /* beside another deed (or a search, a fold), a head action with a leading symbol keeps only the symbol; its words
+     stay its title and name (not `display: none`, which took them). One deed alone keeps its words (below). One
+     without a leading symbol keeps its words, also with a trailing chevron (forward, menu) */
+  .k2-ui .k2-pane:not([data-side]) .k2-sh > .k2-sh-end:not([data-alone]) .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  /* the deed alone stands on the title's line while both fit whole; else it takes a line of its own under the title,
+     which keeps its words, and words longer than that line end in "…" (a deed with a symbol keeps them as its hint) */
+  .k2-ui .k2-pane:not([data-side]) .k2-sh:has(> .k2-sh-end[data-alone]) {
+    flex-wrap: wrap;
+  }
+  .k2-ui .k2-pane:not([data-side]) .k2-sh > .k2-sh-end[data-alone] {
+    flex: 0 1 auto;
+    min-width: 0;
+    /* its end stands 8 px into the edge (`margin-right: -8px`), so the line it may take is 8 px wider */
+    max-width: calc(100% + 8px);
+  }
+  /* the deed, also a menu's button inside the menu's own box (never the menu's layer, which has its own width) */
+  .k2-ui .k2-pane:not([data-side]) .k2-sh > .k2-sh-end[data-alone] > :not([popover], dialog),
+  .k2-ui .k2-pane:not([data-side]) .k2-sh > .k2-sh-end[data-alone] .k2-btn {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .k2-ui .k2-pane:not([data-side]) .k2-sh > .k2-sh-end[data-alone] .k2-btn > .k2-btn-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .k2-ui .k2-facts {
     grid-template-columns: minmax(0, 1fr);

@@ -279,7 +279,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
             head={
               <Bar
                 start={<Text type="body">{creating() ? t().newAnnouncement : (entry()?.title ?? "")}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={ANNOUNCEMENTS_PATH} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={ANNOUNCEMENTS_PATH} />}
               />
             }
           >

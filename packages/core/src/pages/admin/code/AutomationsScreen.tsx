@@ -312,7 +312,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
           head={
             <Bar
               start={<Text type="body">{t().sectionLabel({ s: "code" })}</Text>}
-              end={<Button variant="ghost" icon="x" label={t().close} href={listHref} />}
+              end={<Button variant="ghost" icon="x" closes label={t().close} href={listHref} />}
             />
           }
         >
@@ -355,7 +355,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
                     </Button>
                   )}
                 </Show>
-                <Button variant="ghost" icon="x" label={t().close} href={listHref} />
+                <Button variant="ghost" icon="x" closes label={t().close} href={listHref} />
               </>
             }
           />

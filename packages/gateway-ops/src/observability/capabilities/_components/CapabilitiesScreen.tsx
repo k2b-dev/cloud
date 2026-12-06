@@ -272,7 +272,7 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
       head={
         <Bar
           start={<Text type="lead">{detail.title}</Text>}
-          end={<Button variant="ghost" icon="x" label={t().close} href={href(props.state, { cursor: props.cursor })} />}
+          end={<Button variant="ghost" icon="x" closes label={t().close} href={href(props.state, { cursor: props.cursor })} />}
         />
       }
     >

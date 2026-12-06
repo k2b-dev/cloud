@@ -366,8 +366,21 @@ test("on a phone the list leads to the bucket and its form's actions follow its 
   try {
     await loadsBucket(page, archive, () => row(page, "Archiv").click());
     await detail(page).getByRole("heading", { name: "Verbindung" }).waitFor();
+    // one way back: "‹ Speicher" stands for the head's ×, which gives way on the phone
+    expect(await page.getByRole("link", { name: "Speicher", exact: true }).filter({ visible: true }).count()).toBe(1);
+    expect(await detail(page).getByRole("link", { name: "Schließen", exact: true }).filter({ visible: true }).count()).toBe(0);
+    // "Genutzt von" keeps its one deed's words: they fit beside the title
+    const show = detail(page).getByRole("button", { name: "Apps anzeigen", exact: true });
+    expect(await show.locator(".k2-btn-label").evaluate((label) => label.getBoundingClientRect().width > 1)).toBe(true);
+    expect(await show.innerText()).toBe("Apps anzeigen");
     await page.goto(`${fixture.url}?bucket=${archive}&edit=1`);
     await page.waitForFunction(() => document.body?.dataset.ready === "true");
+    // cancelling the edit leads where the wide screen's × leads: the bucket's view, not the list
+    const back = page.getByRole("link", { name: "Archiv", exact: true }).filter({ visible: true });
+    expect(await back.count()).toBe(1);
+    const cancelled = new URL((await back.getAttribute("href")) ?? "", fixture.url).searchParams;
+    expect({ bucket: cancelled.get("bucket"), edit: cancelled.get("edit") }).toEqual({ bucket: archive, edit: null });
+    expect(await page.getByRole("link", { name: "Speicher", exact: true }).filter({ visible: true }).count()).toBe(0);
     const save = headAction(page, "save");
     await save.scrollIntoViewIfNeeded();
     expect(await save.isVisible()).toBe(true);

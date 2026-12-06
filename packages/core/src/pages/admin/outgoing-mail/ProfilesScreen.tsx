@@ -201,7 +201,7 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
             head={
               <Bar
                 start={<Text type="body">{opened()?.name ?? t().newProfile}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().cancel} href={PATH} />}
+                end={<Button variant="ghost" icon="x" closes label={t().cancel} href={PATH} />}
               />
             }
           >

@@ -293,7 +293,7 @@ const BucketView = (props: {
                   {t().remove}
                 </Button>
               </Show>
-              <Button variant="ghost" icon="x" label={t().close} href={STORAGE_AREA_HREF} />
+              <Button variant="ghost" icon="x" closes label={t().close} href={STORAGE_AREA_HREF} />
             </>
           }
         />
@@ -743,13 +743,18 @@ export default function StorageScreen(props: StorageScreenProps) {
   const lastTest = (bucket: AdminStorageBucket) =>
     !bucket.removedAt && bucket.check.checkedAt ? words().ago(bucket.check.checkedAt) : <Text muted={!!bucket.removedAt}>–</Text>;
 
-  /** A pane with a form or a message: its title, and a close that leads back to where the reader came from. */
-  const formPane = (title: string, close: string, body: JSX.Element) => (
+  /**
+   * A pane with a form or a message: its title, and one way back to where the reader came from (the bucket's view while
+   * editing it, the list otherwise): the × on a wide screen, the way back named after that place on the phone.
+   */
+  const formPane = (title: string, back: { label: string; href: string }, body: JSX.Element) => (
     <Pane
       detail
       label={title}
-      back={{ label: t().area, href: STORAGE_AREA_HREF }}
-      head={<Bar start={<Text type="body">{title}</Text>} end={<Button variant="ghost" icon="x" label={t().close} href={close} />} />}
+      back={back}
+      head={
+        <Bar start={<Text type="body">{title}</Text>} end={<Button variant="ghost" icon="x" closes label={t().close} href={back.href} />} />
+      }
     >
       {body}
     </Pane>
@@ -757,20 +762,18 @@ export default function StorageScreen(props: StorageScreenProps) {
   const detail = (): JSX.Element => {
     const selection = props.selection;
     if (props.items === null || selection.kind === "none") return undefined;
+    const list = { label: t().area, href: STORAGE_AREA_HREF };
     if (selection.kind === "unknown")
-      return formPane(
-        t().unknownTitle,
-        STORAGE_AREA_HREF,
-        <Empty icon="database-off" text={t().unknownDetail} action={{ label: t().area, href: STORAGE_AREA_HREF }} />,
-      );
-    if (selection.kind === "new") return formPane(t().newBucket, STORAGE_AREA_HREF, <BucketForm t={t()} bucket={null} time={formTime} />);
+      return formPane(t().unknownTitle, list, <Empty icon="database-off" text={t().unknownDetail} action={list} />);
+    if (selection.kind === "new") return formPane(t().newBucket, list, <BucketForm t={t()} bucket={null} time={formTime} />);
     const bucket = selection.bucket;
     const name = storageBucketName(t(), bucket);
-    if (bucket.removedAt) return formPane(name, STORAGE_AREA_HREF, <BucketForm t={t()} bucket={bucket} time={formTime} />);
+    if (bucket.removedAt) return formPane(name, list, <BucketForm t={t()} bucket={bucket} time={formTime} />);
     if (selection.edit)
       return formPane(
         name,
-        storageBucketHref(bucket.id),
+        // cancelling an edit returns to the bucket it edits, on the phone as on a wide screen
+        { label: name, href: storageBucketHref(bucket.id) },
         bucket.isDefault ? <DefaultForm t={t()} entries={props.defaultEntries} /> : <BucketForm t={t()} bucket={bucket} time={formTime} />,
       );
     return <BucketView words={words()} bucket={bucket} base={base()} appNames={props.appNames} />;

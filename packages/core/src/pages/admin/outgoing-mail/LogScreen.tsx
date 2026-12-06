@@ -321,7 +321,7 @@ export default function LogScreen(props: LogScreenProps) {
             head={
               <Bar
                 start={<Text type="body">{record()!.subject}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={logHref(querySpec(), state())} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={logHref(querySpec(), state())} />}
               />
             }
             status={

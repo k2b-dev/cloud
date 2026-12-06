@@ -234,7 +234,7 @@ export default function ChatFrameV2(props: ChatFrameV2Props): JSX.Element {
                         <Show when={info().menu.length > 0}>
                           <Menu label={v2().chatActions} items={info().menu} />
                         </Show>
-                        <Button variant="ghost" icon="x" label={info().close.label} onClick={() => info().close.onClick?.()} />
+                        <Button variant="ghost" icon="x" closes label={info().close.label} onClick={() => info().close.onClick?.()} />
                       </>
                     }
                   />
