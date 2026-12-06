@@ -2594,7 +2594,8 @@ export function ChatWorkspaceView(
   /** The open part of the chat, as the head names it and the composer addresses it. */
   const viewTitle = () => viewName(openChat()?.view ?? "all", openChat()?.threads ?? null, t());
   const openThread = () => (conversation()?.channel ? undefined : threadOf(openChat()?.threads ?? null, openChat()?.view));
-  const threaded = () => chatHasThreads(conversation());
+  // Message action hints depend on this flag, not on every live revision of the conversation.
+  const threaded = createMemo(() => chatHasThreads(conversation()));
   const [subscribing, setSubscribing] = createSignal(false);
   const subscribeOpen = async (id: string) => {
     setSubscribing(true);
