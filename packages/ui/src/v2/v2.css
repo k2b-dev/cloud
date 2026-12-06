@@ -11035,6 +11035,24 @@
     background: var(--k2-c-fg-dark, var(--k2-c, var(--k2-n300)));
   }
 }
+/* An entry's state (MenuItem status): the dot in the colour of that state, the earlier and quiet ones grey; through the
+   dot's own colour steps, so light, dark and forced colours draw it as they draw a coloured dot. */
+.k2-ui .k2-mi-dot[data-status="ok"] {
+  --k2-c-fg: var(--k2-ok-dot);
+  --k2-c-fg-dark: var(--k2-ok-dot);
+}
+.k2-ui .k2-mi-dot[data-status="warn"] {
+  --k2-c-fg: var(--k2-warn-dot);
+  --k2-c-fg-dark: var(--k2-warn-dot);
+}
+.k2-ui .k2-mi-dot[data-status="bad"] {
+  --k2-c-fg: var(--k2-bad-dot);
+  --k2-c-fg-dark: var(--k2-bad-dot);
+}
+.k2-ui .k2-mi-dot[data-status="neutral"] {
+  --k2-c-fg: var(--k2-n300);
+  --k2-c-fg-dark: var(--k2-n300);
+}
 @media (forced-colors: active) {
   .k2-ui .k2-mi-dot {
     forced-color-adjust: none;
@@ -11047,6 +11065,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* the entry's words with quiet words after them (MenuItem aside): the words a little stronger, the aside as meta */
+.k2-ui .k2-mi-label[data-aside] {
+  font-weight: 500;
+}
+.k2-ui .k2-mi-aside {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+/* the words of an entry that waits or failed in the words of that state, as a status line has them */
+.k2-ui .k2-mi-aside[data-status="warn"] {
+  color: var(--k2-warn);
+}
+.k2-ui .k2-mi-aside[data-status="bad"] {
+  color: var(--k2-bad);
 }
 .k2-ui .k2-mi-meta {
   flex: none;

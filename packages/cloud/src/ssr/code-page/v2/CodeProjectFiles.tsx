@@ -1,9 +1,9 @@
 import { highlight } from "@k2b/stdlib";
-import { Menu, type MenuEntry, useToast } from "@k2b/ui/v2";
+import { Menu, type MenuChoiceItem, type MenuEntry, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
-import type { CodePageData, CodePageInvoke, CodePageReady } from "../data";
-import { withQuery } from "../page-kit";
+import type { CodePageData, CodePageInvoke, CodePageReady, CodePageVersion } from "../data";
+import { versionStatus, withQuery } from "../page-kit";
 import {
   type CodeSourceTabInitial,
   type CodeSourceTabReady,
@@ -17,7 +17,9 @@ import { copyText, Empty } from "./parts";
 
 /** The browser asks Core with the person's own session, like the rest of the page. */
 const browserInvoke: CodePageInvoke = (invocation, schema) => invokeCapabilityWithDataSchema(invocation, schema);
-const ACTIVE = "active";
+
+/** A version in the switcher, with its number for the order. */
+type Choice = { id: string; number: number; entry: MenuChoiceItem };
 
 type TreeEntry = { kind: "folder"; name: string; depth: number } | { kind: "file"; path: string; name: string; depth: number };
 
@@ -55,10 +57,12 @@ const fileIcon = (name: string) =>
         : "file";
 
 /**
- * Files (mockup `files()`): the tree on the left, one file on the right, read only with colours, the version that
- * is on or a comparison with an earlier one. File and comparison live in the address (`?file=`, `?compare=`); the
- * browser reads a new choice itself, so the head and the tree stay. The version switcher in the file's bar also leads
- * to all versions (`?tab=versions`): their history, what changed, approval and switching on, under the same bar.
+ * Files (mockup `files()`): the tree on the left, one file on the right, read only with colours. The version switcher
+ * in the file's bar lists each version with its state, when it ran and who switched it on or made it; choosing one
+ * shows that version's files (`?version=`). Beside it, an earlier version can be compared with the version that is on
+ * (`?compare=`). File, version and comparison live in the address; the browser reads a new choice itself, so the head
+ * and the tree stay. The switcher also leads to all versions (`?tab=versions`): their history, what changed, approval
+ * and switching on, under the same bar.
  */
 export function CodeProjectFiles(props: {
   data: CodePageData;
@@ -133,10 +137,17 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
   const href = (selection: CodeSourceTabSelection) => {
     const url = new URL(props.data.href, "https://cloud.invalid");
     url.searchParams.set("tab", "code");
+    if (selection.version) url.searchParams.set("version", selection.version);
     if (selection.file) url.searchParams.set("file", selection.file);
     if (selection.compare) url.searchParams.set("compare", selection.compare);
     return `${url.pathname}${url.search}`;
   };
+  /** The address of what a view shows: the version that is on needs no `version`. */
+  const selectionOf = (current: CodeSourceTabReady): CodeSourceTabSelection => ({
+    file: current.file,
+    compare: current.compare,
+    version: current.shown?.id ?? null,
+  });
   const show = async (selection: CodeSourceTabSelection) => {
     const token = ++request;
     setPending(true);
@@ -144,8 +155,7 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
     const result = await loadSourceTabView(browserInvoke, props.state.code.id, selection).catch(() => ({ state: "error" }) as const);
     if (token !== request) return;
     setPending(false);
-    if (result.state === "ready")
-      window.history.replaceState(window.history.state, "", href({ file: result.file, compare: result.compare }));
+    if (result.state === "ready") window.history.replaceState(window.history.state, "", href(selectionOf(result)));
     setView(result);
   };
   const retry = async () => {
@@ -171,13 +181,91 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
     const current = ready();
     if (!current) return "";
     const compared = comparedNumber();
-    return compared === null ? v().versionActive({ version: current.enabled.number }) : v().compareWith({ version: compared });
+    if (compared !== null) return v().compareWith({ version: compared });
+    return current.shown ? v().versionShown({ version: current.shown.number }) : v().versionActive({ version: current.enabled.number });
+  };
+  /** The earlier version shown or compared, which the bar's comparison button compares with the version that is on. */
+  const earlier = () => {
+    const current = ready();
+    const id = current?.compare ?? current?.shown?.id;
+    return current?.versions.some((version) => version.versionId === id) ? id : null;
+  };
+  /**
+   * One entry per listed version, newest first (mockup `.vers .vr`): its state as a dot, when it ran after its name, and
+   * who switched it on or made it below. Its state words stand where it never ran or lost its approval.
+   */
+  const versionEntry = (version: CodePageVersion): MenuChoiceItem => {
+    const t = props.text.t();
+    const status = versionStatus(version, props.state.active, t);
+    const ran = version.ran;
+    const since = version.active ? (ran?.from ?? props.state.code.activatedAt ?? null) : null;
+    const aside =
+      version.status === "revoked"
+        ? status.label
+        : since
+          ? v().activeSince({ date: props.text.day(since) })
+          : !version.active && ran?.until
+            ? v().ranFromTo({ from: props.text.day(ran.from), until: props.text.day(ran.until) })
+            : status.label;
+    const by = version.active ? props.state.code.activatedBy?.name : undefined;
+    return {
+      label: v().versionShown({ version: version.number }),
+      value: version.id,
+      status:
+        status.tone === "ok"
+          ? "ok"
+          : status.tone === "warn" || status.tone === "ai"
+            ? "warn"
+            : status.tone === "danger"
+              ? "bad"
+              : "neutral",
+      aside,
+      description: by
+        ? v().switchedOnBy({ name: by })
+        : t.versionMeta({
+            name: version.createdBy?.name ?? null,
+            date: props.text.short(version.createdAt),
+            decision: version.decisionLabel,
+          }),
+    };
+  };
+  /**
+   * The page's versions (Core's newest page) with the version that is on and the one shown always among them, newest
+   * first: past a long history of newer versions, or without Core's list, the way back to the running one stays.
+   */
+  const choices = (current: CodeSourceTabReady): MenuChoiceItem[] => {
+    const listed: Choice[] = props.state.versions.map((version) => ({
+      id: version.id,
+      number: version.number,
+      entry: versionEntry(version),
+    }));
+    const known = new Set(props.state.versions.map((version) => version.id));
+    const since = props.state.code.activatedAt;
+    const by = props.state.code.activatedBy?.name;
+    const running: Choice = {
+      id: current.enabled.id,
+      number: current.enabled.number,
+      entry: {
+        label: v().versionShown({ version: current.enabled.number }),
+        value: current.enabled.id,
+        status: "ok",
+        aside: since ? v().activeSince({ date: props.text.day(since) }) : props.text.t().vOn,
+        ...(by ? { description: v().switchedOnBy({ name: by }) } : {}),
+      },
+    };
+    const shown: Choice | undefined = current.shown && {
+      id: current.shown.id,
+      number: current.shown.number,
+      entry: { label: v().versionShown({ version: current.shown.number }), value: current.shown.id, status: "neutral" },
+    };
+    const missing = [running, shown].filter((item): item is Choice => item !== undefined && !known.has(item.id));
+    return [...listed, ...missing].sort((a, b) => b.number - a.number).map((item) => item.entry);
   };
   const files = () => {
     const current = ready();
     if (!current) return [];
     // A comparison may name a file that only the earlier version has.
-    const listed = new Set(current.enabled.files);
+    const listed = new Set((current.shown ?? current.enabled).files);
     if (current.diff?.kind === "rows") for (const file of current.diff.files) listed.add(file.path);
     return [...listed];
   };
@@ -210,13 +298,13 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
                     </span>
                   ) : (
                     <a
-                      href={href({ file: entry.path, compare: current().compare })}
+                      href={href({ ...selectionOf(current()), file: entry.path })}
                       style={{ "padding-left": `${8 + entry.depth * 18}px` }}
                       aria-current={entry.path === current().file ? "page" : undefined}
                       onClick={(event) => {
                         if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
                         event.preventDefault();
-                        void show({ file: entry.path, compare: current().compare });
+                        void show({ ...selectionOf(current()), file: entry.path });
                       }}
                     >
                       <i class={`ti ti-${fileIcon(entry.name)}`} aria-hidden="true" />
@@ -234,20 +322,13 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
                   items={[
                     {
                       title: "",
-                      choice: current().compare ?? ACTIVE,
+                      // a comparison shows the version that is on, against the earlier one
+                      choice: current().compare ? current().enabled.id : (current().shown ?? current().enabled).id,
                       onChoose: (value) =>
-                        void show({
-                          file: current().file,
-                          compare: value === ACTIVE ? null : value,
-                        }),
-                      items: [
-                        { label: v().versionActive({ version: current().enabled.number }), value: ACTIVE },
-                        ...current().versions.map((version) => ({
-                          label: v().compareWith({ version: version.number }),
-                          value: version.versionId,
-                        })),
-                      ],
+                        void show({ file: current().file, compare: null, version: value === current().enabled.id ? null : value }),
+                      items: choices(current()),
                     },
+                    "separator",
                     allVersionsEntry(props.data, props.text, false),
                   ]}
                 >
@@ -257,6 +338,25 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
                   <b>{current().file}</b>
                 </span>
                 <span class="cp-sp" />
+                <Show when={earlier()}>
+                  {(id) => (
+                    <button
+                      type="button"
+                      class="cp-ib"
+                      aria-label={v().compareActive}
+                      aria-pressed={current().compare ? "true" : "false"}
+                      onClick={() =>
+                        void show(
+                          current().compare
+                            ? { file: current().file, compare: null, version: id() }
+                            : { file: current().file, compare: id() },
+                        )
+                      }
+                    >
+                      <i class="ti ti-git-compare" aria-hidden="true" />
+                    </button>
+                  )}
+                </Show>
                 <button
                   type="button"
                   class="cp-ib"
