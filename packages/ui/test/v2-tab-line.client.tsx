@@ -71,12 +71,7 @@ const query = defineListQuery({
 });
 
 const Filters = (props: { set: boolean }) => (
-  <FilterBar
-    query={query}
-    state={query.parse(props.set ? "place=b&state=free" : "").state}
-    onChange={() => {}}
-    results="214 Posten"
-  />
+  <FilterBar query={query} state={query.parse(props.set ? "place=b&state=free" : "").state} onChange={() => {}} results="214 Posten" />
 );
 
 const rows = Array.from({ length: 6 }, (_, index) => ({ key: `p-${index}`, name: `Posten ${index + 1}`, place: "Regal R1" }));

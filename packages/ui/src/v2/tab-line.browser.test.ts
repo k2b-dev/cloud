@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
-import type { Case } from "../../test/v2-tab-line.client";
+import type { Case, LiveState } from "../../test/v2-tab-line.client";
 import { heights, textEdge } from "./tokens";
 
 // Tabs stand close to their line and a row of filters has as much room above it as beside it (approved 06.12.,
@@ -151,7 +151,9 @@ const headRow = (page: Page) =>
       (element) => inRow(element) && seen(element) && !element.closest("[data-k2-folded], [data-k2-wrapped]"),
     );
     const symbols = [
-      ...bar.querySelectorAll(".k2-bar-start > .k2-icon, .k2-bar-start .k2-inline > .k2-icon, .k2-bar-end .k2-btn:not(:has(> .k2-btn-label)), .k2-bar-end .k2-av"),
+      ...bar.querySelectorAll(
+        ".k2-bar-start > .k2-icon, .k2-bar-start .k2-inline > .k2-icon, .k2-bar-end .k2-btn:not(:has(> .k2-btn-label)), .k2-bar-end .k2-av",
+      ),
     ].filter((element) => inRow(element) && seen(element));
     return {
       tabBase: round(tabBase),
@@ -162,6 +164,32 @@ const headRow = (page: Page) =>
       }),
     };
   });
+
+/** What stands above the list in the `live` case: each tab, each deed at the head's end, and the list's top. */
+const aboveList = (page: Page) =>
+  page.evaluate(() => {
+    const round = (value: number) => Math.round(value * 10) / 10;
+    const place = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return [round(box.left), round(box.top), round(box.bottom)];
+    };
+    return {
+      tabs: [...document.querySelectorAll('[data-slot="head"] .k2-tab')].map(place),
+      end: [...document.querySelectorAll('[data-slot="head"] .k2-bar-end > .k2-btn')].map((button) => [
+        button.textContent?.trim() || button.getAttribute("aria-label"),
+        ...place(button),
+      ]),
+      list: round(document.querySelector(".k2-table-scroll, .k2-table-phone, .k2-pane > .k2-scroll > *")!.getBoundingClientRect().top),
+    };
+  });
+type AboveList = Awaited<ReturnType<typeof aboveList>>;
+
+/** Switches the `live` case and measures what stands above the list once it has settled. */
+const switched = async (page: Page, next: Partial<LiveState>) => {
+  await page.evaluate((next) => window.__k2TabLineSet!(next), next);
+  await settled(page);
+  return aboveList(page);
+};
 
 describe.each([1440, 390])("%i px", (width) => {
   const edge = width < textEdge.phoneBelow ? textEdge.phone : textEdge.wide;
@@ -217,7 +245,8 @@ describe.each([1440, 390])("%i px", (width) => {
       // a deed's words, the toolbar's words and a name beside the tabs on the tabs' baseline
       for (const word of row.words) expect({ word: word.text, on: Math.abs(word.off) <= 0.5 }).toEqual({ word: word.text, on: true });
       // a symbol, a face and a deed with only a symbol on the middle of the tabs' words
-      for (const symbol of row.symbols) expect({ symbol: symbol.what, on: Math.abs(symbol.off) <= 0.5 }).toEqual({ symbol: symbol.what, on: true });
+      for (const symbol of row.symbols)
+        expect({ symbol: symbol.what, on: Math.abs(symbol.off) <= 0.5 }).toEqual({ symbol: symbol.what, on: true });
     });
   });
 
@@ -226,26 +255,9 @@ describe.each([1440, 390])("%i px", (width) => {
   const oneRow = width >= 1080;
   test("live: a selection, a filter, loading and a count leave what stands above the list in place", async () => {
     await withPage(width, "live", async (page) => {
-      const boxes = () =>
-        page.evaluate(() => {
-          const round = (value: number) => Math.round(value * 10) / 10;
-          const place = (element: Element) => {
-            const box = element.getBoundingClientRect();
-            return [round(box.left), round(box.top), round(box.bottom)];
-          };
-          return {
-            tabs: [...document.querySelectorAll('[data-slot="head"] .k2-tab')].map(place),
-            end: [...document.querySelectorAll('[data-slot="head"] .k2-bar-end > .k2-btn')].map((button) => [
-              button.textContent?.trim() || button.getAttribute("aria-label"),
-              ...place(button),
-            ]),
-            list: round(document.querySelector(".k2-table-scroll, .k2-table-phone, .k2-pane > .k2-scroll > *")!.getBoundingClientRect().top),
-          };
-        });
-      const start = await boxes();
+      const start = await aboveList(page);
       expect(start.end.length).toBeGreaterThan(0);
-      type Part = keyof typeof start;
-      const switches: [string, Record<string, unknown>, Part[]][] = [
+      const switches: [string, Partial<LiveState>, (keyof AboveList)[]][] = [
         ["a selection", { selecting: true }, oneRow ? [] : ["tabs", "end", "list"]],
         // the set filters take a row of their own under the head: only the list moves down
         ["a filter", { filtered: true }, ["tabs", "end"]],
@@ -253,14 +265,25 @@ describe.each([1440, 390])("%i px", (width) => {
         ["a count that gains a digit", { count: 10 }, ["end", "list"]],
       ];
       for (const [name, next, stays] of switches) {
-        await page.evaluate((next) => window.__k2TabLineSet!(next), next);
-        await settled(page);
-        const now = await boxes();
+        const now = await switched(page, next);
         for (const part of stays) expect({ switch: name, [part]: now[part] }).toEqual({ switch: name, [part]: start[part] });
-        await page.evaluate(() => window.__k2TabLineSet!({ selecting: false, filtered: false, loading: false, count: 9 }));
-        await settled(page);
-        expect(await boxes()).toEqual(start);
+        expect(await switched(page, { selecting: false, filtered: false, loading: false, count: 9 })).toEqual(start);
       }
+    });
+  });
+
+  if (oneRow)
+    test.todo("live: a selection that joins the head's row keeps its height (#5898 turns it green)", async () => {
+      await withPage(width, "live", async (page) => {
+        const start = await aboveList(page);
+        expect(await switched(page, { selecting: true })).toEqual(start);
+      });
+    });
+
+  test.todo("live: a tab count that gains a digit leaves the tabs after it in place (#5899 turns it green)", async () => {
+    await withPage(width, "live", async (page) => {
+      const start = await aboveList(page);
+      expect((await switched(page, { count: 10 })).tabs).toEqual(start.tabs);
     });
   });
 
@@ -270,6 +293,3 @@ describe.each([1440, 390])("%i px", (width) => {
     });
   });
 });
-
-test.todo("1440 px: a selection that joins the head's row keeps its height (#5898)");
-test.todo("a tab count that gains a digit leaves the tabs after it in place (#5899)");
