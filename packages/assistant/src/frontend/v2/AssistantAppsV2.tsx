@@ -21,7 +21,7 @@ type Tone = "ok" | "run" | "warn" | "bad" | undefined;
 /**
  * Gustav › Code on v2, ported from the approved mockup cloud-dev/code-ueberall v4, `gustavList()` (`.lbar`,
  * `table.tb.clist` with `colgroup`, group rows, `.mk24`, `.spark`, `.l2.desk`/`.l2.ph`): "Code" and its count with
- * "Create with Gustav" in one bar, then the person's own Code and the Code of places they manage, each row with its
+ * "Create" (in Gustav's plum) in one bar, then the person's own Code and the Code of places they manage, each row with its
  * mark, its schedule or place, its state and why it failed, when it last ran, its runs of 30 days and its pages. One
  * table at every width; the phone hides the head row and the columns after the first, and the first column then says
  * the state and the last run. Own Code: `createCodeOverview` with live runs as before; Code of places and the runs of
@@ -157,7 +157,7 @@ export default function AssistantAppsV2(
   const more = () => Boolean(o.page()?.nextCursor || managedLast()?.nextCursor);
   const createWords = () => (
     <Button variant="primary" icon="sparkles" onClick={() => props.onCreateInChat()}>
-      {t().codeCreateWithGustav}
+      {t().codeCreate}
     </Button>
   );
   return (
@@ -204,7 +204,7 @@ export default function AssistantAppsV2(
                 <span class="cp-sp" />
                 <span class="cp-hide-phone">{createWords()}</span>
                 <span class="cp-only-phone">
-                  <Button variant="primary" icon="sparkles" label={t().codeCreateWithGustav} onClick={() => props.onCreateInChat()} />
+                  <Button variant="primary" icon="sparkles" label={t().codeCreate} onClick={() => props.onCreateInChat()} />
                 </span>
               </div>
               <Show

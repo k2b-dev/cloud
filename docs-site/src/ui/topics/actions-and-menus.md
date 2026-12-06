@@ -42,7 +42,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Button
 
-The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant. `ai` is filled plum in light and dark for a deed the assistant does with the person, such as "Mit Gustav klären" on a failed run. It is no primary action: it may stand beside the page's one primary, and the layout check does not count it as a second.
+The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant. `ai` is filled plum in light and dark for a deed the assistant does with the person, such as "Untersuchen" on a failed run. The plum says it is the assistant, so its words are the verb alone, never the assistant's name ("Untersuchen", not "Mit Gustav klären"); assistive technology hears "Assistant" as its description, unless its name already says so. It is no primary action: it may stand beside the page's one primary, and the layout check does not count it as a second.
 
 Bind the mutation that changes the data, created with `mutation.create()` from `@k2b/stdlib/solid`:
 
