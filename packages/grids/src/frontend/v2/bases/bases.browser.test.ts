@@ -158,7 +158,7 @@ describe("Grids v2 › bases", () => {
   }, 60_000);
 
   for (const view of [wide, phone]) {
-    test(`${view.name}: the delete confirmation owns early Escape and returns focus to its menu trigger`, async () => {
+    test(`${view.name}: the delete confirmation owns Escape even before its first focus leaves the menu, and returns focus to its trigger`, async () => {
       const { context, tab, errors } = await openV2(view, HOME);
       try {
         const calls = await api(tab, () => ({ json: {} }));
