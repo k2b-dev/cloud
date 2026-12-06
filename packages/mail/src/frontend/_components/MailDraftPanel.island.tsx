@@ -28,7 +28,7 @@ export type MailDraftPanelProps = Omit<ComponentProps<typeof MailComposer>, "hos
   editable: boolean;
   /** The draft's send when the page loaded, so a reload shows the same state as the panel did before it. */
   delivery: MailDraftPanelDelivery | null;
-  /** The server's clock at render time: the first render counts from it, so server and browser show the same. */
+  /** The server's clock at render time: the first render counts from it and the panel keeps the server's time after. */
   now: number;
 };
 
@@ -42,8 +42,8 @@ const LONGEST_TIMER = 2_147_483_647;
  * After a send the panel's own state is the one confirmation, in place of Mail's delivery toast: the frame is a narrow
  * place where a toast would lie over the state and repeat its words. While the send can be undone the state counts
  * down to the server's deadline and offers Undo (Change for a planned send); once the deadline passes, it says the
- * message is on its way. The time left always comes from the deadline and the clock, never from counted timer calls,
- * so a late or throttled timer cannot keep Undo past it.
+ * message is on its way. The time left always comes from the deadline and the server's clock, never from counted
+ * timer calls or the browser's own time, so neither a late timer nor a wrong clock keeps Undo past it.
  */
 export default function MailDraftPanel(props: MailDraftPanelProps) {
   const locale = useLocale();
@@ -51,6 +51,10 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
   const windowText = () => mailComposeWindowMessages.resolve([locale()]).t;
   const [outcome, setOutcome] = createSignal<"closed" | "discarded" | "sent" | "moved" | null>(null);
   const [delivery, setDelivery] = createSignal(props.delivery);
+  // Deadlines are the server's times, and the browser's clock may be off by any amount: time here is the server's
+  // clock at render plus how far the browser's clock has moved since the panel started.
+  const offset = props.now - Date.now();
+  const serverNow = () => Date.now() + offset;
   const [now, setNow] = createSignal(props.now);
   const [fullscreen, setFullscreen] = createSignal(false);
   const [reopenError, setReopenError] = createSignal<string | null>(null);
@@ -74,7 +78,7 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
   const tick = () => {
     clearTimeout(timer);
     if (reopening()) return;
-    const current = Date.now();
+    const current = serverNow();
     setNow(current);
     const end = deadline();
     if (end === null || current >= end) return;

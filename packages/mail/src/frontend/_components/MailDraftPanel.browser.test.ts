@@ -152,7 +152,8 @@ beforeAll(async () => {
         return Response.json(stored);
       }
       if (path === "/fixture-draft") return Response.json(draft);
-      if (path === "/fixture-delivery") return Response.json(delivery);
+      // The server's clock is the pinned time; a browser's clock may differ from it.
+      if (path === "/fixture-delivery") return Response.json({ delivery, now: Date.parse(now) });
       if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 2, apps: [app], page: { hasMore: false } });
       if (path === "/api/capabilities/v1/queries/mail/draft.read")
         return Response.json({
@@ -446,10 +447,14 @@ test(
 );
 
 /**
- * The sent state on Mail's panel page alone, on Playwright's clock: it starts a minute early and stops at the pinned
- * time, so each case moves time itself and nothing waits for real seconds.
+ * The sent state on Mail's panel page alone, on Playwright's clock: it stands still at the pinned server time, or
+ * `skew` away from it like a browser whose clock is wrong, so each case moves time itself and nothing waits.
  */
-const sentPanel = async (sent: MailDraftPanelDelivery, run: (page: Page, state: ReturnType<Page["locator"]>) => Promise<void>) => {
+const sentPanel = async (
+  sent: MailDraftPanelDelivery,
+  run: (page: Page, state: ReturnType<Page["locator"]>) => Promise<void>,
+  skew = 0,
+) => {
   draft = { ...initial(), state: "scheduled" };
   delivery = sent;
   cancelled = false;
@@ -460,11 +465,11 @@ const sentPanel = async (sent: MailDraftPanelDelivery, run: (page: Page, state: 
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
   try {
-    await page.clock.install({ time: Date.parse(now) - 60_000 });
+    await page.clock.install({ time: Date.parse(now) + skew - 1_000 });
+    await page.clock.pauseAt(Date.parse(now) + skew);
     await page.goto(new URL("/app/mail/Box001/compose/Draft1/panel", server.url).href);
     const state = page.locator('[data-k2-part="Empty"][data-fill]');
     await state.waitFor();
-    await page.clock.pauseAt(Date.parse(now));
     await run(page, state);
     expect(errors).toEqual([]);
   } catch (error) {
@@ -493,6 +498,22 @@ test("the countdown reads the server's deadline and ends Undo exactly when it pa
     expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(0);
     expect(await state.getByRole("link", { name: "Show the current draft", exact: true }).count()).toBe(1);
   }));
+
+for (const skew of [60_000, -60_000])
+  test(`a browser clock ${skew > 0 ? "ahead" : "behind"} by a minute counts by the server's clock and ends Undo at its deadline`, () =>
+    sentPanel(
+      undoWindow(3_000),
+      async (page, state) => {
+        await state.getByText("The message goes out in 3 s.", { exact: true }).waitFor();
+        await page.clock.runFor(2_999);
+        await state.getByText("The message goes out in 1 s.", { exact: true }).waitFor();
+        expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(1);
+        await page.clock.runFor(1);
+        await state.getByText("The message is on its way.", { exact: true }).waitFor();
+        expect(await state.getByRole("button", { name: "Undo", exact: true }).count()).toBe(0);
+      },
+      skew,
+    ));
 
 test("a throttled timer never keeps Undo past the deadline: Undo reads the clock before it asks Mail", () =>
   sentPanel(undoWindow(20_000), async (page, state) => {

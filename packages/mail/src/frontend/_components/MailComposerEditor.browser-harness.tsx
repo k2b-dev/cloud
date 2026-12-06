@@ -38,6 +38,8 @@ export type MailComposerHarnessOptions = {
   panel?: boolean;
   /** The panel's send as its page loaded it; a sent draft is not edited there. */
   delivery?: MailDraftPanelDelivery | null;
+  /** The server's clock when the panel page rendered; the browser's own by default. */
+  now?: number;
 };
 
 declare global {
@@ -295,7 +297,7 @@ window.mountComposer = (options) => {
           {...props}
           editable={!options.delivery}
           delivery={options.delivery ?? null}
-          now={Date.now()}
+          now={options.now ?? Date.now()}
           contactDirectory={{ suggest: null, resolve: null, read: null, listWritableBooks: null, create: null }}
         />
       )
