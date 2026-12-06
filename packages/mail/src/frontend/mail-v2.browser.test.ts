@@ -856,6 +856,8 @@ describe("Mail on the v2", () => {
       await handle.focus();
       for (let step = 0; step < 40; step++) await page.keyboard.press("ArrowLeft");
       await page.waitForFunction(() => Math.round(document.querySelector(".mail-compose-window")!.getBoundingClientRect().width) <= 420);
+      // the handle lets go of the focus, so its ring does not stand in the images
+      await handle.blur();
       // the longest state the bar can say, in Mail's own words
       const longest = mailSharedDraftMessages.resolve(["de"]).t.tablePending;
       const bar = (width: number | null) =>
