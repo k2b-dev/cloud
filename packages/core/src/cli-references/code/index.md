@@ -23,7 +23,8 @@ name; an authorized ID match wins over a name. Both apps accept UUIDs in either
 letter case; Mail also accepts its short IDs. Quote references containing spaces.
 Only currently managed resources
 participate. Missing or ambiguous references fail, with authorized candidates
-listed for ambiguity; select one using `--owner-type` and `--owner-id`.
+listed for ambiguity alongside their `cld code init <app>/<id>` commands.
+Retry the matching ID command, or select one using `--owner-type` and `--owner-id`.
 Do not combine a reference with owner flags. Apps without lookup support use
 the explicit flags. `--title` defaults to “Code of <owner title>” in the CLI
 language for short references (at most 200 characters); other forms require it.

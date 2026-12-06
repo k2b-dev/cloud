@@ -180,6 +180,8 @@ for (const width of [1440, 390])
           // radius, that room and its 1 px edge. A PDF's zoom ends with its page ("Seite 1 von 4"), words and no
           // control, so there the actions show it.
           if (file === "pdf" && pill.bar.includes("k2b-lightbox__tools")) continue;
+          // even room on every side where a control stands at the edge (rule of 06.12.)
+          for (const side of [pill.bottom, pill.left ?? pill.right]) expect(Math.abs(side - pill.right)).toBeLessThanOrEqual(0.5);
           expect(Math.abs(pill.top - pill.right)).toBeLessThanOrEqual(0.5);
           expect(Math.abs(pill.radius - (pill.cornerRadius + pill.right + 1))).toBeLessThanOrEqual(0.5);
         }

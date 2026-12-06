@@ -233,6 +233,9 @@ const app = {
 let draft = initial();
 let stored = tabs();
 const sends: Array<Record<string, unknown>> = [];
+// Mail's server clock: the fixture's time, moving on as the test runs (the panel counts Undo from it)
+const started = performance.now();
+const serverNow = () => Date.parse(FIXTURE_NOW) + Math.round(performance.now() - started);
 const unanswered: string[] = [];
 let server: ReturnType<typeof Bun.serve>;
 let browser: Browser;
@@ -342,7 +345,7 @@ beforeAll(async () => {
       if (path === "/app/mail/Box001/compose/Draft1/panel")
         return page(
           "de",
-          `<body class="k2b-ui app-accent-scope" style="--app-accent:#0f766e"><div id="root" class="cloud-panel-page" data-cloud-panel-page data-panel-provider="mail"></div><script type="module" src="/composer.js"></script></body>`,
+          `<body class="k2b-ui app-accent-scope" style="--app-accent:#0f766e"><div id="root" class="cloud-panel-page k2-ui" data-ui="v2" data-cloud-panel-page data-panel-provider="mail"></div><script type="module" src="/composer.js"></script></body>`,
           '<meta name="view-transition" content="same-origin"><link rel="stylesheet" href="/mail.css">',
         );
       if (path === "/harness.js") return new Response(script, { headers: { "content-type": "text/javascript" } });
@@ -357,6 +360,7 @@ beforeAll(async () => {
         );
       // Mail's own API, as in MailDraftPanel.browser.test.ts.
       if (path === "/fixture-draft") return Response.json(draft);
+      if (path === "/fixture-delivery") return Response.json({ delivery: null, now: serverNow() });
       if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 2, apps: [app], page: { hasMore: false } });
       if (path === "/api/capabilities/v1/queries/mail/draft.read")
         return Response.json({
@@ -390,7 +394,9 @@ beforeAll(async () => {
         if (path.endsWith("/safety-review")) return Response.json({ contentHash: "a".repeat(64), warnings: [] });
         if (path.endsWith("/commands")) {
           sends.push((await request.json()) as Record<string, unknown>);
-          return Response.json({ result: { outboxSubmissionId: "Sub001", conversationId: "Con001" } });
+          return Response.json({
+            result: { outboxSubmissionId: "Sub001", conversationId: "Con001", undoUntil: new Date(serverNow() + 20_000).toISOString() },
+          });
         }
         if (path.endsWith("/scheduled-sends/Sub001/cancel")) return Response.json({ draftId: draft.id });
       }

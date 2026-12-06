@@ -14182,6 +14182,19 @@
   align-items: center;
   gap: 8px;
 }
+/* `Empty fill`: the state is all its place holds, so the sign, the sentence and the ways out stand in the middle of the
+   whole free place, across and in the height (approved 06.12.); the place grows with taller content */
+.k2-ui .k2-state[data-fill] {
+  flex: 1 0 auto;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  text-align: center;
+}
+.k2-ui .k2-state[data-fill] > .k2-state-ways {
+  justify-content: center;
+}
 .k2-ui .k2-sign {
   width: 40px;
   height: 40px;
