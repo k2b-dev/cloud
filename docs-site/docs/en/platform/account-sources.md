@@ -94,7 +94,8 @@ reports the name, or when it is still unused one full snapshot cycle later.
 `accountSource.status()` reports whether Core accepts your writes now, the
 `generation` of the last snapshot it applied, and `next`: the generation and
 observation time Core reserves for your next snapshot. Every call reserves a
-new pair, unique and increasing, also when the database clock steps back.
+new pair, unique and increasing, also when the database clock steps back,
+and the time lies after every observation Core stored for your accounts.
 `next` is `null` while you do not own the source. Read your directory only
 while you own the source, and only after this call. Every write still checks
 ownership itself and returns `account_source_not_owner` otherwise.

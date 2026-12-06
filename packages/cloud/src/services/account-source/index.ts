@@ -154,11 +154,15 @@ export const accountSource = {
       const source = sourceId();
       // One issuer for every replica: each call reserves a unique generation above every issued or applied one, and an
       // observation time that increases even when the database clock steps back. The row lock orders the callers.
-      // Owned means a reservation was made: the update reads app_owned on the latest row, also after a switch.
+      // The time is also above every observation stored on the source's accounts, such as a lock Core wrote with its
+      // clock, so the next snapshot can always change them. Owned means a reservation was made: the update reads
+      // app_owned on the latest row, also after a switch.
       const [row] = await sql<{ owned: boolean; generation: string; next: string | null; observed_at: string | null }[]>`
         WITH reserved AS (
           UPDATE auth.sources SET reserved_generation = GREATEST(reserved_generation, sync_generation) + 1,
-            reserved_observed_at = GREATEST(reserved_observed_at + interval '1 microsecond', clock_timestamp())
+            reserved_observed_at = GREATEST(reserved_observed_at + interval '1 microsecond', clock_timestamp(),
+              (SELECT max(GREATEST(u.status_observed_at, u.source_observed_at)) + interval '1 microsecond'
+                FROM auth.users u WHERE u.source = ${source}))
           WHERE id = ${source} AND app_owned
           RETURNING reserved_generation, reserved_observed_at)
         SELECT r.reserved_generation IS NOT NULL AS owned, s.sync_generation::text AS generation, r.reserved_generation::text AS next,

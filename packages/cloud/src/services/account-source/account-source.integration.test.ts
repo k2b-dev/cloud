@@ -135,6 +135,28 @@ suiteFor("database", "valkey")("account source writes", () => {
     const times = issued.map((next) => next?.observedAt ?? "").sort();
     expect(new Set(times).size).toBe(8);
     expect(times.every((time) => time > "2099-01-01T00:00:00")).toBe(true);
+    // A lock stored ahead of the clock (written with clock_timestamp() before it stepped back) is still below the
+    // next observation, so the next snapshot can unlock the account.
+    await sql`UPDATE auth.sources SET reserved_observed_at = '-infinity' WHERE id = 'freeipa'`;
+    await sync({ observedAt: "2020-01-01T00:00:00Z", accounts: [person("e-lock", "lock")] });
+    await asSource(
+      (tx) => tx`UPDATE auth.users SET status = 'locked', status_observed_at = '2098-06-01T00:00:00Z'
+        WHERE source = 'freeipa' AND external_id = 'e-lock'`,
+    );
+    const unlock = await accountSource.status();
+    if (!unlock.ok || !unlock.data.next) throw new Error("status failed");
+    expect(unlock.data.next.observedAt > "2098-06-01T00:00:00").toBe(true);
+    expect(
+      await accountSource.sync({
+        ...unlock.data.next,
+        final: true,
+        accounts: [person("e-lock", "lock")],
+        groups: [],
+        memberships: [],
+        knownNames: [],
+      }),
+    ).toMatchObject({ ok: true });
+    expect((await account("e-lock"))?.status).toBe("active");
     // A generation applied above the reservations still moves the next one past it.
     await sync({ generation: 100, accounts: [] });
     const after = await accountSource.status();
