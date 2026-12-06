@@ -1037,10 +1037,24 @@
   flex: none;
 }
 /* The line separates a bar from what follows: a bar that ends a pane's content (a short form's buttons, links at the
-   end of a view) has nothing below it, so it draws none, as the last section. The floating bars after it do not count.
-   A bar in a slot (the head, a toolbar before a table) is not in the scroll area and keeps its own rule. */
-.k2-ui .k2-pane > .k2-scroll > .k2-bar:nth-last-child(1 of :not([data-slot="foot"], .k2-unsaved, .k2-tray, .k2-selbar)) {
+   end of a view) has nothing below it, so it draws none. One rule for bars and sections (the section's is below): the
+   floating bars after it do not count, a pane's foot does, so a bar or a section right before a foot keeps its line
+   between the content and the foot's buttons, but only a foot that shows at this width: a foot for the phone only
+   (`Pane footPhoneOnly`) counts only below 768 px, where it shows. A bar in a slot (the head, a toolbar
+   before a table) is not in the scroll area and keeps its own rule. */
+.k2-ui .k2-pane > .k2-scroll > .k2-bar:nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar, [data-slot="foot"][data-phone-only])) {
   border-bottom: 0;
+}
+/* below 768 px a foot for the phone only shows, so the bar right before it keeps its line */
+@media not all and (min-width: 768px) {
+  .k2-ui
+    .k2-pane
+    > .k2-scroll
+    > .k2-bar:nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar, [data-slot="foot"][data-phone-only])):not(
+      :nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar))
+    ) {
+    border-bottom: var(--k2-hairline);
+  }
 }
 .k2-ui .k2-bar-start,
 .k2-ui .k2-bar-end {
@@ -2560,9 +2574,21 @@
   flex-direction: column;
   min-width: 0;
 }
-/* the line separates a section from what follows: the last section of a pane has nothing below it, so it draws none */
-.k2-ui .k2-pane > .k2-scroll > .k2-sec:last-child {
+/* the line separates a section from what follows: the last section of a pane has nothing below it, so it draws none;
+   the same rule as a bar's (above): the floating bars after it do not count, a pane's foot does where it shows */
+.k2-ui .k2-pane > .k2-scroll > .k2-sec:nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar, [data-slot="foot"][data-phone-only])) {
   border-bottom: 0;
+}
+/* below 768 px a foot for the phone only shows, so the section right before it keeps its line */
+@media not all and (min-width: 768px) {
+  .k2-ui
+    .k2-pane
+    > .k2-scroll
+    > .k2-sec:nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar, [data-slot="foot"][data-phone-only])):not(
+      :nth-last-child(1 of :not(.k2-unsaved, .k2-tray, .k2-selbar))
+    ) {
+    border-bottom: var(--k2-hairline);
+  }
 }
 /* a section with `measure` keeps its head, its sentence and its rows to the reading measure, as Prose: in a wide pane
    a short list stays together; the section itself, and so its line, still reaches the edges of its column */
@@ -7062,6 +7088,12 @@
 }
 /* a form in a section: 12 px between its rows of fields and choices, as in a dialog */
 .k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-frow, .k2-fbeside, .k2-field, .k2-choices, .k2-choice) + :is(.k2-frow, .k2-fbeside, .k2-field, .k2-choices, .k2-choice) {
+  margin-top: 12px;
+}
+/* a form directly in a pane's column (a short form beside a list): each row of fields and choices keeps the same 12 px
+   from what stands above it, the head's line, a notice or the field before, so a hint never sits on the next label. A
+   setting is a row with its own height and keeps it. */
+.k2-ui .k2-scroll > :is(.k2-frow, .k2-fbeside, .k2-field:not([data-setting]), .k2-choices, .k2-choice) {
   margin-top: 12px;
 }
 /* Field: label 20 (up to two lines), control 36, hint or error; a field row shares one grid (K5) */
