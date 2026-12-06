@@ -381,6 +381,20 @@ The primitives draw two lines. Do not add your own.
   draws no line: the head's line parts the head, the rows and column heads
   after it draw theirs. Only a bar of tabs keeps the line under its tabs.
   `describeV2` reports such a line.
+- Tabs stand on their line: in every bar of tabs (a head `Bar`, `Pane head`
+  tabs, `RecordHead tabs`) a tab's words stand at the bottom, 9 px over the
+  open tab's 2 px mark, never in the middle of a tall bar. Name and count
+  share one baseline; a symbol centres on the words' line; a name beside the
+  tabs (`Inline` in the head's start) stands on their baseline. The
+  controls at the bar's end stay on its middle.
+- A row of filters has as much room above its first control as at its start:
+  a `FilterBar` in a row of its own (under a head's or tabs' line, or first in
+  the pane) is the edge (20 px, 16 px on the phone) above, 6 px below; under
+  tabs in a head's block the same. Two exceptions keep their row: a
+  `FilterBar` that is its list's status row (`results`, `ListOrder` or a
+  display at its end) stays 52 px with its controls on the middle (K1, and a
+  selection takes its place without moving the list), and filters under a
+  head without tabs stay close to it, one block (rule 9).
 - A `Notice` that stands first under a pane's head meets the head: its tint is
   the edge, and the head draws no line above it.
 - Air carries the same hierarchy, measured **text edge to text edge**:
