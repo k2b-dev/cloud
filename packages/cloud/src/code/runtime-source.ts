@@ -1,5 +1,5 @@
 /** The generated module has no package, network, database, credential or environment imports. */
-export const CODE_SDK_RUNTIME = String.raw`
+export const codeSdkRuntime = (hasEvents: boolean): string => String.raw`
 class CodeError extends Error {
   constructor(code, status = 400, message = code, details = null) {
     super(message);
@@ -234,7 +234,9 @@ app.schedule = (...args) => {
   schedules.push({ kind: "schedule", entrypoint, ...timing, ...(title === undefined ? {} : { title }), handler: fn });
   return app;
 };
-app.on = (...args) => {
+${
+  hasEvents
+    ? String.raw`app.on = (...args) => {
   const explicit = typeof args[0] !== "string";
   const eventType = args[explicit ? 1 : 0];
   const fn = args.at(-1);
@@ -254,7 +256,9 @@ app.on = (...args) => {
     throw new CodeError("code_duplicate_on");
   schedules.push({ kind: "event", entrypoint, cron: null, ...(title === undefined ? {} : { title: title.trim() }), event: { type: eventType, version: spec.version, place: { type: place.type, id: place.id } }, handler: fn });
   return app;
-};
+};`
+    : `app.on = () => { throw new CodeError("code_event_owner"); };`
+}
 for (const method of ["get", "post", "put", "delete", "all"]) app[method] = (path, second, third) => {
   const [handler, options] = typeof second === "function" ? [second, third] : [third, second];
   if (typeof path !== "string" || typeof handler !== "function") throw new CodeError("code_sdk_invalid_route");

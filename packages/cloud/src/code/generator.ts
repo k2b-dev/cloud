@@ -14,7 +14,7 @@ import { CODE_DATABASE_MESSAGES, CODE_KV_LIMITS } from "./database-contract";
 import { hasFileInput } from "./file-ref";
 import { CodeChartDescriptionSchema } from "./page-contract";
 import { CODE_REQUEST_LIMITS } from "./request-limits";
-import { CODE_SDK_RUNTIME } from "./runtime-source";
+import { codeSdkRuntime } from "./runtime-source";
 import { schemaTypes } from "./schema-types";
 import { codeSdkExportName as exportName, sdkPath as path, validateCodeSdkNames } from "./sdk-names";
 import { CODE_SDK_APP_PHASES, type CodeSdkManifest, type CodeSdkOperation, type CodeSdkOptions, type GeneratedCodeSdk } from "./types";
@@ -429,7 +429,7 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
   };
   return {
     declarations: `${declarations.join("\n")}\n`,
-    runtime: `// Generated from Cloud capability manifests. Do not edit.\nconst __codeSdk = (() => {\nconst manifest = ${JSON.stringify(stableJsonValue(runtimeManifest))};\nconst RESOURCE_ID_MAX = ${CLOUD_RESOURCE_ID_MAX_LENGTH};\nconst CODE_BOUND_CHAT_ID = ${JSON.stringify(CODE_BOUND_CHAT_ID)};\n${CODE_SDK_RUNTIME}\nreturn __codeSdk;\n})();\n${runtimeExports.join("\n")}\n`,
+    runtime: `// Generated from Cloud capability manifests. Do not edit.\nconst __codeSdk = (() => {\nconst manifest = ${JSON.stringify(stableJsonValue(runtimeManifest))};\nconst RESOURCE_ID_MAX = ${CLOUD_RESOURCE_ID_MAX_LENGTH};\nconst CODE_BOUND_CHAT_ID = ${JSON.stringify(CODE_BOUND_CHAT_ID)};\n${codeSdkRuntime(manifest.events.length > 0)}\nreturn __codeSdk;\n})();\n${runtimeExports.join("\n")}\n`,
     manifest,
   };
 }
