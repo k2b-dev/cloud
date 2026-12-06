@@ -15,7 +15,7 @@ import { codePolicyContracts } from "./policy-contracts";
 import { CodeReviewInputSchema, CodeReviewSchema, CodeReviewWaitInputSchema } from "./review-contracts";
 import { codeSchedulingContracts } from "./scheduling-contracts";
 import { codeSecretContracts } from "./secret-contracts";
-import { CodeVersionDiffFileSchema, codeVersionContracts } from "./version-contracts";
+import { CodeVersionDiffFileSchema, CodeVersionSummarySchema, codeVersionContracts } from "./version-contracts";
 
 /** Schedule returned by init for personal CLI and chat checkouts. */
 export const CODE_INITIAL_SOURCE =
@@ -258,8 +258,22 @@ export const codeAuthoringContracts = {
       .strict(),
     data: CodeTestResultSchema,
   },
-  push: { input: source.extend({ baseVersionId: z.uuid().nullable(), tests: CodeSourceFilesSchema.optional() }), data: submitted },
-  submit: { input: source.extend({ baseVersionId: z.uuid().nullable(), tests: CodeSourceFilesSchema.optional() }), data: submitted },
+  push: {
+    input: source.extend({
+      baseVersionId: z.uuid().nullable(),
+      tests: CodeSourceFilesSchema.optional(),
+      summary: CodeVersionSummarySchema.optional(),
+    }),
+    data: submitted,
+  },
+  submit: {
+    input: source.extend({
+      baseVersionId: z.uuid().nullable(),
+      tests: CodeSourceFilesSchema.optional(),
+      summary: CodeVersionSummarySchema.optional(),
+    }),
+    data: submitted,
+  },
   /** Submits the latest source once more, for a page without a local project: it picks up changed secret bindings. */
   resubmit: { input: z.object({ codeId: CodeIdSchema, baseVersionId: z.uuid() }).strict(), data: submitted },
   diff: {

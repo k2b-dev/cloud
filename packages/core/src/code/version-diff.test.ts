@@ -112,6 +112,17 @@ describe("C8 complete CodeDiff and submission contracts", () => {
       codeVersionContracts.submit.input.safeParse({ codeId: "c_test", sourceFiles, bundle, manifest, baseVersionId: null }).success,
     ).toBe(true);
     expect(codeVersionContracts.submit.input.safeParse({ codeId: "c_test", sourceFiles, bundle, manifest }).success).toBe(false);
+    // A summary is one line of at most 120 code points, trimmed; it stays optional.
+    const summary = (value: string) =>
+      codeVersionContracts.submit.input.safeParse({ codeId: "c_test", sourceFiles, bundle, manifest, baseVersionId: null, summary: value });
+    expect(summary("  Frist von 14 auf 10 Tage\u00a0").data?.summary).toBe("Frist von 14 auf 10 Tage");
+    expect(summary("x".repeat(120)).success).toBe(true);
+    expect(summary("x".repeat(121)).success).toBe(false);
+    expect(summary("\u{1F600}".repeat(120)).success).toBe(true);
+    expect(summary("\u{1F600}".repeat(121)).success).toBe(false);
+    for (const separator of ["\n", "\r", "\v", "\f", "\u0085", "\u2028", "\u2029"])
+      expect(summary(`Frist ändern${separator}und mehr`).success, JSON.stringify(separator)).toBe(false);
+    expect(summary("   ").success).toBe(false);
   });
   test("submission and decisions are excluded from resource-owned Code; policy reasons stay explicit", () => {
     const manifest = compileCapabilityManifest("core", aiCapabilities);

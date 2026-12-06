@@ -2326,27 +2326,30 @@ describe("Assistant on v2", () => {
         await page.getByRole("menuitemradio").first().waitFor();
         await settled(page);
         // Newest first: the one that waits, the running one with since when and who switched it on, earlier ones with
-        // when they ran; a version that never ran says its state. The way to all versions stays after them.
+        // when they ran; a version that never ran says its state. Below each name what that version changes, the running
+        // one who switched it on, and one from before Core kept a summary who made it. The way to all versions stays.
         const entries = await page.getByRole("menuitemradio").evaluateAll((nodes) =>
           nodes.map((node) => ({
             name: node.querySelector(".k2-mi-label")?.textContent,
             dot: node.querySelector(".k2-mi-lead")?.getAttribute("data-status") ?? null,
             chosen: node.getAttribute("aria-checked"),
+            line: node.querySelector(".k2-mi-desc")?.textContent ?? null,
           })),
         );
-        expect(entries).toEqual([
+        expect(entries.map(({ line, ...entry }) => entry)).toEqual([
           { name: "Version 5 · Bereit, noch aus", dot: "warn", chosen: "false" },
           { name: "Version 4 · aktiv seit 28.10.", dot: "ok", chosen: "false" },
           { name: "Version 3 · 21.10. bis 28.10.", dot: "neutral", chosen: "true" },
           { name: "Version 2 · Abgelehnt", dot: "neutral", chosen: "false" },
           { name: "Version 1 · 14.10. bis 21.10.", dot: "neutral", chosen: "false" },
         ]);
-        expect(
-          await page
-            .getByRole("menuitemradio", { name: /^Version 4 · aktiv seit/ })
-            .locator(".k2-mi-desc")
-            .textContent(),
-        ).toBe("eingeschaltet von Ben Schulz");
+        expect(entries.slice(0, 4).map((entry) => entry.line)).toEqual([
+          "Frist von 14 auf 10 Tage",
+          "eingeschaltet von Ben Schulz",
+          "CSV-Download dazu",
+          "Störungen von status.example dazu",
+        ]);
+        expect(entries[4]?.line).toMatch(/^von Lea Muster · /);
         expect(await page.getByRole("menuitem", { name: "Alle Versionen" }).getAttribute("href")).toBe(
           "/app/assistant/code/c_woche1?tab=versions",
         );

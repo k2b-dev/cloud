@@ -277,7 +277,8 @@ Code runs as, its quota and, for editors, the pull command. **Files** shows how
 many files the active version has. Its version switcher lists each version,
 newest first: a dot for its state (green while it runs, amber while it waits,
 grey before), when it ran ("on since 10/28", "10/21 to 10/28") or its state
-word, and below who switched it on or who made it. Choosing one shows that
+word, and below who switched on the running one; for another, its author's
+one-line summary, or who made it when it has none. Choosing one shows that
 version's files, read only. Beside the switcher, an earlier version compares
 with the version that is on. The switcher ends with **All versions**, the
 history of every version. Files and Rights appear only for
