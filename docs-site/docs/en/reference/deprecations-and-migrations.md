@@ -5,7 +5,7 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # Deprecations and migrations
@@ -48,7 +48,7 @@ Mail removes the retired stored override during startup without operator action.
 
 ## In-app Help removed
 
-In-app Help, its APIs and its Assistant tools are removed. Application authors must remove `help` from `defineApp()` and `app.start()`, remove Help imports and readers, and rebuild. The unused `help.corpora` and `help.documents` tables stay in existing databases for now. Old central Help links redirect to the application; app-local Help links return 404; see [the upgrade note](/en/docs/operations/in-app-help-removal).
+In-app Help, its APIs and its Assistant tools are removed. Application authors must remove `help` from `defineApp()` and `app.start()`, remove Help imports and readers, and rebuild. Core setup now removes the unused `help.corpora` and `help.documents` tables and their empty schema after the one-release retention period. Old central Help links redirect to the application; app-local Help links return 404; see [the upgrade note](/en/docs/operations/in-app-help-removal).
 
 ## Code's RSQL connection becomes installation-wide
 

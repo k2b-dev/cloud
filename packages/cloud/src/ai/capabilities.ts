@@ -1068,6 +1068,7 @@ export const createAiToolResolver =
     const prepared = prepareAiTools({
       tools: runtimeTools,
       ...input.runtimeContext,
+      authority: input.authority ?? undefined,
       actor: input.actor,
       conversationId: input.conversationId,
       loadTools,

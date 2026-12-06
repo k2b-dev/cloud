@@ -1106,6 +1106,8 @@ describe("mail capabilities", () => {
   });
 
   test("declares the complete daily-work v1 surface", () => {
+    expect(mailCapabilities.code?.ownerLookup).toBe("code.owner.lookup");
+    expect(mailCapabilities.queries["code.owner.lookup"].code).toBe(false);
     expect(mailCapabilities.code?.ownerRead).toBe("code.owner.read");
     expect(mailCapabilities.queries["code.owner.read"].code).toBe(false);
     expect(Object.keys(mailCapabilities.types).sort()).toEqual([
@@ -1127,6 +1129,7 @@ describe("mail capabilities", () => {
       "attachment.files.list",
       "attachment.read",
       "attachment.text.read",
+      "code.owner.lookup",
       "code.owner.read",
       "comment.read",
       "conversation.activity.list",

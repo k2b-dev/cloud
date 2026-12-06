@@ -5290,7 +5290,9 @@
 }
 .k2-ui .k2-chip[data-kind="amount"] {
   height: 32px;
-  padding: calc((32px - 2px - 1lh) / 2) 12px calc((32px - 2px - 1lh) / 2) 6px;
+  /* the arrow's side is the start, the figures' side the end, in either writing direction */
+  padding-block: calc((32px - 2px - 1lh) / 2);
+  padding-inline: 6px 12px;
   gap: 8px;
   font: var(--k2-t-lead);
   /* Optional app tokens are readable inks; derive the faint fill from the same ink. Without a token the mix is
@@ -5330,6 +5332,20 @@
 /* Amounts in rows share the row's type, whether drawn as a badge or a mark. */
 .k2-ui :is(.k2-row, .k2-table tbody) .k2-chip[data-kind="amount"] {
   font: inherit;
+}
+/* In a column of amounts (a table's end column, a row's end or time) a mark keeps the badge's box without its ground,
+   its end padding and border (12 + 1 px): the figures of money in and out end on one edge, and so do their boxes. It
+   does not depend on the other rows, so nothing moves when a badge scrolls into a window of rows or leaves it. Only the
+   slot's own amount: a mark in a popup or in facts inside the slot stands alone and keeps no padding. */
+.k2-ui
+  :is(
+    .k2-table [data-align="end"] .k2-cell-line,
+    .k2-table [data-align="end"] .k2-cell-line > .k2-inline,
+    .k2-row-end,
+    .k2-row-time
+  )
+  > .k2-chip[data-kind="amount"][data-variant="mark"] {
+  padding-inline-end: calc(12px + 1px);
 }
 .k2-ui .k2-dot {
   width: 8px;
@@ -9544,11 +9560,13 @@
   align-self: start;
   height: 20px;
 }
+/* two type styles (look rule 4): the number in 600, everything else in the row's 13/400; the date is quiet by colour,
+   the state by its toned sign and word */
 .k2-ui .k2-row[data-digest] > .k2-digest-date {
   grid-area: l0;
-  font: var(--k2-t-meta);
-  line-height: 20px;
+  font: var(--k2-t-row);
   color: var(--k2-subtle);
+  white-space: nowrap;
 }
 .k2-ui .k2-row[data-digest] > .k2-row-l1 {
   font-weight: 600;
@@ -9559,7 +9577,6 @@
   gap: 6px;
   align-items: center;
   color: var(--k2-text-2);
-  font-weight: 500;
 }
 .k2-ui .k2-row[data-digest] > .k2-digest-text {
   grid-area: l2;
@@ -11018,6 +11035,24 @@
     background: var(--k2-c-fg-dark, var(--k2-c, var(--k2-n300)));
   }
 }
+/* An entry's state (MenuItem status, on its lead): the dot in the colour of that state, the earlier and quiet ones grey;
+   through the dot's own colour steps, so light, dark and forced colours draw it as they draw a coloured dot. */
+.k2-ui .k2-mi-lead[data-status="ok"] > .k2-mi-dot {
+  --k2-c-fg: var(--k2-ok-dot);
+  --k2-c-fg-dark: var(--k2-ok-dot);
+}
+.k2-ui .k2-mi-lead[data-status="warn"] > .k2-mi-dot {
+  --k2-c-fg: var(--k2-warn-dot);
+  --k2-c-fg-dark: var(--k2-warn-dot);
+}
+.k2-ui .k2-mi-lead[data-status="bad"] > .k2-mi-dot {
+  --k2-c-fg: var(--k2-bad-dot);
+  --k2-c-fg-dark: var(--k2-bad-dot);
+}
+.k2-ui .k2-mi-lead[data-status="neutral"] > .k2-mi-dot {
+  --k2-c-fg: var(--k2-n300);
+  --k2-c-fg-dark: var(--k2-n300);
+}
 @media (forced-colors: active) {
   .k2-ui .k2-mi-dot {
     forced-color-adjust: none;
@@ -11030,6 +11065,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* an entry with a state (MenuItem status) stands a little stronger; its quiet words after it (aside) as meta, in the
+   words of its state where it waits or failed, as a status line has them */
+.k2-ui .k2-mi-lead[data-status] + .k2-mi-text > .k2-mi-label,
+.k2-ui .k2-mi-lead[data-status] + .k2-mi-label {
+  font-weight: 500;
+}
+.k2-ui .k2-mi-aside {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-mi-lead[data-status="warn"] + :is(.k2-mi-label, .k2-mi-text) .k2-mi-aside {
+  color: var(--k2-warn);
+}
+.k2-ui .k2-mi-lead[data-status="bad"] + :is(.k2-mi-label, .k2-mi-text) .k2-mi-aside {
+  color: var(--k2-bad);
 }
 .k2-ui .k2-mi-meta {
   flex: none;

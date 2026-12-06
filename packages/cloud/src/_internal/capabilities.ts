@@ -14,6 +14,7 @@ import {
   CapabilitySubscriptionManifestSchema,
   CodeAccountTypeLabelsSchema,
 } from "../contracts/capabilities";
+import { codeOwnerLookup } from "../contracts/code-owner-lookup";
 import { codeOwnerRead } from "../contracts/code-owner-read";
 import { RESOURCE_PAGES_PER_TYPE, resourcePageIssue } from "../contracts/resource-pages";
 import { sql } from "../runtime/clients";
@@ -1375,6 +1376,7 @@ export const compileCapabilities = (
           code: {
             owners: [...(definitions.code?.owners ?? [])].sort(),
             ...(definitions.code?.ownerRead ? { ownerRead: definitions.code.ownerRead } : {}),
+            ...(definitions.code?.ownerLookup ? { ownerLookup: definitions.code.ownerLookup } : {}),
             ...(definitions.code?.pages ? { pages: { ...definitions.code.pages } } : {}),
             ...(definitions.code?.publicRoutes === false ? { publicRoutes: false as const } : {}),
           },
@@ -1413,8 +1415,13 @@ export const compileCapabilities = (
     manifestHash: capabilityHash(manifestBase),
   });
   // Exact schema identity is a producer check; deployed consumers allow compatible versions.
-  if (manifest.code?.ownerRead) {
-    const reader = queries.get(manifest.code.ownerRead);
+  for (const [binding, contract] of [
+    ["ownerRead", codeOwnerRead],
+    ["ownerLookup", codeOwnerLookup],
+  ] as const) {
+    const queryId = manifest.code?.[binding];
+    if (!queryId) continue;
+    const reader = queries.get(queryId);
     if (
       !reader ||
       reader.manifest.target ||
@@ -1422,10 +1429,10 @@ export const compileCapabilities = (
       Object.keys(reader.manifest.refs ?? {}).length ||
       Object.keys(reader.manifest.inputRefs ?? {}).length ||
       reader.manifest.code !== false ||
-      capabilityHash(reader.manifest.inputSchema) !== capabilityHash(projectSchema(codeOwnerRead.input, "Code owners input", "input")) ||
-      capabilityHash(reader.manifest.dataSchema) !== capabilityHash(projectSchema(codeOwnerRead.data, "Code owners data", "output"))
+      capabilityHash(reader.manifest.inputSchema) !== capabilityHash(projectSchema(contract.input, "Code owners input", "input")) ||
+      capabilityHash(reader.manifest.dataSchema) !== capabilityHash(projectSchema(contract.data, "Code owners data", "output"))
     )
-      throw new Error("Code ownerRead must name an app-wide code:false Query using codeOwnerRead input and data.");
+      throw new Error(`Code ${binding} must name an app-wide code:false Query using its public input and data.`);
   }
   for (const type of manifest.types) {
     if (!type.assistant) continue;
@@ -1752,8 +1759,8 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
 };
 
 /**
- * Accept the current search schema and the earlier versions before `group`, metadata `format`, and result
- * `context`/`status`. Project each historical shape without newer fields, preserving the app's original hashes.
+ * Accept the current search schema and the earlier versions before per-row `tag`, `group`, metadata `format`, and
+ * result `context`/`status`. Project each historical shape without newer fields, preserving the app's original hashes.
  * Results still parse, because the newer fields are optional.
  */
 let searchInputHashes: string[] | undefined;
@@ -1768,8 +1775,9 @@ const universalSearchInputHashes = () => {
 let searchDataHashes: string[] | undefined;
 const universalSearchDataHashes = () => {
   if (searchDataHashes) return searchDataHashes;
+  const withoutTag = CloudResourceViewSchema.omit({ tag: true });
   // the shapes before result Actions (`actions`) and places (`location`) came
-  const withoutActions = CloudResourceViewSchema.omit({ actions: true, location: true });
+  const withoutActions = withoutTag.omit({ actions: true, location: true });
   const withoutGroup = withoutActions.omit({ group: true });
   const untypedMetadata = withoutGroup.extend({
     metadata: z
@@ -1780,6 +1788,7 @@ const universalSearchDataHashes = () => {
   });
   searchDataHashes = [
     UniversalSearchDataSchema,
+    z.array(withoutTag).max(100),
     z.array(withoutActions).max(100),
     z.array(withoutGroup).max(100),
     z.array(untypedMetadata).max(100),

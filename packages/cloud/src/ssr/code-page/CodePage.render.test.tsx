@@ -624,9 +624,9 @@ describe("Code page: personal Code (CODE_P)", () => {
 });
 
 for (const locale of ["de", "en"]) {
-  // The code tab is the one place for source (3p); its field carries its own exemption.
+  // The code tab is the one place for source (3p), also with another version chosen; its field carries its own exemption.
   describe(`${locale}: no state shows source, identifiers or an unqualified status word`, () => {
-    test.each(CODE_PAGE_FIXTURE_STATES.filter((name) => name !== "code"))("%s", (state) => {
+    test.each(CODE_PAGE_FIXTURE_STATES.filter((name) => name !== "code" && name !== "code-version"))("%s", (state) => {
       const visible = renderedText(
         withoutRunLogLifecycle(
           new HTMLRewriter().on("script", { element: (element) => void element.remove() }).transform(html(state, locale)),
@@ -1675,6 +1675,63 @@ test("the real Code page loader retains the handle before the first run", async 
     expect(page.state.kind).toBe("ready");
     expect(page.state.code.serviceAccountHandle).toBe("code-7k2q9m4xwt");
     expect(page.owner).not.toHaveProperty("handle");
+  } finally {
+    invoke.mockRestore();
+    catalog.mockRestore();
+    origin.mockRestore();
+    network.mockRestore();
+  }
+});
+
+test("a resource Code the person may not see reads only the pages Core lets them open", async () => {
+  const unavailable = { ok: false as const, error: { code: "UNAVAILABLE", message: "Not needed", status: 503 as const } };
+  const pages = {
+    pages: [{ entrypoint: "route:rueckruf", title: "Rückruf bestätigen", path: "/rueckruf", isRoot: false, href: "/code/c_3mfa/rueckruf" }],
+    hasMore: false,
+  };
+  const catalog = spyOn(capabilityProvider, "getCapabilityCatalogApp").mockResolvedValue({ ok: true, data: null });
+  const origin = spyOn(coreLocation, "coreOrigin").mockResolvedValue("http://core.test");
+  const network = spyOn(globalThis, "fetch").mockRejectedValue(new Error("No app calls in fixture"));
+  const asked: { capability: string; input: unknown }[] = [];
+  let pagesAnswer: "pages" | "failed" | "stalled" = "pages";
+  let forwarded: AbortSignal | undefined;
+  const invoke = spyOn(capabilityProvider, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema, options) => {
+    asked.push({ capability: invocation.capabilityId, input: invocation.input });
+    if (invocation.capabilityId === "code.list")
+      return { ok: true, data: capabilityResultSchema(schema).parse({ data: { items: [], nextCursor: null } }) };
+    if (invocation.capabilityId === "code.owner.pages" && pagesAnswer === "pages")
+      return { ok: true, data: capabilityResultSchema(schema).parse({ data: pages }) };
+    if (invocation.capabilityId === "code.owner.pages" && pagesAnswer === "stalled") {
+      forwarded = options?.signal;
+      // A Core that never answers, even ignoring cancellation, must not hold the page open.
+      return new Promise<never>(() => {});
+    }
+    return unavailable;
+  });
+  const owner = { ref: { type: "demo.item", id: "fixture" }, title: "Fixture" };
+  try {
+    const routes = new Hono().get("/code", async (c) => c.json(await loadCodePage(c, { owner, href: "/code", canManageOwner: false })));
+    const page = await (await routes.request("http://example.test/code")).json();
+    expect(page.state).toEqual({ kind: "no-access", pages });
+    expect(asked.map((call) => call.capability).filter((id) => id.startsWith("code."))).toEqual(["code.list", "code.owner.pages"]);
+    expect(asked.find((call) => call.capability === "code.owner.pages")?.input).toEqual({ owner: owner.ref });
+    // Without an answer about the pages, the page leaves them out instead of failing.
+    pagesAnswer = "failed";
+    const without = await (await routes.request("http://example.test/code")).json();
+    expect(without.state).toEqual({ kind: "no-access", pages: null });
+    // A stalled answer ends at the navigation budget (as in the sidebar): the page renders without the pages.
+    pagesAnswer = "stalled";
+    const stalled = await (await routes.request("http://example.test/code")).json();
+    expect(stalled.state).toEqual({ kind: "no-access", pages: null });
+    expect(forwarded?.aborted).toBe(true);
+    // A host that already asked for the pages (its navigation) passes that answer: Core is asked once per request.
+    asked.length = 0;
+    const shared = new Hono().get("/code", async (c) =>
+      c.json(await loadCodePage(c, { owner, href: "/code", canManageOwner: false, ownerPages: Promise.resolve(pages) })),
+    );
+    const reused = await (await shared.request("http://example.test/code")).json();
+    expect(reused.state).toEqual({ kind: "no-access", pages });
+    expect(asked.map((call) => call.capability).filter((id) => id.startsWith("code."))).toEqual(["code.list"]);
   } finally {
     invoke.mockRestore();
     catalog.mockRestore();

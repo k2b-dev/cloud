@@ -3,7 +3,7 @@ import { groupDisplayName } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Button, Canvas, DangerZone, Dialog, Failed, Icon, Menu, Notice, Pane, RecordHead, type RecordNote, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { AddEntriesDialog, addEntry, removeEntry, searchEntries } from "../groups/group-deeds";
 import { GroupSign } from "../groups/groups.port";
 import { groupsMessages } from "../groups/messages";
@@ -284,6 +284,21 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
   const t = () => peopleMessages.resolve([locale()]).t;
   const count = () => props.record.groups.length + props.record.inherited.length;
   const me = () => ({ type: props.record.kind === "agent" ? ("service_account" as const) : ("user" as const), id: props.record.id });
+  const directGroups = createMemo(() => new Map(props.record.groups.map((group) => [group.name, group])));
+  const viaNames = (via: PersonRecord["inherited"][number]["via"]) => {
+    const shown = via.map((name) => ({ name, label: groupDisplayName(directGroups().get(name) ?? name, locale()) }));
+    const collator = new Intl.Collator(locale(), { sensitivity: "variant" });
+    const ordered = [...shown].sort((a, b) => collator.compare(a.label, b.label));
+    const repeated = new Set<string>();
+    for (const [index, group] of ordered.entries()) {
+      const previous = ordered[index - 1];
+      if (previous && collator.compare(previous.label, group.label) === 0) {
+        repeated.add(previous.label);
+        repeated.add(group.label);
+      }
+    }
+    return shown.map((group) => (repeated.has(group.label) ? `${group.label} (${group.name})` : group.label)).join(", ");
+  };
   return (
     <Sec
       title={t().groups}
@@ -300,7 +315,7 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
             {(group) => (
               <Line
                 lead={<GroupSign name={group.name} />}
-                name={groupDisplayName(group.name, locale())}
+                name={groupDisplayName(group, locale())}
                 href={groupsHref("", group.id)}
                 meta={group.source === "freeipa" ? "FreeIPA" : group.manages ? t().managesGroup : (group.description ?? undefined)}
                 deed={
@@ -308,10 +323,10 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
                     <Button
                       variant="ghost"
                       icon="x"
-                      label={t().removeLabel({ name: groupDisplayName(group.name, locale()) })}
+                      label={t().removeLabel({ name: groupDisplayName(group, locale()) })}
                       onClick={async () => {
                         const agreed = await Dialog.confirm({
-                          title: t().removeFromGroup({ name: props.record.name, group: groupDisplayName(group.name, locale()) }),
+                          title: t().removeFromGroup({ name: props.record.name, group: groupDisplayName(group, locale()) }),
                           description: t().removeFromGroupText,
                           confirm: t().remove,
                           cancel: t().cancel,
@@ -332,9 +347,9 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
             {(group) => (
               <Line
                 lead={<GroupSign name={group.name} />}
-                name={groupDisplayName(group.name, locale())}
+                name={groupDisplayName(group, locale())}
                 href={groupsHref("", group.id)}
-                meta={t().through({ groups: group.via.map((name) => groupDisplayName(name, locale())).join(", ") })}
+                meta={t().through({ groups: viaNames(group.via) })}
               />
             )}
           </For>

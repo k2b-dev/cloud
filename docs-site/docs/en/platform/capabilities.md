@@ -5,7 +5,7 @@ section: Platform services
 order: 555
 description: Publish a small, versioned RPC surface for cross-app calls, agents, CLI, and MCP.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-11-18
+updated: 2026-12-06
 ---
 
 # App capabilities
@@ -616,6 +616,15 @@ in top-level `links`. Choose a page the current caller may open: a reader's
 Mail draft opens a read view, while a writer's draft opens the composer. A
 resource without its own page can open its containing page, such as a comment's
 conversation. Never build another application's page route.
+
+A reader may additionally return `rel: "frame"` for a provider-owned
+`PanelLayout` route. Keep its authorization identical to the normal path; it
+must not render another shell. A host without frame support follows `open`.
+`frame` belongs only to the result's top-level `links`; links inside data, such
+as Universal Search results, keep the earlier relations, so manifests compiled
+by earlier releases keep their schema hashes.
+See [Resource presentation](/en/docs/ai/chat-interface) for `present({ref})`
+and [Frame hosts](/en/docs/platform/panels#host-a-provider-owned-resource-page).
 
 Cloud supplies a permanent entry through `cloudResourceHref(ref)` from
 `@k2b/cloud/contracts`: `/open/<type>/~<encoded-id>`. The required `~` prefix keeps
@@ -2719,9 +2728,12 @@ manifest publishes direction and maximum bytes and includes them in the schema
 hash. Expiry must be in the future and at most 24 hours away.
 
 Handlers receive the original descriptor and a freshly authenticated execution
-context, including framework-derived `via` provenance. Check current resource
-permissions in **every** handler. Keep source
-identity/revision and destination/conflict policy in the reservation, not in
+context, including framework-derived `via` provenance. Current Core versions
+forward the original call’s `target` and `refs`. Retained references and older
+Core versions can omit them; handlers then keep their previous context and
+resolve resources from the descriptor. Supplied coordinates are validated
+against the current operation contract. Check current resource permissions in
+**every** handler. Keep source identity/revision and destination/conflict policy in the reservation, not in
 caller-supplied transfer parameters. Serialize concurrent writes to the same
 reservation and reconcile retries from its durable receipt. A write response
 must not promise success before publication. Do not emit another stream from a

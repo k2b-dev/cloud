@@ -7,7 +7,7 @@ import { getCapabilityCatalogApp, invokeCapabilityWithDataSchema } from "../../c
 import type { CapabilityCaller } from "../../capabilities/server-invoke";
 import { nameCodeGrantTargets } from "../../code/read-model-targets";
 import { type CloudResourceRef, cloudResourceRefAppId, resolveCapabilityResourceReader } from "../../contracts/capabilities";
-import { CODE_LIST_MAX_ITEMS } from "../../contracts/code-owner-pages";
+import { CODE_LIST_MAX_ITEMS, type CodeOwnerPages } from "../../contracts/code-owner-pages";
 import {
   CodeActivityReadModelSchema,
   type CodeRunReadModel,
@@ -61,6 +61,7 @@ import {
   VersionReadSchema,
 } from "./data";
 import { linkedRoutes } from "./launch";
+import { loadCodeOwnerPages } from "./owner-pages";
 import { nameRecentResults } from "./recent-names";
 import { loadSourceTabInitial } from "./source-tab-load";
 import { type CodeOperationLabel, codeActivationRows, codeTargetsOf, permissionRef, targetKey } from "./targets";
@@ -104,6 +105,11 @@ export type LoadCodePageOptions = {
    * only for the chosen run, never one per listed row; the v1 `CodePage` (the default) reads them for its first 20 rows.
    */
   ui?: "v2";
+  /**
+   * The owner's page links this request already asked for with `loadCodeOwnerPages` (for its navigation). For Code the
+   * person may not see, the page shows them instead of asking Core a second time; null leaves the pages out.
+   */
+  ownerPages?: Promise<CodeOwnerPages | null>;
 };
 
 /** The caller's own credentials, forwarded unchanged: Core decides what this person may see. */
@@ -308,7 +314,7 @@ const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: s
 
 const versionView = (
   receipt: Pick<z.infer<typeof VersionListSchema>["items"][number], "version"> &
-    Partial<Pick<z.infer<typeof VersionListSchema>["items"][number], "status" | "decision">>,
+    Partial<Pick<z.infer<typeof VersionListSchema>["items"][number], "status" | "decision" | "active">>,
   people: Map<string, CodePagePerson>,
   activeVersionId: string | null,
 ): CodePageVersion => ({
@@ -322,6 +328,7 @@ const versionView = (
   decisionComment: receipt.decision?.comment ?? null,
   decidedAt: receipt.decision?.decidedAt ?? null,
   active: receipt.version.id === activeVersionId,
+  ran: receipt.active ?? null,
 });
 
 /** Statuses that keep a newer version waiting to be switched on. */
@@ -983,7 +990,14 @@ export const loadCodePage = async (c: Context, options: LoadCodePageOptions): Pr
     ).catch(() => null);
     if (!listed?.ok) return { ...base, state: { kind: "error" } };
     code = listed.data.data.items[0];
-    if (!code) return { ...base, state: { kind: options.canManageOwner ? "none" : "no-access" } };
+    if (!code && options.canManageOwner) return { ...base, state: { kind: "none" } };
+    if (!code) {
+      // Core lists no Code this person sees. The pages they may open are the owner's navigation links, read as the
+      // sidebar reads them (Core authorizes them, within the attention budget); nothing else of the Code is read, and a
+      // slow or failed answer leaves the pages out.
+      const pages = await (options.ownerPages ?? loadCodeOwnerPages(c, ownerRefForList)).catch(() => null);
+      return { ...base, state: { kind: "no-access", pages } };
+    }
   } else {
     // Personal Code is read by its ID; Core answers "not found" for Code the person may not see.
     const read = await invoke(coreQuery("code.read", { codeId: options.owner.codeId }), CodeReadSchema).catch(() => null);

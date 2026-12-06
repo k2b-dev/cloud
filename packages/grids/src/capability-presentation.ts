@@ -30,6 +30,12 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        "code.owner.lookup": {
+          title: "Verwalteten Code-Ort finden",
+          description:
+            "Eine Base anhand ihrer genauen ID oder ihres genauen Namens ohne Beachtung der Groß- und Kleinschreibung mit Verwaltungsrecht finden.",
+          input: { reference: "Genaue Base-ID oder genauer Base-Name." },
+        },
         "code.owner.read": {
           title: "Verwaltete Code-Orte lesen",
           description: "Aktuelle Namen genau benannter Code-Orte mit Verwaltungsrecht lesen.",

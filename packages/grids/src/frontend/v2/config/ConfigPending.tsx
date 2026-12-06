@@ -43,7 +43,7 @@ export default function ConfigPending(props: { base: Base; config: TableConfig; 
                   throw new Error(read.reason);
                 }
                 setConfig(read.config);
-                setBase(frameBase(storedBase, basesMessages.resolve([locale()]).t.tables));
+                setBase(frameBase(storedBase, basesMessages.resolve([locale()]).t.tables, base().code));
               },
             }
       }

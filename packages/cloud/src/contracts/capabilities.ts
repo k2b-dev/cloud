@@ -218,7 +218,20 @@ export const CapabilitySemanticLinkSchema = z
   })
   .strict();
 
+/**
+ * A result envelope's link. Only here may a reader add `frame`, its provider-owned PanelLayout route: data schemas
+ * (Universal Search views, calendar and discussion sources) keep the links of earlier releases, so the manifests those
+ * releases compiled keep their hashes.
+ */
+const CapabilityResultLinkSchema = CapabilitySemanticLinkSchema.extend({
+  rel: z
+    .enum([...CapabilitySemanticLinkSchema.shape.rel.options, "frame"])
+    .describe("Semantic relationship; frame is a provider-owned PanelLayout route; clients decide how to present it."),
+});
+
 export type CapabilitySemanticLink = z.infer<typeof CapabilitySemanticLinkSchema>;
+/** A result envelope's link: a semantic link, or a reader's `frame`. */
+export type CapabilityResultLink = z.infer<typeof CapabilityResultLinkSchema>;
 
 const CapabilityReviewDateTimeSchema = z.string().datetime({ offset: true });
 const CapabilityReviewDateSchema = z.union([z.iso.date(), CapabilityReviewDateTimeSchema]);
@@ -549,7 +562,7 @@ export type CapabilityResult<T> = {
   receipt?: CapabilityActionReceipt;
   refs?: CloudResourceReference[];
   page?: CapabilityPage;
-  links?: CapabilitySemanticLink[];
+  links?: CapabilityResultLink[];
   view?: BlockView;
   /** Only for a dashboard tile; every other caller's result leaves it out. */
   widget?: CapabilityWidgetAnswer;
@@ -584,7 +597,7 @@ const resultSchema = <T extends z.ZodType>(
           .max(100)
           .optional(),
         page: CapabilityPageSchema.optional(),
-        links: z.array(CapabilitySemanticLinkSchema).max(20).optional(),
+        links: z.array(CapabilityResultLinkSchema).max(20).optional(),
         receipt: options.opaqueReceipt
           ? z.record(z.string(), z.unknown()).optional()
           : options.consumer
@@ -691,6 +704,13 @@ export const CloudResourceViewSchema = z
     ref: CloudResourceRefSchema.describe("Stable identity of the result."),
     title: z.string().min(1).max(500).describe("Primary result label."),
     group: z.string().min(1).max(120).optional().describe("Localized result group within this app, such as At places."),
+    tag: z
+      .string()
+      .min(1)
+      .max(64)
+      .regex(/^[^\s#]+$/)
+      .optional()
+      .describe("This row's canonical search tag, including in mixed-type lookups."),
     preview: z.string().max(2000).optional().describe("Short plain-text result preview."),
     icon: z.string().min(1).max(120).optional().describe("Optional presentation icon."),
     context: CloudResourceReferenceSchema.shape.context,
@@ -1473,7 +1493,8 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
   const code =
     codeRole.success &&
     codeRole.data.owners.every((id) => types.some((type) => type.localId === id && type.reader && queryIds.has(type.reader))) &&
-    (!codeRole.data.ownerRead || queryIds.has(codeRole.data.ownerRead))
+    (!codeRole.data.ownerRead || queryIds.has(codeRole.data.ownerRead)) &&
+    (!codeRole.data.ownerLookup || queryIds.has(codeRole.data.ownerLookup))
       ? codeRole.data
       : undefined;
   const provider = CapabilityFileProviderManifestSchema.safeParse(sentProvider);

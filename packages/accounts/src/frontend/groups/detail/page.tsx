@@ -86,7 +86,7 @@ const named = (item: EntityListItem, locale: string): [string, Named] =>
         },
       ]
     : item.kind === "group"
-      ? [item.group.id, { kind: "group", name: groupDisplayName(item.group.name, locale) }]
+      ? [item.group.id, { kind: "group", name: groupDisplayName(item.group, locale) }]
       : [
           item.serviceAccount.id,
           {
@@ -310,7 +310,7 @@ export default ssr<AuthContext>(async (c) => {
         key: `group:${item.group.id}`,
         kind: "group",
         id: item.group.id,
-        name: groupDisplayName(item.group.name, locale),
+        name: groupDisplayName(item.group, locale),
         line: item.group.description,
         provider: item.group.provider,
         direct: isDirect,
@@ -345,7 +345,7 @@ export default ssr<AuthContext>(async (c) => {
     indirect: indirect ? "true" : null,
     service_accounts: showServiceAccounts ? "true" : null,
   });
-  const name = groupDisplayName(group.name, locale);
+  const name = groupDisplayName(group, locale);
   // The parameters a record keeps for the way back to its list, for the relations view's own links.
   const listContext = new URL(buildDetailHref(groupId), "https://local.invalid").searchParams.toString();
 

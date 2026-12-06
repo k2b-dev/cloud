@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, launchHookMs } from "../../../../../ui/test/browser";
+import { launchHookMs } from "../../../../../ui/test/browser";
 import { WERKSTATT_BASE } from "../_fixtures/bases";
 import { largeTrashFixture, rawTrashFixture, trashFixture } from "../_fixtures/trash";
 import {
@@ -163,7 +163,9 @@ describe("Grids v2 trash", () => {
   }, 60_000);
 
   test("a thousand deleted drafts keep the initial payload and DOM at one hundred rows", async () => {
+    let calls: Call[] = [];
     const { context, tab, errors } = await openV2(phone, `${RECORDS}?huge`, async (tab) => {
+      calls = await serve(tab, largeTrashFixture());
       await tab.addInitScript(() => {
         const observer = new MutationObserver(() => {
           // all-forms: Readiness includes every DOM row, including those below the viewport.
@@ -177,6 +179,9 @@ describe("Grids v2 trash", () => {
     try {
       // all-forms: This asserts the DOM bound, including rows below the viewport.
       expect(await tab.locator(".k2-row").count()).toBe(100);
+      expect(await tab.locator(".k2-row-l1").allTextContents()).toEqual(largeTrashFixture().entries.map((entry) => entry.name));
+      expect(await tab.getByText("1.000 Entwürfe", { exact: true }).count()).toBe(1);
+      expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
       expect(await tab.getByRole("link", { name: "Nächste Seite", exact: true }).getAttribute("href")).toContain("after=100");
       const timing = await tab.evaluate(() => ({
         ready: performance.getEntriesByName("trash-ready")[0]?.startTime,
@@ -189,14 +194,13 @@ describe("Grids v2 trash", () => {
       }));
       console.info("Trash full-page timing", timing);
       expect(timing.foundations).toBe(1);
-      // WebKit CI, 2026-12-04/05: 30 trash ready samples across 30 PR/main-queue runs,
-      // max 1501 ms at tested SHA 7ca750254bce046974b166d1b3355315b68e0fa5 (run 47403788337).
-      // Keep the measured maximum plus 10% runner reserve; Chromium retains its existing budget.
-      const readyBudgetMs = browserName === "webkit" ? Math.ceil(1501 * 1.1) : 1500;
-      expect(timing.ready).toBeLessThan(readyBudgetMs);
+      // Navigation timing includes the intercepted shell response, styles and harness module loading.
+      // Keep it diagnostic: the contract is one complete page with no confirming or scroll-triggered read,
+      // not a deadline derived from a sample maximum on a shared runner (#5796).
       await expectClean(tab);
       await tab.locator(".k2-row").last().scrollIntoViewIfNeeded();
       await tab.locator(".k2-row").last().waitFor({ state: "visible" });
+      expect(calls).toEqual([]);
       expect(errors).toEqual([]);
       console.info("Trash full-page payload bytes", new TextEncoder().encode(JSON.stringify(largeTrashFixture())).byteLength);
     } finally {

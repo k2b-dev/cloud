@@ -5,6 +5,10 @@ export const codeVersionMessages = i18n.define({
   messages: {
     en: {
       unsupportedOwner: "Code cannot be created for this place.",
+      ownerLookupMissing: "Code owner not found or not managed by you.",
+      ownerLookupUnsupported: "This application does not support short Code owner references. Use --owner-type and --owner-id.",
+      ownerLookupAmbiguous: "Code owner reference is ambiguous. Use --owner-type and --owner-id:",
+      ownerLookupMore: "More matches exist; use an exact ID.",
       guestsCannotAuthor: "Guests cannot create Code or submit versions. Please ask a Cloud member to help.",
       submitAction: "Save a checked version of {code}",
       submitRunning: "Saving a checked version of {code}",
@@ -78,6 +82,10 @@ export const codeVersionMessages = i18n.define({
     },
     de: {
       unsupportedOwner: "Für diesen Ort kann kein Code angelegt werden.",
+      ownerLookupMissing: "Code-Besitzer nicht gefunden oder du verwaltest ihn nicht.",
+      ownerLookupUnsupported: "Diese App unterstützt keine Code-Kurzadressen. Nutze --owner-type und --owner-id.",
+      ownerLookupAmbiguous: "Die Code-Kurzadresse ist mehrdeutig. Nutze --owner-type und --owner-id:",
+      ownerLookupMore: "Es gibt weitere Treffer; nutze eine exakte ID.",
       guestsCannotAuthor: "Gäste können keinen Code erstellen oder Versionen einreichen. Bitte wende dich an ein Cloud-Mitglied.",
       submitAction: "Geprüfte Version von {code} speichern",
       submitRunning: "Geprüfte Version von {code} wird gespeichert",

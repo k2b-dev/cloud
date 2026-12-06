@@ -5,6 +5,7 @@ import { createDomTestHarness } from "../../../../../ui/test/dom";
 import { capabilityResultSchema } from "../../../contracts/capabilities";
 import { codePageFixture } from "../code-page.fixture";
 import { linkedRoutes } from "../launch";
+import { SOURCE_TAB_CORE_ROWS, SOURCE_TAB_ENABLED, SOURCE_TAB_VERSIONS } from "../source-tab.fixture";
 
 const load = async () => {
   const dom = createDomTestHarness();
@@ -267,10 +268,33 @@ test.skipIf(isServer)("a run that fails while the page is open raises Failures, 
   }
 });
 
-test.skipIf(isServer)("the version switcher in Files leads to all versions, after the file choices", async () => {
+test.skipIf(isServer)("the version switcher in Files shows a chosen version's files, keeps it in the address and compares it", async () => {
   const dom = createDomTestHarness();
-  const { CodeProject, LocaleProvider, live } = modules!;
+  const { CodeProject, LocaleProvider, client, live } = modules!;
   const data = codePageFixture("code", "en");
+  dom.window.history.replaceState(null, "", "/app/mail/Mb4kd2/code?tab=code");
+  const three = SOURCE_TAB_VERSIONS[0]!.versionId;
+  const asked: { capability: string; input: Record<string, unknown> }[] = [];
+  // A fictional Core: the tab's answer for the version that is on, and version 3's own files.
+  const invoke = spyOn(client, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema) => {
+    const input = invocation.input as Record<string, unknown>;
+    asked.push({ capability: invocation.capabilityId, input });
+    const answer =
+      invocation.capabilityId === "code.version.read"
+        ? {
+            version: { id: three, number: 3, files: ["code.ts"], createdBy: null, createdAt: "2026-10-21T09:00:00.000Z" },
+            content: input.content ? { text: "const drei = 3;", nextOffset: null } : null,
+            pages: null,
+          }
+        : {
+            enabled: SOURCE_TAB_ENABLED,
+            path: "code.ts",
+            source: { text: "", nextOffset: null },
+            difference: input.comparisonVersionId ? { text: JSON.stringify(SOURCE_TAB_CORE_ROWS), nextOffset: null } : null,
+            versions: SOURCE_TAB_VERSIONS,
+          };
+    return { ok: true, data: capabilityResultSchema(schema).parse({ data: answer }) };
+  });
   const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
   delegateEvents(["click"]);
   const dispose = render(
@@ -283,22 +307,160 @@ test.skipIf(isServer)("the version switcher in Files leads to all versions, afte
       }),
     dom.root,
   );
+  const bar = () => dom.root.querySelector<HTMLElement>(".cp-fileview > .cp-fbar")!;
+  const switcher = () => bar().querySelector<HTMLElement>("button[aria-haspopup]")!;
+  const compare = () => bar().querySelector<HTMLElement>('button[aria-label="Compare with the switched-on version"]');
+  const settle = async (check: () => boolean) => {
+    for (let attempt = 0; attempt < 50 && !check(); attempt++) await tick();
+    expect(check()).toBe(true);
+  };
   try {
     await tick();
-    const switcher = [...dom.root.querySelectorAll<HTMLElement>(".cp-fbar button")].find((node) =>
-      node.textContent?.includes("Version 4 · on"),
-    );
-    if (!switcher) throw new Error("Missing version switcher");
-    switcher.click();
+    expect(switcher().textContent).toContain("Version 4 · on");
+    // The version that is on compares with nothing.
+    expect(compare()).toBeNull();
+    switcher().click();
     await tick();
-    const entries = [...dom.document.querySelectorAll<HTMLElement>("[role=menuitemradio], [role=menuitem]")];
-    const labels = entries.map((node) => node.textContent?.trim() ?? "");
-    expect(labels[0]).toBe("Version 4 · on");
-    expect(labels.at(-1)).toBe("All versions");
-    expect(entries.at(-1)?.getAttribute("href")).toBe("/app/mail/Mb4kd2/code?tab=versions");
+    // Each version newest first, its state as a dot and when it ran after its name; all versions after them.
+    const entries = [...dom.document.querySelectorAll<HTMLElement>("[role=menuitemradio]")];
+    expect(
+      entries.map((node) => [
+        node.querySelector(".k2-mi-label")?.textContent,
+        node.querySelector(".k2-mi-lead")?.getAttribute("data-status"),
+      ]),
+    ).toEqual([
+      ["Version 4 · on since 10/28", "ok"],
+      ["Version 3 · 10/21 to 10/28", "neutral"],
+      ["Version 2 · Rejected", "neutral"],
+      ["Version 1 · 10/14 to 10/21", "neutral"],
+    ]);
+    expect(entries[0]?.querySelector(".k2-mi-desc")?.textContent).toBe("switched on by Ben Schulz");
+    expect(entries[0]?.getAttribute("aria-checked")).toBe("true");
+    const all = [...dom.document.querySelectorAll<HTMLElement>("[role=menuitem]")].at(-1);
+    expect(all?.textContent?.trim()).toBe("All versions");
+    expect(all?.getAttribute("href")).toBe("/app/mail/Mb4kd2/code?tab=versions");
+    // Choosing version 3 reads its own files from Core and keeps the choice in the address.
+    entries[1]!.click();
+    await settle(() => dom.window.location.search === `?tab=code&version=${three}&file=code.ts`);
+    await settle(() => dom.root.querySelector('[data-code-source-region="code-tab"]')?.textContent?.includes("const drei = 3;") ?? false);
+    expect(asked.filter((call) => call.capability === "code.version.read").map((call) => call.input)).toEqual([
+      { codeId: "c_3mfa", versionId: three },
+      { codeId: "c_3mfa", versionId: three, content: { kind: "source", path: "code.ts" }, offset: 0 },
+    ]);
+    expect(switcher().textContent).toContain("Version 3");
+    // An earlier version compares with the version that is on, beside the switcher, and back.
+    expect(compare()?.getAttribute("aria-pressed")).toBe("false");
+    compare()!.click();
+    await settle(() => dom.window.location.search === `?tab=code&file=code.ts&compare=${three}`);
+    await settle(() => switcher().textContent?.includes("Compared with version 3") ?? false);
+    expect(compare()?.getAttribute("aria-pressed")).toBe("true");
+    compare()!.click();
+    await settle(() => dom.window.location.search === `?tab=code&version=${three}&file=code.ts`);
+    // the address changes at once; the view once Core answered
+    await settle(() => compare()?.getAttribute("aria-pressed") === "false");
   } finally {
     dispose();
     await dom.settlePopupTimers();
+    invoke.mockRestore();
+    follow.mockRestore();
+    dom.cleanup();
+  }
+});
+
+test.skipIf(isServer)(
+  "all versions load older ones on request, after the last number shown, and the way ends with the history",
+  async () => {
+    const dom = createDomTestHarness();
+    const { CodeProject, LocaleProvider, client, live } = modules!;
+    const data = codePageFixture("versions-long", "en");
+    if (data.state.kind !== "ready") throw new Error("Expected ready fixture");
+    const oldest = data.state.versions.at(-1)!;
+    const invoke = spyOn(client, "invokeCapabilityWithDataSchema").mockImplementation(async (_invocation, schema) => ({
+      ok: true,
+      data: capabilityResultSchema(schema).parse({
+        data: {
+          items: [
+            {
+              version: { id: "00000000-0000-4000-8000-0000000000e0", number: 0, createdBy: null, createdAt: "2026-10-01T09:00:00.000Z" },
+              status: "superseded",
+              decision: null,
+            },
+          ],
+          nextBefore: null,
+        },
+      }),
+    }));
+    const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+    delegateEvents(["click"]);
+    const dispose = render(
+      () =>
+        createComponent(LocaleProvider, {
+          locale: "en",
+          get children() {
+            return createComponent(CodeProject, { data });
+          },
+        }),
+      dom.root,
+    );
+    const rows = () => [...dom.root.querySelectorAll(".cp-vrow b")].map((node) => node.textContent);
+    try {
+      await tick();
+      expect(rows()).toHaveLength(data.state.versions.length);
+      const more = [...dom.root.querySelectorAll<HTMLButtonElement>(".cp-vers button")].find((node) =>
+        node.textContent?.includes("older versions"),
+      );
+      if (!more) throw new Error("Missing older versions button");
+      more.click();
+      await tick();
+      await tick();
+      expect(invoke).toHaveBeenCalledTimes(1);
+      expect(invoke.mock.calls[0]?.[0]).toMatchObject({
+        appId: "core",
+        capabilityId: "code.version.list",
+        input: { codeId: data.state.code.id, limit: 20, before: oldest.number },
+      });
+      expect(rows().at(-1)).toBe("Version 0");
+      // The history has no more: the button goes.
+      expect([...dom.root.querySelectorAll(".cp-vers button")].some((node) => node.textContent?.includes("older versions"))).toBe(false);
+    } finally {
+      dispose();
+      invoke.mockRestore();
+      follow.mockRestore();
+      dom.cleanup();
+    }
+  },
+);
+
+test.skipIf(isServer)("a version's unchanged rows unfold from their one line on request", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, live } = modules!;
+  const data = codePageFixture("versions", "en");
+  const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+  delegateEvents(["click"]);
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, { data });
+        },
+      }),
+    dom.root,
+  );
+  const rows = () => [...dom.root.querySelectorAll(".cp-vers .cp-diff li")].map((node) => node.textContent?.replace(/\s+/g, " ").trim());
+  try {
+    await tick();
+    expect(rows().at(-1)).toBe("=5 more stay the same. See everything");
+    const open = [...dom.root.querySelectorAll<HTMLButtonElement>(".cp-vers .cp-diff button")].find(
+      (node) => node.textContent === "See everything",
+    );
+    if (!open) throw new Error("Missing See everything");
+    open.click();
+    await tick();
+    expect(rows().filter((row) => row?.startsWith("="))).toHaveLength(5);
+    expect(rows().some((row) => row?.includes("See everything"))).toBe(false);
+  } finally {
+    dispose();
     follow.mockRestore();
     dom.cleanup();
   }

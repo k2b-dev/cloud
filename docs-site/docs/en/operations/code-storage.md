@@ -10,6 +10,13 @@ updated: 2026-11-11
 
 # Code storage
 
+The Code Rights tab reads per-right provenance from immutable saved manifests,
+administrator decisions and revocations. Core's normal additive migration
+creates `versions_permission_history`, a GIN index on manifest permissions for
+the first-declaration lookup. Existing version and approval evidence stays
+unchanged. No backfill, new retention setting or operator action is required.
+See [Code in words](/en/docs/platform/code-read-model) for the read contract.
+
 Core startup adds the Postgres schema `code`. Include it in the same backup
 as `auth` so owner identities, service accounts, grants, versions and run
 references remain consistent. The additive migration does not rewrite

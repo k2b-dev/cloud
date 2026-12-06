@@ -5,6 +5,7 @@ import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase, listBases, openEngine } from "../../../v2/bases";
 import { getSaved, listRuns, listSaved } from "../../../v2/sql";
+import { startBaseCode } from "../code/code-nav";
 import { v2Messages } from "../messages";
 import { firstText, listOf, type SavedSql, type SqlRun } from "./model";
 import SqlConsole from "./SqlConsole.island";
@@ -17,6 +18,7 @@ import { sqlTables } from "./tables";
 export default ssr<AuthContext>(async (c) => {
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
   const baseId = c.req.param("baseId") ?? "";
+  const code = startBaseCode(c, baseId);
   const base = await getBase(baseId, caller, { activity: false });
   if (!base.ok) return ssr.error(c, base.error.status);
   // getBase authorized the caller; the engine only lends the schema
@@ -30,6 +32,7 @@ export default ssr<AuthContext>(async (c) => {
   const tables = sqlTables(engine.data.schema.tables);
   const savedList = saved.ok ? saved.data : listOf<SavedSql>([]);
   const runList = runs.ok ? runs.data : listOf<SqlRun>([]);
+  const nav = await code.settle(base.data.permission === "admin");
   const asked = z.string().uuid().safeParse(c.req.query("q"));
   // a saved query past the first page is read on its own, so a reload opens it too
   const listed = asked.success ? savedList.items.find((item) => item.id === asked.data) : undefined;
@@ -57,6 +60,7 @@ export default ssr<AuthContext>(async (c) => {
           now: new Date().toISOString(),
           timeZone: getDateConfig(c).timeZone ?? "UTC",
         }}
+        code={nav}
       />
     </Layout>
   );

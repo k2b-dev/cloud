@@ -7,6 +7,7 @@ import type { CloudResourceRef } from "../../contracts/capabilities";
 import { CODE_BRIDGE_REFUSAL_KINDS, type CodeBridgeRefusalKind } from "../../contracts/code-call";
 import { CodeInternetOriginsSchema } from "../../contracts/code-internet";
 import type { CodeOwnerAccount } from "../../contracts/code-owner-account";
+import type { CodeOwnerPages } from "../../contracts/code-owner-pages";
 import type { CodeActivityReadModel, CodeRunReadModel, CodeVersionReadModel } from "../../contracts/code-read-model";
 import { type CodePageLinks, CodePageLinksSchema } from "../../contracts/code-routes";
 import type { SecretPerson } from "../../shared/code-people";
@@ -86,6 +87,8 @@ const VersionReceiptSchema = z.object({
       comment: z.string().nullable().optional(),
     })
     .nullable(),
+  /** When the version last ran (`until` null while it runs); null when it never ran. Older Cores leave it out. */
+  active: z.object({ from: z.string(), until: z.string().nullable() }).nullable().optional(),
 });
 export const VersionListSchema = z.object({ items: z.array(VersionReceiptSchema), nextBefore: z.number().int().nullable() });
 export const VersionReadSchema = z.object({
@@ -408,6 +411,8 @@ export type CodePageVersion = {
   decisionComment?: string | null;
   decidedAt?: string | null;
   active: boolean;
+  /** When it last ran, from its latest switch-on until the next one (`until` null while it runs); null: never ran or unknown. */
+  ran?: { from: string; until: string | null } | null;
 };
 export type CodePageDiff = {
   version: CodePageVersion;
@@ -550,8 +555,14 @@ export type CodePageReady = {
    */
   account?: CodeOwnerAccount | null;
 };
+/**
+ * A Code the person may not see. For a resource's Code, `pages` holds the pages Core lets this person open
+ * (`core.code.owner.pages`, the same links as the owner's navigation), or null when Core did not answer. Nothing else
+ * of the Code is read for them.
+ */
+export type CodePageHidden = { kind: "no-access"; pages?: CodeOwnerPages | null };
 /** `loading`: a host that fetches the page in the browser shows its placeholder in the shape of the page. */
-export type CodePageState = { kind: "none" } | { kind: "no-access" } | { kind: "error" } | { kind: "loading" } | CodePageReady;
+export type CodePageState = { kind: "none" } | CodePageHidden | { kind: "error" } | { kind: "loading" } | CodePageReady;
 /** Serializable initial data from `loadCodePage`, rendered unchanged by the server and the browser. */
 export type CodePageData = {
   /**

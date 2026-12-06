@@ -320,7 +320,7 @@ export const createNoteComments = (props: Props) => {
             icon: "trash",
             danger: true,
             disabled: deleteConfirming() || deleteMutation.loading(),
-            onClick: () => deleteComment(comment),
+            onClick: () => void deleteComment(comment),
           },
         ]
       : []),
