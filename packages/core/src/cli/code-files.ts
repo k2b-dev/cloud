@@ -1,6 +1,7 @@
 import { lstat, mkdir, open, readdir, readFile, rename } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { CODE_CHECK_LIMITS } from "@k2b/cloud/code";
+import { codeFolder } from "@k2b/cloud/contracts/code-folder";
 import { type CodeProject, CodeProjectSchema } from "../code/authoring-contracts";
 import { type CodeOwner, CodeSourceFilesSchema } from "../code/contracts";
 
@@ -10,12 +11,8 @@ const segment = (value: string) => {
 };
 /** Never derive filenames from a title, email address or display name. */
 export function codeProjectFolder(config: CodeProject): string {
-  const owner = config.owner;
-  return owner.kind === "person"
-    ? join("me", config.codeId)
-    : owner.kind === "app"
-      ? join(segment(owner.appId), config.codeId)
-      : join(segment(owner.ref.type.split(".")[0]!), /^[a-zA-Z0-9_-]+$/.test(owner.ref.id) ? owner.ref.id : `@${config.codeId}`);
+  // The Code page names the same folder above a file (codeFolder).
+  return codeFolder(config.owner, config.codeId);
 }
 /** Refuse links in every managed path, including an existing ancestor outside the project. */
 export async function assertCodePath(path: string) {

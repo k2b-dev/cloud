@@ -73,6 +73,11 @@ const submission = z
     approvalId: z.uuid().nullable(),
     decision: CodeVersionDecisionSchema.nullable(),
     origin: CodeSubmissionOriginSchema.optional(),
+    /**
+     * When the version last ran, in version lists only: from its latest switch-on until another version was switched on
+     * after it (`until` null while it still is the one switched on); null when it never was switched on.
+     */
+    active: z.object({ from: z.iso.datetime(), until: z.iso.datetime().nullable() }).strict().nullable().optional(),
   })
   .strict();
 /** Submission metadata consumed by version lists, activation, CLI and approval UI. */

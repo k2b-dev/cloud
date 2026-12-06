@@ -850,6 +850,11 @@ a.cp-sbtn {
 .cp-ib:hover {
   background: var(--k2-n100);
 }
+/* a toggle that is on, such as the files' comparison with the version that is on */
+.cp-ib[aria-pressed="true"] {
+  background: var(--k2-n100);
+  color: var(--k2-pressed);
+}
 .cp-cmd {
   display: flex;
   align-items: center;
@@ -1467,6 +1472,8 @@ a.cp-rrow:hover {
 .cp-fbar .cp-path b {
   color: var(--k2-n950);
   font-weight: 500;
+  /* the global `*` rule would give it the sans face again */
+  font-family: inherit;
 }
 .cp-fileview > .cp-code,
 .cp-fileview > .cp-diff {

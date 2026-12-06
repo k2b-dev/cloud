@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
+import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
 import { codeRunsFixture, codeRunsPage, RUNS_NOW, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
@@ -497,6 +498,8 @@ const codeProjectOf = (url: URL) => {
           ...data.state,
           versions: versions(data.state.versions),
           code: { ...data.state.code, title: personal.owner.title },
+          // personal Code: `cld code pull` writes it under me/
+          folder: `me/${data.state.code.id}`,
           runSelected: url.searchParams.has("run"),
           versionSelected: tab === "versions" && url.searchParams.has("version"),
           fileCount: 4,
@@ -987,6 +990,15 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       const { input } = route.request().postDataJSON() as { input: { cursor: string; limit: number } };
       return route.fulfill({ json: { data: codeRunsPage(input.cursor, input.limit) } });
     }
+    // "Als ZIP": Core's version read of the version the switcher shows, its file whole in one chunk.
+    if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.version.read") {
+      const { input } = route.request().postDataJSON() as { input: { versionId: string; content?: { path: string } } };
+      const earlier = sourceTabFixture("earlier");
+      if (earlier.state === "ready" && earlier.shown?.id === input.versionId) {
+        const content = input.content ? { text: (earlier.lines ?? []).join("\n"), nextOffset: null } : null;
+        return route.fulfill({ json: { data: { version: earlier.shown, content } } });
+      }
+    }
     unanswered.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
@@ -1049,6 +1061,24 @@ const visibleSearchControls = (page: Page) =>
       })
       .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? ""),
   );
+
+/** The computed face of the code field, one of its lines, a highlighted token in it and the file's name in its bar. */
+const codeFonts = (pane: Locator) =>
+  pane.locator('[data-code-source-region="code-tab"]').evaluate((pre) => {
+    const face = (node: Element | null) => (node ? getComputedStyle(node).fontFamily : null);
+    const probe = document.createElement("i");
+    probe.style.fontFamily = "var(--font-mono)";
+    document.body.append(probe);
+    const mono = getComputedStyle(probe).fontFamily;
+    probe.remove();
+    return {
+      mono,
+      pre: face(pre),
+      line: face(pre.querySelector(":scope > div")),
+      token: face(pre.querySelector('[class^="hl-"]')),
+      name: face(document.querySelector(".cp-fileview > .cp-fbar .cp-path b")),
+    };
+  });
 
 const shoot = async (page: Page, name: string) => {
   if (!shots) return;
@@ -2278,6 +2308,96 @@ describe("Assistant on v2", () => {
       }
     }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name}: the files' version switcher names each version with when it ran, and the chosen one's files stand under it`, async () => {
+      // Mockup code-ueberall v4, Gustav › Dateien › Versionen: version 3 is chosen while 4 runs and 5 waits, still off.
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?tab=code&state=code-version", {
+        open: false,
+      });
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+        await pane.locator('[data-code-source-region="code-tab"]').waitFor();
+        await settled(page);
+        // The code and the file's name stand in the mono face down to each line and token (global.css's `*` rule
+        // named every element sans), as in the mockup.
+        const fonts = await codeFonts(pane);
+        // WebKit writes the family without quotes
+        expect(fonts.mono).toMatch(/^"?Geist Mono"?, /);
+        expect(fonts).toEqual({ mono: fonts.mono, pre: fonts.mono, line: fonts.mono, token: fonts.mono, name: fonts.mono });
+        const bar = pane.locator(".cp-fileview > .cp-fbar");
+        const switcher = bar.getByRole("button", { name: "Version 3", exact: true });
+        // Earlier than the running version: the bar compares it with that one, off until pressed.
+        expect(await bar.getByRole("button", { name: "Mit der aktiven Version vergleichen" }).getAttribute("aria-pressed")).toBe("false");
+        // Before the file the folder `cld code pull` writes this Code into, and on a computer the files as a ZIP.
+        const zip = bar.getByRole("button", { name: "Als ZIP" });
+        if (view.width >= 768) {
+          expect(await bar.locator(".cp-path").textContent()).toBe("me/c_3mfa / code.ts");
+          expect(await zip.isVisible()).toBe(true);
+        } else expect(await zip.isVisible()).toBe(false);
+        const place = async () => ({
+          bar: await bar.boundingBox(),
+          switcher: await switcher.boundingBox(),
+          code: await pane.locator('[data-code-source-region="code-tab"]').boundingBox(),
+        });
+        const closed = await place();
+        await switcher.click();
+        await page.getByRole("menuitemradio").first().waitFor();
+        await settled(page);
+        // Newest first: the one that waits, the running one with since when and who switched it on, earlier ones with
+        // when they ran; a version that never ran says its state. The way to all versions stays after them.
+        const entries = await page.getByRole("menuitemradio").evaluateAll((nodes) =>
+          nodes.map((node) => ({
+            name: node.querySelector(".k2-mi-label")?.textContent,
+            dot: node.querySelector(".k2-mi-lead")?.getAttribute("data-status") ?? null,
+            chosen: node.getAttribute("aria-checked"),
+          })),
+        );
+        expect(entries).toEqual([
+          { name: "Version 5 · Bereit, noch aus", dot: "warn", chosen: "false" },
+          { name: "Version 4 · aktiv seit 28.10.", dot: "ok", chosen: "false" },
+          { name: "Version 3 · 21.10. bis 28.10.", dot: "neutral", chosen: "true" },
+          { name: "Version 2 · Abgelehnt", dot: "neutral", chosen: "false" },
+          { name: "Version 1 · 14.10. bis 21.10.", dot: "neutral", chosen: "false" },
+        ]);
+        expect(
+          await page
+            .getByRole("menuitemradio", { name: /^Version 4 · aktiv seit/ })
+            .locator(".k2-mi-desc")
+            .textContent(),
+        ).toBe("eingeschaltet von Ben Schulz");
+        expect(await page.getByRole("menuitem", { name: "Alle Versionen" }).getAttribute("href")).toBe(
+          "/app/assistant/code/c_woche1?tab=versions",
+        );
+        // The menu stands inside the screen, and opening it moves nothing on the page.
+        const menu = await page
+          .getByRole("menuitemradio")
+          .first()
+          .evaluate((node) => node.closest('[role="menu"], [role="dialog"]')!.getBoundingClientRect().toJSON());
+        expect(menu.left >= 0 && menu.right <= view.width && menu.bottom <= view.height).toBe(true);
+        expect(await place()).toEqual(closed);
+        await shoot(page, `${view.name}-code-version-switcher`);
+        await page.keyboard.press("Escape");
+        await page.getByRole("menuitemradio").first().waitFor({ state: "hidden" });
+        expect(await place()).toEqual(closed);
+        if (view.width >= 768) {
+          // The chosen version's files as one archive, read from Core in the page's bounded chunks.
+          const [download] = await Promise.all([page.waitForEvent("download"), zip.click()]);
+          expect(download.suggestedFilename()).toBe("c_3mfa-v3.zip");
+          // A stream, not `path()`: WebKit runs in a remote browser here.
+          const bytes: Buffer[] = [];
+          for await (const chunk of await download.createReadStream()) bytes.push(Buffer.from(chunk));
+          expect(Buffer.concat(bytes).subarray(0, 2).toString("latin1")).toBe("PK");
+          await settled(page);
+          expect(await zip.getAttribute("aria-busy")).toBeNull();
+        }
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   for (const view of [phone, narrow, wide, large])
     for (const tab of ["overview", "runs", "code", "versions", "routes"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
@@ -2400,6 +2520,8 @@ describe("Assistant on v2", () => {
           if (tab === "code") {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();
             expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
+            const fonts = await codeFonts(pane);
+            expect(fonts).toEqual({ mono: fonts.mono, pre: fonts.mono, line: fonts.mono, token: fonts.mono, name: fonts.mono });
           }
           if (tab === "versions") {
             // All versions live under the files' bar in the frame of Runs: a flat list and the chosen version (the
