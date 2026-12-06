@@ -3708,7 +3708,7 @@ export default function MailComposer(props: {
           sendLater: { label: () => t().sendLater, items: sendLaterChoices, disabled: sendHeld },
           send: {
             label: () => t().send,
-            run: () => void sendDraft(sendFailure() ? currentDelivery : {}),
+            run: () => void sendOrSayWhy(sendFailure() ? currentDelivery : {}),
             busy: () => send.loading(),
             disabled: () => sendHeld() || send.loading(),
             blocked: () => null,

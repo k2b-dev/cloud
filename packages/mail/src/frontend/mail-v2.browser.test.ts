@@ -2132,7 +2132,9 @@ describe("Mail on the v2", () => {
 
   // Valentin 30.11. on this window ("Termin Küche"): the recipients' field started further right than the subject's,
   // and label, chip, placeholder and subject each had their own size. A window's fields are a form: To, Cc, Bcc and
-  // Subject start on one edge, and every word in and beside them stands in one type step.
+  // Subject start on one edge, and every word in them stands in one type step. In the v2 frame (the mockup's "Neue
+  // Nachricht") the fields are rows: their labels stand in one column in the meta step, and Cc and Bcc come as rows of
+  // their own from the To row's end.
   for (const width of [1440, 390]) {
     test(`at ${width} px a draft's window starts its fields on one edge and speaks in one type step`, async () => {
       const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
@@ -2153,8 +2155,8 @@ describe("Mail on the v2", () => {
           .filter({ has: page.locator(".mail-recipient-pill") })
           .first();
         await draftWindow.waitFor();
-        await draftWindow.getByRole("button", { name: "Cc, Bcc" }).click();
-        await draftWindow.locator(".mail-inline-draft-rows").waitFor();
+        await draftWindow.getByRole("button", { name: "Cc", exact: true }).click();
+        await draftWindow.locator(".k2-composer-field").nth(4).waitFor();
         await settled(page);
         const seen = await draftWindow.evaluate((frame) => {
           const type = (element: Element | null, pseudo?: string) => {
@@ -2163,29 +2165,32 @@ describe("Mail on the v2", () => {
             return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight, color: style.color };
           };
           const left = (element: Element) => Math.round(element.getBoundingClientRect().left * 10) / 10;
-          const fields = [...frame.querySelectorAll(".mail-recipient-control, .mail-inline-draft-subject .k2b-input-shell")];
-          const recipients = frame.querySelector(".mail-inline-draft-recipients .mail-recipient-input > input");
+          const fields = [...frame.querySelectorAll(".mail-recipient-control, .mail-compose-frame-subject .k2b-input-shell")];
+          const [to, cc] = [...frame.querySelectorAll(".mail-compose-frame-recipients .mail-recipient-input > input")];
           /** Where an element's first word starts: its box plus its own inner space. */
           const wordStart = (element: Element) =>
             element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft);
           const firstWords = [
-            frame.querySelector(".mail-inline-draft-recipients .mail-recipient-pill"),
-            frame.querySelector(".mail-inline-draft-subject input"),
-            ...frame.querySelectorAll(".mail-inline-draft-rows .mail-recipient-input > input"),
+            frame.querySelector(".mail-compose-frame-recipients .mail-recipient-pill"),
+            frame.querySelector(".mail-compose-frame-subject input"),
+            ...[...frame.querySelectorAll(".mail-recipient-control")]
+              .filter((control) => !control.querySelector(".mail-recipient-pill"))
+              .map((control) => control.querySelector(".mail-recipient-input > input")),
           ].filter((element): element is Element => element !== null);
           return {
             fields: fields.length,
             lefts: fields.map(left),
             wordStarts: firstWords.map(wordStart),
-            labels: [...frame.querySelectorAll(".mail-inline-draft-field-label")].map((label) => ({
+            labels: [...frame.querySelectorAll(".k2-composer-field-label")].map((label) => ({
               text: label.textContent,
               ...type(label),
             })),
             words: {
               chip: type(frame.querySelector(".mail-recipient-pill")),
-              typed: type(recipients),
-              placeholder: type(recipients, "::placeholder"),
-              subject: type(frame.querySelector(".mail-inline-draft-subject input")),
+              typed: type(to ?? null),
+              // beside To's chip the field says nothing, so the placeholder is the empty Cc field's
+              placeholder: type(cc ?? null, "::placeholder"),
+              subject: type(frame.querySelector(".mail-compose-frame-subject input")),
             },
           };
         });
@@ -2195,15 +2200,14 @@ describe("Mail on the v2", () => {
         // the first words too: To's chip, the subject and the empty Cc and Bcc start on one edge inside their fields
         expect(seen.wordStarts).toHaveLength(4);
         expect(Math.max(...seen.wordStarts) - Math.min(...seen.wordStarts)).toBeLessThanOrEqual(0.5);
-        expect(seen.labels.map((label) => label.text)).toEqual(["An", "Betreff", "Cc", "Bcc"]);
-        // one size for all; one line for all but the placeholder, whose own box the browser gives the line `normal`
+        // the labels: one column, one step (the mockup's meta), one ink
+        expect(seen.labels.map((label) => label.text)).toEqual(["Von", "An", "Cc", "Bcc", "Betreff"]);
+        expect(new Set(seen.labels.map((label) => `${label.size} ${label.line} ${label.color}`)).size).toBe(1);
+        // the words: one size for all; one line for all but the placeholder, whose own box the browser gives `normal`
         const { placeholder, ...written } = seen.words;
-        expect(new Set([...seen.labels, ...Object.values(seen.words)].map((each) => each.size))).toEqual(
-          new Set([seen.words.subject.size]),
-        );
-        expect(new Set([...seen.labels, ...Object.values(written)].map((each) => each.line))).toEqual(new Set([seen.words.subject.line]));
+        expect(new Set(Object.values(seen.words).map((each) => each.size))).toEqual(new Set([seen.words.subject.size]));
+        expect(new Set(Object.values(written).map((each) => each.line))).toEqual(new Set([seen.words.subject.line]));
         expect(new Set(Object.values(seen.words).map((each) => each.weight)).size).toBe(1);
-        expect(new Set(seen.labels.map((label) => label.color)).size).toBe(1);
         expect(placeholder.color).not.toBe(written.typed.color);
         expect(errors).toEqual([]);
       } finally {
