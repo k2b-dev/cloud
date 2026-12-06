@@ -96,8 +96,14 @@ for (const width of [1440, 390])
         expect(new Set(found.map((one) => one.look.join(" | "))).size).toBe(1);
         expect({ app, surface: found[0]!.look[0] }).toEqual({ app, surface: await primary(page) });
         for (const one of found) {
-          // concentric: the corner's room the same on the right and at the top, and the radius the button's plus it
-          expect({ app, bar: one.bar, top: Math.round(one.top) }).toEqual({ app, bar: one.bar, top: Math.round(one.right) });
+          // even room: from the bar's edge to the controls' surface the same above, below, at the end and, where the bar
+          // leads with a control, at the start (rule of 06.12.); concentric: the radius the button's plus that room
+          const room = Math.round(one.right);
+          expect({ app, bar: one.bar, room: [one.top, one.bottom, one.right, one.left ?? one.right].map(Math.round) }).toEqual({
+            app,
+            bar: one.bar,
+            room: [room, room, room, room],
+          });
           expect({ app, bar: one.bar, radius: one.radius }).toEqual({
             app,
             bar: one.bar,
@@ -324,6 +330,37 @@ for (const theme of ["light", "dark"] as const)
       expect({ theme, ...hovered }).toEqual({ theme, ground: true, words: ink });
     });
   }, 60_000);
+
+// The even room is read to the controls' surface, through any group they stand in: a group at a bar's end or start
+// with room of its own toward the outside (the drift of 06.12.) shows as more room on that side, so the rule above
+// catches it. Hidden parts a bar keeps to measure itself are not read as its controls.
+test("1440: a group with room of its own at a bar's end or start shows as more room on that side", async () => {
+  await open(1440, "light", "#0f766e", async (page) => {
+    await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>('[aria-label="Werkzeuge"]')!;
+      bar.insertAdjacentHTML(
+        "beforeend",
+        '<span style="display:flex;padding-right:8px"><button type="button" class="k2-btn" data-icon-only>X</button></span>',
+      );
+      bar.insertAdjacentHTML(
+        "afterbegin",
+        '<span style="display:flex;padding-left:4px"><button type="button" class="k2-btn" data-icon-only>Y</button></span>' +
+          '<button type="button" class="k2-btn" style="position:absolute;left:0;visibility:hidden">Z</button>',
+      );
+    });
+    await settled(page);
+    const one = (await read(page)).find((reading) => reading.bar === "k2-floatbar" && reading.right > reading.top)!;
+    expect({
+      end: Math.round(one.right - one.top),
+      start: Math.round(one.left! - one.top),
+      bottom: Math.round(one.bottom - one.top),
+    }).toEqual({
+      end: 8,
+      start: 4,
+      bottom: 0,
+    });
+  });
+});
 
 // The shipped sheet (island wrappers, scripts/v2-island-css.ts) and a browser without `@scope` (Firefox before 146):
 // the bars' colours stand in their scopes, so without it every bar is the page's surface with the page's words, and

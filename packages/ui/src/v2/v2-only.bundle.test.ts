@@ -168,6 +168,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // Code page's version choice has them: entries render in every `Menu`, so they load with it; the colours and the
 // stronger words are CSS on the lead's `data-status`, the aside one shared template. Measured 06.12.2026 on main
 // 7d81e67b84: 80 995 bytes, with it 81 226 (231 more); the reserve stays.
+// `Empty fill` centres a state that is all its place holds (a panel page whose content it replaced): one attribute on
+// `Empty`, which every Workspace island loads; its layout is CSS on `data-fill`. Measured 06.12.2026 on main 5a3f608f42:
+// 81 226 bytes, with it 81 267 (41 more; `fill || undefined` saved only 2); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -189,7 +192,8 @@ const leanBudget =
   730 +
   70 +
   157 +
-  231;
+  231 +
+  41;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

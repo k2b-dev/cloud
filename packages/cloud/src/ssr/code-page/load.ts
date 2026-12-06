@@ -7,6 +7,7 @@ import { getCapabilityCatalogApp, invokeCapabilityWithDataSchema } from "../../c
 import type { CapabilityCaller } from "../../capabilities/server-invoke";
 import { nameCodeGrantTargets } from "../../code/read-model-targets";
 import { type CloudResourceRef, cloudResourceRefAppId, resolveCapabilityResourceReader } from "../../contracts/capabilities";
+import { codeFolder } from "../../contracts/code-folder";
 import { CODE_LIST_MAX_ITEMS, type CodeOwnerPages } from "../../contracts/code-owner-pages";
 import {
   CodeActivityReadModelSchema,
@@ -314,7 +315,7 @@ const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: s
 
 const versionView = (
   receipt: Pick<z.infer<typeof VersionListSchema>["items"][number], "version"> &
-    Partial<Pick<z.infer<typeof VersionListSchema>["items"][number], "status" | "decision" | "active">>,
+    Partial<Pick<z.infer<typeof VersionListSchema>["items"][number], "status" | "decision" | "active" | "summary">>,
   people: Map<string, CodePagePerson>,
   activeVersionId: string | null,
 ): CodePageVersion => ({
@@ -329,6 +330,7 @@ const versionView = (
   decidedAt: receipt.decision?.decidedAt ?? null,
   active: receipt.version.id === activeVersionId,
   ran: receipt.active ?? null,
+  summary: receipt.summary ?? null,
 });
 
 /** Statuses that keep a newer version waiting to be switched on. */
@@ -844,8 +846,15 @@ const loadReady = async (
     if (!model || index < 0 || model.versionId !== (automation.isNew ? waitingReceipt?.version.id : currentId)) return undefined;
     return model.timing.items[index]?.text;
   };
+  let folder: string | undefined;
+  try {
+    folder = codeFolder(codeOwner.kind === "person" ? codeOwner : { kind: "resource", ref: codeOwner.ref }, code.id);
+  } catch {
+    // an owner type that names no plain folder: the bar then names the file alone
+  }
   return {
     kind: "ready",
+    ...(folder ? { folder } : {}),
     code: {
       id: code.id,
       title: code.title,

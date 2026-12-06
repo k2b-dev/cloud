@@ -39,6 +39,8 @@ const codeVersionSubmissionInput = {
     "Deklarative test/**/*.json-Fälle. Core führt sie beim Einreichen mit Testdaten aus und zeigt das Ergebnis den Prüfenden; ein fehlgeschlagener Test lehnt die Version nicht ab.",
   sourceFiles: "Vollständige Zuordnung relativer Dateipfade zum genauen Quelltext aus der Prüfanfrage.",
   bundle: "Genaues geprüftes UTF-8-ESM-Bundle; nicht umformatieren.",
+  summary:
+    "Was diese Version gegenüber der vorigen ändert, in einer Zeile mit höchstens 120 Zeichen in Alltagswörtern der Sprache der Person, etwa „Frist von 14 auf 10 Tage“ oder „CSV-Download dazu“; keine IDs oder Code-Namen.",
   manifest: "Vollständiger unveränderter Prüfbeleg mit ursprünglichem Einstieg und Richtlinien-Einstufungen.",
   "manifest.version": "Formatversion des Prüfmanifests, derzeit 1.",
   "manifest.entry": "Ursprünglicher Einstiegspfad der Prüfanfrage; Bestandteil des Quelltext-Hashes.",

@@ -10879,8 +10879,11 @@
   color: var(--k2-muted);
   overflow-wrap: anywhere;
 }
+/* The content keeps 8 px from the head, so its first part (a tinted notice, a section) never touches the head's line,
+   and as much room under its last part as on its sides (the text edge), so it never sits close on the foot (approved
+   06.12.). A `stage` lays itself out without this room. */
 .k2-ui .k2-dialog-body {
-  padding: 0 0 12px;
+  padding: 8px 0 var(--k2-edge);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -10910,6 +10913,24 @@
 }
 .k2-ui .k2-dialog:is([data-more="below"], [data-more="both"]) > [data-slot="foot"] > .k2-bar {
   box-shadow: 0 -1px 0 var(--k2-line);
+}
+/* No words in a dialog's content stand larger than its title (approved 06.12.): the heads and large type of the parts
+   (an empty state's title, a lead or a figure, a record's name, a prose heading) take the title's 14/20 there. A
+   dialog's own sections head themselves at that size already. */
+.k2-ui
+  .k2-dialog-body
+  :is(
+    .k2-state-title,
+    .k2-t-lead,
+    .k2-t-figure,
+    .k2-figure > dd > b,
+    .k2-status-lead,
+    .k2-record-title,
+    .k2-record-name,
+    .k2-prose :is(h1, h2, h3)
+  ) {
+  font-size: 14px;
+  line-height: 20px;
 }
 /* a tinted band of a notice in a dialog needs no line: the tint is its edge; an inset notice keeps its frame all round */
 .k2-ui .k2-dialog .k2-notice:not([data-inset]) {
@@ -13018,6 +13039,11 @@
     width: auto;
     overflow: visible;
   }
+  /* a pane that holds nothing to do (`Done`) keeps the split's free height, so its check stands in the middle of it as
+     on a wide screen; a pane with rows keeps its own height */
+  .k2-ui .k2-split > .k2-pane:has(> .k2-scroll > .k2-state[data-done]) {
+    flex: 1 0 auto;
+  }
   .k2-ui .k2-split > .k2-pane > .k2-scroll {
     overflow: visible;
   }
@@ -14168,6 +14194,28 @@
 .k2-ui .k2-detail-hero + .k2-state > .k2-sign > .k2-icon {
   font-size: 16px;
 }
+/* Nothing selected, and nothing to do (`Done`): the sign, and the sentence of an empty detail under it, stand in the
+   middle of the whole free place, across and in the height (approved 06.12., one placeholder in every app); the place
+   grows with taller content, so nothing is cut away above. */
+.k2-ui .k2-pane[data-detail-empty] > .k2-scroll > .k2-state:only-child,
+.k2-ui .k2-state[data-done] {
+  flex: 1 0 auto;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  text-align: center;
+}
+/* nothing to do: a check in a green circle and no words, larger than a state's sign, since it stands alone */
+.k2-ui .k2-state[data-done] > .k2-sign {
+  width: 56px;
+  height: 56px;
+  background: var(--k2-ok-tint);
+  color: var(--k2-ok);
+}
+.k2-ui .k2-state[data-done] > .k2-sign > .k2-icon {
+  font-size: 28px;
+}
 .k2-ui .k2-state-text {
   overflow-wrap: anywhere;
 }
@@ -14181,6 +14229,19 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+/* `Empty fill`: the state is all its place holds, so the sign, the sentence and the ways out stand in the middle of the
+   whole free place, across and in the height (approved 06.12.); the place grows with taller content */
+.k2-ui .k2-state[data-fill] {
+  flex: 1 0 auto;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  text-align: center;
+}
+.k2-ui .k2-state[data-fill] > .k2-state-ways {
+  justify-content: center;
 }
 .k2-ui .k2-sign {
   width: 40px;

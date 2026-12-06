@@ -40,6 +40,8 @@ export const createAppCapabilityRoutes = (compiled: CompiledCapabilities) => {
             input: boundCall ? call : body.data.input,
           });
           if (!claims) return deny();
+          // Checked again here: a token from an older Core that ignores the callers never reaches the handler.
+          if (operation.manifest.appCallers && !operation.manifest.appCallers.includes(claims.sub)) return deny();
           const locale = resolveLocale(c.req.raw.headers, await get<string>("app.locale"));
           if (!(await getActiveAppKey({ appId: claims.sub, keyId: claims.key_id }))) return deny();
           const result = await invokeCompiledCapability({
