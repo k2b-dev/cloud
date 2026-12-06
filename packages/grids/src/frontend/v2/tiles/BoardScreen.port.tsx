@@ -107,7 +107,8 @@ export default function BoardScreen(props: BoardScreenProps) {
     movable(card)
       ? [
           {
-            title: t().changeField({ field: props.field }),
+            // on the phone the sheet's head says it, with the card, over the choice
+            title: phone() ? "" : t().changeField({ field: props.field }),
             choice: String(props.board.columns.findIndex((column) => column.key === card.key)),
             onChoose: (value) => {
               const column = columnAt(Number(value));
@@ -206,7 +207,12 @@ export default function BoardScreen(props: BoardScreenProps) {
                     <Show when={gapAt(column, index()) === at()}>
                       <div class="gb-slot" aria-hidden="true" />
                     </Show>
-                    <Menu.Context items={menu(card)} disabled={!movable(card)}>
+                    <Menu.Context
+                      items={menu(card)}
+                      disabled={!movable(card)}
+                      title={t().changeField({ field: props.field })}
+                      label={card.title}
+                    >
                       <article
                         class="gb-card"
                         data-gb-card=""

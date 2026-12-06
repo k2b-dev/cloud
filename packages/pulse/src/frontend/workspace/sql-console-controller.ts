@@ -462,9 +462,7 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
     if (assistantState() === "failed")
       return {
         kind: "error",
-        title: messages.sqlAssistantFailureTitle,
-        message: messages.sqlAssistantUnchanged,
-        diagnosis: { title: messages.sqlAssistantFailureTitle, message: messages.sqlAssistantHelp },
+        message: messages.sqlAssistantFailureTitle,
         action: { kind: "retry-assistant", label: messages.sqlRetry, run: launchAssistant },
       };
     return null;

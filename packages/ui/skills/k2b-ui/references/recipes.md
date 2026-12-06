@@ -244,51 +244,47 @@ phone's window. The head's "Abbrechen" and "Speichern" are
 ![positions of an offer at 1440 px](../images/row-box-1440.png)
 ![positions of an offer at 390 px](../images/row-box-390.png)
 
-The positions of an offer in one `Section`, the totals beside them. Each row
-is one box in field height: quiet vertical lines part the fields inside it,
-space (8 px, floors 12 px) parts the rows, never a line. Many `Input`s in a
-grid read as a grid (4 rows of 7 fields are 28 boxes); this reads as rows.
+The positions of an offer in one `Section`, the totals beside them, with
+`RowBox`. Each row is one box in field height: quiet vertical lines part the
+fields inside it, space (8 px, floors 12 px) parts the rows, never a line.
+Many `Input`s in a grid read as a grid (4 rows of 7 fields are 28 boxes);
+this reads as rows.
 
-- **Port recipe, k2b-ui gap (#5197):** v2 has no such part; it comes beside
-  `ListEditor` (#5059 item 16) with this contract. The drawing stands in a
-  `Canvas`, the controls in its cells are the real `Input` and `Select`.
-  `pattern` is the approved CSS on v2 tokens alone (a mockup copies it and
-  marks the editor `data-v2="RowBox"`); `arrangement` is this editor's
-  columns and the frameless controls.
 - **When:** two or more fields per row, several alike rows that people add,
   move and remove (positions, bank accounts, identifiers). **When not:** one
   field per row beside fixed text (one field in the row), fields below each
   other in a form (`Field`), data to read (`Table`).
-- **A state stands on its cell, never on the box or row:** `data-src="ai"`
-  (AI tint), `data-need` (warning tint and edge), `data-invalid` (red edge,
-  the sentence in `.zk-msg` under the box), `data-locked` (grey, no chevron),
-  focus (2 px blue inside the cell). Every problem has a sentence of its own,
-  named by its control: what is wrong shows under the box, what is missing is
-  only heard, since the amber cell keeps its label. The control carries
-  `aria-invalid` or `aria-required` (gap: `Input` takes them only from its
-  `Field`).
+- **The cells:** a column's `cell` returns a v2 `Input` or `Select`; it takes
+  the cell as its field, so its name is the column and the row ("Menge,
+  Position 2"), `required` and `aria-invalid` come from the column, and it
+  needs no `Field`. A computed or locked value is a `text` column.
+- **A state stands on its cell, never on the box or row:** `ai` (AI tint),
+  `missing` (warning tint and edge), `error` (red edge, its sentence under the
+  box), `locked` (grey), focus (2 px blue inside the cell). Every problem has a
+  sentence of its own (`problem`), the description of its control: what is
+  wrong shows under the box, what is missing is only heard, since the amber
+  cell keeps its label.
 - **Corners:** a cell at a corner of the box carries the box's inner radius
-  (`--zk-r`, the radius minus its line) there, in every arrangement, or the
-  box cuts the cell's edge.
+  there, in every arrangement, so the box never cuts the cell's edge.
 - **Long text is never cut:** the first cell grows with it, the others stay
-  on its first line. `data-floors` puts the text over the full width and the
-  other fields below with their labels (`data-l`): as the "long texts" view
-  and where the column is narrow.
-- **The editor follows its column, not the window** (container query). The
-  switch to floors follows from the sum of its own column minimums (here 636
-  px, so a table from 641); an editor of fewer columns switches later, never
-  at a copied number. Below 768 px the type is 16 px and the minimums grow, so
-  every such column has floors. Here two floors from 441 px, below that without grip and without the derived net amount, and three floors up to
-  350 px (a 320 px phone). Sides are logical properties. On the phone a field is 44 px with 16 px
-  type and the row's menu stands in the box, top right.
+  on its first line.
+- **The editor follows its column, not the window.** The switch to floors
+  follows from the sum of its own columns' least widths (`width`; here 636 px
+  with grip and menu); an editor of fewer columns switches later. Below 768 px
+  the type is 16 px and the widths grow by 16/14, so every such column has
+  floors: the text over the whole width, the other fields under it with their
+  labels. Here two floors down to 464 px, below that without the grip and
+  without the net amount (`derived`), and three floors below 356 px (a 320 px
+  phone). On the phone a field is 44 px with 16 px type and the row's menu
+  stands in the box, top right.
 - **Keyboard:** Tab goes from cell to cell, then to the row's menu; Enter in
   the last cell of the last row adds a row; Alt+Up and Alt+Down move the row
   from any cell and keep the focus in it. Moving is spoken; the menu and the
   grip do the same for the pointer. After removing, the next row's menu has
   the focus, else the previous row's, else the empty editor's button; undo
-  puts back that row alone and focuses it.
-- `states`: long texts (floors), one row, empty, and `cells` (every state at
-  a first, middle and last cell).
+  (`onRestore`) puts back that row alone and focuses it.
+- `states`: long texts, one row, empty, and `cells` (every state at a first,
+  middle and last cell).
 
 ## code-field.tsx: a query to write
 

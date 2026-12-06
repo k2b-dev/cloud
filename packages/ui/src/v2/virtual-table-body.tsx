@@ -44,11 +44,17 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
   columns: number;
   /**
    * The height in px of the item's row before it was drawn. A drawn row is measured, and a row not drawn yet takes its
-   * estimate scaled by how the drawn rows compare to theirs, so a phone layout with taller rows keeps its scrollbar.
+   * estimate scaled by how the drawn rows of the same estimate compare to it, so a phone layout with taller rows keeps
+   * its scrollbar.
    */
   estimate: (item: T) => number;
   /** Rows of the table's head before the body, so `aria-rowindex` counts from the table's first row (1 by default). */
   headRows?: number;
+  /**
+   * While true, the app reads rows again that the list held before a reload or Back (in one request, after the server's
+   * page): the body waits with the place stored under `restoreKey`, and comes back to its offset once they stand.
+   */
+  loading?: boolean;
 };
 
 /**
@@ -92,19 +98,33 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
   const measured = new Map<string, number>();
   let measuredWidth: number | undefined;
   const [version, setVersion] = createSignal(0);
-  /** How the drawn rows compare to their estimates: the scale for rows not drawn yet. */
+  /**
+   * How the drawn rows compare to their estimates: the scale for a row not drawn yet, from the drawn rows of its own
+   * estimate, else from all drawn rows. Rows and group heads grow apart on the phone (58 px rows estimated at 44, heads
+   * of 34 that stay near it); one scale for both missed a list's end by rows after a first view of few rows (#4942).
+   */
   const scale = createMemo(() => {
     version();
-    let drawn = 0;
-    let estimated = 0;
+    const byEstimate = new Map<number, { drawn: number; estimated: number }>();
+    const all = { drawn: 0, estimated: 0 };
     const { keys, rows } = entries();
     keys.forEach((key, index) => {
       const height = measured.get(key);
       if (height === undefined) return;
-      drawn += height;
-      estimated += props.estimate(rows[index]!);
+      const estimate = props.estimate(rows[index]!);
+      const same = byEstimate.get(estimate) ?? { drawn: 0, estimated: 0 };
+      for (const sum of [same, all]) {
+        sum.drawn += height;
+        sum.estimated += estimate;
+      }
+      byEstimate.set(estimate, same);
     });
-    return drawn && estimated ? drawn / estimated : 1;
+    const ratio = (sum: { drawn: number; estimated: number }) => (sum.drawn && sum.estimated ? sum.drawn / sum.estimated : undefined);
+    const overall = ratio(all) ?? 1;
+    return (estimate: number) => {
+      const same = byEstimate.get(estimate);
+      return (same && ratio(same)) ?? overall;
+    };
   });
   const measure = () => {
     if (!root) return;
@@ -131,10 +151,12 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     height: (index) => {
       version();
       const { keys, rows } = entries();
-      return measured.get(keys[index]!) ?? props.estimate(rows[index]!) * scale();
+      const estimate = props.estimate(rows[index]!);
+      return measured.get(keys[index]!) ?? estimate * scale()(estimate);
     },
     root: () => root,
     restoreKey: () => props.restoreKey,
+    loading: () => props.loading === true,
     measure,
   });
   // The window holds only some rows: a table that sized its columns by their content would size them by the rows in
@@ -184,7 +206,8 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     }
   };
   return (
-    <tbody ref={root} data-k2-part="VirtualTableBody" onKeyDown={tab}>
+    // its role said: an app's phone layout of blocks (`display: block`) takes a table's own roles from it in WebKit
+    <tbody ref={root} role="rowgroup" data-k2-part="VirtualTableBody" onKeyDown={tab}>
       <For each={shown()}>
         {(key) => {
           // a row that left the data keeps its last place and object until it goes

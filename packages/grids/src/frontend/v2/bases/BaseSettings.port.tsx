@@ -21,7 +21,7 @@ export type BaseSettingsDrawingProps = {
   savedIcon: string;
   onChange: (key: keyof BaseIdentity, value: string) => void;
   /** What the base holds and its own budget; `null` while it cannot be read. */
-  storage: { used: number; limit: number | null } | null;
+  storage: { used: number; limit: number | null; files: number } | null;
   retention: RetentionSummary | null;
   /** The drafts past their table's period and how many a hold keeps; `null` while they cannot be counted. */
   expired: { records: number; held: number } | null;
@@ -31,6 +31,7 @@ export type BaseSettingsDrawingProps = {
   now: string;
   timeZone: string;
   entries: AccessEntry[];
+  onExport: () => void;
   onRemove: () => void;
   onEditAccess: () => void;
   /** Those who manage the base set a hold and release one; the dialogs belong to the screen. */
@@ -174,16 +175,25 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
       {section(
         t().storage,
         t().storageLead,
-        row(
-          t().used,
-          <Show when={props.storage} fallback={t().usedUnknown}>
-            {(storage) => {
-              const used = bytes(storage().used);
-              const limit = storage().limit;
-              return limit === null ? used : t().usedOf({ used, limit: bytes(limit) });
-            }}
-          </Show>,
-        ),
+        <>
+          {row(
+            t().used,
+            <Show when={props.storage} fallback={t().usedUnknown}>
+              {(storage) => {
+                const used = bytes(storage().used);
+                const limit = storage().limit;
+                return `${limit === null ? used : t().usedOf({ used, limit: bytes(limit) })} · ${t().filesSize({ size: bytes(storage().files) })}`;
+              }}
+            </Show>,
+          )}
+          {row(
+            t().export,
+            <Button icon="download" onClick={props.onExport}>
+              {t().export}
+            </Button>,
+            t().exportLead,
+          )}
+        </>,
       )}
       {section(
         t().retention,

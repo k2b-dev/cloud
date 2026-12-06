@@ -1254,39 +1254,45 @@ test("the time of a request of an earlier year stands whole in its column", asyn
 }, 30_000);
 
 // The service returns the newest WEBHOOK_LOG_LIMIT (100) requests of a view, so the longest list holds 100 rows: the
-// huge fixture stores 1,000 and the list says it shows the newest 100.
-test("the longest request list is ready quickly, says it is full, and never scrolls the page sideways", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  try {
-    await webhooks(page, "/tools/webhooks?fixture=huge");
-    // the page's own clock, from the harness's start to the drawn page of rows. Neither the runner's tab and request
-    // setup nor the test bundle with every Tools screen is this screen's cost: with the first, WebKit on CI measured
-    // 1541 ms on 29.11.; with the second, WebKit spent ~400 ms before the harness ran (30.11.). 0 is falsy, so the wait
-    // goes on until the rows are drawn.
-    const drawn = await page.waitForFunction(() =>
-      document.querySelectorAll(".wht-t tbody tr").length >= 100
-        ? performance.now() - performance.getEntriesByName("harness-start")[0]!.startTime
-        : 0,
-    );
-    const ready = await drawn.jsonValue();
-    expect(await status(page)).toContain("neuesten 100 Anfragen");
-    const nodes = await page.locator("#app *").count();
-    const rows = await page.locator(".wht-t tbody tr").count();
-    if (shots)
-      await Bun.write(
-        resolve(shots, "webhooks-huge.txt"),
-        `ready ${Math.round(ready)} ms
-nodes ${nodes}
-rows ${rows}
-`,
-      );
-    expect(ready).toBeLessThan(1_500);
-    expect(rows).toBe(100);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  } finally {
-    await page.close();
-  }
-}, 30_000);
+// huge fixture stores 1,000 and the list says it shows the newest 100. Only the rows in and near the view are in the
+// page: WebKit spent about 5 ms of script, style and layout on each of the 100 rows, about 1 s in all (#4942).
+for (const width of [1440, 390])
+  test(`${width}: the longest request list draws only the rows in view, says it is full, reaches its last request and never scrolls the page sideways`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      const errors = pageErrors(page);
+      await webhooks(page, "/tools/webhooks?fixture=huge");
+      const table = page.locator(".wht-t");
+      const drawn = table.locator("tbody tr:not(.k2-virtual-gap)");
+      await drawn.first().waitFor();
+      await settled(page);
+      expect(await status(page)).toContain("neuesten 100 Anfragen");
+      // the head's row and every request, also those not in the page
+      expect(await table.getAttribute("aria-rowcount")).toBe("101");
+      // the list's scroller holds whole rows and part of one, with four rows on either side (the engine's overscan)
+      const limit = await page.evaluate(() => {
+        const scroller = [...document.querySelectorAll<HTMLElement>(".wht-scroll, .wht-in")].find((element) =>
+          /^(auto|scroll)$/.test(getComputedStyle(element).overflowY),
+        )!;
+        const row = document.querySelector(".wht-t tbody tr:not(.k2-virtual-gap)")!.getBoundingClientRect().height;
+        return Math.ceil(scroller.clientHeight / row) + 1 + 2 * 4;
+      });
+      expect(limit).toBeLessThan(100);
+      expect(await drawn.count()).toBeLessThanOrEqual(limit);
+      // at the end of the list its last request, at its place in the table, with no more rows in the page
+      await page.evaluate(() => {
+        for (const element of document.querySelectorAll<HTMLElement>(".wht-scroll, .wht-in")) element.scrollTop = element.scrollHeight;
+      });
+      await settled(page);
+      await page.locator('.wht-t tbody tr[data-virtual-index="99"]').waitFor();
+      expect(await page.locator('.wht-t tbody tr[data-virtual-index="99"]').getAttribute("aria-rowindex")).toBe("101");
+      expect(await drawn.count()).toBeLessThanOrEqual(limit);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
 test("the photo editor exports from a dialog, crops on the stage and writes a text mark from a dialog", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

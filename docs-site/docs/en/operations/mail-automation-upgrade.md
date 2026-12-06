@@ -5,7 +5,7 @@ section: Operations
 order: 1195
 description: Export old Mail rules, drain their effects, and rebuild reviewed mailbox Code before activation.
 tags: [operations, upgrades, mail, code]
-updated: 2026-11-08
+updated: 2026-12-05
 ---
 
 # Replace Mail rules with mailbox Code
@@ -58,9 +58,13 @@ runs before continuing.
 
 ## Read earlier history
 
-Earlier rule logs remain read-only under **Retired rule history** in the mailbox
-menu. Choose a UTC day and open an entry to inspect its recorded effects and
-decision chain. Earlier runs have a separate, paged read-only list; opening a run
+Earlier rules remain read-only on the **Retired rules** tab of the mailbox’s
+**Automations** page (`?history=1`). The tab counts the mailbox’s old rules and
+lists them in their old order with the date each last ran (at most 50; more are
+named as a count). Everyone who may read the whole mailbox sees that list;
+people who see only conversations assigned to them get no list and no count,
+because it describes the mailbox beyond their conversations. Below it, choose a
+UTC day and open an entry to inspect its recorded effects and decision chain. Earlier runs have a separate, paged read-only list; opening a run
 shows its source, receipt and step evidence. Run evidence needs the same
 whole-mailbox administrator access as the
 [mailbox export](/en/docs/operations/automation-definition-export); without it,

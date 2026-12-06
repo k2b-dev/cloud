@@ -78,31 +78,42 @@ test("server markup contains the authorized first page and its placeholders, wit
   expect(markup).toContain('aria-posinset="30"');
 });
 
+test("server markup of a first page taller than the first view holds the rows of that view", () => {
+  // 60 rows of 40 px: those that start within the first view's 1,600 px (VIRTUAL_FIRST_VIEW_PX), as the first client
+  // render draws them
+  const markup = server({ mode: "list", initial: 60, total: 120, paging: true }).html;
+  expect(markup.match(/data-virtual-key=/g)).toHaveLength(40);
+  expect(markup).toContain("Entry 39");
+  expect(markup).not.toContain("Entry 40");
+});
+
+// A first page within the first view and one taller than it (60 rows of 40 px, 53 or more on the phone).
 for (const mode of ["list", "table"] as const)
-  test(`${mode}: hydration keeps the first visible server row and its box`, async () => {
-    await withPage(
-      { mode, initial: 30, total: 60, paging: true },
-      async (page) => {
-        expect(
-          await page.evaluate(() => {
-            const current = document.querySelector("[data-virtual-index]");
-            const box = current!.getBoundingClientRect();
-            return {
-              same: current === window.__virtualSSRFirst,
-              before: window.__virtualSSRBox,
-              after: { top: box.top, height: box.height },
-            };
-          }),
-        ).toEqual({
-          same: true,
-          before: { top: mode === "table" ? 37 : 1, height: 40 },
-          after: { top: mode === "table" ? 37 : 1, height: 40 },
-        });
-      },
-      1440,
-      true,
-    );
-  });
+  for (const width of [1440, 390])
+    for (const initial of [30, 60])
+      test(`${mode} at ${width}, a first page of ${initial}: hydration keeps the first visible server row and its box`, async () => {
+        await withPage(
+          { mode, initial, total: initial * 2, paging: true },
+          async (page) => {
+            const found = await page.evaluate(() => {
+              // the first row in sight: on the phone a table shows its phone form, and its desktop rows are hidden
+              const current = [...document.querySelectorAll("[data-virtual-index]")].find((row) => row.getClientRects().length > 0);
+              const box = current!.getBoundingClientRect();
+              return {
+                same: current === window.__virtualSSRFirst,
+                before: window.__virtualSSRBox,
+                after: { top: box.top, height: box.height },
+              };
+            });
+            expect(found.same).toBe(true);
+            expect(found.before).toBeDefined();
+            expect(found.after).toEqual(found.before!);
+            if (width === 1440) expect(found.before).toEqual({ top: mode === "table" ? 37 : 1, height: 40 });
+          },
+          width,
+          true,
+        );
+      });
 
 test("near the end loads one page; placeholders, failure/retry, announcement and end are visible", async () => {
   await withPage({ mode: "list", initial: 50, total: 80, paging: true }, async (page) => {
@@ -707,6 +718,65 @@ test("a restoreKey from the source of the pages shown keeps each source's place,
     await page.waitForFunction((before) => window.__virtual.calls === before + 1, calls);
     await page.evaluate(() => window.__virtual.release());
     await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll")?.scrollTop === 2400);
+  });
+});
+
+// A reload left the list past its first page: the list replays its pages and waits for their rows with its place.
+// Typing in a field of a row and Space on a row's button leave the place; an arrow on a row gives it up and moves to
+// the next row, and the view stays where that took it.
+test("a place waiting for its rows stays while someone types in a row, and gives way to an arrow on a row", async () => {
+  await withPage({ mode: "list", initial: 50, total: 1000, paging: true }, async (page) => {
+    await page.addInitScript(() => {
+      const place = sessionStorage.getItem("test-place");
+      if (place) sessionStorage.setItem("k2-virtual:entries", place);
+      sessionStorage.removeItem("test-place");
+    });
+    /** Reloads with the place 1,600 px down after 80 rows; the page after the first one waits for `release`. */
+    const reloadWaiting = async () => {
+      await page.evaluate(() => sessionStorage.setItem("test-place", JSON.stringify({ offset: 1600, count: 80 })));
+      await page.reload();
+      await page.waitForFunction(() => window.__virtualHydrated && window.__virtual.calls === 1);
+      await settled(page);
+    };
+    const top = () => scroller(page).evaluate((element) => element.scrollTop);
+    /** The first row in the page now, by its place. */
+    const firstRow = () =>
+      page.evaluate(() => Number(document.querySelector<HTMLElement>(".k2-virtual-item[data-virtual-index]")!.dataset.virtualIndex));
+
+    await reloadWaiting();
+    const row = await firstRow();
+    await page.evaluate((index) => {
+      const field = document.createElement("input");
+      field.setAttribute("aria-label", "Note");
+      field.style.cssText = "position:absolute;left:0;top:0;width:80px";
+      document.querySelector(`[data-virtual-index="${index}"]`)!.append(field);
+      field.focus({ preventScroll: true });
+    }, row);
+    await page.keyboard.type("a b");
+    for (const key of ["Home", "End", "ArrowDown", "PageDown", "Space"]) await page.keyboard.press(key);
+    expect(await page.getByRole("textbox", { name: "Note" }).inputValue()).toBe("a b ");
+    await page
+      .locator(`[data-virtual-index="${row + 1}"] button`)
+      .first()
+      .evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
+    await page.keyboard.press("Space");
+    await page.evaluate(() => window.__virtual.release());
+    await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll")?.scrollTop === 1600);
+
+    await reloadWaiting();
+    const from = await firstRow();
+    await page
+      .locator(`[data-virtual-index="${from}"] button`)
+      .first()
+      .evaluate((button: HTMLElement) => button.focus({ preventScroll: true }));
+    await page.keyboard.press("ArrowDown");
+    await settled(page);
+    expect(await page.evaluate(() => document.activeElement?.closest<HTMLElement>("[data-virtual-index]")?.dataset.virtualIndex)).toBe(
+      String(from + 1),
+    );
+    await page.evaluate(() => window.__virtual.release());
+    await settled(page);
+    expect(Math.abs((await top()) - 1600)).toBeGreaterThan(100);
   });
 });
 

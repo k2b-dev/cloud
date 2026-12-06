@@ -399,9 +399,7 @@ describe("MailReplyBox", () => {
       commentFailure = { status: 503, message: "The server is busy." };
       dom.root.querySelector<HTMLButtonElement>("[data-mail-note-save]")!.click();
       await waitFor(() => Boolean(dom.root.querySelector("[data-mail-note-failed]")));
-      expect(dom.root.querySelector("[data-mail-note-failed]")!.textContent).toContain(
-        "Not saved. The server is busy. Your text stays here.",
-      );
+      expect(dom.root.querySelector("[data-mail-note-failed]")!.textContent).toContain("Not saved. The server is busy.");
       expect(noteField().value).toBe("Keep me");
       commentFailure = null;
       dom.root.querySelector<HTMLButtonElement>("[data-mail-note-retry]")!.click();

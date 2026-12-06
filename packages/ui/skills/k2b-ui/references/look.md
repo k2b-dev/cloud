@@ -238,8 +238,8 @@ The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
-`Table wrap` stops at three lines: name that gap when a port's names need
-more.
+`Table wrap` does this: it breaks between words, never cuts, and the row
+grows with the name.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
@@ -376,6 +376,11 @@ The primitives draw two lines. Do not add your own.
   edge. When a table follows a head block or `StatusRow` directly, its
   column labels belong to that block: no line above them, one below.
   A phone list without column labels keeps the toolbar's closing line.
+- A toolbar or status row in a row of its own under a head (a `Pane status`
+  that is not a `StatusRow` or `FilterBar`, or a `Bar` first in the column)
+  draws no line: the head's line parts the head, the rows and column heads
+  after it draw theirs. Only a bar of tabs keeps the line under its tabs.
+  `describeV2` reports such a line.
 - Air carries the same hierarchy, measured **text edge to text edge**:
   last row text bottom → head text top is at least **1.5 ×** the median
   row text bottom → next row text top; head text bottom → first row text

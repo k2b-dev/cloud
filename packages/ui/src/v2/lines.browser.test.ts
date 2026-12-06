@@ -234,7 +234,7 @@ test("a list ends without a line; only a grid table keeps its clear end line, wh
   }
 });
 
-test("a bar that ends a pane's content draws no line; one with content after it, and a bar in a slot, keep theirs", async () => {
+test("a bar that ends a pane's content draws no line; one with content after it keeps its line, a bar in a slot its slot's", async () => {
   const page = await open({ app: "#0f766e" });
   try {
     const clear = `1px ${await resolved(page, "var(--k2-line)")}`;
@@ -262,7 +262,10 @@ test("a bar that ends a pane's content draws no line; one with content after it,
       scroll.append(after);
       const beforeContent = line(end);
       after.remove();
-      // a toolbar in a slot before the scroll area (as before a phone table) is the slot's last part, not the pane's
+      const headSlot = pane.querySelector(':scope > [data-slot="head"]')!;
+      const head = line(headSlot.querySelector(":scope > .k2-bar")!);
+      // a toolbar in a slot before the scroll area is not the pane's last part: this rule leaves it to the slot's rules,
+      // which take its line under the head (the head's line parts it) and keep it as a pane's top row without a head
       const slot = document.createElement("div");
       slot.className = "k2-slot";
       slot.dataset.slot = "status";
@@ -270,15 +273,19 @@ test("a bar that ends a pane's content draws no line; one with content after it,
       toolbar.className = "k2-bar";
       slot.append(toolbar);
       scroll.before(slot);
-      return {
-        atEnd,
-        beforeFloating,
-        beforeContent,
-        toolbar: line(toolbar),
-        head: line(pane.querySelector('[data-slot="head"] > .k2-bar')!),
-      };
+      const toolbarUnderHead = line(toolbar).split(" ")[0];
+      headSlot.remove();
+      const toolbarWithoutHead = line(toolbar);
+      return { atEnd, beforeFloating, beforeContent, toolbarUnderHead, toolbarWithoutHead, head };
     });
-    expect(found).toEqual({ atEnd: "0px", beforeFloating: "0px", beforeContent: clear, toolbar: clear, head: clear });
+    expect(found).toEqual({
+      atEnd: "0px",
+      beforeFloating: "0px",
+      beforeContent: clear,
+      toolbarUnderHead: "0px",
+      toolbarWithoutHead: clear,
+      head: clear,
+    });
   } finally {
     await page.close();
   }

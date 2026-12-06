@@ -1250,11 +1250,15 @@ export type Column<T> = {
    * column is exactly that wide; cut text never widens it.
    */
   width?: ColumnWidth;
-  /** A text column that may wrap to at most three lines; the row grows, every other cell stays on its first line. */
+  /**
+   * A text column that wraps between words and is never cut; only a word wider than the column breaks inside it. The row
+   * grows with its longest text, every other cell stays on its first line. Without a `rest` column, the first column
+   * that wraps takes the rest of the row, so its text needs few lines; its `width` is its least.
+   */
   wrap?: boolean;
   /**
    * The column takes the rest of the row, such as the name, so a quiet column after it ("Geändert") keeps its width
-   * at the end; without it the last column takes the rest. Its `width` (or nothing) is its least: where the table has
+   * at the end; without it the first column that wraps takes the rest, else the last column. Its `width` (or nothing) is its least: where the table has
    * less room than all widths together, it scrolls sideways instead of squeezing the columns. One column per table.
    */
   rest?: boolean;
@@ -1635,7 +1639,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     return draggable(width) && index !== restIndex() ? width : undefined;
   };
   // the column that takes the rest of the row: the one marked `rest`, else none (the last one does in a small table)
-  const restIndex = () => props.columns.findIndex((column) => column.rest);
+  // the column that takes the rest of the row: the one marked `rest`, else the first that wraps, so the free width goes
+  // to the text that needs lines and not to a quiet column at the end
+  const restIndex = () => {
+    const marked = props.columns.findIndex((column) => column.rest);
+    return marked >= 0 ? marked : props.columns.findIndex((column) => column.wrap);
+  };
   const key = (row: T, index: number) => props.rowKey?.(row) ?? String(index);
 
   // ── Rows in levels (`tree`) ──
@@ -2563,13 +2572,19 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     return sizes()[index] ?? retainedWidth(props.persist, index, dragWidth(index)) ?? (width ? columnPx(width) : undefined);
   };
   const sizeOf = (px: number | undefined) => (px === undefined ? undefined : { width: `${px}px` });
-  // with a column that takes the rest (the one marked `rest`, else the last one of a small table): every width together,
-  // the rest's own as its least, is the table's least, so a place narrower than that scrolls sideways instead of
-  // squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0)
-  const least = () =>
+  // with a column that takes the rest (the one marked `rest` or the first that wraps, else the last one of a small
+  // table): every width together, the rest's own as its least, is the table's least, so a place narrower than that
+  // scrolls sideways instead of squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0); in a
+  // narrow pane the columns that `drop` leave, and their widths with them
+  const leastOf = (narrow: boolean) =>
     restIndex() < 0 && (grid() || !sized())
       ? undefined
-      : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), (selection() ? 44 : 0) + (props.menu ? ROW_MENU_PX : 0))}px`;
+      : `${props.columns.reduce(
+          (sum, column, index) => sum + (narrow && column.drop ? 0 : (columnWidth(index) ?? 0)),
+          (selection() ? 44 : 0) + (props.menu ? ROW_MENU_PX : 0),
+        )}px`;
+  const least = () => leastOf(false);
+  const leastNarrow = () => (props.columns.some((column) => column.drop) ? leastOf(true) : undefined);
   // The sticky first data column stands after the box column (44 px).
   const stickyLeft = () => (selection() ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
@@ -2772,7 +2787,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           // a column that leads with the thing's mark makes every row 44 px, as the mockup's lists
           data-marks={props.columns.some((column) => column.mark) ? "" : undefined}
           data-rest={least() ? "" : undefined}
-          style={custom({ "--k2-table-least": least() })}
+          style={custom({ "--k2-table-least": least(), "--k2-table-least-narrow": leastNarrow() })}
           aria-label={props.label}
           aria-busy={loading() ? "true" : undefined}
           aria-rowcount={virtualized() ? (continuation()?.hasMore() || morePositions().length > 0 ? -1 : items().length + 1) : undefined}
@@ -2802,12 +2817,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <Show when={selection()}>
                 <col style={{ width: "44px" }} />
               </Show>
-              {/* every column is its default wide; the one marked `rest` takes the rest of the row, else the last one of a
-                  small table */}
+              {/* every column is its default wide; the one marked `rest` (or the first that wraps) takes the rest of the
+                  row, else the last one of a small table */}
               <For each={props.columns}>
                 {(column, index) => (
                   <col
                     {...(dragWidth(index()) ? widthCookieAttrs(props.persist, index()) : {})}
+                    // a column that drops leaves its width too, so the cells after it keep theirs
+                    data-drop={column.drop ? "" : undefined}
                     style={
                       index() === restIndex()
                         ? undefined
