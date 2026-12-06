@@ -53,7 +53,8 @@ export type ComposerProps = {
 
 /** What takes its own click in the writing room: the text itself and every control. */
 const CONTROL = [
-  '[contenteditable="true"]',
+  // any editable text: `contenteditable`, "true" or "plaintext-only", as a framework writes it
+  '[contenteditable]:not([contenteditable="false"])',
   "a[href]",
   "button",
   "input",

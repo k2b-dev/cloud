@@ -701,16 +701,19 @@ describe("MailComposer in a floating window", () => {
       await mount({ frame: true, identities: [identity, info, billing] });
       frameRow("From")!.querySelector<HTMLButtonElement>("button")!.click();
       await waitFor(() => menuItems("menuitemradio").some((item) => item.textContent?.includes("Info")));
+      // the sender choice only: the editor brings radios of its own (a table column's alignment)
       const options = () =>
-        menuItems("menuitemradio").map((item) => ({
-          text: item.textContent ?? "",
-          checked: item.getAttribute("aria-checked"),
-          disabled: item.getAttribute("aria-disabled") ?? item.getAttribute("data-disabled"),
-        }));
+        menuItems("menuitemradio")
+          .filter((item) => item.textContent?.includes("@"))
+          .map((item) => ({
+            text: item.textContent ?? "",
+            checked: item.getAttribute("aria-checked"),
+            disabled: item.getAttribute("aria-disabled") ?? item.getAttribute("data-disabled"),
+          }));
       expect(options()).toMatchObject([
         { text: expect.stringContaining("Support"), checked: "true" },
         { text: expect.stringContaining("Info"), checked: "false" },
-        { text: expect.stringContaining("Billing"), disabled: expect.stringMatching(/^(true|)$/) },
+        { text: expect.stringContaining("Billing"), disabled: "true" },
       ]);
       menuItems("menuitemradio")
         .find((item) => item.textContent?.includes("Info"))!
