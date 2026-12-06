@@ -122,3 +122,32 @@ test("an oversized directory is refused as soon as a bound is exceeded, before t
     { method: "user_find", all: true, sizelimit: 3_999 },
   ]);
 });
+
+test("a huge answer is refused by its size, and a used-up name budget never asks FreeIPA for an unlimited list", async () => {
+  const methods: Record<string, unknown>[] = [];
+  const tooLarge = {
+    result: null,
+    error: { code: 413, message: "too large", name: "ResponseTooLarge", kind: "too_large" as const },
+    id: 0,
+  };
+  // One group whose member list names an oversized directory: the transport refuses it by bytes, nothing else is read.
+  await expect(
+    readDirectoryLists(async (method, options, maxResponseBytes) => {
+      methods.push({ method, maxResponseBytes, ...options });
+      return tooLarge;
+    }, 0),
+  ).rejects.toThrow("larger than 33554432 bytes");
+  expect(methods).toEqual([{ method: "group_find", maxResponseBytes: 33_554_432, all: true, no_members: false, sizelimit: 1_001 }]);
+
+  // 3001 excluded groups: the group bound is capped at the 4000 names, and no name is left for users.
+  methods.length = 0;
+  const groups = Array.from({ length: 4_000 }, (_, i) => group(`g${i}`));
+  await expect(
+    readDirectoryLists(async (method, options) => {
+      methods.push({ method, ...options });
+      return { result: { result: method === "group_find" ? groups : [], truncated: false }, error: null, id: 0 };
+    }, 3_001),
+  ).rejects.toBeInstanceOf(SnapshotRefused);
+  expect(methods).toEqual([{ method: "group_find", all: true, no_members: false, sizelimit: 4_001 }]);
+  expect(methods.some((call) => call.sizelimit === 0)).toBe(false);
+});
