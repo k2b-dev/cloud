@@ -67,7 +67,16 @@ const personalRefused = (): CodePageData => {
   if (refused.state.kind !== "ready" || base.state.kind !== "ready") throw new Error("Expected ready fixtures");
   return {
     ...base,
-    state: { ...base.state, targets: refused.state.targets, refusal: refused.state.refusal, runs: refused.state.runs },
+    state: {
+      ...base.state,
+      // The refusal and its canonical rights snapshot belong to the same active version.
+      active: refused.state.active,
+      versions: refused.state.versions,
+      words: refused.state.words,
+      targets: refused.state.targets,
+      refusal: refused.state.refusal,
+      runs: refused.state.runs,
+    },
   };
 };
 /** The refused Space without a page of its type. */
