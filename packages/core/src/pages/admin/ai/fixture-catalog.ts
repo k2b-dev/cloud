@@ -10,6 +10,7 @@ import { aiProvidersView } from "./provider-view";
 export type AiCatalogFixtureState =
   | "normal"
   | "worst"
+  | "hundred"
   | "decision"
   | "empty"
   | "unreachable"
@@ -28,7 +29,7 @@ export type AiCatalogFixtureState =
 const ADMIN = "11111111-1111-4111-8111-111111111111";
 
 /** The worst case: long and unbreakable names, one-letter names, non-Latin text, emoji, extreme numbers, many models. */
-const worst = (catalog: AiFixtureCatalog): AiFixtureCatalog => {
+const worst = (catalog: AiFixtureCatalog, count = 1000): AiFixtureCatalog => {
   const long = catalog.providers[0]!;
   const providers = [
     {
@@ -42,7 +43,7 @@ const worst = (catalog: AiFixtureCatalog): AiFixtureCatalog => {
     ...catalog.providers.slice(4),
   ];
   // a provider list that keeps growing (OpenRouter offers hundreds): 1,000 models on the first provider
-  const many = Array.from({ length: 1000 }, (_, index) => ({
+  const many = Array.from({ length: count }, (_, index) => ({
     ...catalog.models[0]!,
     id: `bulk-${index}`,
     label: index % 7 === 0 ? "Sehr langer Modellname mit vielen Wörtern und einer Versionsnummer 2026-11-27-preview" : `Modell ${index}`,
@@ -77,6 +78,7 @@ export const catalogFor = (state: string): AiFixtureCatalog => {
       },
     };
   if (state === "worst") return worst(catalog);
+  if (state === "hundred") return worst(catalog, 100);
   if (state === "decision") {
     catalog.models.push({
       ...catalog.models[0]!,
