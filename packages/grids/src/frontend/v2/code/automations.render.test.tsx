@@ -66,7 +66,8 @@ describe("Grids v2 › Automationen on the server", () => {
           nav: werkstattBaseCode(true),
         }),
       );
-    expect(at()).toContain("Zugriff fehlt: Ein Lauf ist fehlgeschlagen, weil „Code von Werkstatt“ etwas nicht darf, das er braucht.");
+    // the head names the Code's account and the refused base (the shared page's sentence)
+    expect(at()).toContain("„Code von Werkstatt“ hat keinen Zugriff auf Werkstatt.");
     const rights = at("rights");
     expect(rights).toContain("Datensatz ändern");
     // Grids opens the access dialog of its bases, so the refused right offers the grant instead of the handle

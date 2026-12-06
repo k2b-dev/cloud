@@ -279,7 +279,8 @@ describe("a resource's Code the person may not see (mockup v4 noAccessPage)", ()
     expect(seen).toContain("Rückruf bestätigen /rueckruf Öffnen");
     expect(markup).toContain('href="/code/c_3mfa/rueckruf"');
     // Nothing else of the Code: no route of a page they may not open, no tabs, no automations, no Gustav.
-    const ready = words(html({ data: codePageFixture("with-pages") }));
+    // the routes tab of the same Code lists the contact form's route too
+    const ready = words(html({ data: { ...codePageFixture("with-pages"), tab: "routes" } }));
     expect(ready).toContain("/kontakt");
     expect(seen).not.toContain("/kontakt");
     expect(seen).not.toContain("Kontaktformular");
@@ -293,7 +294,7 @@ describe("a resource's Code the person may not see (mockup v4 noAccessPage)", ()
     expect(words(markup)).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
     expect(markup).not.toContain('class="cp-facts"');
     expect(markup).not.toContain("cp-hidden-pages");
-    // Core's answer for someone without Code rights is an empty list: no count, no list.
+    // Core's answer for someone who may not read the owner is an empty list: no count, no list.
     const none = html({ data: { ...codePageFixture("no-access"), state: { kind: "no-access", pages: { pages: [], hasMore: false } } } });
     expect(words(none)).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
     expect(none).not.toContain('class="cp-facts"');

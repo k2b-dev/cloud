@@ -154,7 +154,7 @@ describe("Grids v2 › Automationen", () => {
   test("a run refused at the base: the head leads to Rights, where Zugriff geben opens the base's dialog with Edit proposed; Save grants it once", async () => {
     const { context, tab, errors } = await openV2(wide, `${PAGE}?s=verweigert`);
     try {
-      const note = tab.getByText("Zugriff fehlt: Ein Lauf ist fehlgeschlagen", { exact: false });
+      const note = tab.getByText("„Code von Werkstatt“ hat keinen Zugriff auf Werkstatt.", { exact: false });
       expect(await note.count()).toBe(1);
       expect(await tab.getByRole("link", { name: "Zugriff geben" }).getAttribute("href")).toBe(`${PAGE}?tab=rights`);
       await tab.goto(`${origin}${PAGE}?s=verweigert&tab=rights`);
