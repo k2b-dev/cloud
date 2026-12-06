@@ -147,7 +147,7 @@ for (const width of [390, 1440])
         expect(await page.locator(".layout-header").count()).toBeGreaterThan(0);
         expect(await page.locator(".cp-rx").count()).toBe(1);
         const rightsText = await page.locator(".cp-rx").textContent();
-        expect(rightsText).toContain(revoked ? "Zugriff entzogen am 29.10." : "seit Version 1");
+        expect(rightsText).toContain(revoked ? "Zugriff entzogen am 29.10." : "zuerst in Version 1");
         expect(rightsText?.match(/Version 4 freigegeben 28.10. von Ben Schulz/g)).toHaveLength(1);
         expect(rightsText).not.toContain("Nicht mehr angefordert");
         expect(rightsText).not.toContain("Unterhaltungen verschieben");
@@ -162,7 +162,7 @@ for (const width of [390, 1440])
         for (const meta of metadata) {
           expect(meta.lines).toBe(1);
           expect(meta.children).toBe(0);
-          expect(meta.text).toMatch(revoked ? /^Zugriff entzogen am 29\.10\.$/ : /^seit Version \d+$/);
+          expect(meta.text).toMatch(revoked ? /^Zugriff entzogen am 29\.10\.$/ : /^zuerst in Version \d+$/);
         }
         const geometry = await page.locator(".cp-rx").evaluate((root) =>
           [...root.querySelectorAll(".cp-grant")].map((row) => {

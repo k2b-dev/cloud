@@ -77,7 +77,7 @@ export const CodeVersionReadModelSchema = z.strictObject({
       target: z.strictObject({ ref: z.strictObject({ type: text, id: text }), text }).optional(),
     }),
   ).extend({
-    /** Detailed facts for the Rights tab, including declarations dropped by this version. Absent if not loaded. */
+    /** Detailed facts, including dropped declarations. `more` counts omitted current rights only. Absent if not loaded. */
     rights: list(CodeReadModelRightSchema).optional(),
   }),
   timing: list(CodeReadModelRowSchema),

@@ -49,7 +49,8 @@ to this Code. Ordinary Code read permission suffices.
   evidence belongs to that preceding version. These are source declarations
   and version decisions, not resource sharing history or proof of current
   resource access. An operation reintroduced later keeps its original
-  `introduced` version. A different comparison does not change this history.
+  `introduced` version. Its label says “first in version”, which does not imply
+  uninterrupted access or activation of that first declaration. A different comparison does not change this history.
   Compact projections may omit `rights`; consumers must then show that the
   detailed history is unavailable.
   The Rights tab displays the active version's facts. A first version awaiting
@@ -143,8 +144,9 @@ visibility also applies to the people who approved or revoked a version.
 
 The SQL meter pins the personal version read to four statements without a
 binding and five with a binding, excluding canonical target readers' own costs.
-The additional history statement returns at most 50 rights and a remainder
-count, independent of the number of saved versions.
+The additional history statement returns at most 50 rights, prioritizing current
+declarations. The remainder counts omitted current rights only; omitted removed
+declarations do not produce a “more” label on the Rights tab.
 
 Descriptions and example text are visible only when the caller can read every
 version target. Otherwise the answer explains that the description names

@@ -438,8 +438,16 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       const fifth = await submitCodeVersion(many, author);
       const bounded = await loadCodeVersionReadModel({ codeId: code.id, versionId: fifth.version.id }, author);
       expect(bounded.mayDo.rights?.items).toHaveLength(50);
-      expect(bounded.mayDo.rights?.more).toBe(9); // 57 current + 2 dropped - 50 displayed
+      expect(bounded.mayDo.rights?.more).toBe(7); // Only the 57 current rights count toward the remainder.
       expect(bounded.mayDo.rights?.items.every((right) => right.introduced?.id === fifth.version.id)).toBe(true);
+      const reduced = input(code, "drops all but one right", fifth.version.id, ["read"]);
+      reduced.manifest.permissions = [many.manifest.permissions[0]!];
+      const sixth = await submitCodeVersion(reduced, author);
+      const mostlyRemoved = await loadCodeVersionReadModel({ codeId: code.id, versionId: sixth.version.id }, author);
+      expect(mostlyRemoved.mayDo.rights?.items).toHaveLength(50);
+      expect(mostlyRemoved.mayDo.rights?.items.filter((right) => !right.removedIn)).toHaveLength(1);
+      expect(mostlyRemoved.mayDo.rights?.more).toBe(0); // Seven omitted dropped declarations are not current rights.
+      expect(mostlyRemoved.mayDo.rights?.moreText).toBeNull();
       await sql`UPDATE code.policy_rules SET value='never' WHERE group_id IS NULL AND row='read'`;
       const forbidden = await loadCodeVersionReadModel({ codeId: code.id, versionId: fifth.version.id }, author);
       expect(forbidden.mayDo.rights?.items.every((right) => right.policy === "never")).toBe(true);

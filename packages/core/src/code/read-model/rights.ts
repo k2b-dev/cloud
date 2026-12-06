@@ -39,9 +39,12 @@ export async function readCodeRightHistory(codeId: string, versionId: string, co
       UNION ALL
       SELECT jsonb_build_object('operation',p->>'operation','target',COALESCE(p->'target','null'::jsonb)),false,ordinal
       FROM previous v,jsonb_array_elements(COALESCE(v.manifest->'permissions','[]'::jsonb)) WITH ORDINALITY p(p,ordinal)
+    ), distinct_rights AS (
+      SELECT permission,bool_or(present) AS present,min(ordinal) AS ordinal
+      FROM declarations GROUP BY permission
     ), page AS (
-      SELECT permission,bool_or(present) AS present,count(*) OVER()::int AS total
-      FROM declarations GROUP BY permission ORDER BY bool_or(present) DESC,min(ordinal),permission::text
+      SELECT permission,present,count(*) FILTER (WHERE present) OVER()::int AS total
+      FROM distinct_rights ORDER BY present DESC,ordinal,permission::text
       LIMIT ${CODE_READ_MODEL_LIST_LIMIT}
     )
     SELECT jsonb_build_object(
@@ -67,6 +70,7 @@ export async function readCodeRightHistory(codeId: string, versionId: string, co
     LEFT JOIN auth.users u ON u.id=d.decided_by
     LEFT JOIN auth.users ru ON ru.id=r.revoked_by
     ORDER BY p.present DESC,(p.permission->>'operation'),p.permission::text`;
+  // Current declarations sort first. Omitted predecessor-only history does not count as more current rights.
   return { items: rows.map((row) => history.parse(row.fact)), more: Math.max(0, (rows[0]?.total ?? 0) - rows.length) };
 }
 

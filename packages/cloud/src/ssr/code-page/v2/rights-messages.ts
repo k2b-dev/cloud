@@ -43,7 +43,7 @@ export const codeRightsMessages = i18n.define({
       groupChange: "Change",
       groupUnknown: "Other rights",
       groupForbidden: "Not allowed",
-      introduced: ({ version }: Version) => `since version ${version}`,
+      introduced: ({ version }: Version) => `first in version ${version}`,
       historyUnknown: "Version history unavailable",
       granted: ({ when, name, version }: Version & { when: string; name: string | null }) =>
         `Version ${version} approved ${when}${name ? ` by ${name}` : ""}`,
@@ -105,7 +105,7 @@ export const codeRightsMessages = i18n.define({
       groupChange: "Ändern",
       groupUnknown: "Weitere Rechte",
       groupForbidden: "Nicht erlaubt",
-      introduced: ({ version }: Version) => `seit Version ${version}`,
+      introduced: ({ version }: Version) => `zuerst in Version ${version}`,
       historyUnknown: "Versionsherkunft nicht verfügbar",
       granted: ({ when, name, version }: Version & { when: string; name: string | null }) =>
         `Version ${version} freigegeben ${when}${name ? ` von ${name}` : ""}`,

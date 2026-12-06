@@ -138,7 +138,7 @@ describe("CodeProject rights tab", () => {
     expect(words(markup)).toContain("Aus der aktiven Version 4. Rechte „Mit Freigabe“ muss jemand beim Einschalten bestätigen.");
     const meta = [...markup.matchAll(/<span class="cp-right-history"[^>]*>(.*?)<\/span>/g)].map((match) => words(match[1]!));
     expect(meta).toHaveLength(4);
-    expect(meta.every((text) => /^seit Version \d+$/.test(text))).toBe(true);
+    expect(meta.every((text) => /^zuerst in Version \d+$/.test(text))).toBe(true);
     const detailed = data.state.words.current.mayDo.rights;
     detailed.items[0] = {
       ...detailed.items[0]!,
@@ -164,13 +164,35 @@ describe("CodeProject rights tab", () => {
     expect(words(html({ data }))).toContain("Die Rechte der aktiven Version lassen sich gerade nicht lesen.");
   });
 
+  test("a right reintroduced in version 4 names its first declaration in version 2 without claiming continuous access", () => {
+    const data = codeRightsProvenanceFixture();
+    if (data.state.kind !== "ready" || !data.state.words?.current?.mayDo.rights) throw new Error("Missing fixture");
+    const model = data.state.words.current;
+    const right = model.mayDo.rights!.items[1]!;
+    // The canonical history keeps version 2 even after version 3 dropped it and version 4 requested it again.
+    model.mayDo.rights!.items = [
+      {
+        ...right,
+        introduced: { id: "00000000-0000-4000-8000-000100000002", number: 2, at: "2026-10-10T09:00:00.000Z" },
+        removedIn: null,
+      },
+    ];
+    const markup = html({ data });
+    expect(group(markup, "Ändern")).toEqual(["Unterhaltungen markieren | Mail · info@moebel-beispiel.de"]);
+    expect(words(markup)).toContain("Aus der aktiven Version 4.");
+    expect(words(markup)).toContain("zuerst in Version 2");
+    expect(words(markup)).not.toContain("seit Version 2");
+    expect(words(html({ data }, "en"))).toContain("first in version 2");
+    expect(words(html({ data }, "en"))).not.toContain("since version 2");
+  });
+
   test("revoked approvals replace provenance with one red date and never invent a recovery action", () => {
     const data = codeRightsProvenanceFixture("de", true);
     const markup = html({ data });
     const meta = [...markup.matchAll(/<span class="cp-right-history" data-tone="bad">(.*?)<\/span>/g)].map((match) => words(match[1]!));
     expect(meta).toEqual(Array(4).fill("Zugriff entzogen am 29.10."));
     expect(words(markup)).not.toContain("Jana Probe");
-    expect(words(markup)).not.toContain("seit Version");
+    expect(words(markup)).not.toContain("zuerst in Version");
     expect(words(markup)).not.toContain("Zugriff geben");
   });
 
@@ -182,7 +204,7 @@ describe("CodeProject rights tab", () => {
     expect(text).toContain("Der Code läuft als eigenes Dienstkonto.");
     expect(text).toContain("Dienstkonto Code von info@moebel-beispiel.de");
     expect(text).toContain("Kennung code-7k2q9m4xwt");
-    expect(text).toContain("seit Version 1");
+    expect(text).toContain("zuerst in Version 1");
     expect(text).toContain("Aus der aktiven Version 4.");
     expect(group(markup, "Lesen")).toEqual(["Unterhaltungen lesen | Mail · info@moebel-beispiel.de"]);
     expect(group(markup, "Ändern")).toEqual([
