@@ -1188,8 +1188,12 @@ wait on them. In a private database that the process owns, nothing else runs,
 so after each test the fixture ends that leftover work: a statement still
 running for more than 250 ms is cancelled, and a transaction left open is
 ended. Termination waits for the backend to exit and release its locks, within
-the existing five-second hook budget shared across all ended transactions.
-If a backend does not exit, cleanup fails rather than reporting it ended.
+the fixture's own five-second deadline shared across all ended transactions.
+The eight-transaction regression measured about 1.2 seconds on the test VM.
+The cleanup hook allows ten seconds, so the fixture can report its own timeout
+before Bun's hook watchdog expires. If a backend does not exit, cleanup fails
+rather than reporting it ended. Termination and its failure recheck match both
+the PID and the owned database; a stale PID belonging to another database is ignored.
 Ordinary cleanup with no leftover work adds no wait. It logs each with its
 statement and blocking processes, so the report also names what held the
 timed-out test. `useFreshDatabase()` and
