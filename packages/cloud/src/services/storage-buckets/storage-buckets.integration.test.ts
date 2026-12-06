@@ -9,6 +9,7 @@ import { createAdminStorageRoutes } from "../../api/admin-storage";
 import { AdminStorageBucketSchema, DEFAULT_STORAGE_BUCKET_ID, StorageBucketIdSchema } from "../../contracts/storage-buckets";
 import { sql } from "../../runtime/clients";
 import { servePublicStorage } from "../../server/public-storage";
+import { MIGRATION_LOCK_WAIT_MS } from "../migration-ddl";
 import { storage } from "../object-store";
 import { buildProjectedUser } from "../session/user";
 import { getAll, set } from "../settings";
@@ -111,6 +112,28 @@ suiteFor(
     >`SELECT count(*)::int AS count FROM pg_tables WHERE schemaname = 'platform' AND tablename LIKE 'storage_bucket%'`;
     expect(tables?.count).toBe(2);
     await expect(objectStoreBackend(missing)).rejects.toMatchObject({ code: "storage_bucket_unknown" });
+  });
+
+  test("an unchanged startup migration completes alongside an index build without locking either table", async () => {
+    const holder = new SQL(database.url, { max: 1 });
+    let migration: Promise<void> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await holder`BEGIN`.simple();
+      await holder`LOCK TABLE platform.storage_buckets, platform.storage_bucket_checks IN SHARE UPDATE EXCLUSIVE MODE`.simple();
+      migration = migrateStorageBuckets();
+      await Promise.race([
+        migration,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error("Unchanged migration waited for a table lock")), MIGRATION_LOCK_WAIT_MS);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      await holder`ROLLBACK`.simple();
+      await holder.close();
+      await migration?.catch(() => {});
+    }
   });
 
   test("two applications stay isolated in both areas of an additional bucket", async () => {
