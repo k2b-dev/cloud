@@ -7,8 +7,8 @@ import { pdfFixture } from "../../test/pdf-fixture";
 import { readFloatingBars } from "../v2/testing";
 
 // The Lightbox's floating controls on a v2 page (`k2-floatbar` under `.k2-ui`): its actions top right with the filled
-// "Open", its zoom and pages, and its paging arrows wear the one look of the floating bars, solid in the app's colour
-// (dark: the light grey), readable and concentric; the name and the film strip stay glass. On a v1 page all of it keeps
+// "Open", its zoom and pages, and its paging arrows wear the one look of the floating bars, solid in the page's primary
+// blue (light and dark), readable and concentric; the name and the film strip stay glass. On a v1 page all of it keeps
 // its glass. The shipped build runs as an ES module with its chunks, as in an app (lightbox.browser.test.ts).
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8") + readFileSync(resolve(ui, "dist/v2.css"), "utf8");
@@ -200,7 +200,7 @@ for (const width of [1440, 390])
       });
     });
 
-test("1440 px, dark: the floating controls stand in the light grey, the filled action in the page's primary, readable", async () => {
+test("1440 px, dark: the floating controls stand in the primary blue, the filled action inverted, readable", async () => {
   await withLightbox({ file: "dark-photo", width: 1440, dark: true }, async (page) => {
     const pills = await readPills(page);
     expect(pills.length).toBe(2);
