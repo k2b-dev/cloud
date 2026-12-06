@@ -25,6 +25,17 @@ const mia = entry("11111111-1111-4111-8111-111111111111", "aaaaaaaa-aaaa-4aaa-8a
 const lea = entry("22222222-2222-4222-8222-222222222222", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "read", "Lea");
 const tom = { type: "user" as const, userId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" };
 
+test("stored and proposed group grants retain the explicit label while editing", () => {
+  const principal = { type: "group" as const, groupId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" };
+  const group = { ...lea, principal, displayName: "büro Leitung", groupLabel: "büro Leitung" };
+  const rows = draftRows(seedAccessDraft([group], [{ principal: tom, display: { displayName: "Tom" }, permission: "read" }]));
+  expect(rows[0]?.display.groupLabel).toBe("büro Leitung");
+  const proposed = draftRows(
+    seedAccessDraft([mia], [{ principal, display: { displayName: "büro Leitung", groupLabel: "büro Leitung" }, permission: "read" }]),
+  );
+  expect(proposed[1]?.display.groupLabel).toBe("büro Leitung");
+});
+
 test("pending seeds preserve other scopes, stronger grants and explicit denials", () => {
   const scoped = { ...lea, id: "scoped", scope: "assigned", permission: "write" as const };
   const denied = { ...lea, id: "denied", permission: "none" as const };

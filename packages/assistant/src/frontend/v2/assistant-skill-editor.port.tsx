@@ -348,16 +348,18 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
       grantAccess: (principal, permission) => assistantApi.grantSkillAccess(s.id, principal, permission),
       updateAccess: (accessId, permission) => assistantApi.updateSkillAccess(s.id, accessId, permission),
       revokeAccess: (accessId) => assistantApi.revokeSkillAccess(s.id, accessId),
-      extraSections: (
-        <Show when={loaded.projects?.length}>
-          <SkillProjectsSection
-            projects={loaded.projects!}
-            title={text("Access through projects")}
-            summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
-            unnamed={text("Project without access to its details")}
-          />
-        </Show>
-      ),
+      get extraSections() {
+        return (
+          <Show when={loaded.projects?.length}>
+            <SkillProjectsSection
+              projects={loaded.projects!}
+              title={text("Access through projects")}
+              summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
+              unnamed={text("Project without access to its details")}
+            />
+          </Show>
+        );
+      },
     });
     e.retry();
   };
