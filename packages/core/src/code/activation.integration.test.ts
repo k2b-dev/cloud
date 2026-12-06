@@ -39,7 +39,7 @@ import * as explanations from "./read-model/explanation";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { codeBundleHash, codeSourceHash, findCode, insertCodeRun, readCode } from "./store";
 import { readCodeVersionCards } from "./version-cards";
-import { submitCodeVersion } from "./versions";
+import { listCodeVersions, submitCodeVersion } from "./versions";
 
 const fixed = new Date("2026-10-31T12:00:00.000Z");
 const ownerId = "11111111-1111-4111-8111-111111111111",
@@ -901,6 +901,25 @@ suiteFor("database", "nats")("durable Code activation", () => {
     expect((await sql<{ state: string }[]>`SELECT state FROM auth.mandates WHERE workload_id=${first.version.id}`)[0]!.state).toBe(
       "revoked",
     );
+  });
+
+  test("the version list says when each version ran: from its switch-on until the next one, the running one open-ended", async () => {
+    const code = await newCode(),
+      first = await version(code, ["A"]),
+      firstOn = await start(code, first.version.id);
+    await run(firstOn.id);
+    const next = await version(code, ["B"], first.version.id),
+      nextOn = await start(code, next.version.id);
+    await run(nextOn.id);
+    const never = await version(code, ["C"], next.version.id);
+    const switched = await sql<{ version_id: string; updated_at: Date }[]>`SELECT version_id,updated_at FROM code.activations
+      WHERE code_id=${code.id} AND state='active'`;
+    const at = (id: string) => switched.find((row) => row.version_id === id)!.updated_at.toISOString();
+    const listed = (await listCodeVersions({ codeId: code.id, limit: 20 }, owner)).items;
+    const ran = (id: string) => listed.find((item) => item.version.id === id)?.active;
+    expect(ran(next.version.id)).toEqual({ from: at(next.version.id), until: null });
+    expect(ran(first.version.id)).toEqual({ from: at(first.version.id), until: at(next.version.id) });
+    expect(ran(never.version.id)).toBeNull();
   });
 
   test("activation and preview never ask target apps; the preview asks the owner's reader once, with the person's own rights", async () => {

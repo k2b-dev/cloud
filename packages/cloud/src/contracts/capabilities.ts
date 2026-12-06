@@ -1015,6 +1015,8 @@ export type CapabilityAppExecutionContext = {
 /** Explicit provider entry for calls paid for and authorized as the calling application. */
 export type CapabilityAppHandler<Input extends z.ZodType, Data extends z.ZodType> = {
   permission: PlatformPermission;
+  /** Only these applications may call, with app authority; people, Code and other apps get 403. */
+  callers?: readonly string[];
   run: (
     input: z.output<Input>,
     context: CapabilityAppExecutionContext,
@@ -1163,6 +1165,20 @@ export type CapabilityFileProviderDeclaration = {
 
 export type CapabilityCalendarSourceDeclaration = { calendars: string; events: string; update?: string; move?: string; delete?: string };
 
+/**
+ * Makes the app an account source in Core: local IDs of its sign-in Actions and the pages that manage its accounts.
+ * The Actions take app authority with permission `accounts:sign-in` and `callers: ["core"]`; see `accountSourceIssues`.
+ */
+export type CapabilityAccountSourceDeclaration = {
+  /** The source's name for people, such as "FreeIPA", up to 80 characters. */
+  title: string;
+  signIn: { verify: string; changeExpired?: string };
+  /** App path where a person manages their own account of this source; Core links it from the profile. */
+  manageHref?: string;
+  /** App path of an account's administration page; `{accountId}` is replaced with Core's account ID. */
+  adminHref?: string;
+};
+
 export type CapabilityAppStatusDeclaration = { summary: string; detail: string; forget: string };
 
 export type CapabilityDiscussionsDeclaration = { item: string; containers: string; activity?: string };
@@ -1179,6 +1195,7 @@ export type CapabilityDefinitions = {
   commands?: CapabilityDefinitionCatalog<CapabilityCommandDefinition>;
   fileProvider?: CapabilityFileProviderDeclaration;
   calendarSource?: CapabilityCalendarSourceDeclaration;
+  accountSource?: CapabilityAccountSourceDeclaration;
   discussions?: CapabilityDiscussionsDeclaration;
   appStatus?: CapabilityAppStatusDeclaration;
   events?: CapabilityDefinitionCatalog<AppEventDefinition>;
@@ -1229,6 +1246,18 @@ export const CapabilitySearchTagManifestSchema = z
   })
   .strict();
 
+/** `app.callers`: 1 to 16 application IDs. */
+export const CapabilityAppCallersSchema = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(CAPABILITY_APP_ID_MAX_LENGTH)
+      .regex(/^[a-z][a-z0-9-]*$/),
+  )
+  .min(1)
+  .max(16);
+
 const CapabilityOperationManifestBaseSchema = z
   .object({
     localId: CapabilityLocalIdSchema,
@@ -1240,6 +1269,8 @@ const CapabilityOperationManifestBaseSchema = z
     dataSchema: z.record(z.string(), z.unknown()),
     stream: CapabilityStreamPolicySchema.optional(),
     appPermission: PlatformPermissionSchema.optional(),
+    // Only these applications may call with app authority; nobody else may call at all.
+    appCallers: CapabilityAppCallersSchema.optional(),
     schemaHash: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
@@ -1297,6 +1328,21 @@ export const CapabilityCalendarSourceManifestSchema = z
     update: CapabilityLocalIdSchema.optional(),
     move: CapabilityLocalIdSchema.optional(),
     delete: CapabilityLocalIdSchema.optional(),
+  })
+  .strict();
+
+const accountSourcePath = z
+  .string()
+  .max(300)
+  .regex(/^\/(?!\/)[^\s?#]*$/, "Expected an app path such as /app/source/me");
+export const CapabilityAccountSourceManifestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(80),
+    signIn: z.object({ verify: CapabilityLocalIdSchema, changeExpired: CapabilityLocalIdSchema.optional() }).strict(),
+    manageHref: accountSourcePath.refine((path) => !path.includes("{"), "manageHref has no placeholders").optional(),
+    adminHref: accountSourcePath
+      .refine((path) => path.replaceAll("{accountId}", "").match(/[{}]/) === null, "adminHref supports only {accountId}")
+      .optional(),
   })
   .strict();
 
@@ -1432,6 +1478,7 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     return true;
   });
   const {
+    accountSource: sentAccountSource,
     calendarSource: sentCalendarSource,
     fileProvider: sentProvider,
     policies: _policies,
@@ -1493,11 +1540,13 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
   const code =
     codeRole.success &&
     codeRole.data.owners.every((id) => types.some((type) => type.localId === id && type.reader && queryIds.has(type.reader))) &&
-    (!codeRole.data.ownerRead || queryIds.has(codeRole.data.ownerRead))
+    (!codeRole.data.ownerRead || queryIds.has(codeRole.data.ownerRead)) &&
+    (!codeRole.data.ownerLookup || queryIds.has(codeRole.data.ownerLookup))
       ? codeRole.data
       : undefined;
   const provider = CapabilityFileProviderManifestSchema.safeParse(sentProvider);
   const calendar = CapabilityCalendarSourceManifestSchema.safeParse(sentCalendarSource);
+  const accountSource = CapabilityAccountSourceManifestSchema.safeParse(sentAccountSource);
   const pageCounts = new Map<string, number>();
   const resourcePages =
     Array.isArray(sentPages) && sentPages.length <= MAX_MANIFEST_ENTRIES * RESOURCE_PAGES_PER_TYPE
@@ -1520,6 +1569,7 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     ...(sentPages !== undefined ? { resourcePages } : {}),
     ...(provider.success ? { fileProvider: provider.data } : {}),
     ...(calendar.success ? { calendarSource: calendar.data } : {}),
+    ...(accountSource.success ? { accountSource: accountSource.data } : {}),
     types: types.map((type) => {
       if (!type.reader || queryIds.has(type.reader)) return type;
       const { reader: _missing, ...withoutReader } = type;
@@ -1560,6 +1610,7 @@ export const CapabilityManifestSchema = z.preprocess(
     // Optional without a default: a manifest without a provider keeps the shape and hash of earlier releases.
     fileProvider: CapabilityFileProviderManifestSchema.optional(),
     calendarSource: CapabilityCalendarSourceManifestSchema.optional(),
+    accountSource: CapabilityAccountSourceManifestSchema.optional(),
     discussions: CapabilityDiscussionsManifestSchema.optional(),
     code: CapabilityCodeManifestSchema.optional(),
     appStatus: CapabilityAppStatusManifestSchema.optional(),

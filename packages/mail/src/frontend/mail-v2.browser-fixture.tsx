@@ -970,7 +970,8 @@ export default function MailV2Fixture(props: {
         initialPreferences={readMailWorkspacePreferences(props.cookieHeader ?? "")}
         initialUserPreferences={readMailUserPreferencesFromCookieHeader("", data.mailbox.id)}
         initialTheme="light"
-        calendarIntegrationAvailable={false}
+        // `?calendar` turns the calendar integration on, so a draft offers its invitation
+        calendarIntegrationAvailable={url.searchParams.has("calendar")}
         sidebar={v2Sidebar}
         compose={composeIntent(url.searchParams.get("compose"))}
         {...(openDraft ? { openDraft } : {})}

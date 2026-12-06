@@ -366,6 +366,7 @@ export default function MailRecipientInput(props: {
         data-disabled={props.disabled ? "true" : undefined}
         data-invalid={validationError() || missingShown() ? "true" : undefined}
         data-missing={missingShown() ? "" : undefined}
+        data-filled={props.value().length > 0 ? "" : undefined}
         data-editing={editingIndex() === null ? undefined : "true"}
       >
         <i class="ti ti-at shrink-0 text-dimmed" aria-hidden="true" />

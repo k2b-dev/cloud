@@ -27,7 +27,7 @@ import { type DataColor, isDataColor } from "./palette";
 import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { useToast } from "./toast";
-import type { OnNavigate } from "./types";
+import type { OnNavigate, Status } from "./types";
 
 /**
  * One entry of a menu, as data. `onClick` runs it; a Promise keeps the menu open and the entry busy until it settles.
@@ -50,6 +50,17 @@ export type MenuItem = {
    * entry's name stays its words.
    */
   color?: string;
+  /**
+   * The state of the thing the entry stands for, as a dot before its words where the entry has no icon, such as the
+   * version that runs (`ok`), one that waits (`warn`) or an earlier one (`neutral`). It is decoration: the words (often
+   * `aside`) say the same. It takes the place of `color` on the dot, and the entry's words stand a little stronger.
+   */
+  status?: Status | "neutral";
+  /**
+   * Quiet words right after `label` on its line, such as when a version ran ("aktiv seit 24.11."): smaller and muted,
+   * after a "·", and part of the entry's name; in the colour of its `status` where that warns or fails.
+   */
+  aside?: string;
   /**
    * A palette colour for the entry's words and symbol, for the one entry that stands apart from the deeds around it,
    * such as starting something with the assistant. The words keep 4.5:1 on the menu and on a marked entry, light and
@@ -360,7 +371,9 @@ export const edgeRoom = 8;
 
 /** Whether any entry, also one in a section, has a symbol: then every entry keeps its place, so the words line up. */
 const hasLead = (entries: readonly MenuEntry[]): boolean =>
-  entries.some((entry) => entry !== "separator" && (isSection(entry) ? hasLead(entry.items) : !!entry.icon || !!entry.color));
+  entries.some(
+    (entry) => entry !== "separator" && (isSection(entry) ? hasLead(entry.items) : !!entry.icon || !!entry.color || !!entry.status),
+  );
 
 const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; lead?: boolean; columns?: number }) => {
   const lead = () => props.lead ?? hasLead(props.entries);
@@ -587,14 +600,26 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
     props.item.icon !== undefined && props.item.accent === undefined && safeColor(props.item.color) !== undefined
       ? props.item.color
       : undefined;
+  // its words, with its quiet `aside` after them on the same line; one template for both places below
+  const words = () => (
+    <span class="k2-mi-label">
+      {props.item.label}
+      {props.item.aside && <span class="k2-mi-aside"> · {props.item.aside}</span>}
+    </span>
+  );
   return (
     <>
       <Show when={props.lead}>
-        <span class="k2-mi-lead" data-color={tinted() ? "" : undefined} style={custom({ "--k2-c": tinted() })}>
+        <span
+          class="k2-mi-lead"
+          data-color={tinted() ? "" : undefined}
+          data-status={props.item.status}
+          style={custom({ "--k2-c": tinted() })}
+        >
           <Show
             when={props.item.icon}
             fallback={
-              <Show when={props.item.color !== undefined}>
+              <Show when={(props.item.color ?? props.item.status) !== undefined}>
                 <span class="k2-mi-dot" aria-hidden="true" style={custom({ "--k2-c": props.item.color })} />
               </Show>
             }
@@ -603,10 +628,10 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           </Show>
         </span>
       </Show>
-      <Show when={props.item.description} fallback={<span class="k2-mi-label">{props.item.label}</span>}>
+      <Show when={props.item.description} fallback={words()}>
         {(description) => (
           <span class="k2-mi-text">
-            <span class="k2-mi-label">{props.item.label}</span>
+            {words()}
             <span class="k2-mi-desc">{description()}</span>
           </span>
         )}

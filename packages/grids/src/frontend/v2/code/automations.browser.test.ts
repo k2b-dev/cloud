@@ -47,6 +47,54 @@ const seiten = async (tab: Page) =>
     );
 
 describe("Grids v2 › Automationen", () => {
+  test("long event fallback labels stay inside the overview column", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab } = await openV2(view, PAGE);
+      try {
+        const table = tab.locator(".cp-tb").nth(1);
+        await table
+          .locator("tbody tr")
+          .first()
+          .locator("td")
+          .evaluateAll((cells) => {
+            for (const cell of cells.slice(0, 2))
+              cell.textContent = "Wenn das Ereignis „Record saved (Grids v2)“ eintritt · Invoice template.";
+          });
+        expect(
+          await table.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            const pane = element.closest(".cp-sec")!.getBoundingClientRect();
+            const name = element.querySelector("tbody td")!.getBoundingClientRect();
+            return (
+              box.right <= pane.right + 1 &&
+              element.scrollWidth <= box.width + 1 &&
+              name.width >= box.width * 0.35 &&
+              name.width <= box.width * 0.75
+            );
+          }),
+        ).toBe(true);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+  for (const view of [wide, phone]) {
+    test(`template install failure keeps its retry at ${view.name} px`, async () => {
+      const { context, tab, errors } = await openV2(view, `${PAGE}?s=vorlage`);
+      try {
+        expect(await tab.locator('.cp-new [data-k2-part="Notice"][data-inset]').count()).toBe(1);
+        await tab.route("**/template-code", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+        await tab.getByRole("button", { name: "Code installieren" }).click();
+        await tab.getByText("Die Installation ist fehlgeschlagen.", { exact: false }).waitFor();
+        expect(await tab.getByRole("button", { name: "Code installieren" }).isEnabled()).toBe(true);
+        await shoot(tab, `template-code-pending-light-${view.name}`);
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+  }
   test("keeps the v2 rules and axe at 1440 and 390 px: with Code, without, a run refused at the base, for a reader", async () => {
     const pages: [string, string][] = [
       [PAGE, "automationen"],
@@ -97,49 +145,59 @@ describe("Grids v2 › Automationen", () => {
     }
   }, 60_000);
 
-  test("before the base has Code the page says what Code brings and offers three requests for Gustav", async () => {
-    for (const view of [wide, phone]) {
-      const { context, tab, errors } = await openV2(view, `${PAGE}?s=leer`, async (page) => {
-        await page.addInitScript(() => {
-          const asked: string[] = [];
-          (window as unknown as { asked: string[] }).asked = asked;
-          window.addEventListener("cloud.panel.request", (event) => {
-            const detail = event.detail;
-            if (detail.action === "open") asked.push(detail.provider);
-          });
-          const copied: string[] = [];
-          (window as unknown as { copied: string[] }).copied = copied;
-          Object.defineProperty(navigator, "clipboard", {
-            value: { writeText: async (text: string) => void copied.push(text) },
-            configurable: true,
+  test.each([false, true])(
+    "empty Code offers requests and the exact command (duplicate: %j)",
+    async (duplicate) => {
+      for (const view of [wide, phone]) {
+        const { context, tab, errors } = await openV2(view, `${PAGE}?s=leer${duplicate ? "&duplicate-base" : ""}`, async (page) => {
+          await page.addInitScript(() => {
+            const asked: string[] = [];
+            (window as unknown as { asked: string[] }).asked = asked;
+            window.addEventListener("cloud.panel.request", (event) => {
+              const detail = event.detail;
+              if (detail.action === "open") asked.push(detail.provider);
+            });
+            const copied: string[] = [];
+            (window as unknown as { copied: string[] }).copied = copied;
+            Object.defineProperty(navigator, "clipboard", {
+              value: { writeText: async (text: string) => void copied.push(text) },
+              configurable: true,
+            });
           });
         });
-      });
-      try {
-        // no pages yet: only Automationen stands in Seiten (the phone keeps the sidebar out of sight)
-        if (view === wide) expect(await seiten(tab)).toEqual([{ name: "Automationen", href: PAGE, current: "page" }]);
-        expect(await tab.getByRole("heading", { level: 2 }).innerText()).toBe("Noch kein Code für Werkstatt.");
-        expect(await tab.getByText("Mit Code bekommt die Base eigene Seiten").count()).toBe(1);
-        const suggestions = tab.getByRole("list", { name: "Vorschläge" }).getByRole("button");
-        expect(await suggestions.count()).toBe(3);
-        await suggestions.first().click();
-        await tab.waitForFunction(() => (window as unknown as { asked: string[] }).asked.length === 1);
-        expect(await tab.evaluate(() => (window as unknown as { asked: string[] }).asked)).toEqual(["assistant"]);
-        // the sentence shows the whole command, wrapped inside the pane; the copy button copies exactly that line
-        const line = `cld code init --title 'Code von Werkstatt' --owner-type 'grids.v2_base' --owner-id '${WERKSTATT_BASE.id}'`;
-        const shown = tab.locator(".cp-new-cli .cp-mono");
-        expect(await shown.innerText()).toBe(line);
-        const within = (el: Element) => el.getBoundingClientRect().right <= (el.closest(".cp-new")?.getBoundingClientRect().right ?? 0);
-        expect(await shown.evaluate(within)).toBe(true);
-        await tab.getByRole("button", { name: "Ganzen Befehl kopieren" }).click();
-        await tab.waitForFunction(() => (window as unknown as { copied: string[] }).copied.length === 2);
-        expect(await tab.evaluate(() => (window as unknown as { copied: string[] }).copied[1])).toBe(line);
-        expect(errors).toEqual([]);
-      } finally {
-        await context.close();
+        try {
+          // no pages yet: only Automationen stands in Seiten (the phone keeps the sidebar out of sight)
+          if (view === wide) expect(await seiten(tab)).toEqual([{ name: "Automationen", href: PAGE, current: "page" }]);
+          expect(await tab.getByRole("heading", { level: 2 }).innerText()).toBe("Noch kein Code für Werkstatt.");
+          expect(await tab.getByText("Mit Code bekommt die Base eigene Seiten").count()).toBe(1);
+          const suggestions = tab.getByRole("list", { name: "Vorschläge" }).getByRole("button");
+          expect(await suggestions.count()).toBe(3);
+          await suggestions.first().click();
+          await tab.waitForFunction(() => (window as unknown as { asked: string[] }).asked.length === 1);
+          expect(await tab.evaluate(() => (window as unknown as { asked: string[] }).asked)).toEqual(["assistant"]);
+          // the sentence shows the whole command, wrapped inside the pane; the copy button copies exactly that line
+          const reference = `grids/${duplicate ? WERKSTATT_BASE.id : "werkstatt"}`;
+          const line = `cld code init ${reference}`;
+          const shown = tab.locator(".cp-new-cli .cp-mono");
+          expect(await shown.innerText()).toBe(line);
+          expect(await shown.evaluate((el) => getComputedStyle(el).overflowWrap)).toBe("normal");
+          expect(await shown.evaluate((el) => getComputedStyle(el).wordBreak)).toBe("normal");
+          const ownerWord = shown.locator(".cp-cli-word").last();
+          expect(await ownerWord.innerText()).toBe(reference);
+          expect(await ownerWord.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("nowrap");
+          const within = (el: Element) => el.getBoundingClientRect().right <= (el.closest(".cp-new")?.getBoundingClientRect().right ?? 0);
+          expect(await shown.evaluate(within)).toBe(true);
+          await tab.getByRole("button", { name: "Ganzen Befehl kopieren" }).click();
+          await tab.waitForFunction(() => (window as unknown as { copied: string[] }).copied.length === 2);
+          expect(await tab.evaluate(() => (window as unknown as { copied: string[] }).copied[1])).toBe(line);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
       }
-    }
-  }, 120_000);
+    },
+    120_000,
+  );
 
   test("a reader sees the empty Code's sentence without the suggestions or the command", async () => {
     const { context, tab, errors } = await openV2(wide, `${PAGE}?s=leer&as=read`);

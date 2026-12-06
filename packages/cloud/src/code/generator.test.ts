@@ -42,7 +42,9 @@ type TestModule = {
   app: {
     schedule(when: { cron: string; name: string; title?: string }, fn: () => void | Promise<void>): unknown;
     on(event: string, fn: (input: unknown) => void | Promise<void>): unknown;
+    on(event: string, options: { title: string }, fn: (input: unknown) => void | Promise<void>): unknown;
     on(place: TestHandle, event: string, fn: (input: unknown) => void | Promise<void>): unknown;
+    on(place: TestHandle, event: string, options: { title: string }, fn: (input: unknown) => void | Promise<void>): unknown;
     get(path: string, fn: () => Response): unknown;
   };
   __codeSdk: {
@@ -761,15 +763,25 @@ test("SDK secrets contain only placeholders and HTTP dispatches those placeholde
   expect(() => sdk.secrets["bad name"]).toThrow("code_sdk_invalid_secret_name");
 });
 
+test("SDKs without events reject owner and foreign event registrations", async () => {
+  const manifest = sdkFixture();
+  manifest.events = [];
+  const sdk = await runtime(options, manifest);
+  expect(() => sdk.app.on("work-shop.changed", () => {})).toThrow("code_event_owner");
+  expect(() => sdk.app.on(sdk.owner, "work-shop.changed", () => {})).toThrow("code_event_owner");
+  expect(sdk.__codeSdk.entries()).toEqual([]);
+});
+
 test("resource app.on registers one checked event and passes its reference envelope", async () => {
   const manifest = sdkFixture();
   manifest.events![0]!.place = "workshop";
   const sdk = await runtime(options, manifest);
   const seen: unknown[] = [];
-  sdk.app.on("work-shop.changed", (input) => {
+  sdk.app.on("work-shop.changed", { title: "Bestand prüfen" }, (input) => {
     seen.push(input);
   });
   expect(seen).toEqual([]);
+  expect(sdk.__codeSdk.entries()[0]?.title).toBe("Bestand prüfen");
   const input = {
     id: "11111111-1111-4111-8111-111111111111",
     type: "work-shop.changed",
@@ -792,7 +804,7 @@ test("foreign app.on registrations reject duplicate pairs and keep distinct plac
   const manifest = sdkFixture();
   manifest.events![0]!.place = "workshop";
   const sdk = await runtime({ mode: "personal" }, manifest);
-  sdk.app.on(sdk.work_shop.workshop("one"), "work-shop.changed", () => {});
+  sdk.app.on(sdk.work_shop.workshop("one"), "work-shop.changed", { title: "Bestand prüfen" }, () => {});
   sdk.app.on(sdk.work_shop.workshop("two"), "work-shop.changed", () => {});
   expect(sdk.__codeSdk.entries().map((entry) => entry.entrypoint)).toEqual([
     "event:work-shop.changed@1:place:0",
