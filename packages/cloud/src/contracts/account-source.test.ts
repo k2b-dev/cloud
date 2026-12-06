@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import { z } from "zod";
 import { capabilityHash, compileCapabilities } from "../_internal/capabilities";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
@@ -69,6 +70,7 @@ test("startup refuses sign-in Actions that others may call, wrong schemas and ma
     [{ app: undefined }, 'app.permission "accounts:sign-in"'],
     [{ destructive: true, idempotency: "required", review: refused }, "not destructive"],
     [{ input: source.AccountSourceChangeExpiredInputSchema }, "account-source contract"],
+    [{ idempotency: "required" }, 'idempotency "none"'],
   ] as const) {
     expect(() =>
       compileCapabilities("freeipa", { ...definitions(), actions: { ...definitions().actions, verify: { ...verify, ...change } } }),
@@ -82,6 +84,33 @@ test("startup refuses sign-in Actions that others may call, wrong schemas and ma
     { title: "FreeIPA", signIn: { verify: "verify", reset: "verify" } },
   ])
     expect(() => compileCapabilities("freeipa", { ...definitions(), accountSource } as CapabilityDefinitions)).toThrow();
+});
+
+test("the published verify schema itself requires the external ID with ok, so an independent provider schema must too", () => {
+  type Branch = { properties?: { outcome?: { const?: string; enum?: string[] } }; required?: string[] };
+  const okBranch = (dataSchema: Record<string, unknown>) =>
+    ((dataSchema.anyOf ?? dataSchema.oneOf) as Branch[] | undefined)?.find((branch) => branch.properties?.outcome?.const === "ok");
+  const manifest = compileCapabilityManifest("freeipa", definitions());
+  const published = manifest.actions.find((action) => action.localId === "verify")!.dataSchema;
+  expect(okBranch(published)?.required).toEqual(expect.arrayContaining(["outcome", "externalId"]));
+  const read = CapabilityManifestSchema.parse(JSON.parse(JSON.stringify(manifest)));
+  expect(okBranch(read.actions.find((action) => action.localId === "verify")!.dataSchema)?.required).toContain("externalId");
+
+  const verify = definitions().actions!.verify!;
+  const outcome = z.enum(["ok", "invalid", "password_expired", "locked", "expired", "unavailable"]).describe("Outcome.");
+  const loose = z.object({ outcome, externalId: z.string().min(1).max(255).optional().describe("Entry.") }).strict();
+  expect(() =>
+    compileCapabilities("freeipa", { ...definitions(), actions: { ...definitions().actions, verify: { ...verify, data: loose } } }),
+  ).toThrow("account-source contract");
+  const independent = z.discriminatedUnion("outcome", [
+    z.object({ outcome: z.literal("ok").describe("Right."), externalId: z.string().min(1).max(64).describe("Entry.") }).strict(),
+    z.object({ outcome: z.enum(["invalid", "locked"]).describe("Refused.") }).strict(),
+  ]);
+  const compiled = compileCapabilityManifest("freeipa", {
+    ...definitions(),
+    actions: { ...definitions().actions, verify: { ...verify, data: independent } },
+  });
+  expect(source.accountSourceIssues(compiled)).toEqual([]);
 });
 
 test("app.callers lists distinct application IDs and is part of the operation's schema binding", () => {

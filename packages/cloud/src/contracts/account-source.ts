@@ -178,15 +178,22 @@ const signInAccount = {
 export const AccountSourceVerifyInputSchema = z
   .object({ ...signInAccount, password: password.describe("The password the person typed.") })
   .strict();
-export const AccountSourceVerifyDataSchema = z
-  .object({
-    outcome: z
-      .enum(["ok", "invalid", "password_expired", "locked", "expired", "unavailable"])
-      .describe("Fixed codes only; nothing tells a person whether an account exists."),
-    externalId: externalId.optional().describe("The verified directory entry; required with ok, so Core compares it before it signs in."),
-  })
-  .strict()
-  .refine((data) => data.outcome !== "ok" || data.externalId !== undefined, "An ok outcome names the external ID");
+/** One branch per outcome group, so the published JSON Schema itself requires the external ID with ok. */
+export const AccountSourceVerifyDataSchema = z.discriminatedUnion("outcome", [
+  z
+    .object({
+      outcome: z.literal("ok").describe("The password is right and the entry may sign in."),
+      externalId: externalId.describe("The verified directory entry; Core compares it before it signs in."),
+    })
+    .strict(),
+  z
+    .object({
+      outcome: z
+        .enum(["invalid", "password_expired", "locked", "expired", "unavailable"])
+        .describe("Fixed codes only; nothing tells a person whether an account exists."),
+    })
+    .strict(),
+]);
 export const AccountSourceChangeExpiredInputSchema = z
   .object({
     ...signInAccount,
@@ -219,6 +226,8 @@ const signInAuthority = (action: CapabilityActionManifest): string | null => {
   if (action.appCallers?.length !== 1 || action.appCallers[0] !== "core") return 'Sign-in Actions declare app.callers ["core"]';
   if (action.stream) return "Sign-in Actions have no stream";
   if (action.destructive) return "Sign-in Actions are not destructive";
+  // Every call is a new attempt; a stored result must never answer a later password check.
+  if (action.idempotency === "required") return 'Sign-in Actions declare idempotency "none"';
   return null;
 };
 

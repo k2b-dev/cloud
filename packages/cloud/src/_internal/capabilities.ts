@@ -933,7 +933,6 @@ const compileOperationSchemas = (definition: QueryDefinition | CapabilityActionD
         : {}),
       ...(definition.app ? { appPermission: definition.app.permission } : {}),
       ...(definition.app?.callers ? { appCallers: [...definition.app.callers] } : {}),
-      ...(definition.app?.callers ? { appCallers: [...definition.app.callers] } : {}),
       ...("appOnly" in definition && definition.appOnly !== undefined ? { appOnly: definition.appOnly } : {}),
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
     }),
