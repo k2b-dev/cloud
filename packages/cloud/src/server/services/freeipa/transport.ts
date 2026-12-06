@@ -110,6 +110,32 @@ export const readFreeIpaErrorBody = async (
   }
 };
 
+/** Reads a whole response body as text, or `null` as soon as it is longer than `maxBytes`; it never holds more. */
+export const readFreeIpaBodyWithin = async (response: Response, maxBytes: number): Promise<string | null> => {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytesRead = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      if (!value) continue;
+      bytesRead += value.byteLength;
+      if (bytesRead > maxBytes) return null;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+};
+
 export const isFreeIpaUpstreamStatus = (status: number): boolean => status === 408 || status === 429 || status >= 500;
 
 export const upstreamFreeIpaError = (status: number): FreeIpaTransportError =>

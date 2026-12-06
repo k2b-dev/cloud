@@ -319,6 +319,25 @@ profile and account changes for such an account return
 either. The handover itself waits until writes that already started have
 committed.
 
+### Directory size of the FreeIPA application
+
+Once it owns the source, the FreeIPA application reads the whole directory
+for each sync and sends it to Core as one snapshot. A snapshot carries at
+most 4,000 names (users, preserved users, and groups together), 1,000
+groups besides the excluded ones, 2,000 accounts in scope, 20,000
+memberships, and 32 ID ranges. The application refuses a larger directory
+while it reads it, before it holds it in memory, and also refuses any single
+FreeIPA answer larger than 32 MiB, for example one group whose member list
+names an oversized directory. A refused sync changes nothing in Cloud; the
+run records the reason and the next scheduled run tries again. Reduce the
+synced scope or split the directory before that release.
+
+Application code that calls FreeIPA through `freeipa.client.call` from
+`@k2b/cloud/server/services` can bound an answer the same way with
+`maxResponseBytes`: a longer answer is refused while it arrives and returns
+an error of kind `too_large` (code 413) instead of a result. Without the
+option, answers are read as before.
+
 ## Failure and recovery behavior
 
 Use **Test connection** for saved connection settings and **Operations** for

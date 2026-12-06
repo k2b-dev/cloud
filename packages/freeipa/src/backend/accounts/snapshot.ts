@@ -1,0 +1,238 @@
+import {
+  ACCOUNT_SOURCE_LIMITS,
+  SourceAccountSchema,
+  SourceGroupSchema,
+  SourceHandleSchema,
+  type SourceIdRange,
+  type SourceSyncInput,
+} from "@k2b/cloud/contracts";
+import { freeipa } from "@k2b/cloud/server/services";
+import { getFreeIpaConfig } from "@k2b/cloud/services";
+
+type Raw = Record<string, unknown>;
+
+/** What a snapshot covers: the sync scope, profiles and the administrator mapping of Core's FreeIPA settings. */
+export type SnapshotScope = {
+  /** Accounts in at least one of these groups (also through nesting) are in scope. */
+  baseGroups: string[];
+  /** Members of one of these groups (also through nesting) are full users; everyone else in scope is a guest. */
+  realmGroups: string[];
+  /** Groups Core never receives; their members still count through the groups that contain them. */
+  excludedGroups: string[];
+  /** Membership in one of these groups is the account's administrator claim. */
+  adminGroups: string[];
+};
+
+/** The raw directory lists one snapshot reads. */
+export type DirectoryLists = {
+  users: Raw[];
+  /** Preserved (deleted but retained) users: their names stay known, they are never in scope. */
+  preservedUsers: Raw[];
+  groups: Raw[];
+  idRanges: Raw[];
+};
+
+export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memberships"> & {
+  knownNames: string[];
+  idRanges: SourceIdRange[];
+  /** Directory entries the contract cannot carry (for example a name with a colon); the administrator sees them. */
+  skipped: { kind: "account" | "group"; name: string }[];
+};
+
+export class SnapshotRefused extends Error {}
+
+const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+const text = (value: unknown, max: number): string => freeipa.util.str(value).slice(0, max);
+const entryId = (raw: Raw): string => freeipa.util.str(raw.ipauniqueid);
+const tooLarge = (part: keyof typeof ACCOUNT_SOURCE_LIMITS, size: number | string): never => {
+  throw new SnapshotRefused(`FreeIPA has ${size} ${part}; one snapshot carries at most ${ACCOUNT_SOURCE_LIMITS[part]}.`);
+};
+
+/**
+ * The most directory entries one snapshot can carry. Every user, preserved user and group name is a known name, so
+ * their sum is bounded by `knownNames`; groups also by `groups` plus the excluded ones Core never receives.
+ */
+export const directoryBounds = (excludedGroups: number) => ({
+  names: ACCOUNT_SOURCE_LIMITS.knownNames,
+  groups: Math.min(ACCOUNT_SOURCE_LIMITS.groups + excludedGroups, ACCOUNT_SOURCE_LIMITS.knownNames),
+  idRanges: ACCOUNT_SOURCE_LIMITS.idRanges,
+});
+
+/**
+ * Memory budget of one directory answer. Entry limits alone do not bound an answer: one group's member list can name
+ * a whole oversized directory. A directory at the contract's bounds with ordinary entries (4,000 entries of a few KiB,
+ * member lists within 20,000 memberships) stays well below it; a larger answer is refused while it arrives.
+ */
+export const DIRECTORY_RESPONSE_LIMIT_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Builds one final snapshot of the FreeIPA source from the directory lists. It refuses, rather than truncates, a
+ * directory above the contract's bounds, as soon as a bound is exceeded, and a directory that uses Core's reserved
+ * administrator group name. Scope and profile follow Core's FreeIPA sync: the base and realm groups, resolved
+ * through nesting.
+ */
+export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope): SourceSnapshot => {
+  const bounds = directoryBounds(scope.excludedGroups.length);
+  const nameCount = lists.users.length + lists.preservedUsers.length + lists.groups.length;
+  if (nameCount > bounds.names) tooLarge("knownNames", `at least ${nameCount}`);
+  if (lists.groups.length > bounds.groups) tooLarge("groups", lists.groups.length);
+  if (lists.idRanges.length > bounds.idRanges) tooLarge("idRanges", lists.idRanges.length);
+
+  const names = [
+    ...[...lists.users, ...lists.preservedUsers].map((raw) => freeipa.util.str(raw.uid)),
+    ...lists.groups.map((raw) => freeipa.util.str(raw.cn)),
+  ];
+  if (names.includes("cloud:admin")) throw new SnapshotRefused("FreeIPA uses the reserved name cloud:admin.");
+  const knownNames = [...new Set(names.filter((name) => SourceHandleSchema.safeParse(name).success))].sort();
+
+  const skipped: SourceSnapshot["skipped"] = [];
+  const excluded = new Set(scope.excludedGroups);
+  const groups = lists.groups.flatMap((raw) => {
+    const handle = freeipa.util.str(raw.cn);
+    if (excluded.has(handle) || !entryId(raw)) return [];
+    const group = {
+      externalId: entryId(raw),
+      handle,
+      label: null,
+      description: freeipa.util.str(raw.description).slice(0, 2000) || null,
+    };
+    if (SourceGroupSchema.safeParse(group).success) return [group];
+    skipped.push({ kind: "group", name: handle });
+    return [];
+  });
+  if (groups.length > ACCOUNT_SOURCE_LIMITS.groups) tooLarge("groups", groups.length);
+  const groupIds = new Map(groups.map((group) => [group.handle, group.externalId]));
+
+  // Groups that contain each group, directly or through nesting; a cycle ends at the first repeat. Bounded by the
+  // number of groups squared, and the group count is bounded above.
+  const parents = new Map<string, string[]>();
+  const directGroups = new Map<string, string[]>();
+  const add = (map: Map<string, string[]>, key: string, value: string) => {
+    const values = map.get(key);
+    if (values) values.push(value);
+    else map.set(key, [value]);
+  };
+  for (const raw of lists.groups) {
+    const cn = freeipa.util.str(raw.cn);
+    for (const child of list(raw.member_group)) add(parents, child, cn);
+    for (const uid of list(raw.member_user)) add(directGroups, uid, cn);
+  }
+  const closures = new Map<string, Set<string>>();
+  const closure = (cn: string): Set<string> => {
+    const known = closures.get(cn);
+    if (known) return known;
+    const seen = new Set<string>([cn]);
+    const queue = [cn];
+    while (queue.length)
+      for (const parent of parents.get(queue.shift() ?? "") ?? [])
+        if (!seen.has(parent)) {
+          seen.add(parent);
+          queue.push(parent);
+        }
+    closures.set(cn, seen);
+    return seen;
+  };
+
+  // One account at a time, so only in-scope results accumulate, and each bound refuses as soon as it is exceeded.
+  const accounts: SourceSnapshot["accounts"] = [];
+  const memberships: SourceSnapshot["memberships"] = [];
+  for (const raw of lists.users) {
+    const uid = freeipa.util.str(raw.uid);
+    const memberOf = new Set((directGroups.get(uid) ?? []).flatMap((cn) => [...closure(cn)]));
+    if (!entryId(raw) || !scope.baseGroups.some((group) => memberOf.has(group))) continue;
+    const givenName = text(raw.givenname, 500);
+    const familyName = text(raw.sn, 500);
+    const expires = freeipa.util.parseGeneralizedTime(raw.krbprincipalexpiration);
+    const account = {
+      externalId: entryId(raw),
+      handle: uid,
+      profile: scope.realmGroups.some((group) => memberOf.has(group)) ? ("user" as const) : ("guest" as const),
+      givenName,
+      familyName,
+      displayName: text(raw.displayname, 500) || [givenName, familyName].filter(Boolean).join(" ") || uid,
+      email: freeipa.util.str(raw.mail) || null,
+      expiresAt: expires ? expires.toISOString() : null,
+      locked: freeipa.util.str(raw.nsaccountlock).toLowerCase() === "true",
+      admin: scope.adminGroups.some((group) => memberOf.has(group)),
+    };
+    if (!SourceAccountSchema.safeParse(account).success) {
+      skipped.push({ kind: "account", name: uid });
+      continue;
+    }
+    accounts.push(account);
+    if (accounts.length > ACCOUNT_SOURCE_LIMITS.accounts) tooLarge("accounts", `more than ${ACCOUNT_SOURCE_LIMITS.accounts}`);
+    for (const cn of memberOf) {
+      const group = groupIds.get(cn);
+      if (!group) continue;
+      memberships.push({ group, account: account.externalId });
+      if (memberships.length > ACCOUNT_SOURCE_LIMITS.memberships) tooLarge("memberships", `more than ${ACCOUNT_SOURCE_LIMITS.memberships}`);
+    }
+  }
+  const idRanges = lists.idRanges.flatMap((raw) => {
+    const first = freeipa.util.num(raw.ipabaseid);
+    const size = freeipa.util.num(raw.ipaidrangesize);
+    return first !== null && size !== null && size > 0 ? [{ first, last: first + size - 1 }] : [];
+  });
+  return { accounts, groups, memberships, knownNames, idRanges, skipped };
+};
+
+type Call = (method: string, options: Record<string, unknown>, maxResponseBytes: number) => ReturnType<typeof freeipa.client.call>;
+
+/**
+ * Reads one list with a size limit one above what a snapshot can carry: FreeIPA marks a list it cut as truncated, so
+ * an oversized directory is refused after at most `limit + 1` entries. A partial list could look like deletions; any
+ * other incomplete answer fails the snapshot.
+ */
+const readList = async (call: Call, method: string, options: Record<string, unknown>, entity: string, limit: number) => {
+  // FreeIPA reads `sizelimit: 0` as unlimited, so the limit asked is at least 1: with no room left, one entry proves
+  // the list is not empty and refuses, an empty answer fits.
+  if (limit < 0) throw new SnapshotRefused(`FreeIPA has more names than one snapshot carries; no room for ${entity} entries.`);
+  const response = await call(method, { ...options, sizelimit: limit + 1 }, DIRECTORY_RESPONSE_LIMIT_BYTES);
+  if (response.error?.kind === "too_large")
+    throw new SnapshotRefused(`FreeIPA's ${entity} list is larger than ${DIRECTORY_RESPONSE_LIMIT_BYTES} bytes.`);
+  if (response.error) throw new Error(`FreeIPA ${entity} list failed: ${response.error.message}`);
+  const result = response.result as { result?: unknown; truncated?: unknown } | null;
+  if (!Array.isArray(result?.result)) throw new Error(`FreeIPA returned an incomplete ${entity} list`);
+  if (result.result.length > limit) throw new SnapshotRefused(`FreeIPA has more ${entity} entries than one snapshot carries.`);
+  if (result.truncated !== false) throw new Error(`FreeIPA returned an incomplete ${entity} list`);
+  return result.result as Raw[];
+};
+
+/**
+ * Reads the lists one after another, each bounded by what the earlier ones left of the snapshot's bounds, so an
+ * oversized directory is refused before it is held in memory.
+ */
+export const readDirectoryLists = async (call: Call, excludedGroups: number): Promise<DirectoryLists> => {
+  const bounds = directoryBounds(excludedGroups);
+  const groups = await readList(call, "group_find", { all: true, no_members: false }, "group", bounds.groups);
+  const users = await readList(call, "user_find", { all: true }, "user", bounds.names - groups.length);
+  const preservedUsers = await readList(
+    call,
+    "user_find",
+    { preserved: true },
+    "preserved user",
+    bounds.names - groups.length - users.length,
+  );
+  const idRanges = await readList(call, "idrange_find", {}, "ID range", bounds.idRanges);
+  return { users, preservedUsers, groups, idRanges };
+};
+
+/** Reads the directory with Core's FreeIPA connection and builds one final snapshot. Writes nothing. */
+export const readSourceSnapshot = async (signal?: AbortSignal): Promise<SourceSnapshot> => {
+  const config = await getFreeIpaConfig();
+  if (!config.enabled || !config.configured) throw new SnapshotRefused("Configure and enable FreeIPA first.");
+  const ipaSession = await freeipa.session.getServiceSession({
+    url: config.url,
+    serviceUser: config.serviceUser,
+    servicePassword: config.servicePassword,
+    signal,
+  });
+  const call: Call = (method, options, maxResponseBytes) =>
+    freeipa.client.call({ url: config.url, ipaSession, method, args: [], options, signal, maxResponseBytes });
+  return buildSourceSnapshot(await readDirectoryLists(call, config.groupsExcluded.length), {
+    baseGroups: config.groupsBaseSync,
+    realmGroups: config.groupsBaseIpaRealm,
+    excludedGroups: config.groupsExcluded,
+    adminGroups: config.adminGroups,
+  });
+};

@@ -1,5 +1,11 @@
 import { getFreeIpaTls } from "./tls";
-import { FreeIpaTransportError, isFreeIpaUpstreamStatus, readFreeIpaErrorBody, withFreeIpaResponse } from "./transport";
+import {
+  FreeIpaTransportError,
+  isFreeIpaUpstreamStatus,
+  readFreeIpaBodyWithin,
+  readFreeIpaErrorBody,
+  withFreeIpaResponse,
+} from "./transport";
 
 export type IpaRpcResult = {
   result?: unknown;
@@ -15,7 +21,7 @@ export type IpaRpcResponse = {
     code: number;
     message: string;
     name: string;
-    kind: "invalid_response" | "rpc" | "session" | "upstream";
+    kind: "invalid_response" | "rpc" | "session" | "upstream" | "too_large";
   } | null;
   id: number;
 };
@@ -32,6 +38,8 @@ export const call = async (config: {
   args?: unknown[];
   options?: Record<string, unknown>;
   signal?: AbortSignal;
+  /** Refuses a longer answer while it arrives, with error kind `too_large`; the caller never holds more. */
+  maxResponseBytes?: number;
 }): Promise<IpaRpcResponse> => {
   const tls = await getFreeIpaTls();
   return withFreeIpaResponse(
@@ -86,7 +94,19 @@ export const call = async (config: {
         };
       }
 
-      const payload: unknown = await res.json().catch((error) => {
+      const body = config.maxResponseBytes === undefined ? undefined : await readFreeIpaBodyWithin(res, config.maxResponseBytes);
+      if (body === null)
+        return {
+          result: null,
+          error: {
+            code: 413,
+            message: `FreeIPA's answer is larger than ${config.maxResponseBytes} bytes`,
+            name: "ResponseTooLarge",
+            kind: "too_large",
+          },
+          id: 0,
+        };
+      const payload: unknown = await (body === undefined ? res.json() : Promise.resolve().then(() => JSON.parse(body))).catch((error) => {
         throw new FreeIpaTransportError("invalid_response", "FreeIPA returned invalid JSON", { cause: error });
       });
       if (typeof payload !== "object" || payload === null) {
