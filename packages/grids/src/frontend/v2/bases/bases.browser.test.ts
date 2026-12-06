@@ -211,10 +211,14 @@ describe("Grids v2 › bases", () => {
         await remove.dispatchEvent("click");
         expect(await tab.getByRole("alertdialog").count()).toBe(0);
         expect(deletes).toBe(1);
+        await tab.keyboard.press("Escape");
+        await remove.waitFor({ state: "detached" });
+        // Compare the failure transition with the same overlay state: opening a phone sheet can scroll its ancestors.
+        const pending = await table.boundingBox();
         finish?.();
         await tab.getByText("Die Base ließ sich nicht löschen.", { exact: true }).waitFor();
         await tab.getByText("Wird verschoben…", { exact: true }).waitFor({ state: "detached" });
-        expect(await table.boundingBox()).toEqual(before);
+        expect(await table.boundingBox()).toEqual(pending);
         expect(errors).toEqual([]);
       } finally {
         finish?.();
