@@ -725,13 +725,49 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     const next = codeAuthoringContracts.reviewRequestAgain.data.parse(await retry());
     expect(next.origin).toEqual({ ...origin, cardAnchor: `code-version-${submitted.version.id}` });
     expect(next.binding.sourceHash).toBe(submitted.binding.sourceHash);
-    expect(next.summary).toBe("Mahnung per Mail");
+    // The new version keeps its summary; who may read it in the answer is the next test's matter.
+    expect((await sql`SELECT summary FROM code.version_submissions WHERE version_id=${next.version.id}::uuid`)[0]?.summary).toBe(
+      "Mahnung per Mail",
+    );
     expect(next.binding.bundleHash).toBe(submitted.binding.bundleHash);
     expect(next.status).toBe("pending");
     await expect(retry()).rejects.toMatchObject({ code: "CONFLICT" });
     expect(await sql`SELECT id FROM code.versions WHERE code_id=${code.id}`).toHaveLength(2);
     expect(next.version.number).toBe(submitted.version.number + 1);
     expect(next.approvalId).not.toBe(submitted.approvalId);
+  });
+  test("a new review request answers with the stored summary only to an editor who may read it", async () => {
+    const code = await newCode();
+    const submitted = await submitCodeVersion({ ...input(code, "retry summary"), summary: "Frist von 14 auf 10 Tage" }, author);
+    await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", author);
+    // The author may read the version's target, the other editor may not.
+    const realNames = names.readModelNames;
+    const mayRead = spyOn(names, "readModelNames").mockImplementation(async (manifests, readerContext, ...rest) => {
+      const found = await realNames(manifests, readerContext, ...rest);
+      const subject = readerContext.authority.accessSubject;
+      const readable = subject.type === "user" && subject.userId === authorId;
+      return { ...found, target: (ref) => ({ ...found.target(ref), readable }) };
+    });
+    const expire = (approvalId: string | null) =>
+      sql`UPDATE approvals.requests SET expires_at=created_at-interval '1 second' WHERE id=${approvalId}::uuid`;
+    try {
+      await expire(submitted.approvalId);
+      const byOther = codeAuthoringContracts.reviewRequestAgain.data.parse(
+        await codeAuthoringServices.reviewRequestAgain({ codeId: code.id, versionId: submitted.version.id }, context(strangerId)),
+      );
+      expect(byOther.summary).toBeNull();
+      // The new version keeps what its author wrote.
+      expect((await sql`SELECT summary FROM code.version_submissions WHERE version_id=${byOther.version.id}::uuid`)[0]?.summary).toBe(
+        "Frist von 14 auf 10 Tage",
+      );
+      await expire(byOther.approvalId);
+      const byAuthor = codeAuthoringContracts.reviewRequestAgain.data.parse(
+        await codeAuthoringServices.reviewRequestAgain({ codeId: code.id, versionId: byOther.version.id }, author),
+      );
+      expect(byAuthor.summary).toBe("Frist von 14 auf 10 Tage");
+    } finally {
+      mayRead.mockRestore();
+    }
   });
   test("the only emergency admin receives submitted review notices and can read the decided event", async () => {
     await sql`DELETE FROM code.review_notification_outbox`;

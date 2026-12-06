@@ -314,7 +314,7 @@ export async function requestCodeVersionApprovalAgain(input: { codeId: string; v
     origin.kind === "ai_chat" && submission.created_by === person.id
       ? await sql`SELECT id FROM ai.conversations WHERE id=${origin.conversationId}::uuid AND created_by_user_id=${person.id}::uuid`
       : [];
-  return submitCodeVersion(
+  const submitted = await submitCodeVersion(
     {
       codeId: code.id,
       sourceFiles: snapshot.source_files,
@@ -330,6 +330,14 @@ export async function requestCodeVersionApprovalAgain(input: { codeId: string; v
     },
     { retryExpired: true },
   );
+  // The new version keeps the stored summary; this caller did not write it, so it reads it as any reader would.
+  if (submitted.summary === null || submitted.summary === undefined) return submitted;
+  const readable = await readableSummaries(
+    code,
+    [{ version_id: submitted.version.id, summary: submitted.summary, summary_manifest: snapshot.manifest }],
+    context,
+  );
+  return readable.size > 0 ? submitted : { ...submitted, summary: null };
 }
 
 /** Submit the exact checked source and bundle atomically. Pending approval never changes the running version. */
