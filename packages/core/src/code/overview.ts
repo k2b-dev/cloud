@@ -213,11 +213,12 @@ async function readManagedOverviewCandidates(
   const ownerCatalogs: NonNullable<CodeContext["ownerCatalogs"]> = new Map();
   const slowApps = new Set<string>();
   let exhausted = false;
+  // Unlike waiting.ts's newest-version chat tasks, this badge retains older pending approvals above the active version.
   for (let batch = 0; batch < managedBatches && items.length < CODE_LIST_MAX_ITEMS && !signal.aborted; batch++) {
     let rows: ManagedCandidate[];
     try {
       rows = await waitCodeRequest(
-        sql<ManagedCandidate[]>`SELECT c.*, CASE WHEN revoked.version_id IS NULL THEN v.manifest END AS active_manifest,
+        sql<ManagedCandidate[]>`SELECT c.*, CASE WHEN revoked.version_id IS NULL THEN v.manifest->'entrypoints' END AS active_entrypoints,
       (SELECT pending.number FROM code.versions pending
         JOIN code.version_submissions s ON s.version_id=pending.id
         JOIN approvals.requests a ON a.id=s.approval_id AND a.kind='code_version'
@@ -254,20 +255,34 @@ async function readManagedOverviewCandidates(
     }
   }
   const visible = items.sort((a, b) => a.codeId.localeCompare(b.codeId)).slice(0, CODE_LIST_MAX_ITEMS);
-  let nextCursor =
-    !exhausted || items.length > CODE_LIST_MAX_ITEMS
-      ? await cursor(items.length > CODE_LIST_MAX_ITEMS ? visible.at(-1)!.codeId : after)
+  const trimmed = trimManagedOverviewItems(visible, partial);
+  const nextCursor =
+    trimmed || !exhausted || items.length > CODE_LIST_MAX_ITEMS
+      ? await cursor(trimmed || items.length > CODE_LIST_MAX_ITEMS ? visible.at(-1)!.codeId : after)
       : null;
-  // Count serialized bytes, including the actual encrypted cursor, so wide labels never strand the next read at 502.
-  while (Buffer.byteLength(JSON.stringify({ items: visible, nextCursor, partial })) > CAPABILITY_MAX_RESULT_BYTES) {
-    if (visible.length <= 1) throw new CodeDataError("BAD_INPUT", "Managed Code metadata exceeds the response byte budget.");
-    visible.pop();
-    nextCursor = await cursor(visible.at(-1)!.codeId);
-  }
   return { items: visible, nextCursor, partial };
 }
 
-type ManagedCandidate = CodeRow & { last_run_at: Date | null; waiting_version: number | null; active_manifest: unknown };
+/** Invalid stored metadata is a server failure, never a cursor/input error that asks the client to restart pagination. */
+export class CodeOverviewResultError extends Error {}
+
+/** Measure each row once and reserve the public cursor bound before encrypting the final continuation. */
+export function trimManagedOverviewItems(items: ManagedItem[], partial: boolean) {
+  const originalLength = items.length;
+  const sizes = items.map((item) => Buffer.byteLength(JSON.stringify(item)));
+  const envelope = Buffer.byteLength(
+    JSON.stringify({ items: [], nextCursor: "x".repeat(codeOverviewContracts.managed.data.shape.nextCursor.unwrap().maxLength!), partial }),
+  );
+  let bytes = envelope + sizes.reduce((sum, size) => sum + size, 0) + Math.max(0, items.length - 1);
+  while (bytes > CAPABILITY_MAX_RESULT_BYTES) {
+    if (items.length <= 1) throw new CodeOverviewResultError("Managed Code metadata exceeds the response byte budget.");
+    bytes -= sizes.pop()! + 1;
+    items.pop();
+  }
+  return items.length < originalLength;
+}
+
+type ManagedCandidate = CodeRow & { last_run_at: Date | null; waiting_version: number | null; active_entrypoints: unknown };
 
 /** The same checked active pages and eligibility as owner navigation, after current Manage is confirmed. */
 function managedPages(row: ManagedCandidate, context: CodeContext): Pick<ManagedItem, "pages" | "pageCount"> {
@@ -278,11 +293,11 @@ function managedPages(row: ManagedCandidate, context: CodeContext): Pick<Managed
     (row.state !== "active" && !(row.state === "paused" && row.pause_reason === "manual"))
   )
     return empty;
-  const manifest = CodeCheckedVersionManifestSchema.safeParse(row.active_manifest);
-  if (!manifest.success) return empty;
+  const entrypoints = CodeCheckedVersionManifestSchema.shape.entrypoints.safeParse(row.active_entrypoints);
+  if (!entrypoints.success) return empty;
   const { pages } = describeCodePages(
     row.id,
-    { id: row.active_version_id, manifest: manifest.data },
+    { id: row.active_version_id, manifest: { entrypoints: entrypoints.data } },
     {
       codeId: row.id,
       person: codePerson(context),
