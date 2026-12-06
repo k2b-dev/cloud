@@ -11035,21 +11035,21 @@
     background: var(--k2-c-fg-dark, var(--k2-c, var(--k2-n300)));
   }
 }
-/* An entry's state (MenuItem status): the dot in the colour of that state, the earlier and quiet ones grey; through the
-   dot's own colour steps, so light, dark and forced colours draw it as they draw a coloured dot. */
-.k2-ui .k2-mi-dot[data-status="ok"] {
+/* An entry's state (MenuItem status, on its lead): the dot in the colour of that state, the earlier and quiet ones grey;
+   through the dot's own colour steps, so light, dark and forced colours draw it as they draw a coloured dot. */
+.k2-ui .k2-mi-lead[data-status="ok"] > .k2-mi-dot {
   --k2-c-fg: var(--k2-ok-dot);
   --k2-c-fg-dark: var(--k2-ok-dot);
 }
-.k2-ui .k2-mi-dot[data-status="warn"] {
+.k2-ui .k2-mi-lead[data-status="warn"] > .k2-mi-dot {
   --k2-c-fg: var(--k2-warn-dot);
   --k2-c-fg-dark: var(--k2-warn-dot);
 }
-.k2-ui .k2-mi-dot[data-status="bad"] {
+.k2-ui .k2-mi-lead[data-status="bad"] > .k2-mi-dot {
   --k2-c-fg: var(--k2-bad-dot);
   --k2-c-fg-dark: var(--k2-bad-dot);
 }
-.k2-ui .k2-mi-dot[data-status="neutral"] {
+.k2-ui .k2-mi-lead[data-status="neutral"] > .k2-mi-dot {
   --k2-c-fg: var(--k2-n300);
   --k2-c-fg-dark: var(--k2-n300);
 }
@@ -11066,19 +11066,20 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* the entry's words with quiet words after them (MenuItem aside): the words a little stronger, the aside as meta */
-.k2-ui .k2-mi-label[data-aside] {
+/* an entry with a state (MenuItem status) stands a little stronger; its quiet words after it (aside) as meta, in the
+   words of its state where it waits or failed, as a status line has them */
+.k2-ui .k2-mi-lead[data-status] + .k2-mi-text > .k2-mi-label,
+.k2-ui .k2-mi-lead[data-status] + .k2-mi-label {
   font-weight: 500;
 }
 .k2-ui .k2-mi-aside {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-/* the words of an entry that waits or failed in the words of that state, as a status line has them */
-.k2-ui .k2-mi-aside[data-status="warn"] {
+.k2-ui .k2-mi-lead[data-status="warn"] + :is(.k2-mi-label, .k2-mi-text) .k2-mi-aside {
   color: var(--k2-warn);
 }
-.k2-ui .k2-mi-aside[data-status="bad"] {
+.k2-ui .k2-mi-lead[data-status="bad"] + :is(.k2-mi-label, .k2-mi-text) .k2-mi-aside {
   color: var(--k2-bad);
 }
 .k2-ui .k2-mi-meta {

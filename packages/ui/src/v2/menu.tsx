@@ -53,13 +53,12 @@ export type MenuItem = {
   /**
    * The state of the thing the entry stands for, as a dot before its words where the entry has no icon, such as the
    * version that runs (`ok`), one that waits (`warn`) or an earlier one (`neutral`). It is decoration: the words (often
-   * `aside`) say the same. It takes the place of `color` on the dot.
+   * `aside`) say the same. It takes the place of `color` on the dot, and the entry's words stand a little stronger.
    */
   status?: Status | "neutral";
   /**
    * Quiet words right after `label` on its line, such as when a version ran ("aktiv seit 24.11."): smaller and muted,
-   * after a "·", and part of the entry's name; in the colour of its `status` where that warns or fails. The label then
-   * stands a little stronger.
+   * after a "·", and part of the entry's name; in the colour of its `status` where that warns or fails.
    */
   aside?: string;
   /**
@@ -593,21 +592,6 @@ const kindOf = (entry: MenuItem): EntryKind =>
 
 const itemOf = (entry: MenuEntry): MenuItem => (entry === "separator" || isSection(entry) ? { label: "" } : entry);
 
-/** The entry's words, with its quiet `aside` after them on the same line. */
-const EntryLabel = (props: { item: MenuItem }) => (
-  <span class="k2-mi-label" data-aside={props.item.aside ? "" : undefined}>
-    {props.item.label}
-    <Show when={props.item.aside}>
-      {(aside) => (
-        <span class="k2-mi-aside" data-status={props.item.status}>
-          {" "}
-          · {aside()}
-        </span>
-      )}
-    </Show>
-  </span>
-);
-
 /** The words of an entry, its symbol and what it set (internal: also `menu-panel.tsx`). */
 export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Element }) => {
   // an icon takes the entry's colour where it is one (a value that is no colour leaves it neutral); without an icon a
@@ -616,20 +600,27 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
     props.item.icon !== undefined && props.item.accent === undefined && safeColor(props.item.color) !== undefined
       ? props.item.color
       : undefined;
+  // its words, with its quiet `aside` after them on the same line; one template for both places below
+  const words = () => (
+    <span class="k2-mi-label">
+      {props.item.label}
+      {props.item.aside && <span class="k2-mi-aside"> · {props.item.aside}</span>}
+    </span>
+  );
   return (
     <>
       <Show when={props.lead}>
-        <span class="k2-mi-lead" data-color={tinted() ? "" : undefined} style={custom({ "--k2-c": tinted() })}>
+        <span
+          class="k2-mi-lead"
+          data-color={tinted() ? "" : undefined}
+          data-status={props.item.status}
+          style={custom({ "--k2-c": tinted() })}
+        >
           <Show
             when={props.item.icon}
             fallback={
-              <Show when={props.item.color !== undefined || props.item.status !== undefined}>
-                <span
-                  class="k2-mi-dot"
-                  aria-hidden="true"
-                  data-status={props.item.status}
-                  style={custom({ "--k2-c": props.item.status ? undefined : props.item.color })}
-                />
+              <Show when={(props.item.color ?? props.item.status) !== undefined}>
+                <span class="k2-mi-dot" aria-hidden="true" style={custom({ "--k2-c": props.item.color })} />
               </Show>
             }
           >
@@ -637,10 +628,10 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
           </Show>
         </span>
       </Show>
-      <Show when={props.item.description} fallback={<EntryLabel item={props.item} />}>
+      <Show when={props.item.description} fallback={words()}>
         {(description) => (
           <span class="k2-mi-text">
-            <EntryLabel item={props.item} />
+            {words()}
             <span class="k2-mi-desc">{description()}</span>
           </span>
         )}

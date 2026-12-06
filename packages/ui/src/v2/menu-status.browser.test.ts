@@ -111,10 +111,9 @@ for (const width of [1440, 390])
         expect(new Set(found.entries.map((entry) => entry.words)).size).toBe(1);
         expect(found.inside).toBe(true);
         // the aside is part of the entry's name, the dot adds nothing; the second line stays a description
-        await expect(page.getByRole("menuitemradio", { name: "Version 6 · aktiv seit 24.11." }).count()).resolves.toBe(1);
-        await expect(page.getByRole("menuitemradio", { name: "Version 6 · aktiv seit 24.11." }).getAttribute("aria-checked")).resolves.toBe(
-          "true",
-        );
+        const running = page.getByRole("menuitemradio", { name: "Version 6 · aktiv seit 24.11." });
+        expect(await running.count()).toBe(1);
+        expect(await running.getAttribute("aria-checked")).toBe("true");
       });
     });
 

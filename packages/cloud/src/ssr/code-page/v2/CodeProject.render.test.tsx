@@ -109,7 +109,9 @@ describe("CodeProject head", () => {
     // the line version 4 dropped
     expect(words(markup)).toContain("vorlage(mail)");
     // The happy path of the waiting version stays: the head still switches it on.
-    expect(words(markup.slice(markup.indexOf('class="cp-head'), markup.indexOf('class="cp-repo"')))).toContain("Version 5 ist fertig, aber noch aus. Einschalten …");
+    expect(words(markup.slice(markup.indexOf('class="cp-head'), markup.indexOf('class="cp-repo"')))).toContain(
+      "Version 5 ist fertig, aber noch aus. Einschalten …",
+    );
   });
 
   test("routes whose manifest cannot be read say so with Try again, and the tab shows no number", () => {
