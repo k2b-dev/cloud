@@ -84,7 +84,7 @@ export default function GroupRecordPane(props: {
       }
     >
       {(record) => {
-        const name = () => groupDisplayName(record().name, locale());
+        const name = () => groupDisplayName(record(), locale());
         const core = () => record().source === "core";
         const managers = () => record().managers;
         const remove = mutation.create({
@@ -395,7 +395,7 @@ const GroupBody = (props: {
   const groupHref = (id: string) => groupsHref(props.listSearch, id);
   const toast = useToast();
   const refused = (text: string) => toast(text, { status: "bad" });
-  const name = () => groupDisplayName(props.record.name, locale());
+  const name = () => groupDisplayName(props.record, locale());
   const kindOf = (entry: { kind: string }): Entry["type"] =>
     entry.kind === "group" ? "group" : entry.kind === "agent" ? "service_account" : "user";
   const removeButton = (label: string, run: () => void) => (
@@ -505,14 +505,14 @@ const GroupBody = (props: {
                   {(child) => (
                     <Line
                       lead={<GroupSign name={child.name} />}
-                      name={groupDisplayName(child.name, locale())}
+                      name={groupDisplayName(child, locale())}
                       href={props.admin ? groupHref(child.id) : undefined}
                       meta={t().memberCount({ count: child.members, text: number(child.members) })}
                       deed={removeButton(
-                        groupDisplayName(child.name, locale()),
+                        groupDisplayName(child, locale()),
                         removal(
                           {
-                            title: t().removeQuestion({ name: groupDisplayName(child.name, locale()), group: name() }),
+                            title: t().removeQuestion({ name: groupDisplayName(child, locale()), group: name() }),
                             description: t().removeText,
                             confirm: t().remove,
                             cancel: t().cancel,
@@ -571,7 +571,7 @@ const GroupBody = (props: {
                       return (
                         <Line
                           lead={account ? <Sign entry={account} /> : <GroupSign name={manager.name} />}
-                          name={account ? manager.name : groupDisplayName(manager.name, locale())}
+                          name={account ? manager.name : groupDisplayName(manager, locale())}
                           href={account ? person(manager.id) : props.admin ? groupHref(manager.id) : undefined}
                           meta={kind(manager)}
                           deed={
@@ -612,16 +612,16 @@ const GroupBody = (props: {
                   {(parent) => (
                     <Line
                       lead={<GroupSign name={parent.name} />}
-                      name={groupDisplayName(parent.name, locale())}
+                      name={groupDisplayName(parent, locale())}
                       href={props.admin ? groupHref(parent.id) : undefined}
                       meta={parent.grants === null ? undefined : t().inherits({ count: parent.grants, text: number(parent.grants) })}
                       deed={
                         props.admin
                           ? removeButton(
-                              groupDisplayName(parent.name, locale()),
+                              groupDisplayName(parent, locale()),
                               removal(
                                 {
-                                  title: t().leaveQuestion({ group: name(), parent: groupDisplayName(parent.name, locale()) }),
+                                  title: t().leaveQuestion({ group: name(), parent: groupDisplayName(parent, locale()) }),
                                   description: t().removeText,
                                   confirm: t().remove,
                                   cancel: t().cancel,

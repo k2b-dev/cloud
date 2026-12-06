@@ -5,7 +5,7 @@ section: Contributing
 order: 1317
 description: Verify Code lifecycle behavior and text FileRefs with in-process acceptance and the production workerd runner.
 tags: [contributing, code, testing]
-updated: 2026-11-02
+updated: 2026-12-06
 ---
 
 # Code acceptance
@@ -91,3 +91,25 @@ up its container, network, servers, database fixture and temporary key directory
 The probe stays outside automatic test discovery because Docker and the loaded
 AppArmor profile are additional prerequisites. It does not replace the ordinary
 Core integration suite or the Runner isolation tests.
+
+## Grids invoice preparation in the production runner
+
+`packages/core/test/grids-code-runtime.acceptance.ts` uses the same Docker and
+AppArmor prerequisites. It additionally requires `CLOUD_TEST_RSQL_URL` and
+`CLOUD_TEST_GOTENBERG_URL`. Run it from the repository root:
+
+```sh
+bun --no-env-file --cwd packages/core test ./test/grids-code-runtime.acceptance.ts
+```
+
+The probe uses real Grids services and signed capability transport. Code
+calculates VAT from saved events, stops its own event chain and prepares a draft
+invoice with generated PDF and XML FileRefs. It checks stored file content,
+manual pause, revoked target access and unchanged records after refusals.
+
+Finalisation remains a person's action. A Code version declaring
+`v2.record.finalize` is refused with `code_unattended_forbidden` before it is
+installed. The probe checks that refusal leaves the active version, record and
+history intact. It then checks `NUMBER_CHANGED` on the person's finalisation
+path and finalises the same draft with the current number. It does not bypass
+the asking-action policy to execute finalisation through Code.

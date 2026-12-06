@@ -359,7 +359,7 @@ export default function UserScreen(props: Props) {
   const providerName = (group: UserGroupView) => (group.provider === "ipa" ? "FreeIPA" : t().local);
   const providerWord = () => (user().provider === "ipa" ? "FreeIPA" : t().local);
   const groupRow = (group: UserGroupView, removable: boolean) => {
-    const name = groupDisplayName(group.name, locale());
+    const name = groupDisplayName(group, locale());
     const key = `group:${group.id}`;
     return (
       <Row
@@ -711,7 +711,7 @@ export default function UserScreen(props: Props) {
                             <li class="ar-line">
                               <a href={`/app/accounts/groups/${group.id}`}>
                                 <Mark icon="users-group" color={area.groups} />
-                                <b>{groupDisplayName(group.name, locale())}</b>
+                                <b>{groupDisplayName(group, locale())}</b>
                                 <span class="ar-quiet">{[providerName(group), group.description].filter(Boolean).join(" · ")}</span>
                               </a>
                             </li>

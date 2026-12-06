@@ -140,6 +140,7 @@ describe("Grids v2 › bases", () => {
       // the base goes to the trash from its "…" too, after a question
       await tab.getByRole("menuitem", { name: "In den Papierkorb" }).click();
       await tab.getByRole("alertdialog", { name: "Werkstatt löschen?" }).waitFor({ state: "visible" });
+      expect(await tab.getByRole("menu").count()).toBe(0);
       await tab.keyboard.press("Escape");
       await tab.getByRole("alertdialog").waitFor({ state: "detached" });
       await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Mehr zu dieser Base");
