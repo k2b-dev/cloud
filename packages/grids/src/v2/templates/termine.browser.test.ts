@@ -56,7 +56,6 @@ for (const viewport of [wide, phone])
             })),
           },
         ],
-        pages: [],
       };
       const view = views.find((view) => view.kind === kind)!;
       const week = weekOf(FIXTURE_NOW.slice(0, 10)).start;

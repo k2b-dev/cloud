@@ -9,7 +9,7 @@ import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 
 registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
 const { Chip } = await import("./marks");
-const { Table } = await import("./content");
+const { List, Row, Table } = await import("./content");
 const { LocaleProvider } = await import("../intl/locale");
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
@@ -21,7 +21,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const markup = (locale: string, variant?: "mark" | "mixed") =>
+const markup = (locale: string, variant?: "mark" | "mixed" | "ledger") =>
   renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
@@ -48,15 +48,69 @@ const markup = (locale: string, variant?: "mark" | "mixed") =>
     }),
   );
 
-const open = async (theme: string, tones: boolean, variant?: "mark" | "mixed", locale = "en") => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// One amount column, as an app with the approved direction language draws it: money in as a badge, money out as a mark,
+// and a plain number, under each other in one table column and at the end of list rows. On the desktop the column also
+// stands between two others; a phone table of three columns takes its phone form instead.
+const ledger = (wide: boolean) =>
+  renderToString(() =>
+    createComponent(LocaleProvider, {
+      locale: "en",
+      get children() {
+        const amount = (kind: string) =>
+          kind === "in"
+            ? createComponent(Chip, { amount: "in", children: "+ 1.250,00 €" })
+            : kind === "out"
+              ? createComponent(Chip, { amount: "out", variant: "mark", children: "− 532,30 €" })
+              : "− 80,00 €";
+        return [
+          ...(wide
+            ? [
+                createComponent(Table<string>, {
+                  label: "Ledger",
+                  rows: ["in", "out", "plain"],
+                  columns: [
+                    { title: "Entry", cell: (kind) => `Order ${kind}` },
+                    { title: "Amount", align: "end", cell: amount },
+                    { title: "Booked", cell: () => "3 Nov." },
+                  ],
+                }),
+              ]
+            : []),
+          createComponent(Table<string>, {
+            label: "Ledger at the end",
+            rows: ["in", "out", "plain"],
+            columns: [
+              { title: "Entry", cell: (kind) => `Order ${kind}` },
+              { title: "Amount", align: "end", cell: amount },
+            ],
+          }),
+          createComponent(List, {
+            label: "Ledger rows",
+            get children() {
+              return ["in", "out", "plain"].map((kind) => createComponent(Row, { lines: [`Order ${kind}`], end: amount(kind) }));
+            },
+          }),
+          // the phone form of a table puts the amount where a row's time stands
+          createComponent(List, {
+            label: "Ledger rows with time",
+            get children() {
+              return ["in", "out", "plain"].map((kind) => createComponent(Row, { lines: [`Order ${kind}`, "3 Nov."], time: amount(kind) }));
+            },
+          }),
+        ];
+      },
+    }),
+  );
+
+const open = async (theme: string, tones: boolean, variant?: "mark" | "mixed" | "ledger", locale = "en", width = 1440) => {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
   const inks = theme === "dark" ? ["#5eead4", "#c4b5fd"] : ["#0f766e", "#6d28d9"];
   await page.route("http://amount-tokens.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="${locale}" data-theme="${theme}"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;min-height:100%}body{background:var(--k2-surface)}</style></head><body class="k2-ui" data-theme="${theme}" ${tones ? `style="--k2-amount-in:${inks[0]};--k2-amount-out:${inks[1]}"` : ""}>${markup(locale, variant)}</body></html>`,
+      body: `<!doctype html><html lang="${locale}" data-theme="${theme}"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;min-height:100%}body{background:var(--k2-surface)}</style></head><body class="k2-ui" data-theme="${theme}" ${tones ? `style="--k2-amount-in:${inks[0]};--k2-amount-out:${inks[1]}"` : ""}>${variant === "ledger" ? ledger(width >= 1024) : markup(locale, variant)}</body></html>`,
     });
   });
   await page.goto("http://amount-tokens.test/");
@@ -197,6 +251,87 @@ for (const theme of ["light", "dark"])
         expect(amount.height).toBe(amount.mark ? 20 : 32);
         expect(amount.circleHeight).toBe(20);
         expect(amount.circleWidth).toBe(20);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
+for (const [width, theme, dir] of [
+  [1440, "light", "ltr"],
+  [1440, "dark", "ltr"],
+  [390, "light", "ltr"],
+  [390, "dark", "ltr"],
+  [1440, "light", "rtl"],
+  [390, "light", "rtl"],
+] as const)
+  test(`${width} px, ${theme}, ${dir}: in one column money in and out end their figures on one edge, and their boxes on the column's`, async () => {
+    const page = await open(theme, true, "ledger", "en", width);
+    try {
+      if (dir === "rtl") {
+        await page.evaluate(() => {
+          document.documentElement.dir = "rtl";
+        });
+        await settled(page);
+      }
+      const found = await page.evaluate(() => {
+        // the end side as one growing number: right in LTR, left (negated) in RTL
+        const rtl = getComputedStyle(document.body).direction === "rtl";
+        const end = (box: DOMRect) => (rtl ? -box.left : box.right);
+        // The end of the last visible glyph run of an element: its text, not its box (a badge pads its words).
+        const textEnd = (element: Element) => {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          let last: Text | undefined;
+          while (walker.nextNode()) {
+            const node = walker.currentNode as Text;
+            if (node.textContent?.trim() && !node.parentElement?.closest(".ti")) last = node;
+          }
+          if (!last) throw new Error("no text in amount");
+          const range = document.createRange();
+          range.selectNodeContents(last);
+          return end(range.getBoundingClientRect());
+        };
+        // the rows hold money in (a badge), money out (a mark) and a plain number, in this order
+        const amount = (holder: Element, row: Element) => {
+          const chip = holder.querySelector(".k2-chip[data-kind=amount]");
+          const figures = textEnd(holder);
+          return { figures, box: chip ? end(chip.getBoundingClientRect()) : figures, row: row.getBoundingClientRect().height };
+        };
+        const tables = [...document.querySelectorAll<HTMLTableElement>(".k2-table")].map((table) => {
+          const column = [...table.querySelectorAll("thead th")].findIndex((th) => th.textContent?.includes("Amount"));
+          return {
+            head: textEnd(table.querySelectorAll("thead th")[column]!),
+            amounts: [...table.querySelectorAll("tbody tr")].map((row) => amount(row.children[column]!, row)),
+          };
+        });
+        const lists = [...document.querySelectorAll(".k2-list")].map((list) => ({
+          head: undefined,
+          amounts: [...list.querySelectorAll(":scope > .k2-row")].map((row) =>
+            amount(row.querySelector(".k2-row-end, .k2-row-time")!, row),
+          ),
+        }));
+        const cut = [...document.querySelectorAll<HTMLElement>(".k2-chip[data-kind=amount] > .k2-chip-text")]
+          .filter((text) => text.scrollWidth > text.clientWidth)
+          .map((text) => text.textContent);
+        return { tables, lists, cut };
+      });
+      const detail = JSON.stringify(found);
+      expect(found.cut, detail).toEqual([]);
+      expect(found.tables.length, detail).toBe(width >= 1024 ? 2 : 1);
+      expect(found.lists.length, detail).toBe(2);
+      // RTL: only rows; a table does not mirror yet (#5855)
+      for (const group of dir === "rtl" ? found.lists : [...found.tables, ...found.lists]) {
+        const [money, paid, plain] = group.amounts;
+        // the figures of both directions end on one edge (the approved direction language: the mark keeps the badge's box)
+        expect(Math.abs(money!.figures - paid!.figures), detail).toBeLessThanOrEqual(1);
+        // their boxes end on the column's edge, where a plain number and the column's title end
+        expect(Math.abs(money!.box - plain!.box), detail).toBeLessThanOrEqual(1);
+        expect(Math.abs(paid!.box - plain!.box), detail).toBeLessThanOrEqual(1);
+        if (group.head !== undefined) {
+          expect(Math.abs(plain!.box - group.head), detail).toBeLessThanOrEqual(1);
+          // a badge, a mark and a plain number keep one row height
+          expect(new Set(group.amounts.map((entry) => entry.row)).size, detail).toBe(1);
+        }
       }
     } finally {
       await page.close();

@@ -10,7 +10,7 @@ import { type PrincipalSearchEntry, type PrincipalSearchOptions, searchPrincipal
 /** One principal the picker holds: who it is and how it shows. */
 export type PickedPrincipal = {
   principal: Principal;
-  display: { displayName: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
+  display: { displayName: string; groupLabel?: string; avatarHash?: string | null; serviceAccountKind?: ServiceAccountKind };
 };
 
 export type PrincipalPickerV2Props = PrincipalSearchOptions & {
@@ -41,8 +41,10 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   // What the last search found, by key, so a pick knows its principal and face. The chosen ones come from `value`
   // itself, also when the caller set it after mount (a restored draft); a newer search replaces the older results.
   let found = new Map<string, PickedPrincipal>();
-  const lookup = (key: string) => props.value.find((picked) => principalKey(picked.principal) === key) ?? found.get(key);
-  const keys = createMemo(() => props.value.map((picked) => principalKey(picked.principal)));
+  // Picking resolves the current selection from input callbacks, outside a Solid owner.
+  const value = createMemo(() => props.value);
+  const lookup = (key: string) => value().find((picked) => principalKey(picked.principal) === key) ?? found.get(key);
+  const keys = createMemo(() => value().map((picked) => principalKey(picked.principal)));
   const itemOf = (entry: PrincipalSearchEntry, unavailable?: string): LookupItem => ({
     value: principalKey(entry.principal),
     label: entry.label,
@@ -70,7 +72,12 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
       const key = principalKey(entry.principal);
       results.set(key, {
         principal: entry.principal,
-        display: { displayName: entry.label, avatarHash: entry.avatarHash, serviceAccountKind: entry.serviceAccountKind },
+        display: {
+          displayName: entry.label,
+          groupLabel: entry.groupLabel,
+          avatarHash: entry.avatarHash,
+          serviceAccountKind: entry.serviceAccountKind,
+        },
       });
       if (!existing.has(key)) items.push(itemOf(entry));
       else {

@@ -53,7 +53,7 @@ describe("rules compile to SQL that Grids writes itself", () => {
     expect(conditionSql({ op: "lte", args: [{ ref: "served" }, { ref: "issued" }] }, fields, q)).toBe('("served" <= "issued")');
     expect(conditionSql({ op: "eq", args: [{ ref: "kind" }, { text: "it's" }] }, fields, q)).toBe(`("kind" = 'it''s')`);
     expect(conditionSql({ op: "gt", args: [{ ref: "a" }, { const: "1.5" }] }, fields, q)).toBe(
-      `((("a") IS NULL OR typeof(("a")) = 'integer') AND ((15) * 10 IS NULL OR typeof((15) * 10) = 'integer') AND (("a") > (15) * 10))`,
+      `((((("a") IS NULL OR typeof(("a")) = 'integer')) AND (((15) * 10 IS NULL OR typeof((15) * 10) = 'integer'))) AND (("a") > (15) * 10))`,
     );
   });
 

@@ -1,0 +1,202 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { launchHookMs } from "../../../../../ui/test/browser";
+import { WERKSTATT_ACCESS, WERKSTATT_BASE } from "../_fixtures/bases";
+import { WERKSTATT_CODE_ACCOUNT } from "../_fixtures/code";
+import { v2Paths } from "../paths";
+import {
+  axeViolations,
+  buildV2Browser,
+  expectClean,
+  openV2,
+  origin,
+  phone,
+  shoot,
+  startV2Browser,
+  stopV2Browser,
+  v2BuildMs,
+  wide,
+} from "../v2.browser-fixture";
+
+// A base's Code on Grids v2 (slice 10, mockup cloud-dev/code-ueberall v4, Grids): the page "Automationen" in the
+// base's frame with the shared Code page of @k2b/cloud, its entry in the sidebar's group "Seiten", the empty state with
+// the base's suggestions and the note while the Code's account lacks Edit on the base.
+
+beforeAll(buildV2Browser, v2BuildMs);
+beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
+afterAll(stopV2Browser);
+
+const PAGE = v2Paths.automations(WERKSTATT_BASE.id);
+
+/** The sidebar's group "Seiten": its links' names and addresses. */
+const seiten = async (tab: Page) =>
+  tab
+    .getByRole("navigation")
+    .filter({ has: tab.getByRole("link", { name: "SQL-Konsole" }) })
+    .getByRole("link")
+    .evaluateAll((links) =>
+      links
+        .filter(
+          (link) => (link.getAttribute("href") ?? "").includes("/code/") || (link.getAttribute("href") ?? "").endsWith("/-/automationen"),
+        )
+        .map((link) => ({
+          name: link.getAttribute("aria-label") ?? (link.textContent ?? "").trim(),
+          href: link.getAttribute("href"),
+          current: link.getAttribute("aria-current"),
+        })),
+    );
+
+describe("Grids v2 › Automationen", () => {
+  test("keeps the v2 rules and axe at 1440 and 390 px: with Code, without, a run refused at the base, for a reader", async () => {
+    const pages: [string, string][] = [
+      [PAGE, "automationen"],
+      [`${PAGE}?s=leer`, "automationen-leer"],
+      [`${PAGE}?s=verweigert`, "automationen-verweigert"],
+      [`${PAGE}?s=verweigert&tab=rights`, "automationen-verweigert-rechte"],
+      [`${PAGE}?s=ohnezugriff`, "automationen-ohnezugriff"],
+      [`${PAGE}?as=read`, "automationen-leser"],
+      [`${PAGE}?dot`, "automationen-dot"],
+    ];
+    for (const view of [wide, phone])
+      for (const [address, name] of pages) {
+        const { context, tab, errors } = await openV2(view, address);
+        try {
+          await shoot(tab, `${name}-light-${view.name}`);
+          await expectClean(tab);
+          expect((await axeViolations(tab, "#root")).filter((found) => !found.startsWith("heading-order:"))).toEqual([]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+  }, 240_000);
+
+  test("the sidebar's group Seiten holds the Code's pages and Automationen, current on its page", async () => {
+    const { context, tab, errors } = await openV2(wide, PAGE);
+    try {
+      expect(await seiten(tab)).toEqual([
+        { name: "Rechnung ausstellen", href: "/code/c_w7f3a9/rechnung", current: null },
+        { name: "Mahnliste", href: "/code/c_w7f3a9/mahnliste", current: null },
+        { name: "Automationen", href: PAGE, current: "page" },
+      ]);
+      expect(await tab.getByRole("heading", { level: 1 }).first().innerText()).toContain("Werkstatt");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a Code that needs someone marks Automationen with a dot and says so to a screen reader", async () => {
+    const { context, tab, errors } = await openV2(wide, `${PAGE}?dot`);
+    try {
+      const entry = (await seiten(tab)).find((link) => link.href === PAGE);
+      expect(entry?.name).toMatch(/^Automationen, .+/);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("before the base has Code the page says what Code brings and offers three requests for Gustav", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, `${PAGE}?s=leer`, async (page) => {
+        await page.addInitScript(() => {
+          const asked: string[] = [];
+          (window as unknown as { asked: string[] }).asked = asked;
+          window.addEventListener("cloud.panel.request", (event) => {
+            const detail = event.detail;
+            if (detail.action === "open") asked.push(detail.provider);
+          });
+          const copied: string[] = [];
+          (window as unknown as { copied: string[] }).copied = copied;
+          Object.defineProperty(navigator, "clipboard", {
+            value: { writeText: async (text: string) => void copied.push(text) },
+            configurable: true,
+          });
+        });
+      });
+      try {
+        // no pages yet: only Automationen stands in Seiten (the phone keeps the sidebar out of sight)
+        if (view === wide) expect(await seiten(tab)).toEqual([{ name: "Automationen", href: PAGE, current: "page" }]);
+        expect(await tab.getByRole("heading", { level: 2 }).innerText()).toBe("Noch kein Code für Werkstatt.");
+        expect(await tab.getByText("Mit Code bekommt die Base eigene Seiten").count()).toBe(1);
+        const suggestions = tab.getByRole("list", { name: "Vorschläge" }).getByRole("button");
+        expect(await suggestions.count()).toBe(3);
+        await suggestions.first().click();
+        await tab.waitForFunction(() => (window as unknown as { asked: string[] }).asked.length === 1);
+        expect(await tab.evaluate(() => (window as unknown as { asked: string[] }).asked)).toEqual(["assistant"]);
+        // the sentence shows the whole command, wrapped inside the pane; the copy button copies exactly that line
+        const line = `cld code init --title 'Code von Werkstatt' --owner-type 'grids.v2_base' --owner-id '${WERKSTATT_BASE.id}'`;
+        const shown = tab.locator(".cp-new-cli .cp-mono");
+        expect(await shown.innerText()).toBe(line);
+        const within = (el: Element) => el.getBoundingClientRect().right <= (el.closest(".cp-new")?.getBoundingClientRect().right ?? 0);
+        expect(await shown.evaluate(within)).toBe(true);
+        await tab.getByRole("button", { name: "Ganzen Befehl kopieren" }).click();
+        await tab.waitForFunction(() => (window as unknown as { copied: string[] }).copied.length === 2);
+        expect(await tab.evaluate(() => (window as unknown as { copied: string[] }).copied[1])).toBe(line);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("a reader sees the empty Code's sentence without the suggestions or the command", async () => {
+    const { context, tab, errors } = await openV2(wide, `${PAGE}?s=leer&as=read`);
+    try {
+      expect(await tab.getByText("Mit Code bekommt die Base eigene Seiten").count()).toBe(1);
+      expect(await tab.getByRole("list", { name: "Vorschläge" }).count()).toBe(0);
+      expect(await tab.getByText("cld code init", { exact: false }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a run refused at the base: the head leads to Rights, where Zugriff geben opens the base's dialog with Edit proposed; Save grants it once", async () => {
+    const { context, tab, errors } = await openV2(wide, `${PAGE}?s=verweigert`);
+    try {
+      const note = tab.getByText("„Code von Werkstatt“ hat keinen Zugriff auf Werkstatt.", { exact: false });
+      expect(await note.count()).toBe(1);
+      expect(await tab.getByRole("link", { name: "Zugriff geben" }).getAttribute("href")).toBe(`${PAGE}?tab=rights`);
+      await tab.goto(`${origin}${PAGE}?s=verweigert&tab=rights`);
+      const calls: { method: string; path: string; body: unknown }[] = [];
+      await tab.route(`${origin}/api/grids/v2/bases**`, (route) => {
+        const request = route.request();
+        calls.push({ method: request.method(), path: new URL(request.url()).pathname, body: request.postDataJSON() as unknown });
+        if (request.method() === "GET") return route.fulfill({ json: WERKSTATT_ACCESS });
+        return route.fulfill({
+          json: {
+            id: "77777777-7777-4777-8777-777777777777",
+            principal: WERKSTATT_CODE_ACCOUNT.principal,
+            permission: "write",
+            displayName: WERKSTATT_CODE_ACCOUNT.display.displayName,
+            createdAt: "2026-12-05T09:00:00.000Z",
+          },
+        });
+      });
+      await tab.getByRole("button", { name: "Zugriff geben" }).click();
+      const dialog = tab.getByRole("dialog").first();
+      await dialog.waitFor();
+      const row = dialog.getByRole("listitem").filter({ hasText: "Code von Werkstatt" });
+      expect(await row.innerText()).toContain("Neu");
+      // the dialog reads the stored grants as it opens; nothing is written before Save
+      expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([`GET /api/grids/v2/bases/${WERKSTATT_BASE.id}/access`]);
+      const reload = tab.waitForEvent("load");
+      await dialog.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Speichern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      // the page reads its state again, as a reload would
+      await reload;
+      expect(calls.slice(1)).toEqual([
+        {
+          method: "POST",
+          path: `/api/grids/v2/bases/${WERKSTATT_BASE.id}/access`,
+          body: { principal: WERKSTATT_CODE_ACCOUNT.principal, permission: "write" },
+        },
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});

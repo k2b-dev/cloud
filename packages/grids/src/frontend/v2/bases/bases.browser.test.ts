@@ -140,8 +140,10 @@ describe("Grids v2 › bases", () => {
       // the base goes to the trash from its "…" too, after a question
       await tab.getByRole("menuitem", { name: "In den Papierkorb" }).click();
       await tab.getByRole("alertdialog", { name: "Werkstatt löschen?" }).waitFor({ state: "visible" });
+      expect(await tab.getByRole("menu").count()).toBe(0);
       await tab.keyboard.press("Escape");
       await tab.getByRole("alertdialog").waitFor({ state: "detached" });
+      await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Mehr zu dieser Base");
       // the dark theme: the base's colour and the sign of Code take the theme's lighter data colours
       await tab.emulateMedia({ colorScheme: "dark" });
       await tab.evaluate(
@@ -154,6 +156,77 @@ describe("Grids v2 › bases", () => {
       await context.close();
     }
   }, 60_000);
+
+  for (const view of [wide, phone]) {
+    test(`${view.name}: the delete confirmation owns Escape even before its first focus leaves the menu, and returns focus to its trigger`, async () => {
+      const { context, tab, errors } = await openV2(view, HOME);
+      try {
+        const calls = await api(tab, () => ({ json: {} }));
+        await tab.getByRole("button", { name: "Mehr zu dieser Base" }).click();
+        await tab.getByRole("menuitem", { name: "In den Papierkorb" }).waitFor();
+        await tab.evaluate(() => {
+          const focus = HTMLElement.prototype.focus;
+          HTMLElement.prototype.focus = function (...args) {
+            if (this.closest('[role="alertdialog"]')) return;
+            focus.apply(this, args);
+          };
+        });
+        await tab.getByRole("menuitem", { name: "In den Papierkorb" }).click();
+        await tab.getByRole("alertdialog", { name: "Werkstatt löschen?" }).waitFor({ state: "visible" });
+        // A phone sheet can still be drawn during its exit animation after the menu has closed.
+        expect(await tab.getByRole("button", { name: "Mehr zu dieser Base" }).getAttribute("aria-expanded")).toBe("false");
+        await tab.keyboard.press("Escape");
+        await tab.getByRole("alertdialog").waitFor({ state: "detached" });
+        await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Mehr zu dieser Base");
+        expect(calls.filter((call) => call.method === "DELETE")).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test(`${view.name}: a pending delete stays visible and cannot ask or send a second time`, async () => {
+      const { context, tab, errors } = await openV2(view, HOME);
+      let finish: (() => void) | undefined;
+      try {
+        let deletes = 0;
+        await tab.route(`${origin}/api/grids/v2/bases/**`, async (route) => {
+          deletes++;
+          await new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+          await route.fulfill({ status: 503, json: {} });
+        });
+        const trigger = tab.getByRole("button", { name: "Mehr zu dieser Base" });
+        const table = tab.getByRole("table", { name: "Tabellen" });
+        const before = await table.boundingBox();
+        await trigger.click();
+        await tab.getByRole("menuitem", { name: "In den Papierkorb" }).click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Löschen", exact: true }).click();
+        await tab.getByRole("status").getByText("Wird verschoben…", { exact: true }).waitFor();
+        expect(await table.boundingBox()).toEqual(before);
+        await trigger.click();
+        const remove = tab.getByRole("menuitem", { name: "In den Papierkorb" });
+        await remove.waitFor();
+        expect(await remove.getAttribute("aria-disabled")).toBe("true");
+        await remove.dispatchEvent("click");
+        expect(await tab.getByRole("alertdialog").count()).toBe(0);
+        expect(deletes).toBe(1);
+        await tab.keyboard.press("Escape");
+        await remove.waitFor({ state: "detached" });
+        // Compare the failure transition with the same overlay state: opening a phone sheet can scroll its ancestors.
+        const pending = await table.boundingBox();
+        finish?.();
+        await tab.getByText("Die Base ließ sich nicht löschen.", { exact: true }).waitFor();
+        await tab.getByText("Wird verschoben…", { exact: true }).waitFor({ state: "detached" });
+        expect(await table.boundingBox()).toEqual(pending);
+        expect(errors).toEqual([]);
+      } finally {
+        finish?.();
+        await context.close();
+      }
+    }, 60_000);
+  }
 
   test("on the phone a table is a row of two lines with its entries at the end, and what waits says it short", async () => {
     const { context, tab, errors } = await openV2(phone, HOME);

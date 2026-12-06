@@ -622,7 +622,7 @@ export default function SpacesOverview(props: Props) {
                                                   {
                                                     label: isDone(entry.item) ? t().reopen : t().complete,
                                                     icon: isDone(entry.item) ? "arrow-back-up" : "check",
-                                                    onClick: () => complete(entry.item, !isDone(entry.item)),
+                                                    onClick: () => void complete(entry.item, !isDone(entry.item)),
                                                   },
                                                 ]
                                               : []),

@@ -149,7 +149,7 @@ export default ssr<AuthContext>(async (c) => {
               ? `/api/accounts/users/${encodeURIComponent(user.id)}/avatar?rev=${encodeURIComponent(user.avatarHash)}`
               : undefined,
           })),
-          groups: groups.map((group) => ({ id: group.id, name: groupDisplayName(group.name, locale) })),
+          groups: groups.map((group) => ({ id: group.id, name: groupDisplayName(group, locale) })),
           moreUsers: userIds.length > previewUserIds.length ? t.moreCount({ count: number(userIds.length - previewUserIds.length) }) : null,
           moreGroups:
             groupIds.length > previewGroupIds.length ? t.moreCount({ count: number(groupIds.length - previewGroupIds.length) }) : null,

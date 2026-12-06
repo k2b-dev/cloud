@@ -48,7 +48,10 @@ type Loaded = PeoplePage & { source: string };
 
 const GroupsSchema = z.object({
   items: z.array(
-    z.object({ kind: z.literal("group"), group: z.object({ id: z.string(), name: z.string(), description: z.string().nullish() }) }),
+    z.object({
+      kind: z.literal("group"),
+      group: z.object({ id: z.string(), name: z.string(), label: z.string().optional(), description: z.string().nullish() }),
+    }),
   ),
 });
 /** Groups for the filter, through the directory the access editors use. */
@@ -57,8 +60,8 @@ const searchGroups = async (params: Record<string, string>, locale: string, sign
   if (!response.ok) throw new Error(`groups ${response.status}`);
   return GroupsSchema.parse(await response.json()).items.map(({ group }) => ({
     value: group.id,
-    label: groupDisplayName(group.name, locale),
-    ...(group.description ? { meta: group.description } : {}),
+    label: groupDisplayName(group, locale),
+    meta: [group.name, group.description].filter(Boolean).join(" · "),
   }));
 };
 

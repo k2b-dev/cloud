@@ -25,6 +25,7 @@ suite("one person of Administration › Sign-in (integration)", () => {
       return row!.id;
     };
     const [shop, store, house, all] = [await group("shop"), await group("store"), await group("house"), await group("all")];
+    await sql`UPDATE auth.groups SET label='kleines Büro' WHERE id IN (${shop}::uuid,${house}::uuid)`;
     const contain = (parent: string, child: string) =>
       sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parent}::uuid, ${child}::uuid)`;
     await contain(house, shop);
@@ -52,13 +53,13 @@ suite("one person of Administration › Sign-in (integration)", () => {
         need: { reason: "ends" },
         passkeys: { count: 2, lastUsedAt: "2026-12-01T08:00:00.000Z" },
         groups: [
-          { id: shop, name: `shop-${tag}`, description: "Laden", source: "core", manages: false },
+          { id: shop, name: `shop-${tag}`, label: "kleines Büro", description: "Laden", source: "core", manages: false },
           { id: store, name: `store-${tag}`, description: null, manages: true },
         ],
         // once each, with the groups the person stands in that lead there
         inherited: [
           { id: all, name: `all-${tag}`, via: [`shop-${tag}`, `store-${tag}`] },
-          { id: house, name: `house-${tag}`, via: [`shop-${tag}`, `store-${tag}`] },
+          { id: house, name: `house-${tag}`, label: "kleines Büro", via: [`shop-${tag}`, `store-${tag}`] },
         ],
       });
       const report = await read(agent!.id);

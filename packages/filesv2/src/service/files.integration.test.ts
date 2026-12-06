@@ -10,6 +10,7 @@ import { z } from "zod";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
@@ -757,6 +758,7 @@ suite("Files service and durable bindings", () => {
     await migrateAudit();
     await sql`ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS display_name text, ADD COLUMN IF NOT EXISTS avatar_hash text`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,provider text,gid_number integer)`.simple();
+    await migrateGroupLabels();
     // the administration's template list names service accounts that may use a template, as the platform keeps them
     await sql`CREATE TABLE IF NOT EXISTS auth.service_accounts(id uuid PRIMARY KEY,name text,kind text,status text)`.simple();
     await migratePosix();
@@ -3444,9 +3446,14 @@ suite("Files service and durable bindings", () => {
     expect(result.items.find((item) => item.name === "ghost")).toMatchObject({ identityId: null, status: "orphaned" });
     for (const q of ["alice example", "ALI"])
       expect((await service.admin(testCall(admin), { area: "cloud", kind: "users", q })).items.map((item) => item.name)).toEqual(["alice"]);
-    await sql`INSERT INTO auth.groups(name,provider,gid_number) VALUES('team','local',200003)`;
+    await sql`INSERT INTO auth.groups(name,label,provider,gid_number) VALUES('team','Büro Leitung','local',200003)`;
+    const lookups = displayNameLookups.length;
     const groups = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
-    expect(groups.items.map((item) => [item.name, item.displayName])).toEqual([["team", "team"]]);
+    expect(displayNameLookups).toHaveLength(lookups + 1);
+    expect(groups.items.map((item) => [item.name, item.displayName])).toEqual([["team", "Büro Leitung"]]);
+    expect(
+      (await service.admin(testCall(admin), { area: "cloud", kind: "groups", q: "büro leitung" })).items.map((item) => item.name),
+    ).toEqual(["team"]);
   });
   test("inventory display names are resolved only for administrators", async () => {
     const member = await user("member");
