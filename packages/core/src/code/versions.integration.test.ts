@@ -487,7 +487,8 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       author,
     );
     expect([first.summary, second.summary]).toEqual([null, "Frist von 14 auf 10 Tage"]);
-    await sql`INSERT INTO code.version_explanations(version_id,locale,text) VALUES(${second.version.id}::uuid,'en','Changes an item.')`;
+    await sql`INSERT INTO code.version_explanations(version_id,locale,text)
+      VALUES(${second.version.id}::uuid,'en','Changes an item.'),(${second.version.id}::uuid,'de','Ändert einen Eintrag.')`;
     await addCodeShare(code.id, { type: "user", userId: strangerId }, "reader", author);
     // The author may read the version's target, the other reader may not.
     const realNames = names.readModelNames;
@@ -542,14 +543,16 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       return parsed.success && parsed.data === value;
     };
     const stored = await sql.begin(async (tx) => {
-      await tx`CREATE TEMP TABLE summaries (LIKE code.version_submissions INCLUDING CONSTRAINTS) ON COMMIT DROP`;
+      await tx`CREATE TEMP TABLE summaries (LIKE code.version_submissions INCLUDING DEFAULTS INCLUDING CONSTRAINTS) ON COMMIT DROP`;
       const results: boolean[] = [];
       for (const value of cases) {
         await tx`SAVEPOINT one`;
         try {
           await tx`INSERT INTO summaries(version_id,code_id,binding,summary) VALUES(gen_random_uuid(),'c','{}'::jsonb,${value})`;
           results.push(true);
-        } catch {
+        } catch (error) {
+          // Only the summary's CHECK may refuse a row here.
+          expect(error).toMatchObject({ errno: "23514" });
           results.push(false);
         }
         await tx`ROLLBACK TO SAVEPOINT one`;
