@@ -384,9 +384,10 @@ The primitives draw two lines. Do not add your own.
 - Tabs stand on their line: in every bar of tabs (a head `Bar`, `Pane head`
   tabs, `RecordHead tabs`) a tab's words stand at the bottom, 9 px over the
   open tab's 2 px mark, never in the middle of a tall bar. Name and count
-  share one baseline; a symbol centres on the words' line; a name beside the
-  tabs (`Inline` in the head's start) stands on their baseline. The
-  controls at the bar's end stay on its middle.
+  share one baseline; a symbol centres on the words' line. One baseline per
+  row: everything else in a head row with tabs stands on the tabs' words
+  too, a name or symbol beside them (direct or in an `Inline`), the end's
+  deeds, the main action and a quiet `FilterBar` in the row with its count.
 - A row of filters has as much room above its first control as at its start:
   a `FilterBar` in a row of its own (under a head's or tabs' line, or first in
   the pane) is the edge (20 px, 16 px on the phone) above, 6 px below; under

@@ -104,6 +104,65 @@ const filters = (page: Page) =>
     return { above: Math.round(first.top - bar.top), beside: Math.round(first.left - bar.left), height: Math.round(bar.height) };
   });
 
+/**
+ * The head row that holds the tabs: the open tab's baseline and the middle of its words' line, and for everything else
+ * in sight in that row (words beside the tabs, a deed's words, the quiet toolbar's words, a symbol, a face) how far its
+ * baseline, or its middle where it has no words, stands from them.
+ */
+const headRow = (page: Page) =>
+  page.evaluate(() => {
+    const round = (value: number) => Math.round(value * 10) / 10;
+    const seen = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 1 && box.height > 1 && getComputedStyle(element).visibility !== "hidden";
+    };
+    // the baseline of an element's first words: they and a zero-height mark in a box of their own, as laid out
+    const baseline = (element: Element) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+        acceptNode: (node) => (node.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+      });
+      const words = walker.nextNode();
+      if (!words?.parentNode) return undefined;
+      const wrap = document.createElement("span");
+      const mark = document.createElement("span");
+      mark.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+      words.parentNode.insertBefore(wrap, words);
+      wrap.append(words, mark);
+      const y = mark.getBoundingClientRect().bottom;
+      wrap.parentNode!.insertBefore(words, wrap);
+      wrap.remove();
+      return y;
+    };
+    const bar = document.querySelector('[data-slot="head"] > .k2-bar:has(.k2-tabs-nav)')!;
+    const open = bar.querySelector('.k2-tab[aria-current="page"]')!;
+    const tabBox = open.getBoundingClientRect();
+    const tabBase = baseline(open)!;
+    // the middle of the words' line of 20 px, which ends 11 px over the tab's bottom
+    const line = tabBox.bottom - 11 - 10;
+    // in the tabs' row: not a tab, not a toolbar in a row of its own, its middle beside the open tab (on the phone the
+    // name and a toolbar's count stand in rows of their own)
+    const inRow = (element: Element) => {
+      if (element.closest(".k2-tabs-nav") || element.closest('[data-slot="status"] > .k2-fbar:not([data-quiet])')) return false;
+      const box = element.getBoundingClientRect();
+      const middle = box.top + box.height / 2;
+      return middle > tabBox.top && middle < tabBox.bottom;
+    };
+    const words = [...bar.querySelectorAll(".k2-bar-start .k2-text, .k2-btn-label, .k2-fbar-results")].filter(
+      (element) => inRow(element) && seen(element) && !element.closest("[data-k2-folded], [data-k2-wrapped]"),
+    );
+    const symbols = [
+      ...bar.querySelectorAll(".k2-bar-start > .k2-icon, .k2-bar-start .k2-inline > .k2-icon, .k2-bar-end .k2-btn:not(:has(> .k2-btn-label)), .k2-bar-end .k2-av"),
+    ].filter((element) => inRow(element) && seen(element));
+    return {
+      tabBase: round(tabBase),
+      words: words.map((element) => ({ text: element.textContent?.trim(), off: round(baseline(element)! - tabBase) })),
+      symbols: symbols.map((element) => {
+        const box = element.getBoundingClientRect();
+        return { what: element.getAttribute("aria-label") ?? element.className, off: round(box.top + box.height / 2 - line) };
+      }),
+    };
+  });
+
 describe.each([1440, 390])("%i px", (width) => {
   const edge = width < textEdge.phoneBelow ? textEdge.phone : textEdge.wide;
 
@@ -142,9 +201,75 @@ describe.each([1440, 390])("%i px", (width) => {
     });
   });
 
+  // Words that stand in the tabs' row where the head has room for one row (on the phone the name and the count fold
+  // into rows of their own; whatever stays beside the tabs is measured all the same).
+  const rowWords: Record<"head" | "titled" | "space" | "live", string[]> = {
+    head: ["Posten"],
+    titled: ["Werkstatt"],
+    space: ["Werkstatt", "Teilen", "Ansicht", "Aufgabe"],
+    live: ["Filter", "214 Posten", "Teilen", "Posten"],
+  };
+
+  test.each(["head", "titled", "space", "live"] as const)("%s: one baseline in the head row with tabs", async (which) => {
+    await withPage(width, which, async (page) => {
+      const row = await headRow(page);
+      if (width >= textEdge.phoneBelow) expect(row.words.map((word) => word.text)).toEqual(rowWords[which]);
+      // a deed's words, the toolbar's words and a name beside the tabs on the tabs' baseline
+      for (const word of row.words) expect({ word: word.text, on: Math.abs(word.off) <= 0.5 }).toEqual({ word: word.text, on: true });
+      // a symbol, a face and a deed with only a symbol on the middle of the tabs' words
+      for (const symbol of row.symbols) expect({ symbol: symbol.what, on: Math.abs(symbol.off) <= 0.5 }).toEqual({ symbol: symbol.what, on: true });
+    });
+  });
+
+  // Nothing above the list moves when its state changes. Where the pane is 1080 px wide a selection joins the head's
+  // row and grows it from 48 to 52 px (#5898), and a count that gains a digit moves the tabs after it (#5899).
+  const oneRow = width >= 1080;
+  test("live: a selection, a filter, loading and a count leave what stands above the list in place", async () => {
+    await withPage(width, "live", async (page) => {
+      const boxes = () =>
+        page.evaluate(() => {
+          const round = (value: number) => Math.round(value * 10) / 10;
+          const place = (element: Element) => {
+            const box = element.getBoundingClientRect();
+            return [round(box.left), round(box.top), round(box.bottom)];
+          };
+          return {
+            tabs: [...document.querySelectorAll('[data-slot="head"] .k2-tab')].map(place),
+            end: [...document.querySelectorAll('[data-slot="head"] .k2-bar-end > .k2-btn')].map((button) => [
+              button.textContent?.trim() || button.getAttribute("aria-label"),
+              ...place(button),
+            ]),
+            list: round(document.querySelector(".k2-table-scroll, .k2-table-phone, .k2-pane > .k2-scroll > *")!.getBoundingClientRect().top),
+          };
+        });
+      const start = await boxes();
+      expect(start.end.length).toBeGreaterThan(0);
+      type Part = keyof typeof start;
+      const switches: [string, Record<string, unknown>, Part[]][] = [
+        ["a selection", { selecting: true }, oneRow ? [] : ["tabs", "end", "list"]],
+        // the set filters take a row of their own under the head: only the list moves down
+        ["a filter", { filtered: true }, ["tabs", "end"]],
+        ["loading", { loading: true }, ["tabs", "end", "list"]],
+        ["a count that gains a digit", { count: 10 }, ["end", "list"]],
+      ];
+      for (const [name, next, stays] of switches) {
+        await page.evaluate((next) => window.__k2TabLineSet!(next), next);
+        await settled(page);
+        const now = await boxes();
+        for (const part of stays) expect({ switch: name, [part]: now[part] }).toEqual({ switch: name, [part]: start[part] });
+        await page.evaluate(() => window.__k2TabLineSet!({ selecting: false, filtered: false, loading: false, count: 9 }));
+        await settled(page);
+        expect(await boxes()).toEqual(start);
+      }
+    });
+  });
+
   test("a FilterBar that is its list's status row keeps the status row's height", async () => {
     await withPage(width, "statusRow", async (page) => {
       expect((await filters(page)).height).toBe(heights.status);
     });
   });
 });
+
+test.todo("1440 px: a selection that joins the head's row keeps its height (#5898)");
+test.todo("a tab count that gains a digit leaves the tabs after it in place (#5899)");

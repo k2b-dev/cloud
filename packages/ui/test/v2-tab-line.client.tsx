@@ -1,23 +1,49 @@
+import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Bar, Button, FilterBar, Inline, Pane, RecordHead, Table, Tabs, Text, Workspace } from "../src/v2";
+import {
+  Avatar,
+  Bar,
+  Button,
+  FilterBar,
+  HeadSearch,
+  Icon,
+  Inline,
+  Menu,
+  Pane,
+  RecordHead,
+  StatusRow,
+  Table,
+  Tabs,
+  Text,
+  Workspace,
+} from "../src/v2";
 import { defineListQuery, field } from "../src/v2/list-query";
 
 // Every bar of tabs and every row of filters, as `tab-line.browser.test.ts` measures them (`window.__k2TabLine` names
-// the case): the words of a tab stand 9 px over its line, its name and count on one baseline; a name beside tabs
-// stands on their baseline; a FilterBar in a row of its own has as much room above its first control as at its start.
+// the case): the words of a tab stand 9 px over its line, its name and count on one baseline, and everything else in a
+// head row with tabs stands on their line; a FilterBar in a row of its own has as much room above its first control as
+// at its start.
 // - `head`: tabs in a pane's head bar with a deed, the filters set under them in the head's block;
 // - `tabsHead`: the tabs as the pane's head, the filters set in a row of their own;
 // - `status`: no head, the filters set as the pane's first row;
 // - `record`: a record's own head with its tabs, the filters set in a row of their own;
-// - `titled`: a head that names its page beside its views, a link behind their line;
+// - `titled`: a head that names its page beside its views in an `Inline`, a link behind their line;
+// - `space`: a Space's head (W3): its symbol, its name and its views side by side in the start, a search, a face, deeds
+//   with words, a menu with words, the "…" and the main action at the end;
+// - `live`: a table's head (Grids): views with counts, a quiet FilterBar in the head's row, a deed with words, one with
+//   a symbol and the main action; `window.__k2TabLineSet` switches a selection, a filter, loading and a count;
 // - `statusRow`: no head, a quiet FilterBar with a count at its end: the list's status row (52 px).
-export type Case = "head" | "tabsHead" | "status" | "record" | "titled" | "statusRow";
+export type Case = "head" | "tabsHead" | "status" | "record" | "titled" | "space" | "live" | "statusRow";
+
+/** What the `live` case switches. */
+export type LiveState = { selecting: boolean; filtered: boolean; loading: boolean; count: number };
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2TabLine?: Case;
+    __k2TabLineSet?: (next: Partial<LiveState>) => void;
   }
 }
 
@@ -45,15 +71,21 @@ const query = defineListQuery({
 });
 
 const Filters = (props: { set: boolean }) => (
-  <FilterBar query={query} state={query.parse(props.set ? "place=b&state=free" : "").state} onChange={() => {}} results="214 Posten" />
+  <FilterBar
+    query={query}
+    state={query.parse(props.set ? "place=b&state=free" : "").state}
+    onChange={() => {}}
+    results="214 Posten"
+  />
 );
 
 const rows = Array.from({ length: 6 }, (_, index) => ({ key: `p-${index}`, name: `Posten ${index + 1}`, place: "Regal R1" }));
 
-const Rows = () => (
+const Rows = (props: { loading?: boolean }) => (
   <Table
     label="Posten"
-    rows={rows}
+    rows={props.loading ? [] : rows}
+    loading={props.loading}
     rowKey={(row) => row.key}
     columns={[
       { title: "Posten", width: { min: 200, default: 320 }, cell: (row) => row.name },
@@ -62,16 +94,59 @@ const Rows = () => (
   />
 );
 
-const views = () => (
+const views = (count = 214) => (
   <Tabs
     label="Ansichten"
     items={[
       { label: "Anstehend", icon: "inbox", count: 33, href: "#open" },
-      { label: "Alle", count: 214, href: "#all", current: true },
+      { label: "Alle", count, href: "#all", current: true },
     ]}
     links={[{ label: "Quelle", href: "#source", endIcon: "arrow-up-right" }]}
   />
 );
+
+const Live = () => {
+  const [live, setLive] = createSignal<LiveState>({ selecting: false, filtered: false, loading: false, count: 9 });
+  window.__k2TabLineSet = (next) => setLive((now) => ({ ...now, ...next }));
+  return (
+    <Pane
+      label="Posten"
+      head={
+        <Bar
+          start={views(live().count)}
+          end={
+            <>
+              <Button variant="ghost" icon="share">
+                Teilen
+              </Button>
+              <Button variant="ghost" icon="settings" label="Einstellen" />
+              <Button variant="primary" icon="plus">
+                Posten
+              </Button>
+            </>
+          }
+        />
+      }
+      status={
+        live().selecting ? (
+          <StatusRow
+            lead=""
+            select={{ label: "Alle auswählen", checked: "mixed" }}
+            selection={{
+              count: "3 ausgewählt",
+              actions: [{ label: "Teilen", icon: "share" }],
+              clear: { label: "Auswahl aufheben", onClick: () => {} },
+            }}
+          />
+        ) : (
+          <Filters set={live().filtered} />
+        )
+      }
+    >
+      <Rows loading={live().loading} />
+    </Pane>
+  );
+};
 
 const cases: Record<Case, () => unknown> = {
   head: () => (
@@ -118,7 +193,7 @@ const cases: Record<Case, () => unknown> = {
         <Bar
           start={
             <Inline>
-              <Text type="lead">Werkstatt</Text>
+              <Text weight="strong">Werkstatt</Text>
               {views()}
             </Inline>
           }
@@ -128,6 +203,41 @@ const cases: Record<Case, () => unknown> = {
       <Text>Inhalt</Text>
     </Pane>
   ),
+  space: () => (
+    <Pane
+      label="Werkstatt"
+      head={
+        <Bar
+          start={
+            <>
+              <Icon name="layout-kanban" tone="app" />
+              <Text weight="strong">Werkstatt</Text>
+              {views()}
+            </>
+          }
+          end={
+            <>
+              <HeadSearch label="Aufgaben durchsuchen" />
+              <Avatar name="Ada Lovelace" />
+              <Button variant="ghost" icon="share">
+                Teilen
+              </Button>
+              <Menu icon="adjustments-horizontal" items={[{ label: "Kompakt" }, { label: "Bequem" }]}>
+                Ansicht
+              </Menu>
+              <Menu label="Space-Menü" items={[{ label: "Mitglieder", icon: "users" }]} />
+              <Button variant="primary" icon="plus">
+                Aufgabe
+              </Button>
+            </>
+          }
+        />
+      }
+    >
+      <Text>Inhalt</Text>
+    </Pane>
+  ),
+  live: () => <Live />,
   statusRow: () => (
     <Pane label="Posten" status={<Filters set={false} />}>
       <Rows />
