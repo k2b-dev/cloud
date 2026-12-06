@@ -111,8 +111,10 @@ describe("Code list on v2", () => {
     expect(managed).toContain('data-k2-part="Mark"');
     expect(managed).toContain("#008f4c");
     for (const part of ["Grids · Base Werkstatt", "Mail · Postfach Kontakt", "Spaces · Messe Frühjahr"]) expect(text).toContain(part);
-    // The newest run failed: "Fehler" and Core's reason beside it; the rest say "Aktiv".
-    expect(managed).toMatch(/data-tone="bad"[^>]*>Fehler[\s\S]*?class="cp-l2 cp-why"[^>]*>Mail hat das Senden abgelehnt/);
+    // Waiting approval takes the state; Core's reason for the last failed run remains below it.
+    expect(managed).toMatch(
+      /data-tone="warn"[^>]*>Version 4 wartet auf Freigabe[\s\S]*?class="cp-l2 cp-why"[^>]*>Mail hat das Senden abgelehnt/,
+    );
     expect(managed).toMatch(/data-tone="ok"[^>]*>Aktiv/);
     // Runs of 30 days: 30 bars, named in words for a screen reader, with the numbers below.
     expect(managed).toMatch(/class="cp-spark" role="img" aria-label="\d+ Läufe in 30 Tagen, 3 Fehler"/);
