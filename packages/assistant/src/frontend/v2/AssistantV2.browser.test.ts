@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
+import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
 import { codeRunsFixture, codeRunsPage, RUNS_NOW, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
@@ -988,6 +989,15 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.run.list") {
       const { input } = route.request().postDataJSON() as { input: { cursor: string; limit: number } };
       return route.fulfill({ json: { data: codeRunsPage(input.cursor, input.limit) } });
+    }
+    // "Als ZIP": Core's version read of the version the switcher shows, its file whole in one chunk.
+    if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.version.read") {
+      const { input } = route.request().postDataJSON() as { input: { versionId: string; content?: { path: string } } };
+      const earlier = sourceTabFixture("earlier");
+      if (earlier.state === "ready" && earlier.shown?.id === input.versionId) {
+        const content = input.content ? { text: (earlier.lines ?? []).join("\n"), nextOffset: null } : null;
+        return route.fulfill({ json: { data: { version: earlier.shown, content } } });
+      }
     }
     unanswered.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
@@ -2373,11 +2383,10 @@ describe("Assistant on v2", () => {
           // The chosen version's files as one archive, read from Core in the page's bounded chunks.
           const [download] = await Promise.all([page.waitForEvent("download"), zip.click()]);
           expect(download.suggestedFilename()).toBe("c_3mfa-v3.zip");
-          expect(
-            readFileSync(await download.path())
-              .subarray(0, 2)
-              .toString("latin1"),
-          ).toBe("PK");
+          // A stream, not `path()`: WebKit runs in a remote browser here.
+          const bytes: Buffer[] = [];
+          for await (const chunk of await download.createReadStream()) bytes.push(Buffer.from(chunk));
+          expect(Buffer.concat(bytes).subarray(0, 2).toString("latin1")).toBe("PK");
           await settled(page);
           expect(await zip.getAttribute("aria-busy")).toBeNull();
         }
