@@ -1,3 +1,4 @@
+import type { ServiceError } from "@k2b/stdlib";
 import {
   DEFAULT_LINUX_IDENTITY_CONFIGURATION,
   isPosixName,
@@ -23,9 +24,10 @@ type Actor = { id: string; roles: readonly string[] };
 export class PosixError extends Error {
   constructor(
     public readonly code: string,
-    public readonly status: 400 | 403 | 404 | 409 = 409,
+    public readonly status: ServiceError["status"] = 409,
+    message = code,
   ) {
-    super(code);
+    super(message);
   }
 }
 const requireAdmin = (actor: Actor): void => {
@@ -402,7 +404,10 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
       return db().begin(async (tx) => {
         await lock(tx);
         const created = await createLocalGroup(input, tx);
-        if (!created.ok) throw new PosixError("group_conflict");
+        if (!created.ok) {
+          if (created.code === "group_conflict") throw new PosixError("group_conflict");
+          throw new PosixError(created.code ?? created.error, created.status, created.error);
+        }
         const { gidNumber } = await assignGroup(tx, actor, created.data.id, ranges);
         return { ...created.data, gidnumber: gidNumber };
       });

@@ -362,6 +362,37 @@ suite("isolated Linux identity migration and provisioning", () => {
     expect(dotted).toMatchObject({ name: "badname", label: "bad.name" });
   });
 
+  test("POSIX creation preserves name validation errors and only reports actual name conflicts", async () => {
+    for (const name of ["💼", "Büro\u200bLeitung"]) {
+      const failed = await localGroups.create({ name }, db);
+      if (failed.ok) throw new Error("Expected invalid group name");
+      await expect(service.createGroup(admin, { name })).rejects.toMatchObject({
+        code: "invalid_name",
+        status: 400,
+        message: failed.error,
+      });
+    }
+    expect(await db`SELECT * FROM auth.groups`).toHaveLength(0);
+    expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(0);
+    await service.createGroup(admin, { name: "Büro Leitung" });
+    await expect(service.createGroup(admin, { name: "bro leitung" })).rejects.toMatchObject({
+      code: "group_conflict",
+      status: 409,
+      message: "group_conflict",
+    });
+    const actor = { userId: admin.id, uid: "admin", roles: admin.roles };
+    expect(await accountsAppService.group.create({ actor, provider: "local", name: "💼", posix: true })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_name", status: 400, message: "Choose a group name containing an ASCII letter, digit or hyphen." },
+    });
+    expect(await accountsAppService.group.create({ actor, provider: "local", name: "bro leitung", posix: true })).toMatchObject({
+      ok: false,
+      error: { code: "group_conflict", status: 409 },
+    });
+    expect(await db`SELECT * FROM auth.groups`).toHaveLength(1);
+    expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(1);
+  });
+
   test("exhausted ranges and audit failures roll back POSIX group creation", async () => {
     await set("linux.identity_config", JSON.stringify({ ...config, rangeEnd: config.rangeStart }), db);
     await service.createGroup(admin, { name: "first" });
