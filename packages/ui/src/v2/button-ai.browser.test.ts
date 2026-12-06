@@ -86,3 +86,22 @@ for (const theme of ["light", "dark"] as const)
         await page.close();
       }
     }, 30_000);
+
+test("in English the assistant's deed is described as the Assistant's, once", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  page.setDefaultTimeout(2000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    const ai = page.getByRole("button", { name: "Untersuchen", exact: true });
+    expect(await ai.getAttribute("aria-description")).toBe("Assistant");
+    expect(await page.locator('.k2-btn[data-variant="primary"]').getAttribute("aria-description")).toBeNull();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
