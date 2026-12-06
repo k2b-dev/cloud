@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { capabilityResultSchema } from "../../contracts/capabilities";
 import type { CodePageInvoke } from "./data";
 import { SOURCE_TAB_CODE, SOURCE_TAB_CORE_ROWS, SOURCE_TAB_ENABLED, SOURCE_TAB_VERSIONS } from "./source-tab.fixture";
-import { compareRows, loadSourceTabInitial, loadSourceTabView } from "./source-tab-load";
+import { compareRows, loadSourceTabInitial, loadSourceTabView, readVersionFiles } from "./source-tab-load";
 
 /** A newer version, such as one that waits for approval. */
 const NEWER = "00000000-0000-4000-8000-000000000005";
@@ -193,6 +193,22 @@ describe("another version's files (`?version=`)", () => {
       ["code.version.read", "code.ts", 30],
       ["code.version.read", "code.ts", 40],
     ]);
+  });
+
+  test("a download reads every file of a version in the same bounded chunks; an unknown version gives nothing", async () => {
+    const { invoke, calls } = withVersions(10);
+    expect(await readVersionFiles(invoke, "c_lea", three)).toEqual({ number: 3, files: earlier });
+    // One read for the list, then each file chunk by chunk: 5 for code.ts (48 characters), 1 for alt.ts (10).
+    expect(calls.map((call) => [call.input.content?.path ?? null, call.input.offset ?? null])).toEqual([
+      [null, null],
+      ["code.ts", 0],
+      ["code.ts", 10],
+      ["code.ts", 20],
+      ["code.ts", 30],
+      ["code.ts", 40],
+      ["alt.ts", 0],
+    ]);
+    expect(await readVersionFiles(invoke, "c_lea", SOURCE_TAB_ENABLED.id)).toBeNull();
   });
 
   test("a file the chosen version lacks opens its first file; the version that is on is the plain view", async () => {

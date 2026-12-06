@@ -319,6 +319,9 @@ test.skipIf(isServer)("the version switcher in Files shows a chosen version's fi
     expect(switcher().textContent).toContain("Version 4 · on");
     // The version that is on compares with nothing.
     expect(compare()).toBeNull();
+    // Before the file the folder `cld code pull` writes this Code into; the files as a ZIP for a computer.
+    expect(bar().querySelector(".cp-path")?.textContent).toBe("mail/Mb4kd2 / code.ts");
+    expect(bar().querySelector("[data-wide-only]")?.textContent).toContain("As ZIP");
     switcher().click();
     await tick();
     // Each version newest first, its state as a dot and when it ran after its name; all versions after them.

@@ -1,5 +1,7 @@
 import { highlight } from "@k2b/stdlib";
-import { Menu, type MenuChoiceItem, type MenuEntry, useToast } from "@k2b/ui/v2";
+import { downloadAsZip } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
+import { Button, Menu, type MenuChoiceItem, type MenuEntry, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
 import type { CodePageData, CodePageInvoke, CodePageReady, CodePageVersion } from "../data";
@@ -10,6 +12,7 @@ import {
   type CodeSourceTabSelection,
   loadSourceTabInitial,
   loadSourceTabView,
+  readVersionFiles,
 } from "../source-tab-load";
 import type { CodeProjectText } from "./CodeProject";
 import { CodeProjectVersions } from "./CodeProjectVersions";
@@ -128,6 +131,17 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
   const toast = useToast();
   const [view, setView] = createSignal<CodeSourceTabInitial | null>(props.state.sourceTab ?? null);
   const [pending, setPending] = createSignal(false);
+  // The shown version's files as one archive, read in Core's bounded chunks, as `cld code pull` would write them.
+  const zip = mutation.create({
+    mutation: async (versionId: string) => {
+      const read = await readVersionFiles(browserInvoke, props.state.code.id, versionId);
+      if (!read) throw new Error("Code version files unavailable");
+      await downloadAsZip(
+        Object.entries(read.files).map(([filename, source]) => ({ filename, source })),
+        `${props.state.code.id}-v${read.number}.zip`,
+      );
+    },
+  });
   let request = 0;
   onCleanup(() => request++);
   const ready = (): CodeSourceTabReady | null => {
@@ -335,6 +349,7 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
                   {versionLabel()}
                 </Menu>
                 <span class="cp-path cp-hide-phone">
+                  {props.state.folder ? `${props.state.folder} / ` : ""}
                   <b>{current().file}</b>
                 </span>
                 <span class="cp-sp" />
@@ -374,6 +389,16 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
                 >
                   <i class="ti ti-copy" aria-hidden="true" />
                 </button>
+                {/* a download for a computer, as in the mockup; the phone keeps the copy */}
+                <Button
+                  icon="file-zip"
+                  wideOnly
+                  mutation={zip}
+                  failed={v().zipFailed}
+                  action={() => zip.mutate(current().compare ? current().enabled.id : (current().shown ?? current().enabled).id)}
+                >
+                  {v().asZip}
+                </Button>
               </div>
               {/* The one place outside the admin review where source shows; the no-source check skips exactly this region. */}
               <pre class="cp-code" role="region" aria-label={current().file} data-code-source-region="code-tab">

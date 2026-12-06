@@ -497,6 +497,8 @@ const codeProjectOf = (url: URL) => {
           ...data.state,
           versions: versions(data.state.versions),
           code: { ...data.state.code, title: personal.owner.title },
+          // personal Code: `cld code pull` writes it under me/
+          folder: `me/${data.state.code.id}`,
           runSelected: url.searchParams.has("run"),
           versionSelected: tab === "versions" && url.searchParams.has("version"),
           fileCount: 4,
@@ -2316,6 +2318,12 @@ describe("Assistant on v2", () => {
         const switcher = bar.getByRole("button", { name: "Version 3", exact: true });
         // Earlier than the running version: the bar compares it with that one, off until pressed.
         expect(await bar.getByRole("button", { name: "Mit der aktiven Version vergleichen" }).getAttribute("aria-pressed")).toBe("false");
+        // Before the file the folder `cld code pull` writes this Code into, and on a computer the files as a ZIP.
+        const zip = bar.getByRole("button", { name: "Als ZIP" });
+        if (view.width >= 768) {
+          expect(await bar.locator(".cp-path").textContent()).toBe("me/c_3mfa / code.ts");
+          expect(await zip.isVisible()).toBe(true);
+        } else expect(await zip.isVisible()).toBe(false);
         const place = async () => ({
           bar: await bar.boundingBox(),
           switcher: await switcher.boundingBox(),
@@ -2361,6 +2369,18 @@ describe("Assistant on v2", () => {
         await page.keyboard.press("Escape");
         await page.getByRole("menuitemradio").first().waitFor({ state: "hidden" });
         expect(await place()).toEqual(closed);
+        if (view.width >= 768) {
+          // The chosen version's files as one archive, read from Core in the page's bounded chunks.
+          const [download] = await Promise.all([page.waitForEvent("download"), zip.click()]);
+          expect(download.suggestedFilename()).toBe("c_3mfa-v3.zip");
+          expect(
+            readFileSync(await download.path())
+              .subarray(0, 2)
+              .toString("latin1"),
+          ).toBe("PK");
+          await settled(page);
+          expect(await zip.getAttribute("aria-busy")).toBeNull();
+        }
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
