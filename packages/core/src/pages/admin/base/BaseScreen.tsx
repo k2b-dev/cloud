@@ -6,7 +6,7 @@ import { useLocale } from "@k2b/ui";
 import { Button, type NavProps, Notice, Popover, useToast } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
 import AreaFrame, { type AreaFrameProps } from "../_area/AreaFrame";
-import CacheSection from "../_area/CacheSection";
+import { useClearCache } from "../_area/clear-cache";
 import LegacySection, { type LegacyRow } from "../_area/LegacySection";
 import { type RecentChange, recentSide } from "../_area/RecentChanges";
 import RegistryForm, { type RegistryFormSection } from "../_area/RegistryForm";
@@ -60,6 +60,16 @@ const TestPdf = (props: { onFailure: (reason: string | null) => void }) => {
   );
 };
 
+/** Clears the settings cache that every app reads: a rare deed beside the guide, after the section's purpose. */
+const ClearSettingsCache = () => {
+  const cache = useClearCache("settings");
+  return (
+    <Button variant="text" icon="eraser" busy={cache.busy()} onClick={cache.clear}>
+      {cache.label()}
+    </Button>
+  );
+};
+
 /** The frame of every section of the Base settings area: the admin bar with the sections, the path, the guide link. */
 export function BaseFrame(props: Frame & { side?: AreaFrameProps["side"]; children: JSX.Element }) {
   const locale = useLocale();
@@ -73,7 +83,9 @@ export function BaseFrame(props: Frame & { side?: AreaFrameProps["side"]; childr
       title={t()[props.section]}
       description={t()[`${props.section}Description`]}
       documentationHref={props.documentationHref}
-      actions={props.section === "pdf" ? <TestPdf onFailure={setFailure} /> : undefined}
+      actions={
+        props.section === "pdf" ? <TestPdf onFailure={setFailure} /> : props.section === "general" ? <ClearSettingsCache /> : undefined
+      }
       side={props.side}
     >
       <Show when={failure()}>
@@ -98,19 +110,12 @@ export type BaseScreenProps = Frame & {
   recent?: RecentChange[];
 };
 
-/** A registry section of the Base settings area on v2; General adds the cache and the settings no app declares. */
+/** A registry section of the Base settings area on v2; General adds the settings no app declares. */
 export default function BaseScreen(props: BaseScreenProps) {
   return (
     <BaseFrame nav={props.nav} section={props.section} documentationHref={props.documentationHref} side={recentSide(props.recent)}>
       <RegistryForm groups={props.groups} sections={props.sections} entries={props.entries} />
-      <Show when={props.legacy}>
-        {(legacy) => (
-          <>
-            <CacheSection area="settings" />
-            <LegacySection items={legacy()} />
-          </>
-        )}
-      </Show>
+      <Show when={props.legacy}>{(legacy) => <LegacySection items={legacy()} />}</Show>
     </BaseFrame>
   );
 }
