@@ -71,6 +71,11 @@ describe("the Spaces home on v2", () => {
     test(`${view.name}: a view with nothing left to do shows the check alone in the middle of the free list`, async () => {
       const { context, tab, errors } = await open(view, "/app/spaces", "empty");
       try {
+        if (process.env.SPACES_SCREENSHOTS) {
+          const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
+          await mkdir(directory, { recursive: true });
+          await tab.screenshot({ path: resolve(directory, `overview-done-${view.width}.png`) });
+        }
         const found = await tab.evaluate(() => {
           const done = document.querySelector<HTMLElement>('[data-k2-part="Done"]')!;
           const room = done.parentElement!.getBoundingClientRect();
@@ -91,11 +96,6 @@ describe("the Spaces home on v2", () => {
         expect(Math.abs(found.height)).toBeLessThanOrEqual(1);
         expect(found.empties).toBe(0);
         expect(await layoutProblems(tab)).toEqual([]);
-        if (process.env.SPACES_SCREENSHOTS) {
-          const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
-          await mkdir(directory, { recursive: true });
-          await tab.screenshot({ path: resolve(directory, `overview-done-${view.width}.png`) });
-        }
         expect(errors).toEqual([]);
       } finally {
         await context.close();
