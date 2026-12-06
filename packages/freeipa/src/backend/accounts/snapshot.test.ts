@@ -142,12 +142,26 @@ test("a huge answer is refused by its size, and a used-up name budget never asks
   // 3001 excluded groups: the group bound is capped at the 4000 names, and no name is left for users.
   methods.length = 0;
   const groups = Array.from({ length: 4_000 }, (_, i) => group(`g${i}`));
+  const answer = (entries: unknown[]) => ({ result: { result: entries, truncated: false }, error: null, id: 0 });
   await expect(
     readDirectoryLists(async (method, options) => {
       methods.push({ method, ...options });
-      return { result: { result: method === "group_find" ? groups : [], truncated: false }, error: null, id: 0 };
+      return answer(method === "group_find" ? groups : [user("late")]);
     }, 3_001),
   ).rejects.toBeInstanceOf(SnapshotRefused);
-  expect(methods).toEqual([{ method: "group_find", all: true, no_members: false, sizelimit: 4_001 }]);
+  expect(methods).toEqual([
+    { method: "group_find", all: true, no_members: false, sizelimit: 4_001 },
+    { method: "user_find", all: true, sizelimit: 1 },
+  ]);
+
+  // Exactly 4000 names across groups and active users, no preserved user: one entry asked proves the list empty.
+  methods.length = 0;
+  const lists = await readDirectoryLists(async (method, options) => {
+    methods.push({ method, ...options });
+    if (method === "group_find") return answer([group("staff"), group("admins")]);
+    return answer(method === "user_find" && !options.preserved ? Array.from({ length: 3_998 }, (_, i) => user(`p${i}`)) : []);
+  }, 1);
+  expect(lists.users.length + lists.groups.length).toBe(4_000);
+  expect(methods.map((call) => call.sizelimit)).toEqual([1_002, 3_999, 1, 33]);
   expect(methods.some((call) => call.sizelimit === 0)).toBe(false);
 });
