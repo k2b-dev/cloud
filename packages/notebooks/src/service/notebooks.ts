@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import type { MutationResult } from "@k2b/cloud/contracts";
 import { createAccess, deleteAccess, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
-import { logger, serviceAccounts, get as settingsGet, toPgUuidArray } from "@k2b/cloud/services";
+import { logger, serviceAccounts, get as settingsGet, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import type { DateContext } from "@k2b/stdlib";
 import { publishNotebooksEvent } from "../app-events";
 import { isNoteDeletePermission, type NoteDeletePermission } from "../lib/note-delete-permission";
@@ -185,6 +185,7 @@ export type ListNotebooksParams = {
   boundNotebookId?: string | null;
   requiredLevel?: PermissionLevel;
   query?: string;
+  shortIds?: string[];
   pagination?: { limit: number; offset: number };
 };
 
@@ -196,6 +197,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
   const requiredRank = params.requiredLevel === "admin" ? 3 : params.requiredLevel === "write" ? 2 : 1;
   const query = params.query?.trim().toLowerCase();
   const pattern = query && query.length > 0 ? `%${query}%` : null;
+  const requested = params.shortIds ? sql`n.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const rows =
     params.pagination === undefined
@@ -225,6 +227,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
               AND ${principalMatch}
           ) visible ON visible.permission_rank >= ${requiredRank}
           WHERE (${boundNotebookId}::text IS NULL OR n.id::text = ${boundNotebookId})
+            AND ${requested}
             AND (
               ${pattern}::text IS NULL
               OR LOWER(n.name) LIKE ${pattern}
@@ -258,6 +261,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
               AND ${principalMatch}
           ) visible ON visible.permission_rank >= ${requiredRank}
           WHERE (${boundNotebookId}::text IS NULL OR n.id::text = ${boundNotebookId})
+            AND ${requested}
             AND (
               ${pattern}::text IS NULL
               OR LOWER(n.name) LIKE ${pattern}
@@ -279,6 +283,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
         AND ${principalMatch}
     ) visible ON visible.permission_rank >= ${requiredRank}
     WHERE (${boundNotebookId}::text IS NULL OR n.id::text = ${boundNotebookId})
+      AND ${requested}
       AND (
         ${pattern}::text IS NULL
         OR LOWER(n.name) LIKE ${pattern}

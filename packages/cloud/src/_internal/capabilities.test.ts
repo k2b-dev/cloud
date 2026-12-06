@@ -935,8 +935,9 @@ describe("capability v1 compilation", () => {
       run: async () => ok({ data: [] }),
     };
     const manifest = compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search } })).manifest;
+    const beforeTags = CloudResourceViewSchema.omit({ tag: true });
     // the shapes of earlier releases, all before result Actions
-    const beforeActions = CloudResourceViewSchema.omit({ actions: true, location: true });
+    const beforeActions = beforeTags.omit({ actions: true, location: true });
     const untypedView = beforeActions.omit({ group: true }).extend({
       metadata: z
         .array(z.object({ label: z.string().min(1).max(120), value: z.string().max(1000) }).strict())
@@ -945,6 +946,7 @@ describe("capability v1 compilation", () => {
         .describe("Small structured metadata shown with the result."),
     });
     for (const view of [
+      beforeTags,
       beforeActions,
       beforeActions.omit({ group: true }),
       untypedView,
@@ -953,6 +955,7 @@ describe("capability v1 compilation", () => {
       const copy = structuredClone(manifest);
       const query = copy.queries[0]!;
       query.dataSchema = projectSchema(z.array(view).max(100), "Universal Search data", "output");
+      expect(query.dataSchema).not.toHaveProperty("items.properties.tag");
       query.schemaHash = capabilityHash({ inputSchema: query.inputSchema, dataSchema: query.dataSchema });
       const { manifestHash: _previous, ...base } = copy;
       const sent = { ...base, manifestHash: capabilityHash(base) };
