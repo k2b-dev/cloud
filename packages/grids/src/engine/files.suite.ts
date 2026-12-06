@@ -108,6 +108,7 @@ export function filesSuite(host: Host) {
     });
 
     test("file collection fits the store limits at the maximum file-field width and without file fields", async () => {
+      // Valid table j and field value must not shadow the collector's outer JSON row.
       for (const width of [0, TABLE_FIELDS_MAX]) {
         const fixture = await GridsBase.create(
           new MemoryHost(),
@@ -116,11 +117,11 @@ export function filesSuite(host: Host) {
             version: 1,
             tables: [
               {
-                name: "document",
+                name: "j",
                 label: "Documents",
                 rules: {},
                 fields: width
-                  ? Array.from({ length: width }, (_, i) => ({ name: `scan_${i}`, type: "file" as const }))
+                  ? Array.from({ length: width }, (_, i) => ({ name: i === 0 ? "value" : `scan_${i}`, type: "file" as const }))
                   : [{ name: "title", type: "text" }],
               },
             ],
@@ -133,7 +134,7 @@ export function filesSuite(host: Host) {
         if (live.length)
           await fixture.insert(
             anna,
-            "document",
+            "j",
             Object.fromEntries(live.map((file, i) => [`scan_${Math.min(width - 1, (i + 1) * FILE_REFERENCE_GROUP - 1)}`, file.ref])),
           );
         // A current reference must protect the file even without retained audit references (an older file).

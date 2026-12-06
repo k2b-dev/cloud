@@ -1,6 +1,6 @@
 ### Bound expanded SQL as well as operator chains
 
-- **What happened:** File collection failed on rsql in bases with many file fields, even after balancing its reference checks.
-- **Root cause:** Reused candidate CTEs expanded correlated subqueries beyond the SQLite nesting limit. Operator balancing alone did not bound that expansion; maximum-width queries could also exceed the SQL byte limit.
-- **Error class:** A generated program fits source-level limits but exceeds the backing store expanded-program or complete-request limits.
+- **What happened:** File collection failed on rsql in bases with many file fields, even after balancing its reference checks. Its replacement could miss live references in a table named `j` with a `value` field.
+- **Root cause:** Reused candidate CTEs expanded correlated subqueries beyond the SQLite nesting limit. Operator balancing alone did not bound that expansion; maximum-width queries could also exceed the SQL byte limit. An unreserved internal alias could be shadowed by a domain table name.
+- **Error class:** A generated program exceeds backing-store limits, or domain identifiers change its internal name resolution.
 - **Guard:** The `grids-sql-expressions` repository rule checks engine operator joins, including conditional separators and prefixed fragments. Collection marks references in groups of 32 without reused CTEs and preflights the complete atomic request, including four context statements. Unit tests pin subquery counts, the 17-statement maximum-width request, the schema-wide file-field boundary and long-name byte refusals. Shared Memory/rsql tests cover maximum table width, live references in every group, no file fields, byte budgets and rollback. Schema growth checks future collection before mutation; legacy schemas can shrink. The oversized collection test pins `file_collection_budget` before storage, and the sweep test pins its visible refusal warning.

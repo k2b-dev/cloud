@@ -103,23 +103,24 @@ export function fileCollectionPlan(
       params: [input.cutoff, input.cutoff, input.after, input.limit],
     },
   ];
+  // The reserved grids_ prefix prevents domain table names from shadowing the correlated page alias.
   const live = tables.flatMap((t) =>
     t.fields
       .filter((f) => f.type === "file")
-      .map((f) => `EXISTS (SELECT 1 FROM ${q(t.name)} WHERE (${fileHashSql(q(f.name))}) = json_extract(j.value, '$.sha256'))`),
+      .map((f) => `EXISTS (SELECT 1 FROM ${q(t.name)} WHERE (${fileHashSql(q(f.name))}) = json_extract(grids_page.value, '$.sha256'))`),
   );
   for (let at = 0; at < live.length; at += FILE_REFERENCE_GROUP)
     statements.push({
-      sql: `UPDATE grids_meta SET value = (SELECT json_group_array(json_set(j.value, '$.eligible',
-        CASE WHEN json_extract(j.value, '$.eligible') AND ${either(live.slice(at, at + FILE_REFERENCE_GROUP))}
-          THEN 0 ELSE json_extract(j.value, '$.eligible') END)) FROM json_each(grids_meta.value) j)
+      sql: `UPDATE grids_meta SET value = (SELECT json_group_array(json_set(grids_page.value, '$.eligible',
+        CASE WHEN json_extract(grids_page.value, '$.eligible') AND ${either(live.slice(at, at + FILE_REFERENCE_GROUP))}
+          THEN 0 ELSE json_extract(grids_page.value, '$.eligible') END)) FROM json_each(grids_meta.value) grids_page)
         WHERE key = 'file_collection'`,
     });
   statements.push(
     fileMaintenancePlan(
-      `SELECT json_extract(j.value, '$.sha256') AS sha256, json_extract(j.value, '$.sort_key') AS sort_key,
-        json_extract(j.value, '$.bytes') AS bytes, json_extract(j.value, '$.eligible') AS eligible
-        FROM grids_meta m, json_each(m.value) j WHERE m.key = 'file_collection'`,
+      `SELECT json_extract(grids_page.value, '$.sha256') AS sha256, json_extract(grids_page.value, '$.sort_key') AS sort_key,
+        json_extract(grids_page.value, '$.bytes') AS bytes, json_extract(grids_page.value, '$.eligible') AS eligible
+        FROM grids_meta m, json_each(m.value) grids_page WHERE m.key = 'file_collection'`,
       "SELECT * FROM page WHERE eligible",
       [],
       input.maxBytes,
