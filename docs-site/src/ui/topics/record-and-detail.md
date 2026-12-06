@@ -119,7 +119,7 @@ The way of a thing in a few steps: done, the one running now, and those still to
 
 ### Digest
 
-The newest few on a first page, without lines: date, number with state, and one sentence. An entry uses two type styles: the number in 600, everything else in the row's 13 px regular; the date is quiet by colour, the state by its toned sign and word.
+The newest few on a first page, without lines: date, number with state, and one sentence. An entry uses two type styles: the number and a word stressed in the sentence in 600, the date, the state and the rest of the sentence in the row's 13 px regular; the date is quiet by colour, the state by its toned sign and word.
 
 <Props of="Digest DigestEntry" />
 

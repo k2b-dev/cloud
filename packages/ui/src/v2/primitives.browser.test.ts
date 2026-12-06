@@ -36,12 +36,24 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (name: keyof typeof fixtures, { width = 1440, scale = 1 } = {}): Promise<Page> => {
+const dist = resolve(import.meta.dir, "../../dist");
+// `fonts`: the page loads the shipped Onest from dist, for a measure that depends on the width of words
+const open = async (name: keyof typeof fixtures, { width = 1440, scale = 1, fonts = false } = {}): Promise<Page> => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: scale });
-  await page.setContent(
-    `<!doctype html><html lang="de"><head><style>${css}</style><style>${testCss}</style></head>` +
-      `<body class="k2-ui"><div class="frame">${markup[name]}</div></body></html>`,
-  );
+  const html =
+    `<!doctype html><html lang="de"><head><meta charset="utf-8">${fonts ? '<link rel="stylesheet" href="/onest.css">' : ""}` +
+    `<style>${css}</style><style>${testCss}</style></head>` +
+    `<body class="k2-ui"><div class="frame">${markup[name]}</div></body></html>`;
+  if (fonts) {
+    await page.route("http://primitives.test/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      return path === "/" ? route.fulfill({ contentType: "text/html", body: html }) : route.fulfill({ path: resolve(dist, `.${path}`) });
+    });
+    await page.goto("http://primitives.test/");
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+  } else await page.setContent(html);
   await settled(page);
   return page;
 };
@@ -1046,8 +1058,10 @@ describe("v2 digest entries", () => {
     test(
       `${form}: a dated entry uses two type styles, its first line on one baseline`,
       async () => {
-        const page = await open("structure", { width: form === "phone" ? 390 : 1440 });
+        // the date's column holds the widest short date ("22. Sept.") in the shipped font
+        const page = await open("structure", { width: form === "phone" ? 390 : 1440, fonts: true });
         try {
+          expect(await page.evaluate(() => document.fonts.check("600 13px Onest") && document.fonts.check("400 13px Onest"))).toBe(true);
           if (form === "narrow") await narrowColumn(page, '.k2-pane[aria-label="Überblick"]', 400);
           const entries = await page.$$eval('[data-k2-part="Digest.Entry"][data-digest]', (rows) =>
             rows.map((row) => {
@@ -1080,9 +1094,13 @@ describe("v2 digest entries", () => {
                 stateTone: tone.getAttribute("data-tone"),
                 stateColour: getComputedStyle(tone).color,
                 stateWord: row.querySelector(".k2-digest-state")!.textContent,
+                // the date stands whole on one line of its column: not cut, not wrapped at its space
                 dateFits: (() => {
                   const date = row.querySelector<HTMLElement>(".k2-digest-date")!;
-                  return date.scrollWidth <= date.clientWidth;
+                  const range = document.createRange();
+                  range.selectNodeContents(date);
+                  const lines = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+                  return date.scrollWidth <= date.clientWidth && lines === 1;
                 })(),
               };
             }),

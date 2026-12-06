@@ -257,66 +257,83 @@ for (const theme of ["light", "dark"])
     }
   });
 
-for (const width of [1440, 390])
-  for (const theme of ["light", "dark"])
-    test(`${width} px, ${theme}: in one column money in and out end their figures on one edge, and their boxes on the column's`, async () => {
-      const page = await open(theme, true, "ledger", "en", width);
-      try {
-        const found = await page.evaluate(() => {
-          // The end of the last visible glyph run of an element: its text, not its box (a badge pads its words).
-          const textEnd = (element: Element) => {
-            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-            let last: Text | undefined;
-            while (walker.nextNode()) {
-              const node = walker.currentNode as Text;
-              if (node.textContent?.trim() && !node.parentElement?.closest(".ti")) last = node;
-            }
-            if (!last) throw new Error("no text in amount");
-            const range = document.createRange();
-            range.selectNodeContents(last);
-            return range.getBoundingClientRect().right;
-          };
-          // the rows hold money in (a badge), money out (a mark) and a plain number, in this order
-          const amount = (holder: Element, row: Element) => {
-            const chip = holder.querySelector(".k2-chip[data-kind=amount]");
-            const figures = textEnd(holder);
-            return { figures, box: chip ? chip.getBoundingClientRect().right : figures, row: row.getBoundingClientRect().height };
-          };
-          const tables = [...document.querySelectorAll<HTMLTableElement>(".k2-table")].map((table) => {
-            const column = [...table.querySelectorAll("thead th")].findIndex((th) => th.textContent?.includes("Amount"));
-            return {
-              head: textEnd(table.querySelectorAll("thead th")[column]!),
-              amounts: [...table.querySelectorAll("tbody tr")].map((row) => amount(row.children[column]!, row)),
-            };
-          });
-          const lists = [...document.querySelectorAll(".k2-list")].map((list) => ({
-            amounts: [...list.querySelectorAll(":scope > .k2-row")].map((row) =>
-              amount(row.querySelector(".k2-row-end, .k2-row-time")!, row),
-            ),
-          }));
-          const cut = [...document.querySelectorAll<HTMLElement>(".k2-chip[data-kind=amount] > .k2-chip-text")]
-            .filter((text) => text.scrollWidth > text.clientWidth)
-            .map((text) => text.textContent);
-          return { tables, lists, cut };
+for (const [width, theme, dir] of [
+  [1440, "light", "ltr"],
+  [1440, "dark", "ltr"],
+  [390, "light", "ltr"],
+  [390, "dark", "ltr"],
+  [1440, "light", "rtl"],
+  [390, "light", "rtl"],
+] as const)
+  test(`${width} px, ${theme}, ${dir}: in one column money in and out end their figures on one edge, and their boxes on the column's`, async () => {
+    const page = await open(theme, true, "ledger", "en", width);
+    try {
+      if (dir === "rtl") {
+        await page.evaluate(() => {
+          document.documentElement.dir = "rtl";
         });
-        const detail = JSON.stringify(found);
-        expect(found.cut, detail).toEqual([]);
-        expect(found.tables.length, detail).toBe(width >= 1024 ? 2 : 1);
-        expect(found.lists.length, detail).toBe(2);
-        for (const group of [...found.tables, ...found.lists]) {
-          const [money, paid, plain] = group.amounts;
-          // the figures of both directions end on one edge (the approved direction language: the mark keeps the badge's box)
-          expect(Math.abs(money!.figures - paid!.figures), detail).toBeLessThanOrEqual(1);
-          // their boxes end on the column's edge, where a plain number and the column's title end
-          expect(Math.abs(money!.box - plain!.box), detail).toBeLessThanOrEqual(1);
-          expect(Math.abs(paid!.box - plain!.box), detail).toBeLessThanOrEqual(1);
-          if ("head" in group) {
-            expect(Math.abs(plain!.box - group.head), detail).toBeLessThanOrEqual(1);
-            // a badge, a mark and a plain number keep one row height
-            expect(new Set(group.amounts.map((entry) => entry.row)).size, detail).toBe(1);
-          }
-        }
-      } finally {
-        await page.close();
+        await settled(page);
       }
-    });
+      const found = await page.evaluate(() => {
+        // the end side as one growing number: right in LTR, left (negated) in RTL
+        const rtl = getComputedStyle(document.body).direction === "rtl";
+        const end = (box: DOMRect) => (rtl ? -box.left : box.right);
+        // The end of the last visible glyph run of an element: its text, not its box (a badge pads its words).
+        const textEnd = (element: Element) => {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          let last: Text | undefined;
+          while (walker.nextNode()) {
+            const node = walker.currentNode as Text;
+            if (node.textContent?.trim() && !node.parentElement?.closest(".ti")) last = node;
+          }
+          if (!last) throw new Error("no text in amount");
+          const range = document.createRange();
+          range.selectNodeContents(last);
+          return end(range.getBoundingClientRect());
+        };
+        // the rows hold money in (a badge), money out (a mark) and a plain number, in this order
+        const amount = (holder: Element, row: Element) => {
+          const chip = holder.querySelector(".k2-chip[data-kind=amount]");
+          const figures = textEnd(holder);
+          return { figures, box: chip ? end(chip.getBoundingClientRect()) : figures, row: row.getBoundingClientRect().height };
+        };
+        const tables = [...document.querySelectorAll<HTMLTableElement>(".k2-table")].map((table) => {
+          const column = [...table.querySelectorAll("thead th")].findIndex((th) => th.textContent?.includes("Amount"));
+          return {
+            head: textEnd(table.querySelectorAll("thead th")[column]!),
+            amounts: [...table.querySelectorAll("tbody tr")].map((row) => amount(row.children[column]!, row)),
+          };
+        });
+        const lists = [...document.querySelectorAll(".k2-list")].map((list) => ({
+          head: undefined,
+          amounts: [...list.querySelectorAll(":scope > .k2-row")].map((row) =>
+            amount(row.querySelector(".k2-row-end, .k2-row-time")!, row),
+          ),
+        }));
+        const cut = [...document.querySelectorAll<HTMLElement>(".k2-chip[data-kind=amount] > .k2-chip-text")]
+          .filter((text) => text.scrollWidth > text.clientWidth)
+          .map((text) => text.textContent);
+        return { tables, lists, cut };
+      });
+      const detail = JSON.stringify(found);
+      expect(found.cut, detail).toEqual([]);
+      expect(found.tables.length, detail).toBe(width >= 1024 ? 2 : 1);
+      expect(found.lists.length, detail).toBe(2);
+      // RTL: only rows; a table does not mirror yet (#5855)
+      for (const group of dir === "rtl" ? found.lists : [...found.tables, ...found.lists]) {
+        const [money, paid, plain] = group.amounts;
+        // the figures of both directions end on one edge (the approved direction language: the mark keeps the badge's box)
+        expect(Math.abs(money!.figures - paid!.figures), detail).toBeLessThanOrEqual(1);
+        // their boxes end on the column's edge, where a plain number and the column's title end
+        expect(Math.abs(money!.box - plain!.box), detail).toBeLessThanOrEqual(1);
+        expect(Math.abs(paid!.box - plain!.box), detail).toBeLessThanOrEqual(1);
+        if (group.head !== undefined) {
+          expect(Math.abs(plain!.box - group.head), detail).toBeLessThanOrEqual(1);
+          // a badge, a mark and a plain number keep one row height
+          expect(new Set(group.amounts.map((entry) => entry.row)).size, detail).toBe(1);
+        }
+      }
+    } finally {
+      await page.close();
+    }
+  });
