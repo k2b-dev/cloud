@@ -125,7 +125,7 @@ export default function QuickCreate(props: {
               label: candidate.name,
               icon: templateIcon(candidate).replace(/^ti\s+ti-/, ""),
               meta: templateHint(candidate, t, locale()) || undefined,
-              onClick: () => chooseTemplate(candidate),
+              onClick: () => void chooseTemplate(candidate),
             })),
           },
         ]

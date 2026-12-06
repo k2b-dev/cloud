@@ -113,6 +113,7 @@ export const basesMessages = i18n.define({
       deleteDetail:
         "The base goes to the trash. An administrator can restore it or permanently delete it after checking holds and retention.",
       delete: "Delete",
+      deleting: "Moving to trash…",
       deleteFailed: "The base could not be deleted.",
       whoHasAccess: "Who has access",
       accessSummary: "Everyone listed sees every table of the base. Changes apply when you save them.",
@@ -284,6 +285,7 @@ export const basesMessages = i18n.define({
       deleteDetail:
         "Die Base kommt in den Papierkorb. Ein Administrator kann sie wiederherstellen oder nach Prüfung von Aufbewahrung und Sperren endgültig löschen.",
       delete: "Löschen",
+      deleting: "Wird verschoben…",
       deleteFailed: "Die Base ließ sich nicht löschen.",
       whoHasAccess: "Wer Zugriff hat",
       accessSummary: "Alle hier sehen jede Tabelle der Base. Änderungen gelten, sobald du sie speicherst.",

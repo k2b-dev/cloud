@@ -1,4 +1,5 @@
 import { openPanel } from "@k2b/cloud/browser/panel";
+import { mutation } from "@k2b/stdlib/solid";
 import { Canvas, Dialog, type MenuEntry, Pane, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
@@ -75,20 +76,25 @@ export default function BaseHome(props: BaseHomeProps) {
   ];
   const toast = useToast();
   // the base to the trash, as its settings do it; an administrator can restore it from there
-  const remove = async () => {
-    const yes = await Dialog.confirm({
-      title: t().deleteQuestion({ base: base().name }),
-      description: t().deleteDetail,
-      confirm: t().delete,
-    });
-    if (!yes) return;
-    try {
+  const remove = mutation.create({
+    onBefore: async (_intent: void, { cancel }) => {
+      if (
+        !(await Dialog.confirm({
+          title: t().deleteQuestion({ base: base().name }),
+          description: t().deleteDetail,
+          confirm: t().delete,
+        }))
+      )
+        return cancel();
+    },
+    mutation: async () => {
       await basesApi.remove(base().id, { failed: t().deleteFailed, needsManage: t().needsManage });
+    },
+    onSuccess: () => {
       location.assign(GRIDS_V2_BASE);
-    } catch (failure) {
-      toast(failure instanceof Error ? failure.message : t().deleteFailed, { status: "bad" });
-    }
-  };
+    },
+    onError: (failure) => toast(failure.message, { status: "bad" }),
+  });
   // the base's "…": in its head on a wide screen, beside the search of the shell's bar on the phone; its trash stands
   // at the foot of the navigation
   const baseMenu = () => ({
@@ -102,10 +108,8 @@ export default function BaseHome(props: BaseHomeProps) {
               label: t().toTrash,
               icon: "trash",
               danger: true,
-              // The confirmation owns the interaction; do not keep its launching menu pending until it answers.
-              onClick: () => {
-                void remove();
-              },
+              disabled: remove.status() === "pending" || remove.loading(),
+              onClick: () => void remove.mutate(),
             },
           ]
         : []),
@@ -146,6 +150,7 @@ export default function BaseHome(props: BaseHomeProps) {
             timeZone={props.timeZone}
             create={creates() ? create() : undefined}
             menu={baseMenu()}
+            removing={remove.loading()}
             onFirstTable={() => setCreating(true)}
           />
         </Canvas>
