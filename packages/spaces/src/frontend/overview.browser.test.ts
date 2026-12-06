@@ -87,6 +87,8 @@ describe("the Spaces home on v2", () => {
             across: sign.left + sign.width / 2 - (room.left + room.width / 2),
             height: sign.top + sign.height / 2 - (room.top + room.height / 2),
             empties: document.querySelectorAll('.xp-lpane [data-k2-part="Empty"]').length,
+            // the list pane reaches the split's bottom: a pane that shrank to the check would centre it trivially
+            reach: room.bottom - done.closest(".xp-split")!.getBoundingClientRect().bottom,
           };
         });
         expect(found.place).toContain("xp-lpane");
@@ -95,6 +97,7 @@ describe("the Spaces home on v2", () => {
         expect(Math.abs(found.across)).toBeLessThanOrEqual(1);
         expect(Math.abs(found.height)).toBeLessThanOrEqual(1);
         expect(found.empties).toBe(0);
+        expect(Math.abs(found.reach)).toBeLessThanOrEqual(1);
         expect(await layoutProblems(tab)).toEqual([]);
         expect(errors).toEqual([]);
       } finally {

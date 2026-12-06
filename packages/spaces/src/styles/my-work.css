@@ -516,9 +516,13 @@
   .xp-aside {
     display: none;
   }
-  /* the list is the whole page here, so nothing to do takes the page's free height */
+  /* the list is the whole page here, so nothing to do takes the page's free height; no last row needs the reserve
+     under the floating New task */
   .xp-lpane:has(> [data-k2-part="Done"]) {
     flex: 1 0 auto;
+  }
+  .xp-lpane:has(> [data-k2-part="Done"]) > .xp-reserve {
+    display: none;
   }
   .xp-show-p {
     display: revert;
