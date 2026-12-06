@@ -7,6 +7,7 @@ test("retention refusals name the period reload action and retention permission 
     const words = rulesMessages.resolve([locale]).t;
     expect(words.periodChanged).toContain(words.reloadPeriod);
     expect(words.periodChanged).not.toBe(words.changedMeanwhile);
+    expect(words.periodChanged).toContain(locale === "de" ? "Frist oder Tabelle" : "period or table");
     expect(words.periodNeedsManage).toContain(locale === "de" ? "Aufbewahrung" : "retention");
     expect(words.periodNeedsManage).not.toBe(words.needsManage);
   }

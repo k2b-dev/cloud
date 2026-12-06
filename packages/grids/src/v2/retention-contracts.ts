@@ -30,6 +30,8 @@ export const TableRetentionSchema = z.object({
   tableId: z.string().uuid(),
   schemaVersion: z.number().int().nonnegative(),
   policy: RetentionPolicySchema.nullable(),
+  /** Current caller has Manage; a display hint, rechecked on every write. */
+  editable: z.boolean(),
 });
 export type TableRetention = z.infer<typeof TableRetentionSchema>;
 

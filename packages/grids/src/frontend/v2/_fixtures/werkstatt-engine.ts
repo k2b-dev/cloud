@@ -279,7 +279,12 @@ export async function rulesProps(engine: GridsBase, path: string) {
     config,
     rules: t.rules,
     nextNumber: t.rules.finalise ? await engine.nextNumber(t.name) : null,
-    retention: { tableId: await activeTableIdentity(engine.store, t.name), schemaVersion: engine.schema.version, policy: null },
+    retention: {
+      tableId: await activeTableIdentity(engine.store, t.name),
+      schemaVersion: engine.schema.version,
+      policy: null,
+      editable: true,
+    },
     editable: true,
   };
 }

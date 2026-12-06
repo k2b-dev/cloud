@@ -27,6 +27,7 @@ test("uniqueness and overlap rules render as sections of sentences in the first 
               tableId: "00000000-0000-4000-8000-000000000001",
               schemaVersion: TABLE_CONFIGS.rechnungen!.schemaVersion,
               policy: null,
+              editable: true,
             },
             editable: true,
             rules: {

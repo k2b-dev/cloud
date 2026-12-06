@@ -1,0 +1,6 @@
+### Reload permissions together with a refused retention period
+
+- **What happened:** Reloading after a permission refusal could enable the period selector with obsolete Manage permission. Invalid, missing-table and unavailable-identity refusals kept the attempted value as though the save might have committed.
+- **Root cause:** The reload returned the policy without permission, and the client classified only 403 and 409 as definite refusals. Treating every 503 as a refusal also misread gateway failures that can follow a committed save: only a 503 from Grids with code `UNAVAILABLE` promises no write.
+- **Error class:** A recovery read refreshes data but retains obsolete authorization hints; definite refusals are treated as unknown write outcomes.
+- **Guard:** `retention.integration.test.ts` checks Manage loss and the unchanged three-statement read budget. `retention.browser.test.ts` checks definite refusals (400/403/404/409 and 503 from Grids), a disabled selector after reloading lost Manage permission, and committed saves followed by a lost answer or gateway 503. `retention-api.test.ts` distinguishes Grids' `UNAVAILABLE` from gateway, bare and unreadable 503 responses and keeps 502/504 unknown; it also checks neutral retryable access conflicts. `rules-api.test.ts` checks both conflict messages name the period and table.
