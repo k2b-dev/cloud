@@ -633,3 +633,110 @@ test("Code stream call snapshots cannot exceed the existing capability request b
     send.mockRestore();
   }
 });
+
+test.each(["write", "status", "abort"])("legacy target-bound stream %s works without a resource header", async (verb) => {
+  const seen: CapabilityExecutionContext[] = [];
+  const scoped = compileCapabilities(
+    "independent-provider",
+    defineCapabilities({
+      protocolVersion: 2,
+      types: { archive: { title: "Archive", description: "One archive." } },
+      actions: {
+        "archive.import": {
+          ...definition.actions["archive.import"],
+          target: "archive",
+          refs: { related: "archive" },
+          stream: {
+            ...definition.actions["archive.import"].stream,
+            write: async (_ref, body, current) => {
+              seen.push(current);
+              await new Response(body).arrayBuffer();
+              return { data: { id: "legacy" } };
+            },
+            status: async (_ref, current) => {
+              seen.push(current);
+              return { state: "open" as const };
+            },
+            abort: async (_ref, current) => {
+              seen.push(current);
+            },
+          },
+        },
+      },
+    }),
+  );
+  const stream = { id: "legacy-reservation", direction: "write", mediaType: "application/zip", size: 1, expiresAt: expiresAt() };
+  const response = await invokeCapabilityStream({
+    compiled: scoped,
+    kind: "actions",
+    localId: "archive.import",
+    verb,
+    request: new Request("http://provider/", {
+      method: "POST",
+      headers: { "x-cloud-stream-offer": Buffer.from(JSON.stringify(stream)).toString("base64url") },
+      body: verb === "write" ? new Uint8Array(1) : undefined,
+    }),
+    context,
+  });
+  expect(response.status).toBe(200);
+  expect(seen).toHaveLength(verb === "abort" ? 2 : 1);
+  for (const current of seen) {
+    expect(current.target).toBeUndefined();
+    expect(current.refs).toBeUndefined();
+  }
+});
+
+test.each(["provider", "run"])("expired %s stream refuses before looking up an evicted call snapshot", async (expired) => {
+  const send = spyOn(redis, "send").mockResolvedValue("OK");
+  try {
+    const ref = await sealCapabilityStream(
+      {
+        id: "generated",
+        direction: "read",
+        mediaType: "text/plain",
+        size: 1,
+        expiresAt: expired === "provider" ? new Date(0).toISOString() : expiresAt(),
+      },
+      {
+        appId: "core",
+        kind: "queries",
+        capabilityId: "file.text",
+        schemaHash: "hash",
+        requestId: "expiry-before-cache",
+        continuation: "run",
+        code: {
+          binding: "run",
+          call: { capability: "core.file.text", input: {}, target: null, refs: {} },
+          expiresAt: expired === "run" ? Date.now() - 1 : Date.now() + 30_000,
+        },
+      },
+    );
+    send.mockClear();
+    send.mockResolvedValue(null);
+    const response = await dispatchCapabilityStream(request(ref), null, "read");
+    expect(response.status).toBe(410);
+    expect(await response.json()).toMatchObject({ code: "STREAM_EXPIRED" });
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    send.mockRestore();
+  }
+});
+
+test("oversized ordinary stream references fail clearly while sealing", async () => {
+  const resource = { type: "independent-provider.archive", id: "x".repeat(512) };
+  await expect(
+    sealCapabilityStream(
+      { id: "x".repeat(2048), direction: "write", mediaType: "application/zip", size: 1, expiresAt: expiresAt() },
+      {
+        appId: entry.appId,
+        kind: "actions",
+        capabilityId: "archive.import",
+        schemaHash: "hash",
+        authority,
+        requestId: "reference-limit",
+        target: resource,
+        refs: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`ref${i}`, resource])),
+      },
+    ),
+  ).rejects.toMatchObject({ code: "STREAM_REFERENCE_TOO_LARGE" });
+});

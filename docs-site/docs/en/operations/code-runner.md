@@ -790,13 +790,21 @@ Core keeps Code stream call inputs encrypted in Valkey until the run deadline.
 Upload reservations can be retried after a run ends; their call snapshots last
 until the provider reservation expires, for at most 24 hours. FileRefs carry a
 bounded reference instead of the generating call input. This allows invoice
-XML and other valid large call inputs without exceeding the FileRef size limit. A missing or
-expired snapshot refuses the transfer with `code_file_unavailable` (503) before
-bytes move. Prepare a fresh file in a new attempt; reauthorisation is never
-skipped. Snapshot inputs cannot exceed the existing 256 KiB capability call
+XML and other valid large call inputs without exceeding the FileRef size limit.
+A missing live snapshot refuses the transfer with `code_file_unavailable` (503)
+before bytes move. Expired grants return `STREAM_EXPIRED` (410) before Core
+looks up their snapshots. Prepare a fresh file in a new attempt; reauthorisation
+is never skipped. Snapshot inputs cannot exceed the existing 256 KiB capability call
 budget. Previously issued inline Code references remain readable until their
 existing deadlines, including upload reservations that can live for 24 hours.
 Existing run deadlines, one-use redemption and target grants still apply.
-Deploy updated Core and resource stream providers together to preserve the
-original resource context during transfers. No new operator setting or
-migration is required.
+Providers accept retained references and older Core versions without resource
+coordinates, preserving their previous handler context. Each handler still
+resolves and authorises its reservation. New transfers carry the original
+resource coordinates when both sides support them.
+
+If Core cannot cache a prepared stream, it returns a retry-safe 503 and releases
+the platform idempotency claim. A fresh FileRef can retry the same business key;
+the provider reconciles the existing upload reservation. Core rejects an opaque
+reference that exceeds 8192 characters during preparation with
+`STREAM_REFERENCE_TOO_LARGE` (400). No new setting or migration is required.

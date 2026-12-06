@@ -118,7 +118,13 @@ import * as settings from "../services/settings";
 import { resolveAppPresentation } from "../shared/app-presentation";
 import { capabilityMessages } from "../shared/capability-messages";
 import { authenticateSignedAppRequest } from "./authenticate-app-request";
-import { dispatchCapabilityStream, inspectCodeStream, rebindCodeWriteStream, sealCapabilityStream } from "./capability-streams";
+import {
+  CapabilityStreamReferenceLimitError,
+  dispatchCapabilityStream,
+  inspectCodeStream,
+  rebindCodeWriteStream,
+  sealCapabilityStream,
+} from "./capability-streams";
 import { acceptLegacyPresentation, LEGACY_PRESENTATION_REMOVED_IN } from "./legacy-presentation";
 
 // Approved reader-check budget, shared across targets for each calling application.
@@ -891,7 +897,10 @@ const runCapabilityDispatch = async (
             expiresAt: params.deadline,
           });
           return { body: body.data, status: claim.status, replayed: true };
-        } catch {
+        } catch (error) {
+          if (error instanceof CodeBridgeRefusal) return errorResponse(error.code, messages.cloudUnavailable, 503, { retrySafe: true });
+          if (error instanceof CapabilityStreamReferenceLimitError)
+            return errorResponse(error.code, error.message, 400, { retrySafe: true });
           return errorResponse("STREAM_EXPIRED", "Upload reservation unavailable; inspect the provider receipt", 410);
         }
       }
@@ -1181,8 +1190,14 @@ const runCapabilityDispatch = async (
         });
       body.stream = params.kind === "queries" ? await deadline.wait(seal) : await seal();
       if (Buffer.byteLength(JSON.stringify(body)) > CAPABILITY_MAX_RESULT_BYTES) throw new Error("Stream result too large");
-    } catch {
+    } catch (error) {
       if (params.kind === "queries") deadline.check();
+      // The provider prepared an idempotent reservation; no transfer has begun.
+      // Releasing this claim lets its own idempotency reconcile the retry.
+      if (error instanceof CodeBridgeRefusal)
+        return settle(errorResponse(error.code, messages.cloudUnavailable, 503, { retrySafe: true }), "nothing_happened");
+      if (error instanceof CapabilityStreamReferenceLimitError)
+        return settle(errorResponse(error.code, error.message, 400, { retrySafe: true }), "nothing_happened");
       return settle(errorResponse("INVALID_APP_RESPONSE", "Invalid stream offer", 502), "uncertain");
     }
   }

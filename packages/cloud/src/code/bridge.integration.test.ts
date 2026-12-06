@@ -2939,6 +2939,48 @@ suiteFor(
       (await dispatchCapabilityStream(new Request("http://core.test", { headers: { "x-cloud-stream-id": file.id } }), null, "read")).status,
     ).toBe(403);
   }, 30_000);
+  test.each(["initial", "replay"])(
+    "stream snapshot SET failure on %s is retry-safe with the same business key",
+    async (phase) => {
+      const fixture = await fileFixture();
+      const first = await fixture.read();
+      const businessKey = "snapshot-set-retry";
+      if (phase === "replay") {
+        expect(await (await fixture.write(first.data, undefined, businessKey)).json()).toMatchObject({ ok: true });
+      }
+      const source = phase === "replay" ? await fixture.read() : first;
+      const originalSend = redis.send.bind(redis);
+      let failed = false;
+      const send = spyOn(redis, "send").mockImplementation(async (command, args) => {
+        if (!failed && command === "SET" && args[0]?.startsWith("capability-stream:code-call:v1:")) {
+          failed = true;
+          throw new Error("Unavailable test cache");
+        }
+        return originalSend(command, args);
+      });
+      try {
+        expect(await (await fixture.write(source.data, undefined, businessKey)).json()).toMatchObject({
+          ok: false,
+          error: { code: "code_file_unavailable", status: 503 },
+        });
+        expect(failed).toBe(true);
+        if (phase === "initial") {
+          expect(
+            await sql`SELECT state FROM capabilities.idempotency_claims
+            WHERE capability='imports.import'
+              AND principal=(SELECT 'service_account:' || service_account_id FROM code.codes WHERE id=${claims.codeId})`,
+          ).toHaveLength(0);
+          expect(fixture.targetBytes()).toBe(0);
+        }
+      } finally {
+        send.mockRestore();
+      }
+      const fresh = await fixture.read();
+      expect(await (await fixture.write(fresh.data, undefined, businessKey)).json()).toEqual({ ok: true, data: { imported: true } });
+      expect(fixture.writes()).toBe(1);
+    },
+    30_000,
+  );
   test("cached FileRefs refuse lost snapshots before any bytes move", async () => {
     const fixture = await fileFixture();
     const opened = await fixture.read();

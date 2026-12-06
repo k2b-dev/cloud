@@ -60,8 +60,17 @@ const CodeCallSnapshot = z.object({
   call: NormalizedCapabilityCallSchema,
 });
 const codeCallKey = (redemptionId: string) => `capability-stream:code-call:v1:${redemptionId}`;
-async function openGrant(id: string) {
+class CapabilityStreamExpiredError extends Error {}
+export class CapabilityStreamReferenceLimitError extends Error {
+  readonly code = "STREAM_REFERENCE_TOO_LARGE";
+}
+async function openGrant(id: string, options: { allowExpiredCode?: boolean } = {}) {
   const grant = Grant.parse(await decryptSecret(id));
+  if (
+    Date.parse(grant.stream.expiresAt) <= Date.now() ||
+    (!options.allowExpiredCode && grant.codeExpiresAt !== undefined && grant.codeExpiresAt <= Date.now())
+  )
+    throw new CapabilityStreamExpiredError("Stream expired");
   if (grant.redemptionId && !grant.codeCall) {
     const encoded = await redis.send("GET", [codeCallKey(grant.redemptionId)]).catch(() => {
       throw new CodeBridgeRefusal("code_file_unavailable");
@@ -106,6 +115,8 @@ export async function sealCapabilityStream(
     ...(params.code ? { redemptionId: randomUUID() } : {}),
     stream,
   });
+  const id = await encryptSecret(grant);
+  if (id.length > 8192) throw new CapabilityStreamReferenceLimitError("Stream reference exceeds its 8192-character limit");
   if (params.code && grant.redemptionId) {
     if (Buffer.byteLength(JSON.stringify(params.code.call)) > CAPABILITY_MAX_REQUEST_BYTES) throw new CodeBridgeRefusal("code_input_limit");
     // Call input can fill the JSON budget. Keep it out of the bounded FileRef,
@@ -123,12 +134,15 @@ export async function sealCapabilityStream(
         call: params.code.call,
       }),
     );
-    await redis.send("SET", [codeCallKey(grant.redemptionId), snapshot, "PX", String(ttl)]);
+    await redis.send("SET", [codeCallKey(grant.redemptionId), snapshot, "PX", String(ttl)]).catch((error) => {
+      if (error instanceof CodeBridgeRefusal) throw error;
+      throw new CodeBridgeRefusal("code_file_unavailable");
+    });
   }
   return CapabilityStreamSchema.parse({
     ...stream,
     expiresAt: params.code ? new Date(Math.min(Date.parse(stream.expiresAt), params.code.expiresAt)).toISOString() : stream.expiresAt,
-    id: await encryptSecret(grant),
+    id,
   });
 }
 const denied = (status = 403, code = "STREAM_DENIED") =>
@@ -156,7 +170,7 @@ export async function rebindCodeWriteStream(
   stream: CapabilityStream,
   code: NonNullable<Parameters<typeof sealCapabilityStream>[1]["code"]>,
 ) {
-  const grant = await openGrant(stream.id);
+  const grant = await openGrant(stream.id, { allowExpiredCode: true });
   const previous = grant.continuation ? JSON.parse(grant.continuation) : null;
   const current: unknown = JSON.parse(code.binding);
   if (
@@ -202,6 +216,7 @@ export async function dispatchCapabilityStream(
   try {
     grant = await openGrant(id);
   } catch (error) {
+    if (error instanceof CapabilityStreamExpiredError) return denied(410, "STREAM_EXPIRED");
     if (error instanceof CodeBridgeRefusal) return denied(error.errorStatus, error.code);
     return denied();
   }
@@ -214,8 +229,6 @@ export async function dispatchCapabilityStream(
   }
   if (grant.continuation !== (dependencies.continuation ?? null)) return denied();
   if (dependencies.allow && !(await dependencies.allow(grant))) return denied();
-  if (Date.parse(grant.stream.expiresAt) <= Date.now() || (grant.codeExpiresAt !== undefined && grant.codeExpiresAt <= Date.now()))
-    return denied(410, "STREAM_EXPIRED");
   if ((verb === "read") !== (grant.stream.direction === "read")) return denied();
   if (authority && !hasOAuthScope(authority, grant.kind === "actions" ? "write" : "read", "admin")) return denied();
   const startedAt = new Date();
