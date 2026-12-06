@@ -18,10 +18,38 @@ runner pool. User source never runs in the CLI or Core process.
 ## Create and inspect a local project
 
 ```sh
+cld code init grids/werkstatt
+cld code init 'mail/Customer service' --title 'Mailbox automations'
 cld code init --title 'Invoices' --owner-type example.box --owner-id box_1234 --out ./code
 cld code sdk pull ./code/example/box_1234
 cld code check ./code/example/box_1234
 ```
+
+Use `cld code init <app>/<owner>` when the application supports short owner
+references. Grids accepts a base ID or its exact name; Mail accepts a mailbox's
+short ID, UUID or exact name. An authorized exact ID match takes precedence
+over a matching name. UUIDs accept either letter case; both apps compare names
+without regard to case. Quote the
+whole reference when it contains spaces. These are resource owners;
+`--app <id>` still selects an application owner.
+
+The lookup includes only resources you currently manage. A missing match
+fails; an ambiguous match lists authorized candidates with their types and
+IDs. Retry with `--owner-type` and `--owner-id` to select one explicitly.
+An incomplete answer never counts as a unique match. Applications without
+lookup support require those explicit flags.
+
+For a short reference, `--title` defaults to “Code of <owner title>” in the CLI
+language, limited to 200 characters. Other forms still require `--title`.
+Do not combine a short reference with owner flags. Resolution creates nothing;
+the CLI checks the resolved resource's local folder before creating Code,
+and creation checks current owner administration again.
+
+The read-only `POST /api/code/authoring/ownerResolve` accepts
+`{ appId, reference }` and returns `{ version: 1, owner, title }` for a unique
+resource. It uses the authenticated person's authority and read credential
+scope; `POST /api/code/authoring/init` keeps its existing explicit-owner input
+and write requirement.
 
 Resource- and app-owned Code starts with a `code.tsx` page built from SDK
 components. The generated TypeScript configuration uses the SDK’s `jsx` factory;
@@ -53,7 +81,7 @@ Folder names never derive from titles or addresses. Linked filesystem paths
 are refused. Source collection excludes generated `sdk`, `test`, dependencies,
 build output at the project root, and hidden folders. Nested TypeScript
 source directories such as `lib/test/` remain source. The checker accepts
-`.ts` and `.tsx` source files.
+`.ts` and `.tsx` source files and the optional root `README.md` summary.
 
 `sdk pull` refreshes the generated SDK and TypeScript configuration. Code may
 import `@sdk`, its own source files, and the platform's

@@ -11,7 +11,12 @@ import { v2Paths } from "./frontend/v2/paths";
 const manifest = compileCapabilityManifest("grids", gridsCapabilities);
 
 test("a v2 base's Code has its page Automationen in the manifest, where Core links it", () => {
-  expect(manifest.code).toEqual({ owners: ["v2_base"], ownerRead: "code.owner.read", pages: { v2_base: v2Paths.automations("{id}") } });
+  expect(manifest.code).toEqual({
+    owners: ["v2_base"],
+    ownerRead: "code.owner.read",
+    ownerLookup: "code.owner.lookup",
+    pages: { v2_base: v2Paths.automations("{id}") },
+  });
   expect(v2Paths.automations("{id}")).toBe("/app/grids/v2/{id}/-/automationen");
 });
 

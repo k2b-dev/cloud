@@ -7,6 +7,7 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
   },
   // What a finished Query did, named in the chat's step list; each German translation gives its own `doneTitle`.
   doneTitles: {
+    "code.owner.lookup": "Looked up a managed Code owner",
     "code.owner.read": "Read managed Code owners",
     "mailbox.browse": "Chose a mailbox",
     search: "Searched mail",
@@ -117,6 +118,13 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        "code.owner.lookup": {
+          title: "Verwalteten Code-Ort finden",
+          doneTitle: "Verwalteten Code-Ort gesucht",
+          description:
+            "Ein Postfach anhand seiner genauen ID oder seines genauen Namens ohne Beachtung der Groß- und Kleinschreibung mit Verwaltungsrecht finden.",
+          input: { reference: "Genaue Postfach-ID oder genauer Postfachname." },
+        },
         "code.owner.read": {
           title: "Verwaltete Code-Orte lesen",
           doneTitle: "Verwaltete Code-Orte gelesen",

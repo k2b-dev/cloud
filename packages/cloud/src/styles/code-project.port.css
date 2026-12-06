@@ -850,6 +850,11 @@ a.cp-sbtn {
 .cp-ib:hover {
   background: var(--k2-n100);
 }
+/* a toggle that is on, such as the files' comparison with the version that is on */
+.cp-ib[aria-pressed="true"] {
+  background: var(--k2-n100);
+  color: var(--k2-pressed);
+}
 .cp-cmd {
   display: flex;
   align-items: center;
@@ -992,6 +997,16 @@ a.cp-sbtn {
   font-size: 12.5px;
   color: var(--k2-n950);
 }
+.cp-ta {
+  table-layout: fixed;
+}
+.cp-ta .cp-w {
+  width: 40%;
+}
+.cp-ta td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .cp-rowact {
   display: inline-flex;
   gap: 4px;
@@ -1088,6 +1103,9 @@ a.cp-sbtn {
   }
   .cp-tb td {
     white-space: normal;
+  }
+  .cp-ta .cp-w {
+    width: 70%;
   }
   .cp-og {
     display: none;
@@ -1450,8 +1468,8 @@ a.cp-rrow:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 16px 8px 20px;
-  border-bottom: 1px solid var(--k2-line);
+  /* no line toward the code it controls (they belong together); the line's pixel stays as padding, so nothing moves */
+  padding: 8px 16px 9px 20px;
   min-height: 48px;
   flex: none;
 }
@@ -1467,6 +1485,8 @@ a.cp-rrow:hover {
 .cp-fbar .cp-path b {
   color: var(--k2-n950);
   font-weight: 500;
+  /* the global `*` rule would give it the sans face again */
+  font-family: inherit;
 }
 .cp-fileview > .cp-code,
 .cp-fileview > .cp-diff {
@@ -1806,7 +1826,12 @@ a.cp-rrow:hover {
 }
 .cp-new-cli .cp-mono {
   color: var(--k2-n800);
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.cp-new-cli .cp-cli-word {
+  white-space: nowrap;
 }
 /* The copy button stands in the sentence without making its line taller. */
 .cp-new-copy {
@@ -1821,8 +1846,8 @@ a.cp-rrow:hover {
   align-items: center;
   gap: 12px;
   min-height: 52px;
-  padding: 8px 24px;
-  border-bottom: 1px solid var(--k2-line);
+  /* no line toward the list it heads; the line's pixel stays as padding, so nothing moves */
+  padding: 8px 24px 9px;
   flex: none;
 }
 .cp-bar .cp-stmt {
@@ -2023,7 +2048,7 @@ a.cp-rrow:hover {
     padding: 18px 16px;
   }
   .cp-bar {
-    padding: 8px 16px;
+    padding: 8px 16px 9px;
   }
   /* the list on the phone: no head row, only the first column, which then says the state and the last run */
   .cp-clist {
@@ -2073,7 +2098,7 @@ a.cp-rrow:hover {
     display: none;
   }
   .cp-fbar {
-    padding: 8px 16px;
+    padding: 8px 16px 9px;
     flex-wrap: wrap;
   }
   .cp-code > div {

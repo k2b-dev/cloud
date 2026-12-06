@@ -1,3 +1,4 @@
+import type { CodeProjectSource } from "@k2b/cloud/contracts";
 import type { BaseSchema } from "../../engine/model";
 import type { ViewKind } from "../../frontend/v2/views/view-kind";
 import type { V2Display } from "../../frontend/v2/views/view-model";
@@ -23,4 +24,5 @@ export type BaseTemplate = {
   views: { table: string; name: string; kind: ViewKind; config: { query?: string; columns?: string[] } }[];
   examples: TemplateExample[];
   exampleFiles?: { key: string; name: string; type: string; bytes: Uint8Array }[];
+  code?: CodeProjectSource;
 };

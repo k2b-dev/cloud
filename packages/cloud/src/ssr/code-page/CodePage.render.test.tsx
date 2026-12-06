@@ -624,9 +624,9 @@ describe("Code page: personal Code (CODE_P)", () => {
 });
 
 for (const locale of ["de", "en"]) {
-  // The code tab is the one place for source (3p); its field carries its own exemption.
+  // The code tab is the one place for source (3p), also with another version chosen; its field carries its own exemption.
   describe(`${locale}: no state shows source, identifiers or an unqualified status word`, () => {
-    test.each(CODE_PAGE_FIXTURE_STATES.filter((name) => name !== "code"))("%s", (state) => {
+    test.each(CODE_PAGE_FIXTURE_STATES.filter((name) => name !== "code" && name !== "code-version"))("%s", (state) => {
       const visible = renderedText(
         withoutRunLogLifecycle(
           new HTMLRewriter().on("script", { element: (element) => void element.remove() }).transform(html(state, locale)),

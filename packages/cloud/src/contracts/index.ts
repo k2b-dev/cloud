@@ -16,7 +16,9 @@ export * from "./code-internet";
 export * from "./code-overview";
 export * from "./code-owner";
 export { type CodeOwnerAccount, CodeOwnerAccountSchema, codeOwnerAccount } from "./code-owner-account";
+export { codeOwnerLookup } from "./code-owner-lookup";
 export { CODE_LIST_MAX_ITEMS, type CodeOwnerPages, codeOwnerPages } from "./code-owner-pages";
+export * from "./code-owner-project";
 export { codeOwnerRead } from "./code-owner-read";
 export * from "./code-read-model";
 export {
