@@ -147,7 +147,7 @@ const headRow = (page: Page) =>
       const middle = box.top + box.height / 2;
       return middle > tabBox.top && middle < tabBox.bottom;
     };
-    const words = [...bar.querySelectorAll(".k2-bar-start .k2-text, .k2-btn-label, .k2-fbar-results")].filter(
+    const words = [...bar.querySelectorAll(".k2-bar-start .k2-text, .k2-status-lead, .k2-btn-label, .k2-fbar-results")].filter(
       (element) => inRow(element) && seen(element) && !element.closest("[data-k2-folded], [data-k2-wrapped]"),
     );
     const symbols = [
@@ -157,7 +157,12 @@ const headRow = (page: Page) =>
     ].filter((element) => inRow(element) && seen(element));
     return {
       tabBase: round(tabBase),
-      words: words.map((element) => ({ text: element.textContent?.trim(), off: round(baseline(element)! - tabBase) })),
+      words: words.map((element) => ({
+        text: element.textContent?.trim(),
+        off: round(baseline(element)! - tabBase),
+        size: parseFloat(getComputedStyle(element).fontSize),
+        tabSize: parseFloat(getComputedStyle(open).fontSize),
+      })),
       symbols: symbols.map((element) => {
         const box = element.getBoundingClientRect();
         return { what: element.getAttribute("aria-label") ?? element.className, off: round(box.top + box.height / 2 - line) };
@@ -231,34 +236,38 @@ describe.each([1440, 390])("%i px", (width) => {
 
   // Words that stand in the tabs' row where the head has room for one row (on the phone the name and the count fold
   // into rows of their own; whatever stays beside the tabs is measured all the same).
-  const rowWords: Record<"head" | "titled" | "space" | "live", string[]> = {
+  const rowWords: Record<"head" | "titled" | "space" | "live" | "selecting", string[]> = {
     head: ["Posten"],
     titled: ["Werkstatt"],
     space: ["Werkstatt", "Teilen", "Ansicht", "Aufgabe"],
     live: ["Filter", "214 Posten", "Teilen", "Posten"],
+    selecting: ["3 ausgewählt", "Teilen", "Auswahl aufheben", "Teilen", "Posten"],
   };
 
-  test.each(["head", "titled", "space", "live"] as const)("%s: one baseline in the head row with tabs", async (which) => {
+  test.each(["head", "titled", "space", "live", "selecting"] as const)("%s: one baseline in the head row with tabs", async (which) => {
     await withPage(width, which, async (page) => {
       const row = await headRow(page);
       if (width >= textEdge.phoneBelow) expect(row.words.map((word) => word.text)).toEqual(rowWords[which]);
       // a deed's words, the toolbar's words and a name beside the tabs on the tabs' baseline
-      for (const word of row.words) expect({ word: word.text, on: Math.abs(word.off) <= 0.5 }).toEqual({ word: word.text, on: true });
+      // (an offset within half a pixel counts as 0, a wrong one shows in the failure). Words larger than the tabs' (a
+      // selection's count of 14 px beside tabs of 13 px) stand on the middle of the same line: their baseline lies a
+      // third of a pixel lower, which the glyphs round to the next pixel.
+      const off = (value: number, within = 0.5) => (Math.abs(value) <= within ? 0 : value);
+      for (const word of row.words)
+        expect({ word: word.text, off: off(word.off, word.size > word.tabSize ? 1 : 0.5) }).toEqual({ word: word.text, off: 0 });
       // a symbol, a face and a deed with only a symbol on the middle of the tabs' words
-      for (const symbol of row.symbols)
-        expect({ symbol: symbol.what, on: Math.abs(symbol.off) <= 0.5 }).toEqual({ symbol: symbol.what, on: true });
+      for (const symbol of row.symbols) expect({ symbol: symbol.what, off: off(symbol.off) }).toEqual({ symbol: symbol.what, off: 0 });
     });
   });
 
-  // Nothing above the list moves when its state changes. Where the pane is 1080 px wide a selection joins the head's
-  // row and grows it from 48 to 52 px (#5898), and a count that gains a digit moves the tabs after it (#5899).
-  const oneRow = width >= 1080;
+  // Nothing above the list moves when its state changes; a count that gains a digit still moves the tabs after it
+  // (#5899).
   test("live: a selection, a filter, loading and a count leave what stands above the list in place", async () => {
     await withPage(width, "live", async (page) => {
       const start = await aboveList(page);
       expect(start.end.length).toBeGreaterThan(0);
       const switches: [string, Partial<LiveState>, (keyof AboveList)[]][] = [
-        ["a selection", { selecting: true }, oneRow ? [] : ["tabs", "end", "list"]],
+        ["a selection", { selecting: true }, ["tabs", "end", "list"]],
         // the set filters take a row of their own under the head: only the list moves down
         ["a filter", { filtered: true }, ["tabs", "end"]],
         ["loading", { loading: true }, ["tabs", "end", "list"]],
@@ -272,13 +281,19 @@ describe.each([1440, 390])("%i px", (width) => {
     });
   });
 
-  if (oneRow)
-    test.todo("live: a selection that joins the head's row keeps its height (#5898 turns it green)", async () => {
-      await withPage(width, "live", async (page) => {
-        const start = await aboveList(page);
-        expect(await switched(page, { selecting: true })).toEqual(start);
-      });
+  // #5898: from 1080 px the selection joins the head's one row, which keeps the quiet head's 48 px
+  test("live: a selection that joins the head's row moves nothing above the list", async () => {
+    await withPage(width, "live", async (page) => {
+      const start = await aboveList(page);
+      const head = () =>
+        page.evaluate(() => document.querySelector('.k2-pane > [data-slot="head"] > .k2-bar')!.getBoundingClientRect().height);
+      const height = await head();
+      expect(await switched(page, { selecting: true })).toEqual(start);
+      expect(await head()).toBe(height);
+      // the quiet head's 48 px (`--k2-h-block`), its line within
+      if (width >= 1080) expect(height).toBe(48);
     });
+  });
 
   test.todo("live: a tab count that gains a digit leaves the tabs after it in place (#5899 turns it green)", async () => {
     await withPage(width, "live", async (page) => {

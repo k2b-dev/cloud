@@ -33,8 +33,9 @@ import { defineListQuery, field } from "../src/v2/list-query";
 //   with words, a menu with words, the "…" and the main action at the end;
 // - `live`: a table's head (Grids): views with counts, a quiet FilterBar in the head's row, a deed with words, one with
 //   a symbol and the main action; `window.__k2TabLineSet` switches a selection, a filter, loading and a count;
+// - `selecting`: `live` with rows selected: the selection's bar in the head's row;
 // - `statusRow`: no head, a quiet FilterBar with a count at its end: the list's status row (52 px).
-export type Case = "head" | "tabsHead" | "status" | "record" | "titled" | "space" | "live" | "statusRow";
+export type Case = "head" | "tabsHead" | "status" | "record" | "titled" | "space" | "live" | "selecting" | "statusRow";
 
 /** What the `live` case switches. */
 export type LiveState = { selecting: boolean; filtered: boolean; loading: boolean; count: number };
@@ -100,8 +101,8 @@ const views = (count = 214) => (
   />
 );
 
-const Live = () => {
-  const [live, setLive] = createSignal<LiveState>({ selecting: false, filtered: false, loading: false, count: 9 });
+const Live = (props: { selecting?: boolean }) => {
+  const [live, setLive] = createSignal<LiveState>({ selecting: props.selecting === true, filtered: false, loading: false, count: 9 });
   window.__k2TabLineSet = (next) => setLive((now) => ({ ...now, ...next }));
   return (
     <Pane
@@ -233,6 +234,7 @@ const cases: Record<Case, () => unknown> = {
     </Pane>
   ),
   live: () => <Live />,
+  selecting: () => <Live selecting />,
   statusRow: () => (
     <Pane label="Posten" status={<Filters set={false} />}>
       <Rows />

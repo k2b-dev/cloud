@@ -387,7 +387,8 @@ The primitives draw two lines. Do not add your own.
   share one baseline; a symbol centres on the words' line. One baseline per
   row: everything else in a head row with tabs stands on the tabs' words
   too, a name or symbol beside them (direct or in an `Inline`), the end's
-  deeds, the main action and a quiet `FilterBar` in the row with its count.
+  deeds, the main action, a quiet `FilterBar` in the row with its count and
+  a selection that takes its place.
 - A row of filters has as much room above its first control as at its start:
   a `FilterBar` in a row of its own (under a head's or tabs' line, or first in
   the pane) is the edge (20 px, 16 px on the phone) above, 6 px below; under
