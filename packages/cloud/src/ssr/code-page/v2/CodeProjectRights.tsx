@@ -179,7 +179,13 @@ export function CodeProjectRights(props: {
               >
                 <Group title={r().groupRead} rights={reading()} {...props} r={r()} />
                 <Group title={r().groupChange} rights={changing()} {...props} r={r()} />
-                <Group title={r().withApproval} rights={approval()} {...props} r={r()} empty={r().none} />
+                <Group
+                  title={r().withApproval}
+                  rights={approval()}
+                  {...props}
+                  r={r()}
+                  empty={!activeWords()?.mayDo.rights?.more && !unknown().length ? r().none : undefined}
+                />
                 <Group title={r().groupForbidden} rights={forbidden()} {...props} r={r()} />
                 <Group title={r().groupUnknown} rights={unknown()} {...props} r={r()} />
                 <Group title={r().groupRemoved} rights={removed()} {...props} r={r()} />

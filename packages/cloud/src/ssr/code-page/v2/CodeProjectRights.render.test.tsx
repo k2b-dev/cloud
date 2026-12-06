@@ -155,6 +155,9 @@ describe("CodeProject rights tab", () => {
     const forbidden = html({ data });
     expect(group(forbidden, "Nicht erlaubt")).toEqual(["Unterhaltungen lesen | Ziel nicht sichtbar"]);
     expect(group(forbidden, "Lesen")).toBeNull();
+    detailed.items = [detailed.items[0]!];
+    // Omitted rights may need approval; a truncated list cannot claim there are none.
+    expect(group(html({ data }), "Mit Freigabe")).toBeNull();
     delete data.state.words.current.mayDo.rights;
     expect(words(html({ data }))).toContain("Die Rechte der aktiven Version lassen sich gerade nicht lesen.");
   });
