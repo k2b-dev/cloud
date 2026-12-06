@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { STORED_TABLE_FIELDS_MAX } from "./schema";
 import {
+  allSql,
   checkSchemaStatements,
   checkSchemaTransaction,
   either,
@@ -14,7 +15,7 @@ import type { Statement } from "./store";
 
 /** Read the generated operators with SQLite's left associativity, including unparenthesized regressions. */
 const expressionHeight = (sql: string): number => {
-  const tokens = sql.match(/\(|\)|\+|OR|v\d+/g) ?? [];
+  const tokens = sql.match(/\(|\)|\+|AND|OR|v\d+/g) ?? [];
   let at = 0;
   const operand = (): number => {
     if (tokens[at] !== "(") {
@@ -29,7 +30,7 @@ const expressionHeight = (sql: string): number => {
   const sequence = (): number => {
     let height = operand();
     while (at < tokens.length && tokens[at] !== ")") {
-      if (!["OR", "+"].includes(tokens[at++]!)) throw new Error("Expected generated operator");
+      if (!["AND", "OR", "+"].includes(tokens[at++]!)) throw new Error("Expected generated operator");
       height = 1 + Math.max(height, operand());
     }
     return height;
@@ -37,14 +38,14 @@ const expressionHeight = (sql: string): number => {
   return sequence();
 };
 
-test("schema-sized OR and sum expressions have logarithmic height at the widest stored table", () => {
+test("schema-sized AND, OR and sum expressions have logarithmic height at the widest stored table", () => {
   const terms = Array.from({ length: STORED_TABLE_FIELDS_MAX }, (_, i) => `v${i}`);
   expect(expressionHeight(terms.join(" + "))).toBe(terms.length); // the former left-associated shape
-  for (const compile of [either, sumSql]) {
+  for (const compile of [allSql, either, sumSql]) {
     const sql = compile(terms);
     expect(expressionHeight(sql)).toBeLessThanOrEqual(1 + Math.ceil(Math.log2(terms.length)));
     expect(Array.from(sql.match(/v\d+/g) ?? [])).toEqual(terms);
-    expect(compile([])).toBe("0");
+    expect(compile([])).toBe(compile === allSql ? "1" : "0");
   }
 });
 
