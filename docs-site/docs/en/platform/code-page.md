@@ -301,12 +301,14 @@ application tab keeps its content and its place.
 **Rights** shows, in this order: a version that waits for a decision, flat in
 its section, with a sentence, what it changes against the running one and, in
 one row, **Switch on version n** and **See changes** (a version that waits for
-an administrator says so instead of offering the switch); whose rights the Code
+an administrator says so instead of offering the switch; the signs `+`, `−` and
+`=` are read out as words, and rows Core left out are named, not counted as unchanged); whose rights the Code
 runs with (the service account and its handle, or the person and the Code ID); what the active
 version may do, grouped into **Read** and **Change**; who sees and edits the
 Code, who opens its pages and its public routes; and the secrets. The head
 leads to it: **Review approval**, the page's primary on every tab while a version
-waits (on Rights only when Rights offers no switch of its own), and the note of
+waits (on Rights only when Rights offers no switch of its own, and beside all
+versions only while the chosen waiting version shows no switch there), and the note of
 a version that waits for an administrator open **Rights**, and its tab carries
 a dot while a version waits (amber) or a run was refused at a target (red). That refusal also shows as a
 note in the head on every tab, naming the target and the failed run when the

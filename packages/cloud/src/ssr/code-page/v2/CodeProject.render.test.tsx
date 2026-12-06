@@ -421,8 +421,10 @@ describe("Files: all versions in the switcher", () => {
     expect(words(part)).toContain("Was sich an Zugriffen und Auslösern geändert hat");
     expect(part).toMatch(/<li><span class="cp-pm" data-kind="(add|remove)" aria-hidden="true">[+−]<\/span>/);
     expect(words(part)).toContain("5 weitere bleiben gleich. Alles ansehen");
-    // One blue primary on the page: the head's "Review approval" steps aside beside the switch.
-    expect(markup.match(/data-k2b-primary="blue"/g)).toHaveLength(1);
+    // One blue primary where the detail stands: the head's "Review approval" steps aside beside the switch (CSS keeps
+    // it on the phone's list step, where the detail is not shown).
+    expect(markup).toMatch(/data-k2b-primary="blue" data-beside-switch=""><a[^>]*>.*?Freigabe ansehen/);
+    expect(part).not.toContain("data-beside-switch");
     expect(words(part)).toContain("Was Gustav geändert hat");
     expect(words(part)).toContain("Beispiele");
     expect(part).not.toContain("cloud-code__island");
@@ -468,11 +470,16 @@ describe("Files: all versions in the switcher", () => {
     expect(markup).not.toContain('class="cp-vhint"');
   });
 
-  test("versions that cannot load say so, and a chosen one that cannot load keeps the list", () => {
-    expect(words(html({ data: ready({ versionsFailed: true }, { tab: "versions" }) }))).not.toContain("Version 5");
+  test("versions that cannot load say so, and a chosen one that cannot load keeps the list; both offer to try again", () => {
+    const list = words(html({ data: ready({ versionsFailed: true }, { tab: "versions" }) }));
+    expect(list).not.toContain("Version 5");
+    expect(list).toContain("Die Versionen konnten nicht geladen werden. Das Laden ändert nichts an der Automation. Erneut versuchen");
     const failed = html({ data: codePageFixture("versions-error") });
     expect(versionRows(failed).length).toBe(5);
-    expect(failed).toContain('class="cp-empty"');
+    expect(words(versionsPart(failed))).toContain("Diese Version konnte nicht geladen werden.");
+    expect(words(versionsPart(failed))).toContain("Erneut versuchen");
+    // Without the chosen version's words the head keeps its "Review approval": the switch is not beside it.
+    expect(failed).not.toContain("data-beside-switch");
   });
 });
 

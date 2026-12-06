@@ -344,12 +344,22 @@ function Ready(props: {
   const pendingApproval = () => state().waiting?.status === "pending";
   /** A version the viewer can switch on; Rights then offers "Switch on version n" as its own blue primary. */
   const readyToSwitch = () => Boolean(state().waiting && switchOnReady(state()));
-  // "Review approval" on every tab while a version waits (v4), except beside the switch of Rights or of the waiting
-  // version opened in all versions: one blue primary.
-  const switchBeside = () =>
-    props.data.activation.allowed &&
-    (current() === "rights" || (props.data.tab === "versions" && state().diff?.version.id === state().waiting?.id));
-  const reviewInHead = () => editor() && (pendingApproval() || (readyToSwitch() && !switchBeside()));
+  // "Review approval" on every tab while a version waits (v4), except beside Rights' own switch: one blue primary.
+  const reviewInHead = () =>
+    editor() && (pendingApproval() || (readyToSwitch() && !(current() === "rights" && props.data.activation.allowed)));
+  // All versions show the waiting version's own switch beside the list when it is the chosen one and its words loaded;
+  // the head's "Review approval" then steps aside where the detail stands (CSS: not on the phone's list step).
+  const switchInVersions = () => {
+    const shown = state().diff?.version.id;
+    const words = state().words;
+    return (
+      props.data.tab === "versions" &&
+      props.data.activation.allowed &&
+      readyToSwitch() &&
+      shown === state().waiting?.id &&
+      [words?.selected, words?.proposal, words?.current].some((model) => model?.versionId === shown)
+    );
+  };
   // The dot on Rights: an approval waits (warn) or a run was refused at a target (bad), as the owner's navigation says.
   const rightsDot = (): "warn" | "bad" | undefined =>
     pendingApproval() || readyToSwitch() ? "warn" : accessMissing(state()) ? "bad" : undefined;
@@ -465,7 +475,7 @@ function Ready(props: {
           </Show>
           <Show when={reviewInHead()}>
             {/* The page's blue primary beside Gustav's plum deed, which is a role of its own (v4); blue also in the assistant. */}
-            <span class="k2-ui cp-ai" data-k2b-primary="blue">
+            <span class="k2-ui cp-ai" data-k2b-primary="blue" data-beside-switch={switchInVersions() ? "" : undefined}>
               <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
                 <span class="cp-lb">{v().reviewApproval}</span>
               </Button>

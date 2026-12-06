@@ -1563,6 +1563,12 @@ a.cp-rrow:hover {
   font-weight: 500;
   color: var(--k2-n800);
 }
+/* the waiting version's switch stands in the detail beside the list: the head's "Review approval" steps aside */
+@container cp (min-width: 641px) {
+  .cp-acts [data-beside-switch] {
+    display: none;
+  }
+}
 @container cp (max-width: 864px) and (min-width: 641px) {
   .cp-vers .cp-split {
     grid-template-columns: 300px minmax(0, 1fr);

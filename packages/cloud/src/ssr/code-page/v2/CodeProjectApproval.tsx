@@ -106,8 +106,9 @@ export function CodeProjectApproval(props: {
 
 /**
  * What a version changes against the one before, as the mockup's `ul.diff`: "+" for an addition, "−" for a removal, a
- * badge where it needs an approval, and one "=" line for everything that stays. `openable` lets that line unfold the
- * unchanged rows ("See everything"); `all` shows them from the start (a first version has nothing to compare).
+ * badge where it needs an approval, and one "=" line for the unchanged rows. The signs are read out as words. `openable`
+ * lets that line unfold the unchanged rows ("See everything"); `all` shows them from the start (a first version has
+ * nothing to compare). Rows Core did not send are not called unchanged: its own sentence (`moreText`) names them.
  */
 export function CodeProjectDiff(props: {
   rows: CodeVersionReadModel["changes"]["rows"];
@@ -121,10 +122,10 @@ export function CodeProjectDiff(props: {
   const [open, setOpen] = createSignal(false);
   const unfolded = () => Boolean(props.all || open());
   const shown = () => props.rows.items.filter((row) => row.kind !== "same" || unfolded());
-  // What stays and is not listed: every unchanged row while folded, then only the rows Core did not send.
-  const folded = () => (unfolded() ? 0 : props.rows.items.filter((row) => row.kind === "same").length) + props.rows.more;
+  const folded = () => (unfolded() ? 0 : props.rows.items.filter((row) => row.kind === "same").length);
+  const spoken = (kind: string) => (kind === "remove" ? r().changeRemoved : kind === "same" ? r().changeSame : r().changeAdded);
   return (
-    <Show when={shown().length || folded()}>
+    <Show when={shown().length || folded() || props.rows.moreText}>
       <ul class="cp-diff" aria-label={t().changesTitle}>
         <For each={shown()}>
           {(row) => (
@@ -133,6 +134,7 @@ export function CodeProjectDiff(props: {
                 {row.kind === "remove" ? "−" : row.kind === "same" ? "=" : "+"}
               </span>
               <span class="cp-sp">
+                <span class="sr-only">{spoken(row.kind)}: </span>
                 {row.text}
                 <Show when={row.note}>{(note) => <span class="cp-muted"> · {note()}</span>}</Show>
               </span>
@@ -149,7 +151,7 @@ export function CodeProjectDiff(props: {
             </span>
             <span class="cp-sp">
               {t().sameRows({ count: folded() })}
-              <Show when={props.openable && !unfolded() && props.rows.items.some((row) => row.kind === "same")}>
+              <Show when={props.openable}>
                 {" "}
                 <button type="button" class="cp-link" onClick={() => setOpen(true)}>
                   {t().seeAll}
@@ -157,6 +159,16 @@ export function CodeProjectDiff(props: {
               </Show>
             </span>
           </li>
+        </Show>
+        <Show when={props.rows.moreText}>
+          {(more) => (
+            <li>
+              <span class="cp-pm" data-kind="same" aria-hidden="true">
+                …
+              </span>
+              <span class="cp-sp cp-muted">{more()}</span>
+            </li>
+          )}
         </Show>
       </ul>
     </Show>

@@ -2412,6 +2412,8 @@ describe("Assistant on v2", () => {
             if (view === phone) {
               // The phone shows the list alone; a tapped version is its own page with "‹ Alle Versionen" in the bar.
               await pane.locator(".cp-rdet").waitFor({ state: "hidden" });
+              // The detail is not shown, so the head keeps its "Review approval".
+              await pane.locator('.cp-head [data-k2b-primary="blue"] a').waitFor();
               expect(await layoutProblems(page)).toEqual([]);
               const chosen = await pane.locator(".cp-vrow").first().getAttribute("href");
               await page.goto(`${ORIGIN}${chosen}`);
@@ -2426,9 +2428,12 @@ describe("Assistant on v2", () => {
               expect(await pane.locator(".cp-rlist").isVisible()).toBe(false);
             }
             await pane.locator("#cp-version-title").waitFor();
-            // The waiting version decides flat under its head: one blue primary on the page, Rights' sentence.
+            // The waiting version decides flat under its head: one visible blue primary on the page.
             await pane.locator(".cp-vapp").getByRole("button", { name: "Version 5 einschalten" }).waitFor();
-            expect(await pane.locator('[data-k2b-primary="blue"]').count()).toBe(1);
+            const blue = await pane
+              .locator('[data-k2b-primary="blue"] :is(a, button)')
+              .evaluateAll((nodes) => nodes.filter((node) => (node as HTMLElement).offsetParent !== null).length);
+            expect(blue).toBe(1);
           }
           expect(await layoutProblems(page)).toEqual([]);
           expect(errors).toEqual([]);

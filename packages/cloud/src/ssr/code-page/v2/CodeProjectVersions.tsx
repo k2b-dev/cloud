@@ -1,3 +1,4 @@
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { Button } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
@@ -41,6 +42,8 @@ export function CodeProjectVersions(props: { data: CodePageData; state: CodePage
     return [models?.selected, models?.proposal, models?.current].find((model) => model?.versionId === version.id) ?? null;
   };
   const status = (version: CodePageVersion) => versionStatus(version, props.state.active, t());
+  // Loading again keeps the address, so the chosen version stays chosen.
+  const retry = () => ({ label: v().tryAgain, onClick: () => void refreshCurrentPath() });
   const meta = (version: CodePageVersion) =>
     t().versionMeta({ name: version.createdBy?.name ?? null, date: props.text.short(version.createdAt), decision: version.decisionLabel });
   const loadOlder = async () => {
@@ -73,7 +76,7 @@ export function CodeProjectVersions(props: { data: CodePageData; state: CodePage
   return (
     <Show
       when={!props.state.versionsFailed}
-      fallback={<Empty icon="alert-triangle" tone="bad" title={t().versionsFailed} text={t().loadKeeps} />}
+      fallback={<Empty icon="alert-triangle" tone="bad" title={t().versionsFailed} text={t().loadKeeps} retry={retry()} />}
     >
       <div class="cp-runs cp-vers">
         <div class="cp-split">
@@ -132,7 +135,7 @@ export function CodeProjectVersions(props: { data: CodePageData; state: CodePage
                   when={props.state.selectionFailed || selected()}
                   fallback={<Empty icon="list-search" title={t().pickVersion} text={null} />}
                 >
-                  <Empty icon="alert-triangle" tone="bad" title={t().versionLoadFailed} text={t().selectionKeeps} />
+                  <Empty icon="alert-triangle" tone="bad" title={t().versionLoadFailed} text={t().selectionKeeps} retry={retry()} />
                 </Show>
               }
             >
