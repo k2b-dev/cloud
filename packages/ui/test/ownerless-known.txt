@@ -2,14 +2,9 @@ packages/assistant/src/frontend/AssistantChatSidebar.browser.test.ts
 packages/assistant/src/frontend/code-version-card.browser.test.ts
 packages/assistant/src/frontend/composer-insert.browser.test.ts
 packages/assistant/src/frontend/v2/AssistantV2.browser.test.ts
-packages/cloud/src/access/AccessDialogV2.browser.test.ts
-packages/cloud/src/access/AppAccessEditor.browser.test.ts
-packages/cloud/src/access/PermissionEditorV2.browser.test.ts
 packages/contacts/src/frontend/_components/ContactAddressGeo.browser.test.ts
 packages/core/src/code/page-frame.browser.test.ts
 packages/core/src/pages/admin/ai/AiInsight.browser.test.ts
-packages/filesv2/src/frontend/History.browser.test.ts
-packages/filesv2/src/frontend/Selection.browser.test.ts
 packages/notebooks/src/frontend/[id]/_components/editor/page-templates.browser.test.ts
 packages/notebooks/src/frontend/_components/AdminNotebooksAppSettings.browser.test.ts
 packages/tools/src/frontend/tools-v2.browser.test.ts
