@@ -15,9 +15,14 @@ Core, such as a directory. Core keeps the identity that sign-in, grants,
 sessions, and every other application use. The source tells Core what its
 directory contains; Core applies it with the same rules for every source.
 
-The contract is `accountSource` from `@k2b/cloud`, with input schemas from
-`@k2b/cloud/contracts`. It runs in your application's process and writes
-Core's identity tables in one transaction per call.
+The contract is `accountSource` from `@k2b/cloud/services`, with input
+schemas from `@k2b/cloud/contracts`. It runs in your application's process.
+Each call writes accounts, groups, and memberships in one transaction;
+administrator claims apply in a second transaction after that commit.
+
+Today the only source Core accepts is `freeipa`: Core's storage knows only
+that source, and destruction limits exist only for it. The contract is
+written for every source; a further source needs a Core release that adds it.
 
 ## Declare the source
 
@@ -35,6 +40,11 @@ Core's identity tables in one transaction per call.
    operator made the application the owner of that source. Until then every
    call returns `account_source_not_owner`, and Core's built-in directory
    sync stays the only writer.
+
+Ownership is enforced in the database. While an application owns the
+source, a write of its accounts, groups, or memberships by any other writer
+fails, also by an older Core release. Handing the source over waits until
+writes that already started have committed.
 
 Each call returns a `Result`. Errors carry a fixed `code`; Core never says in
 a public response whether an account exists.
@@ -64,7 +74,10 @@ if (!reserved.ok && reserved.error.code === "handle_taken") offer(reserved.error
 A handle is taken when an account or group of that kind uses it, another
 source or account reserved it, or another source reports it as a known
 name. Core itself obeys the same rule: it cannot create a Core account or
-group with a name your source knows or reserved.
+group with a name your source knows or reserved. A group's handle is its
+name; Core's own groups keep the same name rule. Every handle write,
+reservation, and known-name change takes one lock, so two writers can never
+both take the same name.
 
 To move an existing Core account into your source, reserve its own username
 with `account: <account ID>`.
@@ -109,8 +122,14 @@ await accountSource.sync({
   the operator lets the source set administrators; Core never removes the
   last usable administrator this way.
 
-Each call accepts at most 10,000 accounts, 5,000 groups, 100,000 memberships,
-20,000 known names, and 32 ID ranges.
+Each call accepts at most 2,000 accounts, 1,000 groups, 20,000 memberships,
+4,000 known names, and 32 ID ranges. A final snapshot must fit these bounds,
+so they also limit the size of a source.
+
+A call that fails after the account commit, while it applies administrator
+claims, returns `account_source_unavailable`. The accounts are already
+stored, so the same snapshot again returns `stale_generation`; send the
+next snapshot with a higher `generation` instead.
 
 Entries Core cannot apply come back in `conflicts` with a code such as
 `handle_taken` or `email_taken`; the rest of the snapshot still applies.

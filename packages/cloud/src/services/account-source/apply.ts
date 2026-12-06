@@ -302,32 +302,42 @@ export const applySourceSnapshot = async (
       if (!membershipScope.has(userId)) continue;
       pairs.set(`${userId}:${group.id}`, { userId, groupId: group.id, name: group.name });
     }
+    // Only the difference is written: unchanged memberships keep their rows, so access triggers fire for real changes.
     const scope = tx.array([...membershipScope], "uuid");
-    await tx`DELETE FROM auth.user_groups_v2 WHERE user_id = ANY(${scope})
-      AND group_id IN (SELECT id FROM auth.groups WHERE source = ${source})`;
     const rows = [...pairs.values()];
+    const users = tx.array(
+      rows.map((row) => row.userId),
+      "uuid",
+    );
+    const groups = tx.array(
+      rows.map((row) => row.groupId),
+      "uuid",
+    );
+    await tx`DELETE FROM auth.user_groups_v2 ug USING auth.groups g
+      WHERE g.id = ug.group_id AND g.source = ${source} AND ug.user_id = ANY(${scope})
+        AND NOT EXISTS (SELECT 1 FROM unnest(${users}::uuid[], ${groups}::uuid[]) AS n(user_id, group_id)
+          WHERE n.user_id = ug.user_id AND n.group_id = ug.group_id)`;
     if (rows.length)
       await tx`INSERT INTO auth.user_groups_v2 (user_id, group_id)
-        SELECT * FROM unnest(${tx.array(
-          rows.map((row) => row.userId),
-          "uuid",
-        )}, ${tx.array(
-          rows.map((row) => row.groupId),
-          "uuid",
-        )}) ON CONFLICT DO NOTHING`;
+        SELECT n.user_id, n.group_id FROM unnest(${users}::uuid[], ${groups}::uuid[]) AS n(user_id, group_id)
+        WHERE NOT EXISTS (SELECT 1 FROM auth.user_groups_v2 ug WHERE ug.user_id = n.user_id AND ug.group_id = n.group_id)
+        ON CONFLICT DO NOTHING`;
     result.memberships = rows.length;
     if (source === "freeipa") {
       // Older readers resolve FreeIPA groups by name; the administrator compatibility row has its own trigger.
-      await tx`DELETE FROM auth.ipa_user_effective_groups WHERE user_id = ANY(${scope}) AND group_name <> 'cloud:admin'`;
+      const names = tx.array(
+        rows.map((row) => row.name),
+        "text",
+      );
+      await tx`DELETE FROM auth.ipa_user_effective_groups e WHERE e.user_id = ANY(${scope}) AND e.group_name <> 'cloud:admin'
+        AND NOT EXISTS (SELECT 1 FROM unnest(${users}::uuid[], ${names}::text[]) AS n(user_id, group_name)
+          WHERE n.user_id = e.user_id AND n.group_name = e.group_name)`;
       if (rows.length)
         await tx`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name)
-          SELECT * FROM unnest(${tx.array(
-            rows.map((row) => row.userId),
-            "uuid",
-          )}, ${tx.array(
-            rows.map((row) => row.name),
-            "text",
-          )}) ON CONFLICT DO NOTHING`;
+          SELECT n.user_id, n.group_name FROM unnest(${users}::uuid[], ${names}::text[]) AS n(user_id, group_name)
+          WHERE NOT EXISTS (SELECT 1 FROM auth.ipa_user_effective_groups e
+            WHERE e.user_id = n.user_id AND e.group_name = n.group_name)
+          ON CONFLICT DO NOTHING`;
     }
   }
   return { result, adminReports };

@@ -617,6 +617,15 @@ Mail draft opens a read view, while a writer's draft opens the composer. A
 resource without its own page can open its containing page, such as a comment's
 conversation. Never build another application's page route.
 
+A reader may additionally return `rel: "frame"` for a provider-owned
+`PanelLayout` route. Keep its authorization identical to the normal path; it
+must not render another shell. A host without frame support follows `open`.
+`frame` belongs only to the result's top-level `links`; links inside data, such
+as Universal Search results, keep the earlier relations, so manifests compiled
+by earlier releases keep their schema hashes.
+See [Resource presentation](/en/docs/ai/chat-interface) for `present({ref})`
+and [Frame hosts](/en/docs/platform/panels#host-a-provider-owned-resource-page).
+
 Cloud supplies a permanent entry through `cloudResourceHref(ref)` from
 `@k2b/cloud/contracts`: `/open/<type>/~<encoded-id>`. The required `~` prefix keeps
 IDs such as `.` and `..` intact during URL normalization; the helper supports

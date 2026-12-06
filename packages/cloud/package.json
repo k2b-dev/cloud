@@ -97,6 +97,7 @@
     "./browser/cloud-id": "./src/browser/cloud-id.ts",
     "./browser/commands": "./src/browser/commands.ts",
     "./browser/panel": "./src/browser/panel.ts",
+    "./browser/panel-frame": "./src/browser/panel-frame-host.ts",
     "./browser/search": "./src/browser/search.ts",
     "./browser/widgets": "./src/browser/widgets.ts",
     "./browser/testing": "./src/browser/testing.ts",

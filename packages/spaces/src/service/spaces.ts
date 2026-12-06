@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type AccessSubject, hasPermission, type PermissionLevel } from "@k2b/cloud/server";
-import { audit, decryptSecret, encryptSecret, logger, serviceAccounts, toPgUuidArray } from "@k2b/cloud/services";
+import { audit, decryptSecret, encryptSecret, logger, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { CreateSpace, MutationResult, Space, SpaceDetail, UpdateSpace } from "@/contracts";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
@@ -184,6 +184,7 @@ export const listPage = async (params: {
   boundSpaceId?: string | null;
   requiredLevel?: PermissionLevel;
   query?: string;
+  shortIds?: string[];
   pagination?: PageParams & { offset?: number };
 }): Promise<Paginated<SpaceWithPermission>> => {
   const { page, perPage, offset: pageOffset } = paginate(params.pagination);
@@ -201,6 +202,7 @@ export const listPage = async (params: {
         : sql`a.permission <> 'none'::auth.permission_level`;
   const query = params.query?.trim();
   const pattern = query ? `%${query}%` : null;
+  const requested = params.shortIds ? sql`s.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`;
 
   const [countRow] = await sql<{ count: number }[]>`
     SELECT COUNT(DISTINCT s.id)::int AS count
@@ -210,6 +212,7 @@ export const listPage = async (params: {
     WHERE ${permissionMatch}
       AND ${principalMatch}
       AND ${bindingMatch}
+      AND ${requested}
       AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
   `;
   const rows = await sql<DbSpaceWithPermission[]>`
@@ -232,6 +235,7 @@ export const listPage = async (params: {
     WHERE ${permissionMatch}
       AND ${principalMatch}
       AND ${bindingMatch}
+      AND ${requested}
       AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
     GROUP BY s.id, s.name, s.description, s.color, s.ical_token, s.created_at, s.updated_at
     ORDER BY lower(s.name), s.id

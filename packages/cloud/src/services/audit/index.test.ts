@@ -1,7 +1,44 @@
 import { describe, expect, test } from "bun:test";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { testFor } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { audit, auditLatestQuery, sanitizeAuditMetadata, sanitizeAuditText } from "./index";
+
+testFor("database")("a bounded audit batch keeps targets, roles, outcomes and sanitized JSON in one statement", async () => {
+  const requestId = `audit-batch-${crypto.randomUUID()}`;
+  const events = ["allowed", "denied"] as const;
+  const meter = await meterSql();
+  try {
+    expect(
+      await meter.during(() =>
+        audit.recordMany(
+          events.map((outcome, index) => ({
+            action: "files.storage.read",
+            outcome,
+            requestId,
+            actor: { uid: "fixture", roles: ["user"] },
+            target: { type: "filesv2.storage", id: `storage-${index}` },
+            metadata: { paths: [{ pathHash: "a".repeat(64), outcome }], token: "never store" },
+          })),
+        ),
+      ),
+    ).toHaveLength(1);
+    const rows = await sql<
+      { target_id: string; outcome: string; actor_roles: string[]; metadata: { token: string; paths: { pathHash: string }[] } }[]
+    >`
+      SELECT target_id, outcome, actor_roles, metadata FROM audit.events WHERE request_id = ${requestId} ORDER BY target_id`;
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.outcome)).toEqual([...events]);
+    expect(rows[0]).toMatchObject({
+      target_id: "storage-0",
+      actor_roles: ["user"],
+      metadata: { token: "[REDACTED]", paths: [{ pathHash: "a".repeat(64) }] },
+    });
+  } finally {
+    await meter.close();
+    await sql`DELETE FROM audit.events WHERE request_id = ${requestId}`;
+  }
+});
 
 describe("audit.latest", () => {
   testFor("database")("reads a target's newest events exactly: its type and id, the asked actions and outcome", async () => {

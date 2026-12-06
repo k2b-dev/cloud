@@ -1,8 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import type { TransactionSQL } from "bun";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
 import type { SourceAccount } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
+import { localGroups } from "../accounts";
 import * as settings from "../settings";
 import { accountSource } from ".";
 
@@ -36,6 +38,22 @@ suiteFor("database", "valkey")("account source writes", () => {
     });
   const account = async (externalId: string) =>
     (await sql`SELECT id, uid, mail, status, display_name FROM auth.users WHERE source = 'freeipa' AND external_id = ${externalId}`)[0];
+  /** A write by the application that owns the source, as its own transactions name themselves. */
+  const asSource = <T>(work: (tx: TransactionSQL) => Promise<T>) =>
+    sql.begin(async (tx) => {
+      await tx`SELECT set_config('cloud.account_source', 'freeipa', true)`;
+      return work(tx);
+    });
+  /** Waits until another session queues on a lock of this kind, so a test can show that a writer waits. */
+  const waitsOn = async (kind: "Lock" | "advisory", query: string) => {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const [row] = await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
+        AND (${kind} = 'Lock' OR wait_event = 'advisory') AND query LIKE ${`%${query}%`}`;
+      if (row) return true;
+      await Bun.sleep(50);
+    }
+    return false;
+  };
   const memberships = async () =>
     (
       await sql<{ uid: string; cn: string }[]>`SELECT u.uid, g.cn FROM auth.user_groups_v2 ug
@@ -171,6 +189,8 @@ suiteFor("database", "valkey")("account source writes", () => {
       async () => sql`INSERT INTO auth.groups (cn, name, source) VALUES ('retired', 'retired', 'core')`,
     ];
     for (const write of writes) await expect(write()).rejects.toMatchObject({ errno: "23505", constraint: "source_handle_reserved" });
+    // Core stores its own groups as local:<name>; the name is the handle.
+    expect(await localGroups.create({ name: "Retired" })).toMatchObject({ ok: false, code: "group_conflict", status: 409 });
     const result = await sync({
       observedAt: at(20),
       accounts: [person("e-new", "newcomer"), person("e-dup", "core.person"), person("e-mail", "mailer", { email: "x@example.test" })],
@@ -180,7 +200,7 @@ suiteFor("database", "valkey")("account source writes", () => {
     if (!result.ok) return;
     expect(result.data.conflicts).toEqual([{ kind: "account", externalId: "e-dup", code: "handle_taken" }]);
     expect(await sql<{ handle: string }[]>`SELECT handle FROM auth.handle_reservations`).toEqual([]);
-    await sql`UPDATE auth.users SET mail = 'shared@example.test' WHERE uid = 'mailer'`;
+    await asSource((tx) => tx`UPDATE auth.users SET mail = 'shared@example.test' WHERE uid = 'mailer'`);
     const mail = await accountSource.upsert({ observedAt: at(30), account: person("e-new", "newcomer", { email: "shared@example.test" }) });
     expect(mail).toMatchObject({ ok: true, data: { conflicts: [{ externalId: "e-new", code: "email_taken" }] } });
     expect((await account("e-new"))?.mail).toBe("newcomer@example.test");
@@ -197,5 +217,88 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await account("e-bob")).toBeUndefined();
     expect(await sql<{ uid: string }[]>`SELECT uid FROM auth.deleted_accounts WHERE uid = 'bob'`).toEqual([{ uid: "bob" }]);
     expect(await accountSource.endSessions({ externalId: "e-bob" })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+
+  /** A promise and the function that settles it, to hold a transaction open between two statements. */
+  const latch = () => {
+    let open!: () => void;
+    const done = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { open, done };
+  };
+
+  test("ownership fence: a Core write that started before the switch commits first; afterwards only the owner writes", async () => {
+    await sync({ accounts: [person("e-ada", "ada")], groups: [group("g-staff", "staff")] });
+    const [ada] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = 'ada'`;
+    const [staff] = await sql<{ id: string }[]>`SELECT id FROM auth.groups WHERE name = 'staff'`;
+    await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    // Core's own directory sync, of this or an older release, read app_owned = false and is in its write transaction.
+    const written = latch();
+    const resume = latch();
+    const coreSync = sql.begin(async (tx) => {
+      await tx`UPDATE auth.users SET display_name = 'From Core' WHERE id = ${ada?.id}::uuid`;
+      written.open();
+      await resume.done;
+      await tx`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${ada?.id}::uuid, ${staff?.id}::uuid)`;
+    });
+    await written.done;
+    const switched = sql`UPDATE auth.sources SET app_owned = true WHERE id = 'freeipa'`.then(() => "switched");
+    expect(await waitsOn("Lock", "UPDATE auth.sources SET app_owned = true")).toBe(true);
+    resume.open();
+    await coreSync;
+    expect(await switched).toBe("switched");
+    expect(await memberships()).toEqual(["ada:staff"]);
+
+    const lateWrites = [
+      async () => sql`UPDATE auth.users SET display_name = 'Late' WHERE id = ${ada?.id}::uuid`,
+      async () => sql`INSERT INTO auth.users (uid, source, profile) VALUES ('late', 'freeipa', 'user')`,
+      async () => sql`UPDATE auth.groups SET label = 'Late' WHERE id = ${staff?.id}::uuid`,
+      async () => sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${ada?.id}::uuid`,
+      async () => sql`INSERT INTO auth.ipa_user_effective_groups (user_id, group_name) VALUES (${ada?.id}::uuid, 'late')`,
+    ];
+    for (const write of lateWrites) await expect(write()).rejects.toMatchObject({ errno: "55000", constraint: "account_source_owned" });
+    // Core still writes what the source does not own, and the owner writes everything.
+    await sql`UPDATE auth.users SET auth_epoch = auth_epoch + 1 WHERE id = ${ada?.id}::uuid`;
+    expect(
+      await accountSource.upsert({ observedAt: at(20), account: person("e-ada", "ada", { displayName: "From source" }), groups: [] }),
+    ).toMatchObject({ ok: true });
+    expect(await account("e-ada")).toMatchObject({ display_name: "From source" });
+    expect(await memberships()).toEqual([]);
+  });
+
+  test("handle writes, reservations and known names serialize: no side misses the other's uncommitted name", async () => {
+    const inserted = latch();
+    const commitCore = latch();
+    const coreCreate = sql.begin(async (tx) => {
+      await tx`INSERT INTO auth.users (uid, source, profile) VALUES ('ada', 'core', 'user')`;
+      inserted.open();
+      await commitCore.done;
+    });
+    await inserted.done;
+    const reserved = accountSource.reserveHandle({ kind: "account", handle: "ada" });
+    expect(await waitsOn("advisory", "pg_advisory_xact_lock")).toBe(true);
+    commitCore.open();
+    await coreCreate;
+    expect(await reserved).toMatchObject({ ok: false, error: { code: "handle_taken", suggestion: "ada2" } });
+
+    // The other order, as a final snapshot replaces the names its source knows.
+    const named = latch();
+    const commitNames = latch();
+    const knownNames = asSource(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.handles', 0))`;
+      await tx`INSERT INTO auth.source_names (source, name) VALUES ('freeipa', 'bob')`;
+      named.open();
+      await commitNames.done;
+    });
+    await named.done;
+    const coreBob = sql`INSERT INTO auth.groups (cn, name, source) VALUES ('local:bob', 'bob', 'core')`.then(
+      () => "created",
+      (error: unknown) => error,
+    );
+    expect(await waitsOn("advisory", "INSERT INTO auth.groups")).toBe(true);
+    commitNames.open();
+    await knownNames;
+    expect(await coreBob).toMatchObject({ errno: "23505", constraint: "source_handle_reserved" });
   });
 });

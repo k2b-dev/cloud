@@ -3,6 +3,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { type CatalogSubscription, projectAppEventCatalog, readCatalogSubscriptions } from "../_internal/app-event-catalog";
+import { isOwnAppPath } from "../_internal/app-path";
 import { readBoundedJson } from "../_internal/bounded-json";
 import {
   isPersonVisibleCapabilityAction,
@@ -1119,6 +1120,32 @@ const runCapabilityDispatch = async (
         ? ["Queries cannot return a receipt"]
         : capabilityActionReceiptIssues(receipt, links);
   if (reviewRegistryUnavailable) reviewIssues.push("Review app registration unavailable");
+  // Reader navigation belongs to its provider, including a resource's embedded page. Check here
+  // so server tools and browser hosts share the same live registry boundary, without a second catalog.
+  if (
+    !params.review &&
+    params.kind === "queries" &&
+    entry.manifest.types.some((type) => type.reader === params.capabilityId) &&
+    Array.isArray(links)
+  ) {
+    const navigation = links.filter((link) => field(link, "rel") === "open" || field(link, "rel") === "frame");
+    if (navigation.length) {
+      try {
+        const app = await deadline.wait(() => (params.dependencies?.getApp ?? getApp)(params.appId));
+        if (
+          !app ||
+          app.id !== params.appId ||
+          navigation.some((link) => {
+            const href = field(link, "href");
+            return typeof href !== "string" || !isOwnAppPath(href, app.routes);
+          })
+        )
+          reviewIssues.push("Reader route outside its app registration");
+      } catch {
+        reviewIssues.push("Reader app registration unavailable");
+      }
+    }
+  }
   const nestedReceipt = field(field(upstreamBody.data, "data"), "receipt");
   if (
     !params.review &&

@@ -3,17 +3,38 @@ import { withTableLock } from "@k2b/cloud/services/migration-ddl";
 
 /**
  * Expand only: storage for account sources that write through the platform contract.
- * `auth.sources.app_owned` stays false until the switch release, so Core's own FreeIPA sync remains the only writer.
- * Handles stay two namespaces (accounts, groups); reservations and names a source knows bind both through a trigger,
- * so every writer, also an older release, obeys them.
+ *
+ * - Ownership fence: `auth.sources.app_owned` stays false until the switch release. Every write of a source's
+ *   accounts, groups, memberships and compatibility rows locks that source's `auth.sources` row FOR SHARE inside its
+ *   own transaction. While the source is app-owned, only a transaction that names it in `cloud.account_source`
+ *   may write; every other writer, also an older release, fails. Setting `app_owned` waits for running writers.
+ * - Handles stay two namespaces (accounts `uid`, groups `name`); reservations and names a source knows bind both.
+ *   Every handle write, reservation and known-name change serializes on one advisory lock, `core.auth.handles`.
  */
 export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<void> => {
-  const installed = async (query: typeof sql) => (await query`SELECT 1 WHERE to_regclass('auth.source_names') IS NOT NULL`).length > 0;
+  // Reads pg_class with the statement's snapshot: to_regclass would use the session's name cache, which an advisory
+  // lock wait does not refresh, so a start that waited for another one would still miss its table.
+  const installed = async (query: typeof sql) =>
+    (await query`SELECT 1 FROM pg_class WHERE relname = 'source_names' AND relnamespace = 'auth'::regnamespace`).length > 0;
   if (await installed(db)) return;
-  await withTableLock(db, ["auth.users", "auth.groups", "auth.sources"], async (tx) => {
-    await tx`SET LOCAL statement_timeout = '10s'`.simple();
-    if (await installed(tx)) return;
-    await tx`
+  await withTableLock(
+    db,
+    [
+      "auth.users",
+      "auth.groups",
+      "auth.sources",
+      "auth.user_groups_v2",
+      "auth.group_groups_v2",
+      "auth.group_manager_users_v2",
+      "auth.group_manager_groups_v2",
+      "auth.ipa_user_effective_groups",
+    ],
+    async (tx) => {
+      // Concurrent first starts: the later one waits here (within the lock timeout, then retries) and finds it installed.
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.account-source-writes.migrate', 0))`;
+      await tx`SET LOCAL statement_timeout = '10s'`.simple();
+      if (await installed(tx)) return;
+      await tx`
       ALTER TABLE auth.sources ADD COLUMN app_owned boolean NOT NULL DEFAULT false,
         ADD COLUMN sync_generation bigint NOT NULL DEFAULT 0,
         ADD COLUMN final_observed_at timestamptz NOT NULL DEFAULT '-infinity';
@@ -41,17 +62,80 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
       );
       CREATE INDEX source_names_name ON auth.source_names(name);
 
-      -- Runs after account_source_compatibility (name order), which completes NEW.source for older writers.
+      -- Triggers run in name order: after account_source_compatibility, which completes NEW.source for older writers,
+      -- the fence locks the source row before the handle check takes the handle lock, as the application writer does.
+      CREATE FUNCTION auth.account_source_fence() RETURNS trigger LANGUAGE plpgsql AS $$
+      DECLARE v_new jsonb; v_old jsonb; v_sources text[]; v_source text; v_owned boolean;
+      BEGIN
+        IF TG_OP <> 'DELETE' THEN v_new := to_jsonb(NEW); END IF;
+        IF TG_OP <> 'INSERT' THEN v_old := to_jsonb(OLD); END IF;
+        IF TG_OP = 'UPDATE' AND TG_TABLE_NAME IN ('users', 'groups') THEN
+          -- Only the fields a source owns; other updates of the row are no source write.
+          IF NOT EXISTS (SELECT 1 FROM unnest(CASE TG_TABLE_NAME
+              WHEN 'users' THEN ARRAY['uid', 'mail', 'given_name', 'sn', 'display_name', 'profile', 'status', 'external_id',
+                'source', 'account_expires', 'admin_claim']
+              ELSE ARRAY['cn', 'name', 'label', 'description', 'external_id', 'source'] END) AS field
+            WHERE v_new -> field IS DISTINCT FROM v_old -> field) THEN
+            RETURN NEW;
+          END IF;
+        END IF;
+        IF TG_TABLE_NAME IN ('users', 'groups') THEN
+          v_sources := ARRAY[v_new ->> 'source', v_old ->> 'source'];
+        ELSIF TG_ARGV[1] = 'users' THEN
+          SELECT array_agg(u.source) INTO v_sources FROM auth.users u
+            WHERE u.id IN ((v_new ->> TG_ARGV[0])::uuid, (v_old ->> TG_ARGV[0])::uuid);
+        ELSE
+          SELECT array_agg(g.source) INTO v_sources FROM auth.groups g
+            WHERE g.id IN ((v_new ->> TG_ARGV[0])::uuid, (v_old ->> TG_ARGV[0])::uuid);
+        END IF;
+        FOREACH v_source IN ARRAY coalesce(v_sources, '{}') LOOP
+          CONTINUE WHEN v_source IS NULL OR v_source = 'core'
+            OR current_setting('cloud.account_source_fenced', true) = v_source;
+          SELECT s.app_owned INTO v_owned FROM auth.sources s WHERE s.id = v_source FOR SHARE;
+          IF coalesce(v_owned, false) AND current_setting('cloud.account_source', true) IS DISTINCT FROM v_source THEN
+            RAISE EXCEPTION 'An application owns account source %', v_source
+              USING ERRCODE = '55000', CONSTRAINT = 'account_source_owned';
+          END IF;
+          -- The row lock lasts until commit, so this transaction's later writes of the source need no second check.
+          PERFORM set_config('cloud.account_source_fenced', v_source, true);
+        END LOOP;
+        IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE OF uid, mail, given_name, sn, display_name,
+        profile, status, external_id, source, provider, account_expires, admin_claim ON auth.users
+        FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence();
+      CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE OF cn, name, label, description, external_id,
+        source, provider ON auth.groups
+        FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence();
+      CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE ON auth.user_groups_v2
+        FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence('group_id', 'groups');
+      CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE ON auth.group_groups_v2
+        FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence('parent_group_id', 'groups');
+      CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE ON auth.group_manager_users_v2
+        FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence('group_id', 'groups');
+      CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE ON auth.group_manager_groups_v2
+        FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence('group_id', 'groups');
+      CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE ON auth.ipa_user_effective_groups
+        FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence('user_id', 'users');
+
+      -- Group handles are names: Core stores its own groups' cn as local:<name>.
       CREATE FUNCTION auth.account_source_handles() RETURNS trigger LANGUAGE plpgsql AS $$
       DECLARE v_handle text; v_kind text;
       BEGIN
         IF TG_TABLE_NAME = 'users' THEN
           v_handle := NEW.uid; v_kind := 'account';
-          IF TG_OP = 'UPDATE' AND NEW.uid IS NOT DISTINCT FROM OLD.uid THEN RETURN NEW; END IF;
+          IF TG_OP = 'UPDATE' THEN
+            IF NEW.uid IS NOT DISTINCT FROM OLD.uid THEN RETURN NEW; END IF;
+          END IF;
         ELSE
-          v_handle := NEW.cn; v_kind := 'group';
-          IF TG_OP = 'UPDATE' AND NEW.cn IS NOT DISTINCT FROM OLD.cn THEN RETURN NEW; END IF;
+          v_handle := NEW.name; v_kind := 'group';
+          IF TG_OP = 'UPDATE' THEN
+            IF NEW.name IS NOT DISTINCT FROM OLD.name THEN RETURN NEW; END IF;
+          END IF;
         END IF;
+        -- One lock for every handle write, reservation and known-name change; the checks below then see their commits.
+        PERFORM pg_advisory_xact_lock(hashtextextended('core.auth.handles', 0));
         IF EXISTS (SELECT 1 FROM auth.handle_reservations r WHERE r.kind = v_kind AND r.handle = v_handle
             AND (r.source IS DISTINCT FROM NEW.source
               OR (r.account_id IS NOT NULL AND r.account_id IS DISTINCT FROM NEW.id)))
@@ -62,8 +146,9 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
       END $$;
       CREATE TRIGGER account_source_handles BEFORE INSERT OR UPDATE OF uid ON auth.users
         FOR EACH ROW EXECUTE FUNCTION auth.account_source_handles();
-      CREATE TRIGGER account_source_handles BEFORE INSERT OR UPDATE OF cn ON auth.groups
+      CREATE TRIGGER account_source_handles BEFORE INSERT OR UPDATE OF cn, name ON auth.groups
         FOR EACH ROW EXECUTE FUNCTION auth.account_source_handles();
     `.simple();
-  });
+    },
+  );
 };

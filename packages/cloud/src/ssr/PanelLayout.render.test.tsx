@@ -107,10 +107,13 @@ test("PanelLayout ui=v2 makes the panel page the v2 scope and puts its app's v2 
   expect(body).toContain("app-accent-scope");
   expect(body).toContain("--app-accent:#0f766e");
   expect(body).toMatch(/--app-v2-ink-light:#[0-9a-f]{6};--app-v2-ink-dark:#[0-9a-f]{6}/);
-  // the v1 panel page stays as it was: no v2 scope, no app colour on the body
+  // Both generations inherit the declared app accent; v2 scope and inks remain opt-in.
   const v1 = await (await server.request("/app/fixture/panel")).text();
   expect(v1).toMatch(/class="cloud-panel-page" data-cloud-panel-page(?:="")? data-panel-provider/);
-  expect(v1.match(/<body\b[^>]*>/)?.[0]).not.toContain("app-accent-scope");
+  const v1Body = v1.match(/<body\b[^>]*>/)?.[0] ?? "";
+  expect(v1Body).toContain("app-accent-scope");
+  expect(v1Body).toContain("--app-accent:#0f766e");
+  expect(v1Body).not.toContain("--app-v2-ink");
 });
 
 test("PanelLayout passes the declared panel pathname as the runtime scope", async () => {

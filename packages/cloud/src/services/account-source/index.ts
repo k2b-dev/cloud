@@ -41,7 +41,14 @@ const ownSource = async (tx: SQL, source: string, mode: "share" | "update"): Pro
       : await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source} FOR SHARE`;
   if (!row?.app_owned)
     throw new SourceWriteRefused("account_source_not_owner", "This application does not own an account source in Core.", 403);
+  await writeAs(tx, source);
 };
+
+/** Names this transaction as the source's writer; Core's ownership fence refuses every other writer of an owned source. */
+const writeAs = (tx: SQL, source: string) => tx`SELECT set_config('cloud.account_source', ${source}, true)`;
+
+/** Handle writes, reservations and known-name changes take this lock; Core's handle trigger takes it too. */
+const lockHandles = (tx: SQL) => tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.handles', 0))`;
 
 /** Core's destruction limits per source; the FreeIPA source keeps its existing settings. */
 const destructionLimits = async (source: string) => {
@@ -88,7 +95,7 @@ const handleTaken = async (tx: SQL, params: { kind: "account" | "group"; handle:
   const [row] = await tx<{ taken: boolean }[]>`SELECT (
       CASE WHEN ${params.kind} = 'account'
         THEN EXISTS (SELECT 1 FROM auth.users WHERE uid = ${params.handle} AND id IS DISTINCT FROM ${account}::uuid)
-        ELSE EXISTS (SELECT 1 FROM auth.groups WHERE cn = ${params.handle}) END
+        ELSE EXISTS (SELECT 1 FROM auth.groups WHERE name = ${params.handle}) END
       OR EXISTS (SELECT 1 FROM auth.handle_reservations WHERE kind = ${params.kind} AND handle = ${params.handle}
         AND (source <> ${params.source} OR account_id IS DISTINCT FROM ${account}::uuid))
       OR EXISTS (SELECT 1 FROM auth.source_names WHERE name = ${params.handle} AND source <> ${params.source})
@@ -99,6 +106,7 @@ const handleTaken = async (tx: SQL, params: { kind: "account" | "group"; handle:
 /** Reports, when given, apply after the account commit, as in Core's own directory sync. */
 const finishAdmins = async (source: string, reports: SourceAdminReport[] | null, before: UsableAdmin[]): Promise<string[]> =>
   sql.begin(async (tx) => {
+    await writeAs(tx, source);
     const kept = reports ? (await applySourceAdmins(tx, source, reports)).protected : [];
     const after = await listUsableAdmins(tx);
     // Effects of the source are authoritative; losing the last administrator is recorded, not refused.
@@ -136,7 +144,7 @@ export const accountSource = {
       const request = parse(ReserveHandleInputSchema, input);
       return sql.begin(async (tx) => {
         await ownSource(tx, source, "share");
-        await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.handles', 0))`;
+        await lockHandles(tx);
         if (request.account) {
           const [own] = await tx`SELECT 1 FROM auth.users WHERE id = ${request.account}::uuid AND uid = ${request.handle}`;
           if (!own) throw new SourceWriteRefused("invalid_input", "An account reserves only its own username.", 400);
@@ -144,7 +152,7 @@ export const accountSource = {
         if (await handleTaken(tx, { ...request, source })) {
           const [free] = await tx<{ handle: string }[]>`SELECT ${request.handle} || n AS handle FROM generate_series(2, 99) n
             WHERE NOT EXISTS (SELECT 1 FROM auth.users WHERE uid = ${request.handle} || n)
-              AND NOT EXISTS (SELECT 1 FROM auth.groups WHERE cn = ${request.handle} || n)
+              AND NOT EXISTS (SELECT 1 FROM auth.groups WHERE name = ${request.handle} || n)
               AND NOT EXISTS (SELECT 1 FROM auth.handle_reservations WHERE handle = ${request.handle} || n)
               AND NOT EXISTS (SELECT 1 FROM auth.source_names WHERE name = ${request.handle} || n)
             ORDER BY n LIMIT 1`;
@@ -195,6 +203,7 @@ export const accountSource = {
         });
         if (snapshot.final) {
           const names = snapshot.knownNames ?? [];
+          await lockHandles(tx);
           // A reservation the source has not created after a whole snapshot cycle, or one it now reports, is released.
           await tx`DELETE FROM auth.handle_reservations WHERE source = ${source} AND account_id IS NULL
             AND (handle = ANY(${tx.array(names, "text")})

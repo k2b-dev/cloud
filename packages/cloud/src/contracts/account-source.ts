@@ -3,14 +3,15 @@ import type { CapabilityActionManifest, CapabilityManifest } from "./capabilitie
 import { type CapabilityContract, type CapabilityContractIssue, capabilityContractIssues } from "./capability-compatibility";
 
 /**
- * Upper bounds of one call. The largest measured installation had 290 directory accounts and
- * 188 groups; the bounds leave ~30x headroom and keep one sync inside one bounded transaction.
+ * Upper bounds of one call, from the write cost measured on the test VM while the call holds its source's write lock:
+ * at these bounds a first snapshot took 30 s and a complete snapshot 38-44 s; at 10,000 accounts it took 3 and 11
+ * minutes. The largest measured installation had 290 directory accounts and 188 groups; ~7x headroom.
  */
 export const ACCOUNT_SOURCE_LIMITS = {
-  accounts: 10_000,
-  groups: 5_000,
-  memberships: 100_000,
-  knownNames: 20_000,
+  accounts: 2_000,
+  groups: 1_000,
+  memberships: 20_000,
+  knownNames: 4_000,
   idRanges: 32,
 } as const;
 

@@ -764,6 +764,7 @@ const runSpaceSearch = async (input: UniversalSearchInput, context: CapabilityEx
     subject: context.accessSubject,
     boundSpaceId: scope.data,
     query: input.query,
+    ...(input.refs ? { shortIds: input.refs.filter((ref) => ref.type === "spaces.space").map((ref) => ref.id) } : {}),
     pagination: { page: 1, perPage: input.limit },
   });
   const publicSpaces = await spacesPublicResources.projectSpaces(page.items);
@@ -772,7 +773,9 @@ const runSpaceSearch = async (input: UniversalSearchInput, context: CapabilityEx
   const words = input.query.trim().toLocaleLowerCase();
   const data: CloudResourceView[] = publicSpaces.map((entry) => ({
     ref: { type: "spaces.space", id: entry.id },
+    tag: "space",
     title: entry.name,
+    location: "Spaces",
     preview: entry.description ?? undefined,
     icon: "ti ti-layout-kanban",
     priority: words && entry.name.trim().toLocaleLowerCase() === words ? 9 : 7,
@@ -804,6 +807,7 @@ const runItemSearch = async (
     subject: context.accessSubject,
     boundSpaceId: target?.data.internalId ?? scope.data,
     query: input.query,
+    ...(input.refs ? { shortIds: input.refs.filter((ref) => ref.type === "spaces.item").map((ref) => ref.id) } : {}),
     kinds,
     status: tags.has("todo") ? "open" : undefined,
     priority: tags.has("urgent") ? ["urgent"] : undefined,
@@ -819,7 +823,13 @@ const runItemSearch = async (
     const space = publicSpaces[index]!;
     return {
       ref: { type: "spaces.item", id: item.id },
+      tag: isEvent(item) ? "event" : "task",
       title: item.title,
+      location:
+        space.name
+          .replace(/[\r\n]+/g, " ")
+          .trim()
+          .slice(0, 200) || undefined,
       preview: item.description === null ? undefined : truncateText(item.description, 2000).text,
       icon: isEvent(item) ? "ti ti-calendar-event" : "ti ti-checkbox",
       priority: 8,
@@ -2640,8 +2650,19 @@ export const spacesCapabilities = defineCapabilities({
       openWorld: false,
       universalSearch: {
         tags: [{ tag: "space", title: "Spaces", description: "Show spaces only.", aliases: ["spaces"] }],
+        lookup: true,
       },
-      run: runSpaceSearch,
+      run: async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
+        if (!input.refs) return runSpaceSearch(input, context);
+        const lookup = { ...input, query: "", tags: [], scope: undefined, limit: input.refs.length };
+        const [spaces, items] = await Promise.all([
+          input.refs.some((ref) => ref.type === "spaces.space") ? runSpaceSearch(lookup, context) : ok({ data: [] }),
+          input.refs.some((ref) => ref.type === "spaces.item") ? runItemSearch(lookup, context) : ok({ data: [] }),
+        ]);
+        if (!spaces.ok) return spaces;
+        if (!items.ok) return items;
+        return ok({ data: [...spaces.data.data, ...items.data.data] });
+      },
     },
     "item.search": {
       title: "Search Space items",

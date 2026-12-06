@@ -202,9 +202,7 @@ databaseSuite()("account source expansion with production access triggers", () =
     // Keep the installed access functions and group trigger, but reconstruct the pre-P2 columns.
     // Later administrator bridges require source too; remove them with the later schema.
     await db`TRUNCATE auth.users, auth.groups, auth.service_accounts CASCADE`.simple();
-    await db`DROP TRIGGER account_source_handles ON auth.users;
-      DROP TRIGGER account_source_handles ON auth.groups;
-      DROP FUNCTION auth.account_source_handles();
+    await db`DROP FUNCTION auth.account_source_handles(), auth.account_source_fence() CASCADE;
       DROP TABLE auth.handle_reservations, auth.source_id_ranges, auth.source_names;
       ALTER TABLE auth.users DROP COLUMN source_observed_at;
       DROP TRIGGER account_source_compatibility ON auth.users;
