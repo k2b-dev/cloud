@@ -5,6 +5,7 @@ import type { GridsBase } from "../../../engine/base";
 import { applySchema } from "../../../engine/schema-change";
 import { fileOfRecord } from "../../../v2/files";
 import { memoryClaims, serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
+import { belowTable } from "../titles";
 import {
   axeViolations,
   buildV2Browser,
@@ -43,6 +44,32 @@ const open = (address: string, view = wide, engine = werkstatt.engine, calls?: C
   openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls));
 
 describe("Datensatz", () => {
+  test("on the phone the bar names the table as the record's way up; on a wide screen nothing of it shows", async () => {
+    // the record page's own title array (record/page.tsx), from the helper it uses
+    const shell = { title: belowTable("werkstatt", { id: "rechnungen", name: "Rechnungen" }, "Mia Lindqvist · Rechnungen") };
+    for (const view of [phone, wide]) {
+      const { context, tab, errors } = await openV2(view, mia(), (tab) => serveWerkstatt(tab, werkstatt.engine), shell);
+      try {
+        const up = tab.locator(".layout-header").getByRole("link", { name: "Zurück zu Rechnungen" });
+        if (view === phone) {
+          await up.waitFor({ state: "visible" });
+          expect(await up.innerText()).toBe("Rechnungen");
+          expect(await up.getAttribute("href")).toBe(TABLE);
+          await tab.locator(".layout-header-title-menu").waitFor({ state: "hidden" });
+          await shoot(tab, "record-up-light-390");
+        } else {
+          await up.waitFor({ state: "hidden" });
+          // the shell's own row of the way up gives way to the workspace, as before
+          await tab.locator(".layout-page-head").waitFor({ state: "hidden" });
+          await shoot(tab, "record-up-light-1440");
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a record finalised meanwhile refuses deletion with the reversal message", async () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);

@@ -1,4 +1,4 @@
-import { ButtonLink, IconButtonLink, useLocale } from "@k2b/ui";
+import { ButtonLink, IconButtonLink, type PageTrailLink, useLocale } from "@k2b/ui";
 import CloudShell from "./CloudShell.island";
 import type { LayoutBreadcrumb } from "./layout-runtime";
 import { platformMessages } from "./platform-messages";
@@ -9,6 +9,8 @@ type LayoutHeaderProps = {
   pageSearch?: boolean;
   panelOpen?: boolean;
   title?: string;
+  /** A signed-in v2 page: the page above it (`null`: none), which the phone bar names as its way up in the title's place. */
+  up?: PageTrailLink | null;
   launchpad: boolean;
   breadcrumbs?: LayoutBreadcrumb[];
   /** Where Sign in leads on signed-out pages; it returns the person to this page afterwards. */
@@ -52,6 +54,8 @@ export default function LayoutHeader(props: LayoutHeaderProps) {
         // only a v2 page sends it, so the island's props of every other page stay as they were
         {...(props.pageSearch ? { pageSearch: true } : {})}
         title={props.title}
+        // only a signed-in v2 page sends it, so the island's props of every other page stay as they were
+        {...(props.up !== undefined ? { up: props.up } : {})}
         launchpad={props.launchpad}
         breadcrumbs={props.breadcrumbs}
       />
