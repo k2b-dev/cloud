@@ -107,6 +107,7 @@ test("a lost committed answer requires a stored-policy read before another save"
     await pick(tab, "30 Tage");
     await tab.getByRole("alert").filter({ hasText: "Das Speichern konnte nicht bestätigt werden." }).waitFor();
     expect(await tab.getByRole("combobox", { name: "Papierkorb", exact: true }).isDisabled()).toBe(true);
+    expect(await tab.getByRole("combobox", { name: "Papierkorb", exact: true }).textContent()).toContain("30 Tage");
     expect(own!.writes).toHaveLength(1);
     await tab.getByRole("button", { name: "Frist neu laden" }).click();
     await tab.getByRole("region", { name: "Aufbewahren", exact: true }).getByRole("alert").waitFor({ state: "detached" });
@@ -118,23 +119,38 @@ test("a lost committed answer requires a stored-policy read before another save"
   }
 }, 60_000);
 
-test("a policy conflict explains reloading; a reader cannot change a period", async () => {
-  const failed = await openV2(wide, PATH, async (tab) => {
-    const own = await fixture(tab);
-    own.refuse(409);
-  });
-  try {
-    await pick(failed.tab, "30 Tage");
-    await failed.tab.getByRole("alert").filter({ hasText: "Die Tabelle hat sich inzwischen geändert" }).waitFor();
-    expect(await failed.tab.getByRole("combobox", { name: "Papierkorb", exact: true }).isDisabled()).toBe(true);
-    await failed.tab.getByRole("button", { name: "Frist neu laden" }).click();
-    await failed.tab.getByRole("region", { name: "Aufbewahren", exact: true }).getByRole("alert").waitFor({ state: "detached" });
-  } finally {
-    await failed.context.close();
-  }
+for (const status of [403, 409])
+  test(`a clear ${status} refusal resets the attempted period and explains recovery`, async () => {
+    let own: Awaited<ReturnType<typeof fixture>>;
+    const failed = await openV2(wide, PATH, async (tab) => {
+      own = await fixture(tab);
+    });
+    try {
+      await pick(failed.tab, "90 Tage");
+      await failed.tab.getByRole("status").filter({ hasText: "Gespeichert" }).waitFor();
+      own!.refuse(status);
+      await pick(failed.tab, "30 Tage");
+      const section = failed.tab.getByRole("region", { name: "Aufbewahren", exact: true });
+      await section
+        .getByRole("alert")
+        .filter({ hasText: status === 409 ? "Die Frist hat sich inzwischen geändert. Wähle „Frist neu laden“" : "Aufbewahrung ändern" })
+        .waitFor();
+      const select = section.getByRole("combobox", { name: "Papierkorb", exact: true });
+      expect(await select.textContent()).toContain("90 Tage");
+      expect(await select.isDisabled()).toBe(true);
+      await failed.tab.getByRole("button", { name: "Frist neu laden" }).click();
+      await section.getByRole("alert").waitFor({ state: "detached" });
+      expect(await select.textContent()).toContain("90 Tage");
+    } finally {
+      await failed.context.close();
+    }
+  }, 60_000);
+
+test("a reader sees retention-specific guidance and cannot change a period", async () => {
   const reader = await openV2(wide, PATH, (tab) => fixture(tab, true).then(() => undefined));
   try {
     await reader.tab.getByRole("heading", { name: "Aufbewahren", exact: true }).waitFor();
+    await reader.tab.getByText("Aufbewahrung ändern braucht Verwalten-Rechte auf der Base.", { exact: true }).waitFor();
     expect(await reader.tab.getByRole("combobox", { name: "Papierkorb", exact: true }).isDisabled()).toBe(true);
   } finally {
     await reader.context.close();

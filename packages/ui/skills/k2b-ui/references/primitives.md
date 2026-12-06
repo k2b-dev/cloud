@@ -1604,9 +1604,11 @@ screens. Compact buttons keep 28 px.
   is a skill default to pass explicitly, not an automatic API default.
   For mixed section and link tabs, the views go in `items` and the links in
   `links`: `Overview · History | Related record ↗ · Source ↗`. `Tabs` draws
-  one quiet line before the first link, with the tabs' 24 px on each side;
+  one quiet line before the first link, with the tabs' gap on each side (24 px;
+  20 px below 768 px, where tabs share a `Bar` with actions);
   without room the links hide first, and "More" parts them from hidden views
-  with a line too. Keep one horizontal head and use `href` for links,
+  with a line too. A focused link's mark lies under its words, not under the
+  line; with forced colors every tab shows a 2 px outline instead. Keep one horizontal head and use `href` for links,
   `onClick` only for an in-place switch. Do not add a divider tab or
   wrapper CSS in a port.
 - `StatusRow`: `href` and `onNavigate` make the lead a quiet “›” target
