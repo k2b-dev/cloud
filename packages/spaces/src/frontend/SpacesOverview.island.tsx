@@ -8,7 +8,7 @@ import {
   Button,
   Canvas,
   confirm,
-  Empty,
+  Done,
   Failed,
   Icon,
   Loading,
@@ -496,11 +496,9 @@ export default function SpacesOverview(props: Props) {
                   </Show>
                   <Show
                     when={groups().length > 0}
-                    fallback={
-                      <div class="xp-state">
-                        <Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />
-                      </div>
-                    }
+                    // nothing to do: the check alone in the middle of the free list (the shared rule of 06.12.); the
+                    // sentence is for assistive technology only
+                    fallback={<Done label={`${emptyText()}. ${t().allCaughtUp}`} />}
                   >
                     <For each={groups()}>
                       {(group) => (

@@ -674,7 +674,7 @@ describe("Mail on the v2", () => {
             const nav = document.querySelector('[data-k2-workspace] [data-k2-part="Nav"]')?.getBoundingClientRect();
             return { rowLeft: Math.round(row.left), rowWidth: Math.round(row.width), sidebar: Boolean(nav && nav.width > 0) };
           });
-        await page.getByText("Keine Nachricht ausgewählt").waitFor();
+        await page.getByText("Nichts ausgewählt").waitFor();
         const before = await place();
         // a column at 1440 px, a closed drawer at 1024 px: the comparison is of a sidebar that is there or not by design
         expect(before.sidebar).toBe(width === 1440);
@@ -682,7 +682,7 @@ describe("Mail on the v2", () => {
         await page.waitForURL(/conversation=Demo01/);
         await settled(page);
         expect(await place()).toEqual(before);
-        expect(await page.getByText("Keine Nachricht ausgewählt").count()).toBe(0);
+        expect(await page.getByText("Nichts ausgewählt").count()).toBe(0);
         expect(await layoutProblems(page)).toEqual([]);
         await page.locator("body").press("Escape");
         await page.waitForURL((url) => !url.searchParams.has("conversation"));

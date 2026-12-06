@@ -54,6 +54,11 @@
   padding: 0 24px;
   overflow: auto;
 }
+/* nothing to do (`Done`) stands in the middle of the whole list pane: the pane lays it out as a column it fills */
+.xp-lpane:has(> [data-k2-part="Done"]) {
+  display: flex;
+  flex-direction: column;
+}
 /* the rows reach the pane's edges, so what stands in their place brings the text edge of a row */
 .xp-state {
   padding-inline: var(--k2-edge);

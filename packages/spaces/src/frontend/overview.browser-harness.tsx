@@ -15,13 +15,15 @@ import SpacesOverview from "./SpacesOverview.island";
 
 /**
  * The Spaces home for a browser test, as the page renders it for the address; `data-state="worst"` takes the worst case,
- * `data-state="mockup"` the approved mockup's world (experiment XP's side-by-side).
+ * `data-state="mockup"` the approved mockup's world (experiment XP's side-by-side), `data-state="empty"` a view with nothing
+ * left to do.
  */
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const worst = document.documentElement.dataset.state === "worst";
 const mockup = document.documentElement.dataset.state === "mockup";
 const failedActivity = document.documentElement.dataset.state === "failed-activity";
+const empty = document.documentElement.dataset.state === "empty";
 const view = new URL(location.href).searchParams.get("view");
 const initialView = view === "today" || view === "upcoming" ? view : "mine";
 const locale = document.documentElement.lang;
@@ -34,7 +36,13 @@ render(
         initialPinnedSpaceIds={mockup ? [] : ["Space1"]}
         recentSpaceIds={[]}
         unlistedSpaceCount={0}
-        initialWork={toWorkPage(mockup ? mockupWork : overviewWorkFor(initialView, worst))}
+        initialWork={toWorkPage(
+          mockup
+            ? mockupWork
+            : empty
+              ? { ...overviewWorkFor(initialView), items: [], nextOffset: null, counts: { mine: 0, today: 0, upcoming: 0 } }
+              : overviewWorkFor(initialView, worst),
+        )}
         initialActivity={{
           items: failedActivity ? [] : mockup ? mockupActivity : worst ? overviewWorstActivity : overviewActivity,
           nextCursor: failedActivity ? null : "next",

@@ -65,6 +65,43 @@ describe("the Spaces home on v2", () => {
         }
       }, 60_000);
 
+  // Nothing to do (the shared rule of 06.12.): the check alone in the middle of the free list, its sentence for
+  // assistive technology only, no Empty with words beside it.
+  for (const view of [wide, phone])
+    test(`${view.name}: a view with nothing left to do shows the check alone in the middle of the free list`, async () => {
+      const { context, tab, errors } = await open(view, "/app/spaces", "empty");
+      try {
+        const found = await tab.evaluate(() => {
+          const done = document.querySelector<HTMLElement>('[data-k2-part="Done"]')!;
+          const room = done.parentElement!.getBoundingClientRect();
+          const sign = done.querySelector(".k2-sign")!.getBoundingClientRect();
+          return {
+            place: done.parentElement!.className,
+            role: done.getAttribute("role"),
+            words: done.textContent,
+            across: sign.left + sign.width / 2 - (room.left + room.width / 2),
+            height: sign.top + sign.height / 2 - (room.top + room.height / 2),
+            empties: document.querySelectorAll('.xp-lpane [data-k2-part="Empty"]').length,
+          };
+        });
+        expect(found.place).toContain("xp-lpane");
+        expect(found.role).toBe("status");
+        expect(found.words).toEndWith("You are all caught up.");
+        expect(Math.abs(found.across)).toBeLessThanOrEqual(1);
+        expect(Math.abs(found.height)).toBeLessThanOrEqual(1);
+        expect(found.empties).toBe(0);
+        expect(await layoutProblems(tab)).toEqual([]);
+        if (process.env.SPACES_SCREENSHOTS) {
+          const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
+          await mkdir(directory, { recursive: true });
+          await tab.screenshot({ path: resolve(directory, `overview-done-${view.width}.png`) });
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("a view opens in place, keeps its address, and Back returns", async () => {
     const { context, tab, errors, visited } = await open(wide);
     try {

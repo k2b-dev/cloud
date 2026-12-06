@@ -784,7 +784,6 @@ export default function StorageScreen(props: StorageScreenProps) {
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={opened() ? 480 : undefined}
-      detailEmpty={{ icon: "database", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={opened() ? undefined : add}
     >
