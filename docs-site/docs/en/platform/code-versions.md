@@ -30,8 +30,10 @@ service schemas keep it.
 
 Pass `summary` with a submission: one line of at most 120 characters on what the
 version changes compared with the one before, such as "Frist von 14 auf 10 Tage".
-Core stores it with the version and refuses longer text or a line break.
-Everyone who may read the Code's versions sees it. Gustav passes it with
+Core trims it, counts characters as Unicode code points, refuses longer text and
+any line or paragraph break, and stores it with the version. The summary follows
+the visibility of the version's explanation: a reader who sees a restricted
+explanation gets `summary: null`. Gustav passes it with
 `code_submit`, and `cld code submit --summary` sends it from a terminal.
 A new review request for an expired version keeps its summary.
 
@@ -421,7 +423,8 @@ of transient platform approval requests. An undecided expired request has
 when the version last ran: `active: { from, until }` from its latest switch-on until
 another version was switched on after it (`until` is null while it is the one switched
 on), or `active: null` when it was never switched on. `summary` is the author's line,
-or null for a version submitted without one.
+or null for a version submitted without one and for a reader whose explanation is
+restricted.
 
 `core.code.pause` at the Code target manually pauses its automations: schedules,
 events and manual automation runs cannot start or make further calls. Its pages

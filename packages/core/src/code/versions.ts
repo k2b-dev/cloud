@@ -36,6 +36,7 @@ import { codeOperationPolicyRow } from "./policy-contracts";
 import { effective } from "./policy-effective";
 import { storeCodeVersionExplanation } from "./read-model/explanation";
 import { readModelNames } from "./read-model/names";
+import { canReadVersionWords } from "./read-model/present";
 import { assertCodeReviewTurn, enqueueCodeReviewChat } from "./review-chat-state";
 import {
   CODE_REVIEW_MAX_WAIT_MS,
@@ -512,19 +513,49 @@ export async function readCodeVersionDiff(input: z.infer<typeof codeVersionContr
 async function submissionFor(codeId: string, versionId: string, context: CodeContext, db: SQL = sql): Promise<CodeVersionSubmission> {
   const { version } = await readCodeVersion({ codeId, versionId, offset: 0, length: 1 }, context);
   const [row] = await db<SubmissionRow[]>`
-    SELECT s.*,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
+    SELECT s.*,(SELECT v.manifest FROM code.versions v WHERE v.id=s.version_id AND s.summary IS NOT NULL) AS summary_manifest,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
       EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=s.version_id) AS revoked,r.status,(r.expires_at>statement_timestamp()) AS unexpired,d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at FROM code.version_submissions s
       LEFT JOIN approvals.requests r ON r.id=s.approval_id LEFT JOIN code.version_decisions d ON d.version_id=s.version_id
       WHERE s.code_id=${codeId} AND s.version_id=${versionId}::uuid`;
   if (!row) throw new CodeDataError("NOT_FOUND", "Code submission not found.");
-  return submissionReceipt(version, row, context);
+  const readable = row.summary !== null && (await readableSummaries((await readCode(codeId, context)).code, [row], context)).size > 0;
+  return submissionReceipt(version, row, context, readable);
+}
+/**
+ * The versions whose author's summary this reader may read: the same readers as the version's explanation
+ * (canReadVersionWords), as a summary may name the same places. The others show no summary. Names are read only for
+ * versions that have one.
+ */
+async function readableSummaries(
+  code: Code,
+  rows: readonly Pick<SubmissionRow, "version_id" | "summary" | "summary_manifest">[],
+  context: CodeContext,
+): Promise<Set<string>> {
+  const summarized = rows.flatMap((row) => {
+    const manifest = row.summary ? CodeCheckedVersionManifestSchema.safeParse(row.summary_manifest) : null;
+    return manifest?.success ? [{ id: row.version_id, manifest: manifest.data }] : [];
+  });
+  if (!summarized.length) return new Set();
+  const names = await readModelNames(
+    summarized.map((row) => row.manifest),
+    context,
+  );
+  const { accessSubject } = context.authority;
+  const reader = {
+    personal: code.owner.kind === "person",
+    viewerIsOwner: code.owner.kind === "person" && accessSubject.type === "user" && accessSubject.userId === code.owner.userId,
+  };
+  return new Set(summarized.filter((row) => canReadVersionWords(row.manifest, names, reader)).map((row) => row.id));
 }
 type SubmissionRow = {
+  version_id: string;
   binding: CodeVersionBinding;
   withdrawn: boolean;
   revoked: boolean;
   origin: CodeSubmissionOrigin;
   summary: string | null;
+  /** The version's manifest, read only when it has a summary, to check who may read that summary. */
+  summary_manifest: unknown;
   approval_id: string | null;
   status: string | null;
   unexpired: boolean | null;
@@ -535,14 +566,19 @@ type SubmissionRow = {
   decided_by: string | null;
   decided_at: Date | null;
 };
-function submissionReceipt(version: CodeVersion, row: SubmissionRow, context: CodeContext): CodeVersionSubmission {
+function submissionReceipt(
+  version: CodeVersion,
+  row: SubmissionRow,
+  context: CodeContext,
+  summaryReadable: boolean,
+): CodeVersionSubmission {
   const { t } = messages(context);
   return {
     version,
     binding: CodeVersionBindingSchema.parse(row.binding),
     approvalId: row.approval_id,
     origin: row.origin,
-    summary: row.summary ?? null,
+    summary: summaryReadable ? row.summary : null,
     status: row.revoked
       ? "revoked"
       : row.withdrawn
@@ -579,11 +615,11 @@ function submissionReceipt(version: CodeVersion, row: SubmissionRow, context: Co
 }
 /** Bounded version history with durable decision receipts, including the sole-admin label. */
 export async function listCodeVersions(input: z.infer<typeof codeVersionContracts.list.input>, context: CodeContext) {
-  await readCode(input.codeId, context);
+  const { code } = await readCode(input.codeId, context);
   // When each listed version last ran: its latest switch-on, until the next switch-on of the Code (always another
   // version, as it is the version's latest). One pass over the Code's switch-ons, not one per listed version.
   const rows = await sql<(SubmissionRow & { version: unknown; number: number; active_from: Date | null; active_until: Date | null })[]>`
-    SELECT v.number,s.*,ran.active_from,ran.active_until,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
+    SELECT v.number,s.*,CASE WHEN s.summary IS NOT NULL THEN v.manifest END AS summary_manifest,ran.active_from,ran.active_until,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
       EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=s.version_id) AS revoked,r.status,(r.expires_at>statement_timestamp()) AS unexpired,d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at,
       jsonb_build_object('id',v.id,'codeId',v.code_id,'number',v.number,
         'files',ARRAY(SELECT path FROM jsonb_object_keys(v.source_files) path ORDER BY path COLLATE "C"),
@@ -598,11 +634,12 @@ export async function listCodeVersions(input: z.infer<typeof codeVersionContract
     WHERE v.code_id=${input.codeId} AND (${input.before ?? null}::int IS NULL OR v.number<${input.before ?? null})
     ORDER BY v.number DESC LIMIT ${input.limit + 1}`;
   const items: CodeVersionSubmission[] = [];
+  const readable = await readableSummaries(code, rows.slice(0, input.limit), context);
   for (const row of rows.slice(0, input.limit)) {
     const version = CodeVersionSchema.parse(row.version);
     version.files.sort();
     const item = {
-      ...submissionReceipt(version, row, context),
+      ...submissionReceipt(version, row, context, readable.has(row.version_id)),
       active: row.active_from ? { from: row.active_from.toISOString(), until: row.active_until?.toISOString() ?? null } : null,
     };
     // Reserve the existing inline-content budget for the capability envelope and cursors.

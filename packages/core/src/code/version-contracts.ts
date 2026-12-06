@@ -32,15 +32,20 @@ export const CodeVersionBindingSchema = z
   .strict();
 /** A version's summary fits the second line of the Code page's version switcher, as a commit subject does. */
 export const CODE_VERSION_SUMMARY_CHARACTERS = 120;
-/** What a version changes, in one line of everyday words; everyone who may read the Code's versions reads it. */
+/**
+ * What a version changes, in one line of everyday words; it has the same readers as the version's explanation. Kept in
+ * one canonical form: trimmed (JavaScript white space), not empty, at most 120 characters counted as code points, and
+ * without CR, LF, vertical tab, form feed, NEL, U+2028 or U+2029. The CHECK on `code.version_submissions.summary`
+ * (migrate/core/code-versions.ts) states the same rule for the stored value.
+ */
 export const CodeVersionSummarySchema = z
   .string()
   .trim()
   .min(1)
-  .max(CODE_VERSION_SUMMARY_CHARACTERS)
-  .regex(/^[^\r\n]*$/, "One line.")
+  .regex(/^[^\n\r\v\f\u0085\u2028\u2029]*$/, "One line, without line or paragraph breaks.")
+  .refine((value) => [...value].length <= CODE_VERSION_SUMMARY_CHARACTERS, `At most ${CODE_VERSION_SUMMARY_CHARACTERS} characters.`)
   .describe(
-    `What this version changes compared with the one before, in one line of at most ${CODE_VERSION_SUMMARY_CHARACTERS} characters of everyday words in the person's language, such as "Frist von 14 auf 10 Tage" or "CSV-Download dazu"; no IDs or code names. Everyone who may read the Code's versions sees it.`,
+    `What this version changes compared with the one before, in one line of at most ${CODE_VERSION_SUMMARY_CHARACTERS} characters of everyday words in the person's language, such as "Frist von 14 auf 10 Tage" or "CSV-Download dazu"; no IDs or code names.`,
   );
 /** Hash and baseline binding, also persisted independently of expiring platform requests. */
 export type CodeVersionBinding = z.infer<typeof CodeVersionBindingSchema>;

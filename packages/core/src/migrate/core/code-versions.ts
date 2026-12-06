@@ -54,9 +54,14 @@ export async function migrate(db: SQL = sql): Promise<void> {
     )`.simple();
     await tx`CREATE INDEX IF NOT EXISTS version_comments_page ON code.version_comments(version_id,created_at DESC,id DESC)`.simple();
     await tx`ALTER TABLE code.version_submissions ADD COLUMN IF NOT EXISTS locale TEXT NOT NULL DEFAULT 'en'`.simple();
-    // The author's one line on what the version changes (CODE_VERSION_SUMMARY_CHARACTERS); null before it was recorded.
+    // The author's one line on what the version changes, in CodeVersionSummarySchema's canonical form: 1 to 120 code
+    // points, no line or paragraph break, no JavaScript white space at either end. Null before it was recorded.
+    const space = "\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff";
     await addColumns(tx, "code.version_submissions", {
-      summary: "TEXT CONSTRAINT version_submission_summary CHECK (summary IS NULL OR char_length(summary) BETWEEN 1 AND 120)",
+      summary:
+        "TEXT CONSTRAINT version_submission_summary CHECK (summary IS NULL OR (char_length(summary) BETWEEN 1 AND 120" +
+        " AND summary !~ '[\\n\\r\\v\\f\\u0085\\u2028\\u2029]'" +
+        ` AND summary !~ '^[${space}]' AND summary !~ '[${space}]$'))`,
     });
     await tx`CREATE TABLE IF NOT EXISTS code.review_notification_outbox (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(), version_id UUID NOT NULL REFERENCES code.version_submissions(version_id) ON DELETE CASCADE,

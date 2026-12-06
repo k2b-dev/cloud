@@ -51,6 +51,7 @@ import type { Code, CodeSourceFiles } from "./contracts";
 import type { CodePolicyRow } from "./policy-contracts";
 import * as explanations from "./read-model/explanation";
 import { loadCodeVersionReadModel } from "./read-model/load";
+import * as names from "./read-model/names";
 import { codeRequestVersion } from "./requests";
 import { readCodeReview, waitCodeReview } from "./review";
 import { cancelCodeReviewRevision } from "./review-chat";
@@ -63,7 +64,7 @@ import { CODE_SETTINGS, codeSettings } from "./settings";
 import { loadCodeSourceTab } from "./source-tab";
 import { addCodeShare, codeBundleHash, codeSourceHash, createCode, findCode, readCode, readCodeVersion } from "./store";
 import { readCodeVersionCards } from "./version-cards";
-import type { CodeCheckedVersionManifest, CodeVersionSubmission } from "./version-contracts";
+import { type CodeCheckedVersionManifest, type CodeVersionSubmission, CodeVersionSummarySchema } from "./version-contracts";
 import { codeVersionDiff } from "./version-diff";
 import {
   decideCodeVersion,
@@ -478,7 +479,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       generated.mockRestore();
     }
   });
-  test("a version keeps its author's one-line summary for everyone who reads the Code; one without says null", async () => {
+  test("a version's summary has the readers of its explanation; one without a summary says null", async () => {
     const code = await newCode();
     const first = await submitCodeVersion(input(code, "without summary"), author);
     const second = await submitCodeVersion(
@@ -486,12 +487,96 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       author,
     );
     expect([first.summary, second.summary]).toEqual([null, "Frist von 14 auf 10 Tage"]);
-    await expect(submitCodeVersion({ ...input(code, "too long", second.version.id), summary: "x".repeat(121) }, author)).rejects.toThrow();
+    await sql`INSERT INTO code.version_explanations(version_id,locale,text) VALUES(${second.version.id}::uuid,'en','Changes an item.')`;
     await addCodeShare(code.id, { type: "user", userId: strangerId }, "reader", author);
-    const listed = await listCodeVersions({ codeId: code.id, limit: 20 }, context(strangerId));
-    expect(listed.items.map((item) => [item.version.number, item.summary])).toEqual([
-      [second.version.number, "Frist von 14 auf 10 Tage"],
-      [first.version.number, null],
+    // The author may read the version's target, the other reader may not.
+    const realNames = names.readModelNames;
+    const mayRead = spyOn(names, "readModelNames").mockImplementation(async (manifests, readerContext, ...rest) => {
+      const found = await realNames(manifests, readerContext, ...rest);
+      const subject = readerContext.authority.accessSubject;
+      const readable = subject.type === "user" && subject.userId === authorId;
+      return { ...found, target: (ref) => ({ ...found.target(ref), readable }) };
+    });
+    try {
+      const summaries = async (viewer: typeof author) =>
+        (await listCodeVersions({ codeId: code.id, limit: 20 }, viewer)).items.map((item) => [item.version.number, item.summary]);
+      expect(await summaries(author)).toEqual([
+        [second.version.number, "Frist von 14 auf 10 Tage"],
+        [first.version.number, null],
+      ]);
+      expect(await summaries(context(strangerId))).toEqual([
+        [second.version.number, null],
+        [first.version.number, null],
+      ]);
+      const explanation = async (viewer: typeof author) =>
+        (await loadCodeVersionReadModel({ codeId: code.id, versionId: second.version.id }, viewer)).description.state;
+      expect([await explanation(author), await explanation(context(strangerId))]).toEqual(["visible", "restricted"]);
+    } finally {
+      mayRead.mockRestore();
+    }
+  });
+  test("the stored summary and the contract accept the same canonical line", async () => {
+    const cases = [
+      "Frist von 14 auf 10 Tage",
+      "x".repeat(120),
+      "x".repeat(121),
+      "\u{1F600}".repeat(120),
+      "\u{1F600}".repeat(121),
+      "a b",
+      "",
+      " ",
+      " a",
+      "a\u00a0",
+      "\ufeffa",
+      "a\u3000",
+      "a\nb",
+      "a\rb",
+      "a\vb",
+      "a\fb",
+      "a\u0085b",
+      "a\u2028b",
+      "a\u2029b",
+    ];
+    const canonical = (value: string) => {
+      const parsed = CodeVersionSummarySchema.safeParse(value);
+      return parsed.success && parsed.data === value;
+    };
+    const stored = await sql.begin(async (tx) => {
+      await tx`CREATE TEMP TABLE summaries (LIKE code.version_submissions INCLUDING CONSTRAINTS) ON COMMIT DROP`;
+      const results: boolean[] = [];
+      for (const value of cases) {
+        await tx`SAVEPOINT one`;
+        try {
+          await tx`INSERT INTO summaries(version_id,code_id,binding,summary) VALUES(gen_random_uuid(),'c','{}'::jsonb,${value})`;
+          results.push(true);
+        } catch {
+          results.push(false);
+        }
+        await tx`ROLLBACK TO SAVEPOINT one`;
+      }
+      return results;
+    });
+    expect(stored).toEqual(cases.map(canonical));
+    expect(cases.map(canonical)).toEqual([
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
     ]);
   });
   test("submission provenance is immutable and Code waits fourteen days while Actions keep one", async () => {
