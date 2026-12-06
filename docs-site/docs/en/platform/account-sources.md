@@ -60,6 +60,9 @@ a public response whether an account exists.
 | `destruction_limit` | A final snapshot would remove or downgrade too much at once |
 | `handle_taken` | The handle belongs to someone else; `suggestion` names a free one |
 | `not_found` | No account of this source has that external ID |
+| `ticket_invalid` | The ticket for a takeover is unknown, used, expired, or no longer matches the account |
+| `account_conflict` | The account cannot change its source, for example while it is an administrator |
+| `reauthenticate` | The person must sign in again before Core issues a ticket |
 | `account_source_unavailable` | Core could not store the write; retry later |
 
 ## Reserve handles
@@ -175,6 +178,67 @@ await accountSource.upsert({ observedAt, account, groups: ["g-staff"] });
 `accountSource.endSessions({ externalId })` signs the account out
 everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
 `purge: true` Core deletes the account and records it as deleted.
+
+## Move accounts between Core and your source
+
+`accountSource.changeSource()` moves one account between Core and your
+source. Core changes the account's source, external ID, status, and
+administrator fields in one transaction and signs the account out
+everywhere in the same transaction. The account keeps its ID, username,
+Core groups, and grants.
+
+**Take over a Core account** only with Core's one-time ticket. Core issues
+it in two ways:
+
+- An administrator confirms the takeover in Core. Core
+  requires a browser sign-in from the last ten minutes and issues a ticket
+  that is valid for 15 minutes.
+- A person asks for it in your application. Call
+  `accountSource.ticketForRequest(signIn, { request })` with the person's
+  browser sign-in (`{ userId, sid }`) and your ID of the request. Core
+  requires a browser sign-in from the last ten minutes, else it returns
+  `reauthenticate`. The ticket lasts until you use it or drop it with
+  `accountSource.dropTicket({ ticket })`, for example when the person
+  withdraws the request.
+
+Each account has at most one open ticket for your source; a new ticket
+replaces the old one. A ticket ends when the person signs out everywhere,
+is locked, or changes the password. An administrator account and Core's
+emergency account never get a ticket.
+
+Reserve the account's own username first, create the directory entry with
+that username, then use the ticket once:
+
+```ts
+await accountSource.reserveHandle({ kind: "account", handle: "ada", account: accountId });
+// create the entry in your directory
+const moved = await accountSource.changeSource({
+  direction: "takeover",
+  ticket,
+  observedAt,
+  account: { externalId, handle: "ada", profile: "user", givenName, familyName, displayName,
+    email, expiresAt: null, locked: false, admin: false },
+  groups: ["g-staff"],
+});
+if (!moved.ok) lockTheNewEntry(); // the account stays in Core; show the change as open
+```
+
+Core checks the ticket, the account's sign-in epoch, its username, and the
+confirming administrator again in the transaction of the change. A
+conflict, such as an email another account of your source uses, refuses
+the whole change; the ticket stays usable until it ends.
+
+**Return an account to Core** without a ticket, for example when it expired
+or left your sync scope:
+
+```ts
+await accountSource.changeSource({ direction: "return", externalId, profile: "guest", reason: "out_of_scope" });
+```
+
+The account becomes a Core account with the chosen profile and Core's
+default expiry for that profile. It leaves your source's groups, and its
+status is active again. Store the account ID and your entry's ID before you
+return it, so a later takeover can reactivate the same entry.
 
 ## Declare sign-in checks
 
