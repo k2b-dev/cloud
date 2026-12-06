@@ -42,6 +42,20 @@ const formerHelp = async () => {
     markdown, search_text, search_config, search_document)
     VALUES ('legacy', 'old', 'en', 'start', 'Start', 0, 'Old article', 'Old article', 'english',
       to_tsvector('english', 'Old article'))`;
+  const indexes = await sql<{ name: string; method: string }[]>`SELECT c.relname AS name, am.amname AS method
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_am am ON am.oid = c.relam
+    WHERE n.nspname = 'help' AND c.relkind = 'i' AND c.relname LIKE 'help_bm25_%' ORDER BY c.relname`;
+  expect(indexes.map(({ name, method }) => ({ name, method }))).toEqual(
+    extension?.installed
+      ? [
+          { name: "help_bm25_english_idx", method: "bm25" },
+          { name: "help_bm25_german_idx", method: "bm25" },
+          { name: "help_bm25_simple_idx", method: "bm25" },
+        ]
+      : [],
+  );
+  console.info("[help cleanup] BM25 indexes before cleanup:", indexes.map(({ name }) => name).join(", ") || "none (native-only server)");
+  return indexes.map(({ name }) => name);
 };
 
 suiteFor(
@@ -53,6 +67,11 @@ suiteFor(
   let setup: () => Promise<void>;
   beforeAll(async () => {
     disposable = await useFreshDatabase("remove_help_schema");
+    // Fresh databases do not inherit extensions installed in the runner's database.
+    // An extension-capable server must exercise BM25; a missing preload must fail.
+    const [extension] = await sql<{ available: boolean }[]>`SELECT EXISTS (
+      SELECT FROM pg_available_extensions WHERE name = 'pg_textsearch') AS available`;
+    if (extension?.available) await sql`CREATE EXTENSION IF NOT EXISTS pg_textsearch`.simple();
     setup = (await import("../../runtime-helpers")).runCoreSetup;
   });
   afterAll(async () => {
@@ -63,7 +82,7 @@ suiteFor(
   test("Core setup handles fresh, upgraded and repeated installations while preserving other schemas", async () => {
     await setup();
     expect((await sql`SELECT to_regnamespace('help') IS NULL AS absent`)[0]?.absent).toBe(true);
-    await formerHelp();
+    const bm25Indexes = await formerHelp();
     await sql`CREATE SCHEMA help_survivor`.simple();
     await sql`CREATE TABLE help_survivor.documents(id integer PRIMARY KEY, body text)`.simple();
     await sql`INSERT INTO help_survivor.documents VALUES (1, 'Keep this')`;
@@ -71,12 +90,14 @@ suiteFor(
     await setup();
     await setup();
     expect((await sql`SELECT to_regnamespace('help') IS NULL AS absent`)[0]?.absent).toBe(true);
+    for (const name of bm25Indexes) expect((await sql`SELECT to_regclass(${`help.${name}`}) IS NULL AS absent`)[0]?.absent).toBe(true);
+    console.info(`[help cleanup] BM25 indexes after cleanup: 0 (${bm25Indexes.length} removed)`);
     expect<unknown>(await sql`SELECT * FROM help_survivor.documents`).toEqual([{ id: 1, body: "Keep this" }]);
     expect(await sql`SELECT extname FROM pg_extension ORDER BY extname`).toEqual(extensions);
     const meter = await meterSql();
     try {
       const statements = await meter.during(() => migrate());
-      expect(statements).toEqual(["SELECT to_regnamespace('help') IS NOT NULL AS present"]);
+      expect(statements).toEqual(["SELECT EXISTS (SELECT FROM pg_namespace WHERE nspname = 'help') AS present"]);
     } finally {
       await meter.close();
     }
@@ -89,11 +110,18 @@ suiteFor(
     expect((await sql`SELECT title FROM help.documents`)[0]?.title).toBe("Start");
     expect((await sql`SELECT help.keep() AS value`)[0]?.value).toBe(1);
     await sql`DROP FUNCTION help.keep()`.simple();
+    await sql`CREATE SCHEMA IF NOT EXISTS help_survivor`.simple();
     await sql`CREATE VIEW help_survivor.legacy AS SELECT title FROM help.documents`.simple();
     await expect(migrate()).rejects.toThrow();
     expect((await sql`SELECT title FROM help_survivor.legacy`)[0]?.title).toBe("Start");
     await sql`DROP VIEW help_survivor.legacy`.simple();
     await migrate();
+    expect((await sql`SELECT to_regnamespace('help') IS NULL AS absent`)[0]?.absent).toBe(true);
+  });
+
+  test("concurrent cleanup rechecks the schema after the other transaction commits", async () => {
+    await formerHelp();
+    await Promise.all([migrate(), migrate()]);
     expect((await sql`SELECT to_regnamespace('help') IS NULL AS absent`)[0]?.absent).toBe(true);
   });
 });

@@ -369,8 +369,10 @@ jobs:
           # Fail before tests if the image or preload loses the extension.
           docker exec ci-mail-bm25 psql -v ON_ERROR_STOP=1 -U cloud -d cloud_bm25_test \
             -c 'CREATE EXTENSION pg_textsearch' -c "SELECT extversion FROM pg_extension WHERE extname = 'pg_textsearch'"
-      - name: Exercise Mail BM25 build, repair and startup serialization
-        run: bun run --cwd packages/mail test:integration src/migrate.integration.test.ts src/index-startup.integration.test.ts
+      - name: Exercise Mail BM25 build, repair, startup serialization and retired Help cleanup
+        run: |
+          bun run --cwd packages/mail test:integration src/migrate.integration.test.ts src/index-startup.integration.test.ts
+          bun --no-env-file test --preload ./scripts/fixtures/test-infra.ts --timeout 30000 ./packages/core/src/migrate/core/remove-help-schema.integration.test.ts
       - name: Print BM25 PostgreSQL logs and remove containers
         if: always()
         timeout-minutes: 1

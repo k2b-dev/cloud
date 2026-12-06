@@ -3,7 +3,9 @@ import { withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 const hasHelp = async (db: SQL): Promise<boolean> => {
-  const [row] = await db<{ present: boolean }[]>`SELECT to_regnamespace('help') IS NOT NULL AS present`;
+  // A relation read applies catalog invalidations after waiting for the advisory lock;
+  // to_regnamespace alone can retain a stale syscache entry from before the wait.
+  const [row] = await db<{ present: boolean }[]>`SELECT EXISTS (SELECT FROM pg_namespace WHERE nspname = 'help') AS present`;
   return row?.present ?? false;
 };
 
