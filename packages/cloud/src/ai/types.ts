@@ -21,7 +21,7 @@ import type {
   CapabilityActionSentences,
   CloudResourceRef,
 } from "../contracts/capabilities";
-import type { AccessSubject, RequestActor } from "../server";
+import type { AccessSubject, RequestActor, RequestAuthority } from "../server";
 import type { AiModelRequest, AiResolvedModelRef } from "../shared/ai-models";
 import type { AiActionCheck, AiStoredActionReview } from "./action-review";
 import type { AiToolUnavailableReason } from "./capabilities";
@@ -664,8 +664,8 @@ export type AiConversationResourceOccurrence = AiConversationResourceRef & {
 };
 
 /**
- * - `result`: something the assistant delivered with `present` (a file, `path` set), `code_open` (an app, `ref` set) or
- *   `code_present` (a chat visualization, neither set; `sourceCallId` names it).
+ * - `result`: something the assistant delivered with `present` (a file, `path` set, or a resource, `ref` set), or
+ *   a chat visualization (neither set; `sourceCallId` names it).
  * - `web`: a page read with `web_extract`; `activity`: a web search, one entry per query.
  * - `resource`: a Cloud resource a tool call read, or one indexed as Project context without a call.
  * - `file`: a conversation file.
@@ -1339,6 +1339,8 @@ export type AiToolRuntime<TInput extends z.ZodType = z.ZodType, TOutput extends 
         input: z.infer<TInput>,
         ctx: ToolContext & {
           actor: RequestActor;
+          /** Current verified turn authority; absent callers cannot read app resources. */
+          authority?: RequestAuthority;
           conversationId?: string;
           turnId?: string;
           attachedFilePaths?: ReadonlySet<string>;
