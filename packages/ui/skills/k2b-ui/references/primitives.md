@@ -1590,8 +1590,9 @@ screens. Compact buttons keep 28 px.
   as open. The 2 px line uses the app's readable ink in each theme, with the
   original blue as fallback without an app colour. A tab that holds the
   focus and hides hands it to the menu tab,
-  and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, a
-  gap of less than one tab may stand before the menu tab. For a tab that leads
+  and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, the
+  menu tab stands at the end of the room the tabs measure, so a wider gap
+  than between the tabs may stand before it. For a tab that leads
   to another page, the design default is `endIcon: "arrow-up-right"` with
   `iconLabel: "opens another page"`; choose another `endIcon` (such as
   `"external-link"`) when the arrow already has a domain meaning:
