@@ -5,7 +5,7 @@ section: Build an app
 order: 120
 description: Declare application identity, routes, navigation, and platform integrations with defineApp().
 tags: [applications, define-app, configuration]
-updated: 2026-11-07
+updated: 2026-12-06
 ---
 
 # Define an application
@@ -368,7 +368,7 @@ The remaining options declare application-owned contributions:
 | Option | Contribution | Reference |
 | --- | --- | --- |
 | `settings` | Typed runtime configuration | [Settings](/en/docs/platform/settings) |
-| `platformPermissions` | Requested platform permissions: `"mail:send"` to send outgoing mail, `"mail:read"` to read other apps' mail an operator grants, `"resources:readers"` for app-authority reader checks, `"geo:query"` for app-paid geo calls | [Outgoing mail](/en/docs/platform/outgoing-mail), [App reader checks](/en/docs/platform/app-to-app-queries), [App-paid calls](/en/docs/platform/capabilities#call-as-the-application) |
+| `platformPermissions` | Requested platform permissions: `"mail:send"` to send outgoing mail, `"mail:read"` to read other apps' mail an operator grants, `"resources:readers"` for app-authority reader checks, `"geo:query"` for app-paid geo calls, `"accounts:source"` to write accounts and groups as an account source | [Outgoing mail](/en/docs/platform/outgoing-mail), [App reader checks](/en/docs/platform/app-to-app-queries), [App-paid calls](/en/docs/platform/capabilities#call-as-the-application), [Account sources](/en/docs/platform/account-sources) |
 | `notifications` | Notification definitions the application may send | [Notifications](/en/docs/platform/notifications) |
 | `skills` | Assistant Skills the application ships, from `src/skills.ts` | [Ship Assistant Skills](/en/docs/platform/assistant-skills) |
 | `widgets` | Dashboard widget endpoints | [Dashboard widgets](/en/docs/platform/dashboard-widgets) |
