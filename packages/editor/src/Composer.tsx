@@ -1,4 +1,14 @@
-import { type JSX, onCleanup, onMount, Show } from "solid-js";
+import { For, type JSX, onCleanup, onMount, Show } from "solid-js";
+
+/** One labelled row above the text, such as "Von", "An" or "Betreff". */
+export type ComposerField = {
+  /** The quiet word on the rows' common label column. */
+  label: string;
+  /** What the row holds: the sender, the recipients, the subject. Its controls carry their own accessible names. */
+  value: JSX.Element;
+  /** The end of the row, such as "Cc" and "Bcc" beside the recipients or the sender's menu. */
+  end?: JSX.Element;
+};
 
 export type ComposerProps = {
   /** What the composer writes, for assistive technology, such as "Reply to Holzwerk Brandt". */
@@ -10,12 +20,17 @@ export type ComposerProps = {
   head?: JSX.Element;
   /** The end of that line: the sender, Cc and Bcc. */
   headEnd?: JSX.Element;
+  /**
+   * Labelled rows between the head and the text, as a new message's window has them: each row a quiet label on one
+   * column shared by all rows (as wide as the longest label), its value, its end, and a line under it.
+   */
+  fields?: ComposerField[];
   /** The text being written. Without it the composer rests and shows `placeholder`; a click on it calls `onStart`. */
   children?: JSX.Element;
   placeholder?: string;
   onStart?: () => void;
   /**
-   * The band's whole writing room takes a click: a click anywhere in it that does not land on the text itself or on a
+   * The whole writing room of a band or a fill takes a click: a click anywhere in it that does not land on the text itself or on a
    * control (the room under the text, its edges, the signature) calls this, so the app puts the caret at the text's
    * end and focuses it; nothing is selected and nothing moves. At rest such a click calls `onStart`.
    */
@@ -30,9 +45,10 @@ export type ComposerProps = {
    * `card` (the default): a round, framed card inside its column. `band`: the whole width of its column with no frame
    * and no round edge, the text larger and with more room, a line under it; the composer grows with its text (the
    * column scrolls, not the text) and its foot stays at the bottom of the view while the text runs below it. On a
-   * phone the end of the head (sender, Cc, Bcc) takes a row of its own.
+   * phone the end of the head (sender, Cc, Bcc) takes a row of its own. `fill`: the whole box it stands in, as in a
+   * window, with no frame of its own; the rows and the foot keep their place and only the text scrolls between them.
    */
-  variant?: "card" | "band";
+  variant?: "card" | "band" | "fill";
 };
 
 /** What takes its own click in the writing room: the text itself and every control. */
@@ -91,12 +107,27 @@ export function Composer(props: ComposerProps) {
           </Show>
         </div>
       </Show>
+      <Show when={props.fields?.length}>
+        <div class="k2-composer-fields">
+          <For each={props.fields}>
+            {(field) => (
+              <div class="k2-composer-field">
+                <span class="k2-composer-field-label">{field.label}</span>
+                <div class="k2-composer-field-value">{field.value}</div>
+                <Show when={field.end !== undefined}>
+                  <div class="k2-composer-field-end">{field.end}</div>
+                </Show>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: for the pointer only; the keys reach the text itself with Tab */}
       <div
         class="k2-composer-write"
         onMouseDown={(event) => {
           // the text and the controls take their own clicks; the rest of the band's writing room starts writing
-          const act = props.variant === "band" ? (props.onWrite ?? props.onStart) : undefined;
+          const act = props.variant === "band" || props.variant === "fill" ? (props.onWrite ?? props.onStart) : undefined;
           if (!act || event.button !== 0 || !(event.target instanceof Element)) return;
           if (event.target.closest(CONTROL)) return;
           event.preventDefault();
