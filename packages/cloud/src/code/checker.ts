@@ -47,7 +47,7 @@ export async function checkCode(request: CodeCheckRequest, host: CodeCheckHost, 
   const stdlib = host.stdlib ?? join(dirname(host.worker), "code-stdlib");
   const started = performance.now();
   const deadline = started + limits.checkMs;
-  // Only fixed pipeline transitions are recorded, never source, paths or child output.
+  // Timeout phase history records only fixed transitions, never source, paths or child output.
   const phases: { phase: string; elapsedMs: number; pid?: number }[] = [{ phase: "write-inputs", elapsedMs: 0 }];
   const enterPhase = (phase: string, pid?: number) => {
     phases.push({ phase, elapsedMs: Math.round(performance.now() - started), ...(pid === undefined ? {} : { pid }) });
@@ -128,7 +128,7 @@ export async function checkCode(request: CodeCheckRequest, host: CodeCheckHost, 
         drain(child.stderr),
       ]);
       if (reason) throw new Error(reason);
-      return { exit, stdout, stderr };
+      return { exit, signal: child.signalCode, stdout, stderr };
     } finally {
       clearTimeout(timer);
       clearInterval(memory);
@@ -201,7 +201,12 @@ export async function checkCode(request: CodeCheckRequest, host: CodeCheckHost, 
       return diagnostics.length ? { ok: false, diagnostics } : failure("code_typecheck_failed", t.typecheck_failed, request.entry);
     }
     const built = await run("bundle", [host.bun, "--no-env-file", host.worker, "bundle", requestPath, stdlib]);
-    if (built.exit !== 0) throw new Error(built.stderr.includes("code_bundle_limit") ? "code_bundle_limit" : "code_bundle_failed");
+    if (built.exit !== 0) {
+      const code = built.stderr.includes("code_bundle_limit") ? "code_bundle_limit" : "code_bundle_failed";
+      // Private runner diagnostics only: keep stdout and the user-facing result free of child output.
+      console.error(JSON.stringify({ code, exitCode: built.exit, signal: built.signal, stderrTail: built.stderr.slice(-4096) }));
+      throw new Error(code);
+    }
     const result: { bundle: string; modules: string[] } | { diagnostics: CodeCheckDiagnostic[] } = JSON.parse(built.stdout);
     if ("diagnostics" in result) return { ok: false, diagnostics: result.diagnostics };
     const { bundle, modules } = result;

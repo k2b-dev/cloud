@@ -7,6 +7,7 @@ import {
   capabilityActionPolicy,
   resolveCapabilityResourceReader,
 } from "@k2b/cloud/contracts";
+import { logger } from "@k2b/cloud/services";
 import { z } from "zod";
 import { type CodeContext, CodeDataError, codePerson } from "./access";
 import { activateCodeVersion } from "./activation";
@@ -335,7 +336,13 @@ export const codeAuthoringServices = {
   },
   async push(input: CodeAuthoringInput<"push">, context: CodeContext): Promise<CodeAuthoringData<"push">> {
     const checked = await check(input, context, false);
-    if (!checked.result.ok || !checked.manifest) throw new CodeDataError("BAD_INPUT", "Code check failed. Run check to see diagnostics.");
+    if (!checked.result.ok || !checked.manifest) {
+      logger("core:code-authoring").warn("Code check failed before submission", {
+        codeId: input.codeId,
+        codes: checked.result.ok ? ["code_manifest_missing"] : checked.result.diagnostics.map(({ code }) => code),
+      });
+      throw new CodeDataError("BAD_INPUT", "Code check failed. Run check to see diagnostics.");
+    }
     // The checker reads source and cannot see destinations; the host selects them, and approval reviews them.
     const secrets = await currentCodeSecretBindings(input.codeId);
     const submission = await submitCodeVersion(

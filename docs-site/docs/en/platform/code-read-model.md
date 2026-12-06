@@ -27,10 +27,11 @@ to this Code. Ordinary Code read permission suffices.
 
 `CodeVersionReadModelSchema` from `@k2b/cloud/contracts` describes the answer:
 
-- `description` prefers the project root’s `README.md` summary and labels it
-  as coming from that file. It uses at most the first 800 characters, the same
-  budget as an explanation, and displays plain text. Without a README it uses
-  the saved model explanation and its ✦ label. The historical `modelLabel` field
+- `description` uses the saved model explanation and its ✦ label. When no
+  explanation exists, it can use the project root’s `README.md` summary,
+  labelled as coming from that file and not checked by Cloud. It uses at most
+  the first 800 characters, the same budget as an explanation, and displays
+  plain text. The historical `modelLabel` field
   contains the final attribution text for either source. Missing text leaves
   the section absent. Core attempts generation after
   committing a submission, within the remaining submission budget. An AI

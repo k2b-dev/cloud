@@ -84,9 +84,9 @@ describe("Grids v2 › Automationen", () => {
       try {
         expect(await tab.locator('.cp-new [data-k2-part="Notice"][data-inset]').count()).toBe(1);
         await tab.route("**/template-code", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
-        await tab.getByRole("button", { name: "Vorlagen-Code installieren" }).click();
+        await tab.getByRole("button", { name: "Code installieren" }).click();
         await tab.getByText("Die Installation ist fehlgeschlagen.", { exact: false }).waitFor();
-        expect(await tab.getByRole("button", { name: "Vorlagen-Code installieren" }).isEnabled()).toBe(true);
+        expect(await tab.getByRole("button", { name: "Code installieren" }).isEnabled()).toBe(true);
         await shoot(tab, `template-code-pending-light-${view.name}`);
         await expectClean(tab);
         expect(errors).toEqual([]);

@@ -600,6 +600,22 @@ suiteFor(
           const preparedTemplate = await template.read();
           expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
           expect(await template.read()).toEqual(preparedTemplate);
+          // A saved draft may have incomplete line items; preparing it must be a quiet no-op.
+          const completeLines = preparedTemplate.positionen;
+          await template.update({ positionen: null });
+          const incompleteTemplate = await template.read();
+          const incompletePage = await invoke("GET", ["invoice-preparers"]);
+          expect(incompletePage).toMatchObject({ kind: "html", status: 200 });
+          if (incompletePage.kind === "html") {
+            expect(incompletePage.body).toContain(examples ? "Vervollständige die Rechnungsangaben" : "Complete the invoice details");
+            expect(incompletePage.body).toMatch(/<button[^>]*disabled/);
+            if (process.env.CODE_TEMPLATE_ARTIFACTS)
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoice-incomplete.html"), incompletePage.body);
+          }
+          expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
+          expect(await template.read()).toEqual(incompleteTemplate);
+          await template.update({ positionen: completeLines });
+          const restoredTemplate = await template.read();
           if (process.env.CODE_TEMPLATE_ARTIFACTS) {
             const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
             pageApp.get("/page", async (c) => {
@@ -625,7 +641,14 @@ suiteFor(
               state: {
                 kind: "ready",
                 code: { state: "active" },
-                words: { current: { description: { state: "visible", modelLabel: examples ? "aus README.md" : "from README.md" } } },
+                words: {
+                  current: {
+                    description: {
+                      state: "visible",
+                      modelLabel: examples ? "aus README.md · nicht von Cloud geprüft" : "from README.md · not checked by Cloud",
+                    },
+                  },
+                },
               },
             });
             expect(model).toContain(examples ? "USt berechnen" : "Calculate VAT");
@@ -634,7 +657,7 @@ suiteFor(
           }
           await template.revoke(grant);
           expect([403, 404]).toContain((await invoke("POST", ["invoice-preparers"])).status);
-          expect(await template.read()).toEqual(preparedTemplate);
+          expect(await template.read()).toEqual(restoredTemplate);
           await expect(installCodeOwnerProject(input, context)).rejects.toMatchObject({ code: "CONFLICT" });
           console.info(
             `Invoice template Code examples=${examples}: checked install, idempotent receipt, real workerd GET/POST, explicit audience and grant, no save loop, revocation, real event, source export/import and owner rebinding, edited-source protection`,

@@ -22,9 +22,11 @@ export async function readTemplateCode(baseId: string, caller: BaseCaller) {
 }
 
 /** Called after publication. A failed install keeps the base and its portable source for a visible retry. */
-export async function installTemplateCode(c: Context, baseId: string, title: string) {
+export async function installTemplateCode(c: Context, baseId: string, title: string, signal = c.req.raw.signal) {
+  signal.throwIfAborted();
   const source = await readTemplateCode(baseId, { actor: c.get("actor"), accessSubject: c.get("accessSubject") });
   if (!source) return false;
+  signal.throwIfAborted();
   const result = await invokeCapabilityWithDataSchema(
     {
       appId: "core",
@@ -36,11 +38,12 @@ export async function installTemplateCode(c: Context, baseId: string, title: str
     {
       cookie: c.req.header("cookie"),
       authorization: c.req.header("authorization"),
-      signal: c.req.raw.signal,
+      signal,
       locale: getLocale(c),
       requestId: c.req.header("x-request-id"),
     },
   );
-  if (!result.ok) logger("grids:template-code").warn("Template Code was not saved", { baseId, code: result.error.code });
+  if (!result.ok)
+    logger("grids:template-code").warn("Template Code was not saved", { baseId, code: result.error.code, message: result.error.message });
   return result.ok;
 }

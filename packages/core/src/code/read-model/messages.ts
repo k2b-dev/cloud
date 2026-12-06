@@ -34,7 +34,7 @@ export const codeReadModelMessages = i18n.define({
         name
           ? `AI · with ${name}’s rights, counts toward ${name}’s allowance`
           : "AI · with the owner’s rights, counts toward their allowance",
-      readmeLabel: "from README.md",
+      readmeLabel: "from README.md · not checked by Cloud",
       eventTiming: ({ event, place }: { event: string; place: string }) => `On “${event}” · ${place}`,
       manual: "When you run it",
       route: ({ audience }: { audience: string }) => `When someone opens a page · ${audience}`,
@@ -132,7 +132,7 @@ export const codeReadModelMessages = i18n.define({
           ? `KI · mit ${whose} Rechten, zählt auf ${whose} Kontingent`
           : `KI · mit den Rechten ${whose}, zählt auf deren Kontingent`;
       },
-      readmeLabel: "aus README.md",
+      readmeLabel: "aus README.md · nicht von Cloud geprüft",
       eventTiming: ({ event, place }) => `Bei „${event}“ · ${place}`,
       manual: "Wenn du sie ausführst",
       route: ({ audience }) => `Wenn jemand eine Seite öffnet · ${audience}`,

@@ -241,7 +241,7 @@ export function presentCodeVersion(input: {
             ? "access_same_behavior_changed"
             : "same";
   const readme = input.readme?.trim().slice(0, 800);
-  const description = readme || input.explanation;
+  const description = input.explanation || readme;
   const tests = input.evidence?.tests ?? { state: "none" as const, passed: 0, total: 0 };
   return {
     versionId: input.versionId,
@@ -251,7 +251,7 @@ export function presentCodeVersion(input: {
     description: {
       state: !description ? "missing" : allReadable ? "visible" : "restricted",
       text: !description ? null : allReadable ? description : restrictedText,
-      modelLabel: readme ? t.readmeLabel : t.modelLabel,
+      modelLabel: !input.explanation && readme ? t.readmeLabel : t.modelLabel,
     },
     assurance: t.assurance,
     mayDo: readModelList(mayDo, locale),

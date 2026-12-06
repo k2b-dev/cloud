@@ -1036,6 +1036,39 @@ test("cancellation has a visible result", async () => {
   expect(cancelled).toMatchObject({ ok: false, diagnostics: [expect.objectContaining({ code: "code_check_cancelled" })] });
 });
 
+test.each(["exit", "signal"])("bundle child %s failures retain bounded private diagnostics", async (mode) => {
+  const nativeSpawn = Bun.spawn;
+  const stderr = "private-source-marker" + "x".repeat(5000) + "bundle-failure-tail";
+  const output = spyOn(console, "error").mockImplementation(() => {});
+  const spawn = spyOn(Bun, "spawn").mockImplementation((...args) => {
+    const [command, options] = args;
+    if (options !== undefined && (typeof options !== "object" || options === null)) throw new Error("Invalid spawn options");
+    const request = Array.isArray(command) ? { ...options, cmd: command } : command;
+    const program = `process.stderr.write(${JSON.stringify(stderr)}); ${mode === "exit" ? "process.exit(17)" : "process.kill(process.pid, 'SIGTERM')"};`;
+    return nativeSpawn(
+      request.cmd.includes("bundle") ? { ...request, cmd: [host.isolate, host.bun, "--no-env-file", "-e", program] } : request,
+    );
+  });
+  try {
+    const result = await checkCode({ ...base, entry: "code.ts", files: { "code.ts": schedule("") } }, host);
+    expect(result).toMatchObject({ ok: false, diagnostics: [{ code: "code_bundle_failed" }] });
+    expect(JSON.stringify(result)).not.toContain("bundle-failure-tail");
+    expect(output).toHaveBeenCalledTimes(1);
+    const [line] = output.mock.calls[0]!;
+    if (typeof line !== "string") throw new Error("Expected structured bundle log");
+    expect(JSON.parse(line)).toEqual({
+      code: "code_bundle_failed",
+      exitCode: mode === "exit" ? 17 : expect.any(Number),
+      signal: mode === "exit" ? null : "SIGTERM",
+      stderrTail: stderr.slice(-4096),
+    });
+    expect(line).not.toContain("private-source-marker");
+  } finally {
+    spawn.mockRestore();
+    output.mockRestore();
+  }
+});
+
 test.each(["analyze", "typecheck", "bundle"] as const)(
   "a checker deadline names the %s child without changing its diagnostic",
   async (role) => {

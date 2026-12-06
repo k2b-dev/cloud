@@ -37,8 +37,10 @@ describe("Grids v2 › Automationen on the server", () => {
         templateCode: true,
       }),
     );
-    expect(html).toContain("Der Code der Vorlage ist noch nicht gespeichert");
-    expect(html).toContain("Vorlagen-Code installieren");
+    expect(html).toContain("Der Code ist noch nicht gespeichert");
+    expect(html).toContain("Code installieren");
+    expect(html).not.toContain("USt-Automation");
+    expect(html).not.toContain("der Vorlage");
     expect(html).toContain("Noch kein Code für Werkstatt");
     expect(html.indexOf("<h1")).toBeLessThan(html.indexOf('data-k2-part="Notice"'));
     expect(html).toMatch(/data-k2-part="Notice"[^>]*data-inset/);

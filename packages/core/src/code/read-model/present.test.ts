@@ -388,16 +388,34 @@ test("README summaries use honest attribution and the same target restrictions",
   for (const locale of ["de", "en"]) {
     const model = present({
       readme: "Invoice project summary",
+      explanation: null,
       locale,
       names: { ...names, target: () => ({ name: "Invoices", readable: true }) },
     });
     expect(model.description).toMatchObject({
       state: "visible",
       text: "Invoice project summary",
-      modelLabel: locale === "de" ? "aus README.md" : "from README.md",
+      modelLabel: locale === "de" ? "aus README.md · nicht von Cloud geprüft" : "from README.md · not checked by Cloud",
     });
   }
-  const hidden = present({ readme: "SECRET TARGET NAME" });
+  const hidden = present({ readme: "SECRET TARGET NAME", explanation: null });
   expect(hidden.description.state).toBe("restricted");
   expect(JSON.stringify(hidden)).not.toContain("SECRET TARGET NAME");
+});
+
+test("a saved explanation takes precedence over author README text on every read-model surface", () => {
+  for (const locale of ["de", "en"]) {
+    const model = present({
+      readme: "Author summary",
+      explanation: "Saved Gustav explanation",
+      locale,
+      names: { ...names, target: () => ({ name: "Invoices", readable: true }) },
+    });
+    expect(model.description).toEqual({
+      state: "visible",
+      text: "Saved Gustav explanation",
+      modelLabel: locale === "de" ? "✦ Von Gustav beschrieben · nicht von Cloud geprüft" : "✦ Described by Gustav · not checked by Cloud",
+    });
+    expect(JSON.stringify(model)).not.toContain("Author summary");
+  }
 });

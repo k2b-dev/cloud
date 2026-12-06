@@ -77,8 +77,13 @@ Finalization still requires confirmation and is forbidden to unattended Code.
 The template supplies no company details or access grants.
 
 If Code cannot be saved, the base and its records remain available. **Automations**
-offers **Install template Code** until a version is saved. Retrying identical
+offers **Install Code** until a version is saved. The notice describes stored
+source neutrally, including source from imported or restored archives. Retrying identical
 source returns the saved version; it never replaces different saved source.
+Creation and Code installation share the server's request budget, leaving the
+ordinary response budget for the created base. When no installation time
+remains, the base opens with the same retry notice. Templates without Code
+skip this work.
 
 Base export includes the original template source. After importing, open
 **Automations** and install it for the new base. It binds to that base through
@@ -206,3 +211,5 @@ Server-side installation is exported separately by `index.ts`.
 The invoice project includes a localized README summary and a checked display
 title for its VAT automation. Its trigger uses the translated Grids event
 catalog. The README and title travel with the source in a base archive.
+The README supplies a labelled fallback description when there is no generated
+explanation. Incomplete invoice drafts are skipped until their line items are complete.

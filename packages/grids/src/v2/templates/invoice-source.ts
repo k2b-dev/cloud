@@ -15,6 +15,7 @@ const messages = i18n.define({
       alreadyIssued: "Already issued",
       upToDate: "Amounts are up to date",
       prepared: "Amounts prepared",
+      incomplete: "Complete the invoice details before preparing its amounts.",
       invalidPage: "Invalid page",
       listTitle: "Prepare invoices",
       intro: "Code calculates VAT and gross amounts. Review and issue each invoice yourself in Grids.",
@@ -48,6 +49,7 @@ const messages = i18n.define({
       alreadyIssued: "Bereits ausgestellt",
       upToDate: "Die Beträge sind aktuell",
       prepared: "Beträge vorbereitet",
+      incomplete: "Vervollständige die Rechnungsangaben, bevor du die Beträge vorbereitest.",
       invalidPage: "Ungültige Seite",
       listTitle: "Rechnungen vorbereiten",
       intro: "Code berechnet Umsatzsteuer und Bruttobeträge. Prüfe jede Rechnung und stelle sie selbst in Grids aus.",
@@ -101,13 +103,16 @@ function decimal(value: unknown, scale: number): string {
   return (n < 0 ? "-" : "") + digits.slice(0, -scale) + "." + digits.slice(-scale);
 }
 function totals(record: Record<string, unknown>) {
-  if (!Array.isArray(record.positionen)) throw new Error(t.expectedLines);
-  if (!record.positionen.length) return { ust: null, brutto: null };
-  const calculated = einvoice.calculate(record.positionen.map((line, i) => {
-    if (!line || typeof line !== "object" || typeof line.bezeichnung !== "string") throw new Error(t.invalidLine);
-    return { id: String(i + 1), name: line.bezeichnung, quantity: decimal(line.menge, 3),
-      unitPrice: decimal(line.einzelpreis, 4), taxRate: decimal(line.ust_satz, 2), unitCode: "C62" as const };
-  }));
+  if (!Array.isArray(record.positionen) || !record.positionen.length) return null;
+  if (!Number.isSafeInteger(record.netto)) return null;
+  const lines = [];
+  for (const [i, line] of record.positionen.entries()) {
+    if (!line || typeof line !== "object" || typeof line.bezeichnung !== "string" || line.bezeichnung.length === 0 ||
+        ![line.menge, line.einzelpreis, line.ust_satz].every(Number.isSafeInteger)) return null;
+    lines.push({ id: String(i + 1), name: line.bezeichnung, quantity: decimal(line.menge, 3),
+      unitPrice: decimal(line.einzelpreis, 4), taxRate: decimal(line.ust_satz, 2), unitCode: "C62" as const });
+  }
+  const calculated = einvoice.calculate(lines);
   if (!calculated.ok) throw new Error(calculated.error.message);
   if (calculated.data.netAmount !== decimal(record.netto, 2)) throw new Error(t.netMismatch);
   return { ust: money.fromDecimal(calculated.data.taxAmount, { currency: "EUR" }).amount,
@@ -117,6 +122,7 @@ async function prepare(recordId: string) {
   const { data: { record } } = await owner.v2.record.read({ table: "rechnungen", record: recordId });
   if (record.state === "final") return t.alreadyIssued;
   const wanted = totals(record);
+  if (!wanted) return t.incomplete;
   if (record.ust === wanted.ust && record.brutto === wanted.brutto) return t.upToDate;
   await owner.v2.record.update({ table: "rechnungen", record: recordId, revision: integer(record.revision), values: wanted,
     idempotencyKey: "invoice-vat:" + recordId + ":" + record.revision });
@@ -148,10 +154,10 @@ app.get("/invoices/:record", async c => {
   const { data: { record } } = await owner.v2.record.read({ table: "rechnungen", record: c.req.param("record") });
   const wanted = totals(record);
   return html\`<title>\${t.detailTitle}</title><main class="page"><h1>\${String(record.nr ?? record.bestellnummer ?? t.draftInvoice)}</h1>
-    <p>\${t.net}: \${amount(record.netto)} · \${t.vat}: \${amount(wanted.ust)} · \${t.gross}: \${amount(wanted.brutto)}</p>
-    <p>\${t.preparationHint}</p>
+    <p>\${t.net}: \${amount(record.netto)} · \${t.vat}: \${amount(wanted?.ust)} · \${t.gross}: \${amount(wanted?.brutto)}</p>
+    <p>\${wanted ? t.preparationHint : t.incomplete}</p>
     \${record.state === "final" ? html\`<p>\${t.issuedHint}</p>\` : html\`<form method="post" action="/invoices/\${String(record.id)}">
-      <button class="btn primary">\${t.prepare}</button></form>\`}
+      <button class="btn primary" \${wanted ? "" : "disabled"}>\${t.prepare}</button></form>\`}
     <p><a class="btn" href="/">\${t.allInvoices}</a></p></main>\`;
 });
 app.post("/invoices/:record", async c => {
