@@ -1,7 +1,7 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import { Dropdown, type DropdownItem, useLocale } from "@k2b/ui";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { NoteLook } from "../../../lib/note-appearance";
 import { navigateToNotebookNote } from "../../lib/soft-navigation";
 import { buildNoteUrl, buildVersionsUrl } from "../../params";
@@ -143,8 +143,7 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
   // the sheet closes first; the picker then opens over the note, and the focus comes back to this button
   const openLook = (picker: LookPicker) =>
     requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(NOTE_LOOK_OPEN_EVENT, { detail: { picker } })));
-  // The phone menu reads its inventory from a press handler, so construct slots under this owner.
-  const items = createMemo<DropdownItem[]>(() => [
+  const items = (): DropdownItem[] => [
     {
       sectionLabel: t().view,
       layout: "row",
@@ -190,7 +189,7 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
         { label: t().versionHistory, icon: "ti ti-history", href: buildVersionsUrl(props.notebookId, props.noteId()) },
       ],
     },
-  ]);
+  ];
   return (
     <div class="nb-fab">
       <button ref={button} type="button" class="nb-fab-btn" aria-haspopup="menu" aria-label={t().noteTools}>
