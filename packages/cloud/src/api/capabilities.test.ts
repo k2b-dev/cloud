@@ -206,6 +206,37 @@ const dispatchCapability = (params: Parameters<typeof performDispatch>[0]) =>
   });
 
 describe("capability API", () => {
+  test("reader routes stay inside their registered provider after URL normalization", async () => {
+    const provider = entry();
+    provider.manifest.types = provider.manifest.types.map((type) => ({ ...type, reader: "get" }));
+    for (const rel of ["open", "frame"]) {
+      for (const [href, status] of [
+        ["/app/demo/items/one?mode=read", 200],
+        ["/app/other/items/one", 502],
+        ["/app/demolition/items/one", 502],
+        ["/app/demo/../other/items/one", 502],
+        ["/app/demo/%2e%2e/other/items/one", 502],
+        ["https://outside.example/items/one", 502],
+        ["//outside.example/items/one", 502],
+      ] as const) {
+        const response = await dispatchCapability({
+          request: new Request("http://cloud.internal/api/capabilities/v1"),
+          kind: "queries",
+          origin: "assistant",
+          appId: "demo",
+          capabilityId: "get",
+          input: { id: "one" },
+          dependencies: {
+            getCapability: async () => provider,
+            fetch: async () => Response.json({ data: { id: "one" }, links: [{ rel, href }] }),
+          },
+        });
+        expect(response.status).toBe(status);
+        if (status === 502) expect(await response.json()).toMatchObject({ code: "INVALID_APP_RESPONSE" });
+      }
+    }
+  });
+
   test("session origin guard rejects simple-body capability Actions before authentication, parsing or provider dispatch", async () => {
     const origin = "https://cloud.example.test";
     const authenticateSession = jest.fn(credentialAuthenticate);

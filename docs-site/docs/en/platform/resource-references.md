@@ -20,6 +20,22 @@ instruction. The receiving application must resolve the current canonical
 reader and the owning application must authorize every read normally. Read
 [App capabilities](/en/docs/platform/capabilities#types-name-resources) first.
 
+Capability results may enrich that bare identity as a `CloudResourceReference`
+with `title`, `preview` and an opaque optional `revision` (1–512 characters).
+The provider defines the revision; it grants no access. A revision-aware
+consumer, such as `present({ref})`, rejects a different current revision.
+Clipboard references remain bare identities and do not transport revisions.
+
+A registered reader returns its matching reference and an `open` semantic link
+to the normal authorized resource page. It may also return a `frame` link to
+its own same-origin `PanelLayout` route. That route authorizes the person again
+and owns its editor and actions. Cloud checks both reader links against that
+provider's live registered route prefixes, after URL normalization. An external
+or escaped route, or an unavailable registration, fails the reader response.
+Hosts must never frame the normal shell page
+as a fallback; without `frame`, show the summary and open the ordinary route
+top-level. See [Provider resource pages](/en/docs/platform/panels#host-a-provider-owned-resource-page).
+
 ## Write a reference
 
 Use the browser-only resource clipboard entry point:

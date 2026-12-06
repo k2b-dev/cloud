@@ -12,7 +12,7 @@ import {
 import { createContext, createSignal, For, type JSX, Show, useContext } from "solid-js";
 import { importOnDemand } from "../../browser/reload";
 import type { ApprovalDraftResult } from "../../contracts/approvals";
-import type { CloudResourceRef } from "../../contracts/capabilities";
+import type { CloudResourceRef, CloudResourceReference } from "../../contracts/capabilities";
 import { markdown } from "../../shared";
 import type { AiActionCheck } from "../action-review";
 import type { AiTurnBlock } from "../protocol";
@@ -130,6 +130,8 @@ export type AiChatActions = {
   messageDialogs?: AiChatMessageDialogs;
   /** Open a conversation VFS file in the host application's artifact surface. */
   onOpenFile?: (path: string) => void;
+  /** Draw a presented app resource through its current reader; the tool's stored title is never an access check. */
+  renderPresentedResource?: (ref: CloudResourceReference) => JSX.Element;
   /**
    * Open a web link of an answer inside the host, such as a reading view beside the chat. Called for a plain click on
    * an http(s) link that is no conversation file; returns whether the host opened it, otherwise the link navigates.

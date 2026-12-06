@@ -19,6 +19,7 @@ import type {
   CapabilityActionReview,
   CapabilityAskReason,
   CapabilityConsequence,
+  CapabilityResultLink,
   CapabilityReviewContentRef,
   CapabilitySemanticLink,
   CapabilitySlot,
@@ -197,18 +198,25 @@ export const reviewShortText = (review: CapabilityActionCallReview, context: Act
     ),
   );
 
-const firstLink = (links: readonly CapabilitySemanticLink[] | undefined, rels: CapabilitySemanticLink["rel"][]) =>
+const firstLink = (links: readonly CapabilityResultLink[] | undefined, rels: CapabilityResultLink["rel"][]) =>
   rels.map((rel) => links?.find((link) => link.rel === rel)?.href).find(Boolean);
 
 /** Every link but the one "Read it all" follows, named by its own title or by what it does in the app. */
-const otherLinks = (links: readonly CapabilitySemanticLink[] | undefined, locale: string, app: string) => {
+const otherLinks = (links: readonly CapabilityResultLink[] | undefined, locale: string, app: string) => {
   const readMore = firstLink(links, ["open", "preview"]);
   const t = aiChatMessages(locale);
-  const label = (link: CapabilitySemanticLink) =>
+  const label = (link: CapabilityResultLink) =>
     link.title ??
-    { open: t.openIn({ app }), edit: t.editIn({ app }), status: t.statusIn({ app }), preview: t.preview, download: t.download }[link.rel];
+    {
+      open: t.openIn({ app }),
+      frame: t.openIn({ app }),
+      edit: t.editIn({ app }),
+      status: t.statusIn({ app }),
+      preview: t.preview,
+      download: t.download,
+    }[link.rel];
   return (links ?? [])
-    .filter((link) => link.href !== readMore || (link.rel !== "open" && link.rel !== "preview"))
+    .filter((link) => link.rel !== "frame" && (link.href !== readMore || (link.rel !== "open" && link.rel !== "preview")))
     .map((link) => ({ href: link.href, label: label(link) }));
 };
 
