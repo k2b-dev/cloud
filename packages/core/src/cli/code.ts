@@ -275,6 +275,12 @@ export function buildCodeCli(locale?: string) {
           baseVersionId: flag.string({
             description: t("Explicit base UUID, or null for first submission", "Basis-UUID oder null für die erste Einreichung"),
           }),
+          summary: flag.string({
+            description: t(
+              "One line on what this version changes, shown beside it on the Code page",
+              "Eine Zeile, was diese Version ändert; die Code-Seite zeigt sie neben der Version",
+            ),
+          }),
         },
         async run({ ctx, args, flags }) {
           const project = await loadCodeProject(args.project);
@@ -290,6 +296,7 @@ export function buildCodeCli(locale?: string) {
             files: await readCodeFiles(project.directory),
             tests: await readCodeFiles(project.directory, true),
             baseVersionId,
+            ...(flags.summary === undefined ? {} : { summary: flags.summary }),
           });
           try {
             await saveCodeProject(project.directory, { ...project.config, baseVersionId: data.submission.version.id });

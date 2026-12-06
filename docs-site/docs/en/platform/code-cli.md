@@ -34,10 +34,14 @@ whole reference when it contains spaces. These are resource owners;
 `--app <id>` still selects an application owner.
 
 The lookup includes only resources you currently manage. A missing match
-fails; an ambiguous match lists authorized candidates with their types and
-IDs. Retry with `--owner-type` and `--owner-id` to select one explicitly.
+fails; an ambiguous match lists authorized candidates with their types, IDs
+and commands such as `cld code init grids/<base-id>`. Retry with the matching
+ID command, or use `--owner-type` and `--owner-id` to select one explicitly.
 An incomplete answer never counts as a unique match. Applications without
 lookup support require those explicit flags.
+
+The Grids Automationen empty state uses the base's ID in its command when
+another base in the reader's visible base list has the same name, ignoring case.
 
 For a short reference, `--title` defaults to “Code of <owner title>” in the CLI
 language, limited to 200 characters. Other forms still require `--title`.
@@ -81,7 +85,7 @@ Folder names never derive from titles or addresses. Linked filesystem paths
 are refused. Source collection excludes generated `sdk`, `test`, dependencies,
 build output at the project root, and hidden folders. Nested TypeScript
 source directories such as `lib/test/` remain source. The checker accepts
-`.ts` and `.tsx` source files.
+`.ts` and `.tsx` source files and the optional root `README.md` summary.
 
 `sdk pull` refreshes the generated SDK and TypeScript configuration. Code may
 import `@sdk`, its own source files, and the platform's
@@ -143,8 +147,9 @@ service: check the source, save an immutable version, and request any required
 Cloud-admin approval. The active version keeps running. Both send the local
 `baseVersionId`; a successful save advances that field in `code.json`.
 `--base-version-id <UUID|null>` supplies an explicit base and cannot force an
-overwrite. The new version uses each [secret's](/en/docs/platform/code-secrets)
-current destination.
+overwrite. `--summary <text>` adds one line of at most 120 characters on what the
+version changes; the Code page shows it beside the version. The new version uses
+each [secret's](/en/docs/platform/code-secrets) current destination.
 
 The JSON result also supplies `nextStep: { next, who }`, using the same live
 approval check as the version card. `admin_approval` means a `cloud_admin`

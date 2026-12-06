@@ -1,8 +1,10 @@
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
 import CodeProject, { type CodeProjectAccess } from "@k2b/cloud/ssr/code-project";
-import { Canvas, Pane, useLocale } from "@k2b/ui/v2";
+import { Canvas, Notice, Pane, useLocale } from "@k2b/ui/v2";
+import { createSignal, Show } from "solid-js";
 import GridsV2Frame, { AUTOMATIONS } from "../_frame/GridsV2Frame";
 import type { BaseLink, BaseView } from "../bases/api";
+import { basesApi } from "../bases/api";
 import { editBaseAccess } from "../bases/base-access";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
@@ -18,6 +20,7 @@ export type AutomationsProps = {
   code: CodePageData;
   /** The sidebar's Code of the base (`startBaseCode`); absent when the person does not see it. */
   nav?: BaseCode;
+  templateCode?: boolean;
 };
 
 /**
@@ -30,6 +33,26 @@ export default function Automations(props: AutomationsProps) {
   const locale = useLocale();
   const t = () => codeMessages.resolve([locale()]).t;
   const label = () => t().codeOf({ base: props.base.name });
+  const ownerReference = () => {
+    const duplicate = props.bases.some((base) => base.id !== props.base.id && base.name.toLowerCase() === props.base.name.toLowerCase());
+    // Keep Unicode spelling: JavaScript and database case mappings can differ.
+    return `grids/${duplicate ? props.base.id : props.base.name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`;
+  };
+  const [installing, setInstalling] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
+  const install = async () => {
+    if (installing()) return;
+    setInstalling(true);
+    setFailed(false);
+    try {
+      await basesApi.installTemplateCode(props.base.id);
+      location.reload();
+    } catch {
+      setFailed(true);
+    } finally {
+      setInstalling(false);
+    }
+  };
   const access: CodeProjectAccess = {
     types: ["grids.v2_base"],
     open: ({ target, operation, account }) =>
@@ -55,9 +78,20 @@ export default function Automations(props: AutomationsProps) {
             empty={{
               text: t().emptyText,
               suggestions: [t().suggestion1, t().suggestion2, t().suggestion3],
-              // Keep Unicode spelling: JavaScript and database case mappings can differ.
-              ownerReference: `grids/${props.base.name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())}`,
+              ownerReference: ownerReference(),
             }}
+            footer={
+              <Show when={props.templateCode}>
+                <Notice
+                  inset
+                  tone={failed() ? "bad" : "warn"}
+                  title={t().templatePending}
+                  primary={{ label: t().installTemplate, busy: installing(), onClick: () => void install() }}
+                >
+                  {failed() ? t().templateFailed : t().templateHint}
+                </Notice>
+              </Show>
+            }
           />
         </Canvas>
       </Pane>

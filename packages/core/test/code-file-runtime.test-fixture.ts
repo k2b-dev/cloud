@@ -16,11 +16,12 @@ const MetaSchema = z.object({
 /** Publish the synthetic provider before the production acceptance run. This fixture only writes registry entries. */
 export async function publishProvider(
   rawMeta: unknown,
-  provider: { manifest: z.infer<typeof AcceptanceProviderSchema>["manifest"] },
+  provider: Pick<z.infer<typeof AcceptanceProviderSchema>, "manifest" | "publishManifest">,
   baseUrl: string,
 ) {
   const meta = MetaSchema.parse(rawMeta);
-  await capabilityRegistry().upsert({ key: `capabilities/${meta.id}`, value: { appId: meta.id, manifest: provider.manifest } });
+  if (provider.publishManifest) await provider.publishManifest();
+  else await capabilityRegistry().upsert({ key: `capabilities/${meta.id}`, value: { appId: meta.id, manifest: provider.manifest } });
   await appRegistry().upsert({
     key: `apps/${meta.id}`,
     value: {

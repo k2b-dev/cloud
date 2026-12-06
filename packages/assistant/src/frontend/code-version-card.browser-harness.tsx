@@ -27,37 +27,6 @@ const [state, setState] = createSignal<ApprovalState>(mode === "comparison" ? "r
 const [extra, setExtra] = createSignal<
   "loading" | "failed" | "denied" | "unknown" | "checking" | "on-single-page" | "pages-unavailable" | "refresh-failed" | null
 >(null);
-const model = createMemo(() => {
-  const value = extra();
-  if (value === "on-single-page" || value === "pages-unavailable" || value === "refresh-failed") {
-    const loaded = approvalFixture("on", locale);
-    if (value === "pages-unavailable") loaded.pages = null;
-    else if (value === "refresh-failed") loaded.refreshFailed = true;
-    else if (loaded.pages) loaded.pages.pages = loaded.pages.pages.slice(0, 1);
-    return describeCodeVersionCard({
-      value: loaded,
-      version: 1,
-      versionId: approvalVersionId,
-      locale,
-      timeZone: "UTC",
-      activation: { kind: "idle" },
-      nextRun: null,
-      canAsk: true,
-    });
-  }
-  return value
-    ? describeCodeVersionCard({
-        value: value === "loading" ? null : value === "unknown" || value === "checking" ? approvalFixture("ready", locale) : value,
-        version: 1,
-        versionId: approvalVersionId,
-        locale,
-        timeZone: "UTC",
-        activation: { kind: value === "unknown" || value === "checking" ? value : "idle" },
-        nextRun: null,
-        canAsk: true,
-      })
-    : approvalModel(state(), locale);
-});
 const root = document.querySelector<HTMLElement>("#snapshot-root") ?? document.createElement("main");
 root.style.cssText = "max-width: 48rem; margin: 0 auto; padding: 24px 16px";
 if (!root.isConnected) (document.querySelector(".app-accent-scope") ?? document.body).append(root);
@@ -173,60 +142,90 @@ const ComparisonTimeline = () => {
   const items = createAiChatTimeline({ messages: () => comparisonMessages, activeTurn: () => null });
   return <Chat.Timeline items={items()} />;
 };
-const Comparison = () => {
-  return (
-    <AiChatActionsProvider
-      actions={{
-        renderCodeVersion: () => <CodeVersionCardView model={model()} anchorId="comparison-approval" onAction={() => {}} />,
-        renderCodeAuthoringStop: (stop, canContinue) => (
-          <AssistantAuthoringStop state={stop} continuable={canContinue} superseded={retired} />
-        ),
-        onContinueTurn: async () => {},
-      }}
-    >
-      <Chat>
-        <ComparisonTimeline />
-      </Chat>
-    </AiChatActionsProvider>
+const Fixture = () => {
+  const model = createMemo(() => {
+    const value = extra();
+    if (value === "on-single-page" || value === "pages-unavailable" || value === "refresh-failed") {
+      const loaded = approvalFixture("on", locale);
+      if (value === "pages-unavailable") loaded.pages = null;
+      else if (value === "refresh-failed") loaded.refreshFailed = true;
+      else if (loaded.pages) loaded.pages.pages = loaded.pages.pages.slice(0, 1);
+      return describeCodeVersionCard({
+        value: loaded,
+        version: 1,
+        versionId: approvalVersionId,
+        locale,
+        timeZone: "UTC",
+        activation: { kind: "idle" },
+        nextRun: null,
+        canAsk: true,
+      });
+    }
+    return value
+      ? describeCodeVersionCard({
+          value: value === "loading" ? null : value === "unknown" || value === "checking" ? approvalFixture("ready", locale) : value,
+          version: 1,
+          versionId: approvalVersionId,
+          locale,
+          timeZone: "UTC",
+          activation: { kind: value === "unknown" || value === "checking" ? value : "idle" },
+          nextRun: null,
+          canAsk: true,
+        })
+      : approvalModel(state(), locale);
+  });
+  const Comparison = () => {
+    return (
+      <AiChatActionsProvider
+        actions={{
+          renderCodeVersion: () => <CodeVersionCardView model={model()} anchorId="comparison-approval" onAction={() => {}} />,
+          renderCodeAuthoringStop: (stop, canContinue) => (
+            <AssistantAuthoringStop state={stop} continuable={canContinue} superseded={retired} />
+          ),
+          onContinueTurn: async () => {},
+        }}
+      >
+        <Chat>
+          <ComparisonTimeline />
+        </Chat>
+      </AiChatActionsProvider>
+    );
+  };
+  return mode === "snapshot" ? (
+    <ApprovalSnapshotView initial={initial} locale={locale} />
+  ) : mode === "receipt" ? (
+    <>
+      <ApprovalSnapshotView initial={initial} locale={locale} />
+      <p id="following">Danach geht das Gespräch weiter.</p>
+    </>
+  ) : (
+    <LocaleProvider locale={locale}>
+      <AssistantLiveProvider value={createAssistantLiveHub()}>
+        {mode === "comparison" ? (
+          <Comparison />
+        ) : mode === "interactive" || mode === "load-retry" || mode === "withdraw" ? (
+          <AssistantCodeVersionCard codeId="c_info01" versionId={approvalVersionId} number={1} timeZone="UTC" />
+        ) : (
+          <CodeVersionCardView model={model()} anchorId={`code-version-${approvalVersionId}`} onAction={() => {}} />
+        )}
+        <p id="following">{locale === "de" ? "Danach geht das Gespräch weiter." : "The conversation continues below."}</p>
+        <AssistantCodeDecisionLine
+          decision={{
+            codeId: "c_info01",
+            versionId: approvalVersionId,
+            number: 1,
+            outcome: "approved",
+            person: { id: "u-jana", name: "Jana Probe" },
+            anchor: `code-version-${approvalVersionId}`,
+          }}
+          at="2026-11-17T08:30:00.000Z"
+          timeZone="UTC"
+        />
+      </AssistantLiveProvider>
+    </LocaleProvider>
   );
 };
-render(
-  () =>
-    mode === "snapshot" ? (
-      <ApprovalSnapshotView initial={initial} locale={locale} />
-    ) : mode === "receipt" ? (
-      <>
-        <ApprovalSnapshotView initial={initial} locale={locale} />
-        <p id="following">Danach geht das Gespräch weiter.</p>
-      </>
-    ) : (
-      <LocaleProvider locale={locale}>
-        <AssistantLiveProvider value={createAssistantLiveHub()}>
-          {mode === "comparison" ? (
-            <Comparison />
-          ) : mode === "interactive" || mode === "load-retry" || mode === "withdraw" ? (
-            <AssistantCodeVersionCard codeId="c_info01" versionId={approvalVersionId} number={1} timeZone="UTC" />
-          ) : (
-            <CodeVersionCardView model={model()} anchorId={`code-version-${approvalVersionId}`} onAction={() => {}} />
-          )}
-          <p id="following">{locale === "de" ? "Danach geht das Gespräch weiter." : "The conversation continues below."}</p>
-          <AssistantCodeDecisionLine
-            decision={{
-              codeId: "c_info01",
-              versionId: approvalVersionId,
-              number: 1,
-              outcome: "approved",
-              person: { id: "u-jana", name: "Jana Probe" },
-              anchor: `code-version-${approvalVersionId}`,
-            }}
-            at="2026-11-17T08:30:00.000Z"
-            timeZone="UTC"
-          />
-        </AssistantLiveProvider>
-      </LocaleProvider>
-    ),
-  root,
-);
+render(() => <Fixture />, root);
 Object.assign(window, {
   setApprovalState: (value: string) => {
     const normal = approvalStates.find((state) => state === value);

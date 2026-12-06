@@ -51,6 +51,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Disclosure",
     "Toast",
     "Empty",
+    "Done",
     "Loading",
     "Failed",
   ]);
@@ -531,6 +532,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         const button = element.querySelector("[data-k2-part='Button']");
         return `${name} ${quote(text)}${button ? ` ${word(button)}` : ""}`;
       }
+      case "Done":
+        return `Done ${quote(element.querySelector(".k2-hidden-text")?.textContent)}`;
       case "Loading": {
         const rows = kidsMatching(element, ".k2-row");
         return `Loading ${rows.length} placeholder rows of ${rows[0]?.getAttribute("data-lines") ?? "1"} lines`;
@@ -632,6 +635,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         name === "Facts" ||
         name === "Tiles" ||
         name === "Empty" ||
+        name === "Done" ||
         name === "Failed" ||
         name === "Loading"
       )

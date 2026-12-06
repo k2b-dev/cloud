@@ -22,6 +22,20 @@ Everything above the page keeps these rules:
 - **Dismissible.** A press outside and a swipe down on the sheet close a dialog. With `dismissible={false}` they do not, so nothing is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still close it. `Dialog.confirm` never closes on a press outside.
 - **No stacking surprises.** One dialog at a time, with its own one primary. Toasts stand above any dialog, at the bottom in the middle, at most three, the newest on top, and nothing on the page moves when one comes. They stand 16 px above the window's bottom. At every width they never stand on what stands at the bottom of a column (a pane's `foot`, a `SelectionBar` with entries chosen, an `UnsavedBar`): when such a bar under them reaches into their place, they rise to 8 px above it, and above the next one that reaches them there, as it is drawn, also in a narrow column, with several toasts, and while the page scrolls. A bar in a column beside them leaves them where they are. Toasts never leave the window: where the lifted toasts would not stand whole in it, 16 px below its top, they stay 16 px above its bottom and stand over the bar. The app sets no offset for this.
 
+## Inside a dialog
+
+The dialog draws its own room, so a screen never adds padding or margins to its content:
+
+- **Off the head.** The content starts 8 px below the head, so its first part, such as a tinted notice, never touches the head's line. That line spans the dialog from edge to edge and shows while the content scrolls.
+- **The same room below.** Under its last part the content keeps the room of its sides: 20 px, 16 px on the phone.
+- **The title is the largest word.** No words in the content stand larger than the title. Section heads, the title of an `Empty`, a `lead` text and a figure take the title's size there.
+
+Write a dialog with as few words as it needs:
+
+- **No head that repeats the reason.** A head, band or notice that only says why the dialog is open, such as "Für 214 Posten fehlt die Erlaubnis zum Entsorgen", goes. The title and the button that opened it say that already.
+- **A state is a sentence.** "Darf ab 16.03.2027 entsorgt werden." is a state. A list of fields with bare values, such as "Erlaubnis: keine" and "Entsorgen: geht", is not.
+- **Say it once.** What a button already shows is not written again above it.
+
 ## Dialog or a page of its own?
 
 ### Dialog
@@ -61,7 +75,7 @@ A question opened from a native popover keeps that popover and its draft open; a
 
 `keep` holds a toast with `retry` or `undo` until it is closed (its close button, or Escape after F6 reaches it, or a swipe on the phone; closing runs nothing) or its button is pressed, instead of five seconds. Use it when the deed carries input the person would otherwise lose, such as a text whose dialog has closed. Without `retry` or `undo` it does nothing: a report alone never stays. A kept toast still goes with the page's Workspace, so it never stays across a page change.
 
-A toast floats at the bottom as the floating bars do and has their look: the app's colour with white words, sign and button in light (darkened until white reads on it; yellow, ochre and brown take the neutral dark grey), a light grey in dark. A toast with `status: "bad"` keeps the look it had before, in no app's colour: the strongest ink of the theme as its surface (near-black in light, near-white in dark) with the red sign, so a failure never looks like a success. A toast reached with F6 shows a focus ring that stands off its surface.
+A toast floats at the bottom as the floating bars do and has their look: the page's primary blue with white words, sign and button, in every app and in light and dark. A toast with `status: "bad"` keeps the look it had before, in no app's colour: the strongest ink of the theme as its surface (near-black in light, near-white in dark) with the red sign, so a failure never looks like a success. A toast reached with F6 shows a focus ring that stands off its surface.
 
 News that no element shows as it happens, such as a run that changed its state, is only said: `announce("Lauf 3 ist fertig.")` puts it in the live region that every `Workspace` brings; with several Workspaces the first one shown takes it. The same news twice is said twice, a burst is said as its last news and at least once a second, and said news leaves the region after five seconds. `{ assertive: true }` is for news that cannot wait, such as a run that failed.
 

@@ -191,9 +191,10 @@ for (const width of [1440, 900])
     }
   });
 
-// The note's floating pill and the bar of a stopped sync wear the one look of the floating bars (@k2b/ui `k2-floatbar`,
-// the same contract as packages/ui floating-bars.browser.test.ts): light in the app's colour, dark in n600, every word
-// and symbol readable on it, concentric. Docked (below 1200 px) the pill is part of the note's edge, not floating.
+// The note's floating pill and the bar of a stopped sync are plain floating bars (@k2b/ui `k2-floatbar k2-floatbar-plain`,
+// the same contract as packages/ui floating-bars.browser.test.ts): the page's surface and words with its line and the
+// float shadow, light and dark, since the toolbar is always part of the note (rule bar-primary-blue of 06.12.); every
+// word and symbol readable on it, concentric. Docked (below 1200 px) the pill is part of the note's edge, not floating.
 const pillParts = {
   bars: ".nb-pill.k2-floatbar, .k2b-toolbar.k2-floatbar",
   controls: ".k2b-button, .nb-det, .nb-seg, .k2-btn",
@@ -236,19 +237,31 @@ const expectFloating = async (page: Page, app: string, theme: "light" | "dark") 
   const found = await readFloatingBars(page, pillParts);
   expect(found.length).toBeGreaterThan(0);
   for (const one of found) {
-    if (theme === "light") {
-      // the floating bars' surface (the app's colour darkened under white words, C's neutral one for a yellow), and white
-      const painted = await page.evaluate(() => {
-        const probe = document.createElement("span");
-        probe.style.color = "var(--k2-bar-bg)";
-        document.querySelector(".k2-floatbar")!.append(probe);
-        const value = getComputedStyle(probe).color;
-        probe.remove();
-        return value;
-      });
-      expect({ app, ground: one.look[0], ink: one.look[1] }).toEqual({ app, ground: painted, ink: "rgb(255, 255, 255)" });
-    }
-    expect({ app, theme, top: Math.round(one.top) }).toEqual({ app, theme, top: Math.round(one.right) });
+    // the plain bar: the page's surface and words, whatever the app's colour
+    const painted = await page.evaluate(() => {
+      const probe = (property: "color" | "backgroundColor", value: string) => {
+        const span = document.createElement("span");
+        span.style[property] = value;
+        document.querySelector(".k2-floatbar")!.append(span);
+        const computed = getComputedStyle(span)[property];
+        span.remove();
+        return computed;
+      };
+      return { ground: probe("backgroundColor", "var(--k2-surface)"), ink: probe("color", "var(--k2-text)") };
+    });
+    expect({ app, theme, plain: one.bar.includes("k2-floatbar-plain"), ground: one.look[0], ink: one.look[1] }).toEqual({
+      app,
+      theme,
+      plain: true,
+      ...painted,
+    });
+    // even room on every side where a control stands at the edge (rule of 06.12.)
+    const room = Math.round(one.right);
+    expect({ app, theme, room: [one.top, one.bottom, one.right, one.left ?? one.right].map(Math.round) }).toEqual({
+      app,
+      theme,
+      room: [room, room, room, room],
+    });
     expect({ app, theme, radius: one.radius }).toEqual({ app, theme, radius: one.cornerRadius + Math.round(one.right) });
     expect({ app, theme, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
       app,
@@ -259,14 +272,13 @@ const expectFloating = async (page: Page, app: string, theme: "light" | "dark") 
     });
   }
 };
-// Notebooks' yellow, a teal and a blue (#0079c9 once stood at the turn between black and white ink)
+// Notebooks' yellow and a teal: the app's colour never reaches the plain bar
 for (const [app, theme] of [
   ["#eab308", "light"],
   ["#0f766e", "light"],
-  ["#0079c9", "light"],
   ["#eab308", "dark"],
 ] as const)
-  test(`at 1440 px in ${app} ${theme} the floating pill and the bar of a stopped sync wear the floating bars' look`, async () => {
+  test(`at 1440 px in ${app} ${theme} the floating pill and the bar of a stopped sync are plain floating bars`, async () => {
     const page = await open({ viewport: { width: 1440, height: 800 } }, { shell: true, page: true });
     try {
       await page.evaluate(

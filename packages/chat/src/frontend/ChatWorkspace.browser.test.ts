@@ -760,6 +760,7 @@ describe("ChatWorkspace browser read state", () => {
           }
           await noReportsForBatch(page, chat, before);
           const newest = page.locator(`[data-key="${harness.messageId(chat, 68)}"] .k2b-message-row__text`);
+          if (inactive === "unfocused") await inFeed(page, `[data-key="${harness.messageId(chat, 68)}"]`);
           // A hidden tab receives its replay after it becomes visible again.
           await page.evaluate(() => {
             Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
@@ -874,6 +875,7 @@ describe("ChatWorkspace browser read state", () => {
                 .first()
                 .waitFor();
           }
+          await inFeed(page, `[data-key="${harness.messageId(chat, 68)}"]`);
           await page.evaluate(() => {
             Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
             document.hasFocus = () => true;

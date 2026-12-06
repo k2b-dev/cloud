@@ -10979,8 +10979,11 @@
   color: var(--k2-muted);
   overflow-wrap: anywhere;
 }
+/* The content keeps 8 px from the head, so its first part (a tinted notice, a section) never touches the head's line,
+   and as much room under its last part as on its sides (the text edge), so it never sits close on the foot (approved
+   06.12.). A `stage` lays itself out without this room. */
 .k2-ui .k2-dialog-body {
-  padding: 0 0 12px;
+  padding: 8px 0 var(--k2-edge);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -11010,6 +11013,24 @@
 }
 .k2-ui .k2-dialog:is([data-more="below"], [data-more="both"]) > [data-slot="foot"] > .k2-bar {
   box-shadow: 0 -1px 0 var(--k2-line);
+}
+/* No words in a dialog's content stand larger than its title (approved 06.12.): the heads and large type of the parts
+   (an empty state's title, a lead or a figure, a record's name, a prose heading) take the title's 14/20 there. A
+   dialog's own sections head themselves at that size already. */
+.k2-ui
+  .k2-dialog-body
+  :is(
+    .k2-state-title,
+    .k2-t-lead,
+    .k2-t-figure,
+    .k2-figure > dd > b,
+    .k2-status-lead,
+    .k2-record-title,
+    .k2-record-name,
+    .k2-prose :is(h1, h2, h3)
+  ) {
+  font-size: 14px;
+  line-height: 20px;
 }
 /* a tinted band of a notice in a dialog needs no line: the tint is its edge; an inset notice keeps its frame all round */
 .k2-ui .k2-dialog .k2-notice:not([data-inset]) {
@@ -11741,12 +11762,14 @@
 }
 
 /* The one look of the floating bars (SelectionBar, UnsavedBar, ActionBar, and an app's own floating toolbar with the
-   class `k2-floatbar`; approved mockup cloud-dev/selection-bar v8 and the maintainer's decision of 02.12.): light, the
-   app's colour with a 1 px edge a step darker and the float shadow; dark, a light grey (n600) with the darkest ink
-   (n50). In light their words, count, dot, symbols and keys are white (rule bar-white-ink of 03.12.): the app's colour
-   is darkened until white reads on it at 4.5:1 or more, and a yellow, ochre or brown one gives way to C's neutral
-   surface (n800); the filled action is white with the surface's colour as its words. Each bar is
+   class `k2-floatbar`; approved mockup cloud-dev/selection-bar v8, rule bar-primary-blue of 06.12.): in every app and
+   both themes the page's primary (`--k2-primary`, blue: white reads on it at 5.17:1) with a 1 px edge a step darker
+   and the float shadow. Their words, count, dot, symbols and keys are white; a hovered control, a track and a line on
+   the bar are reckoned from the blue; the one filled action is inverted, white with the blue as its words. Each bar is
    concentric: its radius is that of the button in its corner plus the room around it (16, 14 or 12 px).
+   An app whose toolbar is always part of its page (an editor's formatting pill) may choose the plain bar instead,
+   `k2-floatbar-plain` beside `k2-floatbar`: the page's surface with its line as the edge, the float shadow and the
+   page's words, so its v2 buttons are the page's (the rule below, which a plain bar never leaves).
    Surface and ink come only together: the bar's colours stand in the donut scope below, with its controls' (`@scope`).
    A browser without it shows the bar as the page shows it, its surface, words, a line and the float shadow, so its
    plain v2 buttons read on it.
@@ -11769,53 +11792,24 @@
    descendant, also in the top layer) keeps the colours of that surface. A donut scope: each bar's rules stop at an
    overlay inside it, and a bar inside that overlay (or a bar in a dialog or sheet) starts a scope of its own. `.k2-btn`
    stands three times to keep the weight these rules had before the scope (a scope's root adds none). */
-@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
-  /* without relative colours (an older browser) the light bar is the neutral one of the mockup's variant C. The root
-     is named by its class, twice, never as `:scope:is(…)`: the weight of the plain rule above, which it follows, and a
-     class WebKit files the rule under, so it is not tried on every element of the page (#5621). Every root matches one
-     of the bars, so each one's class alone names it. */
+@scope (.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar:not(.k2-floatbar-plain), .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+  /* The root is named by its class, twice, never as `:scope:is(…)`: the weight of the plain rule above, which it
+     follows, and a class WebKit files the rule under, so it is not tried on every element of the page (#5621). Every
+     root matches one of the bars, so each one's class alone names it. The primary is the same blue in dark, so one
+     rule holds for both themes. */
   :scope.k2-selbar.k2-selbar,
   :scope.k2-unsaved.k2-unsaved,
   :scope.k2-actionbar.k2-actionbar,
   :scope.k2-floatbar.k2-floatbar,
   :scope.k2-toast:not([data-type="error"]) {
-    --k2-bar-bg: var(--k2-n800);
-    --k2-bar-ink: var(--k2-n50);
-    --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
-    --k2-bar-bad: color-mix(in srgb, var(--k2-bad) 50%, var(--k2-n50));
-    --k2-bar-edge: var(--k2-n800);
-    --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
-  }
-  /* The app's colour under white ink. A yellow, ochre or brown colour (OKLCH hue between 55° and 115°, chroma above 0.03) turns
-     dark only into olive, so it gives way to C's neutral surface: its alpha is 0 here, and the mix with n800 below keeps
-     n800 alone where the colour is transparent (premultiplied) and the colour alone where it is whole. Any other colour
-     is darkened in linear light, its hue kept, until its luminance (WCAG) is 0.17 at most: white then reads at 4.77:1
-     or more. The query asks for every part the colours use (relative OKLCH and linear sRGB, `sign()`): a browser that
-     has relative colours but not `sign()` would make the surface invalid, transparent under white words, and keeps C. */
-  @supports (color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) {
-    :scope.k2-selbar.k2-selbar,
-    :scope.k2-unsaved.k2-unsaved,
-    :scope.k2-actionbar.k2-actionbar,
-    :scope.k2-floatbar.k2-floatbar,
-    :scope.k2-toast:not([data-type="error"]) {
-      /* shadow-tokens: allow a colour reckoned from the app colour's channels, not a shadow */
-      --k2-bar-tone: oklch(
-        from var(--k2-app, var(--k2-blue)) l c h / calc(1 - max(0, sign(h - 55)) * max(0, sign(115 - h)) * max(0, sign(c - 0.03)))
-      );
-      /* shadow-tokens: allow a colour reckoned from the tone's channels, not a shadow */
-      --k2-bar-dark: color(
-        from var(--k2-bar-tone) srgb-linear calc(r * min(1, 0.17 / max(0.0001, 0.2126 * r + 0.7152 * g + 0.0722 * b)))
-          calc(g * min(1, 0.17 / max(0.0001, 0.2126 * r + 0.7152 * g + 0.0722 * b)))
-          calc(b * min(1, 0.17 / max(0.0001, 0.2126 * r + 0.7152 * g + 0.0722 * b))) / alpha
-      );
-      /* shadow-tokens: allow a colour reckoned from the mix's channels, not a shadow */
-      --k2-bar-bg: color(from color-mix(in srgb, var(--k2-bar-dark) 99.9%, var(--k2-n800)) srgb r g b / 1);
-      --k2-bar-ink: #ffffff;
-      --k2-bar-bad: var(--k2-bar-ink);
-      --k2-bar-edge: color-mix(in srgb, var(--k2-bar-bg) 80%, #000000);
-      /* darker under the white words, so they keep their contrast */
-      --k2-bar-hover: color-mix(in srgb, var(--k2-bar-bg) 82%, #000000);
-    }
+    --k2-bar-bg: var(--k2-primary);
+    --k2-bar-ink: #ffffff;
+    /* the quiet ink, also the words of a key (10.5 px): 4.5:1 or more on the blue in both themes */
+    --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 93%, var(--k2-bar-bg));
+    --k2-bar-bad: var(--k2-bar-ink);
+    --k2-bar-edge: color-mix(in srgb, var(--k2-bar-bg) 80%, #000000);
+    /* darker under the white words, so they keep their contrast */
+    --k2-bar-hover: color-mix(in srgb, var(--k2-bar-bg) 82%, #000000);
   }
   :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"], [data-variant="ai"]) {
     border-color: transparent;
@@ -11837,7 +11831,7 @@
     box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
   }
   /* a toast reached with F6: the focus ring stands off its surface by a gap of the page's, so it shows also where the
-     surface is the focus colour itself (a blue app); here in the scope, so no rule of the bar's own shadow wins over it */
+     surface is the focus colour itself; here in the scope, so no rule of the bar's own shadow wins over it */
   :scope.k2-toast:focus-visible {
     box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
   }
@@ -11847,34 +11841,6 @@
     :scope.k2-toast:focus-visible {
       outline: 2px solid Highlight;
       outline-offset: 2px;
-    }
-  }
-}
-/* dark: the light grey bar with its darkest ink, and the filled action keeps the page's primary, as the mockup draws it
-   (its own controls only, as above) */
-@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])), .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"])), .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar, .k2-toast:not([data-type="error"]))) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
-  @media screen {
-    :scope.k2-selbar.k2-selbar,
-    :scope.k2-unsaved.k2-unsaved,
-    :scope.k2-actionbar.k2-actionbar,
-    :scope.k2-floatbar.k2-floatbar,
-    :scope.k2-toast:not([data-type="error"]) {
-      --k2-bar-bg: var(--k2-n600);
-      --k2-bar-ink: var(--k2-n50);
-      --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
-      --k2-bar-bad: color-mix(in srgb, var(--k2-bad) 25%, var(--k2-n50));
-      --k2-bar-edge: var(--k2-n600);
-      --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
-      box-shadow: var(--k2-float);
-    }
-    /* the toast's focus ring as in light (above): after the bar's own shadow, which would hide it */
-    :scope.k2-toast:focus-visible {
-      box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue), var(--k2-float);
-    }
-    :scope .k2-btn.k2-btn.k2-btn[data-variant="primary"] {
-      border-color: var(--k2-primary);
-      background: var(--k2-primary);
-      color: var(--k2-primary-ink);
     }
   }
 }
@@ -11923,32 +11889,9 @@
     box-shadow: inset 0 1px 0 var(--k2-line);
   }
 }
-/* the same in dark, which asks for the floating bars more closely */
-@container k2b-app-area (max-width: 74.99rem) {
-  @media screen {
-    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-floatbar.k2-floatbar-dock,
-    .k2-ui.dark .k2-floatbar.k2-floatbar-dock,
-    .k2-ui[data-theme="dark"] .k2-floatbar.k2-floatbar-dock {
-      --k2-bar-bg: var(--k2-surface);
-      --k2-bar-ink: var(--k2-text);
-      --k2-bar-quiet: var(--k2-muted);
-      --k2-bar-bad: var(--k2-bad);
-      --k2-bar-edge: var(--k2-line);
-      --k2-bar-hover: color-mix(in srgb, var(--k2-text) 8%, var(--k2-surface));
-      box-shadow: inset 0 1px 0 var(--k2-line);
-    }
-  }
-}
-/* the dot of the save bar reads on the surface: the ink in light, the waiting colour mixed into it in dark */
+/* the dot of the save bar is the bar's ink, white on the blue in both themes */
 .k2-ui .k2-scroll > .k2-unsaved > .k2-dot {
   background: var(--k2-bar-ink);
-}
-@media screen {
-  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-scroll > .k2-unsaved > .k2-dot,
-  .k2-ui.dark .k2-scroll > .k2-unsaved > .k2-dot,
-  .k2-ui[data-theme="dark"] .k2-scroll > .k2-unsaved > .k2-dot {
-    background: color-mix(in srgb, var(--k2-warn-dot) 50%, var(--k2-n50));
-  }
 }
 
 /* UnsavedBar: the unsaved changes of a settings form (look rule 12), "• 1 Änderung nicht gespeichert · Verwerfen ·
@@ -12136,12 +12079,13 @@
   flex: none;
   margin-right: 10px;
 }
+/* a line on the bar, reckoned from its ink and surface (white on the blue), never the page's line */
 .k2-ui .k2-selbar-sep {
   flex: none;
   width: 1px;
   height: 20px;
   margin: 0 6px;
-  background: var(--k2-line);
+  background: color-mix(in srgb, var(--k2-bar-ink) 35%, var(--k2-bar-bg));
 }
 .k2-ui .k2-selbar-acts {
   display: flex;
@@ -13194,6 +13138,11 @@
     flex: none;
     width: auto;
     overflow: visible;
+  }
+  /* a pane that holds nothing to do (`Done`) keeps the split's free height, so its check stands in the middle of it as
+     on a wide screen; a pane with rows keeps its own height */
+  .k2-ui .k2-split > .k2-pane:has(> .k2-scroll > .k2-state[data-done]) {
+    flex: 1 0 auto;
   }
   .k2-ui .k2-split > .k2-pane > .k2-scroll {
     overflow: visible;
@@ -14345,6 +14294,28 @@
 .k2-ui .k2-detail-hero + .k2-state > .k2-sign > .k2-icon {
   font-size: 16px;
 }
+/* Nothing selected, and nothing to do (`Done`): the sign, and the sentence of an empty detail under it, stand in the
+   middle of the whole free place, across and in the height (approved 06.12., one placeholder in every app); the place
+   grows with taller content, so nothing is cut away above. */
+.k2-ui .k2-pane[data-detail-empty] > .k2-scroll > .k2-state:only-child,
+.k2-ui .k2-state[data-done] {
+  flex: 1 0 auto;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  text-align: center;
+}
+/* nothing to do: a check in a green circle and no words, larger than a state's sign, since it stands alone */
+.k2-ui .k2-state[data-done] > .k2-sign {
+  width: 56px;
+  height: 56px;
+  background: var(--k2-ok-tint);
+  color: var(--k2-ok);
+}
+.k2-ui .k2-state[data-done] > .k2-sign > .k2-icon {
+  font-size: 28px;
+}
 .k2-ui .k2-state-text {
   overflow-wrap: anywhere;
 }
@@ -14358,6 +14329,19 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+/* `Empty fill`: the state is all its place holds, so the sign, the sentence and the ways out stand in the middle of the
+   whole free place, across and in the height (approved 06.12.); the place grows with taller content */
+.k2-ui .k2-state[data-fill] {
+  flex: 1 0 auto;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  text-align: center;
+}
+.k2-ui .k2-state[data-fill] > .k2-state-ways {
+  justify-content: center;
 }
 .k2-ui .k2-sign {
   width: 40px;
