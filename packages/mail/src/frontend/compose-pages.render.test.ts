@@ -15,6 +15,7 @@ import { type ComposeTemplate, composeSafetyConfigSchema, type Mailbox, type Mai
 import * as access from "../service/access";
 import * as integrations from "../service/app-integrations";
 import * as composeTemplates from "../service/compose-templates";
+import * as contactDirectory from "../service/contact-directory";
 import * as draftUploads from "../service/draft-uploads";
 import * as drafts from "../service/drafts";
 import * as mailboxes from "../service/mailboxes";
@@ -28,6 +29,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const { default: seedPage } = await import("./[mailboxId]/compose/local/[seedId]/page");
 const { default: draftPage } = await import("./[mailboxId]/compose/[draftId]/page");
+const { default: draftPanelPage } = await import("./[mailboxId]/compose/[draftId]/panel/page");
 
 const user = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -104,6 +106,15 @@ afterEach(() => {
   for (const spy of spies.splice(0)) spy.mockRestore();
 });
 beforeEach(() => {
+  spies.push(
+    spyOn(contactDirectory, "requestContactDirectory").mockResolvedValue({
+      suggest: null,
+      resolve: null,
+      read: null,
+      listWritableBooks: null,
+      create: null,
+    }),
+  );
   spies.push(spyOn(cloudAi, "getLiveDictationStatus").mockResolvedValue({ available: false, reason: "not_configured" }));
   spies.push(spyOn(services.coreSettings, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(services, "get").mockResolvedValue("https://cloud.example.test"));
@@ -147,11 +158,23 @@ const request = (path: string) => {
     c.set("accessSubject", { type: "user", userId: user.id });
     c.set("credentialKind", "oauth");
     c.set("credentialScopes", ["mail:read"]);
-    c.set("runtime", { apps: [] });
+    c.set("runtime", {
+      apps: [
+        {
+          id: "mail",
+          name: "Mail",
+          icon: "ti ti-mail",
+          description: "Mail",
+          routes: ["/app/mail"],
+          appearance: { accent: "#0f766e" },
+        },
+      ],
+    });
     await next();
   });
   app.get("/app/mail/:mailboxId/compose/local/:seedId", ...seedPage);
   app.get("/app/mail/:mailboxId/compose/:draftId", ...draftPage);
+  app.get("/app/mail/:mailboxId/compose/:draftId/panel", ...draftPanelPage);
   return app.request(`https://cloud.example.test/app/mail/${mailboxShortId}/compose/${path}`);
 };
 let pendingApprovals: ReturnType<typeof spyOn<typeof server, "loadPendingApprovals">>;
@@ -234,6 +257,34 @@ test("a waiting or completed draft opens in its mailbox; an open one in its edit
 });
 
 const pages = [{ path: "local/seed-1", island: "MailSeedComposePageV2" }];
+
+test("the provider draft frame authorizes its writer and renders only PanelLayout with the real composer", async () => {
+  const required = spyOn(access, "requireMailboxAccess").mockResolvedValue(ok({ scope: "assigned", permission: "write", userId: user.id }));
+  spies.push(required);
+  const response = await request("Drf001/panel");
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(html).toContain("MailDraftPanel");
+  expect(html).toContain("data-cloud-panel-page");
+  expect(html).toContain("--app-accent:#0f766e");
+  expect(html).toContain('data-panel-provider="mail"');
+  expect(html).not.toContain('id="cloud-panel"');
+  expect(html).not.toContain('id="cloud-canvas"');
+  expect(html).toContain("customer@example.test");
+  expect(required).toHaveBeenCalledWith(expect.objectContaining({ accessSubject: { type: "user", userId: user.id } }), mailboxId, "write");
+  expect(pendingApprovals).toHaveBeenCalledWith(expect.anything(), { app: "mail", link: `/app/mail/${mailboxShortId}/compose/Drf001` });
+});
+
+test("the provider frame fails closed without leaking a composer, mailbox or draft on revoked access", async () => {
+  spies.push(spyOn(access, "requireMailboxAccess").mockResolvedValue(fail(err.forbidden("Access denied"))));
+  const response = await request("Drf001/panel");
+  expect(response.status).toBe(403);
+  const html = await response.text();
+  expect(html).toContain("data-cloud-panel-page");
+  expect(html).not.toContain("MailDraftPanel");
+  expect(html).not.toContain("customer@example.test");
+  expect(html).not.toContain('id="cloud-panel"');
+});
 
 for (const page of pages) {
   test(`a writer of assigned conversations opens ${page.island}`, async () => {

@@ -1,6 +1,8 @@
 import { fileIcons } from "@k2b/stdlib";
 import { Chat, Paper, useLocale } from "@k2b/ui";
 import { createMemo, Match, Show, Switch } from "solid-js";
+import { cloudResourceHref } from "../../contracts/resource-href";
+import { CloudResourceReferenceSchema } from "../../contracts/resource-reference";
 import { formatAiFileSize } from "../attachments";
 import type { AiTurnBlock } from "../protocol";
 import { CloudAiViewSummarySchema, isAiViewFile } from "../view-block";
@@ -48,8 +50,26 @@ const ISLANDS: ReadonlySet<string> = new Set(["chart", "table", "group", "explor
 
 export function PresentToolBlock(props: { block: ToolBlock; turnId: string; live: boolean }) {
   const locale = useLocale();
+  const actions = useAiChatActions();
+  const resource = () => {
+    const block = props.block;
+    if (block.status !== "completed" || block.isError || !isRecord(block.result) || !isRecord(block.result.resource)) return null;
+    const ref = block.result.resource;
+    return (
+      CloudResourceReferenceSchema.safeParse({
+        type: ref.type,
+        id: ref.id,
+        title: ref.title,
+        preview: ref.preview,
+        icon: ref.icon,
+      }).data ?? null
+    );
+  };
   return (
     <Switch>
+      <Match when={resource()}>
+        {(ref) => actions.renderPresentedResource?.(ref()) ?? <a href={cloudResourceHref(ref())}>{aiChatMessages(locale()).open}</a>}
+      </Match>
       {/* A view file of blocks stands as Gustav's view, drawn from the result like an app's (`present` binds it). */}
       <Match when={hasCapabilityView(props.block)}>
         <CapabilityViewBlock
