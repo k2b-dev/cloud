@@ -40,7 +40,10 @@ import {
   storageBucketServer,
   storageBucketState,
   storageFailedLabel,
+  storageFailureAdvice,
+  storageFailureCause,
   storageKeysLabel,
+  storagePackageLabel,
   storageStepLabel,
 } from "./presentation";
 
@@ -199,7 +202,7 @@ const UsedBy = (props: {
           {(found) => (
             <Show when={found().packages.length > 0} fallback={<Text muted>{props.t.usageNone}</Text>}>
               <Inline>
-                <For each={found().packages}>{(app) => <Chip tag>{props.appNames[app] ?? app}</Chip>}</For>
+                <For each={found().packages}>{(app) => <Chip tag>{storagePackageLabel(props.appNames, app)}</Chip>}</For>
                 <Show when={found().truncated}>
                   <Text muted>{props.t.usageMore}</Text>
                 </Show>
@@ -234,7 +237,7 @@ const BucketView = (props: {
     (tested) => storageBucketHref(tested.id),
   );
   const run = () => void test.mutate([bucket().id]);
-  const names = (list: string[]) => list.map((app) => props.appNames[app] ?? app).join(", ");
+  const names = (list: string[]) => list.map((app) => storagePackageLabel(props.appNames, app)).join(", ");
   const removeMutation = mutation.create({
     onBefore: () => ({ intent: { bucket: bucket(), usage: usage() } }),
     mutation: async (_: void, { abortSignal, intent }) => {
@@ -300,10 +303,21 @@ const BucketView = (props: {
         <Match when={bucket().check.state === "failed"}>
           <Notice
             tone="bad"
-            title={t().failedNotice({ step: storageStepLabel(t(), bucket().check.step) })}
+            title={[
+              t().failedNotice({ step: storageStepLabel(t(), bucket().check.step) }),
+              bucket().check.code ? `(${bucket().check.code})` : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             actions={[{ label: t().testAgain, icon: "refresh", onClick: run, disabled: test.loading() }]}
           >
-            {[bucket().check.checkedAt ? props.words.ago(bucket().check.checkedAt!) : "", t().failedDetail].filter(Boolean).join(" · ")}
+            {[
+              bucket().check.checkedAt ? props.words.ago(bucket().check.checkedAt!) : "",
+              bucket().check.message ? storageFailureCause(t(), bucket().check.code) : null,
+              storageFailureAdvice(t(), bucket().check.step),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </Notice>
         </Match>
         <Match when={bucket().check.state === "untested"}>

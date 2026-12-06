@@ -168,6 +168,8 @@ jobs:
         env:
           RSQL_LISTEN: 0.0.0.0:8080
           RSQL_API_TOKEN: cloud-code-test-token
+          # Match Grids' RSQL_STATEMENT_MS; the server default cuts responses off after 15 s.
+          RSQL_WRITE_TIMEOUT_MS: 30000
         ports: ["8081:8080"]
         options: >-
           --health-cmd "wget -q -O - http://127.0.0.1:8080/healthz"

@@ -56,9 +56,19 @@ rate-limit setting; that is not credential isolation.
 The credentials use Core's encrypted secret fields. They are not environment
 variables. Require TLS outside a trusted internal network. Do not let
 application users choose the endpoint. Save changes, then use **Test**:
-Cloud writes, reads and deletes one small `cloud-connection-test/<random-id>`
-object. A failed check leaves a visible error and can be retried after correcting
-the saved settings. If cleanup fails, remove leftover test objects after repair.
+Cloud lists the bucket, then writes, reads and deletes one small
+`cloud-connection-test/<random-id>` object. A failed check shows the step,
+a stable error code and a safe explanation, with advice for the permission or
+connection to check. Provider messages, keys and signed URLs are never stored
+in the check. Correct the settings, then test again. If cleanup fails, remove
+leftover test objects after repair.
+
+Grant the key `s3:ListBucket` on the bucket and `s3:PutObject`, `s3:GetObject`
+and `s3:DeleteObject` on its objects so the connection test can complete.
+
+**Used by** names the applications sharing each storage package; packages whose
+applications are unavailable keep their package name. Reading this list stops
+when the request is cancelled or reaches Cloud's ten-second request budget.
 
 Every operation reads the saved connection in one settings snapshot. Changes,
 including credential rotation and limits, apply to the next operation without a

@@ -360,6 +360,8 @@ describe("saved storage connection", () => {
       port: 0,
       async fetch(request) {
         requests.push({ method: request.method, path: new URL(request.url).pathname });
+        if (new URL(request.url).searchParams.has("list-type"))
+          return new Response("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>");
         if (request.method === "PUT") {
           content = await request.text();
           return new Response(null);
@@ -375,9 +377,9 @@ describe("saved storage connection", () => {
     config["storage.endpoint"] = server.url.origin;
     try {
       await testObjectStoreConnection();
-      expect(requests.map((request) => request.method)).toEqual(["PUT", "GET", "DELETE", "HEAD"]);
-      expect(new Set(requests.map((request) => request.path)).size).toBe(1);
-      expect(requests[0]?.path).toStartWith("/cloud-test/cloud-connection-test/");
+      expect(requests.map((request) => request.method)).toEqual(["GET", "GET", "PUT", "GET", "DELETE", "HEAD"]);
+      expect(new Set(requests.slice(2).map((request) => request.path)).size).toBe(1);
+      expect(requests[2]?.path).toStartWith("/cloud-test/cloud-connection-test/");
       expect(content).toBeUndefined();
     } finally {
       await server.stop(true);

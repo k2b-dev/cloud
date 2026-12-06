@@ -104,7 +104,7 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
   const classUsage = (slot: AiModelSlot) => {
     const usage = data().classUsage;
     if (!isAiModelClass(slot) || !usage) return null;
-    return usage.find((entry) => entry.class === slot) ?? { class: slot, calls: 0, cost: 0 };
+    return usage.find((entry) => entry.class === slot) ?? { class: slot, calls: 0, cost: 0, unknownCosts: 0 };
   };
   /** An amount in the accounting unit; while the unit is unknown no amount is shown, never a guessed currency. */
   const money = (value: number, unit: string) =>
@@ -116,7 +116,9 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
   const cost = (slot: AiModelSlot) => {
     const value = classUsage(slot)?.cost;
     const unit = data().unit;
-    return value === null || value === undefined || !unit ? "–" : money(value, unit);
+    if (value === null || value === undefined || !unit) return "–";
+    const amount = money(value, unit);
+    return classUsage(slot)?.unknownCosts ? t().clsCostAtLeast({ amount }) : amount;
   };
   /** The calls or the accounting unit could not be read: the figures that need them stay "–" and the list says so. */
   const figuresFailed = () => data().classUsage === null || data().unit === null;

@@ -144,10 +144,10 @@ export const classesFixture = (input: AiFixtureInput): AiClassesData => {
       input.state === "empty"
         ? []
         : [
-            { class: "fast", calls: 3412, cost: 1.92 },
-            { class: "balanced", calls: 12_880, cost: 18.4 },
-            { class: "thorough", calls: 1204, cost: 9.75 },
-            { class: "maximum", calls: 86, cost: 0.71 },
+            { class: "fast", calls: 3412, cost: 1.92, unknownCosts: 0 },
+            { class: "balanced", calls: 12_880, cost: 18.4, unknownCosts: 0 },
+            { class: "thorough", calls: 1204, cost: 9.75, unknownCosts: 0 },
+            { class: "maximum", calls: 86, cost: 0.71, unknownCosts: 0 },
           ],
     unit: input.state === "unitfail" ? null : "EUR",
   };
