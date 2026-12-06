@@ -36,7 +36,7 @@ export const directoryShares = {
         total: number;
       }[]
     >`SELECT share.id, share.user_id, share.group_id, share.service_account_id,
-        COALESCE(NULLIF(u.display_name,''),u.uid,g.name,sa.name) AS label,
+        COALESCE(NULLIF(u.display_name,''),u.uid,g.label,g.name,sa.name) AS label,
         sa.kind AS service_account_kind, count(*) OVER()::int AS total
       FROM auth.directory_shares share
       LEFT JOIN auth.users u ON u.id=share.user_id

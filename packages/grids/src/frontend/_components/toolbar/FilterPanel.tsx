@@ -458,7 +458,7 @@ function PrincipalFilterInput(props: { value: unknown; onChange: (value: unknown
         resolved.set(item.user.id, { id: item.user.id, type: "user", label: item.user.displayName || item.user.uid });
       }
       if (item.kind === "group" && item.group) {
-        resolved.set(item.group.id, { id: item.group.id, type: "group", label: groupDisplayName(item.group.name, locale()) });
+        resolved.set(item.group.id, { id: item.group.id, type: "group", label: groupDisplayName(item.group, locale()) });
       }
     }
     for (const item of body.items ?? []) {
@@ -479,7 +479,7 @@ function PrincipalFilterInput(props: { value: unknown; onChange: (value: unknown
       principal.type === "user"
         ? { id: principal.userId, type: "user", label: principal.displayName || principal.uid }
         : principal.type === "group"
-          ? { id: principal.groupId, type: "group", label: groupDisplayName(principal.name, locale()) }
+          ? { id: principal.groupId, type: "group", label: groupDisplayName(principal, locale()) }
           : principal.type === "service_account"
             ? { id: principal.serviceAccountId, type: "service_account", label: principal.name, accountKind: principal.kind }
             : null;

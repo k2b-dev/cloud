@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { createDisposableDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { migrateGroupLabels } from "../../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../../core/src/migrate/core/posix";
 import type { RequestActor, UserProvider } from "../../contracts/shared";
 import { buildProjectedUser } from "../session/user";
@@ -36,6 +37,7 @@ suite("public account identity reads against isolated Postgres", () => {
     await db`CREATE SCHEMA IF NOT EXISTS settings`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), uid text UNIQUE NOT NULL, provider text NOT NULL, profile text NOT NULL, is_admin boolean NOT NULL DEFAULT false, account_expires timestamptz, status text NOT NULL DEFAULT 'active')`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, provider text NOT NULL, gid_number integer)`.simple();
+    await migrateGroupLabels(db);
     await migratePosix(db);
     await db`CREATE TABLE IF NOT EXISTS auth.user_groups_v2(user_id uuid REFERENCES auth.users(id),group_id uuid REFERENCES auth.groups(id),PRIMARY KEY(user_id,group_id))`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.group_groups_v2(parent_group_id uuid REFERENCES auth.groups(id),child_group_id uuid REFERENCES auth.groups(id),PRIMARY KEY(parent_group_id,child_group_id))`.simple();

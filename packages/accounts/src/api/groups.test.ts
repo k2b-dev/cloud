@@ -60,11 +60,11 @@ const login = (roles: User["roles"]) =>
     user: { ...user, roles },
     data: { userId: id, sid: "test-session", authEpoch: 0, kind: "web", expiresAt: "2099-01-01T00:00:00Z" },
   });
-const post = () =>
+const post = (name = "Research Team") =>
   groups.request("/", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ provider: "local", name: "Research Team", posix: true }),
+    body: JSON.stringify({ provider: "local", name, posix: true }),
   });
 
 test("POSIX creation and conversion require an authenticated administrator", async () => {
@@ -78,14 +78,25 @@ test("POSIX creation and conversion require an authenticated administrator", asy
   expect(prepare).not.toHaveBeenCalled();
 });
 
-test("local POSIX creation forwards the normalized name, actor and option once", async () => {
+test("local POSIX creation forwards the typed name, actor and option once", async () => {
   login(["admin"]);
   create.mockResolvedValue({ ok: true, data: group });
   const response = await post();
   expect(response.status).toBe(201);
   expect(await response.json()).toEqual(group);
   expect(create).toHaveBeenCalledTimes(1);
-  expect(create.mock.calls[0]![0]).toMatchObject({ provider: "local", name: "research-team", posix: true, actor: { userId: id } });
+  expect(create.mock.calls[0]![0]).toMatchObject({ provider: "local", name: "Research Team", posix: true, actor: { userId: id } });
+});
+
+test("Accounts creation keeps normalized display text and rejects control and format characters", async () => {
+  login(["admin"]);
+  create.mockResolvedValue({ ok: true, data: { ...group, label: "Büro Leitung" } });
+  expect((await post(" Bu\u0308ro\u00a0  Leitung ")).status).toBe(201);
+  expect(create.mock.calls[0]![0]).toMatchObject({ name: "Büro Leitung", provider: "local" });
+  for (const invalid of ["\0", "\t", "\u200b", "\u202e"]) {
+    expect((await post(`Büro${invalid}Leitung`)).status).toBe(400);
+  }
+  expect(create).toHaveBeenCalledTimes(1);
 });
 
 test("the same conversion route forwards the canonical provider and preserves POSIX errors", async () => {

@@ -17,7 +17,7 @@ type GroupListScope = "all" | "member" | "managed" | "direct";
 
 const getGroup = async (id: string): Promise<BaseGroup | null> => {
   const [row] = await sql<DbRow[]>`
-    SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*
+    SELECT g.id, g.provider, g.name, g.label, g.description, g.gid_number, personal_owner.*
     FROM auth.groups g
     ${personalOwnerJoin()}
     WHERE g.id = ${id}::uuid
@@ -62,7 +62,7 @@ const listCanonical = async (params: {
   }
 
   const rows = await sql<DbRow[]>`
-    SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner.*, COUNT(*) OVER() AS total
+    SELECT g.id, g.provider, g.name, g.label, g.description, g.gid_number, personal_owner.*, COUNT(*) OVER() AS total
     FROM auth.groups g
     ${personalOwnerJoin()}
     WHERE (${params.provider ?? null}::text IS NULL OR g.provider = ${params.provider ?? null})
@@ -77,7 +77,7 @@ const listCanonical = async (params: {
       )
       AND (
         ${pattern}::text IS NULL
-        OR LOWER(g.name) LIKE ${pattern} ESCAPE '\\'
+        OR (LOWER(g.name) LIKE ${pattern} ESCAPE '\\' OR LOWER(g.label) LIKE ${pattern} ESCAPE '\\')
         OR LOWER(COALESCE(g.description, '')) LIKE ${pattern} ESCAPE '\\'
       )
     ORDER BY g.name
@@ -169,7 +169,10 @@ export const create = async (params: {
   if (!serviceSession.ok) return serviceSession;
   return providers.ipa.groups.add({
     ipaSession: serviceSession.data,
-    cn: params.name,
+    cn: params.name
+      .toLowerCase()
+      .replace(/[_ ]/g, "-")
+      .replace(/[^a-z0-9-]/g, ""),
     description: params.description,
     posix: params.posix,
   });

@@ -300,7 +300,7 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
             {(group) => (
               <Line
                 lead={<GroupSign name={group.name} />}
-                name={groupDisplayName(group.name, locale())}
+                name={groupDisplayName(group, locale())}
                 href={groupsHref("", group.id)}
                 meta={group.source === "freeipa" ? "FreeIPA" : group.manages ? t().managesGroup : (group.description ?? undefined)}
                 deed={
@@ -308,10 +308,10 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
                     <Button
                       variant="ghost"
                       icon="x"
-                      label={t().removeLabel({ name: groupDisplayName(group.name, locale()) })}
+                      label={t().removeLabel({ name: groupDisplayName(group, locale()) })}
                       onClick={async () => {
                         const agreed = await Dialog.confirm({
-                          title: t().removeFromGroup({ name: props.record.name, group: groupDisplayName(group.name, locale()) }),
+                          title: t().removeFromGroup({ name: props.record.name, group: groupDisplayName(group, locale()) }),
                           description: t().removeFromGroupText,
                           confirm: t().remove,
                           cancel: t().cancel,
@@ -332,7 +332,7 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
             {(group) => (
               <Line
                 lead={<GroupSign name={group.name} />}
-                name={groupDisplayName(group.name, locale())}
+                name={groupDisplayName(group, locale())}
                 href={groupsHref("", group.id)}
                 meta={t().through({ groups: group.via.map((name) => groupDisplayName(name, locale())).join(", ") })}
               />
