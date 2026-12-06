@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import type { Principal } from "@k2b/cloud/contracts";
-import { createComponent } from "solid-js";
+import { createComponent, type JSX } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 
@@ -52,7 +52,7 @@ type DialogProps = {
   allowAuthenticated?: boolean;
   allowAgents?: boolean;
   allowedLevels?: unknown;
-  extraSections?: unknown;
+  extraSections?: JSX.Element;
   grantAccess: (principal: Principal, permission: "read") => Promise<unknown>;
 };
 const dialogs: { props: DialogProps; close: (saved: boolean) => void }[] = [];
@@ -97,7 +97,14 @@ for (const kind of ["standalone", "agent"] as const) {
     expect(props.allowAgents).not.toBe(false);
     expect(props.allowedLevels).toEqual([{ level: "read", label: "Use" }]);
     // The dialog keeps the template's own hint: without an entry it stays in administration.
-    expect(props.extraSections).toBeDefined();
+    const extras = dom.document.createElement("div");
+    dom.root.append(extras);
+    const disposeExtras = render(() => props.extraSections, extras);
+    try {
+      expect(extras.textContent).toContain("Without an access entry, this template is only visible in administration.");
+    } finally {
+      disposeExtras();
+    }
     // Save sends the picked account through the template's grant transport
     expect(granted).toBeUndefined();
     await props.grantAccess({ type: "service_account", serviceAccountId: machine.id }, "read");

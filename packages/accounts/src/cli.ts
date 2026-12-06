@@ -538,22 +538,28 @@ const resolveGroupRef = async (ctx: CloudCliContext, ref: string): Promise<BaseG
   let page = 1;
   const seen: BaseGroup[] = [];
   const exactMatches: BaseGroup[] = [];
+  const labelMatches: BaseGroup[] = [];
   for (;;) {
     // Resolve references against the same exported group set as listings.
     const response = await listGroups(ctx, { search: isUuid(ref) ? undefined : ref, scope: "all", page });
     seen.push(...response.groups);
     const matches = response.groups.filter((group) => group.id === ref || group.name === ref);
     exactMatches.push(...matches);
+    labelMatches.push(...response.groups.filter((group) => group.label === ref));
     if (isUuid(ref) && exactMatches.length === 1) return exactMatches[0]!;
     if (!response.pagination.has_next) break;
     page += 1;
   }
   if (exactMatches.length === 1) return exactMatches[0]!;
   if (exactMatches.length > 1) throw new Error(`Group "${ref}" is ambiguous. Use one of: ${groupCandidates(exactMatches)}`);
+  if (labelMatches.length === 1) return labelMatches[0]!;
+  if (labelMatches.length > 1) throw new Error(`Group label "${ref}" is ambiguous. Use one of: ${groupCandidates(labelMatches)}`);
 
   const candidates = groupCandidates(seen);
   throw new Error(
-    candidates ? `Group "${ref}" was not found by id or exact name. Similar matches: ${candidates}` : `Group "${ref}" was not found.`,
+    candidates
+      ? `Group "${ref}" was not found by id, exact name or label. Similar matches: ${candidates}`
+      : `Group "${ref}" was not found.`,
   );
 };
 

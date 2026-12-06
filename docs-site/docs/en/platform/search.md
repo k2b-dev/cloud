@@ -985,9 +985,12 @@ application island:
 - `attachTestCommandShortcuts()` attaches the Cloud layout's keyboard dispatcher
   in a fixture that mounts an island without the layout. A real key press then
   runs the action registered for it through `runContextAwareCommand()`, under
-  the layout's rules: an arrow key reaches the focused element first, fields
-  and open dialogs keep their keys, and a combination that two actions claim
-  runs neither. Call its returned function to detach it.
+  the layout's [shortcut rules](#context-command-shortcuts): an arrow key
+  reaches the focused element first; a field keeps its unmodified keys, while
+  registered Control/Command combinations still run there; application
+  shortcuts do not run behind an open dialog, while the search shortcut and
+  the privacy screen's `mod+.` stay available; and a combination that two
+  actions claim runs neither. Call its returned function to detach it.
 
 Dispose the island and verify its actions disappear. Use the public
 `runContextAwareCommand()` and `openCommand()` APIs to exercise execution. These
