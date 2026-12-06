@@ -822,13 +822,18 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
       void openMenuSheet(
         {
           Items: DropdownItems,
-          items: props.items,
+          // Each surface constructs its slots inside its own render owner.
+          get items() {
+            return props.items;
+          },
           label: props.label ?? messages().dropdownMenu,
           locale: locale(),
           top: props.sheetTop,
           search: props.search,
           icons: props.icons,
-          note: props.note,
+          get note() {
+            return props.note;
+          },
           signal: current.signal,
         },
         (error) => {

@@ -274,21 +274,25 @@ export function ViewTabs(props: ViewTabsProps): JSX.Element {
   createEffect(on(shown, () => watchViewTabs(list ?? null, settleViewTabs, scrollFadeEdges), { defer: true }));
   const [open, setOpen] = createSignal(false);
   const [menuItems, setMenuItems] = createSignal<DropdownItem[]>([]);
+  const current = createMemo(() => props.current);
+  const items = createMemo(() => props.items);
   const onOpenChange = (next: boolean) => {
     if (next) {
       setMenuItems(
-        props.items
+        items()
           .filter(
             (item, index) =>
               !item.pinned &&
-              item.id !== props.current &&
+              item.id !== current() &&
               (!layout().wide.includes(index) || stripItems.get(index)?.getClientRects().length === 0),
           )
           .map((item) => ({
             href: item.href,
             label: item.label,
             icon: item.icon,
-            trailing: item.count !== undefined ? <span class="k2b-view-tabs__count">{item.count}</span> : undefined,
+            get trailing() {
+              return item.count !== undefined ? <span class="k2b-view-tabs__count">{item.count}</span> : undefined;
+            },
           })),
       );
     }
