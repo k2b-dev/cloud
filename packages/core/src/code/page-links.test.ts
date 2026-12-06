@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { type CodeCheckedVersionManifest, CodePageLinksSchema } from "@k2b/cloud/contracts";
 import { chatPageManifest } from "./chat-pages.test-fixture";
-import { describeCodePages as describeForViewer, describeStoredCodePages } from "./page-links";
+import { deriveStoredCodePages, describeCodePages as describeForViewer, describeStoredCodePages } from "./page-links";
 
 const viewer = (codeId: string) => ({ codeId, person: { id: "member", profile: "user" as const }, permission: "editor" as const });
 // Routing-only cases still name the authenticated member whose version read supplied the manifest.
@@ -28,7 +28,8 @@ const route = (
 const version = (entrypoints: CodeCheckedVersionManifest["entrypoints"]) => ({ id: "version-7", manifest: { entrypoints } });
 
 test("stored page discovery validates the whole manifest before selecting links", () => {
-  const describe = (manifest: unknown) => describeStoredCodePages("c_demo", { id: "version-7", manifest }, viewer("c_demo"));
+  const describe = (manifest: unknown) =>
+    describeStoredCodePages("c_demo", { id: "version-7", pages: deriveStoredCodePages("c_demo", manifest) }, viewer("c_demo"));
   expect(describe(chatPageManifest)?.pages).toHaveLength(2);
   for (const manifest of [
     { ...chatPageManifest, policyRows: undefined },
@@ -37,6 +38,23 @@ test("stored page discovery validates the whole manifest before selecting links"
     { ...chatPageManifest, entrypoints: [...chatPageManifest.entrypoints, route("/public", { public: true })] },
   ])
     expect(describe(manifest)).toBeNull();
+});
+
+test("stored derivation keeps the AI permission-operation refinement", () => {
+  const manifest: CodeCheckedVersionManifest = {
+    ...chatPageManifest,
+    ai: true,
+    policyRows: ["ai_chat_you"],
+    permissions: [{ operation: "core.ai.chat.send", target: null, file: "code.ts", line: 1 }],
+  };
+  expect(deriveStoredCodePages("c_demo", manifest)).toHaveLength(2);
+  expect(deriveStoredCodePages("c_demo", { ...manifest, permissions: [] })).toBeNull();
+  expect(
+    deriveStoredCodePages("c_demo", {
+      ...manifest,
+      permissions: [...manifest.permissions, { operation: "core.ai.generate", target: null, file: "code.ts", line: 2 }],
+    }),
+  ).toBeNull();
 });
 
 test("only private literal GET/ALL pages open; legacy manifests retain their links", () => {

@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import { buildConcurrentIndexesInBackground, type ConcurrentIndex } from "@k2b/cloud/services/concurrent-index";
-import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 import { migrateCodeRsqlNamespaces } from "@k2b/cloud/services/rsql-migration";
 import type { SQL } from "bun";
 import { migrateCodeActivity } from "./code-activity";
@@ -76,6 +76,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       UNIQUE (code_id,number), UNIQUE (id,code_id)
     )`.simple();
+    await addColumns(tx, "code.versions", { checked_pages: "JSONB" });
+    await createIndexes(tx, "code.versions", [{ name: "versions_unchecked_pages", definition: "(id) WHERE checked_pages IS NULL" }]);
     await tx`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'code.codes'::regclass AND conname = 'codes_active_version_fk') THEN
         ALTER TABLE code.codes ADD CONSTRAINT codes_active_version_fk FOREIGN KEY(active_version_id,id)
@@ -177,6 +179,9 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     END $$ LANGUAGE plpgsql`.simple();
     await tx`CREATE OR REPLACE FUNCTION code.guard_version_update() RETURNS TRIGGER AS $$
     BEGIN
+      -- One-time derived metadata backfill may never change the immutable executable snapshot.
+      IF OLD.checked_pages IS NULL AND NEW.checked_pages IS NOT NULL
+        AND (to_jsonb(NEW) - 'checked_pages') = (to_jsonb(OLD) - 'checked_pages') THEN RETURN NEW; END IF;
       -- FK erasure of attribution is the sole allowed update; the executable snapshot never changes.
       IF NEW.created_by IS NULL AND (to_jsonb(NEW) - 'created_by') = (to_jsonb(OLD) - 'created_by') THEN RETURN NEW; END IF;
       RAISE EXCEPTION 'code versions are immutable' USING ERRCODE = '55000';

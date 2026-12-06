@@ -39,6 +39,7 @@ import * as overview from "./overview";
 import { countOverviewFailures, countOverviewRunDays, listManagedOverviewCode } from "./overview";
 import { readCodeOwnerPages } from "./owner-pages";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
+import { backfillCodePages } from "./page-backfill";
 import { CodeRequestError } from "./requests";
 
 const fixed = new Date("2026-10-31T12:00:00Z");
@@ -292,6 +293,7 @@ suiteFor(
         await sql`INSERT INTO code.version_decisions(version_id,binding,approved,sole_admin,decided_by,decided_via,auth_epoch,outcome)
         VALUES(${versions[index]!}::uuid,'{}',true,false,${manager}::uuid,'web_session',0,'approved')`;
       await sql`INSERT INTO code.version_withdrawals(version_id) VALUES(${versions[6]!}::uuid)`;
+      while (await backfillCodePages()) {}
       const meter = await meterSql();
       try {
         let page: Awaited<ReturnType<typeof listManagedOverviewCode>> | undefined;
@@ -299,7 +301,7 @@ suiteFor(
           page = await listManagedOverviewCode({}, context());
         });
         expect(statements).toHaveLength(2); // Same two candidate batches as before, no statement per Code or page.
-        expect(statements.every((statement) => statement.includes("v.manifest END"))).toBe(true);
+        expect(statements.every((statement) => statement.includes("v.checked_pages END") && !statement.includes("v.manifest"))).toBe(true);
         const item = page!.items.find((item) => item.codeId === codeId)!;
         expect(item.waitingVersion).toBe(4);
         expect(item.pages).toHaveLength(5);
@@ -337,6 +339,7 @@ suiteFor(
           manifest,source_bytes,bundle_bytes) VALUES(${codeId},${versions.length + 1},'{}','',${"a".repeat(64)},${"b".repeat(64)},
           ${JSON.stringify(invalid)}::text::jsonb,0,0) RETURNING id`;
         versions.push(invalidVersion!.id);
+        expect(await backfillCodePages()).toBe(true);
         await sql`UPDATE code.codes SET active_version_id=${invalidVersion!.id}::uuid WHERE id=${codeId}`;
         const meter = await meterSql();
         try {
@@ -388,6 +391,7 @@ suiteFor(
     await sql`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,
       manifest,source_bytes,bundle_bytes) SELECT id,1,'{}','',${"a".repeat(64)},${"b".repeat(64)},${JSON.stringify(manifest)}::text::jsonb,0,0
       FROM code.codes WHERE id=ANY(${sql.array(managed, "text")})`;
+    while (await backfillCodePages()) {}
     try {
       longOwnerTitle = "界".repeat(500);
       await sql`UPDATE code.codes c SET title=${"界".repeat(200)},state='active',active_version_id=v.id
