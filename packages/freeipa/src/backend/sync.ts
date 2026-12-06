@@ -2,6 +2,7 @@ import { lazySync, sql } from "@k2b/cloud";
 import { freeipa } from "@k2b/cloud/server/services";
 import { getFreeIpaConfig, isScheduleConfigurationError, logger, get as settingsGet, set as settingsSet, trace } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
+import { accountSyncRuntime } from "./accounts/sync";
 
 type DbRow = Record<string, unknown>;
 
@@ -299,6 +300,8 @@ const createSchedule = async (cron: string, tz: string): Promise<void> => {
     },
     process: async (context) => {
       await syncJob().submit({ key: `slot:${context.slot.getTime()}`, input: undefined });
+      // Skips without reading the directory until this application owns the account source.
+      await accountSyncRuntime.submit(`slot:${context.slot.getTime()}`);
     },
   });
 };
@@ -359,6 +362,7 @@ const startWorkers = async (): Promise<void> => {
         syncLog.error("Sync failed", { error: error.message });
       });
   });
+  await accountSyncRuntime.start();
   schedulerWorker = await syncScheduler().process();
   started = true;
 };
@@ -372,6 +376,7 @@ export const ipaHostsSyncRuntime = {
     if (!started) return;
     await schedulerWorker?.drain();
     await syncWorker?.drain();
+    await accountSyncRuntime.stop();
     schedulerWorker = undefined;
     syncWorker = undefined;
     started = false;

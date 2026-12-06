@@ -144,6 +144,9 @@ export type SourceSyncResult = {
   protectedAdmins: string[];
 };
 
+/** Whether Core accepts the source's writes now, and the generation of the last snapshot it applied. */
+export type SourceStatus = { owned: boolean; generation: number };
+
 export type AccountSourceErrorCode =
   | "account_source_unavailable"
   | "account_source_not_declared"

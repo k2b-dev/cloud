@@ -86,9 +86,13 @@ suiteFor("database", "valkey")("account source writes", () => {
     clearProcessApplicationId();
     bindProcessApplicationId("freeipa", []);
     expect(await sync({ accounts: [] })).toMatchObject({ ok: false, error: { code: "account_source_not_declared" } });
+    expect(await accountSource.status()).toMatchObject({ ok: false, error: { code: "account_source_not_declared" } });
     clearProcessApplicationId();
     bindProcessApplicationId("freeipa", ["accounts:source"]);
+    expect(await sync({ accounts: [] })).toMatchObject({ ok: true });
+    expect(await accountSource.status()).toEqual({ ok: true, data: { owned: true, generation } });
     await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
+    expect(await accountSource.status()).toEqual({ ok: true, data: { owned: false, generation } });
     expect(await sync({ accounts: [] })).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
     expect(await accountSource.reserveHandle({ kind: "account", handle: "x" })).toMatchObject({
       ok: false,

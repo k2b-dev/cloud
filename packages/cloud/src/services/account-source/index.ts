@@ -8,6 +8,7 @@ import {
   SourceAccountRefSchema,
   type SourceRemoveInput,
   SourceRemoveInputSchema,
+  type SourceStatus,
   SourceSyncInputSchema,
   type SourceSyncResult,
   SourceUpsertInputSchema,
@@ -143,6 +144,18 @@ const accountOf = async (tx: SQL, source: string, externalId: string) => {
  * an older observation never overwrites a newer one, and omissions pass Core's destruction limits.
  */
 export const accountSource = {
+  /**
+   * Whether Core accepts this source's writes, and the generation of the last applied snapshot. A source reads its
+   * directory only while it owns the source; every write still checks ownership itself.
+   */
+  status: (): Promise<Result<SourceStatus, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const [row] = await sql<{ owned: boolean; generation: string }[]>`
+        SELECT app_owned AS owned, sync_generation::text AS generation FROM auth.sources WHERE id = ${source}`;
+      return { owned: row?.owned === true, generation: Number(row?.generation ?? 0) };
+    }),
+
   /** Reserves a handle for this source before it creates the entry; `handle_taken` carries a free suggestion. */
   reserveHandle: (input: unknown): Promise<Result<{ handle: string }, AccountSourceError>> =>
     run(async () => {

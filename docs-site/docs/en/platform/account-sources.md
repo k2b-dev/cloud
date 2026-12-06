@@ -89,6 +89,19 @@ with `account: <account ID>`.
 A reservation ends when the entry is created, when your final snapshot
 reports the name, or when it is still unused one full snapshot cycle later.
 
+## Check ownership
+
+`accountSource.status()` reports whether Core accepts your writes now and the
+`generation` of the last snapshot it applied. Read your directory only while
+you own the source; every write still checks ownership itself and returns
+`account_source_not_owner` otherwise.
+
+```ts
+const status = await accountSource.status();
+if (!status.ok || !status.data.owned) return; // not declared, or not yet the owner
+const generation = Math.max(status.data.generation + 1, Date.now());
+```
+
 ## Send snapshots
 
 `accountSource.sync()` applies one snapshot:
