@@ -361,9 +361,10 @@ jobs:
             --tmpfs /var/lib/postgresql/data:rw,size=4g \
             --health-cmd 'pg_isready -U cloud -d cloud_bm25_test' \
             --health-interval 1s --health-timeout 5s --health-retries 30 cloud-mail-bm25
-          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine
-          docker run --detach --name ci-mail-bm25-nats --publish 127.0.0.1:4222:4222 \
-            --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
+          .github/pull-images.sh nats:2.14.3-alpine
+          docker create --name ci-mail-bm25-nats --publish 127.0.0.1:4222:4222 nats:2.14.3-alpine --config /etc/nats.conf
+          docker cp .github/nats-ci.conf ci-mail-bm25-nats:/etc/nats.conf
+          docker start ci-mail-bm25-nats
           timeout 60s sh -c 'until docker exec ci-mail-bm25 pg_isready -U cloud -d cloud_bm25_test; do sleep 1; done'
           # Fail before tests if the image or preload loses the extension.
           docker exec ci-mail-bm25 psql -v ON_ERROR_STOP=1 -U cloud -d cloud_bm25_test \
