@@ -33,7 +33,7 @@ import {
   useLocale,
 } from "@k2b/ui";
 import type { TextEditorController } from "@k2b/ui/text-editor";
-import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
+import type { MenuChoiceItem, MenuEntry, MenuItem } from "@k2b/ui/v2";
 import {
   type Accessor,
   createEffect,
@@ -87,6 +87,7 @@ import MailSenderUnavailableNotice from "./MailSenderUnavailableNotice";
 import { readMailUserPreferences, writeMailComposerPanes } from "./MailSettingsStore";
 import type { MailTextEditorActions } from "./MailTextEditor";
 import { createComposeFit } from "./mail-compose-fit";
+import type { MailComposeFrame } from "./mail-compose-frame";
 import { mailConversationHref, mailDraftHref, mailDraftSeedHref } from "./mail-compose-route";
 import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 import type { DraftTextSelection } from "./mail-compose-windows";
@@ -108,7 +109,7 @@ import { quoteOriginalOf } from "./mail-quote-original";
 import { formatMailRecipients, parseMailRecipient, parseMailRecipients } from "./mail-recipient";
 import { mailSendLaterPresets } from "./mail-reply-box";
 import { mailReplyBoxMessages } from "./mail-reply-box-messages";
-import { frameMenuEntries, type MailReplyFrame, type MailReplyFrameParts } from "./mail-reply-frame";
+import { frameMenuEntries, type MailReplyFrame, type MailReplyFrameChoice, type MailReplyFrameParts } from "./mail-reply-frame";
 import { writeMailSenderPreference } from "./mail-sender-preference";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
 
@@ -223,6 +224,11 @@ export type MailComposerHost = {
     actions: Accessor<HTMLElement | undefined>;
     sheet: Accessor<boolean>;
   };
+  /**
+   * Another presentation of the draft in its own place (the Mail v2): rows for the sender, the recipients and the
+   * subject above the text, and the bar below. Without it the draft draws v1.
+   */
+  frame?: MailComposeFrame;
   /** Announces a queued or scheduled send in place of the composer's own notice, such as with Undo. */
   delivered?: (delivery: MailDelivery) => void;
 };
@@ -2386,6 +2392,80 @@ export default function MailComposer(props: {
         <SavedInputNotice />
       </>
     );
+    const r = () => mailReplyBoxMessages.resolve([locale()]).t;
+    // Send later in a v2 frame: the same presets as v1's split button, the time as each entry's hint.
+    const sendLaterChoices = (): MenuItem[] => {
+      const timeZone = props.dateConfig.timeZone ?? "UTC";
+      const shown = mailSendLaterPresets(new Date(), timeZone);
+      // The time is taken at the click, so a menu left open across midnight still means the next morning.
+      const at = (preset: "tomorrow" | "monday") => mailSendLaterPresets(new Date(), timeZone)[preset];
+      return [
+        {
+          label: r().sendLaterTomorrow,
+          icon: "sunrise",
+          disabled: sendHeld(),
+          meta: dates.formatDateTime(shown.tomorrow, props.dateConfig),
+          onClick: () => void sendOrSayWhy({ scheduledAt: at("tomorrow") }),
+        },
+        {
+          label: r().sendLaterMonday,
+          icon: "calendar-week",
+          disabled: sendHeld(),
+          meta: dates.formatDateTime(shown.monday, props.dateConfig),
+          onClick: () => void sendOrSayWhy({ scheduledAt: at("monday") }),
+        },
+        // Like v1's split button, Send later waits while Send waits (uploads, offline, a held reply).
+        { label: r().sendLaterCustom, icon: "clock", disabled: sendHeld(), onClick: () => void schedule() },
+      ];
+    };
+    const sendLaterEntries = (): MenuEntry[] => [{ title: t().sendLater, items: sendLaterChoices() }];
+    /** The sender as a v2 frame's choice: another sender brings its default signature; the choice is remembered. */
+    const senderChoice = (options: () => MenuChoiceItem[]): MailReplyFrameChoice | null => {
+      if (verifiedIdentities().length === 0) return null;
+      const identity = selectedIdentity();
+      return {
+        label: () => (identity ? t().changeSender({ label: identity.label, address: identity.fromAddress }) : t().chooseSender),
+        value: identityId,
+        options,
+        choose: (id) => {
+          if (id !== identityId()) {
+            setIdentityId(id);
+            setSignatureTemplateId(defaultSignatureTemplateId(props.signatures, props.identities, id));
+          }
+          writeMailSenderPreference(localStorage, props.mailboxId, id);
+        },
+        disabled: () => !editable(),
+      };
+    };
+    /** The signature as a v2 frame's choice, once the draft offers one. */
+    const signatureChoice = (): MailReplyFrameChoice | null => {
+      if (!signatureChoiceVisible()) return null;
+      const name = signatureTemplateId()
+        ? (props.signatures.templates.find((template) => template.id === signatureTemplateId())?.name ?? t().unavailableSignature)
+        : t().noSignatureShort;
+      return {
+        label: () => t().chooseSignature({ name }),
+        disabled: () => !editable(),
+        value: () => signatureTemplateId() ?? "",
+        options: () =>
+          signatureOptions(props.signatures, signatureTemplateId(), senderDefaultSignatureId(), {
+            none: t().noSignature,
+            default: t().defaultSignature,
+            unavailable: t().unavailableSignature,
+          }).map((option) => ({ label: option.label, value: option.value, meta: option.description })),
+        choose: (value) => setSignatureTemplateId(value || null),
+      };
+    };
+    /** Formatting in a v2 frame's bar, for Markdown text only. */
+    const formattingTool = () =>
+      format() === "markdown"
+        ? {
+            label: t().formatting,
+            pressed: inlineFormatting(),
+            disabled: !editable() || inlinePreview(),
+            toggle: () => setInlineFormatting((value) => !value),
+          }
+        : null;
     if (host.box) {
       const box = host.box;
       // The box is as high as its content; only the person's own input measures it again (Höhenmodell A). A frame
@@ -2406,7 +2486,6 @@ export default function MailComposer(props: {
           { defer: true },
         ),
       );
-      const r = () => mailReplyBoxMessages.resolve([locale()]).t;
       const surfaceId = createUniqueId();
       /** A failed "Write large" keeps the box with its text and says so in place, with a way to try again. */
       const [largeFailed, setLargeFailed] = createSignal(false);
@@ -2646,32 +2725,6 @@ export default function MailComposer(props: {
       ];
       if (box.frame) {
         const frame = box.frame;
-        // Send later in the frame's "More": the same presets as v1's split button, the time as each entry's hint.
-        const sendLaterEntries = (): MenuEntry[] => {
-          const timeZone = props.dateConfig.timeZone ?? "UTC";
-          const shown = mailSendLaterPresets(new Date(), timeZone);
-          // The time is taken at the click, so a menu left open across midnight still means the next morning.
-          const at = (preset: "tomorrow" | "monday") => mailSendLaterPresets(new Date(), timeZone)[preset];
-          const items: MenuItem[] = [
-            {
-              label: r().sendLaterTomorrow,
-              icon: "sunrise",
-              disabled: sendHeld(),
-              meta: dates.formatDateTime(shown.tomorrow, props.dateConfig),
-              onClick: () => void sendOrSayWhy({ scheduledAt: at("tomorrow") }),
-            },
-            {
-              label: r().sendLaterMonday,
-              icon: "calendar-week",
-              disabled: sendHeld(),
-              meta: dates.formatDateTime(shown.monday, props.dateConfig),
-              onClick: () => void sendOrSayWhy({ scheduledAt: at("monday") }),
-            },
-            // Like v1's split button, Send later waits while Send waits (uploads, offline, a held reply).
-            { label: r().sendLaterCustom, icon: "clock", disabled: sendHeld(), onClick: () => void schedule() },
-          ];
-          return [{ title: t().sendLater, items }];
-        };
         return (
           <section
             ref={setSurface}
@@ -2721,28 +2774,9 @@ export default function MailComposer(props: {
                 return {
                   text: identity.label,
                   // Always the same "from …" control as at rest; with one sender its menu names that sender.
-                  choice:
-                    verifiedIdentities().length > 0
-                      ? {
-                          label: () => t().changeSender({ label: identity.label, address: identity.fromAddress }),
-                          value: identityId,
-                          options: () =>
-                            verifiedIdentities().map((option) => ({
-                              label: option.label,
-                              value: option.id,
-                              meta: option.fromAddress,
-                            })),
-                          // As the v1 sender menu: another sender brings its default signature; the choice is remembered.
-                          choose: (id) => {
-                            if (id !== identityId()) {
-                              setIdentityId(id);
-                              setSignatureTemplateId(defaultSignatureTemplateId(props.signatures, props.identities, id));
-                            }
-                            writeMailSenderPreference(localStorage, props.mailboxId, id);
-                          },
-                          disabled: () => !editable(),
-                        }
-                      : null,
+                  choice: senderChoice(() =>
+                    verifiedIdentities().map((option) => ({ label: option.label, value: option.id, meta: option.fromAddress })),
+                  ),
                 };
               },
               peers: (
@@ -2893,35 +2927,9 @@ export default function MailComposer(props: {
               ),
               hint: <div class="mail-draft-hint-slot" ref={setHintSlot} hidden={ownSendCloses()} />,
               tools: {
-                formatting: () =>
-                  format() === "markdown"
-                    ? {
-                        label: t().formatting,
-                        pressed: inlineFormatting(),
-                        disabled: !editable() || inlinePreview(),
-                        toggle: () => setInlineFormatting((value) => !value),
-                      }
-                    : null,
+                formatting: formattingTool,
                 attach: { label: () => t().attachFiles, disabled: () => !editable(), run: () => void chooseAttachments() },
-                signature: () => {
-                  if (!signatureChoiceVisible()) return null;
-                  const name = signatureTemplateId()
-                    ? (props.signatures.templates.find((template) => template.id === signatureTemplateId())?.name ??
-                      t().unavailableSignature)
-                    : t().noSignatureShort;
-                  return {
-                    label: () => t().chooseSignature({ name }),
-                    disabled: () => !editable(),
-                    value: () => signatureTemplateId() ?? "",
-                    options: () =>
-                      signatureOptions(props.signatures, signatureTemplateId(), senderDefaultSignatureId(), {
-                        none: t().noSignature,
-                        default: t().defaultSignature,
-                        unavailable: t().unavailableSignature,
-                      }).map((option) => ({ label: option.label, value: option.value, meta: option.description })),
-                    choose: (value) => setSignatureTemplateId(value || null),
-                  };
-                },
+                signature: signatureChoice,
                 assistant: {
                   label: () => t().writeWithAi,
                   disabled: () => !editable() || uploads().length > 0 || composeWithAi.loading(),
@@ -3458,7 +3466,266 @@ export default function MailComposer(props: {
     const largeDefault = createMemo(() =>
       reconcileLargeMailComposerPanes(createDefaultMailComposerPanesLayout(), Boolean(conversationId())),
     );
-    const draftBlockElement = (
+    /** The save state of a window: offline, an upload running, or what happened to the text last. */
+    const windowStatus = () => (
+      <span
+        class="mail-compose-window-status"
+        data-mail-save-status={!online() ? "offline" : uploadPercent() !== null ? "uploading" : saveStatus()}
+        role="status"
+        aria-live="polite"
+      >
+        <Show
+          when={online()}
+          fallback={
+            <>
+              <i class="ti ti-cloud-off" aria-hidden="true" />
+              <span class="mail-compose-window-status-text" title={windowT().offlineSaved}>
+                {windowT().offlineSaved}
+              </span>
+            </>
+          }
+        >
+          <Show
+            when={uploadPercent()}
+            keyed
+            fallback={
+              <Show when={saveState()}>
+                <i
+                  class={`ti ${saveStatus() === "saved" ? "ti-cloud-check" : saveStatus() === "local" ? "ti-device-laptop" : "ti-clock"}`}
+                  aria-hidden="true"
+                />
+                <span class="mail-compose-window-status-text" title={saveState()}>
+                  {saveState()}
+                </span>
+              </Show>
+            }
+          >
+            {(percent) => (
+              <>
+                <i class="ti ti-upload" aria-hidden="true" />
+                <span class="mail-compose-window-status-text" title={windowT().uploading({ percent })}>
+                  {windowT().uploading({ percent })}
+                </span>
+              </>
+            )}
+          </Show>
+        </Show>
+      </span>
+    );
+    /** A recipient field of a v2 frame's row: the chips stand on the row's own line, with no box of their own. */
+    const frameRecipients = (field: {
+      value: Accessor<string[]>;
+      onChange: (value: string[]) => void;
+      placeholder: string;
+      required?: boolean;
+    }) => (
+      <div class="mail-inline-draft-recipients mail-compose-frame-recipients">
+        <MailRecipientInput
+          register={registerRecipientField}
+          mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
+          required={field.required}
+          placeholder={field.placeholder}
+          value={field.value}
+          onChange={field.onChange}
+          disabled={fieldsDisabled()}
+          readOnly={paused()}
+        />
+      </div>
+    );
+    const frameBlock = (frame: MailComposeFrame) => (
+      // The v2 scope travels with the block: a window lies outside the page's v2 root, and the block moves into the
+      // large layout's pane.
+      <div ref={draftBlock} class="mail-draft-block mail-compose-frame k2-ui" data-mail-draft-block>
+        {frame.render({
+          label: () => t().inlineDraftLabel({ intent: inlineIntentLabel() }),
+          editable,
+          // No sender chosen yet: the row offers the choice; none verified: a notice above the text says why.
+          sender: () => {
+            if (verifiedIdentities().length === 0) return null;
+            const identity = selectedIdentity();
+            return {
+              name: identity?.label ?? t().chooseSender,
+              address: identity?.fromAddress ?? "",
+              // Every sender of the mailbox; one that is not verified yet shows, and cannot be chosen.
+              choice: senderChoice(() =>
+                props.identities.map((option) => ({
+                  label: option.label,
+                  value: option.id,
+                  meta: option.fromAddress,
+                  disabled: option.status !== "verified",
+                })),
+              ),
+            };
+          },
+          to: frameRecipients({ value: to, onChange: setTo, placeholder: t().recipients, required: true }),
+          cc: frameRecipients({ value: cc, onChange: setCc, placeholder: t().ccRecipients }),
+          bcc: frameRecipients({ value: bcc, onChange: setBcc, placeholder: t().bccRecipients }),
+          ccShown: showCc,
+          showCc: () => setShowCc(true),
+          subject: (
+            <TextInput
+              class="mail-inline-draft-subject mail-compose-frame-subject"
+              aria-label={t().subject}
+              value={subject}
+              onValueChange={setSubject}
+              maxLength={998}
+              disabled={fieldsDisabled()}
+              readOnly={paused()}
+            />
+          ),
+          peers: (
+            <Show when={sharedPeers().length > 0}>
+              <span class="mail-inline-draft-peers" data-mail-draft-peers role="status">
+                {t().writingAlong({
+                  names: sharedPeers()
+                    .map((peer) => peer.name)
+                    .join(", "),
+                  count: sharedPeers().length,
+                })}
+              </span>
+            </Show>
+          ),
+          top: (
+            <div class="mail-compose-head mail-compose-frame-top">
+              <Show when={suggestionUntouched()}>
+                <div class="mail-reply-box-suggestion" data-mail-reply-suggestion>
+                  <i class="ti ti-sparkles" aria-hidden="true" />
+                  <strong>{t().suggestionFrom({ name: draft()?.suggestedBy ?? draft()?.lastEditedByDisplayName ?? "" })}</strong>
+                  <span class="mail-reply-box-suggestion-hint">{r().suggestionHint}</span>
+                </div>
+              </Show>
+              <DraftNotices />
+            </div>
+          ),
+          // The frame's writing surface scrolls; the text, attachments, signature and quote are its one content.
+          body: (
+            <div class="mail-compose-body mail-compose-frame-body" data-mail-compose-body>
+              <div class="mail-compose-content">
+                <MailComposerEditor
+                  hintMount={hintSlot}
+                  shared={shared}
+                  sharedState={sharedState}
+                  onTableCheck={setTableNeedsCheck}
+                  format={format}
+                  body={body}
+                  onBodyInput={setBody}
+                  editable={editable}
+                  paused={paused}
+                  completions={slashCompletion}
+                  panes={currentComposerPanes}
+                  onPanesChange={updateComposerPanes}
+                  preview={preview}
+                  previewError={previewError}
+                  previewPending={() => previewQuery.loading() || previewQuery.refreshing()}
+                  onRetryPreview={retryPreview}
+                  onEditorReady={editorReady}
+                  liveDictation={props.liveDictation}
+                  onAttachImages={() => void chooseAttachments()}
+                  onDroppedImages={(files) => {
+                    if (editable()) void attachments.addFiles(files);
+                  }}
+                  inline={{ preview: inlinePreview, formatting: inlineFormatting }}
+                />
+                <MailComposerAttachments
+                  attachments={() => draft()?.attachments ?? props.initialSeed?.attachments ?? []}
+                  uploads={uploads}
+                  editable={editable}
+                  canShare={Boolean(props.canShareAttachments)}
+                  shareLoading={attachments.shareLoading}
+                  onInsertLink={(attachmentId) => void attachments.insertAttachmentLink(attachmentId)}
+                  onRemove={(attachmentId) => void attachments.removeAttachment(attachmentId)}
+                  onRetryUpload={(upload) => void attachments.retryUpload(upload)}
+                  onCancelUpload={(upload) => void attachments.cancelUpload(upload).catch((error) => prompts.error(error.message))}
+                />
+                <Show when={!inlinePreview()}>
+                  <MailInlineSignature
+                    mailboxId={props.mailboxId}
+                    senderIdentityId={identityId}
+                    signatureTemplateId={signatureTemplateId}
+                    format={format}
+                  />
+                </Show>
+                {quoteCard()}
+              </div>
+            </div>
+          ),
+          focusEnd: focusEditorAtEnd,
+          hint: <div class="mail-draft-hint-slot" ref={setHintSlot} hidden={ownSendCloses()} />,
+          tools: {
+            formatting: formattingTool,
+            attach: { label: () => t().attachFiles, disabled: () => !editable(), run: () => void chooseAttachments() },
+            signature: signatureChoice,
+            calendar: () =>
+              props.calendarIntegrationAvailable
+                ? {
+                    label: r().calendar,
+                    disabled: !editable(),
+                    run: () => void addCalendarInvitation().catch((error: unknown) => prompts.error(String(error))),
+                  }
+                : null,
+            more: {
+              label: () => r().moreTools,
+              // v1's window tools beyond the mockup's bar wait here: the assistant, the preview, the message options.
+              items: () =>
+                frameMenuEntries([
+                  {
+                    items: [
+                      {
+                        label: t().writeWithAi,
+                        icon: "ti ti-sparkles",
+                        disabled: !editable() || uploads().length > 0 || composeWithAi.loading(),
+                        action: () =>
+                          void composeWithAi
+                            .mutate()
+                            .catch((error: unknown) => prompts.error(error instanceof Error ? error.message : t().assistantFailed)),
+                      },
+                      ...(format() === "markdown" && !shownLarge()
+                        ? [
+                            {
+                              label: r().preview,
+                              icon: "ti ti-eye",
+                              choice: "checkbox" as const,
+                              checked: inlinePreview,
+                              action: () => setInlinePreview((value) => !value),
+                            },
+                          ]
+                        : []),
+                      {
+                        label: t().messageOptions,
+                        icon: "ti ti-adjustments-horizontal",
+                        disabled: !editable(),
+                        action: () => void editMessageOptions(),
+                      },
+                      ...(editable() && ((draft()?.recoveryCopyCount ?? 0) > 0 || draftSession.localRecoveryCopies().length > 0)
+                        ? [{ label: t().recoverChanges, icon: "ti ti-history", action: () => void restoreRecoveryCopy() }]
+                        : []),
+                    ],
+                  },
+                  ...sharedDraftItems(),
+                ]),
+            },
+          },
+          status: windowStatus(),
+          discard: { label: () => t().discardDraft, disabled: () => !editable() || discard.loading(), run: () => void discardDraft() },
+          sendLater: { label: () => t().sendLater, items: sendLaterChoices, disabled: sendHeld },
+          send: {
+            label: () => t().send,
+            run: () => void sendOrSayWhy(sendFailure() ? currentDelivery : {}),
+            busy: () => send.loading(),
+            disabled: () => sendHeld() || send.loading(),
+            blocked: () => null,
+            inBar: () => !windowSlots?.sheet(),
+          },
+        })}
+        {/* On a phone sheet Send stands in the window's head, within reach above the keyboard. */}
+        <Show when={windowSlots?.sheet() ? windowSlots.actions() : undefined}>
+          {(mount) => <Portal mount={mount()}>{sendButton()}</Portal>}
+        </Show>
+      </div>
+    );
+    const draftBlockElement = host.frame ? (
+      frameBlock(host.frame)
+    ) : (
       <div ref={draftBlock} class="mail-draft-block" data-mail-draft-block>
         {/* Recipients and subject stay in view while the text scrolls below them, as one block. */}
         <div class="mail-compose-head">
@@ -3852,43 +4119,7 @@ export default function MailComposer(props: {
                     <span class="mail-compose-window-sender" data-mail-compose-sender>
                       <IdentitySwitcher align="start" />
                     </span>
-                    <span
-                      class="mail-compose-window-status"
-                      data-mail-save-status={!online() ? "offline" : uploadPercent() !== null ? "uploading" : saveStatus()}
-                      role="status"
-                      aria-live="polite"
-                    >
-                      <Show
-                        when={online()}
-                        fallback={
-                          <>
-                            <i class="ti ti-cloud-off" aria-hidden="true" />
-                            {windowT().offlineSaved}
-                          </>
-                        }
-                      >
-                        <Show
-                          when={uploadPercent()}
-                          keyed
-                          fallback={
-                            <Show when={saveState()}>
-                              <i
-                                class={`ti ${saveStatus() === "saved" ? "ti-cloud-check" : saveStatus() === "local" ? "ti-device-laptop" : "ti-clock"}`}
-                                aria-hidden="true"
-                              />
-                              {saveState()}
-                            </Show>
-                          }
-                        >
-                          {(percent) => (
-                            <>
-                              <i class="ti ti-upload" aria-hidden="true" />
-                              {windowT().uploading({ percent })}
-                            </>
-                          )}
-                        </Show>
-                      </Show>
-                    </span>
+                    {windowStatus()}
                   </Portal>
                 )}
               </Show>
@@ -3905,6 +4136,7 @@ export default function MailComposer(props: {
         ref={setSurface}
         class="mail-inline-draft"
         data-mail-inline-draft
+        data-frame={host.frame ? "" : undefined}
         data-intent={composerIntent()}
         data-fullscreen={host.fullscreen() ? "" : undefined}
         data-large={shownLarge() ? "" : undefined}

@@ -20,9 +20,8 @@ export default function SourcesScreen(props: Props) {
   const open = () => (props.loading || props.open === null ? undefined : sources.find((source) => source.id === (props.open ?? "s2")));
   return (
     <Workspace
-      // a detail opens beside the list: the sidebar keeps room for it, and its place says so while none is open
+      // a detail opens beside the list: the sidebar keeps room for it, and its place shows "Nichts ausgewählt" while none is open
       detail
-      detailEmpty={{ icon: "activity", text: "Keine Quelle ausgewählt" }}
       sidebar={
         <Nav
           primary={{ label: "Neue Quelle", icon: "plus" }}

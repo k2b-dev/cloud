@@ -84,10 +84,13 @@ The working surface of an app: one per screen.
   `Mark` in the accent, pass `color: "var(--k2-app-text)"` (the accent's ink
   of the theme).
 - `detail` (`true` or the detail's minimum, default 400) when a detail opens
-  beside the columns; `detailEmpty={{ icon, text }}` stands in its place while
-  none is open, so nothing moves when it opens. Keep the list's `width`.
-  `detailEmpty.hero` stands above its sentence: a picture of the place as a
-  whole, such as a `Heat` with a line that sums it up.
+  beside the columns; while none is open the workspace shows the same
+  placeholder in every app in its place (the `click` sign in a grey circle
+  over "Nichts ausgewählt", in the middle of the column), so nothing moves
+  when it opens. Pass no `detailEmpty` `icon` or `text`; only a column
+  that holds no choice of an entry may, with a comment why. Keep the list's
+  `width`. `detailEmpty.hero` stands above its sentence: a picture of the
+  place as a whole, such as a `Heat` with a line that sums it up.
 - Tablet: where the sidebar at its default does not fit beside every column
   at its minimum, it becomes a drawer with a button at the start of the head.
 - Phone (< 768 px): a standalone workspace with a sidebar shows its menu
@@ -1931,6 +1934,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
   its sign with `mark` (`icon`, `color`: a 32 px `Mark` before the title)
   and one quiet line of facts under the title with `meta`
   ("werkstatt.sqlite · 24 MB"); the head grows with them.
+  The dialog sets its own room: its content starts 8 px under the head, so
+  its first part never touches the head's line (which spans the dialog and
+  shows while the content scrolls), and keeps the room of its sides under
+  its last part (20 px, 16 px on the phone); never add padding, margins or a
+  larger font. No words in it stand larger than its title. Write it short:
+  no head, band or notice that only repeats why it is open; a state is a
+  sentence ("Darf ab 16.03.2027 entsorgt werden."), not fields with bare
+  values; nothing a button already shows is written again.
   **Alternatives:** one primary path, chosen by default. When an alternative
   changes which fields are needed (assign, rebook, close with a reason), put
   a `Choice` at the top of the children, before those fields: `name`,
@@ -2192,6 +2203,12 @@ status row above it never move.
   free place, in a column of full height. `action.floats`
   marks the way out that `Workspace primary` repeats: on the phone it
   leaves the state, as `Button floats` leaves a head.
+- `Done`: nothing to do, such as open cases that are all cleared: a check
+  in a green circle in the middle of the free place, no words, no way out.
+  `label` is the sentence assistive technology hears ("Nichts zu tun" when
+  not set). After a deed the view goes straight to the next entry, and to
+  `Done` after the last one: never a screen between ("Erledigt – Nächster
+  Fall"). A list empty for another reason, or behind a filter, is `Empty`.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
   `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
@@ -2220,7 +2237,8 @@ status row above it never move.
   `illustration` (`<Illustration name="error" />`) and `title`, it stands
   in the middle of its place like `Empty`.
 - `Illustration`: `name`, one motif of the set: `folder` (an empty folder
-  or collection), `inbox` (nothing new, all read or done), `search`
+  or collection), `inbox` (nothing new, all read; work that is
+  all done is `Done`), `search`
   (nothing found), `error` (could not be loaded), `upload` (a place to drop
   files), `calendar` (no dates), `lock` (no access), `welcome` (the first
   start). 160 × 120 px, drawn at 1:1 and never stretched, in the app's
