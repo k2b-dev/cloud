@@ -67,6 +67,16 @@ the upload bytes and calls these methods on its open `GridsBase`:
   a quota setting for newly created bases must not cap their cleanup.
   Each complete hash is removed
   atomically, and the budget applies across all selected hashes in that turn.
+  Published-file collection also preflights the complete atomic SQL request,
+  including its schema and actor fences. A schema-wide plan above rsql's
+  statement or request-byte budget is refused before changing any files.
+  New schemas have at most 2,912 file fields across all tables, derived from
+  the collector's 100-statement budget, five fixed statements, four context
+  statements and groups of 32 references. Long names can reach the request-byte
+  limit earlier. Create, schema changes and upload import validate the cleanup
+  request before mutation. Stored legacy schemas remain readable and can
+  shrink; a refused scheduled cleanup logs the base ID and error code
+  `file_collection_budget`, with guidance to remove file fields or shorten names.
 
 Pass the request identity as `actor`; the access subject decides grants.
 These methods establish the engine transaction context and enforce schema

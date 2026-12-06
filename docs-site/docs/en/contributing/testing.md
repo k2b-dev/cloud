@@ -1544,6 +1544,13 @@ operator, so this job builds its own test image. Extension creation must
 succeed before tests start. When the package is available, the BM25 build test
 also requires integration setup to have enabled it in its private database.
 
+Manual PostgreSQL waits and SQL commands in `ci.yml` use `.github/psql.sh`.
+It requires a successful `SELECT 1` over TCP against the named database within
+60 seconds before running the requested command once. A socket-only init
+server or a `pg_isready` success for a missing database does not pass this
+check. The `ci-postgres` rule prevents direct Docker-exec SQL and readiness
+probes from bypassing the helper.
+
 On a pull request, the unit, WebKit, and integration shards test only the
 affected workspaces: the changed ones, every workspace that depends on them
 through its `package.json`, and every workspace whose source names a path in

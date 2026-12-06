@@ -10,7 +10,7 @@ export const GRIDS_V2_BASE = "/app/grids/v2";
 export const CONFIG_TABS = ["felder", "regeln", "darstellung"] as const;
 export type ConfigTab = (typeof CONFIG_TABS)[number];
 
-/** The areas of a base's settings, in the order of their tabs; "code" comes with a base's Code (slice 10). */
+/** The areas of a base's settings, in the order of their tabs. A base's Code has its own page, "Automationen". */
 export const BASE_SETTINGS_TABS = ["allgemein", "zugriff"] as const;
 export type BaseSettingsTab = (typeof BASE_SETTINGS_TABS)[number];
 
@@ -42,7 +42,11 @@ export const v2Paths = {
   /** A table's configuration; the fields tab may name the field whose editor is open. */
   config: (base: string, table: string, tab: ConfigTab = "felder", field?: string) =>
     `${GRIDS_V2_BASE}/${base}/${table}/konfiguration${tab === "felder" ? "" : `/${tab}`}${field ? `?field=${encodeURIComponent(field)}` : ""}`,
-  page: (base: string, page: string) => `${GRIDS_V2_BASE}/${base}/seiten/${page}`,
+  /**
+   * A base's Code, "Automationen" in the sidebar (mockup cloud-dev/code-ueberall v4). Under `-` like the SQL console:
+   * a table's address is its name, so a table "automationen" keeps its own.
+   */
+  automations: (base: string) => `${GRIDS_V2_BASE}/${base}/-/automationen`,
   /** A base's SQL console; `saved` opens one of the person's saved queries. */
   sql: (base: string, saved?: string) => `${GRIDS_V2_BASE}/${base}/-/sql${saved ? `?q=${saved}` : ""}`,
 };

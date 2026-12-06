@@ -20,6 +20,8 @@ export type BaseHomeDrawingProps = {
   create?: readonly MenuEntry[];
   /** The base's "…": in the head on a wide screen; the shell's bar repeats it on the phone. */
   menu: { label: string; items: readonly MenuEntry[] };
+  /** The existing meta line reports the pending delete without moving the base's contents. */
+  removing?: boolean;
   /** Makes the first table of an empty base. */
   onFirstTable: () => void;
 };
@@ -95,7 +97,9 @@ export default function BaseHomeDrawing(props: BaseHomeDrawingProps) {
           </span>
           <div class="bh-oname">
             <h1>{props.base.name}</h1>
-            <p class="bh-ometa">{t().homeMeta({ tables: props.base.tables.length, members: props.members })}</p>
+            <p class="bh-ometa" role="status">
+              {props.removing ? t().deleting : t().homeMeta({ tables: props.base.tables.length, members: props.members })}
+            </p>
           </div>
           <span class="bh-end">
             <Show when={props.create}>

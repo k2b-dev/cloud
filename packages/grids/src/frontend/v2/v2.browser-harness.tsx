@@ -14,6 +14,7 @@ import {
   WERKSTATT_RETENTION,
   WERKSTATT_STORAGE,
 } from "./_fixtures/bases";
+import { werkstattBaseCode, werkstattCode } from "./_fixtures/code";
 import { expiredFixture, manyExpiredFixture } from "./_fixtures/expired";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
 import { beyondConsole, sqlConsoleFixture } from "./_fixtures/sql";
@@ -24,6 +25,7 @@ import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
 import { newBaseAsked } from "./bases/CreateBaseDialog";
 import FirstStart from "./bases/FirstStart";
+import Automations from "./code/Automations";
 import ConfigPending from "./config/ConfigPending";
 import FieldsScreen from "./config/FieldsScreen";
 import { apiFieldsStore } from "./config/fields-store";
@@ -96,6 +98,21 @@ const dispose = render(
           after={params.get("after") ?? undefined}
           now={FIXTURE_NOW}
           timeZone={FIXTURE_TIME_ZONE}
+        />
+      ) : base && tableId === "-" && area === "automationen" ? (
+        // `?s=leer` a base without Code, `?s=verweigert` its newest run refused at the base, `?s=ohnezugriff` a member who
+        // may not see it, `?as=read` a reader, `?dot` a Code that needs someone (a refused run needs someone too); `?tab=` opens a tab
+        <Automations
+          base={base}
+          bases={SWITCHER}
+          code={werkstattCode({
+            empty: params.get("s") === "leer",
+            hidden: params.get("s") === "ohnezugriff",
+            refused: params.get("s") === "verweigert",
+            reader: params.get("as") === "read",
+            tab: params.get("tab"),
+          })}
+          nav={werkstattBaseCode(params.has("dot") || params.get("s") === "verweigert", params.get("s") !== "leer")}
         />
       ) : baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
         <TrashScreen

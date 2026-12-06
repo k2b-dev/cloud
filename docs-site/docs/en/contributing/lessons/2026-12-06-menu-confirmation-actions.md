@@ -1,0 +1,6 @@
+### A menu confirmation must own Escape without losing request state
+
+- **What happened:** A menu could consume Escape behind its confirmation dialog. Closing the menu before awaiting the answer also removed its built-in busy state, allowing repeated actions unless the application owned that state.
+- **Root cause:** Returning a confirmation promise kept the menu pending. Its Escape handler prevented the modal layer from seeing an early key press. The menu's pending state also served as implicit duplicate-request protection.
+- **Error class:** A launching control retains keyboard handling while a new modal interaction owns the answer.
+- **Guard:** The `menu-confirm-promise` repository check follows file-local callbacks and mutation options for confirmations imported from `@k2b/ui/v2`; it rejects returned confirmation promises in labeled action objects. Imported helpers need review. The Grids and Notebooks browser guards delay dialog focus, verify Escape cancellation and focus restoration on desktop and phone, and Grids holds a DELETE response to check visible pending state and duplicate-submit protection. Confirmation belongs in a single-flight mutation's `onBefore`; the menu launches it with `() => void action.mutate()`.

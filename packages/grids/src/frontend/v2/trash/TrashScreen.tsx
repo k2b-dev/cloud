@@ -25,6 +25,7 @@ import GridsV2Frame, { TRASH } from "../_frame/GridsV2Frame";
 import type { BaseLink, BaseView } from "../bases/api";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
+import type { BaseCode } from "../model";
 import { GRIDS_V2_BASE, v2Paths } from "../paths";
 import { dateText } from "../record-values";
 import { changeTrash, readBaseTrash, readRecordTrash, TrashError } from "./api";
@@ -42,6 +43,8 @@ export type TrashScreenProps = {
   page: TrashView | null;
   after?: string;
   timeZone: string;
+  /** The base's Code for the sidebar (`startBaseCode`); absent when the person does not see it. */
+  code?: BaseCode;
 };
 
 /** SSR supplies one page; the address owns table/cursor and every mutation keeps its revision/deletion fence. */
@@ -367,7 +370,7 @@ export default function TrashScreen(props: TrashScreenProps) {
     </Pane>
   );
   return props.base ? (
-    <GridsV2Frame base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables)} bases={props.bases} current={TRASH}>
+    <GridsV2Frame base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables, props.code)} bases={props.bases} current={TRASH}>
       {body()}
     </GridsV2Frame>
   ) : (
