@@ -107,7 +107,7 @@ test("file-field schema growth also preflights encoded SQL bytes with long names
 test("file collection reserves the complete write envelope and refuses before any storage mutation", async () => {
   // The domain allows many tables. A whole-base plan that exceeds the existing transaction budget is refused atomically.
   const tables = Array.from({ length: 12 }, (_, i) => table(TABLE_FIELDS_MAX, `table_${i}`));
-  expect(fileCollectionPlan(tables, input).length + 4).toBeGreaterThan(SQL_TRANSACTION_STATEMENTS);
+  expect(fileCollectionPlan(tables, input).length + WRITE_CONTEXT_STATEMENTS).toBeGreaterThan(SQL_TRANSACTION_STATEMENTS);
   const store = await new MemoryHost().create("collection_budget");
   const write = spyOn(store, "transaction");
   try {
