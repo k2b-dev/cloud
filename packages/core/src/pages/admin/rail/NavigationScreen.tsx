@@ -171,7 +171,6 @@ export default function NavigationScreen(props: NavigationScreenProps) {
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={entry() ? 460 : undefined}
-      detailEmpty={{ icon: "layout-sidebar", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={entry() ? undefined : newAction}
     >
