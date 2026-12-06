@@ -581,8 +581,8 @@ const countWith = (count: Tab["count"], hidden: number): Tab["count"] => {
  * The open tab stays on the line: where it would hide, it stands right after the tabs before it that leave it room;
  * only where not even it has room beside the menu tab does the menu tab stand for it, marked as open.
  * A tab that holds the focus and hides hands it to the menu tab; a "More" that goes hands it to the last tab.
- * Known: while tabs hide, a gap of less than one tab may stand before the menu tab (closing it would move the menu tab
- * after the page loads).
+ * Known: while tabs hide, the menu tab stands at the end of the room the tabs measure, so a wider gap than between the
+ * tabs may stand before it (closing it would move the menu tab after the page loads).
  */
 export const Tabs = (props: TabsProps) => {
   const t = useUiMessages();
