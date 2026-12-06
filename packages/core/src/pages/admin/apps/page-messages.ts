@@ -208,7 +208,6 @@ export const appsPageMessages = i18n.define({
         `${prefix} is declared by ${name}, the router sends it to ${owner}. A prefix belongs to exactly one app.`,
       providerDownRoutes: ({ provider }: { provider: string }) =>
         `${provider} is not answering right now. The routes come from the registry, the numbers are missing.`,
-      numbersFrom: ({ providers }: { providers: string }) => `Numbers from ${providers} · routes from the registry and the router`,
       openTelemetry: "Open in telemetry",
       allRoutes: "All routes",
       // Runtime
@@ -452,7 +451,6 @@ export const appsPageMessages = i18n.define({
         `${prefix} erklärt ${name}, der Router leitet es an ${owner} weiter. Ein Präfix gehört genau einer App.`,
       providerDownRoutes: ({ provider }: { provider: string }) =>
         `${provider} antwortet gerade nicht. Die Routen kommen aus der Registry, die Zahlen fehlen.`,
-      numbersFrom: ({ providers }: { providers: string }) => `Zahlen von ${providers} · Routen aus der Registry und dem Router`,
       openTelemetry: "In Telemetrie öffnen",
       allRoutes: "Alle Routen",
       state: "Zustand",

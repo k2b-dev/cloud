@@ -10,11 +10,6 @@ packages/core/src/code/page-frame.browser.test.ts
 packages/core/src/pages/admin/ai/AiInsight.browser.test.ts
 packages/filesv2/src/frontend/History.browser.test.ts
 packages/filesv2/src/frontend/Selection.browser.test.ts
-packages/mail/src/frontend/_components/MailComposerEditor.browser.test.ts
-packages/mail/src/frontend/_components/MailRemoteImages.browser.test.ts
-packages/mail/src/frontend/_components/MailboxDetails.browser.test.ts
-packages/mail/src/frontend/_components/mail-compose-autosave.browser.test.ts
-packages/mail/src/frontend/_components/mail-draft-document.browser.test.ts
 packages/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts
 packages/notebooks/src/frontend/[id]/_components/editor/page-templates.browser.test.ts
 packages/notebooks/src/frontend/_components/AdminNotebooksAppSettings.browser.test.ts

@@ -1529,6 +1529,17 @@ boot smoke, run when
 their inputs changed. The gate runs on the pull request and again in the merge
 queue, and its result is authoritative.
 
+The path-filtered `mail-bm25` job runs Mail's migration and startup-index
+integration suites again on PostgreSQL 17 with checksum-pinned `pg_textsearch`
+1.5.1 preloaded. It covers BM25 builds, concurrent-build exclusion, interrupted
+index repair, and the shared Mail startup lease. It runs for Mail and shared
+input changes, including its Dockerfile. The ordinary integration shards keep
+covering native search without the optional extension. Development Compose
+uses PostgreSQL 15 without it; production Compose leaves Postgres to the
+operator, so this job builds its own test image. Extension creation must
+succeed before tests start. When the package is available, the BM25 build test
+also requires integration setup to have enabled it in its private database.
+
 On a pull request, the unit, WebKit, and integration shards test only the
 affected workspaces: the changed ones, every workspace that depends on them
 through its `package.json`, and every workspace whose source names a path in

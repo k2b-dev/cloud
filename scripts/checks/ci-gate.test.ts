@@ -39,7 +39,7 @@ const evaluateCondition = (expression: string, eventName: string, draft?: boolea
     {
       changes: {
         outputs: Object.fromEntries(
-          [...pathFiltered, "cloud", "release", "releasebody", "runner"].map((id) => [
+          [...pathFiltered, "cloud", "mail", "release", "releasebody", "runner"].map((id) => [
             id,
             changed ? "true" : id === "bundles" ? "" : "false",
           ]),
