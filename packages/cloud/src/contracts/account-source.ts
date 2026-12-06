@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { CapabilityActionManifest, CapabilityManifest } from "./capabilities";
+import { type CapabilityContract, type CapabilityContractIssue, capabilityContractIssues } from "./capability-compatibility";
 
 /**
  * Upper bounds of one call, from the write cost measured on the test VM while the call holds its source's write lock:
@@ -158,4 +160,90 @@ export type AccountSourceError = {
   status: 400 | 403 | 404 | 409 | 500;
   /** A free handle near the requested one, for `handle_taken`. */
   suggestion?: string;
+};
+
+// Sign-in checks Core asks the source for. Passwords cross only Core's signed app-to-app channel: execution
+// history keeps input keys, never values, and `attempt` keeps the token's input hash from being a password hash.
+const attempt = z.uuid().describe("One sign-in attempt, chosen by Core; it also salts the invocation's input binding.");
+const password = z.string().min(1).max(1024);
+const signInAccount = {
+  attempt,
+  handle: SourceHandleSchema.describe("The username the person typed, as Core stores it."),
+  externalId: externalId
+    .nullable()
+    .describe("The account's stored external ID; the source refuses a different directory entry. Null while unbound."),
+};
+
+/** A complete check, not only the password: identity, lock and expiry, then the account refreshed via `upsert`. */
+export const AccountSourceVerifyInputSchema = z
+  .object({ ...signInAccount, password: password.describe("The password the person typed.") })
+  .strict();
+/** One branch per outcome group, so the published JSON Schema itself requires the external ID with ok. */
+export const AccountSourceVerifyDataSchema = z.discriminatedUnion("outcome", [
+  z
+    .object({
+      outcome: z.literal("ok").describe("The password is right and the entry may sign in."),
+      externalId: externalId.describe("The verified directory entry; Core compares it before it signs in."),
+    })
+    .strict(),
+  z
+    .object({
+      outcome: z
+        .enum(["invalid", "password_expired", "locked", "expired", "unavailable"])
+        .describe("Fixed codes only; nothing tells a person whether an account exists."),
+    })
+    .strict(),
+]);
+export const AccountSourceChangeExpiredInputSchema = z
+  .object({
+    ...signInAccount,
+    password: password.describe("The expired password the person typed."),
+    newPassword: password.describe("The new password the person chose; the source applies its own policy."),
+  })
+  .strict();
+export const AccountSourceChangeExpiredDataSchema = z
+  .object({
+    outcome: z
+      .enum(["ok", "invalid", "rejected", "locked", "unavailable"])
+      .describe("Fixed codes; rejected means the source's password policy refused the new password."),
+  })
+  .strict();
+export type AccountSourceVerifyInput = z.infer<typeof AccountSourceVerifyInputSchema>;
+export type AccountSourceVerifyData = z.infer<typeof AccountSourceVerifyDataSchema>;
+export type AccountSourceChangeExpiredInput = z.infer<typeof AccountSourceChangeExpiredInputSchema>;
+export type AccountSourceChangeExpiredData = z.infer<typeof AccountSourceChangeExpiredDataSchema>;
+
+/** Only Core calls sign-in checks, with app authority; retries are new attempts. */
+export const accountSourceSignIn = {
+  verify: { kind: "action", input: AccountSourceVerifyInputSchema, data: AccountSourceVerifyDataSchema },
+  changeExpired: { kind: "action", input: AccountSourceChangeExpiredInputSchema, data: AccountSourceChangeExpiredDataSchema },
+} as const satisfies Record<string, CapabilityContract>;
+export type AccountSourceSignInFunction = keyof typeof accountSourceSignIn;
+export type AccountSourceIssue = CapabilityContractIssue & { function: AccountSourceSignInFunction; localId: string };
+
+const signInAuthority = (action: CapabilityActionManifest): string | null => {
+  if (action.appPermission !== "accounts:sign-in") return 'Sign-in Actions declare app.permission "accounts:sign-in"';
+  if (action.appCallers?.length !== 1 || action.appCallers[0] !== "core") return 'Sign-in Actions declare app.callers ["core"]';
+  if (action.stream) return "Sign-in Actions have no stream";
+  if (action.destructive) return "Sign-in Actions are not destructive";
+  // Every call is a new attempt; a stored result must never answer a later password check.
+  if (action.idempotency === "required") return 'Sign-in Actions declare idempotency "none"';
+  return null;
+};
+
+/** Each named sign-in Action exists, matches its schemas, and only Core may call it. */
+export const accountSourceIssues = (manifest: CapabilityManifest): AccountSourceIssue[] => {
+  const declaration = manifest.accountSource;
+  if (!declaration) return [];
+  return (["verify", "changeExpired"] as const).flatMap((name) => {
+    const localId = declaration.signIn[name];
+    if (localId === undefined) return [];
+    const action = manifest.actions.find((operation) => operation.localId === localId);
+    const issues: CapabilityContractIssue[] = action
+      ? capabilityContractIssues(accountSourceSignIn[name], { kind: "action", operation: action })
+      : [{ code: "kind", path: "$", message: `No Action named ${localId}` }];
+    const authority = action && signInAuthority(action);
+    if (authority) issues.push({ code: "kind", path: "$", message: authority });
+    return issues.map((issue) => ({ ...issue, function: name, localId }));
+  });
 };
