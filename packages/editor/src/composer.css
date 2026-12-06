@@ -126,6 +126,18 @@
 .k2-ui .k2-composer-actions {
   margin-left: auto;
 }
+/* At every width the foot keeps its tools and its send action whole; only what the actions add besides a button (a
+   status) gives way, on one line with "…". A narrow fill also turns words into symbols (below), but that only decides
+   words or symbols, never whether Send fits. */
+.k2-ui .k2-composer-tools,
+.k2-ui .k2-composer-tools > *,
+.k2-ui .k2-composer-actions > .k2-btn {
+  flex-shrink: 0;
+}
+.k2-ui .k2-composer-actions,
+.k2-ui .k2-composer-actions > :not(.k2-btn) {
+  min-width: 0;
+}
 /* the tools of the foot are the small icon buttons of a 40 px place; the send action keeps its full height */
 .k2-ui .k2-composer-foot .k2-btn[data-icon-only] {
   width: var(--k2-h-control-small);

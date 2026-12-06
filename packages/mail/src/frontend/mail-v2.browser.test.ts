@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
@@ -836,9 +837,11 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // A window can be made as narrow as 420 px. Its bar then shows Send later and the save state as their symbols (their
-  // words stay their names), so Send always stands whole inside the window. The composer measures itself, not the screen.
-  test("at its smallest (420 px) a new message's window keeps Send whole; Send later and the save state show their symbol", async () => {
+  // A window can be made as narrow as 420 px. At every width its bar keeps the tools and Send whole and runs nothing
+  // sideways: the save state takes the room left and ends in "…", also with the longest state Mail shows (a table
+  // change waiting for its confirmation). Below 600 px of the composer's own width, Send later and the save state show
+  // their symbol alone (their words stay their names). The composer measures itself, not the screen.
+  test("a new message's window keeps Send whole at every width, also with the longest save state", async () => {
     const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     errorsOf.set(page, pageErrors(page));
     await answerReplyApi(page);
@@ -853,36 +856,65 @@ describe("Mail on the v2", () => {
       await handle.focus();
       for (let step = 0; step < 40; step++) await page.keyboard.press("ArrowLeft");
       await page.waitForFunction(() => Math.round(document.querySelector(".mail-compose-window")!.getBoundingClientRect().width) <= 420);
-      const bar = await window.evaluate((body) => {
-        const frame = body.querySelector(".k2-composer")!.getBoundingClientRect();
-        const foot = body.querySelector(".k2-composer-foot")!;
-        const buttons = [...foot.querySelectorAll<HTMLButtonElement>("button")];
-        const send = buttons.find((button) => button.textContent?.trim() === "Senden")!.getBoundingClientRect();
-        const later = buttons.find((button) => button.textContent?.includes("Später senden"))!;
-        const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!;
-        const formatting = buttons.find((button) => button.getAttribute("aria-label") === "Formatierung");
-        return {
-          frameWidth: Math.round(frame.width),
-          sendInside: send.left >= frame.left && send.right <= frame.right + 0.5 && send.width > 0,
-          sideways: foot.scrollWidth - foot.clientWidth,
-          laterWidth: Math.round(later.getBoundingClientRect().width),
-          laterName: later.textContent?.trim(),
-          statusWidth: Math.round(status.getBoundingClientRect().width),
-          statusName: status.textContent?.trim(),
-          formattingPressed: formatting?.getAttribute("aria-pressed") ?? null,
-        };
-      });
-      expect(bar.frameWidth).toBeLessThanOrEqual(420);
-      expect(bar.sendInside).toBe(true);
-      expect(bar.sideways).toBeLessThanOrEqual(0);
-      // symbols alone, the words kept as names
-      expect(bar.laterWidth).toBeLessThanOrEqual(32);
-      expect(bar.laterName).toBe("Später senden");
-      expect(bar.statusWidth).toBeLessThanOrEqual(24);
-      expect(bar.statusName).toBe("Gespeichert");
+      // the longest state the bar can say, in Mail's own words
+      const longest = mailSharedDraftMessages.resolve(["de"]).t.tablePending;
+      const bar = (width: number | null) =>
+        window.evaluate(
+          (body, { width, longest }) => {
+            const frame = body.querySelector<HTMLElement>(".k2-composer")!;
+            if (width !== null) {
+              // the window's width that gives the composer this width
+              const outer = body.closest<HTMLElement>(".mail-compose-window")!;
+              outer.style.width = `${width + outer.getBoundingClientRect().width - frame.getBoundingClientRect().width}px`;
+            }
+            const text = body.querySelector<HTMLElement>(".mail-compose-window-status-text")!;
+            text.textContent = longest;
+            text.title = longest;
+            const box = frame.getBoundingClientRect();
+            const foot = body.querySelector<HTMLElement>(".k2-composer-foot")!;
+            const buttons = [...foot.querySelectorAll<HTMLButtonElement>("button")];
+            const send = buttons.find((button) => button.textContent?.trim() === "Senden")!.getBoundingClientRect();
+            const later = buttons.find((button) => button.textContent?.includes("Später senden"))!;
+            const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!.getBoundingClientRect();
+            return {
+              frameWidth: Math.round(box.width),
+              sendInside: send.width > 0 && send.left >= box.left - 0.5 && send.right <= box.right + 0.5,
+              statusBeforeSend: status.right <= send.left,
+              sideways: foot.scrollWidth - foot.clientWidth,
+              laterWidth: Math.round(later.getBoundingClientRect().width),
+              laterName: later.textContent?.trim(),
+              statusName: text.textContent,
+              formattingPressed: buttons
+                .find((button) => button.getAttribute("aria-label") === "Formatierung")
+                ?.getAttribute("aria-pressed"),
+            };
+          },
+          { width, longest },
+        );
+      const smallest = await bar(null);
+      expect(smallest.frameWidth).toBeLessThanOrEqual(420);
       // Formatting is a toggle: it says whether it is on
-      expect(bar.formattingPressed).toBe("false");
-      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-420.png` });
+      expect(smallest.formattingPressed).toBe("false");
+      for (const width of [420, 599, 600, 601, 900]) {
+        const measured = await bar(width);
+        expect({ width, frameWidth: measured.frameWidth }).toEqual({ width, frameWidth: width });
+        expect({ width, sendInside: measured.sendInside, statusBeforeSend: measured.statusBeforeSend }).toEqual({
+          width,
+          sendInside: true,
+          statusBeforeSend: true,
+        });
+        expect({ width, sideways: measured.sideways <= 0 }).toEqual({ width, sideways: true });
+        // the words stay the names
+        expect(measured.laterName).toBe("Später senden");
+        expect(measured.statusName).toBe(longest);
+        // below 600 px symbols alone; from 600 px Send later has its words
+        if (width < 600) expect(measured.laterWidth).toBeLessThanOrEqual(32);
+        else expect(measured.laterWidth).toBeGreaterThan(32);
+        if (width === 600 && process.env.MAIL_V2_SCREENSHOTS)
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-long-status-light-600.png` });
+        if (width === 420 && process.env.MAIL_V2_SCREENSHOTS)
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-long-status-light-420.png` });
+      }
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();

@@ -2785,6 +2785,21 @@
 .k2b-ui .mail-compose-frame-top:not(:has(> *)) {
   display: none;
 }
+/* The save state takes the room the bar leaves: one line that ends in "…" (its whole words are its title), the bar's
+   gap to Send. */
+.k2b-ui .mail-compose-frame .mail-compose-window-status {
+  flex: 0 1 auto;
+  margin-inline-end: 4px;
+}
+.k2b-ui .mail-compose-frame .mail-compose-window-status > i {
+  flex-shrink: 0;
+}
+.k2b-ui .mail-compose-frame .mail-compose-window-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* A narrow window keeps Send whole: the save state shows its symbol alone and keeps its words for assistive technology. */
 .k2b-ui .mail-compose-frame {
   container: mail-compose-frame / inline-size;
