@@ -24,6 +24,7 @@ export type TemplateSummary = {
   rules: string[];
   examples: { table: string; count: number }[];
   sign: { icon: string; color: BaseColor };
+  code?: true;
 };
 
 // Browser-safe: the picker loads descriptions, never schemas, example rows or the engine.
@@ -124,6 +125,7 @@ export function templateSummaries(locale: string): TemplateSummary[] {
     termine: appointmentSummary(locale),
     rechnungen: {
       id: "rechnungen",
+      code: true,
       title: t.invoices,
       tables: [t.customers, t.invoices, t.payments],
       views: [

@@ -2080,12 +2080,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   number and runs the deed on the whole list. Use it in place of
   `StatusRow selection` in a list.
 - The floating bars (`SelectionBar`, `UnsavedBar`, `ActionBar`) share one
-  look: in light the app's colour with an edge a step darker, in dark a
-  light grey. In light their words, count, dot and text buttons are white:
-  the app's colour is darkened until white reads on it at 4.5:1 or more, and
-  a yellow, ochre or brown colour gives way to the neutral dark surface
-  (`--k2-n800`). In dark the ink is the darkest grey. The filled action is
-  the ink with the surface's colour as its words. Each is concentric:
+  look in every app, light and dark: the page's primary (`--k2-primary`,
+  blue) with an edge a step darker. Their words, count, dot, symbols and text
+  buttons are white (5.17:1 on the blue); a hover and a line on the bar are
+  reckoned from the blue. The filled action is inverted: white with the blue
+  as its words. The app's colour never reaches a bar. Each is concentric:
   its radius is that of the button in its corner plus the room around it.
   An app's own floating toolbar (an editor's formatting pill) takes the
   same look with the class `k2-floatbar`: surface, edge, shadow and the
@@ -2095,7 +2094,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   the bar; v2 buttons in it are 32 px. Its words take `--k2-bar-ink` in
   full, a hovered control or a track `--k2-bar-hover` (a ground that keeps
   the words' contrast), and a pressed control is filled with the ink, as the
-  filled action. With `k2-floatbar-dock` the bar docks where the app area is
+  filled action. An app whose toolbar is always part of its page (an
+  editor's formatting pill) may add `k2-floatbar-plain`: the page's surface
+  with its line as the edge, the float shadow and the page's words, light and
+  dark; the variables follow and its v2 buttons are the page's own. With
+  `k2-floatbar-dock` the bar docks where the app area is
   narrower than 75rem: the page's surface, words and a line above it, light
   and dark, and the variables follow. Put it last in a `Pane` (a child of
   its column, no position of its own): it sticks 22 px above the column's

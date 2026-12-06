@@ -21,7 +21,15 @@ export const PersonRecordSchema = PeopleEntrySchema.omit({ group: true, groupCou
       manages: z.boolean(),
     }),
   ),
-  inherited: z.array(z.object({ id: z.string(), name: z.string(), label: z.string().nullish(), via: z.array(z.string()) })),
+  inherited: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      label: z.string().nullish(),
+      /** Names of the direct groups leading here; labels are in `groups`. */
+      via: z.array(z.string()),
+    }),
+  ),
   passkeys: z.object({ count: z.number().int().nonnegative(), lastUsedAt: z.string().nullable() }),
 });
 export type PersonRecord = z.infer<typeof PersonRecordSchema>;

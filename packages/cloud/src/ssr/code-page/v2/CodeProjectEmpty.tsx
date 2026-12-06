@@ -1,6 +1,6 @@
 import { useLocale } from "@k2b/ui";
 import { Button, useToast } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 import { openPanel } from "../../../browser/panel";
 import type { CodePageData } from "../data";
 import type { CodeProjectText } from "./CodeProject";
@@ -40,6 +40,7 @@ export function CodeProjectEmpty(props: {
   data: CodePageData;
   text: CodeProjectText;
   empty?: CodeProjectEmptyText;
+  footer?: JSX.Element;
   /** The head's name and context line, as a ready Code's head writes them. */
   name: string;
   place: string;
@@ -140,6 +141,7 @@ export function CodeProjectEmpty(props: {
             </p>
           )}
         </Show>
+        {props.footer}
       </div>
     </div>
   );

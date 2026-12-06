@@ -6,9 +6,9 @@ export type FloatingBarParts = {
   bars?: string;
   /** The controls in a bar: the one furthest right sets its corner. */
   controls?: string;
-  /** Words in a bar that must reach 4.5:1 on its surface. */
+  /** Words in a bar, the words of its keys included, that must reach 4.5:1 on its surface. */
   words?: string;
-  /** Symbols and keys in a bar that must reach 3:1 on its surface. */
+  /** Symbols in a bar (not text) that must reach 3:1 on its surface. */
   marks?: string;
   /** The filled action, whose words stand on the bar's ink. */
   filled?: string;
@@ -34,16 +34,16 @@ export type FloatingBarReading = {
 const defaults: Required<FloatingBarParts> = {
   bars: ".k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar",
   controls: ".k2-btn",
-  words: ".k2-btn:not([data-variant='primary']) .k2-btn-label, .k2-selbar-count, .k2-unsaved-text",
-  marks: ".k2-btn:not([data-variant='primary']) > .k2-icon, kbd",
+  words: ".k2-btn:not([data-variant='primary']) .k2-btn-label, .k2-selbar-count, .k2-unsaved-text, kbd",
+  marks: ".k2-btn:not([data-variant='primary']) > .k2-icon",
   filled: ".k2-btn[data-variant='primary']",
 };
 
 /**
  * Reads every floating bar on the page from its computed styles and painted colours, never from numbers of its own, so
  * a style contract cannot break quietly when a height or a room changes. One look: compare `look` across the bars.
- * Concentric: `top` equals `right`, and `radius` is `cornerRadius` plus that room. Readable: `words` at least 4.5,
- * `marks` at least 3, `filled` at least 4.5.
+ * Concentric: `top` equals `right`, and `radius` is `cornerRadius` plus that room. Readable: `words` at least 4.5
+ * (the words of keys too, as they are text), `marks` (symbols) at least 3, `filled` at least 4.5.
  */
 export const readFloatingBars = (page: Page, parts: FloatingBarParts = {}): Promise<FloatingBarReading[]> =>
   page.evaluate(
