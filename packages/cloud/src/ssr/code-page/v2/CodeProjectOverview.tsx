@@ -212,9 +212,9 @@ export function CodeProjectOverview(props: {
                           <span class="cp-nm">{automationName(automation)}</span>
                           <Show when={why()}>{(text) => <div class="cp-sub">{text()}</div>}</Show>
                         </td>
-                        <td class="cp-hp cp-trig">
-                          {/* one line; cut with its full words as the title */}
-                          <span title={timing(automation, props.text)}>{timing(automation, props.text)}</span>
+                        {/* one line; cut with its full words as the title */}
+                        <td class="cp-hp cp-trig" title={timing(automation, props.text)}>
+                          {timing(automation, props.text)}
                         </td>
                         <td>
                           <Show

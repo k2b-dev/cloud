@@ -2388,12 +2388,10 @@ describe("Assistant on v2", () => {
           triggers: [...node.querySelectorAll<HTMLElement>("tbody td.cp-trig")]
             .filter((cell) => cell.getClientRects().length > 0)
             .map((cell) => {
-              // the lines of the words themselves, not the boxes around them
-              const words = cell.querySelector<HTMLElement>("[title]");
               const range = document.createRange();
-              range.selectNodeContents(words ?? cell);
+              range.selectNodeContents(cell);
               const tops = [...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top));
-              return { text: cell.textContent, lines: new Set(tops).size, title: words?.title ?? null };
+              return { text: cell.textContent?.trim(), lines: new Set(tops).size, title: cell.title || null };
             }),
         }));
         await shoot(page, `${view.name}-code-automations`);

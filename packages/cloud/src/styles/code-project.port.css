@@ -1004,8 +1004,8 @@ a.cp-sbtn {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.cp-ta .cp-trig > span {
-  display: block;
+/* on the cell itself, so the cut holds for whatever words the cell holds */
+.cp-ta td.cp-trig {
   max-width: 16em;
   overflow: hidden;
   text-overflow: ellipsis;
