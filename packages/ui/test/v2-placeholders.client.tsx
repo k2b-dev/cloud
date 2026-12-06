@@ -3,7 +3,8 @@ import { Bar, Button, Dialog, Done, Empty, Field, Input, List, Notice, Pane, Row
 
 // The placeholders every app shares (placeholders.browser.test.ts), one screen per `body[data-case]`:
 // - `detail`: a list beside a declared detail that is not open, so the workspace's own "Nichts ausgewählt" stands there;
-// - `done`: a cleared inbox of open cases, so `Done` stands where the cases would;
+// - `done`: a cleared inbox of open cases, so `Done` stands where the cases would; `done-split` the same list in a
+//   `Pane.Split` beside a declared detail, the shape of a list-and-reader screen;
 // - `dialog`: a dialog whose content starts with a tinted notice and holds large type of the parts.
 
 declare global {
@@ -32,6 +33,16 @@ const done = () => (
     <Pane label="Offene Fälle" status={<StatusRow lead="0 offen" />}>
       <Done />
     </Pane>
+  </Workspace>
+);
+
+const doneSplit = () => (
+  <Workspace detail head={head()}>
+    <Pane.Split>
+      <Pane label="Offene Fälle" status={<StatusRow lead="0 offen" />}>
+        <Done />
+      </Pane>
+    </Pane.Split>
   </Workspace>
 );
 
@@ -65,7 +76,7 @@ const dialog = () => (
 
 const root = document.getElementById("root");
 if (!root) throw new Error("placeholders: #root is missing");
-const screens = { detail, done, dialog } as const;
+const screens = { detail, done, "done-split": doneSplit, dialog } as const;
 const name = document.body.dataset.case as keyof typeof screens;
 render(screens[name], root);
 window.__k2Mounted = true;

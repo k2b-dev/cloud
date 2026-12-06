@@ -24,7 +24,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (screen: "detail" | "done" | "dialog", width: number, run: (page: Page) => Promise<void>) => {
+const withPage = async (screen: "detail" | "done" | "done-split" | "dialog", width: number, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -88,47 +88,63 @@ for (const width of [1440, 1024])
     });
   });
 
-for (const width of [1440, 390])
-  test(`at ${width}: nothing to do is a check in a green circle, without words, in the middle of the free place`, async () => {
-    await withPage("done", width, async (page) => {
-      const found = await page.evaluate(() => {
-        const done = document.querySelector<HTMLElement>('[data-k2-part="Done"]')!;
-        const scroll = done.closest<HTMLElement>(".k2-scroll")!;
-        const sign = done.querySelector<HTMLElement>(".k2-sign")!;
-        const box = (element: Element) => element.getBoundingClientRect();
-        const centre = (rect: DOMRect) => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
-        // the free place: the pane's content below its head and status row
-        const room = box(scroll);
-        const top = Math.max(room.top, ...[...scroll.children].filter((child) => child !== done).map((child) => box(child).bottom));
-        const free = { x: room.left + room.width / 2, y: (top + room.bottom) / 2 };
-        // words a person sees: every text with a box larger than the hidden words' one pixel
-        const seen = [...done.querySelectorAll("*")].filter((element) => {
-          const rect = box(element);
-          return element.textContent?.trim() && rect.width > 1 && rect.height > 1 && !element.querySelector("*");
-        });
-        return {
-          role: done.getAttribute("role"),
-          words: done.textContent,
-          seen: seen.map((element) => element.textContent),
-          icon: sign.querySelector(".ti")?.className,
-          size: [Math.round(box(sign).width), Math.round(box(sign).height)],
-          background: getComputedStyle(sign).backgroundColor,
-          colour: getComputedStyle(sign).color,
-          offset: [centre(box(sign)).x - free.x, centre(box(sign)).y - free.y],
-          buttons: done.querySelectorAll("button, a").length,
-        };
-      });
-      expect(found.role).toBe("status");
-      expect(found.words).toBe("Nichts zu tun");
-      expect(found.seen).toEqual([]);
-      expect(found.icon).toContain("ti-check");
-      expect(found.size).toEqual([56, 56]);
-      expect(found.background).toBe(await tone(page, "var(--k2-ok-tint)"));
-      expect(found.colour).toBe(await tone(page, "var(--k2-ok)"));
-      for (const offset of found.offset) expect(Math.abs(offset)).toBeLessThanOrEqual(1);
-      expect(found.buttons).toBe(0);
+test("at 390: the empty detail's place is not drawn, the list is the page", async () => {
+  await withPage("detail", 390, async (page) => {
+    const found = await page.evaluate(() => {
+      const pane = document.querySelector<HTMLElement>("[data-detail-empty]");
+      return { shown: !!pane && pane.getBoundingClientRect().height > 0, rows: document.querySelectorAll('[data-k2-part="Row"]').length };
     });
+    expect(found).toEqual({ shown: false, rows: 2 });
   });
+});
+
+// `done`: the list pane alone; `done-split`: the same pane in a `Pane.Split` beside a declared detail, which the
+// phone lays out as a page whose panes keep their own height
+for (const screen of ["done", "done-split"] as const)
+  for (const width of [1440, 390])
+    test(`${screen} at ${width}: nothing to do is a check in a green circle, without words, in the middle of the free place`, async () => {
+      await withPage(screen, width, async (page) => {
+        const found = await page.evaluate(() => {
+          const done = document.querySelector<HTMLElement>('[data-k2-part="Done"]')!;
+          const scroll = done.closest<HTMLElement>(".k2-scroll")!;
+          const sign = done.querySelector<HTMLElement>(".k2-sign")!;
+          const box = (element: Element) => element.getBoundingClientRect();
+          const centre = (rect: DOMRect) => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+          // the free place: the pane's content below its head and status row
+          const room = box(scroll);
+          const top = Math.max(room.top, ...[...scroll.children].filter((child) => child !== done).map((child) => box(child).bottom));
+          const free = { x: room.left + room.width / 2, y: (top + room.bottom) / 2 };
+          // words a person sees: every text with a box larger than the hidden words' one pixel
+          const seen = [...done.querySelectorAll("*")].filter((element) => {
+            const rect = box(element);
+            return element.textContent?.trim() && rect.width > 1 && rect.height > 1 && !element.querySelector("*");
+          });
+          return {
+            role: done.getAttribute("role"),
+            words: done.textContent,
+            seen: seen.map((element) => element.textContent),
+            icon: sign.querySelector(".ti")?.className,
+            size: [Math.round(box(sign).width), Math.round(box(sign).height)],
+            background: getComputedStyle(sign).backgroundColor,
+            colour: getComputedStyle(sign).color,
+            offset: [centre(box(sign)).x - free.x, centre(box(sign)).y - free.y],
+            buttons: done.querySelectorAll("button, a").length,
+            // the free place reaches the window's bottom: a pane that shrank to the check would centre it trivially
+            reach: [Math.round(room.bottom), innerHeight],
+          };
+        });
+        expect(found.reach[0]).toBeGreaterThanOrEqual(found.reach[1]! - 1);
+        expect(found.role).toBe("status");
+        expect(found.words).toBe("Nichts zu tun");
+        expect(found.seen).toEqual([]);
+        expect(found.icon).toContain("ti-check");
+        expect(found.size).toEqual([56, 56]);
+        expect(found.background).toBe(await tone(page, "var(--k2-ok-tint)"));
+        expect(found.colour).toBe(await tone(page, "var(--k2-ok)"));
+        for (const offset of found.offset) expect(Math.abs(offset)).toBeLessThanOrEqual(1);
+        expect(found.buttons).toBe(0);
+      });
+    });
 
 for (const width of [1440, 390])
   test(`at ${width}: a dialog's head line spans it, its content keeps off the head, its bottom room is its side room, no word is larger than its title`, async () => {
