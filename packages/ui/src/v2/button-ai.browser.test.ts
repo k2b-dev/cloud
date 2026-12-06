@@ -64,8 +64,9 @@ for (const theme of ["light", "dark"] as const)
         expect(await ai.getAttribute("data-variant")).toBe("ai");
         // its words are the verb alone; assistive technology hears whose deed it is as its description
         expect(await ai.getAttribute("aria-description")).toBe("Assistent");
-        // words in an element of their own that already name the assistant are not followed by a second "Assistent"
-        expect(await page.locator(`.k2-btn:has-text("Assistent einrichten")`).getAttribute("aria-description")).toBeNull();
+        // words in an element of their own are not read: the button keeps its description (its words never name the
+        // assistant, which the ai-button-words check enforces)
+        expect(await page.locator(`.k2-btn:has-text("Einrichten")`).getAttribute("aria-description")).toBe("Assistent");
         expect(await page.locator(`.k2-btn:not([data-variant="ai"])`).first().getAttribute("aria-description")).toBeNull();
         const plain = await look(ai);
         expect(plain).toEqual({ fill: plum, edge: plum, words: white, sign: white, contrast: expect.any(Number) });
@@ -101,8 +102,8 @@ test("in English the assistant's deed is described as the Assistant's, once", as
     await page.waitForFunction(() => window.__k2Mounted === true);
     const ai = page.getByRole("button", { name: "Untersuchen", exact: true });
     expect(await ai.getAttribute("aria-description")).toBe("Assistant");
-    // in English the German words do not name the Assistant, so it is described
-    expect(await page.locator(`.k2-btn:has-text("Assistent einrichten")`).getAttribute("aria-description")).toBe("Assistant");
+    // words in an element of their own are not read, in English too
+    expect(await page.locator(`.k2-btn:has-text("Einrichten")`).getAttribute("aria-description")).toBe("Assistant");
     expect(await page.locator('.k2-btn[data-variant="primary"]').getAttribute("aria-description")).toBeNull();
     expect(errors).toEqual([]);
   } finally {

@@ -40,11 +40,12 @@ test("reports plum buttons whose words name the assistant or AI", async () => {
         '    <Button variant="ai" aria-label={t().formulateLabel}><span class="hidden sm:inline">{t().writeWithAi}</span></Button>',
         '    <Button variant="ai"><i class="ti ti-sparkles" /> Abfrage mit KI</Button>',
         '    <Button variant="ai">Write with AI</Button>',
+        '    <Button variant="ai"><span>Assistent einrichten</span></Button>',
         "  </div>",
         ");",
       ].join("\n"),
     ),
-  ).toEqual([3, 4, 5, 6, 7, 8, 9].map((line) => `packages/demo/src/Run.tsx:${line}`));
+  ).toEqual([3, 4, 5, 6, 7, 8, 9, 10].map((line) => `packages/demo/src/Run.tsx:${line}`));
 });
 
 test("accepts the verb alone, a label that names the assistant or AI, and buttons that are not plum", async () => {

@@ -50,7 +50,7 @@ type ButtonBase = {
    * does with the person ("Untersuchen" on a failed run), which is not the page's one primary action and may stand
    * beside it. The plum already says "the assistant", so its words are the verb alone, never the assistant's name
    * ("Untersuchen", not "Mit Gustav klären"); assistive technology hears "Assistant" as its description, unless
-   * its name already says so.
+   * its `label` or plain words already name it (words never do: the `ai-button-words` check enforces it).
    * The height comes from the place.
    */
   variant?: "primary" | "secondary" | "ghost" | "text" | "ai";
@@ -191,14 +191,13 @@ const loadTip = () => {
 };
 
 /**
- * The text that resolved children show, the same on the server and in the browser: strings, the browser's nodes, and
- * the server's markup (Solid renders an element there as `{ t: "<span>…</span>" }`), without its tags.
+ * The plain text among resolved children, the same on the server and in the browser. Words inside an element of their
+ * own are not read: an ai button's visible words never name the assistant (the `ai-button-words` check enforces it),
+ * so such a button always carries its description.
  */
 const textOf = (value: unknown): string => {
   if (typeof value === "string" || typeof value === "number") return String(value);
   if (Array.isArray(value)) return value.map(textOf).join(" ");
-  if (typeof Node !== "undefined" && value instanceof Node) return value.textContent ?? "";
-  if (value && typeof value === "object" && "t" in value && typeof value.t === "string") return value.t.replace(/<[^>]*>/g, " ");
   return "";
 };
 
@@ -256,12 +255,12 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // its description, and a tip on hover, focus and press, loaded by the first such button (the browser's hint until).
   const reason = createMemo(() => (disabled() ? props.reason : undefined));
   // the assistant's deed shows its verb alone ("Untersuchen"): assistive technology hears whose deed it is, before a
-  // reason, unless its name already says so (a `label` or words with "Assistent" in them), so it is never said twice
+  // reason, unless its name already says so (a `label` or plain words with "Assistent" in them), never said twice
   const t = useUiMessages();
   const locale = useLocale();
   const whose = () => {
     if (props.variant !== "ai") return undefined;
-    // the name assistive technology hears: the `label`, else the words, also inside their own elements
+    // the name assistive technology hears: the `label`, else the plain words (words in an element are not read)
     const name = props.label ?? textOf(label());
     return hasWord(name, t().assistant, locale()) ? undefined : t().assistant;
   };

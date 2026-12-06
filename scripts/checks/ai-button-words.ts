@@ -5,8 +5,8 @@ import { isTestFile, listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const BUTTONS = new Set(["Button", "ButtonLink"]);
-/** Words that name the assistant or AI on a button. */
-const NAMES = /\b(?:Gustav|KI|AI)\b/;
+/** Words that name the assistant or AI on a button: its name, the word "Assistent"/"Assistant", "KI"/"AI". */
+const NAMES = /\b(?:Gustav|KI|AI|[Aa]ssist(?:ent|ant)(?:en|in|s)?)\b/;
 /** Message keys that name the assistant or AI, such as `codeCreateWithGustav` or `writeWithAi`. */
 const NAMED_KEYS = /gustav|(?:with|mit)(?:ai|ki)(?![a-z])/i;
 /** Properties of an action object that make its button plum: `variant: "ai"` or `filled: true`. */

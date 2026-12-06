@@ -53,11 +53,11 @@ render(
               Fragen
             </Button>
           </div>
-          {/* words in an element of their own that already name the assistant: no second "Assistent" */}
+          {/* words in an element of their own: not read for the description, which the button keeps */}
           <Bar
             end={
               <Button variant="ai" icon="settings">
-                <span>Assistent einrichten</span>
+                <span>Einrichten</span>
               </Button>
             }
           />

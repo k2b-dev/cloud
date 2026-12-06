@@ -1023,12 +1023,12 @@ test("a button without a reason sends the markup it sent before; a disabled one 
   );
   expect(draw({ variant: "ai", label: "Ask the assistant", children: "Ask" })).not.toContain("aria-description");
   expect(draw({ variant: "ai", children: "Assistant settings" })).not.toContain("aria-description");
-  // a word of its own, also with a short ending ("assistants"), never inside a longer one ("assistantship"), and also
-  // when the words stand in an element of their own
+  // a word of its own, also with a short ending ("assistants"), never inside a longer one ("assistantship"); words in
+  // an element of their own are not read: the visible words never name the assistant (the ai-button-words check)
   expect(draw({ variant: "ai", children: "Apply for assistantship" })).toContain('aria-description="Assistant"');
   expect(draw({ variant: "ai", label: "Open the assistants' corner", children: "Open" })).not.toContain("aria-description");
-  expect(draw({ variant: "ai", children: createComponent(Dynamic, { component: "span", children: "Assistant settings" }) })).not.toContain(
-    "aria-description",
+  expect(draw({ variant: "ai", children: createComponent(Dynamic, { component: "span", children: "Assistant settings" }) })).toContain(
+    'aria-description="Assistant"',
   );
   const { LocaleProvider } = await import("../intl/locale");
   const german = renderToString(() =>
