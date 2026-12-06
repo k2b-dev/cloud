@@ -64,7 +64,7 @@ for (const theme of ["light", "dark"] as const)
         expect(await ai.getAttribute("data-variant")).toBe("ai");
         // its words are the verb alone; assistive technology hears whose deed it is as its description
         expect(await ai.getAttribute("aria-description")).toBe("Assistent");
-        expect(await page.getByRole("button", { name: "Erneut ausführen" }).getAttribute("aria-description")).toBeNull();
+        expect(await page.locator(`.k2-btn:not([data-variant="ai"])`).first().getAttribute("aria-description")).toBeNull();
         const plain = await look(ai);
         expect(plain).toEqual({ fill: plum, edge: plum, words: white, sign: white, contrast: expect.any(Number) });
         expect(plain.contrast).toBeGreaterThanOrEqual(4.5);
