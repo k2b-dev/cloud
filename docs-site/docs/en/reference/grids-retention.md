@@ -40,11 +40,14 @@ directs you back to the table and explains that configuration needs a computer.
 Audit history and finalised records remain preserved; this section sets no
 period for them.
 
-After a definite refusal (400, 403, 404, 409 or 503), no period was changed and
-the selector returns to the last confirmed period. Choose **Reload period**
+After a definite refusal (400, 403, 404, 409 or a 503 from Grids with code
+`UNAVAILABLE`), the request changed no policy and the selector returns to the
+last confirmed period. Choose **Reload period**
 before trying again. Reload also checks your current access: without Manage,
 the selector stays read-only. An unconfirmed save keeps the attempted choice
-visible until you reload the stored period.
+visible until you reload the stored period. Gateway 503 responses, 502/504
+responses and unreadable 503 responses leave the save outcome unknown: the
+policy may already have been saved. Reload before changing it again.
 
 The additive HTTP routes under `/api/grids/v2/bases/:id/retention` are:
 

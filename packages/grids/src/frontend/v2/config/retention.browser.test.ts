@@ -28,6 +28,7 @@ async function fixture(tab: Page, readOnly = false) {
   let state: TableRetention = { ...view.retention, editable: !readOnly };
   let refusal = 0;
   let loseAnswer = false;
+  let gatewayCode: "upstream_connection_closed" | "app_unavailable" | undefined;
   const writes: unknown[] = [];
   await serveWerkstatt(tab, engine);
   await tab.route("**/__grids-view/**", (route) => route.fulfill({ json: { ...view, retention: state, editable: !readOnly } }));
@@ -50,7 +51,7 @@ async function fixture(tab: Page, readOnly = false) {
     };
     if (loseAnswer) {
       loseAnswer = false;
-      return route.abort("failed");
+      return gatewayCode ? route.fulfill({ status: 503, json: { code: gatewayCode } }) : route.abort("failed");
     }
     return route.fulfill({ json: state.policy });
   });
@@ -61,8 +62,9 @@ async function fixture(tab: Page, readOnly = false) {
       refusal = status;
       if (status === 403) state = { ...state, editable: false };
     },
-    loseAnswer: () => {
+    loseAnswer: (code?: typeof gatewayCode) => {
       loseAnswer = true;
+      gatewayCode = code;
     },
   };
 }
@@ -98,27 +100,28 @@ test("1440: a manager sets and clears a trash period, preserving the incarnation
   }
 }, 90_000);
 
-test("a lost committed answer requires a stored-policy read before another save", async () => {
-  let own: Awaited<ReturnType<typeof fixture>>;
-  const { context, tab } = await openV2(wide, PATH, async (tab) => {
-    own = await fixture(tab);
-    own.loseAnswer();
-  });
-  try {
-    await pick(tab, "30 Tage");
-    await tab.getByRole("alert").filter({ hasText: "Das Speichern konnte nicht bestätigt werden." }).waitFor();
-    expect(await tab.getByRole("combobox", { name: "Papierkorb", exact: true }).isDisabled()).toBe(true);
-    expect(await tab.getByRole("combobox", { name: "Papierkorb", exact: true }).textContent()).toContain("30 Tage");
-    expect(own!.writes).toHaveLength(1);
-    await tab.getByRole("button", { name: "Frist neu laden" }).click();
-    await tab.getByRole("region", { name: "Aufbewahren", exact: true }).getByRole("alert").waitFor({ state: "detached" });
-    await pick(tab, "90 Tage");
-    await tab.getByRole("status").filter({ hasText: "Gespeichert" }).waitFor();
-    expect(own!.writes[1]).toMatchObject({ revision: 1, minimumDays: 90 });
-  } finally {
-    await context.close();
-  }
-}, 60_000);
+for (const gatewayCode of [undefined, "upstream_connection_closed", "app_unavailable"] as const)
+  test(`a committed save followed by ${gatewayCode ?? "a lost answer"} requires a stored-policy read before another save`, async () => {
+    let own: Awaited<ReturnType<typeof fixture>>;
+    const { context, tab } = await openV2(wide, PATH, async (tab) => {
+      own = await fixture(tab);
+      own.loseAnswer(gatewayCode);
+    });
+    try {
+      await pick(tab, "30 Tage");
+      await tab.getByRole("alert").filter({ hasText: "Das Speichern konnte nicht bestätigt werden." }).waitFor();
+      expect(await tab.getByRole("combobox", { name: "Papierkorb", exact: true }).isDisabled()).toBe(true);
+      expect(await tab.getByRole("combobox", { name: "Papierkorb", exact: true }).textContent()).toContain("30 Tage");
+      expect(own!.writes).toHaveLength(1);
+      await tab.getByRole("button", { name: "Frist neu laden" }).click();
+      await tab.getByRole("region", { name: "Aufbewahren", exact: true }).getByRole("alert").waitFor({ state: "detached" });
+      await pick(tab, "90 Tage");
+      await tab.getByRole("status").filter({ hasText: "Gespeichert" }).waitFor();
+      expect(own!.writes[1]).toMatchObject({ revision: 1, minimumDays: 90 });
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
 for (const status of [400, 403, 404, 409, 503])
   test(`a clear ${status} refusal resets the attempted period and explains recovery`, async () => {
