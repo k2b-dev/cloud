@@ -235,15 +235,6 @@ export default function LogScreen(props: LogScreenProps) {
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={record() ? 420 : undefined}
       detailEmpty={{ icon: "mail", text: t().noMessageOpen }}
-      head={
-        <Bar
-          end={
-            <Button icon="history" onClick={() => setRetentionOpen(true)}>
-              {t().retention}
-            </Button>
-          }
-        />
-      }
     >
       <Pane.Split>
         <Pane
@@ -251,6 +242,17 @@ export default function LogScreen(props: LogScreenProps) {
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={record() ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-outgoing-mail-log"
+          // no head row of actions alone: the retention ends the log's title row, and while no filter is set "+ Filter"
+          // stands before it ("3 Mails … + Filter Aufbewahrung"); set filters take a row under it
+          head={
+            <Bar
+              end={
+                <Button icon="history" onClick={() => setRetentionOpen(true)}>
+                  {t().retention}
+                </Button>
+              }
+            />
+          }
           status={
             <>
               <FilterBar query={querySpec()} state={state()} onChange={change} />

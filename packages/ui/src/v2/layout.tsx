@@ -360,6 +360,8 @@ type HeadBlock = () =>
       toolbar: () => JSX.Element | undefined;
       /** Whether the toolbar holds nothing set (a FilterBar without a filter): it then stands in the head's own row. */
       quiet: () => boolean;
+      /** A FilterBar beside a StatusRow: `"quiet"` while it ends the status row's row, `"set"` once it has a row of its own. */
+      pair: () => "quiet" | "set" | undefined;
       tell: (block: string | undefined) => void;
     }
   | undefined;
@@ -865,6 +867,13 @@ export const Pane = (incoming: PaneProps) => {
   });
   // whether the status is a toolbar of the list (StatusRow, FilterBar): only a toolbar joins the head as one block
   const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
+  // A FilterBar beside the list's StatusRow (#5792): while nothing is set "+ Filter" ends the status row's row, never a
+  // row of its own; once a filter is set the statements take a row under it (v2.css `data-pair`)
+  const pair = () => {
+    const filter = toolbars().find((toolbar) => toolbar.filter);
+    if (!filter || !toolbars().some((toolbar) => !toolbar.filter)) return undefined;
+    return filter.quiet() ? "quiet" : "set";
+  };
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
@@ -905,6 +914,7 @@ export const Pane = (incoming: PaneProps) => {
       return {
         toolbar: () => (toolbars().length > 0 ? status() : undefined),
         quiet: () => toolbars().length > 0 && toolbars().every((toolbar) => toolbar.quiet()),
+        pair,
         tell: setBlock,
       };
     };
@@ -929,7 +939,7 @@ export const Pane = (incoming: PaneProps) => {
         </div>
       </Show>
       <Show when={status() && block() === undefined}>
-        <div class="k2-slot" data-slot="status">
+        <div class="k2-slot" data-slot="status" data-pair={pair()}>
           {status()}
         </div>
       </Show>
@@ -1399,7 +1409,7 @@ export const Bar = (props: BarProps) => {
       </Show>
       <Show when={toolbar()}>
         {(part) => (
-          <div class="k2-slot" data-slot="status">
+          <div class="k2-slot" data-slot="status" data-pair={headBlock?.pair()}>
             {part()}
           </div>
         )}

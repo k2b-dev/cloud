@@ -142,11 +142,12 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
       detailEmpty={{ icon: "mail-cog", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={creating() || opened() ? undefined : newAction}
-      head={<Bar end={<Button variant="primary" icon="plus" label={t().addProfile} href={newAction.href} />} />}
     >
       <Pane.Split>
         <Pane
           label={t().profiles}
+          // no head row of actions alone: the deed ends the list's title row; on the phone it floats
+          head={<Bar end={<Button variant="primary" icon="plus" label={t().addProfile} href={newAction.href} floats />} />}
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={creating() || opened() ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-outgoing-mail-profiles"

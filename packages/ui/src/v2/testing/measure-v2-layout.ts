@@ -44,7 +44,10 @@
  *   stands in its head beside it. Mark that × `Button closes`, and it gives way there.
  * - **heads:** panes (`.k2-pane`) that stand side by side from the same top draw their first line, under the head or
  *   under the status row of a pane without a head, at the same height (K1). A head that grew for a title of two lines
- *   is left out.
+ *   is left out. A head row never carries only actions: a head bar with nothing in sight at its start and no toolbar
+ *   in its row, whose end shows a control, is a finding (the action belongs at the end of the title row, "5 Buckets …
+ *   +"); so is such a bar with nothing in sight at all. A quiet FilterBar ("+ Filter", nothing set) in a row of its
+ *   own above the status or title row after it is one too: while nothing is set it ends that row.
  * - **pixel:** no box is moved by a transform by a fraction of a device pixel, such as a bar or a toast centred with
  *   `translate: -50%` at a width with a fraction: its frame and its words would smear over two pixels. Layout places
  *   boxes on fractions too (equal columns, `margin: auto`), but the engines paint those on whole pixels and then add
@@ -115,7 +118,10 @@ export type V2Layout = {
   cut: string[];
   /** Controls that stick out of a bar or pane around them, such as a head's actions squeezed by a long subject. */
   out: string[];
-  /** Panes side by side whose first lines (under the head, or the status row) do not meet across the seam. */
+  /**
+   * Panes side by side whose first lines (under the head, or the status row) do not meet across the seam, head rows
+   * that carry only actions or nothing in sight, and a quiet FilterBar in a row of its own above its status row.
+   */
   heads: string[];
   /** A detail on the phone with its way back and a close × in its head too: two ways back (mark the × `closes`). */
   back: string[];
@@ -1037,7 +1043,12 @@ function measureInPage(options: InPage): DomResult {
     const heads: string[] = [];
     const firstLine = (pane: Element) => {
       // the head is a bar or a pane's tabs; a pane without a head starts with its status row
-      const bar = pane.querySelector(':scope > [data-slot="head"] > *') ?? pane.querySelector(':scope > [data-slot="status"] > *');
+      // (the status's first row on the screen: set filters beside a StatusRow stand under it, though first in the page)
+      const bar =
+        pane.querySelector(':scope > [data-slot="head"] > *') ??
+        Array.from(pane.querySelectorAll(':scope > [data-slot="status"] > *'))
+          .filter(visible)
+          .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
       if (!bar || !visible(bar)) return null;
       // a record's own head (a tinted block with its facts) is no bar: it stands taller than its neighbours on purpose
       if (bar.matches("[data-k2-part='RecordHead']")) return null;
@@ -1061,6 +1072,46 @@ function measureInPage(options: InPage): DomResult {
           `the first lines of ${paneName(pane)} (y ${round(lineA)}) and ${paneName(other)} (y ${round(lineB)}) side by side are ${round(Math.abs(lineA - lineB))} px apart; they meet across the seam`,
         );
       }
+    // A head row that carries only actions (Valentin 05.12.): a bar in a head with no start, no toolbar in its row and
+    // a control in sight at its end takes a row of its own for a "+" and leaves its top left empty. The action belongs
+    // at the end of the title row: the head of the pane whose status row then joins it ("5 Buckets … +").
+    // What counts is what the start holds, not that its slot exists: a start whose parts are all switched off leaves the
+    // same empty top left (sol review of #5791). A start the layout hides on one width (a workspace's path under a
+    // host's phone bar, which names the place there) still holds its place.
+    const startHolds = (element: Element) =>
+      (element.textContent ?? "").trim() !== "" || element.querySelector("svg, img, input, button, a[href], [data-k2-part]") !== null;
+    for (const bar of root.querySelectorAll(':is(.k2-ws-main, .k2-pane) > [data-slot="head"] > .k2-bar')) {
+      if (!visible(bar) || bar.parentElement?.closest(options.skip)) continue;
+      const start = bar.querySelector(":scope > .k2-bar-start");
+      if (start && startHolds(start)) continue;
+      if (Array.from(bar.querySelectorAll(':scope > [data-slot="status"] > *')).some(visible)) continue;
+      // a field counts as one deed by its box (a head search stands as its symbol, its input out of sight)
+      const deeds = Array.from(bar.querySelectorAll(":scope > .k2-bar-end :is(button, a[href], .k2-input)")).filter(
+        (deed) => visible(deed) && !deed.parentElement?.closest(".k2-input"),
+      );
+      const deedName = (deed: Element) =>
+        deed.getAttribute("aria-label") ?? deed.querySelector("input")?.getAttribute("aria-label") ?? labelOf(deed);
+      if (deeds.length)
+        heads.push(
+          `a head row carries only actions (${deeds.map((deed) => `"${deedName(deed)}"`).join(", ")}) and leaves its top left empty; put them at the end of the title row: the pane's head beside its status row, or a start that names the place`,
+        );
+      else
+        heads.push(
+          "an empty head row stands with nothing in sight (its one action floats away here, or its parts are all off); leave the head out where it holds nothing",
+        );
+    }
+    // "+ Filter" alone in a row above the list's title or status row (Valentin 28.11., 05.12.): while nothing is set, a
+    // FilterBar ends that row; the statements take a row of their own only once a filter is set.
+    for (const bar of root.querySelectorAll('[data-slot="status"] > .k2-fbar[data-quiet]')) {
+      if (!visible(bar) || bar.parentElement?.closest(options.skip)) continue;
+      let next = bar.nextElementSibling;
+      while (next && !visible(next)) next = next.nextElementSibling;
+      if (!next?.matches(".k2-bar")) continue;
+      if (next.getBoundingClientRect().top < bar.getBoundingClientRect().bottom - 0.5) continue;
+      heads.push(
+        `a quiet FilterBar ("+ Filter", nothing set) stands in a row of its own above "${labelOf(next.querySelector(".k2-status-lead, .k2-bar-start") ?? next)}"; while nothing is set it ends that row`,
+      );
+    }
 
     // 4b. One way back: on the phone a detail with its way back (shown in place or in the shell's bar) is a page, and
     // a close × in its head beside that way back is a second one; `Button closes` lets it give way there.

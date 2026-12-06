@@ -161,6 +161,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A `Select multiple` keeps all its values through its form's reset (`defaultValue`), and its words and entries stand in
 // their own module that `select-live` shares without a cycle. Measured 05.12.2026 on main 6fb9cab7c0: 80 768 bytes,
 // with it 80 838 (70 more, as on 8796938fe4); the reserve stays.
+// A FilterBar beside its StatusRow is one pair (`data-pair`): the pane tells it from the toolbars that count themselves
+// in, so "+ Filter" ends the status row's row while nothing is set, on the server and live alike (#5791). Measured
+// 06.12.2026 on main 309520fa34: 80 838 bytes, with it 80 995 (157 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -180,7 +183,8 @@ const leanBudget =
   92 +
   1_990 +
   730 +
-  70;
+  70 +
+  157;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

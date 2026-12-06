@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { type CodeCheckedVersionManifest, CodePageLinksSchema } from "@k2b/cloud/contracts";
-import { describeCodePages as describeForViewer } from "./page-links";
+import { chatPageManifest } from "./chat-pages.test-fixture";
+import { describeCodePages as describeForViewer, describeStoredCodePages } from "./page-links";
 
 const viewer = (codeId: string) => ({ codeId, person: { id: "member", profile: "user" as const }, permission: "editor" as const });
 // Routing-only cases still name the authenticated member whose version read supplied the manifest.
@@ -25,6 +26,18 @@ const route = (
   },
 });
 const version = (entrypoints: CodeCheckedVersionManifest["entrypoints"]) => ({ id: "version-7", manifest: { entrypoints } });
+
+test("stored page discovery validates the whole manifest before selecting links", () => {
+  const describe = (manifest: unknown) => describeStoredCodePages("c_demo", { id: "version-7", manifest }, viewer("c_demo"));
+  expect(describe(chatPageManifest)?.pages).toHaveLength(2);
+  for (const manifest of [
+    { ...chatPageManifest, policyRows: undefined },
+    { ...chatPageManifest, version: 2 },
+    { ...chatPageManifest, unknown: true },
+    { ...chatPageManifest, entrypoints: [...chatPageManifest.entrypoints, route("/public", { public: true })] },
+  ])
+    expect(describe(manifest)).toBeNull();
+});
 
 test("only private literal GET/ALL pages open; legacy manifests retain their links", () => {
   const result = describeCodePages(

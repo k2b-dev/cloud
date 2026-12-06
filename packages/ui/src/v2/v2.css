@@ -1314,6 +1314,82 @@
 .k2-ui [data-slot="head"][data-block="row"] > .k2-bar > [data-slot="status"] > .k2-bar[data-selecting] {
   background: none;
 }
+/* A FilterBar beside the list's StatusRow (`data-pair`, which the pane sets, #5792): while nothing is set "+ Filter"
+   ends the status row's own row, before the head's end ("3 Mails … + Filter Aufbewahrung"), never a row of its own;
+   with the first filter the statements take a row under it, so the status row and the head's end never move
+   (Valentin 28.11., 05.12.). */
+.k2-ui [data-slot="head"][data-block="row"] > .k2-bar:has(> [data-slot="status"][data-pair]) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "status filter end";
+}
+.k2-ui [data-slot="head"][data-block="row"] > .k2-bar:has(> [data-slot="status"][data-pair="set"]) {
+  grid-template-rows: var(--k2-h-status) auto;
+  grid-template-areas: "status status end" "filter filter filter";
+  height: auto;
+}
+.k2-ui [data-slot="head"][data-block="row"] > .k2-bar > [data-slot="status"][data-pair] > .k2-fbar {
+  grid-area: filter;
+}
+.k2-ui [data-slot="head"][data-block="row"] > .k2-bar > [data-slot="status"][data-pair="set"] > .k2-fbar {
+  margin-inline-end: calc(-1 * var(--k2-edge));
+}
+/* the same in a status of its own: the status place becomes the row's box while it holds the pair */
+.k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "status filter";
+  flex: none;
+  min-width: 0;
+}
+.k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair="set"] {
+  grid-template-areas: "status status" "filter filter";
+}
+.k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair] > .k2-fbar {
+  grid-area: filter;
+}
+.k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair] > .k2-bar[data-status-row] {
+  grid-area: status;
+  min-width: 0;
+}
+/* Quiet, it is the row's last deed: no frame of its own, in the row's middle, 8 px after the status row's filters. Its
+   count is the status row's lead already, so it does not say it twice. (The padding wins over a drawer's room at the
+   start of a first line, which belongs to the status row in front of it.) Its one line never wraps: the empty tail
+   would take a second line and lift "+ Filter" off the row's middle. */
+.k2-ui [data-slot="status"][data-pair="quiet"] > .k2-fbar {
+  flex-wrap: nowrap;
+  align-items: center;
+  align-self: stretch;
+  min-height: 0;
+  padding: 0 !important;
+  margin-inline: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair="quiet"] > .k2-fbar {
+  padding-inline-end: var(--k2-edge) !important;
+}
+/* one baseline in the row: centred, the lead's 18 px words stand 2 px lower than the 12 px of "+ Filter", so its line
+   sits 2 px below the middle (under a head the status row's own padding does the same) */
+.k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair="quiet"] > .k2-fbar > .k2-fbar-flow {
+  margin-top: 4px;
+}
+.k2-ui [data-slot="status"][data-pair="quiet"] > .k2-bar[data-status-row] {
+  padding-inline-end: 8px;
+}
+.k2-ui [data-slot="status"][data-pair="quiet"] > .k2-fbar .k2-fbar-results {
+  display: none;
+}
+.k2-ui [data-slot="status"][data-pair="quiet"] > .k2-fbar .k2-fbar-order {
+  padding-right: 0;
+}
+/* above a table the pair closes on the table head's line: quiet, both bars of the one row leave their line to it;
+   set, the statements do, and the status row keeps its line above them */
+.k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > .k2-table-scroll) > .k2-fbar {
+  border-bottom: 0;
+}
+.k2-ui .k2-slot[data-pair="set"]:has(+ .k2-scroll > .k2-table-scroll) > .k2-bar[data-status-row] {
+  border-bottom: var(--k2-hairline);
+}
 /* A quiet toolbar (a FilterBar with nothing set) stands in the head's own row on every width, between the start and
    the end: "+ Filter" in the head until a filter is set (Valentin 28.11.). With the first filter the toolbar takes its
    row under them (`""`); that pushes the list down once, the one change meant, and nothing in the head moves. */
@@ -13730,6 +13806,11 @@
      what a change deep in the page restyles). */
   .k2-ui .k2-scroll:has(> .k2-table-scroll:where([data-phone])) > .k2-bar:where([data-status-row]),
   .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-bar:last-child {
+    border-bottom: var(--k2-hairline);
+  }
+  /* the same for a FilterBar beside its StatusRow (`data-pair`): quiet, the line runs on under "+ Filter"; set, the
+     statements close the block */
+  .k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-fbar {
     border-bottom: var(--k2-hairline);
   }
 

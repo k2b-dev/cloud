@@ -1,8 +1,8 @@
 import { sql } from "@k2b/cloud";
-import { CODE_LIST_MAX_ITEMS, CodeCheckedVersionManifestSchema, type CodeOwnerPages, type codeOwnerPages } from "@k2b/cloud/contracts";
+import { CODE_LIST_MAX_ITEMS, type CodeOwnerPages, type codeOwnerPages } from "@k2b/cloud/contracts";
 import type { z } from "zod";
 import { type CodeContext, codePerson, readCodeOwner } from "./access";
-import { describeCodePages } from "./page-links";
+import { describeStoredCodePages } from "./page-links";
 import { type CodeRow, mapCode } from "./store";
 
 /**
@@ -20,17 +20,16 @@ export async function readCodeOwnerPages(input: z.infer<typeof codeOwnerPages.in
       AND c.service_account_id IS NOT NULL
       AND (c.state='active' OR (c.state='paused' AND c.pause_reason='manual'))
       AND NOT EXISTS(SELECT 1 FROM code.version_revocations r WHERE r.version_id=v.id)`;
-  if (!row) return empty;
-  const manifest = CodeCheckedVersionManifestSchema.safeParse(row.manifest);
-  if (!manifest.success || !row.active_version_id) return empty;
+  if (!row?.active_version_id) return empty;
   const code = mapCode(row);
+  // As links only, a member's navigation is the one a Code reader gets; it grants no Code read.
+  const viewer = { codeId: code.id, person, permission: "reader" as const };
+  const links = describeStoredCodePages(code.id, { id: row.active_version_id, manifest: row.manifest }, viewer);
+  if (!links) return empty;
   // Members of the owner may open its Code's pages: whoever the owner app's canonical reader lets read the owner gets
   // their links (title and path), with or without Code rights; nothing else of the Code. The live read also hides
   // the pages of a deleted owner before cleanup arrives, for explicit Code shares too.
   if (!(await readCodeOwner(code.owner, context))) return empty;
-  // As links only, a member's navigation is the one a Code reader gets; it grants no Code read.
-  const viewer = { codeId: code.id, person, permission: "reader" as const };
-  const links = describeCodePages(code.id, { id: row.active_version_id, manifest: manifest.data }, viewer);
   context.signal?.throwIfAborted();
   return { pages: links.pages.slice(0, CODE_LIST_MAX_ITEMS), hasMore: links.pages.length > CODE_LIST_MAX_ITEMS };
 }

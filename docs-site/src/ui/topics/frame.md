@@ -58,6 +58,9 @@ A head stands above the columns only when it adds something: the views of a list
 
 - The main action and the app's search stand at the top of the sidebar, as symbols at the end of the app's name: `Nav primary` and `Nav actions`. The search opens Cloud's search with the app as its scope (`requestGlobalSearch({ scope })` from `@k2b/cloud`), never a field of its own.
 - On the phone the sidebar leaves: `Workspace primary` floats, and the shell's search stands for the app's. Pass the main action to both.
+- A head row never carries only actions. The workspace's `head` and the list pane's title row are different places: a `Bar` without `start` in the workspace's `head` takes a row of its own for a "+" and leaves the top left empty. Where the action belongs to one list and cannot be `Nav primary` (a sidebar shared by many lists, such as the admin's), put it in that list pane's `head`, beside its `status`: it then ends the title row ("5 Buckets … +"), and its twin of `Workspace primary` carries `floats`. A pane without a status gives its head a `start` that names what is open.
+- "+ Filter" follows the same rule: a `FilterBar` with nothing set beside the list's `StatusRow` ends that row, before the pane head's action ("3 Mails … + Filter Aufbewahrung"); set filters take a row under it.
+- `measureV2Layout` reports a head row of actions alone, a head row with nothing in sight (its one action floats away on the phone), and "+ Filter" in a row of its own above the status row.
 
 ## Tabs or path?
 
@@ -153,7 +156,7 @@ Until they are fixed, use the nearest part and write `// k2b-ui gap: …` at tha
 
 ### Do
 
-- Put the app's places in `Nav` and its views in `Tabs`. The main actions follow one rule: creating something new is `Nav primary` (with `Workspace primary` for the phone), never a button in a head; an open object's main deed is the one filled button in its head with `floats` (and `Workspace primary` while it is the phone's page).
+- Put the app's places in `Nav` and its views in `Tabs`. The main actions follow one rule: creating something new is `Nav primary` (with `Workspace primary` for the phone), never a button in the workspace's head. Only where the sidebar is shared by many lists does it end the one list pane's title row with `floats` (see "No head without a reason"). An open object's main deed is the one filled button in its head with `floats` (and `Workspace primary` while it is the phone's page).
 - Render the detail only while the address names an entry, and give its `back` the list's address.
 - Declare `detail` and `detailEmpty` on the workspace when a detail opens beside the list. While nothing is open, `detailEmpty` may carry a `hero`: a picture of the place as a whole, such as a [`Heat`](/en/ui/v2/content) of the mails received per day with a line that sums it up.
 - Give a long list a `scrollKey`, so back and forward return to where it was.

@@ -164,7 +164,12 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
           detail
           label={t().approvals}
           back={back}
-          head={<Bar end={<Button variant="ghost" icon="x" label={rt().close} href={listHref()} closes />} />}
+          head={
+            <Bar
+              start={<Text type="body">{t().approvals}</Text>}
+              end={<Button variant="ghost" icon="x" label={rt().close} href={listHref()} closes />}
+            />
+          }
         >
           <Show when={props.approval === "missing"} fallback={<LoadFailed />}>
             <Missing text={t().closedTitle} back={{ sec: "approvals" }} />

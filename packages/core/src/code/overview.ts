@@ -3,7 +3,6 @@ import {
   CAPABILITY_MAX_RESULT_BYTES,
   CODE_LIST_MAX_ITEMS,
   CODE_OVERVIEW_MAX_PAGES,
-  CodeCheckedVersionManifestSchema,
   CodeOverviewDaySchema,
   cloudResourceRefAppId,
   codeOverviewContracts,
@@ -13,7 +12,7 @@ import { decryptSecret, encryptSecret, usableAppIds } from "@k2b/cloud/services"
 import { normalizeTimeZone } from "@k2b/cloud/shared";
 import { z } from "zod";
 import { type CodeContext, CodeDataError, codePermissionFromGrant, codePerson, readCodeOwner, readCodeOwners } from "./access";
-import { describeCodePages } from "./page-links";
+import { describeStoredCodePages } from "./page-links";
 import { waitCodeRequest } from "./request-deadline";
 import { CodeRequestError } from "./requests";
 import { queryCodeRunFailures } from "./run-counts";
@@ -218,7 +217,7 @@ async function readManagedOverviewCandidates(
     let rows: ManagedCandidate[];
     try {
       rows = await waitCodeRequest(
-        sql<ManagedCandidate[]>`SELECT c.*, CASE WHEN revoked.version_id IS NULL THEN v.manifest->'entrypoints' END AS active_entrypoints,
+        sql<ManagedCandidate[]>`SELECT c.*, CASE WHEN revoked.version_id IS NULL THEN v.manifest END AS active_manifest,
       (SELECT pending.number FROM code.versions pending
         JOIN code.version_submissions s ON s.version_id=pending.id
         JOIN approvals.requests a ON a.id=s.approval_id AND a.kind='code_version'
@@ -282,9 +281,9 @@ export function trimManagedOverviewItems(items: ManagedItem[], partial: boolean)
   return items.length < originalLength;
 }
 
-type ManagedCandidate = CodeRow & { last_run_at: Date | null; waiting_version: number | null; active_entrypoints: unknown };
+type ManagedCandidate = CodeRow & { last_run_at: Date | null; waiting_version: number | null; active_manifest: unknown };
 
-/** The same checked active pages and eligibility as owner navigation, after current Manage is confirmed. */
+/** After current Manage is confirmed, share owner navigation's full-manifest validation and page selection. */
 function managedPages(row: ManagedCandidate, context: CodeContext): Pick<ManagedItem, "pages" | "pageCount"> {
   const empty = { pages: [], pageCount: 0 };
   if (
@@ -293,17 +292,17 @@ function managedPages(row: ManagedCandidate, context: CodeContext): Pick<Managed
     (row.state !== "active" && !(row.state === "paused" && row.pause_reason === "manual"))
   )
     return empty;
-  const entrypoints = CodeCheckedVersionManifestSchema.shape.entrypoints.safeParse(row.active_entrypoints);
-  if (!entrypoints.success) return empty;
-  const { pages } = describeCodePages(
+  const links = describeStoredCodePages(
     row.id,
-    { id: row.active_version_id, manifest: { entrypoints: entrypoints.data } },
+    { id: row.active_version_id, manifest: row.active_manifest },
     {
       codeId: row.id,
       person: codePerson(context),
       permission: "editor",
     },
   );
+  if (!links) return empty;
+  const { pages } = links;
   return { pages: pages.slice(0, CODE_OVERVIEW_MAX_PAGES).map(({ title, href }) => ({ title, href })), pageCount: pages.length };
 }
 type ManagedItem = z.infer<typeof codeOverviewContracts.managed.data>["items"][number];
