@@ -95,7 +95,7 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
       ["query", app.queries],
       ["action", app.actions],
     ] as const) {
-      for (const operation of byId(entries)) {
+      for (const operation of byId<(typeof entries)[number]>(entries)) {
         const capability = `${app.appId}.${operation.localId}`;
         const rawPath =
           operation.target && operation.localId.startsWith(`${operation.target}.`)
