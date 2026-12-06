@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 /** Additive C8 evidence; executable versions remain immutable and pending versions never replace active_version_id. */
@@ -55,8 +55,9 @@ export async function migrate(db: SQL = sql): Promise<void> {
     await tx`CREATE INDEX IF NOT EXISTS version_comments_page ON code.version_comments(version_id,created_at DESC,id DESC)`.simple();
     await tx`ALTER TABLE code.version_submissions ADD COLUMN IF NOT EXISTS locale TEXT NOT NULL DEFAULT 'en'`.simple();
     // The author's one line on what the version changes (CODE_VERSION_SUMMARY_CHARACTERS); null before it was recorded.
-    await tx`ALTER TABLE code.version_submissions ADD COLUMN IF NOT EXISTS summary TEXT
-      CONSTRAINT version_submission_summary CHECK (summary IS NULL OR char_length(summary) BETWEEN 1 AND 120)`.simple();
+    await addColumns(tx, "code.version_submissions", {
+      summary: "TEXT CONSTRAINT version_submission_summary CHECK (summary IS NULL OR char_length(summary) BETWEEN 1 AND 120)",
+    });
     await tx`CREATE TABLE IF NOT EXISTS code.review_notification_outbox (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(), version_id UUID NOT NULL REFERENCES code.version_submissions(version_id) ON DELETE CASCADE,
       kind TEXT NOT NULL CHECK(kind IN ('submitted','decided')),
