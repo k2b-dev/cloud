@@ -1,4 +1,5 @@
 import { isServiceError } from "@k2b/stdlib";
+import { normalizeCapabilityCall } from "../capabilities/calls";
 import { exactStream } from "../capabilities/stream-body";
 import type { CapabilityExecutionContext } from "../contracts/capabilities";
 import {
@@ -39,7 +40,25 @@ export async function invokeCapabilityStream(params: {
     }
     return parsed;
   };
-  const context = { ...params.context, via: capabilityVia(params.context.origin) };
+  let coordinates: ReturnType<typeof normalizeCapabilityCall>;
+  try {
+    const encoded = params.request.headers.get("x-cloud-stream-resources");
+    if (encoded && encoded.length > 24000) return failure(400, "STREAM_INVALID", "Invalid stream resources");
+    const resources = encoded ? JSON.parse(Buffer.from(encoded, "base64url").toString()) : {};
+    coordinates = normalizeCapabilityCall(params.compiled.manifest.appId, operation.manifest, {
+      input: {},
+      ...(resources.target ? { target: resources.target } : {}),
+      refs: resources.refs ?? {},
+    });
+  } catch {
+    return failure(400, "STREAM_INVALID", "Invalid stream resources");
+  }
+  const context = {
+    ...params.context,
+    target: coordinates.target ?? undefined,
+    refs: coordinates.refs,
+    via: capabilityVia(params.context.origin),
+  };
   try {
     const stream = CapabilityStreamSchema.parse(JSON.parse(Buffer.from(offer, "base64url").toString()));
     if (stream.direction !== definition.direction || stream.size > definition.maxBytes || Date.parse(stream.expiresAt) <= Date.now())

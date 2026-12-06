@@ -6,8 +6,10 @@ import { getCapability } from "../_internal/registry";
 import { capabilityCallDigest } from "../capabilities/calls";
 import { recordCapabilityExecution } from "../capabilities/executions";
 import { CapabilityStreamSizeError, exactStream } from "../capabilities/stream-body";
+import { CodeBridgeRefusal } from "../code/bridge-contract";
 import type { CapabilityStream } from "../contracts/capabilities";
 import {
+  CAPABILITY_MAX_REQUEST_BYTES,
   CAPABILITY_MAX_RESULT_BYTES,
   CAPABILITY_ORIGIN_HEADER,
   CapabilityErrorSchema,
@@ -18,6 +20,7 @@ import {
   capabilityResultSchema,
   NormalizedCapabilityCallSchema,
 } from "../contracts/capabilities";
+import { redis } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
 import { AppAccessDeniedError, appAccessDeniedBody } from "../server/middleware/app-access";
 import { hasOAuthScope } from "../server/oauth-scope";
@@ -45,11 +48,31 @@ const Grant = z.object({
   authority: z.string(),
   stream: CapabilityStreamSchema,
   requestId: z.string(),
+  resources: z.object({ target: NormalizedCapabilityCallSchema.shape.target, refs: NormalizedCapabilityCallSchema.shape.refs }).optional(),
   codeCall: NormalizedCapabilityCallSchema.optional(),
   codeExpiresAt: z.number().int().positive().optional(),
   // Authenticated redemption identity, independent of the encrypted reference's transport encoding.
   redemptionId: z.uuid().optional(),
 });
+const CodeCallSnapshot = z.object({
+  purpose: z.literal("code-stream-call-v1"),
+  redemptionId: z.uuid(),
+  call: NormalizedCapabilityCallSchema,
+});
+const codeCallKey = (redemptionId: string) => `capability-stream:code-call:v1:${redemptionId}`;
+async function openGrant(id: string) {
+  const grant = Grant.parse(await decryptSecret(id));
+  if (grant.redemptionId && !grant.codeCall) {
+    const encoded = await redis.send("GET", [codeCallKey(grant.redemptionId)]).catch(() => {
+      throw new CodeBridgeRefusal("code_file_unavailable");
+    });
+    if (typeof encoded !== "string") throw new CodeBridgeRefusal("code_file_unavailable");
+    const snapshot = CodeCallSnapshot.parse(await decryptSecret(encoded));
+    if (snapshot.redemptionId !== grant.redemptionId) throw new Error("Code stream call mismatch");
+    grant.codeCall = snapshot.call;
+  }
+  return grant;
+}
 const binding = (authority: RequestAuthority) => JSON.stringify(invocationAuthorityFromRequest(authority));
 export async function sealCapabilityStream(
   stream: CapabilityStream,
@@ -59,6 +82,8 @@ export async function sealCapabilityStream(
     capabilityId: string;
     schemaHash: string;
     authority?: RequestAuthority;
+    target?: z.infer<typeof NormalizedCapabilityCallSchema>["target"];
+    refs?: z.infer<typeof NormalizedCapabilityCallSchema>["refs"];
     /** Private Core continuation. No public request can supply this binding or call. */
     code?: { binding: string; call: z.infer<typeof NormalizedCapabilityCallSchema>; expiresAt: number };
     requestId: string;
@@ -73,11 +98,33 @@ export async function sealCapabilityStream(
     purpose: "capability-stream-v2",
     continuation: params.continuation ?? null,
     authority: params.code ? `code:${params.code.binding}` : params.authority ? binding(params.authority) : "",
-    codeCall: params.code?.call,
+    resources:
+      !params.code && (params.target || Object.keys(params.refs ?? {}).length)
+        ? { target: params.target ?? null, refs: params.refs ?? {} }
+        : undefined,
     codeExpiresAt: params.code?.expiresAt,
     ...(params.code ? { redemptionId: randomUUID() } : {}),
     stream,
   });
+  if (params.code && grant.redemptionId) {
+    if (Buffer.byteLength(JSON.stringify(params.code.call)) > CAPABILITY_MAX_REQUEST_BYTES) throw new CodeBridgeRefusal("code_input_limit");
+    // Call input can fill the JSON budget. Keep it out of the bounded FileRef,
+    // encrypted at rest until the run deadline (upload retries: at most 24h).
+    // A retry can rebind a write reservation after the original run expires.
+    const expiresAt =
+      params.kind === "actions" && stream.direction === "write"
+        ? Date.parse(stream.expiresAt)
+        : Math.min(Date.parse(stream.expiresAt), params.code.expiresAt);
+    const ttl = Math.max(1, Math.min(86_400_000, expiresAt - Date.now()));
+    const snapshot = await encryptSecret(
+      CodeCallSnapshot.parse({
+        purpose: "code-stream-call-v1",
+        redemptionId: grant.redemptionId,
+        call: params.code.call,
+      }),
+    );
+    await redis.send("SET", [codeCallKey(grant.redemptionId), snapshot, "PX", String(ttl)]);
+  }
   return CapabilityStreamSchema.parse({
     ...stream,
     expiresAt: params.code ? new Date(Math.min(Date.parse(stream.expiresAt), params.code.expiresAt)).toISOString() : stream.expiresAt,
@@ -89,7 +136,7 @@ const denied = (status = 403, code = "STREAM_DENIED") =>
 
 /** Core-only inspection; does not redeem or authorize a transfer. */
 export async function inspectCodeStream(id: string, continuation: string) {
-  const grant = Grant.parse(await decryptSecret(id));
+  const grant = await openGrant(id);
   if (
     grant.authority !== `code:${continuation}` ||
     grant.continuation !== continuation ||
@@ -109,7 +156,7 @@ export async function rebindCodeWriteStream(
   stream: CapabilityStream,
   code: NonNullable<Parameters<typeof sealCapabilityStream>[1]["code"]>,
 ) {
-  const grant = Grant.parse(await decryptSecret(stream.id));
+  const grant = await openGrant(stream.id);
   const previous = grant.continuation ? JSON.parse(grant.continuation) : null;
   const current: unknown = JSON.parse(code.binding);
   if (
@@ -153,8 +200,9 @@ export async function dispatchCapabilityStream(
   if (!id || id.length > 8192 || !["read", "write", "status", "abort"].includes(verb)) return denied(400);
   let grant: z.infer<typeof Grant>;
   try {
-    grant = Grant.parse(await decryptSecret(id));
-  } catch {
+    grant = await openGrant(id);
+  } catch (error) {
+    if (error instanceof CodeBridgeRefusal) return denied(error.errorStatus, error.code);
     return denied();
   }
   try {
@@ -271,6 +319,13 @@ export async function dispatchCapabilityStream(
       "x-cloud-stream-offer": Buffer.from(JSON.stringify(grant.stream)).toString("base64url"),
       "content-type": "application/octet-stream",
     });
+    const resources = grant.codeCall ?? grant.resources;
+    if (resources && (resources.target || Object.keys(resources.refs).length)) {
+      headers.set(
+        "x-cloud-stream-resources",
+        Buffer.from(JSON.stringify({ target: resources.target, refs: resources.refs })).toString("base64url"),
+      );
+    }
     headers.set(CAPABILITY_ORIGIN_HEADER, grant.origin);
     if (request.headers.has(LOCALE_HEADER)) headers.set(LOCALE_HEADER, request.headers.get(LOCALE_HEADER)!);
     if (request.headers.has("accept-language")) headers.set("accept-language", request.headers.get("accept-language")!);

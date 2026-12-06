@@ -59,7 +59,7 @@ import {
   dispatchCapability,
   dispatchCodeSdkCall,
 } from "../api/capabilities";
-import { dispatchCapabilityStream } from "../api/capability-streams";
+import { dispatchCapabilityStream, inspectCodeStream } from "../api/capability-streams";
 import { readCodeAiFile } from "../api/code-file-reader";
 import type { AppKey } from "../app-key";
 import { signAppProof } from "../app-proof";
@@ -75,7 +75,7 @@ import {
 } from "../contracts/capabilities";
 import type { CapabilityRegistryEntry } from "../contracts/registry";
 import { appEventFixture, installLiveOutbox } from "../events/testing";
-import { sql } from "../runtime/clients";
+import { redis, sql } from "../runtime/clients";
 import { getEffectivePermission, hasPermission } from "../server";
 import { AppAccessDeniedError } from "../server/middleware/app-access";
 import * as rateLimits from "../server/ratelimit";
@@ -93,7 +93,7 @@ import type { CodePageInvoke } from "../ssr/code-page/data";
 import { createCodeAiTools } from "./ai-tools";
 import { bridgeSkillReadQuery } from "./bridge.test-fixture";
 import { CodeDatabaseRequestSchema } from "./database-contract";
-import { CodeFileRefSchema } from "./file-ref";
+import { CodeFileRefSchema, codeFileBinding } from "./file-ref";
 import { kvRuntime } from "./kv.test-fixture";
 import { CodeRunTokenClaimsSchema, type CodeRunTokenInput, signCodeRunToken, verifyCodeRunToken } from "./run-token";
 import { RUNNER_PATHS, type RunnerCallRequest, type RunnerJsonValue } from "./runner-protocol";
@@ -2938,6 +2938,37 @@ suiteFor(
     expect(
       (await dispatchCapabilityStream(new Request("http://core.test", { headers: { "x-cloud-stream-id": file.id } }), null, "read")).status,
     ).toBe(403);
+  }, 30_000);
+  test("cached FileRefs refuse lost snapshots before any bytes move", async () => {
+    const fixture = await fileFixture();
+    const opened = await fixture.read();
+    const file = CodeFileRefSchema.parse(opened.data);
+    const source = await inspectCodeStream(file.id, codeFileBinding(aiClaims()));
+    await redis.send("DEL", [`capability-stream:code-call:v1:${source.redemptionId}`]);
+    expect(await (await fixture.write(file)).json()).toEqual({ ok: false, error: { code: "code_file_unavailable", status: 503 } });
+    await expect(aiRead(file)).rejects.toMatchObject({ code: "code_file_unavailable", errorStatus: 503 });
+    expect(fixture.sourceBytes()).toBe(0);
+    expect(fixture.targetBytes()).toBe(0);
+    expect(fixture.received()).toBeUndefined();
+  }, 30_000);
+  test("cached FileRefs redeem once and reject another Code identity with its own valid mandate", async () => {
+    const fixture = await fileFixture();
+    const opened = await fixture.read();
+    expect(await aiRead(opened.data)).toEqual(fixture.payload);
+    await expect(aiRead(opened.data)).rejects.toMatchObject({ code: "code_file_spent", status: 409 });
+    const other = await fixture.read();
+    await resetFixture({
+      entry: true,
+      policyRows: ["read", "silent_shared"],
+      permissions: [
+        { operation: "mail.attachment.content.read", target: null, file: "code.ts", line: 1 },
+        { operation: "imports.import", target: null, file: "code.ts", line: 1 },
+      ],
+    });
+    await expect(aiRead(other.data)).rejects.toMatchObject({ code: "code_file_invalid" });
+    expect(await (await fixture.write(other.data)).json()).toEqual({ ok: false, error: { code: "code_file_invalid", status: 400 } });
+    expect(fixture.targetBytes()).toBe(0);
+    expect(fixture.received()).toBeUndefined();
   }, 30_000);
   test("4g foreign account cannot obtain a Mail file, and another Code with its own valid mandate cannot redeem it", async () => {
     const fixture = await fileFixture();

@@ -5,7 +5,7 @@ section: Operations
 order: 1155
 description: Configure, scale, and stop the stateless workerd runner for Code.
 tags: [code, runner, scaling, shutdown]
-updated: 2026-11-18
+updated: 2026-12-06
 ---
 
 # Scaling runners
@@ -783,3 +783,20 @@ set. Terminal settlement retries if its snapshot cannot be frozen. Monitor
 `code_output_live_unavailable`, `code_output_replay_unavailable`, `code_output_busy` and
 `code_call_hint_unavailable`; the authorized snapshot repairs missed live
 notifications. Saved output follows the run's 30-day deletion policy.
+
+## Code FileRef call snapshots
+
+Core keeps Code stream call inputs encrypted in Valkey until the run deadline.
+Upload reservations can be retried after a run ends; their call snapshots last
+until the provider reservation expires, for at most 24 hours. FileRefs carry a
+bounded reference instead of the generating call input. This allows invoice
+XML and other valid large call inputs without exceeding the FileRef size limit. A missing or
+expired snapshot refuses the transfer with `code_file_unavailable` (503) before
+bytes move. Prepare a fresh file in a new attempt; reauthorisation is never
+skipped. Snapshot inputs cannot exceed the existing 256 KiB capability call
+budget. Previously issued inline Code references remain readable until their
+existing deadlines, including upload reservations that can live for 24 hours.
+Existing run deadlines, one-use redemption and target grants still apply.
+Deploy updated Core and resource stream providers together to preserve the
+original resource context during transfers. No new operator setting or
+migration is required.

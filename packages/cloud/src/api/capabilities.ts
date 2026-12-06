@@ -1170,6 +1170,8 @@ const runCapabilityDispatch = async (
           capabilityId: params.capabilityId,
           schemaHash: operation.schemaHash,
           authority,
+          target: call.target,
+          refs: call.refs,
           requestId,
           origin: params.origin,
           continuation: params.continuation,
@@ -1747,7 +1749,8 @@ export async function dispatchCodeSdkCall({
           source.stream.name !== file.data.name
         )
           return codeBridgeError("code_file_invalid");
-      } catch {
+      } catch (error) {
+        if (error instanceof CodeBridgeRefusal) return codeBridgeError(error.code, error.status);
         return codeBridgeError("code_file_invalid");
       }
       if (source.stream.size > operation.stream.maxBytes) return codeBridgeError("code_file_size_limit");
