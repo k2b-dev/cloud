@@ -163,7 +163,6 @@ function Screen(props: { open?: string; search?: string }) {
       // a list of conversations needs more room than a few entries
       sidebarWidth={{ min: 280, default: 320 }}
       detail={480}
-      detailEmpty={{ icon: "messages", text: "Kein Chat geöffnet" }}
       primary={props.open ? undefined : newChat}
       sidebar={
         <Nav

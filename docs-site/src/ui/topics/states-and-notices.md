@@ -8,7 +8,7 @@ What a place shows when its data is not simply there: nothing yet, nothing behin
 
 ## The states of a list
 
-Incoming goods of a workshop. Switch the state: "Empty" and "Filtered" are two different sentences with their own way out, "Loading" holds the place of the four rows that usually come, and "Failed" offers "Erneut versuchen" in the place of the rows. "Problem" is a scale that does not answer, something a person must fix, while the list stays. "Reconnecting" is a live connection that retries on its own: it says so in the status row, without a button. "Notice" is a fact about the place that is no warning, in a neutral notice.
+Incoming goods of a workshop. Switch the state: "Empty" and "Filtered" are two different sentences with their own way out, "Loading" holds the place of the four rows that usually come, and "Failed" offers "Erneut versuchen" in the place of the rows. "Problem" is a scale that does not answer, something a person must fix, while the list stays. "Reconnecting" is a live connection that retries on its own: it says so in the status row, without a button. "Notice" is a fact about the place that is no warning, in a neutral notice. "Done" is the view of what is left to check when everything is checked: a check and nothing else.
 
 <Example recipe="states" height="440" default="Rows" />
 
@@ -18,6 +18,15 @@ Every state keeps these rules:
 - **Reserve the result's shape.** Give `Loading` the expected `rows`, text `lines`, `lead`, and the same `action`, `end`, `time` and `marks` slots as the result. Reserve its group heads too. A `Table` takes `loading` and `empty` itself and keeps its head.
 - **A way out.** `Empty` names the one next deed ("Einlieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. A failed load has "Erneut versuchen" in two places: `Failed` where data never loaded, and a `Notice` beside content that stays.
 - **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Einlieferung an Tor 2.": say whether nothing exists or the filter found nothing.
+
+## Nothing selected, nothing to do
+
+Two placeholders look the same in every app, so a person knows them at once. Both stand in the middle of the whole free place, without a button.
+
+- **Nothing selected.** A detail column with nothing open shows the `click` sign in a grey circle and "Nichts ausgewählt" under it. `Workspace detail` draws it by itself: an app passes no `detailEmpty` text or icon. It passes them only where the column holds no choice of an entry, and says why at that place. `detailEmpty.hero` may still stand above it.
+- **Nothing to do.** A list of open work that is cleared, such as open cases or deliveries to check, shows `Done`: a check in a green circle and no words. Assistive technology hears "Nichts zu tun", or the sentence in `label`, such as "Alle Einlieferungen sind geprüft."
+- **No screen between.** After a deed, the view goes straight to the next entry. When the last one is done, `Done` stands there at once. There is no screen such as "Erledigt – Nächster Fall".
+- **Not for other empty lists.** A list that is empty because nothing came yet, or because of a filter, is `Empty` with its sentence and its way out.
 
 ## A main page that is empty
 
@@ -63,6 +72,12 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 Nothing to show (yet): a round sign, one sentence, the way out, and at most a second, quieter one after it.
 
 <Props of="Empty" />
+
+### Done
+
+Nothing to do: a check in a green circle in the middle of the free place, with its words for assistive technology only.
+
+<Props of="Done" />
 
 ### Loading
 

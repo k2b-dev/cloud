@@ -106,7 +106,7 @@ SolidJS library remains independent of Cloud and application domains.
 - Do not recreate generic component contracts inside an application. If no
   primitive fits, surface the gap and agree with the application author
   whether to extend `@k2b/ui` or build application-owned UI.
-- Custom UI follows the same tokens, semantics, interaction, accessibility, responsive, theme, and state principles.
+- Custom UI follows the same tokens, semantics, interaction, accessibility, responsive, theme, and state principles. Placeholders and dialogs look the same in every application: an empty detail column keeps the workspace's own "Nothing selected", cleared work shows `Done`, and a dialog sets its own spacing and type (`/en/ui/v2/states-and-notices`, `/en/ui/v2/dialogs-and-overlays`).
   Reusable presentation belongs in the library; applications retain their domain behavior. Check every screen
   against **Styling and accessibility** (`/en/docs/frontend/styling-and-accessibility`).
 - Give an application's landing page the shared overview pattern: either a sidebar-first `AppWorkspace`
