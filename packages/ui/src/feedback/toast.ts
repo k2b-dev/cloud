@@ -223,12 +223,16 @@ const railHeld = (): boolean => stackOpen() || gestureHolds.size > 0;
  * (WebKit even reports that hover late, while the person reads).
  */
 const PRESSABLE = 'button, a[href], [role="button"], input[type="submit"], input[type="button"], summary';
-/** The stack stands this far above the control it keeps clear of, and this far below the window's top at most. */
+/** The stack stands this far above the control it keeps clear of. */
 const CLEAR_PX = 8;
-const WINDOW_EDGE_PX = 16;
-const pressedControls = new WeakMap<Document, HTMLElement | null>();
+/** Weak, so a pressed control whose subtree left the page is not kept alive by the rail. */
+const pressedControls = new WeakMap<Document, WeakRef<HTMLElement> | null>();
 /** The control the next layout keeps the stack clear of: set when a toast arrives, taken by its first layout. */
-const landings = new WeakMap<Document, HTMLElement>();
+const landings = new WeakMap<Document, WeakRef<HTMLElement>>();
+/** The control the shown stack keeps clear of, for a new measure when the window changes its size. */
+const liftControls = new WeakMap<Document, WeakRef<HTMLElement>>();
+/** The window changed its size since the last layout: the lift is measured again. */
+const resizedDocuments = new WeakSet<Document>();
 /** Where the pointer was last seen in each document, and how often it has moved to a new place there. */
 const pointerPlaces = new WeakMap<Document, { x: number; y: number; moves: number }>();
 const pointerMoves = (doc: Document): number => pointerPlaces.get(doc)?.moves ?? 0;
@@ -342,7 +346,8 @@ const wireDocument = (doc: Document): void => {
   };
   const press = (target: EventTarget | null) => {
     if (!(target instanceof Element) || target.closest(`[${CONTAINER_ATTRIBUTE}]`)) return;
-    pressedControls.set(doc, target.closest<HTMLElement>(PRESSABLE));
+    const control = target.closest<HTMLElement>(PRESSABLE);
+    pressedControls.set(doc, control ? new WeakRef(control) : null);
   };
   doc.addEventListener("pointermove", track, true);
   doc.addEventListener(
@@ -362,7 +367,10 @@ const wireDocument = (doc: Document): void => {
   );
   const view = doc.defaultView;
   const relayout = () => scheduleLayout(doc);
-  view?.addEventListener("resize", relayout);
+  view?.addEventListener("resize", () => {
+    resizedDocuments.add(doc);
+    relayout();
+  });
   if (typeof view?.matchMedia === "function") view.matchMedia(NARROW_RAIL_QUERY).addEventListener?.("change", relayout);
   new MutationObserver(relayout).observe(doc.documentElement, {
     attributes: true,
@@ -620,35 +628,48 @@ const layoutRail = (rail: HTMLElement): void => {
 };
 
 /**
- * How far a stack that covers `covered` px must rise to stand 8 px above `control`: 0 where the control does not reach
- * into the stack's place at rest, or where the lifted stack would not stand whole in the window.
+ * How far the stack must rise to stand 8 px above `control`: 0 where the control is gone or does not reach into the
+ * stack's place at rest. `rest` is the stack's bottom at rest, in the window.
  */
-const clearance = (control: HTMLElement, rail: { box: DOMRect; style: CSSStyleDeclaration; covered: number }, lift: number): number => {
-  if (!control.isConnected) return 0;
+const clearance = (
+  control: HTMLElement | undefined,
+  stack: { box: DOMRect; style: CSSStyleDeclaration; covered: number },
+  rest: number,
+): number => {
+  if (!control?.isConnected) return 0;
   const box = control.getBoundingClientRect();
   if (box.width === 0 && box.height === 0) return 0;
-  const bottom = rail.box.bottom + lift - (Number.parseFloat(rail.style.paddingBottom) || 0);
-  const left = rail.box.left + (Number.parseFloat(rail.style.paddingLeft) || 0);
-  const right = rail.box.right - (Number.parseFloat(rail.style.paddingRight) || 0);
-  const reaches = box.right > left && box.left < right && box.top - CLEAR_PX < bottom && box.bottom + CLEAR_PX > bottom - rail.covered;
-  if (!reaches) return 0;
-  const lifted = box.top - CLEAR_PX;
-  return lifted - rail.covered >= WINDOW_EDGE_PX ? Math.ceil(bottom - lifted) : 0;
+  const left = stack.box.left + (Number.parseFloat(stack.style.paddingLeft) || 0);
+  const right = stack.box.right - (Number.parseFloat(stack.style.paddingRight) || 0);
+  const reaches = box.right > left && box.left < right && box.top - CLEAR_PX < rest && box.bottom + CLEAR_PX > rest - stack.covered;
+  return reaches ? Math.ceil(rest - (box.top - CLEAR_PX)) : 0;
 };
 
 /**
  * Lifts the stack clear of the control pressed before a toast arrived (`--k2b-toast-lift`, a translate of the rail),
  * at the bottom edge of a wide screen only; a phone keeps its places. The lift is decided when a toast arrives and kept
- * while the stack shows, so nothing moves under the person reading it; an empty rail drops it. The first toast lands in
- * its place at once; a stack already shown glides there in `--k2b-motion-stack`, as it makes room.
+ * while the stack shows, so nothing moves under the person reading it; a new window size measures it again, and an
+ * empty rail drops it. Every layout checks that the lifted rail stands whole below the window's top, also after the
+ * window shrank or a toast grew; where it would not, the stack stays at rest. The first toast lands in its place at
+ * once; a stack already shown glides there in `--k2b-motion-stack`, as it makes room.
  */
 const liftRail = (rail: HTMLElement, stack: { box: DOMRect; style: CSSStyleDeclaration; top: boolean; covered: number }): void => {
   const doc = rail.ownerDocument;
-  const control = landings.get(doc);
+  const landing = landings.get(doc);
   landings.delete(doc);
+  const resized = resizedDocuments.delete(doc);
   const was = Number.parseFloat(rail.style.getPropertyValue("--k2b-toast-lift")) || 0;
   const narrow = doc.defaultView?.matchMedia?.(NARROW_RAIL_QUERY).matches ?? false;
-  const lift = stack.top || narrow || stack.covered === 0 ? 0 : control ? clearance(control, stack, was) : was;
+  if (landing) liftControls.set(doc, landing);
+  const held = liftControls.get(doc);
+  const rest = stack.box.bottom + was - (Number.parseFloat(stack.style.paddingBottom) || 0);
+  let lift = was;
+  if (stack.top || narrow || stack.covered === 0) {
+    lift = 0;
+    if (stack.covered === 0) liftControls.delete(doc);
+  } else if (landing || (resized && held)) lift = clearance(held?.deref(), stack, rest);
+  // the lifted rail, its padding included, stands whole in the window; else the stack stays at rest
+  if (lift > 0 && rest - lift - stack.covered < (Number.parseFloat(stack.style.paddingTop) || 0)) lift = 0;
   if (lift === was) return;
   const shown = (Number.parseFloat(rail.style.height) || 0) > 0;
   if (!shown) rail.style.transition = "none";
@@ -1184,7 +1205,7 @@ const showToast = (description: string, options?: ToastOptions): ToastHandle => 
   };
   liveToasts.add(live);
   const pressed = pressedControls.get(doc);
-  if (pressed) landings.set(doc, pressed);
+  if (pressed?.deref()) landings.set(doc, pressed);
   promoteToTopLayer(initialContainer).appendChild(item.slot);
   item.open();
   say();

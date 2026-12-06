@@ -184,6 +184,50 @@ test("a toast lands clear of the control just pressed, and one under the resting
   }
 }, 30_000);
 
+test("a lifted stack stays whole in the window when the window shrinks: it falls back to its place at rest", async () => {
+  const page = await open();
+  try {
+    await page.evaluate(() => {
+      const save = document.createElement("button");
+      save.id = "save";
+      save.textContent = "Save";
+      save.style.cssText = "position:fixed;right:30px;bottom:260px;width:96px;height:32px";
+      save.addEventListener("click", () =>
+        // long enough that the toast (its message at most 15rem high) reaches the button: the stack lifts by about 280 px
+        (window as unknown as ToastWindow).toast.error(
+          "The server did not answer in time. Your changes are still here; try again in a moment. ".repeat(8),
+          { title: "Not saved", duration: 0, action: { label: "Try again", onClick: () => {} } },
+        ),
+      );
+      document.body.append(save);
+    });
+    await settled(page);
+    const save = (await page.locator("#save").boundingBox())!;
+    await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2);
+    await arrived(page);
+    await settled(page);
+    const lifted = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(lifted.y + lifted.height + 8).toBeLessThanOrEqual(save.y + 0.5);
+    expect(lifted.y + lifted.height).toBeLessThan(900 - 16 - 200);
+    await page.setViewportSize({ width: 1440, height: 481 });
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLElement>("[data-k2b-toast-container]")?.style.getPropertyValue("--k2b-toast-lift"),
+    );
+    await settled(page);
+    const boxes = await page.evaluate(() =>
+      [".k2b-toast", ".k2b-toast__title", ".k2b-toast__close"].map(
+        (selector) => document.querySelector(selector)!.getBoundingClientRect().top,
+      ),
+    );
+    for (const top of boxes) expect(top).toBeGreaterThanOrEqual(0);
+    // at rest: 16 px above the window's bottom
+    const rest = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(Math.round(rest.y + rest.height)).toBe(481 - 16);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
 test("Alt+T focuses the stack, Tab reaches each round close button by name, and Escape returns focus", async () => {
   const page = await open();
   try {

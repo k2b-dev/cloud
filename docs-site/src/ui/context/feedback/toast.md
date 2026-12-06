@@ -320,8 +320,9 @@ person can press it again. When that control reaches into the stack's place
 at the bottom edge, the stack rises to 8 px above it. The lift is decided when
 a toast arrives and kept while toasts show, so nothing moves under the person
 reading; the first toast lands there at once, and a later one moves the stack
-with its other moves. Where the lifted stack would not fit below the window's
-top, it stays at rest. A press inside the rail, such as its Retry, keeps the
+with its other moves. A new window size measures the lift again. Where the
+lifted stack would not stand whole below the window's top, also after the
+window shrank or a toast grew, it stays at rest. A press inside the rail, such as its Retry, keeps the
 lift. On a phone the stack keeps its place. The app sets nothing for this.
 
 A host with a fixed header at the top sets `--k2b-toast-offset-top` to the
