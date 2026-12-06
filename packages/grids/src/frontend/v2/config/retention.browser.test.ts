@@ -25,7 +25,7 @@ async function fixture(tab: Page, readOnly = false) {
   const { engine } = await werkstattEngine();
   const view = await rulesProps(engine, PATH);
   if (!view) throw new Error("Missing table fixture");
-  let state: TableRetention = view.retention;
+  let state: TableRetention = { ...view.retention, editable: !readOnly };
   let refusal = 0;
   let loseAnswer = false;
   const writes: unknown[] = [];
@@ -59,6 +59,7 @@ async function fixture(tab: Page, readOnly = false) {
     state: () => state,
     refuse: (status: number) => {
       refusal = status;
+      if (status === 403) state = { ...state, editable: false };
     },
     loseAnswer: () => {
       loseAnswer = true;
@@ -119,7 +120,7 @@ test("a lost committed answer requires a stored-policy read before another save"
   }
 }, 60_000);
 
-for (const status of [403, 409])
+for (const status of [400, 403, 404, 409, 503])
   test(`a clear ${status} refusal resets the attempted period and explains recovery`, async () => {
     let own: Awaited<ReturnType<typeof fixture>>;
     const failed = await openV2(wide, PATH, async (tab) => {
@@ -133,7 +134,14 @@ for (const status of [403, 409])
       const section = failed.tab.getByRole("region", { name: "Aufbewahren", exact: true });
       await section
         .getByRole("alert")
-        .filter({ hasText: status === 409 ? "Die Frist hat sich inzwischen geändert. Wähle „Frist neu laden“" : "Aufbewahrung ändern" })
+        .filter({
+          hasText:
+            status === 409
+              ? "Die Frist oder Tabelle hat sich inzwischen geändert. Wähle „Frist neu laden“"
+              : status === 403
+                ? "Aufbewahrung ändern"
+                : "Die Frist wurde nicht geändert.",
+        })
         .waitFor();
       const select = section.getByRole("combobox", { name: "Papierkorb", exact: true });
       expect(await select.textContent()).toContain("90 Tage");
@@ -141,6 +149,13 @@ for (const status of [403, 409])
       await failed.tab.getByRole("button", { name: "Frist neu laden" }).click();
       await section.getByRole("alert").waitFor({ state: "detached" });
       expect(await select.textContent()).toContain("90 Tage");
+      expect(await select.isDisabled()).toBe(status === 403);
+      if (status === 403) {
+        await section.getByText("Aufbewahrung ändern braucht Verwalten-Rechte auf der Base.", { exact: true }).waitFor();
+        await select.click({ force: true });
+        expect(await failed.tab.getByRole("option").count()).toBe(0);
+        expect(own!.writes).toHaveLength(2);
+      }
     } finally {
       await failed.context.close();
     }

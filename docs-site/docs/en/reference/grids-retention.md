@@ -40,15 +40,17 @@ directs you back to the table and explains that configuration needs a computer.
 Audit history and finalised records remain preserved; this section sets no
 period for them.
 
-After a permission or revision refusal, the selector returns to the last
-confirmed period. Choose **Reload period** before trying again. An unconfirmed
-save keeps the attempted choice visible until you reload the stored period.
+After a definite refusal (400, 403, 404, 409 or 503), no period was changed and
+the selector returns to the last confirmed period. Choose **Reload period**
+before trying again. Reload also checks your current access: without Manage,
+the selector stays read-only. An unconfirmed save keeps the attempted choice
+visible until you reload the stored period.
 
 The additive HTTP routes under `/api/grids/v2/bases/:id/retention` are:
 
 | Route | Permission | Result |
 | --- | --- | --- |
-| `GET /tables/:table/policy` | Read | `{ tableId, schemaVersion, policy }`; `policy` is null before the first policy |
+| `GET /tables/:table/policy` | Read | `{ tableId, schemaVersion, policy, editable }`; `policy` is null before the first policy, `editable` reports the caller's current Manage permission |
 | `PUT /tables/:table/policy` | Base Manage | The saved policy, or null when an absent policy is left cleared |
 
 PUT accepts `{ tableId, revision, minimumDays }`. Read the current UUID and
@@ -60,7 +62,9 @@ or identity verification 503. Retention routes return 404 for a base in trash.
 The screen offers common periods and preserves any other existing period;
 the API accepts the entire day range.
 The read result is a display snapshot and may become stale; writes recheck
-the current table identity and policy revision.
+the current table identity, policy revision and Manage permission. A read
+during a restore or schema change can briefly return 503 or 404; choose
+**Reload period** to read it again.
 
 A table has one minimum period of 1–36,500 days. There is no default. An
 absent policy or `minimumDays: null` means destruction must stay blocked.
