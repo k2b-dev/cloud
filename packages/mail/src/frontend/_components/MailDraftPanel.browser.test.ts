@@ -305,8 +305,22 @@ for (const width of [1440, 390])
               foot.querySelector(".mail-compose-window-status")!.getBoundingClientRect().left -
               Math.max(...tools.map((button) => button.getBoundingClientRect().right)),
             sideways: document.documentElement.scrollWidth - window.innerWidth,
+            // a long recipient ends in "…" inside its row, its × still there
+            chipsInside: [...composer.querySelectorAll(".mail-recipient-pill-shell")].every((chip) => {
+              const remove = chip.querySelector(".mail-recipient-remove")!.getBoundingClientRect();
+              const row = chip.closest(".mail-recipient-control")!.getBoundingClientRect();
+              return remove.width > 0 && remove.right <= row.right + 0.5;
+            }),
+            // who suggested it stays on one line
+            suggestedByLines: (() => {
+              const range = document.createRange();
+              range.selectNodeContents(composer.querySelector("[data-mail-reply-suggestion] strong")!.firstChild!);
+              return new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size;
+            })(),
           };
         });
+        expect(framed.chipsInside).toBe(true);
+        expect(framed.suggestedByLines).toBe(1);
         expect(framed.labels).toEqual(["From", "To", "Cc", "Bcc", "Subject"]);
         // the five labels, the text and the attachment on the 16 px edge
         expect(framed.left).toHaveLength(7);

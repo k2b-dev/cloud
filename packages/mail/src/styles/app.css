@@ -2851,6 +2851,15 @@
   max-width: none;
   font: inherit;
 }
+/* A long recipient ends in "…" inside its row and keeps its ×; it never runs past the row's edge. */
+.k2b-ui .mail-compose-frame .mail-compose-frame-recipients .mail-recipient-pill-shell {
+  max-width: 100%;
+}
+/* Who suggested the draft stays on one line; only the hint after it gives way. */
+.k2b-ui .mail-compose-frame .mail-reply-box-suggestion > :is(i, strong) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .k2b-ui .mail-compose-frame .mail-compose-frame-recipients .mail-recipient-control:not(:hover, :focus-within, [data-invalid="true"]),
 .k2b-ui .mail-compose-frame .mail-compose-frame-subject .k2b-input-shell:not(:hover, :focus-within) {
   --k2b-edge-color: transparent;
