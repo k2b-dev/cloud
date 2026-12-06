@@ -1071,8 +1071,12 @@ suiteFor(
             apps: 3,
           }),
         );
-        // Observe wall-clock capacity without turning shared-runner speed into a correctness assertion.
-        // The fake-clock transport phase pins all 50 admissions and the exact batch call count.
+        // Healthy batches must remain complete with the real deadlines; legacy capacity is diagnostic.
+        // Keep elapsed times diagnostic and exact transport behavior pinned by the fake-clock phase.
+        if (batch) {
+          expect(loaded.items).toHaveLength(50);
+          expect(loaded.partial).toBe(false);
+        }
         expect(calls.get("overview-healthy-latency") ?? 0).toBeLessThanOrEqual(expectedCalls);
         ownerDelayMs = 0;
         // Measure last: aborted samples may finish receiver audit work after their response.
@@ -1092,6 +1096,7 @@ suiteFor(
           expect(page.items).toHaveLength(50);
           expect(calls.get(requestId)).toBe(expectedCalls);
         }
+        if (batch) expect(samples.length).toBeGreaterThan(0);
         samples.sort((a, b) => a - b);
         console.info(
           "overview VM complete root issuance, receiver verification and HTTP fixture",
