@@ -1317,6 +1317,9 @@ describe("Mail on the v2", () => {
       const send = composer.locator('[data-k2-part="Button"][data-variant="primary"]');
       const first = api.nextSend();
       await send.click();
+      // The failure's toast slides in where the pointer rests on Send; a resting pointer would fan the stack out late
+      // (WebKit's delayed hover) and start the close button's fade while the page settles. A person moves on.
+      await page.mouse.move(0, 0);
       await first;
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"][data-send-failed]').waitFor();
       // The reason is said, and the text waits in the same frame for the next try.

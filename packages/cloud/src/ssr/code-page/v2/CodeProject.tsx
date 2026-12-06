@@ -1,7 +1,7 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Menu, type MenuEntry, type MenuItem, useToast } from "@k2b/ui/v2";
+import { type Action, Button, Menu, type MenuEntry, type MenuItem, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { z } from "zod";
 import { openPanel } from "../../../browser/panel";
@@ -258,6 +258,27 @@ const PLATFORM_TAB_IDS: readonly CodePageTab[] = ["overview", "runs", "routes", 
  * An app's tabs as the page accepts them: each `id` a short slug that names no platform tab and no other app tab, each
  * `href` a path on this Cloud (`/…`, never `//host` or a scheme). Anything else is the app's mistake and fails loudly.
  */
+/**
+ * How the host's `Pane` around `CodeProject` stands: its way `back` and whether it is a `detail`. A run opened by its
+ * address (`?tab=runs&run=<id>`) is, on the phone, a page of its own (mockup code-ueberall v4): its way back leads to
+ * the runs with the same filters, and the shell shows it in its bar. Otherwise the pane keeps the host's own way back,
+ * such as "‹ Code".
+ */
+export const codeProjectPane = (data: CodePageData, back: Action, locale: string): { back: Action; detail?: true } => {
+  if (data.tab !== "runs" || data.state.kind !== "ready" || !data.state.runSelected) return { back };
+  return {
+    detail: true,
+    back: {
+      label: codeProjectMessages.resolve([locale]).t.backToRuns,
+      href: withQuery(data.href, {
+        tab: "runs",
+        filter: data.state.runFilter === "failed" ? "failed" : undefined,
+        automation: data.state.runAutomation,
+      }),
+    },
+  };
+};
+
 export const checkedTabs = (tabs: readonly CodeProjectTab[] | undefined): readonly CodeProjectTab[] => {
   const seen = new Set<string>();
   for (const tab of tabs ?? []) {
@@ -520,7 +541,7 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
     return { count: known.count + fresh.length, latest: { id: newest.id, createdAt: newest.createdAt } };
   };
   // "heute 8:00", "gestern 8:00", "02.12. 8:00": as the mockup writes the newest failure.
-  const when = (iso: string) => dayTime(iso, props.data.dates.now, props.text);
+  const when = (iso: string) => dayTime(iso, props.data.dates, props.text);
   return (
     <dl class="cp-facts">
       <div>

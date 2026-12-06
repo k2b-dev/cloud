@@ -145,7 +145,11 @@ const PLACES = "k2-virtual";
  * 50 entries.
  */
 const KEPT_PLACES = 50;
-type Place = { offset: number; count: number };
+/**
+ * A place: the offset, how many rows the list held, and the row at its top by key with how far into it (`at`). The
+ * offset alone lands elsewhere once rows above come back with other heights than their estimates; the row does not.
+ */
+type Place = { offset: number; count: number; row?: string | number; at?: number };
 const isPlace = (value: unknown): value is Place =>
   typeof value === "object" &&
   value !== null &&
@@ -159,7 +163,10 @@ const isPlace = (value: unknown): value is Place =>
   value.count >= 0;
 const placeOf = (key: string): Place | undefined => {
   const stored: unknown = JSON.parse(sessionStorage.getItem(`${PLACES}:${key}`) ?? "null");
-  return isPlace(stored) ? { offset: stored.offset, count: stored.count } : undefined;
+  if (!isPlace(stored)) return undefined;
+  const { row, at } = stored;
+  const anchored = (typeof row === "string" || typeof row === "number") && typeof at === "number" && Number.isFinite(at);
+  return anchored ? { offset: stored.offset, count: stored.count, row, at } : { offset: stored.offset, count: stored.count };
 };
 const keepPlace = (key: string, place: Place) => {
   sessionStorage.setItem(`${PLACES}:${key}`, JSON.stringify(place));
@@ -210,7 +217,7 @@ export const useVirtualRows = (options: {
     return active ? (options.key ? positions().get(active.key) : active.index) : undefined;
   });
   const [snapshot, setSnapshot] = createSignal<VirtualItem[]>([]);
-  const [restore, setRestore] = createSignal<{ offset: number; count: number }>();
+  const [restore, setRestore] = createSignal<Place>();
   const enabled = () => options.enabled?.() !== false;
   /** Where each item starts in the list, by the very heights the engine lays it out with. */
   const starts = createMemo(() => {
@@ -434,8 +441,12 @@ export const useVirtualRows = (options: {
     const root = options.root();
     if (!scroller || !root || root.getClientRects().length === 0) return;
     setView({ top: Math.max(0, scroller.scrollTop - origin), height: scroller.clientHeight });
-    saved = { offset: scroller.scrollTop, count: options.count() };
     hold();
+    const top = held[0];
+    saved =
+      top && (typeof top.key === "string" || typeof top.key === "number")
+        ? { offset: scroller.scrollTop, count: options.count(), row: top.key, at: scroller.scrollTop - origin - top.start }
+        : { offset: scroller.scrollTop, count: options.count() };
     sync();
   };
   const schedule = () => {
@@ -735,7 +746,11 @@ export const useVirtualRows = (options: {
     const now = origin + total();
     const still = end !== undefined && Math.abs(now - end) < 0.5 ? calm + 1 : 0;
     const further = still < 2 && left > 0;
-    const offset = further ? Math.max(0, Math.min(place.offset, now - view().height)) : Math.min(place.offset, now);
+    // the row the place stood at, where it stands by the heights known now; else the stored offset
+    const { row, at } = place;
+    const index = row === undefined ? undefined : positions().get(row);
+    const target = index === undefined || at === undefined ? place.offset : origin + starts()[index]! + at;
+    const offset = further ? Math.max(0, Math.min(target, now - view().height)) : Math.max(0, Math.min(target, now));
     if (!further) {
       settling = undefined;
       setRestore(undefined);

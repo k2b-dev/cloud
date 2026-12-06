@@ -84,6 +84,7 @@ export const loadCodeRunCalls = async (
         : {}),
       state: call.state,
       summary: summarizeCallResult(call.result, locale),
+      startedAt: call.startedAt,
     });
     next = page.data.data.contents.nextCursor;
   }

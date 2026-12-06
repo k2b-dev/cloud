@@ -243,6 +243,38 @@ describe("the mailbox's automations on v2", () => {
     );
 
   test(
+    "390: a run opened by its address is its own screen, and its one way back returns to the runs with their filter",
+    async () => {
+      const { context, tab, errors } = await open("/app/mail/Mb4kd2/code?tab=runs&filter=failed&run=today", 390);
+      try {
+        const pane = tab.locator(".cp");
+        await pane.getByRole("heading", { level: 2, name: "Offene Angebote prüfen" }).waitFor();
+        await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
+        await shoot(tab, "code-run-390");
+        // one way back, to the runs, not to the mailbox (code-ueberall v4 after a tap on a row)
+        const back = tab.locator('[data-k2-part="Back"]');
+        expect(await back.count()).toBe(1);
+        expect((await back.textContent())?.trim()).toBe("Läufe");
+        const way = back.getByRole("link", { name: "Läufe" });
+        expect(await way.getAttribute("href")).toBe("/app/mail/Mb4kd2/code?tab=runs&filter=failed");
+        expect(await overflow(tab)).toBe(0);
+        expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+        await way.click();
+        await tab.waitForURL((url) => url.searchParams.get("filter") === "failed" && !url.searchParams.has("run"));
+        await tab.waitForSelector('body[data-ready="true"]');
+        await pane.locator(".cp-rr").first().waitFor();
+        await pane.locator(".cp-rdet").waitFor({ state: "hidden" });
+        // back on the list, the pane leads to the mailbox again
+        expect(await tab.locator('[data-k2-part="Back"]').getByRole("link").getAttribute("href")).toBe("/app/mail/Mb4kd2");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    },
+    PAGE_MS,
+  );
+
+  test(
     "the sidebar marks Automationen under the mailbox's folders",
     async () => {
       const { context, tab } = await open("/app/mail/Mb4kd2/code?history=1", 1440);

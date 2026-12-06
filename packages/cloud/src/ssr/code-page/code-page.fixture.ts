@@ -432,6 +432,7 @@ const detail = (run: CodePageRun, extra: Partial<NonNullable<CodePageReady["run"
             refusal: null,
             state: "succeeded",
             summary: null,
+            startedAt: new Date(Date.parse(run.startedAt ?? run.createdAt) + 110).toISOString(),
           },
           {
             ordinal: 2,
@@ -442,6 +443,7 @@ const detail = (run: CodePageRun, extra: Partial<NonNullable<CodePageReady["run"
             refusal: "target_refused",
             state: "failed",
             summary: null,
+            startedAt: new Date(Date.parse(run.startedAt ?? run.createdAt) + 1320).toISOString(),
           },
         ]
       : [],

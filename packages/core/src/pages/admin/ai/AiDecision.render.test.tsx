@@ -34,6 +34,8 @@ test("the decision class renders on the server in both admin locales", () => {
               slot: parseAiAreaQuery({ sec: "classes" }).slot ?? null,
               assignment: null,
               detailFailed: false,
+              classUsage: [],
+              unit: "EUR",
             },
             appNames: {},
           });

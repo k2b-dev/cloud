@@ -7,7 +7,6 @@ packages/core/src/pages/admin/admin-v2.browser-fixture.ts
 packages/core/src/pages/admin/apps/AdminApps.browser-fixture.ts
 packages/core/src/pages/admin/maintenance/Maintenance.browser-fixture.ts
 packages/core/src/pages/admin/places-and-maps/PlacesAndMaps.browser-fixture.ts
-packages/core/src/pages/admin/storage/StorageArea.browser-fixture.ts
 packages/core/src/pages/app-approval/approval-dialogs.browser.test.ts
 packages/core/src/pages/auth/password-forms.browser.test.ts
 packages/core/src/pages/me/profile-picture.browser.test.ts

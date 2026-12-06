@@ -182,6 +182,7 @@ const CallSchema = z.object({
   state: z.enum(["running", "succeeded", "failed", "uncertain"]),
   /** How the bridge classified a refusal while it still knew the target's status. */
   refusalKind: z.enum(CODE_BRIDGE_REFUSAL_KINDS).nullable().optional(),
+  startedAt: z.string(),
 });
 export const RunReadSchema = z.object({
   run: RunSchema,
@@ -334,6 +335,8 @@ export type CodePageCall = {
   state: "running" | "succeeded" | "failed" | "uncertain";
   /** A short readable summary of the result or error, never the full payload. */
   summary: string | null;
+  /** When the call began; the run's detail writes it as the distance from the run's start ("+0,11 s"). */
+  startedAt: string;
 };
 export type CodePageRunDetail = {
   consoleOutput?: CodeOutputWindow | null;
@@ -513,6 +516,8 @@ export type CodePageReady = {
   /** Which secret each internet address of the running version receives. */
   secretOrigins?: Record<string, string[]>;
   runFilter?: CodeRunFilter;
+  /** v2's runs tab lists only this automation's runs (`?automation=` with its entrypoint). */
+  runAutomation?: string;
   /** The page was opened on one run or one version; a phone then shows it instead of the list. */
   runSelected?: boolean;
   versionSelected?: boolean;

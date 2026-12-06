@@ -738,20 +738,39 @@ describe("Tabelle", () => {
       tab.on("request", (request) => {
         if (request.method() === "POST" && request.url().endsWith("/query")) asked.push(request.postDataJSON());
       });
-      const comesBack = async () => {
-        await tab.waitForFunction(
-          () => document.querySelector("[data-virtual-index='200']") !== null || document.querySelector(".k2-scroll")!.scrollTop > 0,
+      const comesBack = async (navigate: () => Promise<unknown>) => {
+        // Module top-level await does not hold document load: the fixture can still be reading its view then.
+        // Hold that response until the restoration predicate has seen the new document without its table.
+        const render = Promise.withResolvers<void>();
+        await tab.route(
+          "**/__grids-view**",
+          async (route) => {
+            await render.promise;
+            await route.fallback();
+          },
+          { times: 1 },
         );
-        await settled(tab);
-        // after the server's first page, the other 114 rows in one request after its last row
-        expect(asked).toHaveLength(1);
-        expect(asked[0]).toMatchObject({ limit: 114, after: { groupField: "state", group: "final" } });
-        expect(await place(tab)).toEqual(there);
-        expect(await tab.getByRole("button", { name: / weitere$/ }).count()).toBe(0);
-        expect(await held(tab)).toBe(216);
+        const restored = (offset: number) => document.querySelector(".gv-tbl")?.closest<HTMLElement>(".k2-scroll")?.scrollTop === offset;
+        try {
+          const reading = tab.waitForRequest("**/__grids-view**");
+          await navigate();
+          await reading;
+          expect(await table(tab).count()).toBe(0);
+          expect(await tab.evaluate(restored, there.offset)).toBe(false);
+          render.resolve();
+          await tab.waitForFunction(restored, there.offset);
+          await settled(tab);
+          // after the server's first page, the other 114 rows in one request after its last row
+          expect(asked).toHaveLength(1);
+          expect(asked[0]).toMatchObject({ limit: 114, after: { groupField: "state", group: "final" } });
+          expect(await place(tab)).toEqual(there);
+          expect(await tab.getByRole("button", { name: / weitere$/ }).count()).toBe(0);
+          expect(await held(tab)).toBe(216);
+        } finally {
+          render.resolve();
+        }
       };
-      await tab.reload();
-      await comesBack();
+      await comesBack(() => tab.reload());
       // Back from a record: as after the reload
       await table(tab).evaluate((element) => {
         element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 150 * 44;
@@ -763,8 +782,7 @@ describe("Tabelle", () => {
       // the record's page stands, its scripts loaded, before Back leaves it
       await tab.waitForLoadState("networkidle");
       await settled(tab);
-      await tab.goBack();
-      await comesBack();
+      await comesBack(() => tab.goBack());
       expect(errors).toEqual([]);
     } finally {
       await context.close();

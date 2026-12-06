@@ -801,7 +801,17 @@ describe("Code page helpers", () => {
               inputChunked: false,
               content: null,
               calls: kind
-                ? [{ ordinal: cursor + 1, kind, capability: "mail.conversation.list", call: null, result: null, state: "succeeded" }]
+                ? [
+                    {
+                      ordinal: cursor + 1,
+                      kind,
+                      capability: "mail.conversation.list",
+                      call: null,
+                      result: null,
+                      state: "succeeded",
+                      startedAt: "2026-11-01T08:30:01.000Z",
+                    },
+                  ]
                 : [],
               nextCursor: cursor + 1 < calls.length ? cursor + 1 : null,
             },
@@ -902,6 +912,7 @@ describe("Code page loader", () => {
     call: null,
     result: { ok: false, error: { code: "code_policy_never" } },
     state: "failed",
+    startedAt: "2026-11-01T08:30:01.000Z",
   };
   const core =
     (permission: "editor" | "reader", run: typeof failedRun, firstCall = policyCall, checkedManifest: unknown = manifest) =>
@@ -986,6 +997,9 @@ describe("Code page loader", () => {
       words?: (versionId: string) => unknown;
       apps?: Record<string, unknown>;
       spaces?: CatalogApp;
+      /** The runs Core lists instead of the one run, and the page's design. */
+      runs?: (typeof failedRun)[];
+      ui?: "v2";
       /** Core refuses these capabilities. */
       refused?: string[];
       /** Core's answer by capability, over the default; null fails that read. */
@@ -996,6 +1010,7 @@ describe("Code page loader", () => {
   ) => {
     const appCalls: string[] = [];
     const coreCalls: string[] = [];
+    const listInputs: unknown[] = [];
     const invoke = spyOn(capabilityServer, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema) => {
       if (invocation.appId !== "core") {
         const key = `${invocation.appId}.${invocation.capabilityId}`;
@@ -1008,6 +1023,7 @@ describe("Code page loader", () => {
       if (overrides.refused?.includes(invocation.capabilityId))
         return { ok: false, error: { code: "CAPABILITY_UNAVAILABLE", message: "Core refused", status: 503 } };
       const input = invocation.input as { content?: unknown; cursor?: number; versionId?: string };
+      if (invocation.capabilityId === "code.run.list") listInputs.push(invocation.input);
       const answer = overrides.core?.[invocation.capabilityId];
       if (answer === null) return { ok: false, error: { code: "CORE_UNAVAILABLE", message: "Core did not answer", status: 503 } };
       const data =
@@ -1015,7 +1031,9 @@ describe("Code page loader", () => {
           ? answer
           : invocation.capabilityId === "code.version.words" && overrides.words
             ? overrides.words(input.versionId ?? V4)
-            : core(permission, run, firstCall, checkedManifest)(invocation.capabilityId, input);
+            : invocation.capabilityId === "code.run.list" && overrides.runs
+              ? { items: overrides.runs, nextCursor: null }
+              : core(permission, run, firstCall, checkedManifest)(invocation.capabilityId, input);
       return {
         ok: true,
         data: capabilityResultSchema(schema).parse({
@@ -1060,8 +1078,9 @@ describe("Code page loader", () => {
         owner: { ref: { type: "mail.mailbox", id: "Mb4kd2" }, title: "info@moebel-beispiel.de" },
         href: "/app/mail/Mb4kd2/code",
         canManageOwner: permission === "editor",
+        ...(overrides.ui ? { ui: overrides.ui } : {}),
       });
-      return { data, appCalls, coreCalls, fetches: fetched.mock.calls.length };
+      return { data, appCalls, coreCalls, listInputs, fetches: fetched.mock.calls.length };
     } finally {
       invoke.mockRestore();
       catalog.mockRestore();
@@ -1439,6 +1458,32 @@ describe("Code page loader", () => {
     // A task's page needs its space too, so it is listed by ID only.
     expect(data.state.targets?.find((row) => row.target.ref.type === "spaces.task")?.target).toMatchObject({ href: null, title: null });
     expect(JSON.stringify(data)).not.toContain('"missing"');
+  });
+
+  test("v2's runs tab lists a page of 50 without a sentence per run, by automation, and opens the first run it lists", async () => {
+    const other = {
+      ...failedRun,
+      id: "00000000-0000-4000-8000-0000000000b2",
+      entrypoint: "anderes",
+      state: "succeeded",
+      outcome: "succeeded",
+    };
+    const later = { ...other, createdAt: "2026-11-01T09:00:00.000Z" };
+    const runs = [later, failedRun];
+    const words = (calls: string[]) => calls.filter((id) => id === "code.run.words").length;
+    const v1 = await load("editor", "?tab=runs", failedRun, policyCall, manifest, undefined, ["user"], { runs });
+    expect(v1.listInputs).toEqual([expect.objectContaining({ limit: 30 })]);
+    expect(words(v1.coreCalls)).toBe(2);
+    const v2 = await load("editor", "?tab=runs&automation=lieferungenEintragen", failedRun, policyCall, manifest, undefined, ["user"], {
+      runs,
+      ui: "v2",
+    });
+    expect(v2.listInputs).toEqual([expect.objectContaining({ limit: 50 })]);
+    // Only the chosen run reads its sentence: the page costs the same for 1 or 50 listed runs.
+    expect(words(v2.coreCalls)).toBe(1);
+    if (v2.data.state.kind !== "ready") throw new Error(`Expected a ready page, got ${v2.data.state.kind}`);
+    expect(v2.data.state.runAutomation).toBe("lieferungenEintragen");
+    expect(v2.data.state.run?.run.id).toBe(RUN);
   });
 
   test("the run's detail names the same recorded target refusal as the overview, even after an earlier policy refusal", async () => {

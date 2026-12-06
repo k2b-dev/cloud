@@ -16,12 +16,15 @@ import { resolveMailSearchRoute } from "../search-state";
 import { mailboxes, mailboxPreferences } from "../service";
 import * as access from "../service/access";
 import * as integrations from "../service/app-integrations";
+import * as contactDirectory from "../service/contact-directory";
 import * as publicResources from "../service/public-resources";
+import * as retiredRules from "../service/retired-rules";
 import { CountRefreshBusy } from "../service/view-count-cache";
 import type { MailboxPageData } from "../service/workspace";
 import * as workspace from "../service/workspace";
 import * as composeData from "./compose-intent-data";
 import * as sidebarData from "./mail-sidebar-data";
+import * as ssrBoundary from "./ssr-public-boundary";
 
 const root = mkdtempSync(join(tmpdir(), "mailbox-page-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -30,6 +33,10 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 const { default: handler } = await import("./[mailboxId]/page");
 const { default: codeHandler } = await import("./[mailboxId]/code/page");
 const { default: landingHandler } = await import("./page");
+// after the plugin too: the shared Code page and its fixtures are TSX
+const cloudSsr = await import("@k2b/cloud/ssr");
+const { codeRunsFixture } = await import("@k2b/cloud/ssr/code-page/v2/runs.fixture");
+const { mailboxCodeV2Mailbox } = await import("./MailboxCodeV2.fixture");
 
 const user = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -423,4 +430,30 @@ test("on UI v2 `?compose=1` reads what New message's dialog starts from, with th
   expect(compose.mock.calls[0]!.slice(2)).toEqual([expect.objectContaining({ id: user.id }), mailboxShortId]);
   expect((await request()).status).toBe(200);
   expect(compose).toHaveBeenCalledTimes(1);
+});
+
+test("the mailbox's Code loads the shared v2 view, so Runs reads its pages of 50 and its automation filter", async () => {
+  const mailbox = mailboxCodeV2Mailbox("de");
+  const load = spyOn(cloudSsr, "loadCodePage").mockResolvedValue({
+    ...codeRunsFixture("usual", { automation: "offeneAngebotePruefen" }),
+    href: "/app/mail/Mb4kd2/code",
+  });
+  spies.push(
+    load,
+    spyOn(publicResources, "resolveActiveMailboxId").mockResolvedValue(mailboxId),
+    spyOn(workspace, "loadMailboxCodePageData").mockResolvedValue({ ok: true, data: mailbox }),
+    spyOn(ssrBoundary, "projectMailboxCodePageData").mockResolvedValue(mailbox),
+    spyOn(contactDirectory, "requestContactDirectory").mockResolvedValue(DEFAULT_MAIL_CONTACT_DIRECTORY),
+    spyOn(retiredRules, "readRetiredRules").mockResolvedValue({ ok: true, data: null }),
+  );
+  const response = await request("?tab=runs&automation=offeneAngebotePruefen", false, undefined, true);
+  expect(response.status).toBe(200);
+  // The loader reads `?automation=` and Core's page of 50 only for the v2 view (CodePage.render.test.tsx).
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(load.mock.calls[0]![1]).toMatchObject({ href: "/app/mail/Mb4kd2/code", ui: "v2" });
+  // The filter stands as a chip with its way back, as the shared runs tab draws it.
+  const html = await response.text();
+  expect(await selectHtml(html, ".cp-rtable")).toHaveLength(1);
+  // (the request's language is English)
+  expect(await selectHtml(html, 'a[title="Remove filter"][href="/app/mail/Mb4kd2/code?tab=runs"]')).toHaveLength(1);
 });
