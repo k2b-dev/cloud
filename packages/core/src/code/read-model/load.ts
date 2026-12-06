@@ -13,6 +13,7 @@ import { codeReadModelMessages } from "./messages";
 import { readModelNames } from "./names";
 import { describeCodeNotices } from "./notices";
 import { presentCodeVersion, readModelList } from "./present";
+import { presentCodeRights, readCodeRightHistory } from "./rights";
 
 /** One authorized projection for Chat, Code pages, Waiting for you and /admin/code; never reads source. */
 export async function loadCodeVersionReadModel(
@@ -60,6 +61,22 @@ export async function loadCodeVersionReadModel(
   const evidence = CodeVersionEvidenceSchema.safeParse(row.evidence);
   const policy = row.policy ? codePolicySnapshotFromRow({ ...row.policy, updated_at: new Date(row.policy.updated_at) }) : null;
   const membership = codePolicyGroupsFromRows(row.memberships);
+  const rights = await readCodeRightHistory(input.codeId, input.versionId, context);
+  // Name dropped declarations through the same readers without loading their source or fabricating source locations.
+  const names = await readModelNames(
+    [manifest, ...(comparison.success ? [comparison.data] : [])],
+    context,
+    rights.items.map(({ permission }) => permission.operation),
+    rights.items.map(({ permission }) => permission.target ?? { type: "app", id: permission.operation.split(".")[0]! }),
+  );
+  const effectivePolicy = policy
+    ? Object.fromEntries(
+        policy.definition.rules.map(({ row: classification }) => [
+          classification,
+          effective(classification, code.owner, policy.definition, membership).value,
+        ]),
+      )
+    : {};
   const chatBinding =
     code.owner.kind === "person" && code.owner.userId === codePerson(context).id
       ? await codeChatReadModelState(
@@ -82,19 +99,13 @@ export async function loadCodeVersionReadModel(
     comparisonAvailable: row.expected_comparison_id === null || comparison.success,
     evidence: evidence.success ? evidence.data : null,
     explanation: row.explanation,
-    policy: policy
-      ? Object.fromEntries(
-          manifest.policyRows.map((classification) => [
-            classification,
-            effective(classification, code.owner, policy.definition, membership).value,
-          ]),
-        )
-      : {},
-    names: await readModelNames([manifest, ...(comparison.success ? [comparison.data] : [])], context),
+    policy: effectivePolicy,
+    names,
     locale,
     limits: { cases: await codeSettings.get("core.code.test_cases") },
     boundChat: chatBinding.target,
   });
+  result.mayDo.rights = presentCodeRights(rights, names, effectivePolicy, locale);
   if (chatBinding.missing)
     result.notices = readModelList(
       [{ ...describeCodeNotices([{ code: "chat_missing" }], locale)[0]!, code: "chat_missing" as const }, ...result.notices.items],
