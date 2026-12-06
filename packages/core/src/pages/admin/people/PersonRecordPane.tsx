@@ -334,7 +334,7 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
                 lead={<GroupSign name={group.name} />}
                 name={groupDisplayName(group, locale())}
                 href={groupsHref("", group.id)}
-                meta={t().through({ groups: group.via.map((name) => groupDisplayName(name, locale())).join(", ") })}
+                meta={t().through({ groups: group.via.join(", ") })}
               />
             )}
           </For>

@@ -25,6 +25,11 @@ export const loadPersonRecord = async (id: string, now: Date = new Date()): Prom
       SELECT a.via, gg.parent_group_id, a.source FROM above a
       JOIN auth.group_groups_v2 gg ON gg.child_group_id = a.group_id
       JOIN auth.groups parent ON parent.id = gg.parent_group_id AND parent.source = a.source
+    ), via AS (
+      SELECT a.group_id, v.name, COALESCE(NULLIF(v.label, ''), v.name) AS label,
+        COUNT(*) OVER (PARTITION BY a.group_id, COALESCE(NULLIF(v.label, ''), v.name)) AS label_count
+      FROM above a JOIN auth.groups v ON v.id = a.via
+      WHERE a.group_id NOT IN (SELECT id FROM direct)
     )
     SELECT p.*, u.locked_at,
       (SELECT json_build_object('count', COUNT(*)::int, 'lastUsedAt', MAX(w.last_used_at))
@@ -39,9 +44,9 @@ export const loadPersonRecord = async (id: string, now: Date = new Date()): Prom
       (SELECT COALESCE(json_agg(json_build_object('id', i.id, 'name', i.name, 'label', i.label, 'via', i.via)
         ORDER BY COALESCE(NULLIF(i.label, ''), i.name), i.name), '[]'::json) FROM (
         SELECT g.id, g.name, g.label,
-          json_agg(COALESCE(NULLIF(v.label, ''), v.name) ORDER BY COALESCE(NULLIF(v.label, ''), v.name), v.name) AS via
-        FROM above a JOIN auth.groups g ON g.id = a.group_id JOIN auth.groups v ON v.id = a.via
-        WHERE a.group_id NOT IN (SELECT id FROM direct)
+          json_agg(CASE WHEN v.label_count > 1 THEN v.label || ' (' || v.name || ')' ELSE v.label END
+            ORDER BY v.label, v.name) AS via
+        FROM via v JOIN auth.groups g ON g.id = v.group_id
         GROUP BY g.id, g.name
       ) i) AS inherited
     FROM person p LEFT JOIN auth.user_ipa_data u ON u.user_id = p.id`;

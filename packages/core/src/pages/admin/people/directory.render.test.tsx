@@ -2,15 +2,15 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CloudRuntime, User } from "@k2b/cloud/contracts";
+import type { CloudRuntime, PersonRecord, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { accountsAppService } from "@k2b/cloud/services";
+import { accountsAppService, appApproval, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { administrators, groups, page as groupsPageOf } from "../groups/groups.fixture";
 import { runtime, user } from "./directory-shell.test-fixture";
-import { needing, others, overview, PEOPLE_NOW, page as peoplePageOf } from "./people.fixture";
+import { milan, needing, others, overview, PEOPLE_NOW, page as peoplePageOf } from "./people.fixture";
 
 // Personen and Gruppen as the server renders them: the first page's data in the first HTML, no loader, no dead link, and
 // Gruppen for whoever manages groups without administering this Cloud.
@@ -27,7 +27,7 @@ afterAll(() => {
   setSystemTime();
 });
 
-const get = async (path: string, as: User = user) => {
+const get = async (path: string, as: User = user, record: PersonRecord | null = null) => {
   const list = spyOn(accountsAppService.people, "list").mockResolvedValue({ ok: true, data: peoplePageOf([...needing, ...others], 312) });
   const directory = spyOn(accountsAppService.group, "directory").mockResolvedValue({ ok: true, data: groupsPageOf(groups) });
   const spies = [
@@ -36,6 +36,12 @@ const get = async (path: string, as: User = user) => {
     directory,
     spyOn(accountsAppService.people, "overview").mockResolvedValue({ ok: true, data: overview }),
     spyOn(accountsAppService.people, "administrators").mockResolvedValue({ ok: true, data: administrators }),
+    spyOn(accountsAppService.people, "record").mockResolvedValue(
+      record ? { ok: true, data: record } : { ok: false, error: { code: "NOT_FOUND", status: 404, message: "Missing" } },
+    ),
+    spyOn(appApproval, "listUserDevices").mockResolvedValue([]),
+    spyOn(pwaDevices, "listUserDevices").mockResolvedValue([]),
+    spyOn(serviceAccountCredentials, "listOverview").mockRejectedValue(new Error("No key inventory")),
   ];
   try {
     const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -46,6 +52,7 @@ const get = async (path: string, as: User = user) => {
       await next();
     });
     app.get("/admin/people", ...peoplePage);
+    app.get("/admin/people/:id", ...peoplePage);
     app.get("/admin/groups", ...groupsPage);
     const response = await app.request(path, { headers: { "Accept-Language": "de" } });
     const html = await response.text();
@@ -87,6 +94,22 @@ test("Personen: figures, groups and rows stand in the first HTML; the address as
     statuses: undefined,
     groupIds: undefined,
   });
+});
+
+test("Personen: inherited group hints preserve exact labels and identifiers in the first German HTML", async () => {
+  const record = {
+    ...milan.record!,
+    inherited: [
+      {
+        id: "0193f2a4-71c8-7000-9000-000000000850",
+        name: "all-teams",
+        via: ["aaa Team (stock-team)", "aaa Team (store-team)", "kleines Büro"],
+      },
+    ],
+  } satisfies PersonRecord;
+  const { status, text } = await get(`/admin/people/${record.id}`, user, record);
+  expect(status).toBe(200);
+  expect(text).toContain("aaa Team (stock-team), aaa Team (store-team), kleines Büro");
 });
 
 test("Gruppen: administrators first, then both sources; FreeIPA's nesting and managers stay with FreeIPA", async () => {

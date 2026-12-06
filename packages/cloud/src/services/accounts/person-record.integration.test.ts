@@ -24,11 +24,12 @@ suite("one person of Administration › Sign-in (integration)", () => {
         VALUES (${`prs-${name}-${tag}`}, 'core', ${`${name}-${tag}`}, ${name === "shop" ? "Laden" : ""}) RETURNING id`;
       return row!.id;
     };
-    const [shop, store, stock, house, all] = [
+    const [shop, store, stock, house, storeOnly, all] = [
       await group("shop"),
       await group("store"),
       await group("stock"),
       await group("house"),
+      await group("store-only"),
       await group("all"),
     ];
     await sql`UPDATE auth.groups SET label='kleines Büro' WHERE id IN (${shop}::uuid,${house}::uuid)`;
@@ -39,7 +40,9 @@ suite("one person of Administration › Sign-in (integration)", () => {
     await contain(house, shop);
     await contain(house, store);
     await contain(house, stock);
+    await contain(storeOnly, store);
     await contain(all, house);
+    await contain(all, shop);
     await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${person!.id}::uuid, ${shop}::uuid), (${person!.id}::uuid, ${store}::uuid), (${person!.id}::uuid, ${stock}::uuid)`;
     await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${store}::uuid, ${person!.id}::uuid)`;
     await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${agent!.id}::uuid, ${shop}::uuid)`;
@@ -68,8 +71,15 @@ suite("one person of Administration › Sign-in (integration)", () => {
         ],
         // once each, with the groups the person stands in that lead there
         inherited: [
-          { id: house, name: `house-${tag}`, label: "kleines Büro", via: ["aaa Team", "aaa Team", "kleines Büro"] },
-          { id: all, name: `all-${tag}`, label: "zzz Team", via: ["aaa Team", "aaa Team", "kleines Büro"] },
+          {
+            id: house,
+            name: `house-${tag}`,
+            label: "kleines Büro",
+            via: [`aaa Team (stock-${tag})`, `aaa Team (store-${tag})`, "kleines Büro"],
+          },
+          // A repeated label elsewhere in the record needs no hint when this list has only one such group.
+          { id: storeOnly, name: `store-only-${tag}`, via: ["aaa Team"] },
+          { id: all, name: `all-${tag}`, label: "zzz Team", via: [`aaa Team (stock-${tag})`, `aaa Team (store-${tag})`, "kleines Büro"] },
         ],
       });
       const report = await read(agent!.id);
