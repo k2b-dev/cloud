@@ -334,7 +334,13 @@ test.skipIf(isServer)("the version switcher in Files shows a chosen version's fi
       ["Version 2 · Rejected", "neutral"],
       ["Version 1 · 10/14 to 10/21", "neutral"],
     ]);
-    expect(entries[0]?.querySelector(".k2-mi-desc")?.textContent).toBe("switched on by Ben Schulz");
+    // Below each name: who switched on the running one, what an earlier one changes, who made one without a summary.
+    expect(entries.map((node) => node.querySelector(".k2-mi-desc")?.textContent)).toEqual([
+      "switched on by Ben Schulz",
+      "CSV download added",
+      "Outages from status.example added",
+      expect.stringMatching(/^by Lea Muster · /),
+    ]);
     expect(entries[0]?.getAttribute("aria-checked")).toBe("true");
     const all = [...dom.document.querySelectorAll<HTMLElement>("[role=menuitem]")].at(-1);
     expect(all?.textContent?.trim()).toBe("All versions");

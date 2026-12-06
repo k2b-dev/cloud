@@ -225,6 +225,7 @@ export function createCodeAuthoringChatTools() {
             entry: draft.entry,
             tests: draft.tests,
             baseVersionId: draft.baseVersionId,
+            summary: input.summary,
           },
           context,
         );
@@ -233,7 +234,7 @@ export function createCodeAuthoringChatTools() {
         await advanceCodeChatDraftBase(input.codeId, conversationId(chat), draft, result.submission.version.id);
         return result;
       },
-      "With {codeId}, check and submit the same server-held draft as code_check/code_test, including its baseVersionId and test fixtures as review evidence. Explicit files, entry, tests or baseVersionId replace that draft part first. Returns an immutable version and authoritative nextStep {next, who}, from the version card's approval check. State that step in plain words: admin_approval with who=you means say “You can approve it yourself.” / “Du kannst sie selbst freigeben.”; with who=cloud_admin say a Cloud administrator must approve first. Never infer self-approval from the person’s role or promise another admin a notification when who=you; only switch_on means its personal owner or owner manager can switch it on. For revise ask to revise; for check_status or missing nextStep ask to check the live card. Never invent a step or claim it is waiting for the person to switch on while approval is pending. Does not activate. On unknown outcome pull before retrying.",
+      "With {codeId,summary}, check and submit the same server-held draft as code_check/code_test, including its baseVersionId and test fixtures as review evidence. summary is one line on what this version changes compared with the one before, in the person's language and everyday words, such as „Frist von 14 auf 10 Tage“; the Code page lists it beside the version. Explicit files, entry, tests or baseVersionId replace that draft part first. Returns an immutable version and authoritative nextStep {next, who}, from the version card's approval check. State that step in plain words: admin_approval with who=you means say “You can approve it yourself.” / “Du kannst sie selbst freigeben.”; with who=cloud_admin say a Cloud administrator must approve first. Never infer self-approval from the person’s role or promise another admin a notification when who=you; only switch_on means its personal owner or owner manager can switch it on. For revise ask to revise; for check_status or missing nextStep ask to check the live card. Never invent a step or claim it is waiting for the person to switch on while approval is pending. Does not activate. On unknown outcome pull before retrying.",
     ),
     tool(
       "diff",

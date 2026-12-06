@@ -143,8 +143,9 @@ service: check the source, save an immutable version, and request any required
 Cloud-admin approval. The active version keeps running. Both send the local
 `baseVersionId`; a successful save advances that field in `code.json`.
 `--base-version-id <UUID|null>` supplies an explicit base and cannot force an
-overwrite. The new version uses each [secret's](/en/docs/platform/code-secrets)
-current destination.
+overwrite. `--summary <text>` adds one line of at most 120 characters on what the
+version changes; the Code page shows it beside the version. The new version uses
+each [secret's](/en/docs/platform/code-secrets) current destination.
 
 The JSON result also supplies `nextStep: { next, who }`, using the same live
 approval check as the version card. `admin_approval` means a `cloud_admin`

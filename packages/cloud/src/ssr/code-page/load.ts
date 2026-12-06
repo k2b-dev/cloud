@@ -314,7 +314,7 @@ const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: s
 
 const versionView = (
   receipt: Pick<z.infer<typeof VersionListSchema>["items"][number], "version"> &
-    Partial<Pick<z.infer<typeof VersionListSchema>["items"][number], "status" | "decision" | "active">>,
+    Partial<Pick<z.infer<typeof VersionListSchema>["items"][number], "status" | "decision" | "active" | "summary">>,
   people: Map<string, CodePagePerson>,
   activeVersionId: string | null,
 ): CodePageVersion => ({
@@ -329,6 +329,7 @@ const versionView = (
   decidedAt: receipt.decision?.decidedAt ?? null,
   active: receipt.version.id === activeVersionId,
   ran: receipt.active ?? null,
+  summary: receipt.summary ?? null,
 });
 
 /** Statuses that keep a newer version waiting to be switched on. */

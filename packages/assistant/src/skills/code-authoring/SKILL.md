@@ -80,8 +80,11 @@ in your reply.
    `now`, a `seed` and fictional replies; run them with `code_test({codeId})`.
    `code_simulate({codeId, fixture})` runs one fixture with one run on the same
    draft. Nothing real is called ([Tests and simulation](references/testing.md)).
-6. **Submit.** `code_submit({codeId})` checks and submits the same draft,
-   including its fixtures and saved base. On a version conflict, `code_pull`
+6. **Submit.** `code_submit({codeId, summary})` checks and submits the same draft,
+   including its fixtures and saved base. `summary` is one line of at most 120
+   characters on what this version changes compared with the one before, in the
+   person's language and everyday words, such as „Frist von 14 auf 10 Tage“; the
+   Code page shows it beside the version. On a version conflict, `code_pull`
    resets the draft to the latest version; re-apply the edits and fixtures,
    check again and submit. After an uncertain submit, pull before trying again.
 7. **Hand over.** Follow the submit result's authoritative `nextStep` with
