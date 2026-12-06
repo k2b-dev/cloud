@@ -15,6 +15,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const { default: CodeProject, checkedTabs } = await import("./CodeProject");
+const { codeInitCommand } = await import("./CodeProjectEmpty");
 const { LocaleProvider } = await import("@k2b/ui");
 
 type Props = Parameters<typeof CodeProject>[0];
@@ -184,7 +185,8 @@ describe("CodeProject head", () => {
         // The overview holds the Code's notice.
         const overview = html({ data: base, tabs: own, context });
         expect(openTab(overview)).toBe("Übersicht");
-        expect(overview).toContain('class="cp-empty"');
+        // A hidden resource Code shows its lock line instead (mockup v4 noAccessPage).
+        expect(overview).toContain(state === "no-access" ? 'class="cp-lock"' : 'class="cp-empty"');
         expect(overview).not.toContain("Regeln von früher");
         if (state === "error") expect(words(overview)).toContain("Erneut versuchen");
         // When the Code comes, the open tab and its place stay: same layout, same markup below the head.
@@ -224,6 +226,85 @@ describe("CodeProject head", () => {
     expect(failed).toContain('href="/app/mail/Mb4kd2/code?tab=runs&amp;run=r-9"');
     const waiting = codePageFixture("waiting");
     expect(words(html({ data: waiting }))).toContain("5 wartet");
+  });
+});
+
+describe("the app's words before the owner has Code (mockup v4 emptyPage)", () => {
+  const empty = { text: "Mit Code bekommt das Postfach eigene Regeln.", suggestions: ["Sortiere Rechnungen", "Antworte auf Anfragen"] };
+
+  test("before the owner has Code: title, the app's sentence, its suggestions and the command for who manages it", () => {
+    const own = words(html({ data: codePageFixture("empty"), empty, context: "Postfach Kontakt" }));
+    expect(own).toContain("Noch kein Code für info@moebel-beispiel.de.");
+    expect(own).toContain("Postfach Kontakt");
+    expect(own).toContain("Mit Code bekommt das Postfach eigene Regeln.");
+    expect(own).toContain("„Sortiere Rechnungen“");
+    expect(own).toContain("„Antworte auf Anfragen“");
+    expect(own).toContain("Mit Gustav anlegen");
+    // The sentence shows the whole command; its copy button copies it (the Grids browser test reads the copy).
+    expect(own).toMatch(
+      /Lieber selbst schreiben\? cld code init --title '[^']+' --owner-type 'mail\.mailbox' --owner-id 'Mb4kd2' legt einen Ordner mit Beispiel an\./,
+    );
+    expect(html({ data: codePageFixture("empty"), empty })).toContain('aria-label="Ganzen Befehl kopieren"');
+    // who may not manage the owner reads the title and the sentence only
+    const other = words(html({ data: { ...codePageFixture("empty"), canManageOwner: false }, empty }));
+    expect(other).toContain("Mit Code bekommt das Postfach eigene Regeln.");
+    expect(other).not.toContain("Sortiere Rechnungen");
+    expect(other).not.toContain("cld code init");
+    expect(other).not.toContain("Mit Gustav anlegen");
+  });
+
+  test("the copied cld command passes title, type and ID to a POSIX shell as plain words", () => {
+    const title = "Code von O'Brien $(touch pwned) `id` & Co";
+    const ref = { type: "demo.item; rm", id: "a b $(id) `id` 'x'" };
+    const line = codeInitCommand(title, ref);
+    // The shell prints the words it would hand `cld`, one per line, instead of running it.
+    const shell = Bun.spawnSync(["sh", "-c", line.replace(/^cld code init/, "printf '%s\\n'")]);
+    expect(shell.exitCode).toBe(0);
+    expect(shell.stdout.toString().split("\n").slice(0, -1)).toEqual(["--title", title, "--owner-type", ref.type, "--owner-id", ref.id]);
+  });
+});
+
+describe("a resource's Code the person may not see (mockup v4 noAccessPage)", () => {
+  test("the head, the lock line, who gives Edit and only the pages Core lets them open", () => {
+    const markup = html({ data: codePageFixture("no-access-pages"), context: "Postfach Kontakt" });
+    const seen = words(markup);
+    expect(markup).toContain('data-state="hidden"');
+    expect(markup).toContain("<h1");
+    expect(seen).toContain("Postfach Kontakt");
+    expect(seen).toContain("Seiten 1");
+    expect(seen).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
+    expect(seen).toContain("Wer info@moebel-beispiel.de verwaltet, kann dir Bearbeiten geben.");
+    expect(seen).toContain("Seiten, die du öffnen kannst 1");
+    expect(seen).toContain("Rückruf bestätigen /rueckruf Öffnen");
+    expect(markup).toContain('href="/code/c_3mfa/rueckruf"');
+    // Nothing else of the Code: no route of a page they may not open, no tabs, no automations, no Gustav.
+    // the routes tab of the same Code lists the contact form's route too
+    const ready = words(html({ data: { ...codePageFixture("with-pages"), tab: "routes" } }).replaceAll("<wbr>", ""));
+    expect(ready).toContain("/kontakt");
+    expect(seen).not.toContain("/kontakt");
+    expect(seen).not.toContain("Kontaktformular");
+    expect(seen).not.toContain("Automationen");
+    expect(markup).not.toContain('class="cp-tabs"');
+    expect(markup).not.toContain("cp-ai");
+  });
+
+  test("without an answer from Core about the pages, the head and the lock line stand alone", () => {
+    const markup = html({ data: codePageFixture("no-access") });
+    expect(words(markup)).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
+    expect(markup).not.toContain('class="cp-facts"');
+    expect(markup).not.toContain("cp-hidden-pages");
+    // Core's answer for someone who may not read the owner is an empty list: no count, no list.
+    const none = html({ data: { ...codePageFixture("no-access"), state: { kind: "no-access", pages: { pages: [], hasMore: false } } } });
+    expect(words(none)).toContain("Nur wer den Code bearbeiten darf, sieht ihn.");
+    expect(none).not.toContain('class="cp-facts"');
+    expect(none).not.toContain("cp-hidden-pages");
+  });
+
+  test("personal Code someone may not see keeps its notice", () => {
+    const base = codePageFixture("personal");
+    const markup = html({ data: { ...base, state: { kind: "no-access" } } });
+    expect(markup).not.toContain('data-state="hidden"');
+    expect(markup).toContain('class="cp-empty"');
   });
 });
 

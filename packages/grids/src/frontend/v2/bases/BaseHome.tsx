@@ -2,6 +2,7 @@ import { openPanel } from "@k2b/cloud/browser/panel";
 import { Canvas, Dialog, type MenuEntry, Pane, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
+import type { BaseCode } from "../model";
 import { GRIDS_V2_BASE, v2Paths } from "../paths";
 import type { ImportAsked } from "../transfer/ImportFlow";
 import { type BaseLink, type BaseView, basesApi } from "./api";
@@ -30,6 +31,8 @@ export type BaseHomeProps = {
   importing?: ImportAsked;
   liveCursor?: string;
   since?: string;
+  /** The base's Code for the sidebar (`startBaseCode`); absent when the person does not see it. */
+  code?: BaseCode;
 };
 
 /**
@@ -113,7 +116,7 @@ export default function BaseHome(props: BaseHomeProps) {
 
   return (
     <GridsV2Frame
-      base={frameBase(base(), t().tables)}
+      base={frameBase(base(), t().tables, props.code)}
       bases={props.bases}
       newBase={props.newBase}
       importing={props.importing}

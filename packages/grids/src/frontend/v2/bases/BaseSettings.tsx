@@ -1,16 +1,17 @@
-import { openAccessDialog } from "@k2b/cloud/access/v2";
 import { reloadOnce } from "@k2b/cloud/browser/reload";
-import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
+import type { AccessEntry } from "@k2b/cloud/contracts";
 import { Canvas, createDraft, Dialog, Notice, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import { exportFileName } from "../../../v2/transfer-contracts";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
+import type { BaseCode } from "../model";
 import { type BaseSettingsTab, GRIDS_V2_BASE, v2Paths } from "../paths";
 import ExportTransferDialog from "../transfer/ExportTransferDialog";
-import { type BaseLevel, type BaseLink, type BaseView, basesApi } from "./api";
+import { type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHead from "./BaseHead";
 import BaseSettingsDrawing, { type BaseIdentity } from "./BaseSettings.port";
+import { editBaseAccess } from "./base-access";
 import { frameBase } from "./frame-base";
 import { type NamedHold, ReleaseHoldDialog, SetHoldDialog } from "./HoldDialogs";
 import { BASE_COLORS, baseColor } from "./identity";
@@ -32,6 +33,8 @@ export type BaseSettingsProps = {
   now: string;
   timeZone: string;
   liveCursor?: string;
+  /** The base's Code for the sidebar (`startBaseCode`); absent when the person does not see it. */
+  code?: BaseCode;
 };
 
 /**
@@ -96,39 +99,16 @@ export default function BaseSettings(props: BaseSettingsProps) {
   };
 
   // Changes are collected in the dialog and saved together; the summary then reads what is stored.
-  let wrote = false;
   const editAccess = async () => {
-    wrote = false;
     const id = stored().id;
-    const level = (permission: string): BaseLevel => (permission === "admin" || permission === "write" ? permission : "read");
-    await openAccessDialog({
-      // v2 bases declare no resource type of their own yet: until they do, Core's lookup of Code accounts finds none here
-      target: { type: "grids.v2_base", id },
-      resourceName: name(),
-      initialEntries: entries(),
-      allowedLevels: ["read", "write", "admin"],
-      allowPublic: false,
-      grantAccess: async (principal: Principal, permission) => {
-        const entry = await basesApi.grant(id, principal, level(permission), words());
-        wrote = true;
-        return entry;
-      },
-      updateAccess: async (accessId, permission) => {
-        await basesApi.update(id, accessId, level(permission), words());
-        wrote = true;
-      },
-      revokeAccess: async (accessId) => {
-        await basesApi.revoke(id, accessId, words());
-        wrote = true;
-      },
-    });
+    const wrote = await editBaseAccess({ base: { id, name: name() }, entries: entries(), words: words() });
     // a failed read keeps the old summary and says so; the next opening starts from the stored list again
     if (wrote) await basesApi.access(id, words()).then(setEntries, (failure: Error) => toast(failure.message, { status: "bad" }));
   };
 
   return (
     <GridsV2Frame
-      base={frameBase(base(), t().tables)}
+      base={frameBase(base(), t().tables, props.code)}
       bases={props.bases}
       // the settings stand under the base's home: its entry "Übersicht" is the current one
       current={OVERVIEW}

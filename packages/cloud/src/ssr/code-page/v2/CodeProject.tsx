@@ -11,11 +11,13 @@ import { missingCodeChat } from "../CodeChatBinding";
 import { runItems } from "../CodeLaunch";
 import { createCodeLive } from "../CodeLiveStrip";
 import { followCodeRuns } from "../code-live";
-import type { CodeChatBinding, CodePageData, CodePageReady, CodePageTab } from "../data";
+import type { CodeChatBinding, CodePageData, CodePageHidden, CodePageReady, CodePageTab } from "../data";
 import { type PageText, personal, usePageText, withQuery } from "../page-kit";
 import { createRunAction } from "../run-action";
 import { codeTargetName } from "../targets";
+import { CodeProjectEmpty, type CodeProjectEmptyText } from "./CodeProjectEmpty";
 import { CodeProjectFiles } from "./CodeProjectFiles";
+import { CodeProjectHidden, CodeProjectHiddenBody } from "./CodeProjectHidden";
 import { CodeProjectOverview, chooseChat } from "./CodeProjectOverview";
 import { type CodeProjectAccess, CodeProjectRights } from "./CodeProjectRights";
 import { CodeProjectRoutes, codeRoutes } from "./CodeProjectRoutes";
@@ -48,6 +50,8 @@ export type CodeProjectTab = {
 /** The app's own entries in "…", under the app's heading, such as "Postfach Kontakt". */
 export type CodeProjectMenu = { title: string; items: MenuItem[] };
 
+export type { CodeProjectEmptyText };
+
 type CodeProjectProps = {
   data: CodePageData;
   /** Shown at the end of the overview, such as the owner app's own part. */
@@ -58,6 +62,8 @@ type CodeProjectProps = {
   menu?: CodeProjectMenu;
   /** The line under the name, such as "Postfach Kontakt · kontakt@druckerei.example"; without it the owner's type and name. */
   context?: string;
+  /** Before the owner has Code: what Code brings here and what to ask for, in the app's words. */
+  empty?: CodeProjectEmptyText;
   /** "Give access" on the Rights tab for the app's own resources: it opens their access dialog with the Code account. */
   access?: CodeProjectAccess;
 };
@@ -95,6 +101,28 @@ export default function CodeProject(props: CodeProjectProps) {
       <Match when={checkedTabs(props.tabs).length > 0}>
         <WithoutCode data={props.data} text={all} tabs={checkedTabs(props.tabs)} menu={props.menu} context={props.context} />
       </Match>
+      {/* No Code yet: what Code brings the owner, the app's suggestions and the command that creates it. */}
+      <Match when={props.data.state.kind === "none"}>
+        <CodeProjectEmpty
+          data={props.data}
+          text={all}
+          empty={props.empty}
+          name={headName(props.data, all)}
+          place={headContext(props.data, all, props.context)}
+        />
+      </Match>
+      {/* A resource's Code the person may not see: its head, who can give Edit and the pages they may open. */}
+      <Match when={props.data.state.kind === "no-access" && !personal(props.data) && (props.data.state as CodePageHidden)}>
+        {(hidden) => (
+          <CodeProjectHidden
+            data={props.data}
+            text={all}
+            pages={hidden().pages ?? null}
+            name={headName(props.data, all)}
+            place={headContext(props.data, all, props.context)}
+          />
+        )}
+      </Match>
       <Match when={true}>
         <div class="cp">
           <Notice data={props.data} text={all} />
@@ -109,6 +137,10 @@ function Notice(props: { data: CodePageData; text: CodeProjectText }) {
   const t = props.text.t;
   return (
     <Switch>
+      {/* An app that keeps its own tabs shows a hidden resource Code's lock and pages in the overview's place. */}
+      <Match when={props.data.state.kind === "no-access" && !personal(props.data) && (props.data.state as CodePageHidden)}>
+        {(hidden) => <CodeProjectHiddenBody data={props.data} text={props.text} pages={hidden().pages ?? null} />}
+      </Match>
       <Match when={props.data.state.kind === "no-access"}>
         <Empty icon="lock" title={t().noAccessTitle} text={personal(props.data) ? t().personalNoAccessDescription : null} />
       </Match>
