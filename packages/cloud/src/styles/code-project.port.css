@@ -838,7 +838,7 @@ a.cp-sbtn {
   font-family: var(--cp-mono);
   font-size: 12px;
   /* a command keeps body contrast on its grey ground, also in the overview's quieter hint (axe color-contrast) */
-  color: var(--k2-n700);
+  color: var(--k2-n800);
   background: var(--k2-n100);
   padding: 1px 4px;
   border-radius: 4px;

@@ -280,7 +280,7 @@ describe("a resource's Code the person may not see (mockup v4 noAccessPage)", ()
     expect(markup).toContain('href="/code/c_3mfa/rueckruf"');
     // Nothing else of the Code: no route of a page they may not open, no tabs, no automations, no Gustav.
     // the routes tab of the same Code lists the contact form's route too
-    const ready = words(html({ data: { ...codePageFixture("with-pages"), tab: "routes" } }));
+    const ready = words(html({ data: { ...codePageFixture("with-pages"), tab: "routes" } }).replaceAll("<wbr>", ""));
     expect(ready).toContain("/kontakt");
     expect(seen).not.toContain("/kontakt");
     expect(seen).not.toContain("Kontaktformular");
