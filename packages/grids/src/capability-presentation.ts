@@ -4,6 +4,9 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
   baseLocale: "en",
   translations: {
     de: {
+      events: {
+        "v2_record.saved": { title: "Datensatz gespeichert", description: "Ein Datensatz wurde in einer Base angelegt oder geändert." },
+      },
       types: {
         document: { title: "Grids-Dokument", description: "Ein gespeichertes unveränderliches Dokument mit Artefakt-Metadaten." },
         "workflow-run": { title: "Grids-Workflow-Lauf", description: "Status einer angenommenen Workflow-Ausführung." },
@@ -20,7 +23,7 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
           description: "Eine lesbare gespeicherte oder kombinierte Tabelle in einer Base.",
         },
         v2_base: {
-          title: "Grids-Base (v2)",
+          title: "Grids-Base",
           codeAccount: { name: "Code einer Grids-Base", description: "Dienstkonto einer Grids-Base" },
           description: "Eine Grids-v2-Base mit ihren Tabellen, solange v2 neben dem alten Grids entsteht.",
         },

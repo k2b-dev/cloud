@@ -75,7 +75,7 @@ test("events read as sentences; all lists and examples keep their budgets", () =
       permissions: Array.from({ length: 54 }, (_, index) => ({ ...manifest.permissions[0]!, operation: `spaces.action${index}` })),
     },
   });
-  expect(model.timing.items[0]?.text).toBe("Wenn das Ereignis „eine Aufgabe fällig wird“ eintritt · ein Space, den du nicht sehen darfst.");
+  expect(model.timing.items[0]?.text).toBe("Bei „eine Aufgabe fällig wird“ · ein Space, den du nicht sehen darfst");
   expect(model.mayDo.items).toHaveLength(50);
   expect(model.mayDo.moreText).toBe("4 weitere");
   expect(model.examples.items).toHaveLength(1);
@@ -382,4 +382,22 @@ test.each(["de", "en"])("shared personal Code names the execution owner, never t
       : "AI · with the owner’s rights, counts toward their allowance",
   );
   expect(CodeVersionReadModelSchema.parse(model)).toEqual(model);
+});
+
+test("README summaries use honest attribution and the same target restrictions", () => {
+  for (const locale of ["de", "en"]) {
+    const model = present({
+      readme: "Invoice project summary",
+      locale,
+      names: { ...names, target: () => ({ name: "Invoices", readable: true }) },
+    });
+    expect(model.description).toMatchObject({
+      state: "visible",
+      text: "Invoice project summary",
+      modelLabel: locale === "de" ? "aus README.md" : "from README.md",
+    });
+  }
+  const hidden = present({ readme: "SECRET TARGET NAME" });
+  expect(hidden.description.state).toBe("restricted");
+  expect(JSON.stringify(hidden)).not.toContain("SECRET TARGET NAME");
 });

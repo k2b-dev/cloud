@@ -27,8 +27,12 @@ to this Code. Ordinary Code read permission suffices.
 
 `CodeVersionReadModelSchema` from `@k2b/cloud/contracts` describes the answer:
 
-- `description` contains the saved model explanation and its ✦ label. A missing
-  explanation leaves the section absent. Core attempts generation after
+- `description` prefers the project root’s `README.md` summary and labels it
+  as coming from that file. It uses at most the first 800 characters, the same
+  budget as an explanation, and displays plain text. Without a README it uses
+  the saved model explanation and its ✦ label. The historical `modelLabel` field
+  contains the final attribution text for either source. Missing text leaves
+  the section absent. Core attempts generation after
   committing a submission, within the remaining submission budget. An AI
   failure does not undo the submission.
 - `mayDo` contains checked operation titles and authorized target names and
@@ -148,7 +152,7 @@ The additional history statement returns at most 50 rights, prioritizing current
 declarations. The remainder counts omitted current rights only; omitted removed
 declarations do not produce a “more” label on the Rights tab.
 
-Descriptions and example text are visible only when the caller can read every
+README summaries, generated descriptions and example text are visible only when the caller can read every
 version target. Otherwise the answer explains that the description names
 unreadable targets. Administrator status alone does not authorize these names.
 Facts remain separate from the ✦ explanation and example names.
