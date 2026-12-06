@@ -3477,7 +3477,7 @@ export default function MailComposer(props: {
           fallback={
             <>
               <i class="ti ti-cloud-off" aria-hidden="true" />
-              {windowT().offlineSaved}
+              <span class="mail-compose-window-status-text">{windowT().offlineSaved}</span>
             </>
           }
         >
@@ -3490,14 +3490,14 @@ export default function MailComposer(props: {
                   class={`ti ${saveStatus() === "saved" ? "ti-cloud-check" : saveStatus() === "local" ? "ti-device-laptop" : "ti-clock"}`}
                   aria-hidden="true"
                 />
-                {saveState()}
+                <span class="mail-compose-window-status-text">{saveState()}</span>
               </Show>
             }
           >
             {(percent) => (
               <>
                 <i class="ti ti-upload" aria-hidden="true" />
-                {windowT().uploading({ percent })}
+                <span class="mail-compose-window-status-text">{windowT().uploading({ percent })}</span>
               </>
             )}
           </Show>

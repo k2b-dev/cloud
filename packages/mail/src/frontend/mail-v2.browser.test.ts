@@ -836,6 +836,59 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  // A window can be made as narrow as 420 px. Its bar then shows Send later and the save state as their symbols (their
+  // words stay their names), so Send always stands whole inside the window. The composer measures itself, not the screen.
+  test("at its smallest (420 px) a new message's window keeps Send whole; Send later and the save state show their symbol", async () => {
+    const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
+    errorsOf.set(page, pageErrors(page));
+    await answerReplyApi(page);
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose&calendar`);
+    await waitForMailV2(page);
+    try {
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.locator(".k2-composer-foot .mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      // the window's own resize handle, by keys, down to its smallest width
+      const handle = page.locator('.mail-compose-window .k2b-floating-window__resize[data-edge="bottom-right"]');
+      await handle.focus();
+      for (let step = 0; step < 40; step++) await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => Math.round(document.querySelector(".mail-compose-window")!.getBoundingClientRect().width) <= 420);
+      const bar = await window.evaluate((body) => {
+        const frame = body.querySelector(".k2-composer")!.getBoundingClientRect();
+        const foot = body.querySelector(".k2-composer-foot")!;
+        const buttons = [...foot.querySelectorAll<HTMLButtonElement>("button")];
+        const send = buttons.find((button) => button.textContent?.trim() === "Senden")!.getBoundingClientRect();
+        const later = buttons.find((button) => button.textContent?.includes("Später senden"))!;
+        const status = foot.querySelector<HTMLElement>(".mail-compose-window-status")!;
+        const formatting = buttons.find((button) => button.getAttribute("aria-label") === "Formatierung");
+        return {
+          frameWidth: Math.round(frame.width),
+          sendInside: send.left >= frame.left && send.right <= frame.right + 0.5 && send.width > 0,
+          sideways: foot.scrollWidth - foot.clientWidth,
+          laterWidth: Math.round(later.getBoundingClientRect().width),
+          laterName: later.textContent?.trim(),
+          statusWidth: Math.round(status.getBoundingClientRect().width),
+          statusName: status.textContent?.trim(),
+          formattingPressed: formatting?.getAttribute("aria-pressed") ?? null,
+        };
+      });
+      expect(bar.frameWidth).toBeLessThanOrEqual(420);
+      expect(bar.sendInside).toBe(true);
+      expect(bar.sideways).toBeLessThanOrEqual(0);
+      // symbols alone, the words kept as names
+      expect(bar.laterWidth).toBeLessThanOrEqual(32);
+      expect(bar.laterName).toBe("Später senden");
+      expect(bar.statusWidth).toBeLessThanOrEqual(24);
+      expect(bar.statusName).toBe("Gespeichert");
+      // Formatting is a toggle: it says whether it is on
+      expect(bar.formattingPressed).toBe("false");
+      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/compose-new-light-420.png` });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // At 390 px the window is a sheet: its head holds the title and Send above the keyboard, the From row offers the
   // sender (also one not chosen yet, "Absender auswählen"), and the bar keeps its tools, the save state and Send later
   // within the screen.

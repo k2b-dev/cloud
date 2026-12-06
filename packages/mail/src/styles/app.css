@@ -2785,6 +2785,20 @@
 .k2b-ui .mail-compose-frame-top:not(:has(> *)) {
   display: none;
 }
+/* A narrow window keeps Send whole: the save state shows its symbol alone and keeps its words for assistive technology. */
+.k2b-ui .mail-compose-frame {
+  container: mail-compose-frame / inline-size;
+}
+@container mail-compose-frame (max-width: 599px) {
+  .k2b-ui .mail-compose-frame .mail-compose-window-status-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 /* Beside a recipient the field says nothing: a placeholder cut short next to a chip ("En…") reads as broken. An empty
    field keeps it. */
 .k2b-ui .mail-compose-frame .mail-recipient-control:has(.mail-recipient-pill-shell) input::placeholder {

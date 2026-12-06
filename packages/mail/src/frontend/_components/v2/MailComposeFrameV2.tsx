@@ -94,6 +94,7 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
                 variant="ghost"
                 icon="typography"
                 label={formatting().label}
+                pressed={formatting().pressed}
                 disabled={formatting().disabled}
                 onClick={() => formatting().toggle()}
               />

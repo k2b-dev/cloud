@@ -207,6 +207,33 @@
   }
 }
 
+/* A narrow fill (a window at its smallest) keeps Send whole: the foot's tools with words show their symbol alone, their
+   words stay their name for assistive technology. Measured on the composer itself, not on the screen. */
+.k2-ui .k2-composer[data-variant="fill"] {
+  container: k2-composer-fill / inline-size;
+}
+@container k2-composer-fill (max-width: 599px) {
+  .k2-ui .k2-composer-tools .k2-btn:not([data-icon-only]) {
+    width: var(--k2-h-control-small);
+    height: var(--k2-h-control-small);
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: var(--k2-muted);
+  }
+  .k2-ui .k2-composer-tools .k2-btn:not([data-icon-only]) > .k2-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .k2-ui .k2-composer-tools .k2-btn:not([data-icon-only]) > .k2-btn-label ~ * {
+    display: none;
+  }
+}
+
 /* The fill (cloud-dev/m-mail-v2, "Neue Nachricht"): the whole box it stands in, such as a window, without a frame of its
    own. The rows and the foot keep their place; the text scrolls between them and its whole room takes a click. */
 .k2-ui .k2-composer[data-variant="fill"] {

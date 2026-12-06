@@ -669,6 +669,14 @@ describe("MailComposer in a floating window", () => {
       ).toBeNull();
     });
 
+    test("Formatting is a toggle that says whether it is on", async () => {
+      await mount({ frame: true });
+      const formatting = () => frameFoot().querySelector<HTMLButtonElement>('button[aria-label="Formatting"]')!;
+      expect(formatting().getAttribute("aria-pressed")).toBe("false");
+      formatting().click();
+      await waitFor(() => formatting().getAttribute("aria-pressed") === "true");
+    });
+
     test("Cc and Bcc at the end of To add their own rows under it", async () => {
       await mount({ frame: true });
       const cc = [...frameRow("To")!.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Cc")!;
