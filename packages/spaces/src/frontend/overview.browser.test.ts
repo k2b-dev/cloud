@@ -441,9 +441,10 @@ for (const view of [wide, phone]) {
   }, 60_000);
 }
 
-// The rows of the work reach the pane's edges; what stands in their place keeps the text edge of a row.
+// The rows of the work reach the pane's edges; a failed read in their place keeps the text edge of a row. Nothing to do
+// is `Done` in the middle of the free list instead (its own test above).
 for (const view of [wide, phone])
-  test(`${view.name}: the empty state and a failed read of the work start on the rows' text edge`, async () => {
+  test(`${view.name}: after nothing to do, a failed read of the work starts on the rows' text edge`, async () => {
     let phase: "empty" | "failed" = "empty";
     const { context, tab, errors } = await screen.open(view, "/app/spaces", {
       pages: ["/app/spaces"],
@@ -480,7 +481,7 @@ for (const view of [wide, phone])
           );
         });
       await change();
-      expect(Math.abs((await left("Empty")) - row)).toBeLessThanOrEqual(1);
+      await pane.locator("[data-k2-part=Done]").waitFor();
       phase = "failed";
       await tab
         .getByRole("link", { name: /^Upcoming/ })

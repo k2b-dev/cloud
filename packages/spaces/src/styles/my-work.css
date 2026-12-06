@@ -516,6 +516,10 @@
   .xp-aside {
     display: none;
   }
+  /* the list is the whole page here, so nothing to do takes the page's free height */
+  .xp-lpane:has(> [data-k2-part="Done"]) {
+    flex: 1 0 auto;
+  }
   .xp-show-p {
     display: revert;
   }
