@@ -22,10 +22,7 @@ packages/mail/src/frontend/_components/MailRemoteImages.browser.test.ts
 packages/mail/src/frontend/_components/MailboxDetails.browser.test.ts
 packages/mail/src/frontend/_components/mail-compose-autosave.browser.test.ts
 packages/mail/src/frontend/_components/mail-draft-document.browser.test.ts
-packages/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts
-packages/notebooks/src/frontend/[id]/_components/editor/page-templates.browser.test.ts
 packages/notebooks/src/frontend/[id]/_components/editor/shared-text-editor.browser.test.ts
-packages/notebooks/src/frontend/_components/AdminNotebooksAppSettings.browser.test.ts
 packages/tools/src/frontend/tools-v2.browser.test.ts
 packages/ui/src/actions/view-tabs.browser.test.ts
 packages/ui/src/content/activity-list.browser.test.ts
