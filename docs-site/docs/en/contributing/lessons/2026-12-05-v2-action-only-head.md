@@ -1,0 +1,6 @@
+### A head row held only a "+" above the list's title row
+
+- **What happened:** Admin screens such as Storage drew a head row with a lone "+" over the list, and the list's title row ("5 Buckets") stood below it, so the page lost a row of height and its top left stayed empty; on the phone the row stayed beside the floating button. Lists with a `FilterBar` and a `StatusRow` did the same with "+ Filter": a row for the filter button alone above "3 Mails".
+- **Root cause:** The screens passed a `Bar` with only `end` to `Workspace head`, where nothing joins it, instead of to the list pane's `head`, where the status row shares its row. A quiet `FilterBar` beside a `StatusRow` kept its own row in `@k2b/ui`, and under a pane head without a start both toolbars took the same grid area and overlapped (#5792).
+- **Error class:** A head row that carries only actions, or nothing in sight.
+- **Guard:** `measureV2Layout`, which every v2 layout test runs, reports a head bar with nothing in sight at its start and no toolbar in its row (with or without a control at its end) and a quiet `FilterBar` in a row of its own above its status row. The `@k2b/ui` layout puts a quiet `FilterBar` at the end of its `StatusRow`'s row; the frame topic and the `k2b-ui` skill state the rule.

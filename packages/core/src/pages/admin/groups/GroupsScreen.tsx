@@ -135,7 +135,8 @@ export default function GroupsScreen(props: GroupsScreenProps) {
           </Show>
           <Bar
             start={
-              <Show when={!failed()}>
+              // where the list failed, the head names it instead of its count: never a head row of the search alone
+              <Show when={!failed()} fallback={<Text muted>{t().groups}</Text>}>
                 <Text muted>{(admin() ? t().groupCount : t().managedCount)({ count: total(), text: number(total()) })}</Text>
               </Show>
             }

@@ -1,7 +1,10 @@
 import { createContext, onCleanup, useContext } from "solid-js";
 
-/** A toolbar in a pane's status, as it counts itself in: `quiet` while it holds nothing set (a FilterBar without a filter). */
-export type StatusToolbar = { quiet: () => boolean };
+/**
+ * A toolbar in a pane's status, as it counts itself in: `quiet` while it holds nothing set (a FilterBar without a
+ * filter); `filter` for a FilterBar, which beside a StatusRow ends that row while it is quiet.
+ */
+export type StatusToolbar = { quiet: () => boolean; filter?: boolean };
 
 /**
  * A pane learns that its status holds a toolbar of its list (a `StatusRow` or a `FilterBar`), not the line of state of
@@ -12,10 +15,10 @@ export type StatusToolbar = { quiet: () => boolean };
 export const StatusToolbarContext = createContext<(change: (list: readonly StatusToolbar[]) => readonly StatusToolbar[]) => void>();
 
 /** Called by a toolbar while it is made: in a pane's status, the head and this toolbar become one block. */
-export const useStatusToolbar = (quiet: () => boolean = () => false) => {
+export const useStatusToolbar = (quiet: () => boolean = () => false, filter = false) => {
   const count = useContext(StatusToolbarContext);
   if (!count) return;
-  const self: StatusToolbar = { quiet };
+  const self: StatusToolbar = { quiet, filter };
   count((list) => [...list, self]);
   onCleanup(() => count((list) => list.filter((entry) => entry !== self)));
 };

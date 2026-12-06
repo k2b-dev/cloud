@@ -174,11 +174,12 @@ export default function NavigationScreen(props: NavigationScreenProps) {
       detailEmpty={{ icon: "layout-sidebar", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={entry() ? undefined : newAction}
-      head={<Bar end={<Button variant="primary" icon="plus" label={t().newShortcut} href={newAction.href} />} />}
     >
       <Pane.Split>
         <Pane
           label={t().title}
+          // no head row of actions alone: the deed ends the list's title row; on the phone it floats
+          head={<Bar end={<Button variant="primary" icon="plus" label={t().newShortcut} href={newAction.href} floats />} />}
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={entry() ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-navigation"

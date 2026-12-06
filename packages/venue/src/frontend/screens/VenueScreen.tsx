@@ -304,7 +304,8 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
       start={
         view() === "shifts" ? (
           outlook()
-        ) : view() === "my-shifts" && dashboard().myUpcomingShifts.length > 0 ? (
+        ) : view() === "my-shifts" ? (
+          // also "0 Schichten demnächst": the head never carries only its deeds (no empty top left)
           <Text type="lead">{words().upcomingShifts({ count: dashboard().myUpcomingShifts.length })}</Text>
         ) : undefined
       }

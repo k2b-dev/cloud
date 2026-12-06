@@ -240,8 +240,8 @@ export const codeAdminMessages = i18n.define({
       noGroupRule: "no group has a rule",
       personMissing: "This person no longer exists.",
       // All Code
-      allSub: ({ n, p }: { n: number; p: number }) =>
-        `${n === 1 ? "1 automation" : `${EN(n)} automations`} of ${p === 1 ? "1 owner" : `${EN(p)} owners`}`,
+      // the words after the owners' count, a figure beside the list's count
+      ownersWord: ({ n }: N): string => (n === 1 ? "owner" : "owners"),
       noneYet: "none yet",
       emptyCodeSub: "As soon as someone submits an automation, it shows here. Admins see all of it, except secret values.",
       emptyFilter: "No Code matches these filters",
@@ -589,8 +589,7 @@ export const codeAdminMessages = i18n.define({
       sourceVeto: ({ groups }: { groups: string }) => (groups ? `„Nie“ aus Gruppe ${groups} gilt immer` : "„Nie“ im Standard"),
       noGroupRule: "keine Gruppe hat eine Regel",
       personMissing: "Diese Person gibt es nicht mehr.",
-      allSub: ({ n, p }: { n: number; p: number }) =>
-        `${n === 1 ? "1 Automation" : `${DE(n)} Automationen`} von ${p === 1 ? "1 Besitzer" : `${DE(p)} Besitzern`}`,
+      ownersWord: () => "Besitzer",
       noneYet: "noch keiner",
       emptyCodeSub: "Sobald jemand eine Automation einreicht, steht sie hier. Admins sehen allen Code, außer Secret-Werten.",
       emptyFilter: "Kein Code passt zu diesen Filtern",

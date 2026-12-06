@@ -235,7 +235,8 @@ test("the reason names the policy that asks: the default or the groups", () => {
 test("all automations: filters in the address, owner, state and last run per row, and the open one with its facts", () => {
   const list = render({ sec: "code" });
   const words = text(list);
-  expect(words).toContain("14 Automationen von 7 Besitzern");
+  expect(words).toContain("14 Automationen");
+  expect(words).toContain("7 Besitzer");
   expect(list).toContain('data-k2-part="FilterBar"');
   for (const value of ["Pausiert: Richtlinie", "info@moebel-beispiel.de", "App Werkstattbuch", "Entwurf", "noch kein Lauf"])
     expect(words).toContain(value);

@@ -97,7 +97,8 @@ export default function ToolsScreen(props: {
           props.headless ? undefined : (
             <Bar
               start={
-                // a tool's own views (tabs) or where it stands; the overview is named by the sidebar's current entry
+                // a tool's own views (tabs) or where it stands; the overview names itself, so its search never stands
+                // alone in the head (no head row of actions only); under a host's phone bar the path gives way to it
                 props.views ??
                 (open() ? (
                   <Path
@@ -108,7 +109,9 @@ export default function ToolsScreen(props: {
                       ...(props.item ? [{ label: open()!.name }, { label: props.item }] : [{ label: open()!.name }]),
                     ]}
                   />
-                ) : undefined)
+                ) : (
+                  <Path label={t().appName} items={[{ label: t().appName }]} />
+                ))
               }
               end={props.end}
             />

@@ -939,14 +939,15 @@ test.each(["write", "readonly"] as const)("writer graph preserves %s origin over
 test("an empty notebook's graph still offers Close back to the notebook", async () => {
   const html = await renderEmptyNotebook("graph");
   expect(html).toContain("Dieses Notizbuch hat noch keine Notizen.");
-  // one × in the workspace head, which stays on the phone
-  const close = await select(html, 'a[aria-label="Graph schließen"]');
-  expect(close.map((item) => item.attributes.href)).toEqual(["/app/notebooks/book01"]);
+  // no head row with a lone ×: the empty state's own way closes the graph, on the desktop and on the phone
+  expect(await select(html, 'a[aria-label="Graph schließen"]')).toEqual([]);
+  const close = await select(html, '[data-k2-part="Empty"] a');
+  expect(close.map((item) => [item.attributes.href, item.text.trim()])).toEqual([["/app/notebooks/book01", "Graph schließen"]]);
 });
 
 test("an empty graph preserves the Read-only origin when closing to the notebook", async () => {
   const html = await renderEmptyNotebook("graph&from=readonly");
-  const close = await select(html, 'a[aria-label="Graph schließen"]');
+  const close = await select(html, '[data-k2-part="Empty"] a');
   expect(close.map((item) => item.attributes.href)).toEqual(["/app/notebooks/book01?mode=readonly"]);
 });
 
