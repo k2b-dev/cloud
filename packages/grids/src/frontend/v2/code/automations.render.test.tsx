@@ -27,6 +27,20 @@ const render = (children: () => JSX.Element) =>
 const PAGE = v2Paths.automations(WERKSTATT_BASE.id);
 
 describe("Grids v2 › Automationen on the server", () => {
+  test("an incomplete template install has a persistent retry alongside the shared Code page", () => {
+    const html = render(() =>
+      createComponent(Automations, {
+        base: WERKSTATT_BASE,
+        bases: SWITCHER,
+        code: werkstattCode({ empty: true }),
+        nav: werkstattBaseCode(false, false),
+        templateCode: true,
+      }),
+    );
+    expect(html).toContain("Der Code der Vorlage ist noch nicht gespeichert");
+    expect(html).toContain("Vorlagen-Code installieren");
+    expect(html).toContain("Noch kein Code für Werkstatt");
+  });
   test("the sidebar's Seiten hold the Code's pages and Automationen, current; the Code's head stands in the pane", () => {
     const html = render(() =>
       createComponent(Automations, { base: WERKSTATT_BASE, bases: SWITCHER, code: werkstattCode(), nav: werkstattBaseCode() }),

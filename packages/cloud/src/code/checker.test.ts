@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { chmod, copyFile, cp, mkdir, mkdtemp, readdir, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { z } from "zod";
 import { getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate";
 import { chatCapabilities } from "../../../chat/src/capabilities";
 import { aiDecisionQuery } from "../../../core/src/ai-decision-capability";
@@ -17,11 +18,13 @@ import {
 import { generatedFileQueries } from "../../../core/src/code/files/capabilities";
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
+import { INVOICE_SOURCE } from "../../../grids/src/v2/templates/invoice-source";
 import { mailCapabilities } from "../../../mail/src/capabilities";
 import { buildCodeStdlib, codeStdlibDeclarationNames } from "../../scripts/code-check-stdlib";
 import { capabilityHash } from "../_internal/capability-schemas";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import type { CloudCliContext } from "../cli";
+import { CapabilityManifestSchema } from "../contracts/capabilities";
 import { requireCodeCapabilityDeclared } from "./capability-set";
 import { type CodeCheckHost, checkCode } from "./checker";
 import { CODE_CHECK_LIMITS, type CodeCheckRequest, CodeVersionManifestSchema } from "./checker-contract";
@@ -101,6 +104,20 @@ afterAll(async () => {
 });
 const check = (source: string, extra: Partial<CodeCheckRequest> = {}) =>
   checkCode({ ...base, entry: "code.ts", files: { "code.ts": source }, ...extra }, host);
+
+test("the shipped invoice template checks against the Grids owner contract", async () => {
+  // Load the app through its own tsconfig; validate its public manifest at this boundary.
+  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
+  const sdk = generateCodeSdk([provider.manifest], {
+    mode: "resource",
+    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+  });
+  const result = await check(INVOICE_SOURCE, { sdk });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
+  expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);
+});
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
 

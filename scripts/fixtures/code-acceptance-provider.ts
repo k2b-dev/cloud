@@ -13,6 +13,7 @@ import { withCapabilityRequestTimeout } from "../../packages/cloud/src/_internal
 import { createCodeOwnerRoutes } from "../../packages/cloud/src/_internal/code-owner";
 import { appInstancePrefix, appInstanceRegistry } from "../../packages/cloud/src/_internal/registry";
 import { createAppWorkloadCredential } from "../../packages/cloud/src/_internal/workload-credential";
+import { createNestedCapabilityQuery } from "../../packages/cloud/src/capabilities/nested";
 import {
   CAPABILITY_MAX_REQUEST_BYTES,
   type CapabilityDefinitions,
@@ -77,6 +78,7 @@ export function acceptanceProvider(appId: string, definitions: CapabilityDefinit
       const authority = auth.getAuthority(c);
       return {
         authority,
+        query: createNestedCapabilityQuery(c.req.raw),
         actor: authority.actor,
         accessSubject: authority.accessSubject,
         user: userFromActor(authority.actor),

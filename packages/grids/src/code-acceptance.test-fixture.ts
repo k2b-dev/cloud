@@ -1,19 +1,135 @@
+import { resolve } from "node:path";
+import { sql } from "@k2b/cloud";
+import { CodeProjectSourceSchema } from "@k2b/cloud/contracts";
+import type { AuthContext } from "@k2b/cloud/server";
 import { accounts } from "@k2b/cloud/services";
+import { Hono } from "hono";
+import { z } from "zod";
 import { acceptanceProvider } from "../../../scripts/fixtures/code-acceptance-provider";
 import { gridsCapabilities } from "./capabilities";
 import { app } from "./config";
 import { invoicesSchema, sampleLines } from "./engine/engine.test-fixture";
 import { applySchema } from "./engine/schema-change";
 import { grantBaseAccess, revokeBaseAccess } from "./v2/access";
-import { createBase, openEngine } from "./v2/bases";
+import { createBase, openBase, openEngine } from "./v2/bases";
 import { deliverChanges } from "./v2/changes";
 import { readFile } from "./v2/files";
 import { PlatformHost } from "./v2/platform-store";
 import { createRecord, getRecord, nextRecordNumber, recordHistory, updateRecord } from "./v2/records";
+import { installTemplateCode, readTemplateCode } from "./v2/templates/code";
+import { TRANSFER_CHUNK_BYTES } from "./v2/transfer-contracts";
+import { runTransfer } from "./v2/transfer-jobs";
+import { createTransfer, finishTransferUpload, getTransfer, uploadTransferChunk } from "./v2/transfers";
 
 /** App-owned data and real services; the explicit Core acceptance supplies the sandbox and HTTP transport. */
 export const provider = acceptanceProvider("grids", gridsCapabilities);
 export const meta = app.meta;
+
+/** The shipped template, including its portable source, through normal Grids writes. */
+export async function createTemplateScenario(userId: string, examples: boolean) {
+  const user = await accounts.users.get({ id: userId });
+  if (!user) throw new Error("Missing template manager");
+  const caller = { actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId } };
+  const made = await createBase({ name: "Invoice template", template: "rechnungen", examples }, caller);
+  if (!made.ok) throw new Error(made.error.message);
+  const baseId = made.data.id;
+  const engine = await openBase(baseId, caller, "admin");
+  if (!engine.ok) throw new Error(engine.error.message);
+  const [stored] = await engine.data.store.query("SELECT value FROM grids_meta WHERE key='template_code'");
+  if (typeof stored?.value !== "string") throw new Error("Missing template source");
+  const source = CodeProjectSourceSchema.parse(JSON.parse(stored.value));
+  if (!examples) {
+    const customer = await createRecord(baseId, "kunden", { name: "Example customer" }, caller);
+    if (!customer.ok) throw new Error(customer.error.message);
+    const invoice = await createRecord(
+      baseId,
+      "rechnungen",
+      {
+        kunde: customer.data.record.id,
+        datum: "2026-12-01",
+        positionen: [{ bezeichnung: "Example service", menge: 1000, einzelpreis: 1000000, ust_satz: 1900 }],
+      },
+      caller,
+    );
+    if (!invoice.ok) throw new Error(invoice.error.message);
+  }
+  const importedIds: string[] = [];
+  return {
+    baseId,
+    source,
+    async install(cookie: string) {
+      const router = new Hono<AuthContext>();
+      router.post("/", async (c) => {
+        c.set("actor", caller.actor);
+        c.set("accessSubject", caller.accessSubject);
+        return c.json({ installed: await installTemplateCode(c, baseId, "Invoice template") });
+      });
+      const response = await router.request("http://grids.test/", { method: "POST", headers: { cookie } });
+      return z.object({ installed: z.boolean() }).parse(await response.json()).installed;
+    },
+    deliver: () => deliverChanges(baseId),
+    async read() {
+      const read = await getRecord(baseId, "rechnungen", "1", caller);
+      if (!read.ok) throw new Error(read.error.message);
+      return read.data.record;
+    },
+    async update(values: Record<string, unknown>) {
+      const current = await getRecord(baseId, "rechnungen", "1", caller);
+      if (!current.ok) throw new Error(current.error.message);
+      const changed = await updateRecord(baseId, "rechnungen", "1", { revision: Number(current.data.record.revision), values }, caller);
+      if (!changed.ok) throw new Error(changed.error.message);
+    },
+    async grant(serviceAccountId: string) {
+      const grant = await grantBaseAccess({
+        baseId,
+        principal: { type: "service_account", serviceAccountId },
+        permission: "write",
+        caller,
+      });
+      if (!grant.ok) throw new Error(grant.error.message);
+      return grant.data.id;
+    },
+    async revoke(id: string) {
+      const revoked = await revokeBaseAccess({ baseId, accessId: id, caller });
+      if (!revoked.ok) throw new Error(revoked.error.message);
+    },
+    async roundTrip() {
+      const file = await engine.data.store.exportFile();
+      const made = await createTransfer(
+        { kind: "import", key: crypto.randomUUID(), name: "Imported invoices", fileName: "invoices.sqlite", bytes: file.byteLength },
+        caller,
+      );
+      if (!made.ok) throw new Error(made.error.message);
+      for (let offset = 0, part = 0; offset < file.byteLength; offset += TRANSFER_CHUNK_BYTES, part++) {
+        const uploaded = await uploadTransferChunk(made.data.id, part, file.subarray(offset, offset + TRANSFER_CHUNK_BYTES), caller);
+        if (!uploaded.ok) throw new Error(uploaded.error.message);
+      }
+      const finished = await finishTransferUpload(made.data.id, caller);
+      if (!finished.ok) throw new Error(finished.error.message);
+      const previousAppDir = process.env.APP_DIR;
+      try {
+        process.env.APP_DIR = resolve(import.meta.dir, "..");
+        await runTransfer(made.data.id, 1, { signal: AbortSignal.timeout(60000), heartbeat: async () => {} });
+      } finally {
+        if (previousAppDir === undefined) delete process.env.APP_DIR;
+        else process.env.APP_DIR = previousAppDir;
+      }
+      const result = await getTransfer(made.data.id, caller);
+      if (!result.ok || result.data.status !== "ready" || !result.data.baseId) throw new Error(JSON.stringify(result));
+      importedIds.push(result.data.baseId);
+      const source = await readTemplateCode(result.data.baseId, caller);
+      if (!source) throw new Error("Missing imported source");
+      return { baseId: result.data.baseId, source };
+    },
+    async cleanup() {
+      const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
+      for (const id of [baseId, ...importedIds]) {
+        const [row] = await sql<{ object: string | null }[]>`SELECT object FROM grids.v2_bases WHERE id=${id}::uuid`;
+        if (row) await host.remove(row.object ?? id);
+      }
+    },
+  };
+}
 
 export async function createScenario(userId: string) {
   const user = await accounts.users.get({ id: userId });

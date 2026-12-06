@@ -47,6 +47,22 @@ const seiten = async (tab: Page) =>
     );
 
 describe("Grids v2 › Automationen", () => {
+  test("template install failure keeps its retry and works at 1440 and 390", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openV2(view, `${PAGE}?s=vorlage`);
+      try {
+        await tab.route("**/template-code", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+        await tab.getByRole("button", { name: "Vorlagen-Code installieren" }).click();
+        await tab.getByText("Die Installation ist fehlgeschlagen.", { exact: false }).waitFor();
+        expect(await tab.getByRole("button", { name: "Vorlagen-Code installieren" }).isEnabled()).toBe(true);
+        await shoot(tab, `template-code-pending-light-${view.name}`);
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  });
   test("keeps the v2 rules and axe at 1440 and 390 px: with Code, without, a run refused at the base, for a reader", async () => {
     const pages: [string, string][] = [
       [PAGE, "automationen"],
