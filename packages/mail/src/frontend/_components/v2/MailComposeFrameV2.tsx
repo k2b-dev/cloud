@@ -1,6 +1,6 @@
 import { Composer, type ComposerField } from "@k2b/editor/composer";
-import { Button, Menu, type MenuEntry, Text } from "@k2b/ui/v2";
-import { Show } from "solid-js";
+import { Button, Menu, type MenuEntry, phoneQuery, Text } from "@k2b/ui/v2";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { MailComposeFrameParts } from "../mail-compose-frame";
 import type { MailReplyFrameChoice } from "../mail-reply-frame";
 import type { MailV2Text } from "./mail-v2-messages";
@@ -16,47 +16,50 @@ import type { MailV2Text } from "./mail-v2-messages";
  */
 export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: MailV2Text }) {
   const parts = () => props.parts;
+  const [phone, setPhone] = createSignal(false);
+  onMount(() => {
+    const media = window.matchMedia(phoneQuery);
+    const update = () => setPhone(media.matches);
+    update();
+    media.addEventListener("change", update);
+    onCleanup(() => media.removeEventListener("change", update));
+  });
   /** One choice under its heading: the chosen option carries the tick, a choice closes the menu. */
   const choice = (title: string, of: MailReplyFrameChoice): MenuEntry[] => [
     { title, choice: of.value(), onChoose: (value) => of.choose(value), items: of.options() },
   ];
   // Each row is made once, so showing Cc and Bcc adds two rows and leaves the others (and a focused field) in place.
+  // As the mockup: the sender's name and address on the row, its menu as the chevron at the row's end.
   const from: ComposerField = {
     label: props.text.fromField,
     value: (
       <Show when={parts().sender()}>
         {(sender) => (
-          <Show
-            when={sender().choice}
-            fallback={
-              <>
-                <Text>{sender().name}</Text>
-                <Show when={sender().address}>
-                  <Text type="meta">{sender().address}</Text>
-                </Show>
-              </>
-            }
-          >
-            {(senders) => (
-              <Menu
-                variant="ghost"
-                flush
-                name={senders().label()}
-                disabled={senders().disabled?.()}
-                items={choice(props.text.sendFrom, senders())}
-              >
-                {sender().name}
-                <Show when={sender().address}>
-                  {" "}
-                  <Text type="meta">{sender().address}</Text>
-                </Show>
-              </Menu>
-            )}
-          </Show>
+          <>
+            <Text weight="strong">{sender().name}</Text>
+            <Show when={sender().address}>
+              <Text type="meta">{sender().address}</Text>
+            </Show>
+          </>
         )}
       </Show>
     ),
-    end: parts().peers,
+    end: (
+      <>
+        {parts().peers}
+        <Show when={parts().sender()?.choice}>
+          {(senders) => (
+            <Menu
+              variant="ghost"
+              icon="chevron-down"
+              label={senders().label()}
+              disabled={senders().disabled?.()}
+              items={choice(props.text.sendFrom, senders())}
+            />
+          )}
+        </Show>
+      </>
+    ),
   };
   const to: ComposerField = {
     label: props.text.to,
@@ -132,14 +135,28 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
             disabled={parts().discard.disabled()}
             onClick={() => parts().discard.run()}
           />
+          {/* Send later beside the tools, as the mockup has it; on the phone its symbol alone keeps the bar one row. */}
+          <Show
+            when={!phone()}
+            fallback={
+              <Menu
+                variant="ghost"
+                icon="clock"
+                label={parts().sendLater.label()}
+                disabled={parts().sendLater.disabled?.()}
+                items={parts().sendLater.items()}
+              />
+            }
+          >
+            <Menu variant="secondary" icon="clock" disabled={parts().sendLater.disabled?.()} items={parts().sendLater.items()}>
+              {parts().sendLater.label()}
+            </Menu>
+          </Show>
         </>
       }
       actions={
         <>
           {parts().status}
-          <Menu variant="ghost" icon="clock" disabled={parts().sendLater.disabled?.()} items={parts().sendLater.items()}>
-            {parts().sendLater.label()}
-          </Menu>
           <Show when={parts().send.inBar()}>
             <Button
               variant="primary"

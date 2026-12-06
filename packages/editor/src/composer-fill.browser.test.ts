@@ -49,8 +49,10 @@ test("a fill keeps its rows and foot in the window while the text scrolls, with 
         const write = document.querySelector<HTMLElement>(".k2-composer-write")!;
         return {
           labels: rows.map((row) => row.querySelector(".k2-composer-field-label")!.textContent),
-          labelLeft: new Set(rows.map((row) => Math.round(row.querySelector(".k2-composer-field-label")!.getBoundingClientRect().left))).size,
-          valueLeft: new Set(rows.map((row) => Math.round(row.querySelector(".k2-composer-field-value")!.getBoundingClientRect().left))).size,
+          labelLeft: new Set(rows.map((row) => Math.round(row.querySelector(".k2-composer-field-label")!.getBoundingClientRect().left)))
+            .size,
+          valueLeft: new Set(rows.map((row) => Math.round(row.querySelector(".k2-composer-field-value")!.getBoundingClientRect().left)))
+            .size,
           rowHeights: rows.map((row) => Math.round(row.getBoundingClientRect().height)),
           endRight: Math.round(box(".k2-composer-field-end").right),
           windowRight: Math.round(box("#window").right),
@@ -80,7 +82,10 @@ test("a fill keeps its rows and foot in the window while the text scrolls, with 
     const write = await page.locator(".k2-composer-write").boundingBox();
     await page.mouse.click(write!.x + 4, write!.y + 4);
     expect(await page.evaluate(() => window.__k2Writes)).toBe(1);
-    await page.locator("#text p").first().click({ force: true });
+    await page.locator(".k2-composer-write").evaluate((write) => {
+      write.scrollTop = 0;
+    });
+    await page.locator("#text p").first().click();
     expect(await page.evaluate(() => window.__k2Writes)).toBe(1);
     expect(errors).toEqual([]);
   } finally {

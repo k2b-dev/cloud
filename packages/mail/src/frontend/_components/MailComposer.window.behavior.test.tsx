@@ -700,11 +700,21 @@ describe("MailComposer in a floating window", () => {
       };
       await mount({ frame: true, identities: [identity, info, billing] });
       frameRow("From")!.querySelector<HTMLButtonElement>("button")!.click();
-      await waitFor(() => menuItems("menuitemradio").length === 3);
-      const option = (label: string) => menuItems("menuitemradio").find((item) => item.textContent?.includes(label))!;
-      expect(option("Billing").getAttribute("aria-disabled")).toBe("true");
-      expect(option("Support").getAttribute("aria-checked")).toBe("true");
-      option("Info").click();
+      await waitFor(() => menuItems("menuitemradio").some((item) => item.textContent?.includes("Info")));
+      const options = () =>
+        menuItems("menuitemradio").map((item) => ({
+          text: item.textContent ?? "",
+          checked: item.getAttribute("aria-checked"),
+          disabled: item.getAttribute("aria-disabled") ?? item.getAttribute("data-disabled"),
+        }));
+      expect(options()).toMatchObject([
+        { text: expect.stringContaining("Support"), checked: "true" },
+        { text: expect.stringContaining("Info"), checked: "false" },
+        { text: expect.stringContaining("Billing"), disabled: expect.stringMatching(/^(true|)$/) },
+      ]);
+      menuItems("menuitemradio")
+        .find((item) => item.textContent?.includes("Info"))!
+        .click();
       await waitFor(() => frameRow("From")!.textContent?.includes("info@example.test") === true);
       expect(dom.window.localStorage.length).toBeGreaterThan(0);
     });

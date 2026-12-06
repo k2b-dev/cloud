@@ -23,7 +23,8 @@ import { mailV2Messages } from "./v2/mail-v2-messages";
 
 /** Below this width a window is a full-screen sheet (the `FloatingWindow` phone rule); Send then moves into its head. */
 const SHEET_QUERY = "(max-width: 639.98px)";
-const WINDOW_SIZE = { width: 560, height: 600, minWidth: 420, minHeight: 360 };
+// The mockup's window (cloud-dev/m-mail-v2, "Neue Nachricht"): 640 × 560 px.
+const WINDOW_SIZE = { width: 640, height: 560, minWidth: 420, minHeight: 360 };
 
 type ComposeWindow = {
   key: number;
