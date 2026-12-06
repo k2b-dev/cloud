@@ -45,6 +45,40 @@ const refusedAtWerkstatt = (state: CodePageReady): CodePageReady => ({
   account: WERKSTATT_CODE_ACCOUNT,
 });
 
+/** The words of Werkstatt's two scheduled automations, by the platform fixture's entrypoints (their cron stays). */
+const WERKSTATT_SCHEDULES: Record<string, string> = {
+  lieferungenEintragen: "Gleicht neue Zahlungen mit offenen Rechnungen ab",
+  wochenbericht: "Bereitet die Mahnungen der Woche vor",
+};
+const WERKSTATT_DESCRIPTION =
+  "Seiten und Automationen der Base Werkstatt: Rechnungen ausstellen, Zahlungen abgleichen und Mahnungen vorbereiten. Die Bank meldet Zahlungseingänge über einen Webhook.";
+
+/**
+ * A ready Code as Werkstatt has it (mockup code-ueberall v4, Grids): the platform fixture's runs and state, its two
+ * schedules in the words of a base, and the invoice pages, the CSV and the bank's webhook of the platform's routes
+ * fixture.
+ */
+const asWerkstatt = (state: CodePageReady): CodePageReady => {
+  const routes = codePageFixture("routes", "de").state;
+  if (routes.kind !== "ready") throw new Error("Expected the ready routes fixture");
+  const schedules = (state.automations ?? [])
+    .filter((automation) => automation.kind !== "route")
+    .map((automation) => ({ ...automation, title: WERKSTATT_SCHEDULES[automation.entrypoint] ?? automation.title }));
+  const words = state.words?.current
+    ? {
+        ...state.words,
+        current: { ...state.words.current, description: { ...state.words.current.description, text: WERKSTATT_DESCRIPTION } },
+      }
+    : state.words;
+  return {
+    ...state,
+    pages: routes.pages,
+    automations: [...schedules, ...(routes.automations ?? []).filter((automation) => automation.kind === "route")],
+    routeCounts: routes.routeCounts,
+    words,
+  };
+};
+
 /** The pages of Werkstatt's Code that Core lets a member open (mockup "Rechnung ausstellen", "Mahnliste"). */
 const WERKSTATT_PAGES = {
   pages: [
@@ -73,7 +107,7 @@ export const werkstattCode = (
   if (owned.state.kind !== "ready") return owned;
   const tab = state.tab;
   const opened = tab === "runs" || tab === "routes" || tab === "code" || tab === "rights" ? tab : "overview";
-  const ready = state.refused ? refusedAtWerkstatt(owned.state) : owned.state;
+  const ready = asWerkstatt(state.refused ? refusedAtWerkstatt(owned.state) : owned.state);
   return {
     ...owned,
     tab: state.reader && (opened === "code" || opened === "rights") ? "overview" : opened,

@@ -101,7 +101,7 @@ const dispose = render(
         />
       ) : base && tableId === "-" && area === "automationen" ? (
         // `?s=leer` a base without Code, `?s=verweigert` its newest run refused at the base, `?s=ohnezugriff` a member who
-        // may not see it, `?as=read` a reader, `?dot` a Code that needs someone; `?tab=` opens a tab
+        // may not see it, `?as=read` a reader, `?dot` a Code that needs someone (a refused run needs someone too); `?tab=` opens a tab
         <Automations
           base={base}
           bases={SWITCHER}
@@ -112,7 +112,7 @@ const dispose = render(
             reader: params.get("as") === "read",
             tab: params.get("tab"),
           })}
-          nav={werkstattBaseCode(params.has("dot"), params.get("s") !== "leer")}
+          nav={werkstattBaseCode(params.has("dot") || params.get("s") === "verweigert", params.get("s") !== "leer")}
         />
       ) : baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
         <TrashScreen
