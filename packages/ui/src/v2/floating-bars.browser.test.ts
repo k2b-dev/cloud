@@ -103,7 +103,7 @@ for (const width of [1440, 390])
             bar: one.bar,
             radius: one.cornerRadius + Math.round(one.right),
           });
-          // words 4.5:1, symbols and keys 3:1, the filled action's words 4.5:1
+          // words and the words of keys 4.5:1, symbols 3:1, the filled action's words 4.5:1
           expect({ app, bar: one.bar, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
             app,
             bar: one.bar,

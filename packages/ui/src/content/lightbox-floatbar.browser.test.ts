@@ -210,6 +210,22 @@ test("1440 px, dark: the floating controls stand in the primary blue, the filled
       expect(pill.marks).toBeGreaterThanOrEqual(3);
     }
     expect(pills.find((pill) => pill.bar.includes("k2b-lightbox__actions"))!.filled).toBeGreaterThanOrEqual(4.5);
+    // the surface is the page's primary, and the filled "Öffnen" is inverted: white, with the primary as its words
+    const painted = await page.evaluate(() => {
+      const actions = document.querySelector<HTMLElement>(".k2b-lightbox__actions")!;
+      const filled = actions.querySelector<HTMLElement>(".k2b-button[data-variant='primary']")!;
+      const probe = document.createElement("span");
+      probe.style.backgroundColor = "var(--k2-primary)";
+      actions.append(probe);
+      const primary = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return {
+        surface: getComputedStyle(actions).backgroundColor === primary,
+        filled: getComputedStyle(filled).backgroundColor,
+        words: getComputedStyle(filled).color === primary,
+      };
+    });
+    expect(painted).toEqual({ surface: true, filled: "rgb(255, 255, 255)", words: true });
   });
 });
 

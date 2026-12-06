@@ -11649,7 +11649,8 @@
   :scope.k2-toast:not([data-type="error"]) {
     --k2-bar-bg: var(--k2-primary);
     --k2-bar-ink: #ffffff;
-    --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 85%, var(--k2-bar-bg));
+    /* the quiet ink, also the words of a key (10.5 px): 4.5:1 or more on the blue in both themes */
+    --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 93%, var(--k2-bar-bg));
     --k2-bar-bad: var(--k2-bar-ink);
     --k2-bar-edge: color-mix(in srgb, var(--k2-bar-bg) 80%, #000000);
     /* darker under the white words, so they keep their contrast */
