@@ -564,6 +564,19 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       actions: {
+        "code.owner.project.install": {
+          title: "Code-Projekt einer Ressource installieren",
+          description:
+            "Speichert die erste geprüfte Code-Version für eine Ressource, die du verwaltest. Zugriff, Freigabe und Aktivierung bleiben eigene Schritte.",
+          input: {
+            owner: "Ressource, die diesen Code besitzt und die du verwaltest.",
+            "owner.type": "Vollständiger Ressourcentyp.",
+            "owner.id": "ID der verwalteten Ressource.",
+            title: "Anfänglicher Name des Code-Projekts.",
+            entry: "Relativer Einstiegspfad aus files.",
+            files: "Vollständige Quelldateien mit relativen Pfaden.",
+          },
+        },
         "code.chat_binding.set": {
           title: "Chat des Codes wählen",
           description: "Nur der Besitzer darf einen eigenen aktiven Chat wählen. Bereits eingereihte Nachrichten behalten ihr Ziel.",

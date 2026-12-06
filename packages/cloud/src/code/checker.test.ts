@@ -8,6 +8,7 @@ import { getCheckerIsolate } from "../../../../scripts/fixtures/checker-isolate"
 import { chatCapabilities } from "../../../chat/src/capabilities";
 import { aiDecisionQuery } from "../../../core/src/ai-decision-capability";
 import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
+import { aiCapabilities } from "../../../core/src/capabilities";
 import codeCli from "../../../core/src/cli/code";
 import {
   CODE_INITIAL_SOURCE,
@@ -109,14 +110,18 @@ test("the shipped invoice template checks against the Grids owner contract", asy
   // Load the app through its own tsconfig; validate its public manifest at this boundary.
   const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
-  const sdk = generateCodeSdk([provider.manifest], {
+  const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
     mode: "resource",
     owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
   });
-  const result = await check(INVOICE_SOURCE, { sdk });
-  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
-  expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
-  expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);
+  for (const audience of ["[]", '["invoice-preparers"]']) {
+    const source = INVOICE_SOURCE.replace("const allowedGroupIds: string[] = [];", `const allowedGroupIds: string[] = ${audience};`);
+    const request = { ...base, entry: "code.ts", files: { "code.ts": source }, sdk, locale: "en" };
+    const result = await checkCode(request, { ...host, worker: join(directory, "image/check-worker.js") });
+    if (!result.ok) throw new Error(JSON.stringify({ audience, diagnostics: result.diagnostics }));
+    expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
+    expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);
+  }
 });
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;

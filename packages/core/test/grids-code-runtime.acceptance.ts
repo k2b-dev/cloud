@@ -300,6 +300,10 @@ suiteFor(
       jobsStarted = true;
       codeRunOutbox.start();
       runsStarted = true;
+      stops.push(startCodeEventConsumer());
+      stops.push(await startAppEventBroker());
+      const stopPublisher = await startAppEventDelivery("grids");
+      if (stopPublisher) stops.push(stopPublisher);
       phase = "create owned Code";
       const created = await codeAuthoringServices.init(
         { title: "Rechnung ausstellen", owner: { kind: "resource", ref: { type: "grids.v2_base", id: scenario.baseId } } },
@@ -355,10 +359,6 @@ suiteFor(
       const grantId = await scenario.grant(code.serviceAccountId);
       expect(await page()).toMatchObject({ kind: "json", status: 200 });
       phase = "activate VAT automation";
-      stops.push(startCodeEventConsumer());
-      stops.push(await startAppEventBroker());
-      const stopPublisher = await startAppEventDelivery("grids");
-      if (stopPublisher) stops.push(stopPublisher);
       // Discard setup writes through the real delivery cursor before subscribing Code.
       let acceptedChanges = 0;
       const publishChanges = async () => {
@@ -522,6 +522,16 @@ suiteFor(
             context,
           );
           if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+          const refused = await activateCodeVersion(
+            { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+            context,
+          );
+          await processCodeActivation(refused.id);
+          expect(await readCodeActivation({ codeId: installed.codeId, activationId: refused.id }, context)).toMatchObject({
+            state: "failed",
+            failure: { code: "FORBIDDEN" },
+          });
+          const grant = await template.grant(installedCode.serviceAccountId);
           phase = `invoice template activation and execution, examples=${examples}`;
           const switched = await activateCodeVersion(
             { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
@@ -531,8 +541,14 @@ suiteFor(
           expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
             state: "active",
           });
-          const invoke = async (method: "GET" | "POST", groupIds: string[], home = false) =>
-            requestCodeRoute({
+          const invoke = async (method: "GET" | "POST", groupIds: string[], home = false) => {
+            await until("template event runs finish before interactive admission", async () => {
+              const [row] = await sql<
+                { count: number }[]
+              >`SELECT count(*)::int AS count FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`;
+              return row?.count === 0;
+            });
+            return requestCodeRoute({
               codeId: installed.codeId,
               versionId: saved.submission.version.id,
               entrypoint: home ? "route:GET:/" : `route:${method}:/invoices/:record`,
@@ -548,9 +564,8 @@ suiteFor(
                 user: { id: user.id, username: user.uid, kind: "user", name: "Template manager", groupNames: [], groupIds },
               },
             });
+          };
           expect(await invoke("POST", [])).toMatchObject({ kind: "json", status: 403 });
-          await expect(invoke("GET", ["invoice-preparers"])).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
-          const grant = await template.grant(installedCode.serviceAccountId);
           await template.update({ ust: 0, brutto: 0 });
           const invoicePage = await invoke("GET", ["invoice-preparers"]);
           expect(invoicePage).toMatchObject({ kind: "html", status: 200 });

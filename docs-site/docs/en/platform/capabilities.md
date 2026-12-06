@@ -968,6 +968,9 @@ except Actions implementing a shared provider role, which keep that role's input
 contract, and the platform-generated access Actions described below. Foreign
 provider-owned refs and selectors inside an application-wide document also stay
 in input: they do not select a resource owned by the Action provider to mutate.
+The platform's `core.code.owner.project.install` uses its shared owner reference
+in input: the foreign provider owns that resource, and Core checks its live
+manager permission before creating or reading the Code project.
 Third-party application authors follow the same contract; `code: false` alone does not
 exempt a resource Action.
 Canonical resource readers, Universal Search, Action outcome checks and shared
