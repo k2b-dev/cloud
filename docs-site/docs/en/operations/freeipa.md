@@ -310,6 +310,11 @@ sync described here stays the only writer, and nothing changes for
 operators. Core then also refuses new Core accounts and groups whose name
 FreeIPA reports as known.
 
+The database enforces the handover. Once the application owns the source,
+every other write of FreeIPA accounts, groups, and memberships fails, also
+from a Core instance of an older release that is still running. The
+handover itself waits until writes that already started have committed.
+
 ## Failure and recovery behavior
 
 Use **Test connection** for saved connection settings and **Operations** for
