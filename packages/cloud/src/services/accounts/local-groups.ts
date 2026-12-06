@@ -1,5 +1,6 @@
 import type { TransactionSQL } from "bun";
 import type { BaseGroup, GroupMember, MutationResult, UserProvider } from "../../contracts/shared";
+import { GroupNameInputSchema } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { escapeLikePattern, isUniqueViolation } from "../postgres";
 import { buildBaseGroup, personalOwnerJoin } from "./base-group";
@@ -100,26 +101,20 @@ export const get = async (params: { id: string }): Promise<BaseGroup | null> => 
   return row ? buildBaseGroup(row) : null;
 };
 
-export const create = async (
-  params: { name: string; label?: string; description?: string },
-  db: typeof sql = sql,
-): Promise<MutationResult<BaseGroup>> => {
-  const label = params.label?.trim();
-  const name =
-    label === undefined
-      ? params.name
-      : label
-          .toLowerCase()
-          .replace(/[_ ]/g, "-")
-          .replace(/[^a-z0-9-]/g, "");
-  if (label !== undefined && (!name || !label || label.includes("\0") || label.length > 120)) {
-    return { ok: false, error: "Choose a group name containing an ASCII letter, digit or hyphen (at most 120 characters).", status: 400 };
-  }
+export const create = async (params: { name: string; description?: string }, db: typeof sql = sql): Promise<MutationResult<BaseGroup>> => {
+  const parsed = GroupNameInputSchema.safeParse(params.name);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]!.message, status: 400 };
+  const label = parsed.data;
+  const name = label
+    .toLowerCase()
+    .replace(/[_ ]/g, "-")
+    .replace(/[^a-z0-9-]/g, "");
+  if (!name) return { ok: false, error: "Choose a group name containing an ASCII letter, digit or hyphen.", status: 400 };
   const storedCn = `local:${name}`;
   try {
     const rows = await db<DbRow[]>`
       INSERT INTO auth.groups (id, cn, source, name, label, description, synced_at)
-      VALUES (gen_random_uuid(), ${storedCn}, 'core', ${name}, ${label ?? null}, ${params.description ?? null}, now())
+      VALUES (gen_random_uuid(), ${storedCn}, 'core', ${name}, ${label}, ${params.description ?? null}, now())
       RETURNING id, provider, name, label, description, gid_number
     `;
 
@@ -129,7 +124,7 @@ export const create = async (
         id: rows[0]!.id as string,
         provider: "local",
         name: rows[0]!.name as string,
-        ...(label !== undefined ? { label } : {}),
+        label,
         description: rows[0]!.description as string | null,
         gidNumber: rows[0]!.gid_number as number | null,
       }),

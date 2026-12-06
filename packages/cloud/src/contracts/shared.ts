@@ -19,6 +19,13 @@ export type Role = z.infer<typeof RoleSchema>;
 export const UserProviderSchema = z.enum(["ipa", "local"]);
 export type UserProvider = z.infer<typeof UserProviderSchema>;
 
+/** Creation text: reject controls before trimming, then canonicalize visible whitespace and Unicode. */
+export const GroupNameInputSchema = z
+  .string()
+  .refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value), "Group names cannot contain control or format characters.")
+  .transform((value) => value.normalize("NFC").replace(/\s+/gu, " ").trim())
+  .pipe(z.string().min(1).max(120));
+
 export const UserProfileSchema = z.enum(["user", "guest"]);
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 

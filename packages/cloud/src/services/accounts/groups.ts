@@ -158,19 +158,21 @@ export const create = async (params: {
   actor: AccountsActor;
   provider: UserProvider;
   name: string;
-  label?: string;
   description?: string;
   posix?: boolean;
 }): Promise<MutationResult<BaseGroup>> => {
   if (params.provider === "local") {
     if (params.posix) return { ok: true, data: await posix.createGroup({ id: params.actor.userId, roles: params.actor.roles }, params) };
-    return localGroups.create({ name: params.name, label: params.label, description: params.description });
+    return localGroups.create({ name: params.name, description: params.description });
   }
   const serviceSession = await getServiceIpaSession();
   if (!serviceSession.ok) return serviceSession;
   return providers.ipa.groups.add({
     ipaSession: serviceSession.data,
-    cn: params.name,
+    cn: params.name
+      .toLowerCase()
+      .replace(/[_ ]/g, "-")
+      .replace(/[^a-z0-9-]/g, ""),
     description: params.description,
     posix: params.posix,
   });

@@ -44,11 +44,11 @@ export const loadGroupRecord = async (scope: GroupDirectoryScope, id: string): P
     )
     SELECT t.*,
       ${listOf(sql`
-        SELECT c.id, c.name, c.label, COALESCE(n.members, 0) AS members, LOWER(c.name) AS sort_name
+        SELECT c.id, c.name, c.label, COALESCE(n.members, 0) AS members, LEFT(LOWER(COALESCE(c.label, c.name)), 200) AS sort_name
         FROM children c LEFT JOIN counted n ON n.root = c.id
       `)} AS inside,
       ${listOf(sql`
-        SELECT m.id, m.kind, m.name, m.label, m.avatar_hash AS "avatarHash", LOWER(m.name) AS sort_name FROM (
+        SELECT m.id, m.kind, m.name, m.label, m.avatar_hash AS "avatarHash", LEFT(LOWER(COALESCE(m.label, m.name)), 200) AS sort_name FROM (
           SELECT u.id, CASE WHEN u.profile = 'guest' THEN 'guest' ELSE 'person' END AS kind,
             COALESCE(NULLIF(u.display_name, ''), u.mail, u.uid) AS name, NULL::text AS label, u.avatar_hash
           FROM auth.group_manager_users_v2 gm JOIN auth.users u ON u.id = gm.user_id
@@ -64,7 +64,7 @@ export const loadGroupRecord = async (scope: GroupDirectoryScope, id: string): P
         ) m
       `)} AS managers,
       ${listOf(sql`
-        SELECT p.id, p.name, p.label, ${everything ? grantsOf(sql`p.id`) : sql`NULL::int`} AS grants, LOWER(p.name) AS sort_name
+        SELECT p.id, p.name, p.label, ${everything ? grantsOf(sql`p.id`) : sql`NULL::int`} AS grants, LEFT(LOWER(COALESCE(p.label, p.name)), 200) AS sort_name
         FROM auth.group_groups_v2 gg JOIN auth.groups p ON p.id = gg.parent_group_id AND p.source = t.source
         WHERE gg.child_group_id = t.id AND t.source = 'core'
       `)} AS parents,

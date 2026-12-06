@@ -12,6 +12,7 @@ import { accountsAppService } from "./app";
 import { directoryShares } from "./directory-shares";
 import * as entities from "./entities";
 import * as groups from "./groups";
+import * as localGroups from "./local-groups";
 
 const suite = databaseSuite();
 suite("Core group display labels", () => {
@@ -19,6 +20,7 @@ suite("Core group display labels", () => {
     const actorId = crypto.randomUUID();
     const recipientId = crypto.randomUUID();
     const childId = crypto.randomUUID();
+    const otherChildId = crypto.randomUUID();
     const suffix = actorId.slice(0, 8);
     const label = `büro Leitung IT ${suffix}`;
     const identifier = `bro-leitung-it-${suffix}`;
@@ -42,7 +44,7 @@ suite("Core group display labels", () => {
       app.request("/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
     let id: string | undefined;
     try {
-      const response = await create(label);
+      const response = await create(`  ${label.normalize("NFD").replace(" ", "\u00a0  ")}  `);
       expect(response.status).toBe(201);
       const made = BaseGroupSchema.parse(await response.json());
       id = made.id;
@@ -86,6 +88,11 @@ suite("Core group display labels", () => {
       const byIdentifier = await entities.list({ visibility: { type: "directory" }, search: identifier });
       expect(byIdentifier.items).toContainEqual(expect.objectContaining({ kind: "group", group: expect.objectContaining({ id }) }));
       expect(await (await app.request(`/?q=${identifier}`)).json()).toMatchObject({ items: [expect.objectContaining({ id })] });
+      await sql`INSERT INTO auth.groups(id,cn,source,name,label)
+        VALUES(${otherChildId}::uuid,${`local:z-child-${suffix}`},'core',${`z-child-${suffix}`},'aaa Büro')`;
+      await sql`INSERT INTO auth.group_groups_v2(parent_group_id,child_group_id) VALUES(${id}::uuid,${otherChildId}::uuid)`;
+      const sorted = await (await app.request(`/${id}`)).json();
+      expect(sorted.inside.items.map((item: { id: string }) => item.id)).toEqual([otherChildId, childId]);
       const entries = await resolveDisplayNames([{ principal: { type: "group" as const, groupId: id } }]);
       expect(entries[0]).toMatchObject({ displayName: label, groupLabel: label });
       expect(principalLabel(entries[0]!, "de")).toBe(label);
@@ -97,9 +104,20 @@ suite("Core group display labels", () => {
       const collision = await create(`bro Leitung IT ${suffix}`);
       expect(collision.status).toBe(409);
       expect(await collision.json()).toMatchObject({ message: expect.stringContaining("normalized name") });
+      for (const equivalent of [label.normalize("NFD"), label.replace(" ", "  "), label.replace(" ", "\u00a0")]) {
+        expect((await create(equivalent)).status).toBe(409);
+        expect(await localGroups.create({ name: equivalent })).toMatchObject({ ok: false, status: 409 });
+      }
+      for (const invalid of ["\t", "\n", "\0", "\u0085", "\u200b", "\u202e", "\u2066"]) {
+        expect((await create(`Büro${invalid}Leitung`)).status).toBe(400);
+        expect(await localGroups.create({ name: `Büro${invalid}Leitung` })).toMatchObject({ ok: false, status: 400 });
+        const rejected = await accountsAppService.group.create({ actor, provider: "local", name: `Büro${invalid}Leitung` });
+        expect(rejected.ok).toBe(false);
+        if (!rejected.ok) expect(rejected.error.status).toBe(400);
+      }
       expect((await create("äöü!")).status).toBe(400);
       expect((await create("Büro\0 Leitung")).status).toBe(400);
-      const denied = await accountsAppService.group.create({ actor: { ...actor, roles: ["user"] }, provider: "local", name: label, label });
+      const denied = await accountsAppService.group.create({ actor: { ...actor, roles: ["user"] }, provider: "local", name: label });
       expect(denied.ok).toBe(false);
       if (!denied.ok) expect(denied.error.status).toBe(403);
       // Legacy rows retain the exact stored name, with no rewritten identifier or invented label.
@@ -109,7 +127,7 @@ suite("Core group display labels", () => {
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id=${recipientId}::uuid`;
       if (id) await sql`DELETE FROM auth.groups WHERE id=${id}::uuid`;
-      await sql`DELETE FROM auth.groups WHERE id=${childId}::uuid`;
+      await sql`DELETE FROM auth.groups WHERE id IN (${childId}::uuid,${otherChildId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id=${actorId}::uuid`;
     }
   });

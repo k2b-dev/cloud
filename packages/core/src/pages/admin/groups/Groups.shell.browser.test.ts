@@ -482,6 +482,37 @@ describe("Gruppen in the Cloud shell", () => {
     }
   }, 60_000);
 
+  test("group choices keep matching labels distinct by identifier", async () => {
+    const directory = {
+      items: ["bro-leitung", "buero-leitung"].map((name, index) => ({
+        kind: "group",
+        group: { id: `0193f2a4-71c8-7000-9000-00000000099${index}`, provider: "local", name, label: "Büro Leitung", description: null },
+      })),
+    };
+    for (const width of [390, 1440]) {
+      const { context, tab, errors } = await openGroups("", all, width, page(groups), membersPage([]), {
+        "/api/accounts/entities": directory,
+      });
+      try {
+        await tab.getByRole("button", { name: "Neue Gruppe" }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Neue Gruppe" });
+        await dialog.getByRole("textbox", { name: "Gruppe", exact: true }).fill("Team Einkauf");
+        const options = dialog.getByRole("option");
+        await options.first().waitFor();
+        expect(await options.count()).toBe(4);
+        expect(await options.nth(0).textContent()).toContain("Büro Leitung");
+        expect(await options.nth(0).textContent()).toContain("bro-leitung");
+        expect(await options.nth(1).textContent()).toContain("Büro Leitung");
+        expect(await options.nth(1).textContent()).toContain("buero-leitung");
+        await settled(tab);
+        if (shots) await tab.screenshot({ path: join(shots, `picker-after-light-${width}.png`) });
+        expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a typed group label reaches creation verbatim and survives a reload in the real shell", async () => {
     const saved = { ...groups[0]!, id: "0193f2a4-71c8-7000-9000-000000000998", name: "bro-leitung", label: "Büro Leitung" };
     for (const width of [390, 1440]) {

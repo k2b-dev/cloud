@@ -48,7 +48,13 @@ const EntitiesSchema = z.object({
       }),
       z.object({
         kind: z.literal("group"),
-        group: z.object({ id: z.string(), name: z.string(), description: z.string().nullish(), provider: z.string() }),
+        group: z.object({
+          id: z.string(),
+          name: z.string(),
+          label: z.string().optional(),
+          description: z.string().nullish(),
+          provider: z.string(),
+        }),
       }),
       z.object({ kind: z.literal("service_account"), serviceAccount: z.object({ id: z.string(), name: z.string(), kind: z.string() }) }),
     ]),
@@ -86,7 +92,7 @@ export const searchEntries =
               {
                 value: entryKey({ type: "group", id: item.group.id }),
                 label: groupDisplayName(item.group, locale),
-                meta: [t.group, item.group.description].filter(Boolean).join(" · "),
+                meta: [t.group, item.group.name, item.group.description].filter(Boolean).join(" · "),
               },
             ]
           : [];

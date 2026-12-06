@@ -23,6 +23,7 @@ import type {
   UserProfile,
   UserProvider,
 } from "../../contracts/shared";
+import { GroupNameInputSchema } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
 import { ratelimit } from "../../server/ratelimit";
@@ -1402,14 +1403,10 @@ export const accountsAppService = {
         return paginateItems(filtered, config.pagination);
       },
     },
-    create: async (config: {
-      actor: AccountsActor;
-      provider: UserProvider;
-      name: string;
-      label?: string;
-      description?: string;
-      posix?: boolean;
-    }) => {
+    create: async (config: { actor: AccountsActor; provider: UserProvider; name: string; description?: string; posix?: boolean }) => {
+      const parsed = GroupNameInputSchema.safeParse(config.name);
+      if (!parsed.success) return fail(err.badInput(parsed.error.issues[0]!.message));
+      config = { ...config, name: parsed.data };
       const adminError = await requireAdminActor<BaseGroup>({
         actor: config.actor,
         action: "accounts.group.create",

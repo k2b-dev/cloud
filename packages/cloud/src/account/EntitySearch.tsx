@@ -31,6 +31,7 @@ export type EntitySearchPrincipal =
       groupId: string;
       provider: "ipa" | "local";
       name: string;
+      label?: string;
       description: string | null;
     }
   | {
@@ -105,6 +106,7 @@ type ApiGroup = {
   id: string;
   provider: "ipa" | "local";
   name: string;
+  label?: string;
   description: string | null;
 };
 type ApiServiceAccount = {
@@ -289,7 +291,7 @@ const EntitySearch = (props: EntitySearchProps) => {
                 <ResultRow
                   icon="ti-users-group"
                   title={groupDisplayName(group, locale())}
-                  subtitle={group.description ?? undefined}
+                  subtitle={[group.name, group.description].filter(Boolean).join(" · ")}
                   disabled={props.disabled}
                   onSelect={() =>
                     props.onSelect({
@@ -297,6 +299,7 @@ const EntitySearch = (props: EntitySearchProps) => {
                       groupId: group.id,
                       provider: group.provider,
                       name: group.name,
+                      label: group.label,
                       description: group.description,
                     })
                   }

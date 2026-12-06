@@ -39,15 +39,18 @@ test("a new group passes typed display text to the permission-aware service, and
     ...as,
     provider: "local",
     name: "Einkauf und Lager",
-    label: "Einkauf und Lager",
     description: "Lieferanten",
   });
   for (const name of ["Büro Leitung", "büro IT-OPS", "Öffentliche Räume"]) {
     expect((await send("POST", "/", { name })).status).toBe(201);
-    expect(service.create).toHaveBeenLastCalledWith({ ...as, provider: "local", name, label: name, description: undefined });
+    expect(service.create).toHaveBeenLastCalledWith({ ...as, provider: "local", name, description: undefined });
   }
   expect((await send("POST", "/", { name: "  " })).status).toBe(400);
-  expect((await send("POST", "/", { name: "Büro\0 Leitung" })).status).toBe(400);
+  for (const invalid of ["\0", "\t", "\u200b", "\u202e"]) {
+    expect((await send("POST", "/", { name: `Büro${invalid} Leitung` })).status).toBe(400);
+  }
+  expect((await send("POST", "/", { name: " Bu\u0308ro  Leitung " })).status).toBe(201);
+  expect(service.create).toHaveBeenLastCalledWith({ ...as, provider: "local", name: "Büro Leitung", description: undefined });
 });
 
 test("members and managers are named by their kind and id, on the group of the address", async () => {

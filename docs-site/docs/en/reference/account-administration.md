@@ -238,12 +238,13 @@ When the directory rejects an entry, the request returns HTTP 400 and leaves
 that relationship unchanged in Cloud. A rejection of the whole request keeps
 its own status.
 
-## Create and prepare POSIX groups
-
-### Display names of Core groups
+## Display names of Core groups
 
 `POST /api/admin/core/groups` accepts `{ name, description? }` for administrators.
-The trimmed `name` is the display text, at most 120 characters. For example,
+The `name` is the creation display text, at most 120 characters after normalization.
+Cloud normalizes Unicode to NFC, collapses whitespace runs to one space and
+trims the result. Control and format characters (Unicode Cc and Cf), including
+tabs, line breaks, zero-width characters and bidi controls, fail with HTTP 400. For example,
 `Büro Leitung` creates a group with `name: "bro-leitung"` and
 `label: "Büro Leitung"`. The identifier keeps the existing normalization:
 lowercase ASCII letters, digits and hyphens, with spaces and underscores
@@ -258,10 +259,15 @@ groups. Access entries carry the explicit label as `groupLabel`; render them
 with `principalLabel(entry, locale)`. Labels never replace group IDs in grants
 or names in Linux identity lookup.
 
-The Accounts and Linux identity creation APIs below continue to accept an
-identifier as `name`.
+Local groups created through `POST /api/accounts/groups`,
+`cld accounts groups create` or `linuxIdentities.createGroup()` follow the same
+rule: `name` supplies the display text and the service derives the identifier.
+Creation has one name input; `label` is a read field, not a competing creation
+input. FreeIPA keeps its normalized directory name. Existing group identifiers
+are never renamed. Pickers show the identifier beside the label to distinguish
+existing groups and groups from different directory sources.
 
-### POSIX groups
+## Create and prepare POSIX groups
 
 The Accounts group API supports both local and FreeIPA groups:
 

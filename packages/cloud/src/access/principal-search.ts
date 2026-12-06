@@ -129,7 +129,7 @@ export async function searchPrincipals(
           ),
           groupLabel: e.group.label,
           icon: "ti ti-users-group",
-          description: e.group.description ?? undefined,
+          description: [e.group.name, e.group.description].filter(Boolean).join(" · "),
         });
       else if (!options.serviceAccountFilter || options.serviceAccountFilter(e.serviceAccount)) {
         const account = e.serviceAccount;

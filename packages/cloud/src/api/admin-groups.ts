@@ -1,7 +1,7 @@
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { BaseGroupSchema, GroupDirectoryPageSchema, GroupMembersPageSchema, GroupRecordSchema } from "../contracts";
+import { BaseGroupSchema, GroupDirectoryPageSchema, GroupMembersPageSchema, GroupNameInputSchema, GroupRecordSchema } from "../contracts";
 import { type AuthContext, auth, expectUserBackedActor, jsonResponse, requiresAdmin, requiresAuth, respond, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { accountsAppService } from "../services";
@@ -12,12 +12,7 @@ import { isMembersCursor, MEMBERS_SEARCH_MAX } from "../services/accounts/group-
 const DESCRIPTION_MAX = 4000;
 const IdSchema = z.object({ id: z.uuid() });
 /** Display text; the permission-aware service derives Core's stable identifier. */
-const GroupNameSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(120)
-  .refine((value) => !value.includes("\0"), "Group names cannot contain null characters.");
+const GroupNameSchema = GroupNameInputSchema;
 const EntryType = z.enum(["user", "group", "service_account"]);
 const EntrySchema = z.object({ type: EntryType, id: z.uuid() });
 const EntryParamSchema = z.object({ id: z.uuid(), type: EntryType, entry: z.uuid() });
@@ -114,7 +109,7 @@ export const createAdminGroupRoutes = (
         const { name, description } = c.req.valid("json");
         return respond(
           c,
-          () => service.group.create({ actor: actorOf(c), provider: "local", name, label: name, description: description || undefined }),
+          () => service.group.create({ actor: actorOf(c), provider: "local", name, description: description || undefined }),
           201,
         );
       },

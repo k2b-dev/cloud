@@ -339,13 +339,25 @@ suite("isolated Linux identity migration and provisioning", () => {
   });
 
   test("invalid POSIX names and cross-provider name conflicts leave no new group or allocation", async () => {
-    for (const name of ["3team", "a".repeat(33), "bad.name"]) {
+    for (const name of ["3team", "a".repeat(33)]) {
       await expect(service.createGroup(admin, { name })).rejects.toThrow("invalid_name");
     }
     await db`INSERT INTO auth.groups(cn,name,provider) VALUES ('research','research','ipa')`;
     await expect(service.createGroup(admin, { name: "research" })).rejects.toThrow("group_conflict");
     expect(await db`SELECT * FROM auth.groups WHERE provider = 'local'`).toHaveLength(0);
     expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(0);
+  });
+
+  test("POSIX creation derives the identifier from the same display text as the group APIs", async () => {
+    const made = await service.createGroup(admin, { name: " Bu\u0308ro\u00a0  Leitung " });
+    expect(made).toMatchObject({ name: "bro-leitung", label: "Büro Leitung" });
+    expect((await db`SELECT cn,name,label FROM auth.groups WHERE id=${made.id}::uuid`)[0]).toEqual({
+      cn: "local:bro-leitung",
+      name: "bro-leitung",
+      label: "Büro Leitung",
+    });
+    const dotted = await service.createGroup(admin, { name: "bad.name" });
+    expect(dotted).toMatchObject({ name: "badname", label: "bad.name" });
   });
 
   test("exhausted ranges and audit failures roll back POSIX group creation", async () => {
