@@ -3,6 +3,7 @@ import { Layout, type LoadCodePageOptions, loadCodePage } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
+import { readTemplateCode } from "../../../v2/templates/code";
 import { switcherOf } from "../bases/page";
 import { v2Paths } from "../paths";
 import { belowBase } from "../titles";
@@ -42,9 +43,14 @@ export const automationsPage = ssr<AuthContext>(async (c) => {
   const manages = base.data.permission === "admin";
   const [page, bases] = await Promise.all([loadCodePage(c, baseCodePageOptions(base.data, manages, code.pages)), switcherOf(caller)]);
   const nav = await code.settle(manages);
+  const templateCode =
+    manages &&
+    (page.state.kind === "none" || (page.state.kind === "ready" && !page.state.versionsFailed && page.state.versions.length === 0))
+      ? !!(await readTemplateCode(base.data.id, caller))
+      : false;
   return () => (
     <Layout c={c} fullWidth ui="v2" title={belowBase(base.data, codeMessages.resolve([getLocale(c)]).t.codeOf({ base: base.data.name }))}>
-      <Automations base={base.data} bases={bases} code={page} nav={nav} />
+      <Automations base={base.data} bases={bases} code={page} nav={nav} templateCode={templateCode} />
     </Layout>
   );
 });

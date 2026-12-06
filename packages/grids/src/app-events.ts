@@ -110,7 +110,7 @@ export const gridsEvents = {
 
   "v2_record.saved": {
     version: 1,
-    title: "Record saved (Grids v2)",
+    title: "Record saved",
     description:
       "A record of a Grids v2 base was created or changed. `change` increases monotonically per base, including across restores; a repeat of the same change has the same number.",
     subject: "v2_base",

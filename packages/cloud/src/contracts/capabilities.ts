@@ -1540,7 +1540,8 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
   const code =
     codeRole.success &&
     codeRole.data.owners.every((id) => types.some((type) => type.localId === id && type.reader && queryIds.has(type.reader))) &&
-    (!codeRole.data.ownerRead || queryIds.has(codeRole.data.ownerRead))
+    (!codeRole.data.ownerRead || queryIds.has(codeRole.data.ownerRead)) &&
+    (!codeRole.data.ownerLookup || queryIds.has(codeRole.data.ownerLookup))
       ? codeRole.data
       : undefined;
   const provider = CapabilityFileProviderManifestSchema.safeParse(sentProvider);

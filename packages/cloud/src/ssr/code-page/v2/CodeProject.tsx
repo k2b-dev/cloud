@@ -54,7 +54,7 @@ export type { CodeProjectEmptyText };
 
 type CodeProjectProps = {
   data: CodePageData;
-  /** Shown at the end of the overview, such as the owner app's own part. */
+  /** Shown at the end of the overview or empty state, such as the owner app's own part. */
   footer?: JSX.Element;
   /** The app's own tabs, any number, after Overview · Runs · Routes · Files · Rights. */
   tabs?: CodeProjectTab[];
@@ -107,6 +107,7 @@ export default function CodeProject(props: CodeProjectProps) {
           data={props.data}
           text={all}
           empty={props.empty}
+          footer={props.footer}
           name={headName(props.data, all)}
           place={headContext(props.data, all, props.context)}
         />

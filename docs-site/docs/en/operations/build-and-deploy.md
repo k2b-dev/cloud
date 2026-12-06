@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-12-02
+updated: 2026-12-06
 ---
 
 # Build and deploy
@@ -18,6 +18,15 @@ optional application-specific build output.
 The build and development preload scripts preserve every `color-mix()` value
 in application CSS, including multiple variable-based mixes in one rule.
 See [Mix semantic colors](/en/docs/frontend/styling-and-accessibility#mix-semantic-colors).
+
+## Remove the retired Help catalog
+
+Core setup now permanently removes the unused `help.corpora` and
+`help.documents` tables and the empty `help` schema. Keep your normal database
+backup before upgrading and retire application versions from before
+`cloud-v0.87.0`. No manual SQL is required. See
+[In-app Help removal](/en/docs/operations/in-app-help-removal#remove-the-unused-catalog)
+for rollback requirements and recovery if a dependency or lock blocks setup.
 
 ## Present resources in Assistant
 

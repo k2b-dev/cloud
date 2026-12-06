@@ -5,13 +5,16 @@ import { join, resolve } from "node:path";
 import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { formatAppKey } from "@k2b/cloud/app-key";
 import { RUNNER_PATHS } from "@k2b/cloud/code/runner";
+import { CodeProjectSourceSchema } from "@k2b/cloud/contracts";
 import { AppAccessRuleSchema } from "@k2b/cloud/contracts/app-access";
 import { PlatformPermissionSchema } from "@k2b/cloud/contracts/outgoing-mail";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import type { AuthContext } from "@k2b/cloud/server";
 import { accounts } from "@k2b/cloud/services";
 import { appEventBroker, startAppEventBroker } from "@k2b/cloud/services/app-events";
 import { appKeys } from "@k2b/cloud/services/app-keys";
-import { CLOUD_INVOCATION_JWKS_PATH } from "@k2b/cloud/services/identity/constants";
+import { signSessionToken } from "@k2b/cloud/services/identity";
+import { CLOUD_INVOCATION_JWKS_PATH, CLOUD_SESSION_JWKS_PATH } from "@k2b/cloud/services/identity/constants";
 import { initializeIdentityAuthority, listIdentityJwks, prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
 import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { connectRsql } from "@k2b/cloud/services/rsql";
@@ -32,6 +35,7 @@ import {
 } from "../../../scripts/fixtures/code-acceptance-provider";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../scripts/fixtures/platform";
 import { connectTestNats, requireInfraUrl, suiteFor, testSyncNamespace, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { loadCodePage } from "../../cloud/src/ssr/code-page/load";
 import { createIdentityInvocationRoutes } from "../src/api/identity-invocation";
 import { aiCapabilities } from "../src/capabilities";
 import type { CodeContext } from "../src/code/access";
@@ -39,6 +43,7 @@ import { activateCodeVersion, processCodeActivation, readCodeActivation } from "
 import { codeAuthoringServices } from "../src/code/authoring";
 import { CODE_RSQL_BUDGETS, type CodeDatabaseClient, createCodeDatabaseClient } from "../src/code/database-client";
 import { startCodeEventConsumer } from "../src/code/events";
+import { installCodeOwnerProject } from "../src/code/owner-project";
 import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
@@ -95,6 +100,24 @@ const GridsFixtureSchema = z.object({
   createScenario: z.function({ input: [z.uuid()], output: z.promise(ScenarioSchema) }),
   vatProject: z.record(z.string(), z.string()),
   invoiceProject: z.record(z.string(), z.string()),
+  createTemplateScenario: z.function({
+    input: [z.uuid(), z.boolean()],
+    output: z.promise(
+      z.object({
+        baseId: z.uuid(),
+        name: z.string(),
+        source: CodeProjectSourceSchema,
+        install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
+        deliver: z.function({ input: [], output: z.promise(z.number()) }),
+        read: z.function({ input: [], output: z.promise(Row) }),
+        update: z.function({ input: [Row], output: z.promise(z.void()) }),
+        grant: z.function({ input: [z.uuid()], output: z.promise(z.uuid()) }),
+        revoke: z.function({ input: [z.uuid()], output: z.promise(z.void()) }),
+        roundTrip: z.function({ input: [], output: z.promise(z.object({ baseId: z.uuid(), source: CodeProjectSourceSchema })) }),
+        cleanup: z.function({ input: [], output: z.promise(z.void()) }),
+      }),
+    ),
+  }),
 });
 
 async function until(description: string, predicate: () => Promise<boolean>) {
@@ -223,6 +246,7 @@ suiteFor(
       router.route("/", createCodeRunnerRoutes({ token }));
       router.route("/", createCodeBridgeRoutes({ token }));
       router.route("/api/_internal/identity/v1", createIdentityInvocationRoutes());
+      router.get(CLOUD_SESSION_JWKS_PATH, async (c) => c.json(await listIdentityJwks("session")));
       router.get(CLOUD_INVOCATION_JWKS_PATH, async (c) => c.json(await listIdentityJwks("invocation")));
       router.route("/api", acceptanceCoreCapabilityRoutes());
       router.all("*", (c) => coreProvider.fetch(c.req.raw));
@@ -279,6 +303,10 @@ suiteFor(
       jobsStarted = true;
       codeRunOutbox.start();
       runsStarted = true;
+      stops.push(startCodeEventConsumer());
+      stops.push(await startAppEventBroker());
+      const stopPublisher = await startAppEventDelivery("grids");
+      if (stopPublisher) stops.push(stopPublisher);
       phase = "create owned Code";
       const created = await codeAuthoringServices.init(
         { title: "Rechnung ausstellen", owner: { kind: "resource", ref: { type: "grids.v2_base", id: scenario.baseId } } },
@@ -334,10 +362,6 @@ suiteFor(
       const grantId = await scenario.grant(code.serviceAccountId);
       expect(await page()).toMatchObject({ kind: "json", status: 200 });
       phase = "activate VAT automation";
-      stops.push(startCodeEventConsumer());
-      stops.push(await startAppEventBroker());
-      const stopPublisher = await startAppEventDelivery("grids");
-      if (stopPublisher) stops.push(stopPublisher);
       // Discard setup writes through the real delivery cursor before subscribing Code.
       let acceptedChanges = 0;
       const publishChanges = async () => {
@@ -457,6 +481,191 @@ suiteFor(
         code: "OK",
         record: { state: "final", number, pdf: draft.pdf, einvoice: draft.einvoice },
       });
+      for (const examples of [false, true]) {
+        phase = `invoice template Code, examples=${examples}`;
+        const template = await grids.createTemplateScenario(user.id, examples);
+        try {
+          const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+          await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
+          await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
+          const signed = await signSessionToken({
+            userId: user.id,
+            sid: sessionId,
+            authEpoch: 0,
+            issuedAt: new Date(),
+            expiresAt: sessionExpiry,
+            signer: sessionSigner,
+          });
+          expect(await template.install("session_token=" + signed.token)).toBe(true);
+          const installed = await installCodeOwnerProject(input, context);
+          expect(await installCodeOwnerProject(input, context)).toEqual(installed);
+          expect(template.source.files["README.md"]).toContain(examples ? "Bereitet Rechnungen" : "Prepares invoices");
+          const installedCode = await findCode(installed.codeId);
+          expect(installedCode).toMatchObject({ state: "draft", activeVersionId: null });
+          if (!installedCode?.serviceAccountId) throw new Error("Template account missing");
+          phase = `invoice template export/import, examples=${examples}`;
+          const imported = await template.roundTrip();
+          expect(imported.source).toEqual(template.source);
+          const rebound = await installCodeOwnerProject({ ...input, owner: { ...input.owner, id: imported.baseId } }, context);
+          expect(rebound.codeId).not.toBe(installed.codeId);
+          expect(await findCode(rebound.codeId)).toMatchObject({
+            owner: { kind: "resource", ref: { id: imported.baseId } },
+            state: "draft",
+            activeVersionId: null,
+          });
+          // A person explicitly chooses the page's audience; the shipped source defaults to deny.
+          phase = `invoice template configured-audience submission, examples=${examples}`;
+          const files = {
+            ...template.source.files,
+            "code.ts": template.source.files["code.ts"]!.replace(
+              "const allowedGroupIds: string[] = [];",
+              'const allowedGroupIds: string[] = ["invoice-preparers"];',
+            ),
+          };
+          if (process.env.CODE_TEMPLATE_ARTIFACTS)
+            await Bun.write(
+              join(process.env.CODE_TEMPLATE_ARTIFACTS, `configured-source-${examples ? "de" : "en"}.json`),
+              JSON.stringify(files),
+            );
+          const saved = await codeAuthoringServices.submit(
+            { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
+            context,
+          );
+          if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+          const refused = await activateCodeVersion(
+            { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+            context,
+          );
+          await processCodeActivation(refused.id);
+          expect(await readCodeActivation({ codeId: installed.codeId, activationId: refused.id }, context)).toMatchObject({
+            state: "failed",
+            failure: { code: "FORBIDDEN" },
+          });
+          const grant = await template.grant(installedCode.serviceAccountId);
+          phase = `invoice template activation and execution, examples=${examples}`;
+          const switched = await activateCodeVersion(
+            { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+            context,
+          );
+          await processCodeActivation(switched.id);
+          expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
+            state: "active",
+          });
+          const invoke = async (method: "GET" | "POST", groupIds: string[], home = false) => {
+            await until("template event runs finish before interactive admission", async () => {
+              const [row] = await sql<
+                { count: number }[]
+              >`SELECT count(*)::int AS count FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`;
+              return row?.count === 0;
+            });
+            return requestCodeRoute({
+              codeId: installed.codeId,
+              versionId: saved.submission.version.id,
+              entrypoint: home ? "route:GET:/" : `route:${method}:/invoices/:record`,
+              signal: AbortSignal.timeout(30_000),
+              request: {
+                codeId: installed.codeId,
+                method,
+                path: home ? "/" : "/invoices/1",
+                query: "",
+                params: { record: "1" },
+                contentType: "application/x-www-form-urlencoded",
+                body: "",
+                user: { id: user.id, username: user.uid, kind: "user", name: "Template manager", groupNames: [], groupIds },
+              },
+            });
+          };
+          expect(await invoke("POST", [])).toMatchObject({ kind: "json", status: 403 });
+          await template.update({ ust: 0, brutto: 0 });
+          const invoicePage = await invoke("GET", ["invoice-preparers"]);
+          expect(invoicePage).toMatchObject({ kind: "html", status: 200 });
+          if (invoicePage.kind === "html") {
+            expect(invoicePage.body).toContain(examples ? "Beträge vorbereiten" : "Prepare amounts");
+            expect(invoicePage.body).toContain(examples ? "119,00" : "119.00");
+          }
+          if (process.env.CODE_TEMPLATE_ARTIFACTS && invoicePage.kind === "html")
+            await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoice.html"), invoicePage.body);
+          const invoiceList = await invoke("GET", ["invoice-preparers"], true);
+          expect(invoiceList).toMatchObject({ kind: "html", status: 200 });
+          if (invoiceList.kind === "html") expect(invoiceList.body).toContain(examples ? "Rechnungen vorbereiten" : "Prepare invoices");
+          if (process.env.CODE_TEMPLATE_ARTIFACTS && invoiceList.kind === "html")
+            await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoices.html"), invoiceList.body);
+          expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
+          expect(await template.read()).toMatchObject({ ust: 1900, brutto: 11900, state: "draft" });
+          await template.deliver();
+          await template.update({ ust: 0, brutto: 0 });
+          await template.deliver();
+          await until("shipped template VAT event", async () => (await template.read()).ust === 1900);
+          await template.deliver();
+          const preparedTemplate = await template.read();
+          expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
+          expect(await template.read()).toEqual(preparedTemplate);
+          // A saved draft may have incomplete line items; preparing it must be a quiet no-op.
+          const completeLines = preparedTemplate.positionen;
+          await template.update({ positionen: null });
+          const incompleteTemplate = await template.read();
+          const incompletePage = await invoke("GET", ["invoice-preparers"]);
+          expect(incompletePage).toMatchObject({ kind: "html", status: 200 });
+          if (incompletePage.kind === "html") {
+            expect(incompletePage.body).toContain(examples ? "Vervollständige die Rechnungsangaben" : "Complete the invoice details");
+            expect(incompletePage.body).toMatch(/<button[^>]*disabled/);
+            if (process.env.CODE_TEMPLATE_ARTIFACTS)
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoice-incomplete.html"), incompletePage.body);
+          }
+          expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
+          expect(await template.read()).toEqual(incompleteTemplate);
+          await template.update({ positionen: completeLines });
+          const restoredTemplate = await template.read();
+          if (process.env.CODE_TEMPLATE_ARTIFACTS) {
+            const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
+            pageApp.get("/page", async (c) => {
+              c.set("actor", { kind: "user", user });
+              c.set("user", user);
+              c.set("accessSubject", { type: "user", userId: user.id });
+              c.set("credentialKind", "session");
+              c.set("runtime", { apps: [] });
+              return c.json(
+                await loadCodePage(c, {
+                  owner: { ref: input.owner, title: "Rechnungen" },
+                  href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                  canManageOwner: true,
+                  ui: "v2",
+                }),
+              );
+            });
+            const response = await pageApp.request("http://grids.test/page", {
+              headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": examples ? "de" : "en" },
+            });
+            const model = await response.text();
+            expect(JSON.parse(model)).toMatchObject({
+              state: {
+                kind: "ready",
+                code: { state: "active" },
+                words: {
+                  current: {
+                    description: {
+                      state: "visible",
+                      modelLabel: examples ? "aus README.md · nicht von Cloud geprüft" : "from README.md · not checked by Cloud",
+                    },
+                  },
+                },
+              },
+            });
+            expect(model).toContain(examples ? "USt berechnen" : "Calculate VAT");
+            if (examples) expect(model).toContain("Datensatz gespeichert");
+            await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "code-page.json"), model);
+          }
+          await template.revoke(grant);
+          expect([403, 404]).toContain((await invoke("POST", ["invoice-preparers"])).status);
+          expect(await template.read()).toEqual(restoredTemplate);
+          await expect(installCodeOwnerProject(input, context)).rejects.toMatchObject({ code: "CONFLICT" });
+          console.info(
+            `Invoice template Code examples=${examples}: checked install, idempotent receipt, real workerd GET/POST, explicit audience and grant, no save loop, revocation, real event, source export/import and owner rebinding, edited-source protection`,
+          );
+        } finally {
+          await template.cleanup();
+        }
+      }
       await docker("stop", "--time", "10", container);
       expect(await docker("inspect", "--format", "{{.State.ExitCode}}", container)).toBe("0");
       await docker("rm", container);

@@ -50,6 +50,7 @@ export async function installTemplate(
           throw new GridsDbError("template file must name an example file for a file field", "schema");
       }
   await base.writeOwn(actor, [
+    ...(template.code ? [{ kind: "template.code.set" as const, table: template.schema.tables[0]!.name, value: template.code }] : []),
     ...template.displays.map(({ table, value }) => ({ kind: "display.set" as const, table, value })),
     ...template.views.map(({ table, name, kind, config }) => ({ kind: "view.create" as const, table, name, viewKind: kind, config })),
   ]);

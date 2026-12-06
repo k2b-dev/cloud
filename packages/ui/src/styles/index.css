@@ -20346,17 +20346,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     outline-color: var(--k2b-focus-on-fill, var(--k2-bar-ink));
   }
 }
-/* dark: the primary button keeps the page's primary, as on v2's floating bars */
-@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-floatbar, .k2-ui.dark .k2-floatbar, .k2-ui[data-theme="dark"] .k2-floatbar) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
-  @media screen {
-    :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button[data-variant="primary"],
-    :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button[data-variant="primary"] i {
-      border-color: var(--k2-primary);
-      background: var(--k2-primary);
-      color: var(--k2-primary-ink);
-    }
-  }
-}
 /* A toolbar at a text selection (SelectionToolbar): in the top layer, so no scroll container clips it. */
 .k2b-ui .k2b-selection-toolbar {
   position: fixed;

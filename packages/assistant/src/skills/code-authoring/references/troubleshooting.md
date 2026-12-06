@@ -44,7 +44,7 @@ edits and fixtures with `code_write({codeId, path, content})`.
 
 | Code | Cause | Fix |
 | --- | --- | --- |
-| `code_version_conflict` | Someone submitted after your base | `code_pull` resets the draft to the latest version; re-apply edits and fixtures, `code_check({codeId})`, then `code_submit({codeId})` |
+| `code_version_conflict` | Someone submitted after your base | `code_pull` resets the draft to the latest version; re-apply edits and fixtures, `code_check({codeId})`, then `code_submit({codeId, summary})` |
 | `code_unattended_forbidden` | The version calls an Action that asks a person | Remove the call; use a silent Action or leave the step to a person |
 | `code_sends_not_yet` | The version sends mail or another message unattended | Create a draft instead |
 | `code_policy_never` | The installation's policy forbids a used class | Remove that call or ask a Cloud administrator about the policy |

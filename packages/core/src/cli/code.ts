@@ -18,7 +18,7 @@ import {
   type CodeAuthoringError,
   codeAuthoringContracts,
 } from "../code/authoring-contracts";
-import { CodeIdSchema } from "../code/contracts";
+import { CodeIdSchema, type CodeOwner } from "../code/contracts";
 import type { CodeVersionDiffFile } from "../code/version-contracts";
 import { printCodeSubmission, runCodeActivation } from "./code-activate";
 import {
@@ -93,24 +93,48 @@ export function buildCodeCli(locale?: string) {
       ...codeReviewCommands(locale),
       command("init", {
         summary: t("Create Code and a local project", "Code und lokales Projekt anlegen"),
+        args: { owner: arg.optional({ description: t("Owner as <app>/<exact name or ID>", "Besitzer als <App>/<exakter Name oder ID>") }) },
         flags: {
           ...outFlag,
-          title: flag.string({ required: true, description: t("Code title", "Code-Titel") }),
+          title: flag.string({
+            description: t(
+              "Code title; defaults to Code of <owner> with a short reference",
+              "Code-Titel; bei Kurzadresse standardmäßig Code von <Besitzer>",
+            ),
+          }),
           ownerType: flag.string({ description: t("Owning resource Type", "Typ der Besitzer-Ressource") }),
           ownerId: flag.string({ description: t("Short resource ID", "Kurze Ressourcen-ID") }),
           app: flag.string({ description: t("Owning application ID", "ID der Besitzer-App") }),
         },
-        async run({ ctx, flags }) {
+        async run({ ctx, args, flags }) {
+          if (args.owner && (flags.ownerType || flags.ownerId || flags.app))
+            throw new Error(t("Use a short owner reference or owner flags.", "Nutze eine Kurzadresse oder Besitzer-Flags."));
           if (Boolean(flags.ownerType) !== Boolean(flags.ownerId) || (flags.app && flags.ownerType))
             throw new Error(
               t("Supply --owner-type and --owner-id together, or --app.", "Gib --owner-type und --owner-id zusammen oder --app an."),
             );
-          const owner = flags.app
+          if (!args.owner && !flags.title) throw new Error(t("Supply --title.", "Gib --title an."));
+          let owner: CodeOwner | undefined = flags.app
             ? { kind: "app", appId: flags.app }
             : flags.ownerType
-              ? { kind: "resource", ref: { type: flags.ownerType, id: flags.ownerId } }
+              ? { kind: "resource", ref: { type: flags.ownerType, id: flags.ownerId! } }
               : undefined;
-          const input = codeAuthoringContracts.init.input.parse({ title: flags.title, ...(owner ? { owner } : {}) });
+          let title = flags.title;
+          if (args.owner) {
+            const slash = args.owner.indexOf("/");
+            const lookup = codeAuthoringContracts.ownerResolve.input.safeParse({
+              appId: args.owner.slice(0, slash),
+              reference: slash < 0 ? "" : args.owner.slice(slash + 1),
+            });
+            if (!lookup.success) throw new Error(t("Use <app>/<exact name or ID>.", "Nutze <App>/<exakter Name oder ID>."));
+            await assertCodeDestination(flags.out!);
+            const resolved = await request(ctx, "ownerResolve", lookup.data);
+            owner = resolved.owner;
+            title ??= t(`Code of ${resolved.title}`, `Code von ${resolved.title}`)
+              .slice(0, 200)
+              .replace(/[\uD800-\uDBFF]$/, "");
+          }
+          const input = codeAuthoringContracts.init.input.parse({ title, ...(owner ? { owner } : {}) });
           await assertCodeDestination(flags.out!, input.owner);
           const data = await request(ctx, "init", input);
           try {
@@ -251,6 +275,12 @@ export function buildCodeCli(locale?: string) {
           baseVersionId: flag.string({
             description: t("Explicit base UUID, or null for first submission", "Basis-UUID oder null für die erste Einreichung"),
           }),
+          summary: flag.string({
+            description: t(
+              "One line on what this version changes, shown beside it on the Code page",
+              "Eine Zeile, was diese Version ändert; die Code-Seite zeigt sie neben der Version",
+            ),
+          }),
         },
         async run({ ctx, args, flags }) {
           const project = await loadCodeProject(args.project);
@@ -266,6 +296,7 @@ export function buildCodeCli(locale?: string) {
             files: await readCodeFiles(project.directory),
             tests: await readCodeFiles(project.directory, true),
             baseVersionId,
+            ...(flags.summary === undefined ? {} : { summary: flags.summary }),
           });
           try {
             await saveCodeProject(project.directory, { ...project.config, baseVersionId: data.submission.version.id });
