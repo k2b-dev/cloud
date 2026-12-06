@@ -5331,6 +5331,12 @@
 .k2-ui :is(.k2-row, .k2-table tbody) .k2-chip[data-kind="amount"] {
   font: inherit;
 }
+/* In a column of amounts (a table's end column, a row's end or time) a mark keeps the badge's box without its ground,
+   its end padding and border (12 + 1 px): the figures of money in and out end on one edge, and so do their boxes. It
+   does not depend on the other rows, so nothing moves when a badge scrolls into a window of rows or leaves it. */
+.k2-ui :is(.k2-table [data-align="end"], .k2-row-end, .k2-row-time) .k2-chip[data-kind="amount"][data-variant="mark"] {
+  padding-inline-end: calc(12px + 1px);
+}
 .k2-ui .k2-dot {
   width: 8px;
   height: 8px;
@@ -9544,10 +9550,11 @@
   align-self: start;
   height: 20px;
 }
+/* two type styles (look rule 4): the number in 600, everything else in the row's 13/400; the date is quiet by colour,
+   the state by its toned sign and word */
 .k2-ui .k2-row[data-digest] > .k2-digest-date {
   grid-area: l0;
-  font: var(--k2-t-meta);
-  line-height: 20px;
+  font: var(--k2-t-row);
   color: var(--k2-subtle);
 }
 .k2-ui .k2-row[data-digest] > .k2-row-l1 {
@@ -9559,7 +9566,6 @@
   gap: 6px;
   align-items: center;
   color: var(--k2-text-2);
-  font-weight: 500;
 }
 .k2-ui .k2-row[data-digest] > .k2-digest-text {
   grid-area: l2;

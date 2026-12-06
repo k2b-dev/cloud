@@ -1039,6 +1039,77 @@ describe("v2 heads that sort lead to an address", () => {
   );
 });
 
+describe("v2 digest entries", () => {
+  // look.md rule 4: one shared baseline per line and at most two type styles per row; the date stays quiet, the state
+  // keeps its toned sign and word.
+  for (const form of ["wide", "narrow", "phone"] as const)
+    test(
+      `${form}: a dated entry uses two type styles, its first line on one baseline`,
+      async () => {
+        const page = await open("structure", { width: form === "phone" ? 390 : 1440 });
+        try {
+          if (form === "narrow") await narrowColumn(page, '.k2-pane[aria-label="Überblick"]', 400);
+          const entries = await page.$$eval('[data-k2-part="Digest.Entry"][data-digest]', (rows) =>
+            rows.map((row) => {
+              const styles = new Set<string>();
+              const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+              while (walker.nextNode()) {
+                const parent = walker.currentNode.parentElement;
+                if (!walker.currentNode.textContent?.trim() || !parent || parent.closest(".ti")) continue;
+                const style = getComputedStyle(parent);
+                styles.add(`${style.fontSize}/${style.fontWeight}`);
+              }
+              const baseline = (selector: string) => {
+                const element = row.querySelector(selector)!;
+                const probe = document.createElement("span");
+                probe.style.cssText = "display:inline-block;width:0;height:0;padding:0;margin:0;border:0;vertical-align:baseline";
+                element.prepend(probe);
+                const y = probe.getBoundingClientRect().top;
+                probe.remove();
+                return y;
+              };
+              const tone = row.querySelector(".k2-digest-state > .k2-icon")!;
+              return {
+                styles: [...styles],
+                date: baseline(".k2-digest-date"),
+                title: baseline(".k2-row-l1"),
+                text: baseline(".k2-digest-text"),
+                quietDate:
+                  getComputedStyle(row.querySelector(".k2-digest-date")!).color !==
+                  getComputedStyle(row.querySelector(".k2-row-l1")!).color,
+                stateTone: tone.getAttribute("data-tone"),
+                stateColour: getComputedStyle(tone).color,
+                stateWord: row.querySelector(".k2-digest-state")!.textContent,
+                dateFits: (() => {
+                  const date = row.querySelector<HTMLElement>(".k2-digest-date")!;
+                  return date.scrollWidth <= date.clientWidth;
+                })(),
+              };
+            }),
+          );
+          const detail = JSON.stringify(entries);
+          expect(entries.length, detail).toBe(2);
+          for (const entry of entries) {
+            expect(entry.styles.length, detail).toBeLessThanOrEqual(2);
+            expect(entry.quietDate, detail).toBe(true);
+            expect(entry.dateFits, detail).toBe(true);
+            expect(entry.stateWord, detail).toBeTruthy();
+            // beside each other on the desktop, the date, the number and the sentence share the first baseline
+            if (form === "wide") {
+              expect(Math.abs(entry.date - entry.title), detail).toBeLessThanOrEqual(0.5);
+              expect(Math.abs(entry.text - entry.title), detail).toBeLessThanOrEqual(0.5);
+            }
+          }
+          // the settled state keeps its own colour: meaning by sign, colour and word, not by weight
+          expect(entries[1]!.stateColour, detail).not.toBe(entries[0]!.stateColour);
+        } finally {
+          await page.close();
+        }
+      },
+      TEST_TIMEOUT,
+    );
+});
+
 describe("v2 section heads on the phone", () => {
   test(
     "390: a section's one action alone keeps its words beside the title, on the head's one line",
