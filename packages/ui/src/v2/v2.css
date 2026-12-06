@@ -13082,6 +13082,11 @@
     width: auto;
     overflow: visible;
   }
+  /* a pane that holds nothing to do (`Done`) keeps the split's free height, so its check stands in the middle of it as
+     on a wide screen; a pane with rows keeps its own height */
+  .k2-ui .k2-split > .k2-pane:has(> .k2-scroll > .k2-state[data-done]) {
+    flex: 1 0 auto;
+  }
   .k2-ui .k2-split > .k2-pane > .k2-scroll {
     overflow: visible;
   }
