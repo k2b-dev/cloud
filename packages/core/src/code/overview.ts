@@ -1,10 +1,19 @@
 import { listApps, sql } from "@k2b/cloud";
-import { CODE_LIST_MAX_ITEMS, CodeOverviewDaySchema, cloudResourceRefAppId, codeOverviewContracts } from "@k2b/cloud/contracts";
+import {
+  CAPABILITY_MAX_RESULT_BYTES,
+  CODE_LIST_MAX_ITEMS,
+  CODE_OVERVIEW_MAX_PAGES,
+  CodeCheckedVersionManifestSchema,
+  CodeOverviewDaySchema,
+  cloudResourceRefAppId,
+  codeOverviewContracts,
+} from "@k2b/cloud/contracts";
 import { buildAccessPrincipalCondition, type PermissionLevel } from "@k2b/cloud/server";
 import { decryptSecret, encryptSecret, usableAppIds } from "@k2b/cloud/services";
 import { normalizeTimeZone } from "@k2b/cloud/shared";
 import { z } from "zod";
 import { type CodeContext, CodeDataError, codePermissionFromGrant, codePerson, readCodeOwner, readCodeOwners } from "./access";
+import { describeCodePages } from "./page-links";
 import { waitCodeRequest } from "./request-deadline";
 import { CodeRequestError } from "./requests";
 import { queryCodeRunFailures } from "./run-counts";
@@ -204,13 +213,24 @@ async function readManagedOverviewCandidates(
   const ownerCatalogs: NonNullable<CodeContext["ownerCatalogs"]> = new Map();
   const slowApps = new Set<string>();
   let exhausted = false;
+  // Unlike waiting.ts's newest-version chat tasks, this badge retains older pending approvals above the active version.
   for (let batch = 0; batch < managedBatches && items.length < CODE_LIST_MAX_ITEMS && !signal.aborted; batch++) {
     let rows: ManagedCandidate[];
     try {
       rows = await waitCodeRequest(
-        sql<ManagedCandidate[]>`SELECT c.*,
+        sql<ManagedCandidate[]>`SELECT c.*, CASE WHEN revoked.version_id IS NULL THEN v.manifest->'entrypoints' END AS active_entrypoints,
+      (SELECT pending.number FROM code.versions pending
+        JOIN code.version_submissions s ON s.version_id=pending.id
+        JOIN approvals.requests a ON a.id=s.approval_id AND a.kind='code_version'
+        WHERE pending.code_id=c.id AND pending.number>COALESCE(v.number,0)
+          AND a.status='pending' AND a.expires_at>statement_timestamp()
+          AND NOT EXISTS(SELECT 1 FROM code.version_decisions d WHERE d.version_id=pending.id)
+          AND NOT EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=pending.id)
+        ORDER BY pending.number DESC LIMIT 1) AS waiting_version,
       (SELECT r.created_at FROM code.runs r WHERE r.code_id=c.id ORDER BY r.created_at DESC,r.id DESC LIMIT 1) AS last_run_at
-    FROM code.codes c WHERE c.owner_kind='resource' AND c.state<>'deleting'
+    FROM code.codes c LEFT JOIN code.versions v ON v.code_id=c.id AND v.id=c.active_version_id
+    LEFT JOIN code.version_revocations revoked ON revoked.version_id=v.id
+    WHERE c.owner_kind='resource' AND c.state<>'deleting'
       AND split_part(c.owner_type,'.',1)=ANY(${sql.array([...appIds], "text")})
       AND (${after}::text IS NULL OR c.id>${after}) ORDER BY c.id LIMIT ${CODE_LIST_MAX_ITEMS + 1}`,
         signal,
@@ -235,14 +255,57 @@ async function readManagedOverviewCandidates(
     }
   }
   const visible = items.sort((a, b) => a.codeId.localeCompare(b.codeId)).slice(0, CODE_LIST_MAX_ITEMS);
+  const trimmed = trimManagedOverviewItems(visible, partial);
   const nextCursor =
-    !exhausted || items.length > CODE_LIST_MAX_ITEMS
-      ? await cursor(items.length > CODE_LIST_MAX_ITEMS ? visible.at(-1)!.codeId : after)
+    trimmed || !exhausted || items.length > CODE_LIST_MAX_ITEMS
+      ? await cursor(trimmed || items.length > CODE_LIST_MAX_ITEMS ? visible.at(-1)!.codeId : after)
       : null;
   return { items: visible, nextCursor, partial };
 }
 
-type ManagedCandidate = CodeRow & { last_run_at: Date | null };
+/** Invalid stored metadata is a server failure, never a cursor/input error that asks the client to restart pagination. */
+export class CodeOverviewResultError extends Error {}
+
+/** Measure each row once and reserve the public cursor bound before encrypting the final continuation. */
+export function trimManagedOverviewItems(items: ManagedItem[], partial: boolean) {
+  const originalLength = items.length;
+  const sizes = items.map((item) => Buffer.byteLength(JSON.stringify(item)));
+  const envelope = Buffer.byteLength(
+    JSON.stringify({ items: [], nextCursor: "x".repeat(codeOverviewContracts.managed.data.shape.nextCursor.unwrap().maxLength!), partial }),
+  );
+  let bytes = envelope + sizes.reduce((sum, size) => sum + size, 0) + Math.max(0, items.length - 1);
+  while (bytes > CAPABILITY_MAX_RESULT_BYTES) {
+    if (items.length <= 1) throw new CodeOverviewResultError("Managed Code metadata exceeds the response byte budget.");
+    bytes -= sizes.pop()! + 1;
+    items.pop();
+  }
+  return items.length < originalLength;
+}
+
+type ManagedCandidate = CodeRow & { last_run_at: Date | null; waiting_version: number | null; active_entrypoints: unknown };
+
+/** The same checked active pages and eligibility as owner navigation, after current Manage is confirmed. */
+function managedPages(row: ManagedCandidate, context: CodeContext): Pick<ManagedItem, "pages" | "pageCount"> {
+  const empty = { pages: [], pageCount: 0 };
+  if (
+    !row.service_account_id ||
+    !row.active_version_id ||
+    (row.state !== "active" && !(row.state === "paused" && row.pause_reason === "manual"))
+  )
+    return empty;
+  const entrypoints = CodeCheckedVersionManifestSchema.shape.entrypoints.safeParse(row.active_entrypoints);
+  if (!entrypoints.success) return empty;
+  const { pages } = describeCodePages(
+    row.id,
+    { id: row.active_version_id, manifest: { entrypoints: entrypoints.data } },
+    {
+      codeId: row.id,
+      person: codePerson(context),
+      permission: "editor",
+    },
+  );
+  return { pages: pages.slice(0, CODE_OVERVIEW_MAX_PAGES).map(({ title, href }) => ({ title, href })), pageCount: pages.length };
+}
 type ManagedItem = z.infer<typeof codeOverviewContracts.managed.data>["items"][number];
 
 async function admitManagedCandidates(
@@ -353,6 +416,8 @@ async function admitManagedCandidates(
                   state: code.state,
                   pauseReason: code.pauseReason,
                   activeVersionId: code.activeVersionId,
+                  waitingVersion: row.waiting_version,
+                  ...managedPages(row, context),
                   lastRunAt: row.last_run_at?.toISOString() ?? null,
                 });
             } catch {

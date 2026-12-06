@@ -329,7 +329,8 @@ it draws the column), so the column never jumps when it appears.
 
 ### Bar
 
-A bar of fixed height with one line below: `start`, `end`. Height comes
+A bar of fixed height with one line below: `start`, `end`. A bar that ends
+a pane's content, such as a short form's buttons, draws none. Height comes
 from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
 controls take their size from it too: 28 px inside a pane (also a bar in
 markup ported from a mockup, such as a head's edge row with "‹ ›"), with
@@ -756,8 +757,9 @@ changed label, count or action. Every entry, a head too, is an item of the list 
 A table ported from a mockup keeps its own `<table>` markup and puts `VirtualTableBody` where its `<tbody>` stood: the same
 engine, `items`, `rowKey`, `columns`, `estimate(item)` in px (drawn rows are measured), `restoreKey`, and `row={(item, index) => <tr>…</tr>}`
 (exactly one `<tr>`; a group head is an item of its own). The table needs `table-layout: fixed` with widths on its head cells and no
-vertical `border-spacing`. Loading more stays the app's: its "N more" row goes in a second `<tbody>`. To come back past the server's
-page after a reload or Back, the app reads the rows it held again and passes `loading` meanwhile; the body then restores its offset.
+vertical `border-spacing`. Loading more stays the app's: its "N more" row goes in a second `<tbody>`. With `paging` (as on `VirtualList`) the
+body loads near the end and, after a reload or Back, the pages up to the stored place, stopping on a failed page or ten empty ones.
+Without it, to come back past the server's page, the app reads the rows it held again and passes `loading` meanwhile.
 
 Table selection covers loaded rows only; selecting all loaded rows leaves a mixed header while another page exists.
 
@@ -785,9 +787,11 @@ SSR sends the first page; hydration keeps its visible elements. Four overscan ro
 one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Virtual `Row`
 titles stay on one line with “…”; their full text still names the row. Row indices and
 list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
-Reload/back save only offset and loaded count under `restoreKey` alone (no address), so derive it from what changes the
-rows (route, folder, filter), taken from the pages shown (each page carries its source), not from the request; a new key
-keeps the old look and restores its own. Pages are re-requested up to that count.
+Reload/back save only offset, loaded count and (`VirtualList`, `VirtualTableBody` with a string or number `rowKey`;
+not `Table virtual`) the top row's `rowKey` (keep it free of secrets) under `restoreKey` alone
+(no address), so derive it from what changes the rows (route, folder, filter), taken from the pages shown (each page
+carries its source), not from the request; a new key keeps the old look and restores its own. Pages are re-requested up
+to that count, then the list stands at that row again (else at the offset).
 A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
 search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
 [Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).
@@ -1590,8 +1594,9 @@ screens. Compact buttons keep 28 px.
   as open. The 2 px line uses the app's readable ink in each theme, with the
   original blue as fallback without an app colour. A tab that holds the
   focus and hides hands it to the menu tab,
-  and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, a
-  gap of less than one tab may stand before the menu tab. For a tab that leads
+  and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, the
+  menu tab stands at the end of the room the tabs measure, so a wider gap
+  than between the tabs may stand before it. For a tab that leads
   to another page, the design default is `endIcon: "arrow-up-right"` with
   `iconLabel: "opens another page"`; choose another `endIcon` (such as
   `"external-link"`) when the arrow already has a domain meaning:

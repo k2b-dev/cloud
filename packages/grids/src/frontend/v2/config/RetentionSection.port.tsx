@@ -16,6 +16,7 @@ export default function RetentionSection(props: {
   const locale = useLocale();
   const t = () => rulesMessages.resolve([locale()]).t;
   const [current, setCurrent] = createSignal(props.initial);
+  const editable = () => current()?.editable ?? props.editable;
   const [value, setValue] = createSignal(String(props.initial?.policy?.minimumDays ?? "none"));
   const [pending, setPending] = createSignal(false);
   const [problem, setProblem] = createSignal<RetentionRefusal | "unavailable" | undefined>(props.initial ? undefined : "unavailable");
@@ -55,7 +56,7 @@ export default function RetentionSection(props: {
   };
   const save = async (value: string) => {
     const state = current();
-    if (!state || pending() || !props.editable || problem()) return;
+    if (!state || pending() || !editable() || problem()) return;
     setValue(value);
     setSaved(false);
     busy(true);
@@ -85,14 +86,14 @@ export default function RetentionSection(props: {
             label={t().trashPeriod}
             value={value()}
             options={options()}
-            disabled={!props.editable || pending() || !!problem()}
+            disabled={!editable() || pending() || !!problem()}
             onChange={(value) => void save(value)}
           />
           <span role="status" aria-live="polite">
             {pending() ? t().periodSaving : saved() ? t().periodSaved : ""}
           </span>
         </SetRow>
-        <Show when={!props.editable}>
+        <Show when={!editable()}>
           <p class="gr-desc">{t().periodNeedsManage}</p>
         </Show>
         <Show when={problem()}>
@@ -105,7 +106,9 @@ export default function RetentionSection(props: {
                     ? t().periodFailed
                     : reason() === "needsManage"
                       ? t().periodNeedsManage
-                      : t().periodChanged}
+                      : reason() === "refused"
+                        ? t().periodRefused
+                        : t().periodChanged}
               </span>
               <Button disabled={pending()} onClick={() => void reload()}>
                 {t().reloadPeriod}

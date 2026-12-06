@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
+import { codeRunsFixture, codeRunsPage, RUNS_NOW, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
@@ -30,7 +31,9 @@ const ui = resolve(import.meta.dir, "../../../../ui");
 const cloud = resolve(import.meta.dir, "../../../../cloud");
 const entry = resolve(import.meta.dir, "AssistantV2.browser-harness.tsx");
 const fakeLive = resolve(import.meta.dir, "AssistantV2.browser-live.ts");
-const fakeLiveSource = "export const liveConnection = () => ({ subscribe: () => ({ close() {} }) });\n";
+// The live stream never connects; a test plays Code run hints through the handlers of topic "code" (window.__codeLive).
+const fakeLiveSource =
+  'export const liveConnection = () => ({ subscribe: (topic, _filter, handler) => { if (topic === "code") (window.__codeLive ??= []).push(handler); return { close() {} }; } });\n';
 const shots = process.env.ASSISTANT_V2_SHOTS?.trim();
 const ORIGIN = "https://cloud.example.test";
 const plum = "#8e1b6f";
@@ -448,18 +451,26 @@ type AiConversationLike = ReturnType<typeof fixtureConversations>[number];
 const codeProjectOf = (url: URL) => {
   const tab = url.searchParams.get("tab");
   const chosen = url.searchParams.get("state") as CodePageFixtureState | null;
-  const data = codePageFixture(
-    chosen ??
-      (tab === "runs"
-        ? "run-failed"
-        : tab === "code"
-          ? "code"
-          : tab === "versions"
-            ? "versions"
-            : tab === "routes"
-              ? "routes"
-              : "personal"),
-  );
+  // `?runs=` takes the runs tab's month of mockup v4 (`runs.fixture.ts`); `?pick=failed` opens today's failed run,
+  // and `?filter=failed` lists only failures, as the loader reads the address.
+  const month = url.searchParams.get("runs") as RunsFixtureVariant | null;
+  const data = month
+    ? codeRunsFixture(month, {
+        ...(url.searchParams.get("pick") === "failed" ? { run: "failed" as const } : {}),
+        ...(url.searchParams.get("filter") === "failed" ? { filter: "failed" as const } : {}),
+      })
+    : codePageFixture(
+        chosen ??
+          (tab === "runs"
+            ? "run-failed"
+            : tab === "code"
+              ? "code"
+              : tab === "versions"
+                ? "versions"
+                : tab === "routes"
+                  ? "routes"
+                  : "personal"),
+      );
   const personal = codePageFixture("personal");
   // As the server says it: a run named in the address is the phone's second step.
   // The head's file count and failures of seven days, as the loader reads them (mockup code-ueberall v4).
@@ -636,7 +647,12 @@ beforeAll(async () => {
       {
         name: "assistant-v2",
         setup(builder) {
-          builder.onResolve({ filter: /^@k2b\/cloud\/browser\/live$/ }, () => ({ path: fakeLive }));
+          // Cloud's own modules reach the live stream by a relative path, the app by the package's.
+          builder.onResolve({ filter: /\/browser\/live$/ }, (args) =>
+            args.path === "@k2b/cloud/browser/live" || resolve(dirname(args.importer), args.path) === resolve(cloud, "src/browser/live")
+              ? { path: fakeLive }
+              : undefined,
+          );
           builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
             const result = await transformAsync(await Bun.file(path).text(), {
               filename: path,
@@ -965,6 +981,11 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
         contentType: "image/svg+xml",
         body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b0b0c"/><text x="16" y="21" text-anchor="middle" font-family="Onest, system-ui, sans-serif" font-size="14" font-weight="600" fill="#ffffff">C</text></svg>',
       });
+    // The runs tab's next page of Core's 50, from the long month of `runs.fixture.ts` its cursor names.
+    if (method === "POST" && url.pathname === "/api/capabilities/v1/queries/core/code.run.list") {
+      const { input } = route.request().postDataJSON() as { input: { cursor: string; limit: number } };
+      return route.fulfill({ json: { data: codeRunsPage(input.cursor, input.limit) } });
+    }
     unanswered.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
@@ -1833,6 +1854,21 @@ describe("Assistant on v2", () => {
           await pane.locator('a.cp-ttl[href$="/code"]:visible').evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
         ).toEqual(["/app/grids/b_werk01/code", "/app/mail/mb_kont1/code"]);
         await pane.locator(".cp-ttl:visible", { hasText: "Code von Messe Frühjahr" }).waitFor();
+        const waiting = pane.locator(view === phone ? ".cp-ph .cp-state" : "td.cp-hp > .cp-state").filter({
+          hasText: "Version 4 wartet auf Freigabe",
+        });
+        await waiting.waitFor();
+        expect(await waiting.getAttribute("data-tone")).toBe("warn");
+        expect(await pane.locator(".cp-l2.cp-desk").allTextContents()).not.toContain("Version 4 wartet auf Freigabe");
+        const orders = pane.getByRole("link", { name: "Bestellungen", exact: true });
+        if (view !== phone) expect(await orders.getAttribute("href")).toBe("/code/c_werk01/orders");
+        if (view === wide) {
+          const pages = pane.locator(".cp-pages").first();
+          expect((await pages.textContent())?.trim()).toBe("Bestellungen, Archiv");
+          expect(await pages.locator("a").evaluateAll((links) => new Set(links.map((link) => link.getBoundingClientRect().top)).size)).toBe(
+            1,
+          );
+        }
         if (view === phone) {
           // On the phone the shell's bar holds the one search; "Mit Gustav anlegen" is the list's one main action.
           expect(await page.locator(".k2-fab:visible").count()).toBe(0);
@@ -1894,13 +1930,319 @@ describe("Assistant on v2", () => {
       await settled(page);
       await shoot(page, "390-code-run");
       await pane.locator(".cp-head").waitFor({ state: "hidden" });
-      await pane.locator(".cp-rleft").waitFor({ state: "hidden" });
-      await pane.getByRole("heading", { level: 3, name: /Lauf vom/ }).waitFor();
+      await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
+      // The run's own screen: its automation as the heading; its one way back, to the runs, in the shell's bar.
+      await pane.locator(".cp-rdet h2").waitFor();
+      await page.locator('[data-k2-part="Back"]').getByText("Läufe").waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 60_000);
+
+  // Mockup code-ueberall v4 `runs()`: the month of `runs.fixture.ts` at the mockup's clock (Sa 05.12.2026, 10:30).
+  const runsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+  /** Each run row's link, top and height, as drawn. */
+  const runRows = (pane: Locator) =>
+    pane.locator(".cp-rr").evaluateAll((rows) =>
+      rows.map((row) => {
+        const box = row.getBoundingClientRect();
+        return { href: row.getAttribute("href") ?? "", top: Math.round(box.top), height: Math.round(box.height) };
+      }),
+    );
+  /** The runs list's own scroller: the list on wide screens, the page on the phone. */
+  const runsScroller = (pane: Locator) =>
+    pane.locator(".cp-rtable").evaluateHandle((table) => {
+      let at = table.parentElement;
+      while (at && !(/(auto|scroll)/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight)) at = at.parentElement;
+      return at ?? document.scrollingElement ?? document.documentElement;
+    });
+  /** The first run row whose top stands in the runs scroller's view: its link. */
+  const firstRunInView = () => {
+    const table = document.querySelector('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"] .cp-rtable');
+    let at = table?.parentElement ?? null;
+    while (at && !(/(auto|scroll)/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight)) at = at.parentElement;
+    const top = at ? at.getBoundingClientRect().top : 0;
+    const row = [...(table?.querySelectorAll<HTMLAnchorElement>(".cp-rr") ?? [])].find((link) => link.getBoundingClientRect().top >= top);
+    return row?.getAttribute("href") ?? null;
+  };
+  /** Waits until the list's first row in view is `place`, and names the row it stands at when it never gets there. */
+  const standsAt = async (page: Page, place: string | null) => {
+    await page.waitForFunction(`(${firstRunInView})() === ${JSON.stringify(place)}`).catch(() => undefined);
+    expect(await page.evaluate(firstRunInView)).toBe(place);
+  };
+  /** Resolves once the page has asked Core for `count` pages of runs; the test's deadline bounds it. */
+  const runPagesReach = (page: Page, calls: string[], count: number) =>
+    new Promise<void>((resolve) => {
+      const check = () => {
+        if (calls.filter((call) => call.includes("/queries/core/code.run.list")).length < count) return;
+        page.off("requestfinished", check);
+        resolve();
+      };
+      page.on("requestfinished", check);
+      check();
+    });
+  /** Plays one Code run hint through the page's live handlers, as Core's stream would send it. */
+  const runHint = (page: Page, data: { runId: string; state: string; at: string }) =>
+    page.evaluate(async (event) => {
+      const handlers = (window as unknown as { __codeLive?: { apply: (events: { data: unknown }[]) => Promise<void> }[] }).__codeLive ?? [];
+      for (const handler of handlers) await handler.apply([{ data: event }]);
+    }, data);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: the runs tab lists the month by day in 32 px rows, the failed run with its reason (mockup v4)`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?tab=runs&runs=usual", {
+        open: false,
+        now: RUNS_NOW,
+      });
+      try {
+        const pane = runsPane(page);
+        await pane.locator(".cp-rr").first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-code-runs-v4`);
+        const rows = await runRows(pane);
+        // A run without a reason is 32 px (36 px on the phone, as in the mockup); the failed one carries its reason below.
+        const plain = rows.filter((row) => row.height < 40);
+        expect(plain.length).toBeGreaterThan(5);
+        expect(new Set(plain.map((row) => row.height))).toEqual(new Set([view === phone ? 36 : 32]));
+        expect(await pane.locator(".cp-dh").first().textContent()).toMatch(/^Heute\d+$/);
+        expect(await pane.locator(".cp-why").first().textContent()).toBe("Ein Aufruf wurde abgelehnt.");
+        expect((await pane.locator(".cp-seg a").allTextContents()).map((text) => text.replace(/\d+/g, ""))).toEqual(["Alle", "Fehler"]);
+        expect(await layoutProblems(page)).toEqual([]);
+        if (view === wide) {
+          // The chosen run beside the list: its automation, then what happened, its calls and its log.
+          await pane.getByRole("heading", { level: 2, name: "Offene Angebote prüfen" }).waitFor();
+          expect(await pane.locator(".cp-rdet h3").allTextContents()).toEqual(["Was passiert ist", "Aufrufe2", "Log"]);
+        } else {
+          await pane.locator(".cp-rdet").waitFor({ state: "hidden" });
+          // Today's failed run opened by its address: the phone's second screen (mockup v4 after a tap on the row).
+          await page.goto(`${ORIGIN}/app/assistant/code/c_woche1?tab=runs&runs=usual&pick=failed&run=today`);
+          await page.waitForSelector('body[data-ready="true"]');
+          await pane.getByRole("heading", { level: 2, name: "Offene Angebote prüfen" }).waitFor();
+          await settled(page);
+          await shoot(page, "390-code-runs-v4-run");
+          expect(await pane.locator(".cp-call").count()).toBe(2);
+          // One way back, "‹ Läufe", where the bar's title was (v4): no "‹ Code" row above it, no row of the view's own.
+          const back = page.locator('[data-k2-part="Back"]');
+          expect(await back.count()).toBe(1);
+          expect((await back.textContent())?.trim()).toBe("Läufe");
+          expect(await back.getByRole("link").getAttribute("href")).toBe("/app/assistant/code/c_woche1?tab=runs");
+          const bar = await page.locator(".layout-header").boundingBox();
+          const way = await back.boundingBox();
+          expect(bar !== null && way !== null && Math.abs(way.y - bar.y) <= 1).toBe(true);
+          await page.locator(".layout-header-title").waitFor({ state: "hidden" });
+          // The run's screen is a page of its own (a detail): Gustav's plum deed for a failed run stands in it.
+          expect(await layoutProblems(page)).toEqual([]);
+        }
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [narrow, wide])
+    test(`${view.name}: a run opened by its address stands beside the list, and the sidebar and pane keep their places`, async () => {
+      const address = "/app/assistant/code/c_woche1?tab=runs&runs=usual&pick=failed";
+      const { context, page, errors, unanswered } = await open(view, address, { open: false, now: RUNS_NOW });
+      try {
+        const pane = runsPane(page);
+        await pane.locator(".cp-rr").first().waitFor();
+        await settled(page);
+        const boxes = () =>
+          Promise.all([page.locator('[data-k2-part="Nav"]').boundingBox(), pane.boundingBox(), pane.locator(".cp-rlist").boundingBox()]);
+        const before = await boxes();
+        await page.goto(`${ORIGIN}${address}&run=today`);
+        await page.waitForSelector('body[data-ready="true"]');
+        await pane.locator(".cp-rr").first().waitFor();
+        await settled(page);
+        expect(await boxes()).toEqual(before);
+        await pane.getByRole("heading", { level: 2, name: "Offene Angebote prüfen" }).waitFor();
+        await pane.locator(".cp-head").waitFor();
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  test("390: a run opened from the list is its own screen, and the way back returns to the list", async () => {
+    const { context, page, errors } = await open(phone, "/app/assistant/code/c_woche1?tab=runs&runs=usual", { open: false, now: RUNS_NOW });
+    try {
+      const pane = runsPane(page);
+      await pane.locator(".cp-rr").first().click();
+      await page.waitForURL(/[?&]run=/);
+      await pane.locator(".cp-rdet h2").waitFor();
+      await pane.locator(".cp-rlist").waitFor({ state: "hidden" });
+      await page.locator('[data-k2-part="Back"]').getByRole("link", { name: "Läufe" }).click();
+      await page.waitForURL((url) => !url.searchParams.has("run"));
+      await pane.locator(".cp-rr").first().waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("1440: a history of 1,170 runs keeps only the rows in view and loads Core's next 50 as the end comes near", async () => {
+    const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant/code/c_woche1?tab=runs&runs=huge", {
+      open: false,
+      now: RUNS_NOW,
+    });
+    try {
+      const pane = runsPane(page);
+      await pane.locator(".cp-rr").first().waitFor();
+      await settled(page);
+      expect(await pane.locator(".cp-rtable").getAttribute("aria-rowcount")).toBe("-1");
+      const pages = () => calls.filter((call) => call.includes("/queries/core/code.run.list"));
+      expect(pages()).toEqual([]);
+      for (let round = 1; round <= 3; round++) {
+        const loaded = page.waitForResponse((response) => response.url().endsWith("/queries/core/code.run.list"));
+        await pane.locator(".cp-rscroll").evaluate((scroller) => scroller.scrollTo({ top: scroller.scrollHeight }));
+        await loaded;
+        await settled(page);
+        expect(pages()).toHaveLength(round);
+      }
+      // 200 runs loaded, a window of them drawn.
+      expect(await pane.locator(".cp-rr").count()).toBeLessThanOrEqual(60);
+      expect(await pane.locator(".cp-rr").count()).toBeGreaterThan(10);
+      expect(await layoutProblems(page)).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: Fehler with no failure among the newest 50 runs loads on to the first one, on the second page`, async () => {
+      // The month's facts: the server's page holds no failure, Core's second page the refused run.
+      const failure = (run: { state: string }) => run.state === "failed" || run.state === "cancelled";
+      const quiet = codeRunsFixture("quiet");
+      expect(quiet.state.kind === "ready" && quiet.state.runs?.items.some(failure)).toBe(false);
+      expect(codeRunsPage("quiet:50").items.some((run) => run.firstRefusedCallOrdinal)).toBe(true);
+      // The list loads on while pages add nothing and gives up after ten such pages in a row.
+      let expected = 0;
+      for (let cursor: string | null = "quiet:50", match = 0; cursor; ) {
+        const next = codeRunsPage(cursor);
+        expected++;
+        if (next.items.some(failure)) match = expected;
+        if (expected - match >= 10) break;
+        cursor = next.nextCursor;
+      }
+      expect(expected).toBeLessThan(23);
+      const { context, page, errors, unanswered, calls } = await open(
+        view,
+        "/app/assistant/code/c_woche1?tab=runs&runs=quiet&filter=failed",
+        {
+          open: false,
+          now: RUNS_NOW,
+        },
+      );
+      const pages = () => calls.filter((call) => call.includes("/queries/core/code.run.list")).length;
+      try {
+        const pane = runsPane(page);
+        const first = pane.locator(".cp-rr").first();
+        await first.waitFor();
+        expect(await first.locator(".cp-why").textContent()).toBe("Ein Aufruf wurde abgelehnt.");
+        // It loads on while it finds nothing, and gives up by itself before the whole history (24 pages).
+        await runPagesReach(page, calls, expected);
+        await settled(page);
+        const seen = pages();
+        expect(seen).toBe(expected);
+        const older = pane.getByRole("button", { name: "Ältere Läufe laden" });
+        await older.waitFor();
+        // The person can still go on.
+        const loaded = page.waitForResponse((response) => response.url().endsWith("/queries/core/code.run.list"));
+        await older.click();
+        await loaded;
+        expect(pages()).toBe(seen + 1);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: after three pages, a reload and the way back from an older run return to the same row`, async () => {
+      const { context, page, errors, unanswered, calls } = await open(view, "/app/assistant/code/c_woche1?tab=runs&runs=huge", {
+        open: false,
+        now: RUNS_NOW,
+      });
+      const pages = () => calls.filter((call) => call.includes("/queries/core/code.run.list")).length;
+      try {
+        const pane = runsPane(page);
+        await pane.locator(".cp-rr").first().waitFor();
+        await settled(page);
+        const scroller = await runsScroller(pane);
+        // Scrolled a view at a time, as a person does, until the end of the loaded runs brings the third page.
+        while (pages() < 3) {
+          await scroller.evaluate((element) => element.scrollBy(0, Math.round(element.clientHeight * 0.9)));
+          await settled(page);
+        }
+        await runPagesReach(page, calls, 3);
+        await settled(page);
+        expect(pages()).toBeGreaterThanOrEqual(3);
+        const before = pages();
+        // A place among the third page's runs, well before the end.
+        await scroller.evaluate((element) => element.scrollTo({ top: Math.round(element.scrollHeight * 0.7) }));
+        await settled(page);
+        const place = await page.evaluate(firstRunInView);
+        expect(place).toMatch(/[?&]run=/);
+        await page.reload();
+        await page.waitForSelector('body[data-ready="true"]');
+        // The three pages load again, then the list stands at its place.
+        await standsAt(page, place);
+        expect(pages()).toBeGreaterThanOrEqual(2 * before);
+        // An older run's detail, then Back: the list stands where it stood.
+        await pane.locator(`.cp-rr[href="${place}"]`).click();
+        await page.waitForURL(/[?&]run=/);
+        await pane.locator(".cp-rdet h2").waitFor();
+        await page.goBack();
+        await page.waitForURL((url) => !url.searchParams.has("run"));
+        await standsAt(page, place);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: a live run that ends or starts moves no row and changes no row's height`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?tab=runs&runs=live&pick=failed", {
+        open: false,
+        now: RUNS_NOW,
+      });
+      try {
+        const pane = runsPane(page);
+        await pane.locator(".cp-d[data-tone=run]").first().waitFor();
+        await settled(page);
+        const before = await runRows(pane);
+        // The page's running run ends: "läuft" gives way in its own place.
+        await runHint(page, { runId: "00000000-0000-4000-8003-000000000001", state: "succeeded", at: "2026-12-05T09:29:02.000Z" });
+        await pane.locator(".cp-d[data-tone=run]").waitFor({ state: "detached" });
+        expect(await runRows(pane)).toEqual(before);
+        // A run starts: it comes first, every other row keeps its height and moves by the same amount, if at all.
+        await runHint(page, { runId: "00000000-0000-4000-8003-000000000002", state: "running", at: "2026-12-05T09:29:40.000Z" });
+        await pane.locator(".cp-d[data-tone=run]").first().waitFor();
+        const moved = (await runRows(pane)).flatMap((row) => {
+          const old = before.find((item) => item.href === row.href);
+          return old ? [{ height: row.height - old.height, top: row.top - old.top }] : [];
+        });
+        expect(moved.length).toBeGreaterThan(5);
+        expect(moved.every((row) => row.height === 0)).toBe(true);
+        expect(new Set(moved.map((row) => row.top)).size).toBe(1);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   for (const view of [wide, phone])
     test(`${view.name}: a long version history scrolls to its oldest version, Versions is not cut off like Files`, async () => {
@@ -2024,17 +2366,7 @@ describe("Assistant on v2", () => {
             // The list and the chosen run each scroll in themselves; the page itself does not scroll.
             const scrolls = await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1);
             expect(scrolls).toBe(true);
-            expect(await pane.locator(".cp-rrow:visible").count()).toBeGreaterThan(0);
-            // Each run's day and time stand whole, apart from its trigger (no "14.11. 13:45Zeitplan").
-            const crowdedRuns = await pane.locator(".cp-rleft .cp-rrow:visible").evaluateAll((rows) =>
-              rows.flatMap((row) => {
-                const time = row.querySelector<HTMLElement>(".cp-rt")!;
-                const trigger = row.querySelector<HTMLElement>(".cp-rg")!;
-                const gap = trigger.getBoundingClientRect().left - time.getBoundingClientRect().right;
-                return time.scrollWidth > time.clientWidth || gap < 8 ? [`${time.textContent}|${trigger.textContent}`] : [];
-              }),
-            );
-            expect(crowdedRuns).toEqual([]);
+            expect(await pane.locator(".cp-rr:visible").count()).toBeGreaterThan(0);
             // The chart above the list: one bar per day of the last 30 days; a day says its numbers on keyboard focus.
             expect(await pane.locator(".cp-day").count()).toBe(30);
             await pane.locator(".cp-day").last().focus();
@@ -2132,6 +2464,71 @@ describe("Assistant on v2", () => {
         }
       }, 60_000);
 
+  for (const view of [phone, wide])
+    test(`${view.name}: Rights opens the secret dialogs on v2 (add, replace, change URL) and shows its notices`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?tab=rights&state=secrets", {
+        open: false,
+      });
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+        const row = pane.locator('section[aria-labelledby="cp-rx-secrets"] li.cp-grant').first();
+        const dialog = page.getByRole("dialog");
+        await pane.locator(".cp-rx").waitFor();
+        await settled(page);
+        const shootDialog = async (name: string) => {
+          await dialog.waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-code-secret-${name}`);
+          // a v2 Dialog with v2 fields; the v1 dialogs stay on the v1 page only
+          expect(await page.locator('[data-k2-part="Dialog"]').count()).toBe(1);
+          expect(await dialog.locator(".k2b-text-input, .cloud-code__secret-form").count()).toBe(0);
+          // its main button is the Code page's blue primary, not Gustav's plum deed
+          const fill = (node: Element) => getComputedStyle(node).backgroundColor;
+          expect(await dialog.locator('[data-variant="primary"]').evaluate(fill)).not.toBe(
+            await pane.getByRole("button", { name: "Mit Gustav bearbeiten" }).first().evaluate(fill),
+          );
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "detached" });
+        };
+        await pane.getByRole("button", { name: "Secret hinzufügen" }).click();
+        await dialog.waitFor();
+        // name, URL, path, header and value in mono; the value hidden behind its eye
+        expect(await dialog.locator("[data-mono]").count()).toBe(5);
+        expect(await dialog.getByRole("button", { name: "Passwort anzeigen" }).count()).toBe(1);
+        await shootDialog("create");
+        await row.getByRole("button", { name: "Ersetzen" }).click();
+        await shootDialog("replace");
+        await row.locator("button[aria-haspopup]").click();
+        await page.getByRole("menuitem", { name: "URL ändern …" }).click();
+        // a typical API address stays whole in its full-width field (about 34 mono characters on the phone)
+        await dialog
+          .locator('input[type="url"]')
+          .fill(view === phone ? "https://api.lager-beispiel.de" : "https://api.buchhaltung-beispiel.de");
+        expect(
+          await dialog.locator('input[type="url"]').evaluate((input: HTMLInputElement) => input.scrollWidth <= input.clientWidth),
+        ).toBe(true);
+        await dialog.locator('input[type="url"]').fill("https://api.neu-beispiel.de");
+        await dialog.locator(".cp-diff").waitFor();
+        await shootDialog("binding");
+        expect(await layoutProblems(page)).toEqual([]);
+        // What happened to a secret stands as an inset v2 notice at the top of the secrets.
+        for (const state of ["secrets-unsubmitted", "secrets-refused"] as const) {
+          await page.goto(new URL(`/app/assistant/code/c_woche1?tab=rights&state=${state}`, page.url()).href);
+          const secrets = pane.locator('section[aria-labelledby="cp-rx-secrets"]');
+          await secrets.waitFor();
+          await secrets.scrollIntoViewIfNeeded();
+          await settled(page);
+          await shoot(page, `${view.name}-code-secret-${state}`);
+          expect(await secrets.locator('[data-k2-part="Notice"][data-inset]').count()).toBe(1);
+          expect(await layoutProblems(page)).toEqual([]);
+        }
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   for (const view of [phone, narrow, wide, large])
     test(`${view.name}: a Project shows its object head and views, its chats under the composer, and its instructions and files`, async () => {
       const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj03", { open: false });
@@ -2206,6 +2603,22 @@ describe("Assistant on v2", () => {
             const pane = page.locator(`[data-k2-part="Pane"][aria-label="${screen.pane}"]`).first();
             await pane.waitFor({ timeout: 10_000 }).catch(() => undefined);
             await settled(page);
+            if (screen.name === "apps" && state === "worst" && view === wide) {
+              const links = pane.locator(".cp-pages a").first();
+              await links.focus();
+              await settled(page);
+              expect(
+                await links.evaluate((link) => {
+                  const bounds = link.getBoundingClientRect();
+                  const cell = link.closest("td")!.getBoundingClientRect();
+                  return bounds.width > 0 && bounds.left >= cell.left && bounds.right <= cell.right && bounds.bottom <= cell.bottom;
+                }),
+              ).toBe(true);
+              expect(await pane.getByRole("link", { name: "+45 weitere Seiten", exact: true }).getAttribute("href")).toBe(
+                "/app/grids/b_werk01/code",
+              );
+              expect(await pane.locator(".cp-pages").first().getByRole("link").count()).toBe(6);
+            }
             await shoot(page, `${view.name}-break-${screen.name}-${state}`);
             const found = [
               ...((await pane.count()) === 0 ? [`no pane "${screen.pane}"`] : []),

@@ -159,8 +159,8 @@ export async function getRetentionPolicy(baseId: string, tableId: string, caller
 export async function readTableRetention(baseId: string, table: string, caller: BaseCaller): Promise<Result<TableRetention>> {
   if (!Uuid.safeParse(baseId).success) return fail(err.notFound("Base"));
   if (!RetentionTableSchema.safeParse(table).success) return fail(err.badInput("Invalid table name."));
-  const allowed = await mayRead(baseId, caller);
-  if (!allowed.ok) return allowed;
+  const permission = await basePermission(baseId, caller);
+  if (permission === "none") return fail(err.notFound("Base"));
   try {
     const store = await baseStore(baseId);
     if (!store) return fail(err.notFound("Base"));
@@ -170,7 +170,12 @@ export async function readTableRetention(baseId: string, table: string, caller: 
     const [row] = await sql<
       PolicyRow[]
     >`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
-    return ok({ tableId, schemaVersion: engine.schema.version, policy: row ? policyView(row) : null });
+    return ok({
+      tableId,
+      schemaVersion: engine.schema.version,
+      policy: row ? policyView(row) : null,
+      editable: hasPermission(permission, "admin"),
+    });
   } catch (error) {
     if (!(error instanceof GridsDbError) && !(error instanceof RsqlTransportError)) throw error;
     if (error instanceof GridsDbError && error.code === "not_found") return fail(err.notFound("Base"));

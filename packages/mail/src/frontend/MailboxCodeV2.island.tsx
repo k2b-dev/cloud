@@ -1,7 +1,7 @@
 // Its own entry: the shared islands barrel stays free of the Code page's schemas.
 
 import { type CodePageData, codePageNeedsAttention } from "@k2b/cloud/ssr/code-page";
-import CodeProject, { type CodeProjectMenu, type CodeProjectTab } from "@k2b/cloud/ssr/code-project";
+import CodeProject, { type CodeProjectMenu, type CodeProjectTab, codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { useLocale } from "@k2b/ui";
 import { Canvas, type MenuEntry, Nav, type NavGroup, Pane, Workspace } from "@k2b/ui/v2";
@@ -217,6 +217,8 @@ export default function MailboxCodeV2(props: {
         }
       : undefined;
 
+  const pane = () => codeProjectPane(code(), { label: open().name, href: `/app/mail/${open().id}` }, locale());
+
   return (
     <MailContactDirectoryProvider value={props.contactDirectory}>
       <V2WorkspaceNavigation label={open().name} groups={navGroups()} foot={navFoot()} />
@@ -224,8 +226,9 @@ export default function MailboxCodeV2(props: {
         sidebarLabel={nav().sidebarWidth}
         sidebar={<Nav title="Mail" icon="mail" primary={newMessage()} groups={navGroups()} foot={navFoot()} />}
       >
-        {/* On the phone the sidebar is out of sight: the way back to the mailbox stands above the Code's own head. */}
-        <Pane label={title()} back={{ label: open().name, href: `/app/mail/${open().id}` }} ownHead scrollKey={`mail-code-${props.tab}`}>
+        {/* On the phone the sidebar is out of sight: the way back to the mailbox stands above the Code's own head; a run
+            opened by its address is a screen of its own, whose way back leads to the runs with their filters. */}
+        <Pane label={title()} back={pane().back} detail={pane().detail} ownHead scrollKey={`mail-code-${props.tab}`}>
           <Canvas label={title()} height="fill">
             <CodeProject data={code()} context={context()} tabs={tabs()} menu={menu()} />
           </Canvas>

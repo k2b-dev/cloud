@@ -1,3 +1,4 @@
+import { codeOverviewContracts } from "@k2b/cloud/contracts";
 import { z } from "zod";
 
 /**
@@ -41,6 +42,9 @@ export const ManagedCodeRowSchema = z.object({
   state: z.enum(["draft", "active", "paused"]),
   pauseReason: z.string().nullable(),
   lastRunAt: z.string().nullable(),
+  waitingVersion: codeOverviewContracts.managed.data.shape.items.element.shape.waitingVersion,
+  pages: codeOverviewContracts.managed.data.shape.items.element.shape.pages,
+  pageCount: codeOverviewContracts.managed.data.shape.items.element.shape.pageCount,
 });
 export type ManagedCodeRow = z.infer<typeof ManagedCodeRowSchema>;
 

@@ -157,6 +157,11 @@ export const RunDaysSchema = z.object({
   days: z.array(z.object({ day: z.string(), succeeded: z.number().int(), failed: z.number().int() })),
 });
 export type CodePageRunDay = z.infer<typeof RunDaysSchema>["days"][number];
+/** Core's `code.run.failures`: failed and cancelled runs in the window and the newest of them. */
+export const RunFailuresSchema = z.object({
+  failed: z.number().int(),
+  latestFailure: z.object({ runId: z.string(), at: z.string() }).nullable(),
+});
 /** Core's calls and failures per route over seven days: a bounded prefix of the routes, `truncated` when more exist. */
 export const RouteCountsSchema = z.object({
   items: z.array(z.object({ entrypoint: z.string(), calls: z.number().int(), failed: z.number().int() })),
@@ -177,6 +182,7 @@ const CallSchema = z.object({
   state: z.enum(["running", "succeeded", "failed", "uncertain"]),
   /** How the bridge classified a refusal while it still knew the target's status. */
   refusalKind: z.enum(CODE_BRIDGE_REFUSAL_KINDS).nullable().optional(),
+  startedAt: z.string(),
 });
 export const RunReadSchema = z.object({
   run: RunSchema,
@@ -329,6 +335,8 @@ export type CodePageCall = {
   state: "running" | "succeeded" | "failed" | "uncertain";
   /** A short readable summary of the result or error, never the full payload. */
   summary: string | null;
+  /** When the call began; the run's detail writes it as the distance from the run's start ("+0,11 s"). */
+  startedAt: string;
 };
 export type CodePageRunDetail = {
   consoleOutput?: CodeOutputWindow | null;
@@ -508,6 +516,8 @@ export type CodePageReady = {
   /** Which secret each internet address of the running version receives. */
   secretOrigins?: Record<string, string[]>;
   runFilter?: CodeRunFilter;
+  /** v2's runs tab lists only this automation's runs (`?automation=` with its entrypoint). */
+  runAutomation?: string;
   /** The page was opened on one run or one version; a phone then shows it instead of the list. */
   runSelected?: boolean;
   versionSelected?: boolean;
@@ -529,8 +539,8 @@ export type CodePageReady = {
   /** How many files the running version has; null without one or when its metadata could not be read. */
   fileCount?: number | null;
   /**
-   * Failed runs of the last seven days and the newest of them; null when that count is not known. Until Core counts
-   * them (C1) the loader counts the loaded runs, and only when they reach back seven days.
+   * Failed and cancelled runs of the last seven days and the newest of them, as Core's `code.run.failures` counts them;
+   * null when Core could not answer.
    */
   failures?: { count: number; latest: { id: string; createdAt: string } | null } | null;
   /**

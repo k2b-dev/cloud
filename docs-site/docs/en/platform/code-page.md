@@ -230,9 +230,9 @@ tinted head with the name and the place it belongs to, its facts and the tabs
 **Overview**, **Runs**, **Routes**, **Files** and **Rights**. The facts name
 whether the automations run, the active version and one that waits, whose
 rights the Code runs with, and **Failures, 7 days** with a link to the newest
-failed run. Until Core counts failures per Code, the page counts the failed
-runs it loaded when they reach back seven days, adds runs that fail while it
-is open, and leaves the fact out when it cannot know. The phone keeps the
+failed run. The count comes from `core.code.run.failures` (failed and
+cancelled runs of seven rolling days); the page adds runs that fail while it
+is open and leaves the fact out when Core cannot answer. The phone keeps the
 automations and the failures. **Routes** always shows its number, also 0; when
 the manifest cannot be read, it shows an error with **Try again** and no
 number. The tab groups the running version's routes into **Pages and
@@ -314,7 +314,12 @@ page loaded them, with a link to **Rights**. There the refused right says
 **Access missing** and offers one way on: **Give access** when the application
 handles that target's access, else **Who manages it** to the target's page,
 else **Copy handle** for a resource's Code, else **See run**. Secrets stand as
-flat rows with **Replace** and **Add secret** under them.
+flat rows with **Replace** and **Add secret** under them. Adding a secret,
+entering or replacing a value, changing its URL and deleting it open v2
+dialogs, and what just happened to a secret (replaced, refused, not yet in a
+version) stands as a notice above the rows. They write as the v1 Secrets tab
+does: the URL is checked before the value is sent, the value never stays in the
+page, and a new URL submits a version.
 
 An application offers **Give access** for its own resources with `access`:
 
@@ -347,7 +352,30 @@ once, only for a person who manages the owner and only after a target refusal;
 without it, for a disabled account or for a type the application does not
 list, the right offers the next way on.
 
-The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
+Load the data for `CodeProject` with `ui: "v2"` in the options of
+`loadCodePage`. **Runs** then lists the runs by day in pages of 50, Core's
+largest page, and loads the next page as the end of the list comes near; only
+the rows in view are in the page, so a long history stays fast. Each run is one
+row with its time, automation, trigger and duration, and a failed run names
+its reason below. Core's sentence about a run is read only for the chosen run,
+so the page costs the same for any number of runs. **All** and **Failures**
+show their numbers once every run is loaded, and **+ Filter** narrows the list
+to one automation. A run that is still running says so in its duration's
+place. On a phone the list stands alone and a chosen run is its own screen.
+Its only way back is the host pane's: a host that shows `CodeProject` in a
+`Pane` passes `codeProjectPane(data, back, locale)` from
+`@k2b/cloud/ssr/code-project` as the pane's `back` and `detail`. It returns
+the host's own `back` everywhere else, and for a chosen run on the runs tab
+"‹ Runs" to the runs with their filters, as a detail page.
+
+```tsx
+const pane = () => codeProjectPane(data, { label: mailbox.name, href: `/app/mail/${mailbox.id}` }, locale());
+<Pane label={title} back={pane().back} detail={pane().detail} ownHead>
+  <CodeProject data={data} />
+</Pane>
+```
+
+The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
 shows all versions under the files' switcher, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**

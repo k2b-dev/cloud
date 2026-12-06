@@ -25,7 +25,7 @@ import { GridsDbError } from "../engine/store";
 import * as lifetimes from "../engine/table-lifetimes";
 import { activeTableIdentity, tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
-import { type BaseCaller, grantBaseAccess } from "./access";
+import { type BaseCaller, grantBaseAccess, updateBaseAccess } from "./access";
 import {
   cleanBaseBackups,
   createBase,
@@ -1105,7 +1105,7 @@ describe("Grids v2 retention foundations", () => {
       const path = `/${id}/retention/tables/entry/policy`;
       const input = { tableId: identity(id, "entry"), revision: 0, minimumDays: 30 };
       await withRetentionApi(anna.id, async (request) => {
-        expect(await (await request(path)).json()).toEqual({ tableId: input.tableId, schemaVersion: 2, policy: null });
+        expect(await (await request(path)).json()).toEqual({ tableId: input.tableId, schemaVersion: 2, policy: null, editable: true });
         for (const minimumDays of [0, -1, 1.5, 36501]) expect((await request(path, "PUT", { ...input, minimumDays })).status).toBe(400);
         const saved = await request(path, "PUT", input);
         expect(saved.status).toBe(200);
@@ -1126,7 +1126,9 @@ describe("Grids v2 retention foundations", () => {
       for (const permission of ["read", "write"] as const) {
         expect((await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission, caller })).ok).toBe(true);
         await withRetentionApi(ben.id, async (request) => {
-          expect((await request(path)).status).toBe(200);
+          const read = await request(path);
+          expect(read.status).toBe(200);
+          expect(await read.json()).toMatchObject({ editable: false });
           expect((await request(path, "PUT", { ...input, revision: 3 })).status).toBe(403);
         });
       }
@@ -1154,6 +1156,19 @@ describe("Grids v2 retention foundations", () => {
       expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.v2_retention.policy.set'`).toHaveLength(3);
     },
   );
+
+  retentionTest("reloading a table period refreshes Manage after a permission refusal", async () => {
+    const id = await fixture();
+    const path = `/${id}/retention/tables/entry/policy`;
+    const granted = await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+    if (!granted.ok) throw new Error(granted.error.message);
+    await withRetentionApi(ben.id, async (request) => {
+      expect(await (await request(path)).json()).toMatchObject({ editable: true });
+      expect((await updateBaseAccess({ baseId: id, accessId: granted.data.id, permission: "read", caller })).ok).toBe(true);
+      expect((await request(path, "PUT", { tableId: identity(id, "entry"), revision: 0, minimumDays: 30 })).status).toBe(403);
+      expect(await (await request(path)).json()).toMatchObject({ editable: false, policy: null });
+    });
+  });
 
   retentionTest("mounted hold routes preserve Read/Manage, repeatable writes and filtered keyset pages", async () => {
     const id = await fixture();

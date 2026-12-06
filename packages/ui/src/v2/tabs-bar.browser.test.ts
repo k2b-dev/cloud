@@ -182,15 +182,32 @@ test("the focus mark keeps to a link's words, and with forced colors every tab s
     const mark = (tab: typeof kunde) =>
       tab.evaluate((element) => {
         const style = getComputedStyle(element);
-        return { image: style.backgroundImage, size: style.backgroundSize, outline: `${style.outlineWidth} ${style.outlineStyle}` };
+        return {
+          shadow: style.boxShadow,
+          image: style.backgroundImage,
+          size: style.backgroundSize,
+          outline: `${style.outlineWidth} ${style.outlineStyle}`,
+        };
       });
-    await page.getByRole("link", { name: "Notizen" }).focus();
-    await page.keyboard.press("Tab");
-    await settled(page);
-    expect(await kunde.evaluate((element) => element === document.activeElement)).toBe(true);
+    const reach = async () => {
+      await page.getByRole("link", { name: "Notizen" }).focus();
+      await page.keyboard.press("Tab");
+      await settled(page);
+      expect(await kunde.evaluate((element) => element === document.activeElement)).toBe(true);
+    };
+    await reach();
     const plain = await mark(kunde);
+    expect(plain.shadow).toBe("none");
     expect(plain.image).toContain("linear-gradient");
     expect(plain.size).toBe("calc(100% - 25px) 2px");
+    // under 768 px the room after the line is 20 px: the mark leaves out the line and those 20 px
+    await page.setViewportSize({ width: 640, height: 600 });
+    await settled(page);
+    await reach();
+    const near = await mark(kunde);
+    expect(near.shadow).toBe("none");
+    expect(near.image).toContain("linear-gradient");
+    expect(near.size).toBe("calc(100% - 21px) 2px");
     // forced colors drop the gradient and the shadow: an outline marks the focus instead
     await page.emulateMedia({ forcedColors: "active" });
     await settled(page);

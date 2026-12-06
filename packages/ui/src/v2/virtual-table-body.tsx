@@ -12,8 +12,9 @@ import {
   untrack,
 } from "solid-js";
 import { isServer } from "solid-js/web";
-import { useVirtualRows, type VirtualOptions } from "./behavior/virtual";
+import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
 import { safeProps } from "./safe-props";
+import { useVirtualMessages } from "./virtual-messages";
 
 /**
  * The controls of an element that Tab stops at, in order: those in the sequence (`tabIndex` 0 or more), enabled, drawn
@@ -51,6 +52,13 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
   /** Rows of the table's head before the body, so `aria-rowindex` counts from the table's first row (1 by default). */
   headRows?: number;
   /**
+   * The app's continuation state, as with `VirtualList` (its `createInfinite` or the same four accessors): the body then
+   * loads the next page as the view nears the loaded end, and a reload or Back comes back to a place beyond the first
+   * page by loading the pages up to it again, one at a time, until a page adds no rows or fails. The app still draws its
+   * own "N more" row with the retry after this body.
+   */
+  paging?: VirtualPaging;
+  /**
    * While true, the app reads rows again that the list held before a reload or Back (in one request, after the server's
    * page): the body waits with the place stored under `restoreKey`, and comes back to its offset once they stand.
    */
@@ -61,8 +69,9 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
  * The body of an app's own `<table>` for unbounded rows, with the same engine as `Table` with `virtual` and
  * `VirtualList`: only the rows in and near the view are in the page, with a spacer row before and after them. The app
  * keeps its markup, its columns and its stylesheet; the body owns which rows exist, their places, the kept focus and the
- * place a reload or Back comes back to (`restoreKey`). Loading more stays the app's: "N more" in a row of a second
- * `<tbody>` after this one. Set `aria-rowcount` on the table when not every row is loaded.
+ * place a reload or Back comes back to (`restoreKey`). With `paging` it loads the next page near the end and the pages
+ * up to a stored place; the control for more stays the app's: "N more" in a row of a second `<tbody>` after this one.
+ * Set `aria-rowcount` on the table when not every row is loaded.
  *
  * The table lays out its columns fixed (`table-layout: fixed`, widths on the head's cells) and has no vertical
  * `border-spacing`: the window holds only some rows, so columns sized by their content would change as it scrolls, and
@@ -156,8 +165,21 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     },
     root: () => root,
     restoreKey: () => props.restoreKey,
-    loading: () => props.loading === true,
+    more: () => props.paging?.hasMore() ?? false,
+    failed: () => paging.failed(),
+    loading: () => props.loading === true || paging.waiting() || (props.paging?.loadingMore() ?? false),
+    load: () => void paging.load(),
     measure,
+  });
+  const t = useVirtualMessages();
+  // A page that adds no rows counts as no progress: after ten in a row the body stops asking (`failed`), so neither the
+  // prefetch nor a stored place loops on a continuation that never ends.
+  const paging = useVirtualPaging({
+    rows: () => props.items,
+    key: (item) => props.rowKey(item),
+    paging: () => props.paging,
+    restoring: () => windowed.restoring(),
+    loaded: (count) => t().loaded({ count }),
   });
   // The window holds only some rows: a table that sized its columns by their content would size them by the rows in
   // the window and change them as it scrolls, and vertical spacing between rows lies outside the measured heights.

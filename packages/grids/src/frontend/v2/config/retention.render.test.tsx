@@ -18,7 +18,7 @@ const render = (locale = "de", editable = true, available = true) =>
           rules: {},
           nextNumber: null,
           editable,
-          retention: available ? { tableId: "00000000-0000-4000-8000-000000000001", schemaVersion: 7, policy: null } : null,
+          retention: available ? { tableId: "00000000-0000-4000-8000-000000000001", schemaVersion: 7, policy: null, editable } : null,
         });
       },
     }),
