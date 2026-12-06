@@ -1824,9 +1824,21 @@ describe("Assistant on v2", () => {
           await pane.locator('a.cp-ttl[href$="/code"]:visible').evaluateAll((links) => links.map((link) => link.getAttribute("href"))),
         ).toEqual(["/app/grids/b_werk01/code", "/app/mail/mb_kont1/code"]);
         await pane.locator(".cp-ttl:visible", { hasText: "Code von Messe Frühjahr" }).waitFor();
-        await pane.getByText("Version 4 wartet auf Freigabe", { exact: true }).waitFor();
+        const waiting = pane.locator(view === phone ? ".cp-ph .cp-state" : "td.cp-hp > .cp-state").filter({
+          hasText: "Version 4 wartet auf Freigabe",
+        });
+        await waiting.waitFor();
+        expect(await waiting.getAttribute("data-tone")).toBe("warn");
+        expect(await pane.locator(".cp-l2.cp-desk").allTextContents()).not.toContain("Version 4 wartet auf Freigabe");
         const orders = pane.getByRole("link", { name: "Bestellungen", exact: true });
         if (view !== phone) expect(await orders.getAttribute("href")).toBe("/code/c_werk01/orders");
+        if (view === wide) {
+          const pages = pane.locator(".cp-pages").first();
+          expect((await pages.textContent())?.trim()).toBe("Bestellungen, Archiv");
+          expect(await pages.locator("a").evaluateAll((links) => new Set(links.map((link) => link.getBoundingClientRect().top)).size)).toBe(
+            1,
+          );
+        }
         if (view === phone) {
           // On the phone the shell's bar holds the one search; "Mit Gustav anlegen" is the list's one main action.
           expect(await page.locator(".k2-fab:visible").count()).toBe(0);

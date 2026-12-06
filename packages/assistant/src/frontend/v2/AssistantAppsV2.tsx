@@ -270,20 +270,30 @@ export default function AssistantAppsV2(
                                 namedPages(row).length || remainingPages(row) ? (
                                   <>
                                     <For each={namedPages(row)}>
-                                      {(page) => (
-                                        <a href={page.href} title={page.title ?? undefined}>
-                                          {page.title}
-                                        </a>
+                                      {(page, index) => (
+                                        <>
+                                          <Show when={index() > 0}>, </Show>
+                                          <a href={page.href} title={page.title ?? undefined}>
+                                            {page.title}
+                                          </a>
+                                        </>
                                       )}
                                     </For>
                                     <Show when={remainingPages(row)}>
                                       {(count) => (
-                                        <Show
-                                          when={row.href}
-                                          fallback={<span class="cp-muted">{v2().codeMorePages({ count: count() })}</span>}
-                                        >
-                                          {(href) => <a href={href()}>{v2().codeMorePages({ count: count() })}</a>}
-                                        </Show>
+                                        <>
+                                          <Show when={namedPages(row).length}>, </Show>
+                                          <Show
+                                            when={row.href}
+                                            fallback={<span class="cp-muted">{v2().codeMorePages({ count: count() })}</span>}
+                                          >
+                                            {(href) => (
+                                              <a class="cp-muted" href={href()}>
+                                                {v2().codeMorePages({ count: count() })}
+                                              </a>
+                                            )}
+                                          </Show>
+                                        </>
                                       )}
                                     </Show>
                                   </>
@@ -384,8 +394,12 @@ function CodeRow(props: {
   const locale = useLocale();
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
   const state = () => (
-    <span class="cp-state" data-tone={props.state.tone}>
-      {props.state.word}
+    <span
+      class="cp-state"
+      data-tone={props.waitingVersion ? "warn" : props.state.tone}
+      data-waiting={props.waitingVersion ? "" : undefined}
+    >
+      {props.waitingVersion ? v2().codeWaitingVersion({ number: props.waitingVersion }) : props.state.word}
     </span>
   );
   return (
@@ -402,8 +416,7 @@ function CodeRow(props: {
               )}
             </Show>
             <div class="cp-l2 cp-desk">{props.meta}</div>
-            <Show when={props.waitingVersion}>{(number) => <div class="cp-l2">{v2().codeWaitingVersion({ number: number() })}</div>}</Show>
-            <div class="cp-l2 cp-ph">
+            <div class="cp-l2 cp-ph" data-waiting={props.waitingVersion ? "" : undefined}>
               {state()}
               <span class="cp-muted"> · {props.last}</span>
             </div>

@@ -164,7 +164,11 @@ describe("Code list on v2", () => {
     expect(visible(html)).toContain(waiting);
     expect(html).toMatch(/href="\/code\/c_werk01\/orders"[^>]*>Bestellungen</);
     expect(html).toMatch(/href="\/code\/c_werk01\/archive"[^>]*>Archiv</);
-    expect(count(html, waiting)).toBe(1);
+    expect(count(html, waiting)).toBe(2); // The shared state appears in the desktop column and the phone's state line.
+    expect(html.replace(/<!--[\s\S]*?-->/g, "")).toMatch(
+      new RegExp(`<td class="cp-hp"><span class="cp-state" data-tone="warn"[^>]*>${waiting}</span>`),
+    );
+    expect(visible(html)).toContain("Bestellungen , Archiv");
     expect(visible(html)).not.toContain("Version 0");
   });
 
