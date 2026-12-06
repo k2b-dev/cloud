@@ -2,7 +2,6 @@ import type { PanelPageContext } from "../contracts/panel-context";
 
 // Its own module keeps the consent prompt out of providers' eager bundles.
 export { askPanelConsent } from "./panel-consent";
-export { createPanelFrameHost, PANEL_READY_TIMEOUT_MS } from "./panel-frame-host";
 export { onPanelBeforeLeave } from "./panel-leave";
 
 import {

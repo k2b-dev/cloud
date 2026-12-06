@@ -296,7 +296,7 @@ its last row above it.
 
 ## Host a provider-owned resource page
 
-`createPanelFrameHost` from `@k2b/cloud/browser/panel` owns one frame inside a
+`createPanelFrameHost` from `@k2b/cloud/browser/panel-frame` owns one frame inside a
 given `container`. Each consumer creates and disposes its own instance; it is
 not the shell slot controller. Pass `locale`, `onStateChange`, `onReady`,
 `onClose`, `onNavigate`, `onSearch` and `canNavigate`. Call

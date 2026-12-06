@@ -1,5 +1,6 @@
 import type { CloudAiPresentedResource } from "@k2b/cloud/ai/browser";
-import { createPanelFrameHost, onPanelBeforeLeave } from "@k2b/cloud/browser/panel";
+import { onPanelBeforeLeave } from "@k2b/cloud/browser/panel";
+import { createPanelFrameHost } from "@k2b/cloud/browser/panel-frame";
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import type { CloudResourceRef } from "@k2b/cloud/contracts/resource-reference";
 import { onBeforeLeave } from "@k2b/ssr/nav";
