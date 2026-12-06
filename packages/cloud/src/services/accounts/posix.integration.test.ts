@@ -350,6 +350,39 @@ suite("isolated Linux identity migration and provisioning", () => {
     expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(0);
   });
 
+  test("plain local group creation preserves name validation and conflict codes through the Accounts service", async () => {
+    const actor = { userId: admin.id, uid: "admin", roles: admin.roles };
+    expect(await accountsAppService.group.create({ actor, provider: "local", name: "💼", posix: false })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_name", status: 400, message: "Choose a group name containing an ASCII letter, digit or hyphen." },
+    });
+    expect(await accountsAppService.group.create({ actor, provider: "local", name: "Büro Leitung", posix: false })).toMatchObject({
+      ok: true,
+      data: { name: "bro-leitung", label: "Büro Leitung", gidnumber: null },
+    });
+    expect(await accountsAppService.group.create({ actor, provider: "local", name: "bro leitung", posix: false })).toMatchObject({
+      ok: false,
+      error: { code: "group_conflict", status: 409, message: "A local group with the same normalized name already exists." },
+    });
+    expect(await db`SELECT * FROM auth.groups`).toHaveLength(1);
+    expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(0);
+  });
+
+  test("invalid POSIX names return bad input for both creation and conversion without an allocation", async () => {
+    const plain = await localGroups.create({ name: "3team" }, db);
+    if (!plain.ok) throw new Error(plain.error);
+    await expect(service.createGroup(admin, { name: "3other" })).rejects.toMatchObject({ code: "invalid_name", status: 400 });
+    await expect(service.provisionGroup(admin, plain.data.id)).rejects.toMatchObject({ code: "invalid_name", status: 400 });
+    const actor = { userId: admin.id, uid: "admin", roles: admin.roles };
+    expect(await accountsAppService.group.makePosix({ actor, id: plain.data.id })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_name", status: 400 },
+    });
+    expect((await db`SELECT gid_number FROM auth.groups WHERE id=${plain.data.id}::uuid`)[0]!.gid_number).toBeNull();
+    expect(await db`SELECT * FROM auth.groups`).toHaveLength(1);
+    expect(await db`SELECT * FROM auth.posix_allocations`).toHaveLength(0);
+  });
+
   test("POSIX creation derives the identifier from the same display text as the group APIs", async () => {
     const made = await service.createGroup(admin, { name: " Bu\u0308ro\u00a0  Leitung " });
     expect(made).toMatchObject({ name: "bro-leitung", label: "Büro Leitung" });

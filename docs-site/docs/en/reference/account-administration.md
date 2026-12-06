@@ -262,6 +262,8 @@ or names in Linux identity lookup.
 Local groups created through `POST /api/accounts/groups`,
 `cld accounts groups create` or `linuxIdentities.createGroup()` follow the same
 rule: `name` supplies the display text and the service derives the identifier.
+Local group creation, with or without POSIX, reports `invalid_name` (HTTP 400)
+for invalid names and `group_conflict` (HTTP 409) for normalized-name collisions.
 Creation has one name input; `label` is a read field, not a competing creation
 input. FreeIPA keeps its normalized directory name. Existing group identifiers
 are never renamed. Pickers show the identifier beside the label to distinguish

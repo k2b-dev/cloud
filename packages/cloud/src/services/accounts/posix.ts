@@ -291,7 +291,7 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
     if (!group) throw new PosixError("group_not_found", 404);
     if (group.provider !== "local") throw new PosixError("identity_not_locally_managed");
     if (group.gid_number !== null) return { gidNumber: group.gid_number };
-    if (!isPosixName(group.name)) throw new PosixError("invalid_name");
+    if (!isPosixName(group.name)) throw new PosixError("invalid_name", 400);
     const [conflict] = await tx`SELECT 1 FROM auth.groups WHERE id <> ${id}::uuid AND lower(name) = lower(${group.name}) LIMIT 1`;
     if (conflict) throw new PosixError("group_conflict");
     await checkRange(tx, config, ranges);
