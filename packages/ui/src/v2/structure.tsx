@@ -44,7 +44,7 @@ const HeadActions = (props: { actions?: TwoActions }) => {
           (previous) => keyed().find((slot) => slot.key === key)?.action ?? previous,
           untrack(() => keyed().find((slot) => slot.key === key)!.action),
         );
-        // on the phone the head keeps only the symbol: the words stay the button's name and hint
+        // where the phone's head keeps only the symbol (beside another deed), the words stay the button's name and hint
         return <ActionButton action={action()} variant="text" titled={!!action().icon} />;
       }}
     </For>
@@ -71,7 +71,9 @@ export type SectionProps = {
    */
   meta?: string;
   /**
-   * At most two text buttons in the head; on the phone they keep only their symbol. As any `Action`, one with `items`
+   * At most two text buttons in the head. On the phone one alone keeps its words: on the title's line while both fit,
+   * else on a line of its own under the title, which keeps its words, and words longer than that line end in "…". Two,
+   * or one beside a search or a fold, keep only their leading symbol. As any `Action`, one with `items`
    * opens them as its menu and one `busy` shows its progress.
    */
   actions?: TwoActions;
@@ -160,7 +162,8 @@ export const Section = (incoming: SectionProps) => {
           </span>
         </Show>
         <Show when={search() || props.actions?.length || fold}>
-          <span class="k2-sh-end">
+          {/* one deed alone keeps its words on the phone (v2.css): decided here, so the server draws what the phone shows */}
+          <span class="k2-sh-end" data-alone={!search() && !fold && props.actions?.length === 1 ? "" : undefined}>
             {search()}
             <HeadActions actions={props.actions} />
             {fold && (

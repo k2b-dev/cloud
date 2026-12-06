@@ -560,9 +560,14 @@ const layoutRail = (rail: HTMLElement): void => {
   });
   // Fanned out, the stack stays on screen: when it is taller than the room up to the far edge, the older toasts move
   // closer and overlap, each still showing its top with its close button and title.
+  // The rail's box carries the lift's translate, which may be partway through its move when the window changes its size;
+  // without the translate it renders at this moment, the box stands at rest, in the window, whatever block contains it.
   const railBox = rail.getBoundingClientRect();
   const viewHeight = rail.ownerDocument.documentElement.clientHeight;
-  const room = (top ? viewHeight - railBox.top : railBox.bottom) - padTop - padBottom;
+  const lift = Number.parseFloat(rail.style.getPropertyValue("--k2b-toast-lift")) || 0;
+  const shift = Number.parseFloat(style.getPropertyValue("translate").trim().split(/\s+/)[1] ?? "") || 0;
+  const edge = (top ? railBox.top : railBox.bottom) - shift;
+  const room = (top ? viewHeight - edge : edge - lift) - padTop - padBottom;
   const place = (
     slot: HTMLElement,
     y: number,
@@ -623,27 +628,27 @@ const layoutRail = (rail: HTMLElement): void => {
         ? extent
         : base + frontHeight + Math.min(stack.length - 1, MAX_VISIBLE_TOASTS - 1) * STACK_PEEK_PX;
   for (const [slot, scrolls] of overflowing) slot.toggleAttribute("data-scrolls", scrolls);
-  liftRail(rail, { box: railBox, style, top, covered });
+  liftRail(rail, { box: railBox, style, top, covered, rest: edge - padBottom });
   rail.style.height = covered > 0 ? `${covered + padTop + padBottom}px` : "0px";
 };
 
 /**
  * How far the stack must rise to stand 8 px above `control`: 0 where the control is gone or does not reach into the
- * stack's place at rest. `rest` is the stack's bottom at rest, in the window.
+ * stack's place at rest.
  */
-const clearance = (
-  control: HTMLElement | undefined,
-  stack: { box: DOMRect; style: CSSStyleDeclaration; covered: number },
-  rest: number,
-): number => {
+const clearance = (control: HTMLElement | undefined, stack: LiftedStack): number => {
   if (!control?.isConnected) return 0;
   const box = control.getBoundingClientRect();
   if (box.width === 0 && box.height === 0) return 0;
   const left = stack.box.left + (Number.parseFloat(stack.style.paddingLeft) || 0);
   const right = stack.box.right - (Number.parseFloat(stack.style.paddingRight) || 0);
+  const { rest } = stack;
   const reaches = box.right > left && box.left < right && box.top - CLEAR_PX < rest && box.bottom + CLEAR_PX > rest - stack.covered;
   return reaches ? Math.ceil(rest - (box.top - CLEAR_PX)) : 0;
 };
+
+/** The stack a layout lifts: `rest` is its bottom at rest in the window, without the translate the rail renders now. */
+type LiftedStack = { box: DOMRect; style: CSSStyleDeclaration; top: boolean; covered: number; rest: number };
 
 /**
  * Lifts the stack clear of the control pressed before a toast arrived (`--k2b-toast-lift`, a translate of the rail),
@@ -653,7 +658,7 @@ const clearance = (
  * window shrank or a toast grew; where it would not, the stack stays at rest. The first toast lands in its place at
  * once; a stack already shown glides there in `--k2b-motion-stack`, as it makes room.
  */
-const liftRail = (rail: HTMLElement, stack: { box: DOMRect; style: CSSStyleDeclaration; top: boolean; covered: number }): void => {
+const liftRail = (rail: HTMLElement, stack: LiftedStack): void => {
   const doc = rail.ownerDocument;
   const landing = landings.get(doc);
   landings.delete(doc);
@@ -662,12 +667,12 @@ const liftRail = (rail: HTMLElement, stack: { box: DOMRect; style: CSSStyleDecla
   const narrow = doc.defaultView?.matchMedia?.(NARROW_RAIL_QUERY).matches ?? false;
   if (landing) liftControls.set(doc, landing);
   const held = liftControls.get(doc);
-  const rest = stack.box.bottom + was - (Number.parseFloat(stack.style.paddingBottom) || 0);
+  const { rest } = stack;
   let lift = was;
   if (stack.top || narrow || stack.covered === 0) {
     lift = 0;
     if (stack.covered === 0) liftControls.delete(doc);
-  } else if (landing || (resized && held)) lift = clearance(held?.deref(), stack, rest);
+  } else if (landing || (resized && held)) lift = clearance(held?.deref(), stack);
   // the lifted rail, its padding included, stands whole in the window; else the stack stays at rest
   if (lift > 0 && rest - lift - stack.covered < (Number.parseFloat(stack.style.paddingTop) || 0)) lift = 0;
   if (lift === was) return;

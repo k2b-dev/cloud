@@ -88,7 +88,7 @@ export default function ShiftDetailPane(props: {
                   </Button>
                 )}
               </Show>
-              <Button variant="ghost" icon="x" label={t().closeShiftDetails} href={props.closeHref} />
+              <Button variant="ghost" icon="x" closes label={t().closeShiftDetails} href={props.closeHref} />
             </>
           }
         />

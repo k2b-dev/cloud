@@ -251,7 +251,8 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
     expect([headers(before), headers(after)]).toEqual([1, 1]);
     // the 14 days of every class come from one read of the calls, never one per class
     const calls = (report: Record<string, string[]>) =>
-      report.classes!.filter((statement) => statement.includes("FROM ai.inference_calls")).length;
+      // The meter retains 120 characters; the aggregation projection may extend beyond that.
+      report.classes!.filter((statement) => statement.startsWith("SELECT requested_class AS class,count(*)::int AS calls,")).length;
     expect([calls(before), calls(after)]).toEqual([1, 1]);
   }, 180_000);
 
@@ -266,6 +267,25 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
     expect((data.classUsage ?? []).reduce((sum, entry) => sum + (entry.cost ?? 0), 0)).toBeCloseTo(counted!.cost, 9);
     expect(data.unit).toBe("EUR");
   }, 60_000);
+
+  test("class totals mark unknown costs and exclude calls beyond the 14-day boundary", async () => {
+    // A transaction fixes now() for both the fixtures and the production query, including the exact boundary.
+    await sql
+      .begin(async (db) => {
+        await db`DELETE FROM ai.inference_calls`;
+        await db`INSERT INTO ai.inference_calls(id,user_id,model_profile_id,provider_model,requested_class,kind,task,started_at,lease_expires_at,cost,status)
+        SELECT gen_random_uuid(),${admin}::uuid,'pins-nord-1-klein','klein:latest','fast','chat','boundary',
+          now()-age,now(),cost,'ok' FROM (VALUES
+          (interval '14 days',9.75::numeric),(interval '1 hour',NULL::numeric),
+          (interval '14 days 1 second',100::numeric)) AS fixture(age,cost)`;
+        expect(await aiModelCatalog.classUsage(db)).toEqual([{ class: "fast", calls: 2, cost: 9.75, unknownCosts: 1 }]);
+        // Roll back fixture changes without depending on the wall-clock date.
+        throw new Error("rollback boundary fixture");
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error) || error.message !== "rollback boundary fixture") throw error;
+      });
+  });
 
   test("an accounting unit that cannot be read stays unknown, never a guessed currency", async () => {
     const { index, overview: read } = await overview();

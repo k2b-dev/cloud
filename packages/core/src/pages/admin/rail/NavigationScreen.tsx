@@ -229,7 +229,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
             head={
               <Bar
                 start={<Text type="body">{opened() ? label(opened()!.shortcut) : t().newShortcut}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={NAVIGATION_PATH} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={NAVIGATION_PATH} />}
               />
             }
           >

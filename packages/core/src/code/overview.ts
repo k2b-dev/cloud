@@ -217,7 +217,7 @@ async function readManagedOverviewCandidates(
     let rows: ManagedCandidate[];
     try {
       rows = await waitCodeRequest(
-        sql<ManagedCandidate[]>`SELECT c.*, CASE WHEN revoked.version_id IS NULL THEN v.manifest END AS active_manifest,
+        sql<ManagedCandidate[]>`SELECT c.*, CASE WHEN revoked.version_id IS NULL THEN v.checked_pages END AS active_pages,
       (SELECT pending.number FROM code.versions pending
         JOIN code.version_submissions s ON s.version_id=pending.id
         JOIN approvals.requests a ON a.id=s.approval_id AND a.kind='code_version'
@@ -281,9 +281,9 @@ export function trimManagedOverviewItems(items: ManagedItem[], partial: boolean)
   return items.length < originalLength;
 }
 
-type ManagedCandidate = CodeRow & { last_run_at: Date | null; waiting_version: number | null; active_manifest: unknown };
+type ManagedCandidate = CodeRow & { last_run_at: Date | null; waiting_version: number | null; active_pages: unknown };
 
-/** After current Manage is confirmed, share owner navigation's full-manifest validation and page selection. */
+/** After current Manage is confirmed, share owner navigation's stored page derivation. */
 function managedPages(row: ManagedCandidate, context: CodeContext): Pick<ManagedItem, "pages" | "pageCount"> {
   const empty = { pages: [], pageCount: 0 };
   if (
@@ -294,7 +294,7 @@ function managedPages(row: ManagedCandidate, context: CodeContext): Pick<Managed
     return empty;
   const links = describeStoredCodePages(
     row.id,
-    { id: row.active_version_id, manifest: row.active_manifest },
+    { id: row.active_version_id, pages: row.active_pages },
     {
       codeId: row.id,
       person: codePerson(context),

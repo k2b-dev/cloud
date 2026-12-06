@@ -20,8 +20,10 @@ import * as access from "./access";
 import { readCodeAdminVersionSource } from "./admin";
 import { clearCodeAttentionCache, readCodeAttention } from "./attention";
 import { codeAuthoringServices } from "./authoring";
+import { chatPageManifest } from "./chat-pages.test-fixture";
 import { type Code, codeQueryContracts } from "./contracts";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
+import { deriveStoredCodePages } from "./page-links";
 import { loadCodeActivityReadModel, readCodeActivityData } from "./read-model/activity";
 import { codeReadModelFixtureManifest } from "./read-model/fixtures";
 import { loadCodeRunReadModel } from "./read-model/run";
@@ -181,6 +183,22 @@ databaseSuite()("Core Code data and Query authorization", () => {
     settingsSpy?.mockRestore();
     await database?.drop();
     setSystemTime();
+  });
+
+  test("version insertion saves checked pages or an invalid marker with the immutable manifest", async () => {
+    const automation = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Derived pages" }, ctx(ids.owner));
+    let baseVersionId: string | null = null;
+    for (const manifest of [chatPageManifest, {}, null]) {
+      const version = await createCodeVersion(
+        { codeId: automation.id, sourceFiles: { "code.ts": "fixture" }, bundle: "fixture", manifest, baseVersionId },
+        ctx(ids.owner),
+      );
+      baseVersionId = version.id;
+      const [row] = await sql`SELECT checked_pages,checked_pages IS NULL AS pending FROM code.versions WHERE id=${version.id}::uuid`;
+      expect(row!.pending).toBe(false);
+      expect(row!.checked_pages).toEqual(deriveStoredCodePages(automation.id, manifest));
+    }
+    await sql`DELETE FROM code.codes WHERE id=${automation.id}`;
   });
 
   test("activation attribution and pause dates are transactional read/list data with directory visibility", async () => {

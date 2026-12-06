@@ -85,7 +85,7 @@ Use it only where the figure answers the question the page is for, once per scre
 
 ### Section
 
-A titled part with a count, at most two text buttons, a summary and one link to all of it at the end.
+A titled part with a count, at most two text buttons, a summary and one link to all of it at the end. On the phone one button alone keeps its words beside the title. Where both do not fit, the button takes a line of its own under the title, which keeps its words, and words longer than that line end in "…". Two buttons keep only their leading symbol, and their words stay their names.
 
 <Props of="Section" />
 

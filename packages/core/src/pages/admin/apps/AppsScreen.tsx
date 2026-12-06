@@ -299,7 +299,7 @@ export default function AppsScreen(props: { nav: NavProps; data: AppsViewData })
                     <Show when={domainsDetail()}>
                       {(domains) => <DomainsAdd app={domains().domains.app} initial={domains().domains.initial ?? []} />}
                     </Show>
-                    <Button variant="ghost" icon="x" label={t().closeDetail} href={appsHref({ list: list() })} />
+                    <Button variant="ghost" icon="x" closes label={t().closeDetail} href={appsHref({ list: list() })} />
                   </>
                 }
               />

@@ -30,6 +30,12 @@ declare global {
     /** Mail's list column: a select box, a short lead, one long figure and no filters. */
     __k2MailFact?: () => void;
     /**
+     * A count as the lead and figures beside it, as the managed Code list draws its worst case: `"short"` a five-digit
+     * count and two short figures; `"fits"` a short lead whose first figure fits beside it at 390 px; `"long"` a usual
+     * count and one figure longer than the row; `"longLead"` a lead longer than the row beside short figures.
+     */
+    __k2Share?: (side: "short" | "fits" | "long" | "longLead") => void;
+    /**
      * Tinted chips of the statement: an exception "1 ohne Zugriff" and a warning "2 laufen ab"; `"none"` passes
      * `marks={false}`, as `missing() > 0 && <Chip …/>` does while nothing is missing.
      */
@@ -97,6 +103,37 @@ const [filters, setFilters] = createSignal(true);
 window.__k2NoFilters = () => setFilters(false);
 const [longLead, setLongLead] = createSignal(false);
 window.__k2LongLead = () => setLongLead(true);
+const [share, setShare] = createSignal<"short" | "fits" | "long" | "longLead">();
+window.__k2Share = setShare;
+const shareLead = {
+  short: "25.000 Automationen",
+  fits: "4 neu",
+  long: "14 Automationen",
+  longLead: "11 von 11 Einträgen aus Gateway, Mail, Zustellung und dem Abgleich der Kalender",
+};
+const shareFacts = {
+  short: [
+    { value: 12, after: "offene Meldungen" },
+    { value: 640, after: "Besitzer" },
+  ],
+  fits: [
+    { value: 1, after: "offene Meldung" },
+    { value: 7, after: "Besitzer" },
+  ],
+  long: [{ before: "zuletzt", value: "25.000", after: "Meldungen aus Gateway, Mail, Zustellung und dem Abgleich der Kalender" }],
+  longLead: [
+    { value: 12, after: "offene Meldungen" },
+    { value: 640, after: "Besitzer" },
+  ],
+};
+const sharedLead = () => {
+  const side = share();
+  return side && shareLead[side];
+};
+const sharedFacts = () => {
+  const side = share();
+  return side && shareFacts[side];
+};
 const [logs, setLogs] = createSignal<"on" | "until-now" | "first-page" | undefined>();
 window.__k2Logs = (live = "on") => setLogs(live);
 const [proxy, setProxy] = createSignal(false);
@@ -191,7 +228,8 @@ render(
             <StatusRow
               select={mail() ? { label: "Alle auswählen" } : undefined}
               lead={
-                mail()
+                sharedLead() ??
+                (mail()
                   ? "7 ungelesen"
                   : proxy()
                     ? "1 Client ist bis zur Konfiguration gesperrt"
@@ -201,7 +239,7 @@ render(
                         ? "11 von 11 Einträgen aus Gateway, Mail, Zustellung und dem Abgleich der Kalender"
                         : filters()
                           ? "11 von 11 Einträgen"
-                          : "4 neu"
+                          : "4 neu")
               }
               loading={loading()}
               selection={
@@ -218,21 +256,22 @@ render(
                 ) : undefined
               }
               facts={[
-                ...(mail()
-                  ? [{ before: "Heute", value: 12, after: "erledigt · 5 davon automatisch" }]
-                  : proxy()
-                    ? []
-                    : logs()
-                      ? [
-                          { value: "1.204", after: "Fehler" },
-                          { value: 321, after: "Warnungen" },
-                          ...(liveBlocked() ? [{ after: liveBlocked() }] : []),
-                        ]
-                      : [
-                          { value: 6, after: "Fehler" },
-                          { value: 5, after: "Warnungen" },
-                          ...(three() ? [{ value: 2, after: "Quellen" }] : []),
-                        ]),
+                ...(sharedFacts() ??
+                  (mail()
+                    ? [{ before: "Heute", value: 12, after: "erledigt · 5 davon automatisch" }]
+                    : proxy()
+                      ? []
+                      : logs()
+                        ? [
+                            { value: "1.204", after: "Fehler" },
+                            { value: 321, after: "Warnungen" },
+                            ...(liveBlocked() ? [{ after: liveBlocked() }] : []),
+                          ]
+                        : [
+                            { value: 6, after: "Fehler" },
+                            { value: 5, after: "Warnungen" },
+                            ...(three() ? [{ value: 2, after: "Quellen" }] : []),
+                          ])),
                 ...(more()
                   ? [
                       { before: "zuletzt", value: "10:43:48", after: "aus dem Gateway" },

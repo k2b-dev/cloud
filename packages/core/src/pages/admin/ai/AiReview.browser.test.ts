@@ -29,6 +29,26 @@ const goto = async (query: string, width = 1440) => {
   await page.locator('main.k2-ui[data-ready="true"]').waitFor();
 };
 const main = () => page.locator("main");
+/**
+ * The read works again: from now on the server answers the page's address with `state=<failed>` as it answers it
+ * without that state, so a retry that reads the page anew shows the recovered data while the address stays the same.
+ */
+const recovers = (failed: string) =>
+  page.route(
+    (url) => url.pathname === "/admin/ai" && url.searchParams.get("state") === failed,
+    async (route) => {
+      const healthy = new URL(route.request().url());
+      healthy.searchParams.delete("state");
+      await route.fulfill({ response: await route.fetch({ url: healthy.toString() }) });
+    },
+  );
+/** Presses the retry button `name` and waits for the page it reads anew. */
+const retry = async (name: RegExp) => {
+  const reloaded = page.waitForEvent("load");
+  await button(name).first().click();
+  await reloaded;
+  await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+};
 const button = (name: string | RegExp) =>
   main()
     .getByRole("button", { name, exact: typeof name === "string" })
@@ -190,16 +210,27 @@ test("every class shows its model with provider, effort, price and its calls and
   expect(errors).toEqual([]);
 });
 
-test("an accounting unit that cannot be read shows no amounts and offers to read again", async () => {
+test("an accounting unit that cannot be read shows no amounts, and Try again reads them once the unit is back", async () => {
   await goto("sec=classes&state=unitfail");
   await main().getByText("Calls and costs could not be read.").waitFor();
-  await main().getByRole("button", { name: "Try again" }).waitFor();
-  const cells = await classRow("Fast")
-    .locator("td")
-    .evaluateAll((list) => list.map((cell) => cell.textContent?.trim() ?? ""));
+  const fastCells = () =>
+    classRow("Fast")
+      .locator("td")
+      .evaluateAll((list) => list.map((cell) => cell.textContent?.trim() ?? ""));
+  const cells = await fastCells();
   // the calls stay, the price and the cost stay empty: no amount in a guessed currency
   expect({ price: cells[3], calls: cells[4], cost: cells[5] }).toEqual({ price: "–", calls: "3,412", cost: "–" });
   expect(await main().getByRole("table").first().innerText()).not.toMatch(/€|EUR/);
+
+  // the unit can be read again: Try again reads the page anew, the failure leaves and the amounts come with their unit
+  await recovers("unitfail");
+  await retry(/^Try again$/);
+  expect(await main().getByText("Calls and costs could not be read.").count()).toBe(0);
+  expect(await button("Try again").count()).toBe(0);
+  const healed = await fastCells();
+  expect({ calls: healed[4], cost: healed[5] }).toEqual({ calls: "3,412", cost: "€1.92" });
+  expect(healed[3]).toMatch(/€/);
+  expect(new URL(page.url()).searchParams.get("state")).toBe("unitfail");
   expect(errors).toEqual([]);
 });
 
@@ -555,7 +586,11 @@ test("detail failures, missing models and no selection have distinct recovery st
   await goto("sec=providers&p=cortecs&m=gpt-oss-120b&state=detailfail");
   // the pane's back name on the phone repeats the title hidden; the visible one is the failure itself
   await page.getByText("AI settings could not be loaded", { exact: false }).filter({ visible: true }).first().waitFor();
-  expect(await button(/^(Retry|Try again)$/).count()).toBeGreaterThan(0);
+  // the detail can be read again: Retry reads the page anew, the failure leaves and the model's detail shows
+  await recovers("detailfail");
+  await retry(/^(Retry|Try again)$/);
+  expect(await page.getByText("AI settings could not be loaded", { exact: false }).filter({ visible: true }).count()).toBe(0);
+  expect(await page.getByRole("textbox", { name: /^Display name/ }).inputValue()).toBe("GPT-OSS");
   await goto("sec=providers&p=cortecs&m=missing&state=detailempty");
   await page.getByText("This model no longer exists", { exact: true }).filter({ visible: true }).first().waitFor();
   await goto("sec=providers&p=cortecs");

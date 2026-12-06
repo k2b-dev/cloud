@@ -5,7 +5,7 @@ section: Operations
 order: 920
 description: Size and diagnose Code route requests in the shared runner pool.
 tags: [code, runner, limits]
-updated: 2026-11-20
+updated: 2026-12-06
 ---
 
 # Operate Code requests
@@ -49,7 +49,13 @@ Deploy Core and host applications from the same release before consuming this
 query. It reads checked metadata and the owner's current read permission
 without using a runner slot. Every member who may read the owner receives the
 page links (title and path), also without Code rights; before, only people
-with Code rights did. There are no new settings or migrations. A host should read it
+with Code rights did. Core stores the validated page derivation with each immutable
+version, including the derivation format version. Missing or outdated derivations
+are backfilled automatically, active versions first, one manifest per committed
+batch without a delay between batches. Once empty, the background sweep retries
+every minute for rolling deployments; no operator action is needed. Until a version is backfilled,
+both owner navigation and the managed overview hide its pages. Invalid manifests
+remain hidden. A host should read it
 once per request and offer reload when Core or the owner provider is unavailable.
 
 A page response is HTML, at most 128 KiB, in the same runner response budget.

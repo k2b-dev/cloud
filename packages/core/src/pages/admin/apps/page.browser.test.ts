@@ -408,6 +408,11 @@ test("on a phone the list keeps name and state with the problem under the name, 
   await open("?app=mail&view=keys", 390);
   expect(await detailRows().filter({ hasText: "produktion-2026-10" }).isVisible()).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // one way back: the × of the open app's name row (under its tabs) gives way to the way back to the list
+  expect(await page.getByRole("link", { name: "Detail schließen", exact: true }).filter({ visible: true }).count()).toBe(0);
+  expect((await measureV2Layout(page, { root: "main.k2-ui", skip: ".k2b-field" })).back).toEqual([]);
+  await open("?app=mail&view=keys", 1440);
+  expect(await page.getByRole("link", { name: "Detail schließen", exact: true }).filter({ visible: true }).count()).toBe(1);
 }, 20_000);
 
 test("keys: the private key shows once, and closing it unsaved asks first", async () => {

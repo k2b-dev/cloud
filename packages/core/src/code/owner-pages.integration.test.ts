@@ -20,6 +20,7 @@ import type { CodeContext } from "./access";
 import { chatPageManifest } from "./chat-pages.test-fixture";
 import { readCodeOwnerPages } from "./owner-pages";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
+import { deriveStoredCodePages } from "./page-links";
 
 const person = (n: number) =>
   UserSchema.parse({
@@ -122,8 +123,8 @@ suiteFor(
       policyRows: entries.some((entry) => entry.route?.public) ? ["public_routes"] : [],
     };
     const [version] = await sql<{ id: string }[]>`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,
-      manifest,source_bytes,bundle_bytes,created_by) VALUES(${codeId},1,'{"code.ts":"fixture"}','fixture',
-      ${manifest.hashes.source},${manifest.hashes.bundle},${JSON.stringify(unchecked ? {} : manifest)}::text::jsonb,7,7,${manager.id}::uuid) RETURNING id`;
+      manifest,checked_pages,source_bytes,bundle_bytes,created_by) VALUES(${codeId},1,'{"code.ts":"fixture"}','fixture',
+      ${manifest.hashes.source},${manifest.hashes.bundle},${JSON.stringify(unchecked ? {} : manifest)}::text::jsonb,${JSON.stringify(deriveStoredCodePages(codeId, unchecked ? {} : manifest))}::text::jsonb,7,7,${manager.id}::uuid) RETURNING id`;
     await sql`UPDATE code.codes SET active_version_id=${version!.id}::uuid WHERE id=${codeId}`;
     for (const user of [reader, guest])
       await sql`WITH share AS (INSERT INTO auth.access(user_id,permission) VALUES(${user.id}::uuid,'read') RETURNING id)
@@ -235,9 +236,11 @@ suiteFor(
           expect(result.hasMore).toBe(count > CODE_LIST_MAX_ITEMS);
         });
         // The catalog fixture bypasses canUseApp's app-admission checks. Production adds those statements,
-        // plus the owner provider's own SQL; this pin covers Core's Code and manifest read only. Membership of the
+        // plus the owner provider's own SQL; this pin covers Core's Code and page-derivation read only. Membership of the
         // owner decides, so no Code share or grant is read.
         expect(statements).toHaveLength(1);
+        expect(statements[0]).toContain("v.checked_pages");
+        expect(statements[0]).not.toContain("v.manifest");
         expect(ownerReads).toBe(1);
       } finally {
         await meter.close();

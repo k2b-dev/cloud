@@ -417,7 +417,7 @@ export default function Folder(props: Props) {
                   end={
                     <>
                       <Button variant="ghost" icon="star" label="Favorit" pressed={false} />
-                      <Button variant="ghost" icon="x" label="Schließen" href="#" />
+                      <Button variant="ghost" icon="x" closes label="Schließen" href="#" />
                     </>
                   }
                 />
