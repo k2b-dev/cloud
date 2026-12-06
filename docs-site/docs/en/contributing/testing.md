@@ -1529,6 +1529,17 @@ boot smoke, run when
 their inputs changed. The gate runs on the pull request and again in the merge
 queue, and its result is authoritative.
 
+The path-filtered `mail-bm25` job runs Mail's migration and startup-index
+integration suites again on PostgreSQL 17 with checksum-pinned `pg_textsearch`
+1.5.1 preloaded. It covers BM25 builds, concurrent-build exclusion, interrupted
+index repair, and the shared Mail startup lease. It runs for Mail and shared
+input changes, including its Dockerfile. The ordinary integration shards keep
+covering native search without the optional extension. Development Compose
+uses PostgreSQL 15 without it; production Compose leaves Postgres to the
+operator, so this job builds its own test image. Extension creation must
+succeed before tests start. When the package is available, the BM25 build test
+also requires integration setup to have enabled it in its private database.
+
 On a pull request, the unit, WebKit, and integration shards test only the
 affected workspaces: the changed ones, every workspace that depends on them
 through its `package.json`, and every workspace whose source names a path in
@@ -1986,6 +1997,53 @@ The script takes a heavy slot itself. Add `--image-tag <tag>` to use published
 images instead of building them. `--replicas 1` is the negative control: every
 step reaches the only container of each app, and the final check fails because
 replica B is replica A.
+
+### Release versus main under load
+
+The nightly `gateway-load` job compares the latest Cloud release recorded in
+`.release-please-manifest.json` with the exact main commit selected by the
+workflow. It pulls immutable `vX.Y.Z` and `sha-<12>` gateway and Core images
+and records their resolved image identities in `.local/gateway-load-report.json`.
+Image pulls have five attempts with five- to twenty-second backoffs and a
+one-minute limit per attempt. An unavailable image then fails clearly; the
+job never substitutes an older main image.
+
+Five pairs run in alternating order against separate, disposable stacks.
+Each round sends 80 requests to Core's login page through the gateway with one
+Core replica, then 80 with two ready replicas. Replacing the old replica starts
+a 1,400-request phase, matching scale acceptance's 70-second observation window.
+Arrivals are 50 ms apart, with a two-second
+client deadline and at most 40 requests outstanding. The generator does not
+retry requests. An arrival that exceeds its concurrency budget counts as a
+failure. The report retains p50, p95, failed request counts and scheduling lag
+for every phase and round, including failed requests in latency measurements.
+
+Each phase derives its latency limit from the five release controls:
+`maximum + (maximum - minimum)`. Main's median round p50 and p95 must stay
+within those limits. The same formula defines the failed-request limit,
+compared with main's worst round. An error-free release therefore permits no new
+errors; an already failing release does not establish a zero-loss guarantee.
+The JSON artifact includes the controls, resulting limits, total and round
+durations, and comparison. A swap p95 limit at or above the client deadline is
+marked uninformative because timeouts dominate it. The artifact is retained
+also when the comparison fails. This is a fixed-profile regression test, not
+a capacity certification or a guarantee for every update.
+
+`scripts/gateway-load.test-fixture.ts` uses the database, NATS and Valkey gates
+from `scripts/fixtures/test-infra.ts`. Without all three `CLOUD_TEST_*` targets
+it skips; configured but unreachable targets fail. The measured stacks own
+fresh infrastructure so release and main do not share schemas, caches or
+broker state. No installation settings or credentials are used. The fixture
+is explicitly invoked by nightly and is outside ordinary test discovery:
+
+```bash
+bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
+```
+
+Run with the usual test-infrastructure variables and `GITHUB_SHA` set to the
+full main commit whose images have been published. The fixture cleans up its
+containers, volumes and networks on success, failure and normal interruption;
+private scratch is retained under `.local/` and excluded from the artifact.
 
 ### Where CI images come from
 

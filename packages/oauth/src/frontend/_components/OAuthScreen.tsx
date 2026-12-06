@@ -475,7 +475,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
                   {t().edit}
                 </Button>
               </Show>
-              <Button variant="ghost" icon="x" label={t().close} href={list()} />
+              <Button variant="ghost" icon="x" closes label={t().close} href={list()} />
             </>
           }
         />

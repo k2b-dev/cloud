@@ -22,7 +22,9 @@ const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
 const consent = await import("./panel-consent");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
-const { Bar, Button, Menu, Pane, RecordHead, Text, Workspace } = await import("@k2b/ui/v2");
+const { Bar, Button, Canvas, Menu, Pane, RecordHead, Text, Workspace } = await import("@k2b/ui/v2");
+const { default: CodeProject } = await import("./code-page/v2/CodeProject");
+const { codePageFixture } = await import("./code-page/code-page.fixture");
 const spies = [
   spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
   spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
@@ -43,6 +45,30 @@ const record = () =>
         createComponent(Button, { icon: "printer", children: "Laufzettel" }),
         createComponent(Menu, { label: "Weitere Aktionen", items: [{ label: "Löschen", icon: "trash" }] }),
       ];
+    },
+  });
+
+/**
+ * One Code as Gustav hosts it: a pane whose content brings the page's head (`ownHead`, the shared Code page), with the
+ * way back to the list of Code on the phone.
+ */
+const codePage = () =>
+  createComponent(Workspace, {
+    get children() {
+      return createComponent(Pane, {
+        label: "Wochenbericht Vertrieb",
+        back: { label: "Code", href: "/app/phone?code=list" },
+        ownHead: true,
+        get children() {
+          return createComponent(Canvas, {
+            label: "Wochenbericht Vertrieb",
+            height: "fill",
+            get children() {
+              return createComponent(CodeProject, { data: codePageFixture("long") });
+            },
+          });
+        },
+      });
     },
   });
 
@@ -110,6 +136,7 @@ const server = new Hono<Env>()
               ? [{ title: "Projekte", href: "/app/phone/projects" }, { title: "Posteingang" }]
               : [{ title: "Start", href: "/" }, { title: "Mail", href: "/app/phone" }, { title: "Kontakt" }],
           get children() {
+            if (c.req.query("code") === "1") return codePage();
             return workspace(c.req.query("open") === "1", c.req.query("list") ?? "Posteingang", c.req.query("record") === "1");
           },
         }),
@@ -129,15 +156,16 @@ afterAll(async () => {
   for (const spy of spies) spy.mockRestore();
 });
 
-type Shell = { open?: boolean; list?: string; trail?: "up"; banner?: boolean; width?: number; record?: boolean };
+type Shell = { open?: boolean; list?: string; trail?: "up"; banner?: boolean; width?: number; record?: boolean; code?: boolean };
 
 /** The real page from Layout's server HTML with the global stylesheet; `banner` adds one below the bar, as Layout's warnings stand. */
-const open = async ({ open = true, list, trail, banner = false, width = 390, record = false }: Shell): Promise<Page> => {
+const open = async ({ open = true, list, trail, banner = false, width = 390, record = false, code = false }: Shell): Promise<Page> => {
   const query = new URLSearchParams({
     open: open ? "1" : "0",
     ...(list ? { list } : {}),
     ...(trail ? { trail } : {}),
     ...(record ? { record: "1" } : {}),
+    ...(code ? { code: "1" } : {}),
   });
   const response = await server.request(`/app/phone?${query}`);
   expect(response.status).toBe(200);
@@ -253,6 +281,49 @@ test("a v2 page with a page above it shows no second row of the way up", async (
   }
 }, 30_000);
 
+// The page above, from the title array by the trail's one rule, is the phone bar's way up: "‹ Projekte" in the title's
+// place, a trail link (its runtime returns to the page as this tab left it); the title and its menu step back.
+test("a v2 page with a page above it names that page as its way up in the phone bar", async () => {
+  const page = await open({ open: false, trail: "up" });
+  try {
+    expect(await barRow(page)).toEqual(["Back to Projekte at 8", "Search at 314", "Open apps at 350"]);
+    const up = page.getByRole("link", { name: "Back to Projekte" });
+    expect(await up.getAttribute("href")).toBe("/app/phone/projects");
+    expect(await up.getAttribute("data-k2b-page-trail-link")).toBe("");
+    expect(await up.innerText()).toBe("Projekte");
+    await page.locator(".layout-header-title").waitFor({ state: "hidden" });
+    expect(await cardTop(page)).toBe(46);
+    expect(await tabOrder(page, 3)).toEqual(["Back to Projekte", "Search", "Open apps"]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("an open detail's way back stands in the bar instead of the page's way up", async () => {
+  const page = await open({ trail: "up" });
+  try {
+    expect(await barRow(page)).toEqual(["Posteingang at 8", "Search at 314", "Open apps at 350"]);
+    await page.getByRole("link", { name: "Back to Projekte" }).waitFor({ state: "hidden" });
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a page without a page above it keeps the app's name; from 768 px the way up is hidden with the bar", async () => {
+  const plain = await open({ open: false });
+  try {
+    expect(await plain.locator(".layout-header-up").count()).toBe(0);
+  } finally {
+    await plain.close();
+  }
+  const wide = await open({ open: false, trail: "up", width: 1024 });
+  try {
+    await wide.getByRole("link", { name: "Back to Projekte" }).waitFor({ state: "hidden" });
+  } finally {
+    await wide.close();
+  }
+}, 30_000);
+
 test("from 768 px the way back stays hidden and nothing of the phone bar applies", async () => {
   const page = await open({ width: 1024 });
   try {
@@ -322,6 +393,26 @@ test("a record whose head scrolls away keeps its way back, with the head's deeds
     });
     expect(room).toEqual({ nameEndsBeforeDeeds: true, deedsInRow: true });
     if (process.env.CLOUD_SHELL_SHOTS) await page.screenshot({ path: resolve(process.env.CLOUD_SHELL_SHOTS, "record-390.png") });
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// Gustav's Code page (mockup code-ueberall v4): the pane's content brings the head, so the shell's bar is the only bar
+// above it: "‹ Code" where the title was, then search and apps; the Code's name stands once, in the page's head.
+test("a page whose pane brings its own head puts its way back into the phone bar: one bar, the head right below", async () => {
+  const page = await open({ code: true });
+  try {
+    await page.locator(".layout-header-title").waitFor({ state: "hidden" });
+    expect(await barRow(page)).toEqual(["Code at 8", "Search at 314", "Open apps at 350"]);
+    expect(await cardTop(page)).toBe(0);
+    expect(await page.getByRole("link", { name: "Code", exact: true }).count()).toBe(1);
+    // The page's head starts right below the bar's row: no second row between them.
+    const back = await page.locator('[data-k2-part="Back"]').boundingBox();
+    const head = await page.locator(".cp-head").boundingBox();
+    expect(head?.y).toBe((back?.y ?? 0) + (back?.height ?? 0));
+    expect(await page.getByRole("heading", { level: 1 }).count()).toBe(1);
+    if (process.env.CLOUD_SHELL_SHOTS) await page.screenshot({ path: resolve(process.env.CLOUD_SHELL_SHOTS, "code-390.png") });
   } finally {
     await page.close();
   }

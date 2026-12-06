@@ -64,6 +64,21 @@ const onRights = (state: CodePageFixtureState, patch: Partial<CodePageReady> = {
   };
 };
 
+/** The refused Space without a page of its type, so neither the app's dialog nor its managers' page is a way on. */
+const withoutPage = (data: CodePageData): CodePageData => {
+  if (data.state.kind !== "ready") return data;
+  const bare = <T extends { href: string | null }>(target: T): T => ({ ...target, href: null });
+  const refusal = data.state.refusal;
+  return {
+    ...data,
+    state: {
+      ...data.state,
+      targets: data.state.targets?.map((row) => ({ ...row, target: bare(row.target) })) ?? null,
+      refusal: refusal?.call?.target ? { ...refusal, call: { ...refusal.call, target: bare(refusal.call.target) } } : refusal,
+    },
+  };
+};
+
 const mount = (data: CodePageData, props: Partial<Parameters<NonNullable<typeof modules>["CodeProject"]>[0]> = {}) => {
   const { CodeProject, LocaleProvider, live } = modules!;
   const dom = createDomTestHarness();
@@ -158,9 +173,9 @@ test.skipIf(isServer)("Give access opens the app's access dialog with the Code a
   }
 });
 
-test.skipIf(isServer)("without the app's dialog for the target, the refused right copies the account's handle", async () => {
+test.skipIf(isServer)("without the app's dialog or a page of the target, the refused right copies the account's handle", async () => {
   const write = mock(async (_text: string) => {});
-  const view = mount(onRights("refused", { account }));
+  const view = mount(withoutPage(onRights("refused", { account })));
   const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
   try {
@@ -174,26 +189,30 @@ test.skipIf(isServer)("without the app's dialog for the target, the refused righ
   }
 });
 
-test.skipIf(isServer)("the approval in Rights: a version ready to switch on shows its difference, one for an admin waits", async () => {
+test.skipIf(isServer)("the approval in Rights stands flat: sentence, difference, then switch on and see changes in one row", async () => {
   const ready = mount(onRights("waiting"));
   try {
-    // What changes against the running version, beside the shared approval frame that switches it on.
-    const diff = [...ready.dom.document.querySelectorAll(".cp-rx .cp-diff li")].map((row) => row.textContent?.trim());
+    const section = ready.dom.document.querySelector('.cp-rx section[aria-labelledby="cp-rx-approval"]')!;
+    const diff = [...section.querySelectorAll(".cp-diff li")].map((row) => row.textContent?.trim());
     expect(diff).toContain("+Also runs Mon–Fri at 08:00");
     expect(diff).toContain("+May now file documents · folder Delivery notes 2026");
-    expect(ready.dom.document.querySelector(".cp-rx .cloud-code__approval")).not.toBeNull();
-    expect(ready.button("Switch on version 5")).toBeDefined();
+    // No card of the v1 page in the section: the deeds stand in one row under the difference.
+    expect(section.querySelector(".cloud-code__approval, .cloud-approval-slot")).toBeNull();
+    const deeds = [...section.querySelectorAll(".cp-deeds > *")].map((node) => node.textContent?.trim());
+    expect(deeds).toEqual(["Switch on version 5", "See changes"]);
+    expect(section.querySelector(".cp-deeds a")!.getAttribute("href")).toContain("tab=versions");
+    expect(section.textContent).toContain("It runs only once someone who manages");
   } finally {
     await ready.cleanup();
   }
   const pending = mount(onRights("approval"));
   try {
-    const card = pending.dom.document.querySelector(".cp-rx .cloud-code__approval");
-    expect(card).not.toBeNull();
-    expect(card!.textContent).toContain("Version 5 is waiting for an administrator’s approval.");
-    expect(pending.dom.document.querySelectorAll(".cp-rx .cp-diff li").length).toBeGreaterThan(0);
-    // An administrator decides it; this person cannot switch it on.
+    const section = pending.dom.document.querySelector('.cp-rx section[aria-labelledby="cp-rx-approval"]')!;
+    expect(section.textContent).toContain("Version 5 is waiting for an administrator’s approval.");
+    expect(section.querySelectorAll(".cp-diff li").length).toBeGreaterThan(0);
+    // An administrator decides it; this person cannot switch it on, and the same flat row keeps "See changes".
     expect(pending.button("Switch on version 5")).toBeUndefined();
+    expect([...section.querySelectorAll(".cp-deeds > *")].map((node) => node.textContent?.trim())).toEqual(["See changes"]);
   } finally {
     await pending.cleanup();
   }

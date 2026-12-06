@@ -2,6 +2,16 @@ import { i18n } from "@k2b/stdlib";
 
 type Name = { name: string };
 type Version = { version: number };
+/** When the refused run started: today's time, or its day and time; null when the page did not load that run. */
+type RunWhen = { today: boolean; day: string; time: string } | null;
+type Target = { target: string; when: RunWhen };
+
+const ranEn = (when: RunWhen) =>
+  when ? `The run ${when.today ? "today" : `on ${when.day}`} at ${when.time} failed because of it.` : "The last run failed because of it.";
+const ranDe = (when: RunWhen) =>
+  when
+    ? `Der Lauf ${when.today ? "heute" : `am ${when.day}`} um ${when.time} ist deshalb fehlgeschlagen.`
+    : "Der letzte Lauf ist deshalb fehlgeschlagen.";
 
 /**
  * The words of the Rights tab of the v2 Code page (mockup cloud-dev/code-ueberall v4, `rights()`): what the Code runs
@@ -15,6 +25,9 @@ export const codeRightsMessages = i18n.define({
       approvalTitle: "Approval",
       withApproval: "With approval",
       approvalLead: ({ version, when }: Version & { when: string }) => `Version ${version} · ${when}`,
+      readyYou: "It runs only once you switch it on.",
+      readyPlace: ({ name }: Name) => `It runs only once someone who manages ${name} switches it on.`,
+      seeChanges: "See changes",
       runsAsTitle: "Runs as",
       runsAsYouLead: "Personal Code runs as the person it belongs to. It can never do more than you.",
       runsAsOtherLead: "Personal Code runs as the person it belongs to. It can never do more than that person.",
@@ -29,6 +42,8 @@ export const codeRightsMessages = i18n.define({
       accessMissing: "Access missing",
       grantAccess: "Give access",
       copyHandle: "Copy handle",
+      whoManages: "Who manages it",
+      seeRun: "See run",
       grantFailed: "Access cannot be opened right now.",
       whoTitle: "Who sees the Code",
       whoYoursLead: "Personal Code belongs to you alone.",
@@ -44,10 +59,17 @@ export const codeRightsMessages = i18n.define({
       whoPublicNone: "none",
       secretsTitle: "Secrets",
       secretsLead: "Nobody sees the values, not even you. They are blacked out in the log.",
+      secretsNone: "None.",
+      secretsAdd: "Add secret",
+      secretsReplace: "Replace",
       // The head's note and its link to this tab
       missingAccount: ({ name }: Name) => `Access missing: a run failed because “${name}” may not do something it needs.`,
       missingYou: "Access missing: a run failed because you may not do something your Code needs.",
       missingOther: "Access missing: a run failed because the Code may not do something it needs.",
+      missingYouAt: ({ target, when }: Target) => `You have no access to ${target}. ${ranEn(when)}`,
+      missingOtherAt: ({ name, target, when }: Target & { name: string | null }) =>
+        `${name ?? "The person this Code runs as"} has no access to ${target}. ${ranEn(when)}`,
+      missingAccountAt: ({ name, target, when }: Target & Name) => `“${name}” has no access to ${target}. ${ranEn(when)}`,
       missingGive: "Give access",
       missingSee: "See rights",
       reviewApproval: "Review",
@@ -56,6 +78,9 @@ export const codeRightsMessages = i18n.define({
       approvalTitle: "Freigabe",
       withApproval: "Mit Freigabe",
       approvalLead: ({ version, when }: Version & { when: string }) => `Version ${version} · ${when}`,
+      readyYou: "Sie läuft erst, wenn du sie einschaltest.",
+      readyPlace: ({ name }: Name) => `Sie läuft erst, wenn jemand, der ${name} verwaltet, sie einschaltet.`,
+      seeChanges: "Änderungen ansehen",
       runsAsTitle: "Läuft als",
       runsAsYouLead: "Persönlicher Code läuft als die Person, der er gehört. Er kann nie mehr als du.",
       runsAsOtherLead: "Persönlicher Code läuft als die Person, der er gehört. Er kann nie mehr als diese Person.",
@@ -70,6 +95,8 @@ export const codeRightsMessages = i18n.define({
       accessMissing: "Zugriff fehlt",
       grantAccess: "Zugriff geben",
       copyHandle: "Kennung kopieren",
+      whoManages: "Wer es verwaltet",
+      seeRun: "Lauf ansehen",
       grantFailed: "Der Zugriff lässt sich gerade nicht öffnen.",
       whoTitle: "Wer den Code sieht",
       whoYoursLead: "Persönlicher Code gehört nur dir.",
@@ -85,9 +112,16 @@ export const codeRightsMessages = i18n.define({
       whoPublicNone: "keine",
       secretsTitle: "Secrets",
       secretsLead: "Die Werte sieht niemand, auch du nicht. Im Log sind sie geschwärzt.",
+      secretsNone: "Keine.",
+      secretsAdd: "Secret hinzufügen",
+      secretsReplace: "Ersetzen",
       missingAccount: ({ name }: Name) => `Zugriff fehlt: Ein Lauf ist fehlgeschlagen, weil „${name}“ etwas nicht darf, das er braucht.`,
       missingYou: "Zugriff fehlt: Ein Lauf ist fehlgeschlagen, weil du etwas nicht darfst, das dein Code braucht.",
       missingOther: "Zugriff fehlt: Ein Lauf ist fehlgeschlagen, weil der Code etwas nicht darf, das er braucht.",
+      missingYouAt: ({ target, when }: Target) => `Du hast keinen Zugriff auf ${target}. ${ranDe(when)}`,
+      missingOtherAt: ({ name, target, when }: Target & { name: string | null }) =>
+        `${name ?? "Die Person, als die der Code läuft,"} hat keinen Zugriff auf ${target}. ${ranDe(when)}`,
+      missingAccountAt: ({ name, target, when }: Target & Name) => `„${name}“ hat keinen Zugriff auf ${target}. ${ranDe(when)}`,
       missingGive: "Zugriff geben",
       missingSee: "Rechte ansehen",
       reviewApproval: "Ansehen",

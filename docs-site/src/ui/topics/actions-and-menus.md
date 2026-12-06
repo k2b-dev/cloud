@@ -42,7 +42,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Button
 
-The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant.
+The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant. `ai` is filled plum in light and dark for a deed the assistant does with the person, such as "Mit Gustav klären" on a failed run. It is no primary action: it may stand beside the page's one primary, and the layout check does not count it as a second.
 
 Bind the mutation that changes the data, created with `mutation.create()` from `@k2b/stdlib/solid`:
 
@@ -88,7 +88,7 @@ An entry can also open a `panel`, such as a `DatePicker`, as its next step: `pan
 
 ### Menu.Context
 
-The same menu on the thing itself: a right-click or a long press at the pointer, Shift+F10 or the context menu key at the thing. It adds no wrapper, so a `Row` stays a child of its `List`.
+The same menu on the thing itself: a right-click or a long press at the pointer, Shift+F10 or the context menu key at the thing. On the phone it opens as a sheet, like every menu there, by a long press or by the menu key; with `title` and `label`, the sheet names the deed and the thing in its head, such as "Status ändern" over the card's title. It adds no wrapper, so a `Row` stays a child of its `List`.
 
 <Props of="Menu.Context" />
 

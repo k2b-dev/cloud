@@ -111,11 +111,16 @@ only for a non-public GET or ALL route without named path segments whose
 checker metadata allows a page. The root route `/` is the home page and reads
 **Home page** when it has no title; otherwise the first eligible route in
 manifest order is the home page. Data routes and routes that only accept
-input offer Copy URL. Core's server-only `describeCodePages(codeId,
+input offer Copy URL. Route URLs come from one server projection with the
+page (`routeLinks`) that follows the page-link selection `canDescribeCodePages`
+from `@k2b/cloud/contracts`; the browser does not build them. A route whose URL
+cannot be built is listed without Copy URL. Core's server-only `describeCodePages(codeId,
 { id: versionId, manifest })` in `packages/core/src/code/page-links.ts`
 is the single selection for the Code page and version handoffs. It returns
 `{ versionId, homeUrl, pages: [{ entrypoint, title, path, isRoot, href }] }`;
-`homeUrl` is null when no route qualifies. Only the first matching GET entry
+`homeUrl` is null when no route qualifies. Each `href` is the checked route
+path appended under `/code/<id>`, so a page at `/code/import` opens at
+`/code/<id>/code/import`; a page whose URL cannot be built is left out. Only the first matching GET entry
 for an address can qualify: an earlier ALL or parameter route can hide a later
 page. `title` is the declared title or null; each caller localizes a missing
 root title using its request locale, and otherwise displays the path. Authorize the Code and
@@ -225,13 +230,29 @@ tinted head with the name and the place it belongs to, its facts and the tabs
 **Overview**, **Runs**, **Routes**, **Files** and **Rights**. The facts name
 whether the automations run, the active version and one that waits, whose
 rights the Code runs with, and **Failures, 7 days** with a link to the newest
-failed run. Until Core counts failures per Code, the page counts the failed
-runs it loaded when they reach back seven days, adds runs that fail while it
-is open, and leaves the fact out when it cannot know. The phone keeps the
+failed run. The count comes from `core.code.run.failures` (failed and
+cancelled runs of seven rolling days); the page adds runs that fail while it
+is open and leaves the fact out when Core cannot answer. The phone keeps the
 automations and the failures. **Routes** always shows its number, also 0; when
 the manifest cannot be read, it shows an error with **Try again** and no
-number. **Files** shows how many files the active version has and links to
-**Versions**, the history of every version. Files and Rights appear only for
+number. The tab groups the running version's routes into **Pages and
+downloads**, **Forms and API** and **Webhooks**, reading only the checked
+manifest, the same for every viewer: a checked page is a page, a GET or ALL
+route whose last segment names a file is a download, a public route that is not
+GET (ALL included) is a webhook, other GET or ALL routes are pages unless the
+checker proved they return data, and the rest take input. Public routes are marked. Each route shows its calls and failures
+of the last seven days from Core's `core.code.run.routes`, read once when the
+tab opens. When Core cannot count, or its result is `truncated`, the tab says
+so and the routes without a count show no number, never zero. Pages open
+through Core's page links; download links, **Copy URL** on public routes and
+the routes' base come from one server projection that follows the same
+page-link selection, `canDescribeCodePages` from `@k2b/cloud/contracts`; the
+browser does not build them, and a route whose URL cannot be built is listed
+without one. **Overview** shows the description, the pages the Code opens, each
+automation with its last and next run, the last runs, and on the side whom the
+Code runs as, its quota and, for editors, the pull command. **Files** shows how
+many files the active version has; its version switcher ends with **All
+versions**, the history of every version. Files and Rights appear only for
 people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
 list, the chosen run, the tree and the file scroll in themselves.
@@ -277,20 +298,30 @@ shows the name, the context line and the `menu` entries only, the bar shows
 **Overview** with the Code's notice and the application's tabs, and an open
 application tab keeps its content and its place.
 
-**Rights** shows, in this order: a version that waits for a decision, with what
-it changes against the running one and the shared approval that switches it on
-or says it waits for an administrator; whose rights the Code runs with (the
-service account and its handle, or the person and the Code ID); what the active
+**Rights** shows, in this order: a version that waits for a decision, flat in
+its section, with a sentence, what it changes against the running one and, in
+one row, **Switch on version n** and **See changes** (a version that waits for
+an administrator says so instead of offering the switch); whose rights the Code
+runs with (the service account and its handle, or the person and the Code ID); what the active
 version may do, grouped into **Read** and **Change**; who sees and edits the
 Code, who opens its pages and its public routes; and the secrets. The head
-leads to it: **Review approval** and the note of a version that waits for an
-administrator open **Rights**, and its tab carries a dot while a version waits
-(amber) or a run was refused at a target (red). That refusal also shows as a
-note in the head on every tab, **Access missing**, with a link to **Rights**.
-There the refused right says **Access missing**. For a resource's Code it
-offers **Copy handle**, so whoever manages the target can add the account in
-its access dialog, or **Give access** when the application handles that
-target's access:
+leads to it: **Review approval**, the page's primary on every tab while a version
+waits (on Rights only when Rights offers no switch of its own), and the note of
+a version that waits for an administrator open **Rights**, and its tab carries
+a dot while a version waits (amber) or a run was refused at a target (red). That refusal also shows as a
+note in the head on every tab, naming the target and the failed run when the
+page loaded them, with a link to **Rights**. There the refused right says
+**Access missing** and offers one way on: **Give access** when the application
+handles that target's access, else **Who manages it** to the target's page,
+else **Copy handle** for a resource's Code, else **See run**. Secrets stand as
+flat rows with **Replace** and **Add secret** under them. Adding a secret,
+entering or replacing a value, changing its URL and deleting it open v2
+dialogs, and what just happened to a secret (replaced, refused, not yet in a
+version) stands as a notice above the rows. They write as the v1 Secrets tab
+does: the URL is checked before the value is sent, the value never stays in the
+page, and a new URL submits a version.
+
+An application offers **Give access** for its own resources with `access`:
 
 ```tsx
 import { openAccessDialog } from "@k2b/cloud/access/v2";
@@ -319,7 +350,30 @@ On the rights tab `loadCodePage` reads that account with
 [`readCodeOwnerAccount`](../identity/code-service-account-handles.md) at most
 once, only for a person who manages the owner and only after a target refusal;
 without it, for a disabled account or for a type the application does not
-list, the right offers the handle.
+list, the right offers the next way on.
+
+Load the data for `CodeProject` with `ui: "v2"` in the options of
+`loadCodePage`. **Runs** then lists the runs by day in pages of 50, Core's
+largest page, and loads the next page as the end of the list comes near; only
+the rows in view are in the page, so a long history stays fast. Each run is one
+row with its time, automation, trigger and duration, and a failed run names
+its reason below. Core's sentence about a run is read only for the chosen run,
+so the page costs the same for any number of runs. **All** and **Failures**
+show their numbers once every run is loaded, and **+ Filter** narrows the list
+to one automation. A run that is still running says so in its duration's
+place. On a phone the list stands alone and a chosen run is its own screen.
+Its only way back is the host pane's: a host that shows `CodeProject` in a
+`Pane` passes `codeProjectPane(data, back, locale)` from
+`@k2b/cloud/ssr/code-project` as the pane's `back` and `detail`. It returns
+the host's own `back` everywhere else, and for a chosen run on the runs tab
+"‹ Runs" to the runs with their filters, as a detail page.
+
+```tsx
+const pane = () => codeProjectPane(data, { label: mailbox.name, href: `/app/mail/${mailbox.id}` }, locale());
+<Pane label={title} back={pane().back} detail={pane().detail} ownHead>
+  <CodeProject data={data} />
+</Pane>
+```
 
 `empty` fills the page before the resource has Code. Its `text` says in one or
 two sentences what Code brings this kind of resource; its optional
@@ -344,16 +398,16 @@ name, the place and the number of pages, the line "Only people who may edit
 the Code see it." with who can give them Edit, and the pages they can open with
 path and **Open**. `loadCodePage` reads these pages with `loadCodeOwnerPages`,
 the same links and the same 800 ms budget as the navigation, and nothing else of
-the Code. Core lists an owner's pages only for people with Code rights, so
-someone without them gets no pages; without pages, or without an answer within
-the budget, the list and the number stay out. Core does not tell this person whether the automations run,
+the Code. Core lists to the owner's members the titles and paths of the pages
+they may open; without pages, or without an answer within the budget, the list
+and the number stay out. Core does not tell this person whether the automations run,
 so the page does not say it. An application that keeps its own tabs shows the
 same lines in the overview.
 
-The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
+The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
-shows the versions, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
+shows all versions under the files' switcher, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**
 with the secrets. The v1 `CodePage` keeps its Versions and Secrets tabs and
 opens `?tab=routes` as the overview and `?tab=rights` as the secrets. The view
 keeps the deeds of `CodePage`: switching on a waiting version, running an
@@ -445,13 +499,18 @@ The result is `{ pages, hasMore }`. Each page has `title` (nullable), `path`,
 home first, followed by eligible member pages in manifest order. Localize a
 missing root title as **Home page**, and otherwise display the path. At most
 50 pages are returned, sharing Code's existing list-page limit
-(`CODE_LIST_MAX_ITEMS`). When `hasMore` is true, offer the owner's Code page
-for the remaining entries; do not loop through reads during SSR.
+(`CODE_LIST_MAX_ITEMS`). When `hasMore` is true, show the pages you received
+and say that there are more. Offer the owner's Code page for the remaining
+entries only to people who can read the Code, such as those who manage the
+owner; a member without Code rights cannot read that page. Do not loop
+through reads during SSR.
 
-Core checks the current owner through its canonical reader and the caller's
-Code permission. Owner administrators, explicit Code readers or editors, and
-Cloud administrators who may read the owner can receive links. Guests and
-callers without Code rights receive no links.
+Core checks the current owner through its canonical reader. Every member who
+may read the owner receives the links, with or without Code rights: the people
+of a base see the pages of its Code, which they may open as members of this
+Cloud. The links carry the title and path only; the Code, other routes,
+automations and runs stay hidden. Guests and callers who may not read the
+owner receive no links, also with an explicit Code share.
 Missing Code, a deleted or unreadable owner, an inactive or policy-paused Code,
 a revoked version or an invalid manifest returns an empty list. A manual
 automation pause keeps pages available. Discovery never runs page handlers:
@@ -459,7 +518,8 @@ their own access rules and checks on data read still apply when opening a
 page. A navigation link grants no access.
 
 Call this helper at most once per host request and reuse its answer. The
-number of pages adds no permission queries. API and CLI consumers call the
+number of pages adds no permission queries; Core reads one Code row with its
+manifest and asks the owner app once. API and CLI consumers call the
 same capability and service, for example:
 
 ```sh
@@ -568,8 +628,9 @@ application:
 import { followCodeRuns } from "@k2b/cloud/ssr/code-live";
 
 const stop = followCodeRuns(codeId, (event) => {
-  // Animate the run or invalidate its authorized snapshot.
-  animateRun(event.runId, event.state, event.at);
+  // Animate the run or invalidate its authorized snapshot. `entrypoint` and
+  // `createdAt` place a run the page did not load.
+  animateRun(event.runId, event.state, event.at, event.entrypoint, event.createdAt);
 }, async () => {
   await reloadRunSnapshot();
 });

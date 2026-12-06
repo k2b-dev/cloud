@@ -12,7 +12,7 @@ import * as workflows from "./service/workflow-runtime";
 import * as changes from "./v2/changes";
 import * as fileSweep from "./v2/file-sweep";
 import * as orphans from "./v2/orphan-sweep";
-import { retentionBackupHoldGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./v2/retention-guard";
+import { retentionBaseGuard, retentionPurgeGuard, retentionSchemaHoldGuard } from "./v2/retention-guard";
 import * as transfers from "./v2/transfer-jobs";
 import * as trashContracts from "./v2/trash-contracts";
 
@@ -55,7 +55,7 @@ test("maintenance quiesce stops the background work of Grids but keeps the read-
   await gridsRuntime.start();
   expect(installSchemaGuard).toHaveBeenCalledWith(retentionSchemaHoldGuard);
   expect(installBackupGuard).toHaveBeenCalledTimes(1);
-  expect(installBackupGuard).toHaveBeenCalledWith(retentionBackupHoldGuard);
+  expect(installBackupGuard).toHaveBeenCalledWith(retentionBaseGuard);
   expect(installRecordGuard).toHaveBeenCalledWith(retentionPurgeGuard);
   expect(startTransfers).toHaveBeenCalledTimes(1);
   expect(startFiles).toHaveBeenCalledTimes(1);

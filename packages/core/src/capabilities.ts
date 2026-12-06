@@ -74,6 +74,7 @@ import { codeReadModelQueries } from "./code/read-model/capabilities";
 import { readCodeReview } from "./code/review";
 import { CodeReviewInputSchema, CodeReviewSchema } from "./code/review-contracts";
 import { codeReviewEvents, readableCodePrincipals } from "./code/review-events";
+import { codeRunCountContracts, countCodeRouteRuns, countCodeRunFailures } from "./code/run-counts";
 import { startCodeRun } from "./code/scheduling";
 import { codeSchedulingContracts } from "./code/scheduling-contracts";
 import { codeSecretContracts } from "./code/secret-contracts";
@@ -795,7 +796,8 @@ export const aiCapabilities = defineCapabilities({
     },
     "code.owner.pages": {
       title: "List an owner's Code pages",
-      description: "Read bounded member-page navigation for one resource's active Code with the caller's current Code rights.",
+      description:
+        "Read bounded member-page navigation (titles and paths) for one resource's active Code when the caller may read the resource.",
       ...codeOwnerPages,
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => readCodeOwnerPages(input, ctx)),
@@ -871,6 +873,22 @@ export const aiCapabilities = defineCapabilities({
       ...codeAutomationContracts.list,
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => listCodeAutomations(input, ctx)),
+    },
+    "code.run.failures": {
+      title: "Count a Code's failed runs",
+      description: "Count failed and cancelled runs over at most 7 rolling days, with the newest failure in that window.",
+      ...codeRunCountContracts.failures,
+      openWorld: false,
+      code: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => countCodeRunFailures(input, ctx)),
+    },
+    "code.run.routes": {
+      title: "Count a Code's route calls",
+      description: "Count HTTP route calls and failures over at most 7 rolling days for the running version, or newest before activation.",
+      ...codeRunCountContracts.routes,
+      openWorld: false,
+      code: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => countCodeRouteRuns(input, ctx)),
     },
     "code.run.days": {
       title: "Count a Code's runs per day",

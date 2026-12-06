@@ -116,6 +116,8 @@ const PageAnswer = z.object({
   rows: z.array(RecordSchema),
   total: z.number(),
   matching: z.number(),
+  /** Whether records follow after the page's last one: the next page continues `after` it. */
+  more: z.boolean(),
   groups: z.array(z.object({ key: z.unknown(), count: z.number(), sums: z.record(z.string(), z.number()) })),
   titles: z.record(z.string(), z.record(z.string(), z.string())),
   /** The number on the other side of a finalised reversal, by record id (see `Page.reversals`). */

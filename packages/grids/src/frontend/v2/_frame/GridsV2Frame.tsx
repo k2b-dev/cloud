@@ -16,14 +16,16 @@ import {
   Workspace,
 } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
+import { templateSummaries } from "../../../v2/templates/summaries";
 import type { BaseLink } from "../bases/api";
-import CreateBaseDialog from "../bases/CreateBaseDialog";
+import CreateBaseDialog, { type NewBaseAsked } from "../bases/CreateBaseDialog";
 import { baseColor } from "../bases/identity";
 import { basesMessages } from "../bases/messages";
 import { codeMessages } from "../code/messages";
 import { v2Messages } from "../messages";
 import type { Base } from "../model";
 import { v2Paths } from "../paths";
+import { createImportFlow, type ImportAsked } from "../transfer/ImportFlow";
 import { trashMessages } from "../trash/messages";
 import { type BaseLive, followBase } from "./base-live";
 
@@ -53,6 +55,13 @@ export type GridsV2FrameProps = {
    */
   menu?: { label: string; items: readonly MenuEntry[] };
   live?: BaseLive;
+  /**
+   * The address asks for the dialog "Neue Base" (`?new=base`, the switcher's "Neue Base" leads to the base's home with
+   * it): it opens with the page, with its template.
+   */
+  newBase?: NewBaseAsked;
+  /** The address names an import (`?import=<id>`, from "Aus einer Datei" in "Neue Base"): its dialog opens with the page. */
+  importing?: ImportAsked;
   children: JSX.Element;
 };
 
@@ -134,13 +143,34 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
     { label: t().table, icon: "table", href: `${v2Paths.base(props.base.id)}?new=table` },
     { label: t().pages, icon: "code", href: `${v2Paths.base(props.base.id)}?new=page` },
   ];
-  const [creating, setCreating] = createSignal(false);
+  const [creating, setCreating] = createSignal(props.newBase !== undefined);
+  const imports = createImportFlow(props.importing);
   const others = (): readonly BaseLink[] => props.bases ?? [{ id: props.base.id, name: props.base.name }];
   const search = () => openGlobalSearch({ query: "", scope: { appId: "grids", label: t().app, icon: "ti ti-table" } });
   return (
     <>
       {/* on the phone the base's heading names the group of its home */}
-      <V2WorkspaceNavigation label={props.base.name} groups={groups()} foot={foot()} menu={props.menu} />
+      {/* the phone menu shows the base switcher above the entries, as the sidebar does */}
+      <V2WorkspaceNavigation
+        label={props.base.name}
+        groups={groups()}
+        foot={foot()}
+        menu={props.menu}
+        switcher={() => ({
+          currentId: props.base.id,
+          label: props.base.name,
+          icon: `ti-${props.base.icon}`,
+          color: props.base.color,
+          switchLabel: t().switchBase({ name: props.base.name }),
+          options: others().map((base) => ({
+            id: base.id,
+            label: base.name,
+            href: v2Paths.base(base.id),
+            icon: `ti-${base.icon ?? props.base.icon}`,
+            color: base.color ? baseColor(base.color) : props.base.color,
+          })),
+        })}
+      />
       <Workspace
         sidebar={
           <>
@@ -151,6 +181,7 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
                 <Canvas label={t().switchBase({ name: props.base.name })}>
                   <div class="gv-switch">
                     <Menu
+                      switches
                       items={[
                         {
                           title: t().bases,
@@ -169,7 +200,11 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
                           icon: "trash",
                           href: v2Paths.trashBases(undefined, props.base.id),
                         },
-                        { label: basesMessages.resolve([locale()]).t.newBase, icon: "plus", onClick: () => setCreating(true) },
+                        {
+                          label: basesMessages.resolve([locale()]).t.newBase,
+                          icon: "plus",
+                          href: `${v2Paths.base(props.base.id)}?new=base`,
+                        },
                       ]}
                     >
                       <span class="gv-sw">
@@ -203,7 +238,14 @@ export default function GridsV2Frame(props: GridsV2FrameProps) {
         </Show>
         {props.children}
       </Workspace>
-      <CreateBaseDialog open={creating()} onOpenChange={setCreating} />
+      <CreateBaseDialog
+        open={creating()}
+        onOpenChange={setCreating}
+        templates={templateSummaries(locale())}
+        template={props.newBase?.template}
+        onFromFile={() => void imports.choose()}
+      />
+      {imports.view()}
     </>
   );
 }

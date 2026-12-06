@@ -79,6 +79,11 @@ export type Page = {
   /** Records in the table, and those the filters let through. */
   total: number;
   matching: number;
+  /**
+   * Whether records follow after the page's last one, in its order: where the next page continues (`cursorOf` its last
+   * row). Read with the page, so a record written or deleted since an earlier page never ends the list early.
+   */
+  more: boolean;
   groups: PageGroup[];
   /** Titles of the records the page's references (and reference groups) point to, by field and record id. */
   titles: Record<string, Record<string, string>>;
@@ -330,11 +335,14 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     perGroup !== undefined && group
       ? `(SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ${q(group.name)} ORDER BY (${q(sortColumn.name)} IS NULL), ${q(sortColumn.name)} ${direction}, id ${direction}) AS grids_nth FROM f${continues ? ` WHERE ${continues}` : ""}) WHERE grids_nth <= ${bind(perGroup)})`
       : `f${continues ? ` WHERE ${continues}` : ""}`;
+  // `pn`: the page and the record after it, if one follows, so whether the list goes on is read with the page (`more`)
   const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${where.join(" AND ")}` : ""}),
-    pg AS (SELECT * FROM ${source} ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)}),
+    pn AS (SELECT * FROM ${source} ORDER BY ${order} LIMIT ${bind(limit + 1)} OFFSET ${bind(offset)}),
+    pg AS (SELECT * FROM pn ORDER BY ${order} LIMIT ${bind(limit)}),
     head AS (SELECT json_object(
       'total', (SELECT count(*) FROM ${q(table)}),
       'matching', (SELECT count(*) FROM f),
+      'more', (SELECT count(*) FROM pn) > (SELECT count(*) FROM pg),
       'groups', ${groups},
       'rows', json((SELECT json_group_array(json_object(${rowObject})) FROM pg)),
       'reversals', ${reversals}
@@ -354,6 +362,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   const page = JSON.parse(String(raw)) as {
     total: number;
     matching: number;
+    more: number;
     groups: Record<string, unknown>[];
     rows: Row[];
     titles: Record<string, Record<string, string>>;
@@ -363,6 +372,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   return {
     total: page.total,
     matching: page.matching,
+    more: page.more === 1,
     groups: page.groups.map((g) => ({
       key: g.key,
       count: Number(g.count),

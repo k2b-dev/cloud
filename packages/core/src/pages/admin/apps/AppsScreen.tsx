@@ -15,7 +15,7 @@ import { appsFormat } from "./format";
 import { hintShort } from "./hints";
 import Keys from "./Keys";
 import KeysCreate from "./KeysCreate";
-import { type AppEntry, type AppView, appsHref, countStatuses, hasProblem, matchesSearch, routeSummary } from "./model";
+import { type AppEntry, type AppView, appsHref, hasProblem, matchesSearch, routeSummary } from "./model";
 import { appsPageMessages } from "./page-messages";
 import type { AppsViewData } from "./view-data";
 
@@ -170,21 +170,19 @@ export default function AppsScreen(props: { nav: NavProps; data: AppsViewData })
           width={app() ? { min: 420, default: 480 } : undefined}
           scrollKey="admin-apps"
           status={
-            // The screen's figure from the 24-hour sums the providers report: requests over every app and their error rate.
-            // There is no series over time, so no trend; k2b-ui gap: the hero band in figure type comes with DP.
+            // The list's count leads and is never cut. The 24-hour sums the providers report (requests over every app and
+            // their error rate) are figures the rows do not show; each stands whole or gives way whole. How many apps run
+            // is the State column's, so the row does not repeat it (maintainer, 05.12.). There is no series over time,
+            // so no trend; k2b-ui gap: the hero band in figure type comes with DP.
             apps().length ? (
               <StatusRow
-                lead={
-                  props.data.list.state === "ok" && traffic().requests > 0
-                    ? t().requests24h({
-                        requests: f().number(traffic().requests),
-                        rate: f().percent(traffic().errors / traffic().requests),
-                      })
-                    : t().summary({ total: apps().length, ...countStatuses(apps()) })
-                }
+                lead={t().appCount({ count: apps().length })}
                 facts={
                   props.data.list.state === "ok" && traffic().requests > 0
-                    ? [{ value: t().summary({ total: apps().length, ...countStatuses(apps()) }) }]
+                    ? [
+                        { value: f().number(traffic().requests), after: t().requestsIn24h },
+                        { value: f().percent(traffic().errors / traffic().requests), after: t().errorsWord },
+                      ]
                     : undefined
                 }
               />
@@ -301,7 +299,7 @@ export default function AppsScreen(props: { nav: NavProps; data: AppsViewData })
                     <Show when={domainsDetail()}>
                       {(domains) => <DomainsAdd app={domains().domains.app} initial={domains().domains.initial ?? []} />}
                     </Show>
-                    <Button variant="ghost" icon="x" label={t().closeDetail} href={appsHref({ list: list() })} />
+                    <Button variant="ghost" icon="x" closes label={t().closeDetail} href={appsHref({ list: list() })} />
                   </>
                 }
               />

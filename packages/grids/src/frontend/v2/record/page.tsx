@@ -9,6 +9,7 @@ import { basesMessages } from "../bases/messages";
 import { startBaseCode } from "../code/code-nav";
 import { recordTitle, viewTable } from "../record-values";
 import { recordsMessages } from "../records-messages";
+import { belowTable } from "../titles";
 import RecordScreen from "./RecordScreen.island";
 
 /** The address of a record that does not exist yet: the record page of a new record. */
@@ -51,7 +52,7 @@ export default ssr<AuthContext>(async (c) => {
     ? recordTitle(table, view.data.record, titles, view.data.titleField)
     : t.newRecordTitle({ record: table.recordName });
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={`${title} · ${table.name}`}>
+    <Layout c={c} fullWidth ui="v2" title={belowTable(base.id, table, `${title} · ${table.name}`)}>
       <RecordScreen
         base={base}
         table={table}

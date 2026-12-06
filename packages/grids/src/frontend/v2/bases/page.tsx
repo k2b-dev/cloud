@@ -6,12 +6,30 @@ import { gridsLive } from "../../../service/live";
 import { type BaseCaller, listBaseAccess } from "../../../v2/access";
 import { baseStorage, getBase, listBases } from "../../../v2/bases";
 import { settingsRetention } from "../../../v2/retention-review";
+import { templateSummaries } from "../../../v2/templates/summaries";
+import { getTransfer } from "../../../v2/transfers";
 import { startBaseCode } from "../code/code-nav";
 import { BASE_SETTINGS_TABS, v2Paths } from "../paths";
+import { belowBase } from "../titles";
+import type { ImportAsked } from "../transfer/ImportFlow";
 import BaseHome from "./BaseHome.island";
 import BaseSettings from "./BaseSettings.island";
+import { newBaseAsked } from "./CreateBaseDialog";
 import FirstStart from "./FirstStart.island";
 import { basesMessages } from "./messages";
+
+/**
+ * The import the address names (`?import=<id>&name=…&file=…`), so a reload shows its dialog again; any other id shows
+ * none.
+ */
+const importAsked = async (
+  query: { import?: string; name?: string; file?: string },
+  caller: BaseCaller,
+): Promise<ImportAsked | undefined> => {
+  if (!query.import) return undefined;
+  const transfer = await getTransfer(query.import, caller);
+  return transfer.ok && transfer.data.kind === "import" ? { transfer: transfer.data, name: query.name, file: query.file } : undefined;
+};
 
 /** The switcher lists at most this many bases: the API's own page cap. */
 const SWITCHER_LIMIT = 1000;
@@ -25,8 +43,9 @@ export const switcherOf = async (caller: BaseCaller) => {
 };
 
 /**
- * `/app/grids/v2`: Grids has no overview of bases (decided 29.11.). With a base it opens the one changed last; without
- * one it shows the first start, which makes the first base.
+ * `/app/grids/v2`: Grids has no overview of bases (decided 29.11.). With a base it opens the one changed last, and
+ * what the address asks for (a new base, an open import) goes along, since a base's home offers both; without one it
+ * shows the first start, which makes the first base.
  */
 export const entryPage = ssr<AuthContext>(async (c) => {
   const listed = await listBases({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, { limit: SWITCHER_LIMIT });
@@ -35,10 +54,12 @@ export const entryPage = ssr<AuthContext>(async (c) => {
     (best, base) => (!best || base.updatedAt > best.updatedAt ? base : best),
     undefined,
   );
-  if (last) return c.redirect(v2Paths.base(last.id), 302);
+  if (last) return c.redirect(`${v2Paths.base(last.id)}${new URL(c.req.url).search}`, 302);
+  const templates = templateSummaries(getLocale(c));
+  const importing = await importAsked(c.req.query(), { actor: c.get("actor"), accessSubject: c.get("accessSubject") });
   return () => (
     <Layout c={c} fullWidth ui="v2" title="Grids">
-      <FirstStart />
+      <FirstStart templates={templates} asked={newBaseAsked(c.req.query(), templates)} importing={importing} />
     </Layout>
   );
 });
@@ -56,7 +77,11 @@ export const homePage = ssr<AuthContext>(async (c) => {
   const since = dates.startOfWeek(now, dateConfig).toISOString();
   const base = await getBase(c.req.param("baseId") ?? "", caller, { since });
   if (!base.ok) return ssr.error(c, base.error.status);
-  const [entries, bases] = await Promise.all([listBaseAccess(base.data.id), switcherOf(caller)]);
+  const [entries, bases, importing] = await Promise.all([
+    listBaseAccess(base.data.id),
+    switcherOf(caller),
+    importAsked(c.req.query(), caller),
+  ]);
   const nav = await code.settle(base.data.permission === "admin");
   const members = entries.filter((entry) => entry.principal.type !== "authenticated" && entry.principal.type !== "public").length;
   // "Neu" asks the first visible assistant that writes code for a page or an automation
@@ -65,7 +90,7 @@ export const homePage = ssr<AuthContext>(async (c) => {
     ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
     : undefined;
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={base.data.name}>
+    <Layout c={c} fullWidth ui="v2" headTitle="page" title={base.data.name}>
       <BaseHome
         assistant={assistant ? { provider: assistant.id, label: assistant.label } : undefined}
         base={base.data}
@@ -76,6 +101,8 @@ export const homePage = ssr<AuthContext>(async (c) => {
         since={since}
         liveCursor={liveCursor}
         create={c.req.query("new") === "table"}
+        newBase={newBaseAsked(c.req.query(), templateSummaries(getLocale(c)))}
+        importing={importing}
         code={nav}
       />
     </Layout>
@@ -105,7 +132,7 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
   const nav = await code.settle(base.data.permission === "admin");
   const { t } = basesMessages.resolve([getLocale(c)]);
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={t.settingsOf({ base: base.data.name })}>
+    <Layout c={c} fullWidth ui="v2" title={belowBase(base.data, t.settingsOf({ base: base.data.name }))}>
       <BaseSettings
         liveCursor={liveCursor}
         base={base.data}

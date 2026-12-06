@@ -1,5 +1,5 @@
 import { downloadFileFromContent } from "@k2b/stdlib/browser";
-import { Button, Dialog, Field, Icon, Input, Kbd, Mark, Menu, type MenuEntry, Popover, Tabs, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Dialog, Field, Icon, Input, Mark, Menu, type MenuEntry, SplitButton, Tabs, useLocale, useToast } from "@k2b/ui/v2";
 import { batch, createMemo, createSignal, For, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import { v2Messages } from "../messages";
 import type { FieldType } from "../model";
@@ -316,66 +316,45 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     </span>
   );
 
-  const saveButton = () => (
-    <Show
-      when={open()}
-      fallback={
-        <Popover
-          icon="star"
-          title={t().saveTitle}
-          open={naming()}
-          onOpenChange={(next) => {
-            if (next) setName(nameFromComment(text()));
-            setNaming(next);
-          }}
-          content={
-            <form
-              class="sq-save"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void save();
-              }}
-            >
-              <Field label={t().name}>
-                <Input value={name()} onInput={setName} />
-              </Field>
-              <div class="sq-save-foot">
-                <Button onClick={() => setNaming(false)}>{t().cancel}</Button>
-                <Button variant="primary" type="submit" disabled={!name().trim()}>
-                  {t().save}
-                </Button>
-              </div>
-            </form>
+  // the other ways beside "Ausführen": the assistant looks at the query, and the query is kept (a new one by a name,
+  // the open one with its change; unchanged, there is nothing to keep)
+  const moreWays = (): MenuEntry[] => {
+    const ways: MenuEntry[] = [];
+    const assistant = props.data.assistant;
+    if (assistant) ways.push({ label: t().askWith({ name: assistant.label }), icon: "sparkles", accent: "violet", onClick: props.onAsk });
+    ways.push(
+      open()
+        ? {
+            label: t().saveChange,
+            icon: "star",
+            disabled: !changed(),
+            description: changed() ? undefined : t().unchanged,
+            onClick: () => void save(),
           }
-        >
-          {t().save}
-        </Popover>
-      }
-    >
-      <Show when={changed()}>
-        <Button icon="star" onClick={() => void save()}>
-          {t().saveChange}
-        </Button>
-      </Show>
-    </Show>
-  );
+        : {
+            label: t().save,
+            icon: "star",
+            onClick: () => {
+              setName(nameFromComment(text()));
+              setNaming(true);
+            },
+          },
+    );
+    return ways;
+  };
 
+  // ⌘↵ or Ctrl+↵ in the editor runs the query as well; while it runs, the main way stops it
   const runButton = () => (
-    <Show
-      when={shown()?.outcome === "running"}
-      fallback={
-        <Button variant="primary" icon="player-play" onClick={() => void run()}>
-          {t().run}
-          <span class="sq-wide sq-keys">
-            <Kbd keys="mod+enter" />
-          </span>
-        </Button>
+    <SplitButton
+      variant={shown()?.outcome === "running" ? "secondary" : "primary"}
+      action={
+        shown()?.outcome === "running"
+          ? { label: t().stop, icon: "player-stop", onClick: stop }
+          : { label: t().run, icon: "player-play", onClick: () => void run() }
       }
-    >
-      <Button icon="player-stop" onClick={stop}>
-        {t().stop}
-      </Button>
-    </Show>
+      items={moreWays()}
+      label={t().moreActions}
+    />
   );
 
   const seconds = (since: number) =>
@@ -393,10 +372,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     <Switch
       fallback={
         <>
-          <div class="sq-meta">
-            <span class="sp" />
-            <span class="quiet">{t().limits}</span>
-          </div>
           <div class="sq-empty">
             <span class="sq-big">
               <Icon name="terminal-2" />
@@ -416,7 +391,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                 {t().running({ seconds: seconds(state().since) })}
               </span>
               <span class="sp" />
-              <span class="quiet">{t().limits}</span>
             </div>
             <div class="sq-tbl" aria-hidden="true">
               <table class="sq-skel">
@@ -462,7 +436,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             <div class="sq-meta">
               <span>{t().notRun({ ms: state().ms })}</span>
               <span class="sp" />
-              <span class="quiet">{t().limits}</span>
             </div>
             <div class="sq-err" role="alert">
               <Icon name="alert-circle" />
@@ -651,13 +624,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           }}
         </For>
       </div>
-      <div class="sq-acc">
-        <b>
-          <Icon name="eye" />
-          {t().readOnlyTitle}
-        </b>
-        {t().readOnlyText({ base: props.data.baseName, tables: props.data.tables.length })}
-      </div>
     </div>
   );
 
@@ -673,7 +639,8 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     { label: t().delete, icon: "trash", danger: true, onClick: () => void forget(item) },
   ];
 
-  const savedPane = () => (
+  /** In the phone's sheet the sheet's own line says "only for you", so the list does not say it again at its end. */
+  const savedPane = (sheet: boolean) => (
     <div class="sq-hist">
       <Show
         when={saved().length > 0}
@@ -737,12 +704,14 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             </Button>
           </div>
         </Show>
-        <div class="sq-acc">
-          <b>
-            <Icon name="lock" />
-            {t().savedOnlyYou}
-          </b>
-        </div>
+        {sheet ? null : (
+          <div class="sq-acc">
+            <b>
+              <Icon name="lock" />
+              {t().savedOnlyYou}
+            </b>
+          </div>
+        )}
       </Show>
     </div>
   );
@@ -781,7 +750,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     </div>
   );
 
-  const pane = (which: Side) => (which === "tables" ? tablesPane() : which === "saved" ? savedPane() : historyPane());
+  const pane = (which: Side, sheet = false) => (which === "tables" ? tablesPane() : which === "saved" ? savedPane(sheet) : historyPane());
   const sideTitle = (which: Side) => (which === "tables" ? t().tables : which === "saved" ? t().saved : t().history);
 
   return (
@@ -790,17 +759,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         <div class="sq-bar">
           {qname()}
           <span class="sp" />
-          <Show when={props.data.assistant}>
-            {(assistant) => (
-              <span class="k2-ui sq-ai sq-wide" data-k2b-primary="ai">
-                <Button icon="sparkles" onClick={props.onAsk}>
-                  <span class="sq-ai-name">{t().askWith({ name: assistant().label })}</span>
-                </Button>
-              </span>
-            )}
-          </Show>
-          {saveButton()}
-          <span class="sq-wide">{runButton()}</span>
+          {runButton()}
         </div>
         <SqlEditor
           text={text()}
@@ -811,8 +770,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           tables={props.data.tables}
           problem={problem()}
           label={t().editor}
-          readOnly={t().readOnly}
-          place={t().place}
           typeOf={typeOf}
           tableWord={t().table}
           fieldsOf={t().fieldsOf}
@@ -824,7 +781,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           }}
         />
         <div class="sq-res">{result()}</div>
-        <div class="sq-runbar">{runButton()}</div>
       </div>
       <aside class="sq-side" aria-label={t().sideTabs}>
         <div class="sq-seg">
@@ -849,8 +805,35 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         foot={null}
       >
         <div class="sq-sheet">
-          <Show when={props.phoneSide}>{(which) => pane(which())}</Show>
+          <Show when={props.phoneSide}>{(which) => pane(which(), true)}</Show>
         </div>
+      </Dialog>
+      <Dialog
+        title={t().saveTitle}
+        mark={{ icon: "star" }}
+        open={naming()}
+        onOpenChange={setNaming}
+        foot={
+          <>
+            <Button variant="ghost" onClick={() => setNaming(false)}>
+              {t().cancel}
+            </Button>
+            <Button variant="primary" disabled={!name().trim()} onClick={() => void save()}>
+              {t().save}
+            </Button>
+          </>
+        }
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (name().trim()) void save();
+          }}
+        >
+          <Field label={t().name}>
+            <Input value={name()} onInput={setName} />
+          </Field>
+        </form>
       </Dialog>
     </div>
   );

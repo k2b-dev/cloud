@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
+// `TABLE_LOADING_SHOTS=<dir>` keeps a picture of each grouped table while it loads again (light, not virtual).
+const shots = process.env.TABLE_LOADING_SHOTS;
 let browser: Browser;
 let client: string;
 beforeAll(async () => {
@@ -51,8 +53,15 @@ for (const width of [1440, 390])
           });
           const loadingRows = page.locator(width === 1440 ? ".k2-table-scroll tr[data-loading]" : ".k2-table-phone .k2-skel");
           const loaded = await read(page);
+          const picture =
+            shots && !plain && !virtual ? (state: string) => join(shots, `table-loading-groups-${state}-light-${width}.png`) : undefined;
+          if (picture) {
+            mkdirSync(shots ?? "", { recursive: true });
+            await page.screenshot({ path: picture("loaded") });
+          }
           await page.getByRole("button", { name: "Toggle loading" }).click();
           await settled(page);
+          if (picture) await page.screenshot({ path: picture("loading") });
           const loading = await read(page);
           console.info(JSON.stringify({ engine: browserName, width, example: "table-groups", loaded, loading }));
           expect((await page.getByRole("status").allTextContents()).filter(Boolean)).toHaveLength(1);
@@ -67,10 +76,52 @@ for (const width of [1440, 390])
             .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width));
           expect(bars.length).toBeGreaterThan(0);
           for (const width of bars) expect(width).toBeGreaterThan(0);
+          // the kept group heads are the old result's: their place stays, their words, count and action are a bar,
+          // seen by no one and out of reach (look: loading draws no group head's words)
+          const heads = await page
+            .locator(".k2-table-scroll:visible tr[data-group] .k2-group-row, .k2-table-phone:visible .k2-bar .k2-group-row")
+            .evaluateAll((heads) =>
+              heads.map((head) => {
+                const shown = Array.from(head.querySelectorAll("*"), (part) => part as HTMLElement).filter(
+                  (part) => part.matches(":not(.k2-skel)") && part.checkVisibility({ visibilityProperty: true }),
+                );
+                // the room of the words, count and action: everything in the head but the bar
+                const parts = Array.from(head.childNodes)
+                  .filter((part) => !(part instanceof Element && part.matches(".k2-skel")))
+                  .flatMap((part) => {
+                    const range = document.createRange();
+                    range.selectNode(part);
+                    return Array.from(range.getClientRects()).filter((rect) => rect.width > 0);
+                  });
+                const left = Math.min(...parts.map((rect) => rect.left));
+                const room = { left, width: Math.max(...parts.map((rect) => rect.right)) - left };
+                const bar = head.querySelector(":scope > .k2-skel[data-over]")?.getBoundingClientRect();
+                return {
+                  seen: getComputedStyle(head).visibility !== "hidden" || shown.length > 0,
+                  bar: bar
+                    ? { visible: head.querySelector(".k2-skel")!.checkVisibility({ visibilityProperty: true }), width: bar.width }
+                    : null,
+                  room: room.width,
+                  left: bar ? Math.round(bar.left - room.left) : null,
+                };
+              }),
+            );
+          expect(heads).toHaveLength(plain ? 0 : 2);
+          for (const head of heads) {
+            expect(head.seen).toBe(false);
+            expect(head.bar?.visible).toBe(true);
+            // one bar over the words, count and action, from their first letter
+            expect(head.left).toBe(0);
+            expect(Math.abs((head.bar?.width ?? 0) - head.room)).toBeLessThanOrEqual(1);
+          }
+          expect(await page.getByRole("button", { name: "Open day" }).count()).toBe(0);
           await page.getByRole("button", { name: "Toggle loading" }).click();
           await settled(page);
           expect(await loadingRows.count()).toBe(0);
           expect(await read(page)).toEqual(loaded);
+          // loaded again: the heads are seen and their action is in reach
+          expect(await page.locator(".k2-group-row[data-held], .k2-group-row > .k2-skel").count()).toBe(0);
+          expect(await page.getByRole("button", { name: "Open day" }).count()).toBe(plain ? 0 : 2);
           // Separate events: a refetch supplies new rows before it clears loading.
           await page.getByRole("button", { name: "Toggle loading" }).click();
           await page.getByRole("button", { name: "Replace rows" }).click();

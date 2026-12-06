@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type TransferCheck, TransferCheckSchema, TransferErrorCodeSchema, transferErrorCode } from "./transfer-contracts";
+import { exportFileName, type TransferCheck, TransferCheckSchema, TransferErrorCodeSchema, transferErrorCode } from "./transfer-contracts";
 
 test("import checks validate bounded counters, structured sum failures and retained legacy results", () => {
   expect(TransferCheckSchema.parse({ code: "readable", state: "done", records: 2001 })).toEqual({
@@ -8,6 +8,20 @@ test("import checks validate bounded counters, structured sum failures and retai
     records: 2001,
   });
   expect(TransferCheckSchema.safeParse({ code: "readable", state: "done" }).success).toBe(true);
+  expect(TransferCheckSchema.parse({ code: "readable", state: "done", tables: 12, records: 3400 })).toEqual({
+    code: "readable",
+    state: "done",
+    tables: 12,
+    records: 3400,
+  });
+  expect(TransferCheckSchema.parse({ code: "readable", state: "done", tables: 0, records: 0 })).toEqual({
+    code: "readable",
+    state: "done",
+    tables: 0,
+    records: 0,
+  });
+  for (const tables of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1])
+    expect(TransferCheckSchema.safeParse({ code: "readable", state: "done", tables }).success).toBe(false);
   expect(TransferCheckSchema.safeParse({ code: "search", state: "running", done: 1000, total: 2001 }).success).toBe(true);
   for (const done of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1])
     expect(TransferCheckSchema.safeParse({ code: "search", state: "running", done, total: 2001 }).success).toBe(false);
@@ -28,4 +42,10 @@ test("rsql_limit uses the public storage budget code", () => {
 
 test("fts_purge_disabled uses the public protection code", () => {
   expect(transferErrorCode("fts_purge_disabled")).toBe("fts_protection_unavailable");
+});
+
+test("exports use a safe lowercase slug and the UTC creation day", () => {
+  expect(exportFileName("Werkstatt", "2026-11-30T09:00:00Z")).toBe("werkstatt-2026-11-30.sqlite");
+  expect(exportFileName("Küche / März", "2026-12-01T00:30:00+02:00")).toBe("kuche-marz-2026-11-30.sqlite");
+  expect(exportFileName("🛠", "2026-11-30T09:00:00Z")).toBe("base-2026-11-30.sqlite");
 });

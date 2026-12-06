@@ -91,6 +91,17 @@ const serve = async (tab: Page, slow?: Promise<void>) => {
       return route.fulfill({
         json: { id: "9c7e1f20-3a4b-4c5d-8e6f-000000000099", rows: null, ...body, updatedAt: "2026-11-30T09:42:00.000Z" },
       });
+    // a change to a saved query comes back as the saved query with that change
+    if (path.startsWith("/saved/") && request.method() === "PATCH")
+      return route.fulfill({
+        json: {
+          id: path.slice("/saved/".length),
+          name: "Offene Rechnungen, älteste zuerst",
+          rows: null,
+          ...body,
+          updatedAt: "2026-11-30T09:45:00.000Z",
+        },
+      });
     if (request.method() === "DELETE") return route.fulfill({ json: null });
     return route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Not found" } });
   });
@@ -117,10 +128,43 @@ describe("Grids v2 SQL console", () => {
         );
         // the first face of each list, without the quotes only Chromium writes
         expect(faces.map((face) => face.split(",")[0]!.replaceAll('"', ""))).toEqual(["Geist Mono", "Geist Mono", "Geist Mono"]);
-        // the base's tables in their own colour; the field's foot, inside its frame, says it only reads and where the caret is
+        // the base's tables in their own colour
         expect(await tab.locator('.sq-ed .k2-codefield-token[data-kind="table"]').allInnerTexts()).toEqual(["rechnungen", "kunden"]);
-        const foot = tab.locator(".sq-ed .k2-codefield .k2-codefield-foot");
-        expect(await foot.locator("span").allInnerTexts()).toEqual(["Nur lesen", "Zeile 1, Zeichen 1"]);
+        // the editor is the console's area: no frame and no foot of its own, from one pane edge to the other, right under
+        // the head without a line, the result's line under it
+        const look = await tab.evaluate(() => {
+          const field = document.querySelector<HTMLElement>(".sq-ed .k2-codefield")!;
+          const main = document.querySelector<HTMLElement>(".sq-main")!;
+          const result = document.querySelector<HTMLElement>(".sq-res")!;
+          const [box, place, bar] = [field, main, document.querySelector(".sq-bar")!].map((each) => each.getBoundingClientRect());
+          return {
+            plain: field.hasAttribute("data-plain"),
+            edge: getComputedStyle(field).borderTopWidth,
+            corner: getComputedStyle(field).borderTopLeftRadius,
+            foot: field.querySelector(".k2-codefield-foot") !== null,
+            left: Math.round(box!.left - place!.left),
+            right: Math.round(place!.right - Number.parseFloat(getComputedStyle(main).borderRightWidth) - box!.right),
+            underHead: Math.round(box!.top - bar!.bottom),
+            headLine: getComputedStyle(document.querySelector(".sq-bar")!).borderBottomWidth,
+            resultLine: [Math.round(result.getBoundingClientRect().top - box!.bottom), getComputedStyle(result).borderTopWidth],
+          };
+        });
+        expect(look).toEqual({
+          plain: true,
+          edge: "0px",
+          corner: "0px",
+          foot: false,
+          left: 0,
+          right: 0,
+          underHead: 0,
+          headLine: "0px",
+          resultLine: [0, "1px"],
+        });
+        // the head holds only "Ausführen" and the menu of the other ways
+        expect(await tab.locator(".sq-bar button").filter({ visible: true }).count()).toBe(2);
+        expect(
+          await tab.locator('.sq-bar [data-k2-part="SplitButton"]').getByRole("button", { name: "Ausführen", exact: true }).count(),
+        ).toBe(1);
         expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
         expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
         expect(calls).toEqual([]);
@@ -224,29 +268,144 @@ describe("Grids v2 SQL console", () => {
     }
   }, 30_000);
 
-  test("typing a name after an alias offers the fields of its table", async () => {
-    const { context, tab, errors } = await openConsole(wide, CONSOLE, async (tab) => {
+  test("the menu beside Ausführen holds the assistant and keeping the query: a change to the open one, once there is one", async () => {
+    for (const view of [wide, phone]) {
+      let calls: Call[] = [];
+      const { context, tab, errors } = await openConsole(view, CONSOLE, async (tab) => {
+        calls = await serve(tab);
+      });
+      try {
+        const more = tab.getByRole("button", { name: "Weitere Aktionen", exact: true });
+        await more.click();
+        const items = tab.getByRole("menuitem");
+        await items.first().waitFor();
+        const shown = await items.filter({ visible: true }).allInnerTexts();
+        expect(shown.length).toBe(2);
+        expect(shown[0]).toBe("Mit Gustav auswerten");
+        // the open query is unchanged: keeping it waits, and says why
+        expect(shown[1]).toStartWith("Änderung merken");
+        expect(shown[1]).toContain("Seit dem Merken ist nichts geändert.");
+        expect(await tab.getByRole("menuitem", { name: /^Änderung merken/ }).isDisabled()).toBe(true);
+        await shoot(tab, `sql-menu-${view.name}`);
+        await tab.keyboard.press("Escape");
+        await items.first().waitFor({ state: "hidden" });
+
+        await editor(tab).click();
+        await editor(tab).press("ControlOrMeta+End");
+        await editor(tab).pressSequentially(" ");
+        await more.click();
+        const keep = tab.getByRole("menuitem", { name: /^Änderung merken/ });
+        await keep.waitFor();
+        expect(await keep.isDisabled()).toBe(false);
+        expect(await keep.innerText()).toBe("Änderung merken");
+        expect(await tab.locator(".sq-bar .qname-changed").count()).toBe(1);
+        // keeping the change sends the editor's text to the open saved query; the name no longer says "geändert"
+        const sql = await editor(tab).inputValue();
+        await keep.click();
+        await tab.locator(".sq-bar .qname-changed").waitFor({ state: "detached" });
+        expect(calls.filter((call) => call.method === "PATCH")).toEqual([
+          { method: "PATCH", path: "/saved/9c7e1f20-3a4b-4c5d-8e6f-000000000001", query: "", body: { sql, rows: null } },
+        ]);
+        expect(await tab.locator(".sq-bar .qname-text").innerText()).toBe("Offene Rechnungen, älteste zuerst");
+        await more.click();
+        expect(await tab.getByRole("menuitem", { name: /^Änderung merken/ }).isDisabled()).toBe(true);
+        await tab.keyboard.press("Escape");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 30_000);
+
+  test("on the phone the keys alone keep a new query: menu, name, cancel and save; the focus comes back to the menu's button", async () => {
+    const { context, tab, errors } = await openConsole(phone, `${CONSOLE}?draft`, async (tab) => {
       await serve(tab);
     });
     try {
-      const area = editor(tab);
-      await area.click();
-      await area.press("ControlOrMeta+End");
-      await area.pressSequentially("\nAND r.br");
-      const list = tab.getByRole("listbox");
-      await list.waitFor();
-      expect(await list.getByRole("option").first().innerText()).toContain("brutto");
-      // each name with its field type's symbol, and under them whose fields they are and the keys
-      expect(await list.getByRole("option").first().locator(".k2-icon").getAttribute("data-name")).toBe("currency-euro");
-      const foot = tab.locator('[data-k2-part="CodeField.popup"] .k2-codefield-popfoot');
-      expect(await foot.innerText()).toBe("Felder von rechnungen · ↵ einsetzen · Esc schließen");
-      expect(await list.getAttribute("aria-describedby")).toBe(await foot.getAttribute("id"));
-      await shoot(tab, "sql-complete-1440");
-      await area.press("Enter");
-      expect(await area.inputValue()).toEndWith("AND r.brutto");
+      const split = tab.locator('.sq-bar [data-k2-part="SplitButton"]');
+      const more = split.getByRole("button", { name: "Weitere Aktionen", exact: true });
+      const focusInSplit = () => split.evaluate((element) => element.contains(document.activeElement));
+      const naming = tab.getByRole("dialog", { name: "Abfrage merken" });
+      // the menu opens from its button with Enter; the arrows walk to "Merken", Enter takes it
+      const openNaming = async () => {
+        await more.focus();
+        await tab.keyboard.press("Enter");
+        await tab.getByRole("menuitem", { name: "Merken", exact: true }).waitFor();
+        for (let step = 0; step < 4; step++) {
+          if (await tab.getByRole("menuitem", { name: "Merken", exact: true }).evaluate((item) => item === document.activeElement)) break;
+          await tab.keyboard.press("ArrowDown");
+        }
+        expect(await tab.getByRole("menuitem", { name: "Merken", exact: true }).evaluate((item) => item === document.activeElement)).toBe(
+          true,
+        );
+        await tab.keyboard.press("Enter");
+        await naming.waitFor();
+        await settled(tab);
+      };
+
+      const cancel = naming.getByRole("button", { name: "Abbrechen", exact: true });
+      const name = naming.getByRole("textbox", { name: "Name", exact: true });
+      const isFocused = (target: typeof cancel) => target.evaluate((element) => element === document.activeElement);
+
+      // on the phone the dialog starts on its first action, not in the text field, so no keyboard opens unasked
+      await openNaming();
+      expect(await isFocused(cancel)).toBe(true);
+      await tab.keyboard.press("Enter");
+      await naming.waitFor({ state: "hidden" });
+      await settled(tab);
+      expect(await focusInSplit()).toBe(true);
+      expect(await tab.locator(".sq-bar .qname-text").innerText()).toBe("Neue Abfrage");
+
+      // Escape cancels too
+      await openNaming();
+      await tab.keyboard.press("Escape");
+      await naming.waitFor({ state: "hidden" });
+      await settled(tab);
+      expect(await focusInSplit()).toBe(true);
+
+      // Shift+Tab reaches the name; Enter in it keeps the query under that name
+      await openNaming();
+      await tab.keyboard.press("Shift+Tab");
+      expect(await isFocused(name)).toBe(true);
+      await tab.keyboard.press("ControlOrMeta+a");
+      await tab.keyboard.type("Umsatz je Monat");
+      await tab.keyboard.press("Enter");
+      await naming.waitFor({ state: "hidden" });
+      await settled(tab);
+      expect(await focusInSplit()).toBe(true);
+      expect(await tab.locator(".sq-bar .qname-text").innerText()).toBe("Umsatz je Monat");
+      expect(new URL(tab.url()).searchParams.get("q")).toBe("9c7e1f20-3a4b-4c5d-8e6f-000000000099");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 30_000);
+
+  test("typing a name after an alias offers the fields of its table", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await openConsole(view, CONSOLE, async (tab) => {
+        await serve(tab);
+      });
+      try {
+        const area = editor(tab);
+        await area.click();
+        await area.press("ControlOrMeta+End");
+        await area.pressSequentially("\nAND r.br");
+        const list = tab.getByRole("listbox");
+        await list.waitFor();
+        expect(await list.getByRole("option").first().innerText()).toContain("brutto");
+        // each name with its field type's symbol, and under them whose fields they are and the keys
+        expect(await list.getByRole("option").first().locator(".k2-icon").getAttribute("data-name")).toBe("currency-euro");
+        const foot = tab.locator('[data-k2-part="CodeField.popup"] .k2-codefield-popfoot');
+        expect(await foot.innerText()).toBe("Felder von rechnungen · ↵ einsetzen · Esc schließen");
+        expect(await list.getAttribute("aria-describedby")).toBe(await foot.getAttribute("id"));
+        await shoot(tab, `sql-complete-${view.name}`);
+        await area.press("Enter");
+        expect(await area.inputValue()).toEndWith("AND r.brutto");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 30_000);
 
@@ -255,11 +414,15 @@ describe("Grids v2 SQL console", () => {
       await serve(tab);
     });
     try {
-      await tab.getByRole("button", { name: "Merken", exact: true }).click();
-      const name = tab.getByRole("textbox", { name: "Name", exact: true });
+      // a new query is kept from the menu beside "Ausführen", under the name its first comment gives
+      await tab.getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Merken", exact: true }).click();
+      const naming = tab.getByRole("dialog", { name: "Abfrage merken" });
+      const name = naming.getByRole("textbox", { name: "Name", exact: true });
       expect(await name.inputValue()).toBe("Offene Rechnungen, älteste zuerst");
       await name.fill("Umsatz je Monat");
-      await tab.getByRole("button", { name: "Merken", exact: true }).last().click();
+      await naming.getByRole("button", { name: "Merken", exact: true }).click();
+      await naming.waitFor({ state: "hidden" });
       const saved = tab.locator(".sq-side .h.sv").first();
       expect(await saved.innerText()).toContain("Umsatz je Monat");
       expect(await saved.innerText()).toContain("gerade gemerkt");
@@ -411,6 +574,8 @@ describe("Grids v2 SQL console", () => {
       const sheet = tab.getByRole("dialog", { name: "Gemerkt" });
       await sheet.waitFor();
       expect(await sheet.getByText("Ersatzteile unter Mindestbestand", { exact: true }).count()).toBe(1);
+      // the sheet's own line says who sees the list; its end does not say it again
+      expect(await sheet.getByText("Nur für dich", { exact: true }).count()).toBe(1);
       await shoot(tab, "sql-saved-390");
       await sheet.getByText("Umsatz je Kunde", { exact: true }).click();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");

@@ -901,16 +901,36 @@ describe("a board of tiles", () => {
         const column = document.querySelector('.gb-col[aria-label="In Arbeit"]')?.getBoundingClientRect();
         return board && column && Math.abs(column.left - board.left - 16) < 1;
       });
-      const link = tab.getByRole("link", { name: "Navigation umbauen", exact: true });
-      // Safari (WebKit) fires no context menu event for Shift+F10, a key macOS does not know: there the pointer's
-      // context menu opens it (the keys move a card with Space and the arrows)
-      if (browserName === "webkit") await link.click({ button: "right" });
-      else {
-        await link.focus();
-        await tab.keyboard.press("Shift+F10");
-      }
+      // a finger held on the card, as core's long press reads it (Playwright drives touch in WebKit only as a tap)
+      const card = tab.locator(".gb-card", { has: tab.getByRole("link", { name: "Navigation umbauen", exact: true }) });
+      const at = await card.boundingBox();
+      if (!at) throw new Error("no card");
+      const finger = (type: string) =>
+        card.evaluate(
+          (element, { type, x, y }) =>
+            element.dispatchEvent(
+              new PointerEvent(type, {
+                pointerId: 7,
+                pointerType: "touch",
+                isPrimary: true,
+                button: 0,
+                bubbles: true,
+                cancelable: true,
+                clientX: x,
+                clientY: y,
+              }),
+            ),
+          { type, x: at.x + at.width / 2, y: at.y + 20 },
+        );
+      await finger("pointerdown");
       await tab.getByRole("menuitemradio", { name: /Prüfung/ }).waitFor();
-      expect(words(await tab.getByRole("menu").innerText())).toContain("Status ändern");
+      await finger("pointerup");
+      await settled(tab);
+      // a sheet from the bottom, headed by what it does and the card, as the mockup's long press shows it
+      const sheet = tab.getByRole("menu");
+      expect(await sheet.getAttribute("data-presentation")).toBe("sheet");
+      expect(await sheet.getAttribute("aria-label")).toBe("Status ändern: Navigation umbauen");
+      expect(await sheet.locator(".k2-mhead > *").allInnerTexts()).toEqual(["Status ändern", "Navigation umbauen"]);
       await shoot(tab, "grids-v2-board-aufgaben-menu-light-390");
       await tab.getByRole("menuitemradio", { name: /Prüfung/ }).click();
       await tab.waitForFunction(() => document.querySelector('.gb-col[aria-label="Prüfung"] .gb-colh em')?.textContent === "4");

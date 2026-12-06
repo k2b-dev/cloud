@@ -3,6 +3,7 @@ import {
   type AuthContext,
   auth,
   getLocale,
+  getTimeZone,
   jsonResponse,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   respond,
@@ -15,7 +16,7 @@ import { z } from "zod";
 import { app } from "../config";
 import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
 import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, updateBase } from "../v2/bases";
-import { GRIDS_RSQL_BUDGETS } from "../v2/platform-store";
+import { BASE_CREATE_MS } from "../v2/create-budget";
 import { setGroups } from "../v2/tables";
 import { AVAILABLE_TEMPLATE_IDS } from "../v2/templates/summaries";
 import v2RetentionApi from "./v2-retention";
@@ -131,13 +132,13 @@ const v2BasesApi = new Hono<AuthContext>()
     async (c) => {
       const input = c.req.valid("json");
       // Allow the installation deadline and the final response read; keep the shared socket's ordinary timeout afterwards.
-      if (input.template) setRequestTimeout(c, (2 * GRIDS_RSQL_BUDGETS.statementMs) / 1000);
+      if (input.template) setRequestTimeout(c, BASE_CREATE_MS / 1000);
       try {
         return respond(
           c,
           await createBase(
             input,
-            { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+            { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c), timeZone: getTimeZone(c) },
             { signal: c.req.raw.signal },
           ),
         );

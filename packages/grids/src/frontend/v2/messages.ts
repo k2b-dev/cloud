@@ -179,7 +179,6 @@ export const v2Messages = i18n.define({
       countOf: ({ formatted, table }: { formatted: string; table: string }) => `${formatted} ${table}`,
       countOfTotal: ({ formatted, total }: { formatted: string; total: string }) => `${formatted} of ${total}`,
       selectedCount: ({ formatted }: { formatted: string }) => `${formatted} selected`,
-      selectedWord: "selected",
       ofTotal: ({ total }: { total: string }) => `of ${total}`,
       clearSelection: "Clear selection",
       selectAll: "Select all on this page",
@@ -227,6 +226,9 @@ export const v2Messages = i18n.define({
       changeFailed: "The fields could not be changed. Try again.",
       baseRestoring: "The base is being restored right now. Try again in a moment.",
       fieldsHeld: "A preservation hold protects these contents. The fields cannot be changed.",
+      referenceTargetMissing: "Some linked records are missing from the new table. Keep the current table or adjust the references first.",
+      referenceTargetTrashed:
+        "Deleted records in the trash still refer to the current table. Restore them first or permanently remove them.",
       backupCapacity: "Kept base copies fill the backup budget. A Cloud administrator can review the kept copies and preservation holds.",
       backupHeld: "A preservation hold protects tables in this base. The backup cannot be restored.",
       changedMeanwhile: "The fields were changed meanwhile. Reload the page to see them.",
@@ -373,7 +375,6 @@ export const v2Messages = i18n.define({
       countOf: ({ formatted, table }: { formatted: string; table: string }) => `${formatted} ${table}`,
       countOfTotal: ({ formatted, total }: { formatted: string; total: string }) => `${formatted} von ${total}`,
       selectedCount: ({ formatted }: { formatted: string }) => `${formatted} ausgewählt`,
-      selectedWord: "ausgewählt",
       ofTotal: ({ total }: { total: string }) => `von ${total}`,
       clearSelection: "Auswahl aufheben",
       selectAll: "Alle auf dieser Seite auswählen",
@@ -420,6 +421,10 @@ export const v2Messages = i18n.define({
       changeFailed: "Die Felder ließen sich nicht ändern. Versuche es noch einmal.",
       baseRestoring: "Die Base wird gerade zurückgeholt. Versuche es gleich noch einmal.",
       fieldsHeld: "Eine Aufbewahrungssperre schützt diese Inhalte. Die Felder lassen sich nicht ändern.",
+      referenceTargetMissing:
+        "Einige verknüpfte Datensätze fehlen in der neuen Tabelle. Behalte die bisherige Tabelle oder passe zuerst die Verweise an.",
+      referenceTargetTrashed:
+        "Gelöschte Datensätze im Papierkorb verweisen noch auf die bisherige Tabelle. Stelle sie zuerst wieder her oder entferne sie endgültig.",
       backupCapacity:
         "Die aufbewahrten Kopien der Base füllen das Sicherungsbudget. Die Cloud-Administration kann die Kopien und Aufbewahrungssperren prüfen.",
       backupHeld: "Eine Aufbewahrungssperre schützt Tabellen dieser Base. Die Sicherung lässt sich nicht zurückholen.",

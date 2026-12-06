@@ -91,17 +91,29 @@
   color: var(--k2-n500);
 }
 
-/* the check in the making: flat on the section's surface, set off by a line like the rows of the list */
+/* the head's "Regel" in a place of its own, without a box: the focus finds it again after a rule is saved */
+.gr-add {
+  display: contents;
+}
+
+/* the rule in the making: flat on the section's surface, set off by a line like the rows of the list, only below a
+   row that shows (the first row of a list draws none either) */
 .gr-edit {
   padding: 12px 0;
+}
+.gr-list:has(> li) + .gr-edit {
   border-top: var(--k2-hairline-subtle);
 }
+.gr-list:not(:has(> li)) + .gr-edit {
+  padding-top: 0;
+}
+/* the controls of a part stand on one top line, so a hint or an error under one of them moves none of the others */
 .gr-clause,
 .gr-when-row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  align-items: center;
+  align-items: flex-start;
 }
 .gr-clause + .gr-clause,
 .gr-when-row + .gr-clause {
@@ -130,6 +142,7 @@
 .gr-word {
   width: 52px;
   font-size: 12px;
+  line-height: 36px;
   color: var(--k2-n500);
 }
 .gr-grow {
@@ -168,6 +181,17 @@
   color: inherit;
   font-weight: 500;
   text-decoration: underline;
+}
+
+/* a quiet line under what a uniqueness or overlap rule holds, past the editor's words: what to know about its fields */
+.gr-note {
+  margin: 4px 0 0 60px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--k2-n500);
+}
+.gr-note + :is(.gr-clause, .gr-when-row) {
+  margin-top: 8px;
 }
 
 /* a save the base refused */

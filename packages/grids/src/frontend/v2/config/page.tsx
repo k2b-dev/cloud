@@ -5,6 +5,7 @@ import { gridsLive } from "../../../service/live";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
 import { nextRecordNumber } from "../../../v2/records";
+import { readTableRetention } from "../../../v2/retention";
 import { tableConfig, tableRules } from "../../../v2/tables";
 import { displayTab } from "../../../v2/views";
 import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures/display";
@@ -14,6 +15,7 @@ import { basesMessages } from "../bases/messages";
 import { startBaseCode } from "../code/code-nav";
 import { v2Messages } from "../messages";
 import { CONFIG_TABS, type ConfigTab } from "../paths";
+import { belowTable } from "../titles";
 import ConfigPending from "./ConfigPending.island";
 import DisplayEditor from "./DisplayEditor.island";
 import DisplayScreen from "./DisplayScreen.island";
@@ -39,7 +41,7 @@ export default ssr<AuthContext>(async (c) => {
   if (known === "darstellung" && fixture && settings && preview) {
     const { t } = v2Messages.resolve([locale]);
     return () => (
-      <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: fixture.name })}>
+      <Layout c={c} fullWidth ui="v2" title={belowTable(WERKSTATT.id, fixture, t.configTitle({ table: fixture.name }))}>
         <DisplayScreen base={WERKSTATT} config={fixture} settings={settings} preview={preview} views={2} />
       </Layout>
     );
@@ -63,7 +65,7 @@ export default ssr<AuthContext>(async (c) => {
   if (display?.ok) {
     const editor = displayEditorProps(display.data, table.data, config, locale);
     return () => (
-      <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
+      <Layout c={c} fullWidth ui="v2" title={belowTable(baseId, config, t.configTitle({ table: config.name }))}>
         <DisplayEditor base={frame} config={config} {...editor} editable={hasPermission(base.data.permission, "admin")} />
       </Layout>
     );
@@ -71,30 +73,41 @@ export default ssr<AuthContext>(async (c) => {
   if (known === "regeln") {
     // the fields and the rules of one schema version: a change between the two reads reads both again
     const read = await readAtOneVersion(
-      () => Promise.all([tableConfig(baseId, tableId, caller), tableRules(baseId, tableId, caller)]),
-      ([fields, rules]) => [fields.ok ? fields.data.schemaVersion : undefined, rules.ok ? rules.data.schemaVersion : undefined],
+      () =>
+        Promise.all([
+          tableConfig(baseId, tableId, caller),
+          tableRules(baseId, tableId, caller),
+          readTableRetention(baseId, tableId, caller),
+        ]),
+      ([fields, rules, retention]) => [
+        fields.ok ? fields.data.schemaVersion : undefined,
+        rules.ok ? rules.data.schemaVersion : undefined,
+        retention.ok ? retention.data.schemaVersion : undefined,
+      ],
     );
     if (!read) return ssr.error(c, 409);
-    const [fields, rules] = read;
+    const [fields, rules, retention] = read;
     if (!fields.ok) return ssr.error(c, fields.error.status);
     if (!rules.ok) return ssr.error(c, rules.error.status);
     const current = tableConfigOf(fields.data, t, locale);
     // the number the next finalised record takes; only a person who may write reads it
     const next = rules.data.rules.finalise ? await nextRecordNumber(baseId, tableId, caller) : undefined;
     return () => (
-      <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: current.name })}>
+      <Layout c={c} fullWidth ui="v2" title={belowTable(baseId, current, t.configTitle({ table: current.name }))}>
         <RulesScreen
           liveCursor={liveCursor}
           base={frame}
           config={current}
           rules={rules.data.rules}
           nextNumber={next?.ok ? next.data.number : null}
+          retention={retention.ok ? retention.data : null}
+          editable={hasPermission(base.data.permission, "admin")}
         />
       </Layout>
     );
   }
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={t.configTitle({ table: config.name })}>
+    <Layout c={c} fullWidth ui="v2" title={belowTable(baseId, config, t.configTitle({ table: config.name }))}>
       {known === "felder" ? (
         <FieldsScreen liveCursor={liveCursor} base={frame} config={config} field={c.req.query("field") || undefined} />
       ) : (

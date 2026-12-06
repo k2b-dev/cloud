@@ -101,7 +101,8 @@ test("numbers without targets retain bare values and empty targets retain their 
     ]).replace(/<!--.*?-->/g, "");
   const plain = render();
   expect(plain).not.toContain("k2-number-link");
-  expect(plain).toContain(">2</b>");
+  // a figure stands in its value's place (HeldValue), with no link around it
+  expect(plain).toContain('<span class="k2-held">2</span></b>');
   expect(plain).toContain(">3 unread</span>");
   expect(plain).toContain(">4</b>");
   expect(plain).toContain(">5 tables</span>");

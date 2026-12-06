@@ -16,10 +16,11 @@ import { compileCapabilities, invokeCompiledCapability } from "../../../../scrip
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../capabilities";
-import { type CodeContext } from "./access";
+import type { CodeContext } from "./access";
 import { chatPageManifest } from "./chat-pages.test-fixture";
 import { readCodeOwnerPages } from "./owner-pages";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
+import { deriveStoredCodePages } from "./page-links";
 
 const person = (n: number) =>
   UserSchema.parse({
@@ -122,8 +123,8 @@ suiteFor(
       policyRows: entries.some((entry) => entry.route?.public) ? ["public_routes"] : [],
     };
     const [version] = await sql<{ id: string }[]>`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,
-      manifest,source_bytes,bundle_bytes,created_by) VALUES(${codeId},1,'{"code.ts":"fixture"}','fixture',
-      ${manifest.hashes.source},${manifest.hashes.bundle},${JSON.stringify(unchecked ? {} : manifest)}::text::jsonb,7,7,${manager.id}::uuid) RETURNING id`;
+      manifest,checked_pages,source_bytes,bundle_bytes,created_by) VALUES(${codeId},1,'{"code.ts":"fixture"}','fixture',
+      ${manifest.hashes.source},${manifest.hashes.bundle},${JSON.stringify(unchecked ? {} : manifest)}::text::jsonb,${JSON.stringify(deriveStoredCodePages(codeId, unchecked ? {} : manifest))}::text::jsonb,7,7,${manager.id}::uuid) RETURNING id`;
     await sql`UPDATE code.codes SET active_version_id=${version!.id}::uuid WHERE id=${codeId}`;
     for (const user of [reader, guest])
       await sql`WITH share AS (INSERT INTO auth.access(user_id,permission) VALUES(${user.id}::uuid,'read') RETURNING id)
@@ -144,14 +145,28 @@ suiteFor(
       expect(codeOwnerPages.data.parse(result)).toEqual(result);
     }
   });
-  test("Code shares are checked live; guests and unshared members receive no page titles or routes", async () => {
-    const f = await fixture([route("/")]);
-    expect((await readCodeOwnerPages({ owner: f.owner }, context(reader))).pages).toHaveLength(1);
-    for (const user of [outsider, guest])
-      expect(await readCodeOwnerPages({ owner: f.owner }, context(user))).toEqual({ pages: [], hasMore: false });
+  test("members of the owner get the pages' titles and paths without Code rights; guests and non-members get none", async () => {
+    const f = await fixture([route("/"), route("/orders"), route("/hook", { public: true }), route("/save", { method: "POST" })]);
+    // `outsider` has no Code share but may read the owner: exactly the page links, nothing of the Code beyond them.
+    const links = {
+      pages: [
+        { entrypoint: "GET:/", title: "Page /", path: "/", isRoot: true, href: `/code/${f.codeId}/` },
+        { entrypoint: "GET:/orders", title: "Page /orders", path: "/orders", isRoot: false, href: `/code/${f.codeId}/orders` },
+      ],
+      hasMore: false,
+    };
+    expect(await readCodeOwnerPages({ owner: f.owner }, context(outsider))).toEqual(links);
+    expect(await readCodeOwnerPages({ owner: f.owner }, context(reader))).toEqual(links);
+    expect(await readCodeOwnerPages({ owner: f.owner }, context(guest))).toEqual({ pages: [], hasMore: false });
+    // Membership decides, not the share: without it the reader still reads the owner and keeps the links.
     await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM code.shares WHERE code_id=${f.codeId})`;
-    expect(await readCodeOwnerPages({ owner: f.owner }, context(reader))).toEqual({ pages: [], hasMore: false });
-    expect((await readCodeOwnerPages({ owner: f.owner }, context())).pages).toHaveLength(1);
+    expect(await readCodeOwnerPages({ owner: f.owner }, context(reader))).toEqual(links);
+    expect((await readCodeOwnerPages({ owner: f.owner }, context())).pages).toHaveLength(2);
+    // Who may not read the owner gets no page, with or without Code rights.
+    const closed = await fixture([route("/")]);
+    forbidden.add(closed.owner.id);
+    for (const user of [outsider, reader])
+      expect(await readCodeOwnerPages({ owner: closed.owner }, context(user))).toEqual({ pages: [], hasMore: false });
     const scoped = context();
     scoped.authority = { ...scoped.authority, credentialKind: "oauth", scopes: ["inventory:read"] };
     await expect(readCodeOwnerPages({ owner: f.owner }, scoped)).rejects.toThrow("Credential does not allow Code access");
@@ -209,7 +224,7 @@ suiteFor(
     await sql`UPDATE code.codes SET state='draft',active_version_id=NULL WHERE id=${draft.codeId}`;
     expect(await readCodeOwnerPages({ owner: draft.owner }, context())).toEqual({ pages: [], hasMore: false });
   });
-  test("DATA-13: three Core statements plus app-admission checks and one owner read, independent of page count", async () => {
+  test("DATA-13: one Core statement plus app-admission checks and one owner read, independent of page count", async () => {
     for (const count of [1, 3, CODE_LIST_MAX_ITEMS + 1]) {
       const f = await fixture(Array.from({ length: count }, (_, n) => route(n === 0 ? "/" : `/page-${n}`)));
       const meter = await meterSql();
@@ -221,8 +236,11 @@ suiteFor(
           expect(result.hasMore).toBe(count > CODE_LIST_MAX_ITEMS);
         });
         // The catalog fixture bypasses canUseApp's app-admission checks. Production adds those statements,
-        // plus the owner provider's own SQL; this pin covers Core's metadata and share reads only.
-        expect(statements).toHaveLength(3);
+        // plus the owner provider's own SQL; this pin covers Core's Code and page-derivation read only. Membership of the
+        // owner decides, so no Code share or grant is read.
+        expect(statements).toHaveLength(1);
+        expect(statements[0]).toContain("v.checked_pages");
+        expect(statements[0]).not.toContain("v.manifest");
         expect(ownerReads).toBe(1);
       } finally {
         await meter.close();

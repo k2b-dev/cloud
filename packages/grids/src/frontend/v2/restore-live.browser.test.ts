@@ -153,7 +153,7 @@ describe("Grids v2 restore live data", () => {
         live[event]();
         await reloaded;
         // storage and retention come from the server again, in a new document at the same address
-        await tab.getByText("24 MB von 1 GB", { exact: true }).waitFor();
+        await tab.getByText("334 MB von 1 GB · Dateien 310 MB", { exact: true }).waitFor();
         expect(await documentKept(tab)).toBeUndefined();
         expect(pages).toBe(2);
         expect(tab.url()).toBe(`${origin}${address}`);
@@ -213,6 +213,8 @@ describe("Grids v2 restore live data", () => {
       destructive: false,
       blocked: [],
       trashed: [],
+      trashReferences: [],
+      references: [],
       conversions: [],
       violations: [],
       duplicates: [],

@@ -11,7 +11,7 @@ import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, type TransferCheck, transferErrorCode } from "./transfer-contracts";
 import { REBUILD_MS, rebuildTransferFile, TransferRebuildError } from "./transfer-rebuild";
 import { sweepTransferFiles, withTransferFiles } from "./transfer-scratch";
-import { loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
+import { expireTransfers, loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
 
 const log = logger("grids:v2-transfers");
 /** Overall install: create, stream import, configure, protected search rebuild/completion and reopen/verify. */
@@ -120,7 +120,7 @@ export async function runTransfer(id: string, attempt: number, context: Context,
       code === "sum_mismatch" && details?.record && details.field && details.list
         ? [
             { code: "is-base", state: "done" },
-            { code: "readable", state: "done", records: details.records },
+            { code: "readable", state: "done", tables: details.tables, records: details.records },
             { code: "sums", state: "failed" },
             { code: "sum-mismatch", state: "failed", record: details.record, field: details.field, list: details.list },
           ]
@@ -260,10 +260,10 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
       await file.close();
     }
     if (offset !== Number(row.expected_bytes)) throw new GridsDbError("Incomplete upload.", "upload_incomplete");
-    const { records, searchRecords } = await rebuildTransferFile(input, output, Number(row.max_bytes), signal);
+    const { tables, records, searchRecords } = await rebuildTransferFile(input, output, Number(row.max_bytes), signal);
     const checks: TransferCheck[] = [
       { code: "is-base", state: "done" },
-      { code: "readable", state: "done", records },
+      { code: "readable", state: "done", tables, records },
       { code: "sums", state: "done" },
       { code: "search", state: "running", done: 0, total: searchRecords },
     ];
@@ -302,7 +302,7 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
     ]);
     const completed: TransferCheck[] = [
       { code: "is-base", state: "done" },
-      { code: "readable", state: "done", records },
+      { code: "readable", state: "done", tables, records },
       { code: "sums", state: "done" },
       { code: "search", state: "done", done, total: searchRecords },
     ];
@@ -321,12 +321,7 @@ export async function reconcileTransfers(signal = new AbortController().signal, 
     signal.throwIfAborted();
     if (backgroundWork.paused()) return;
     // Both changes commit together: a failed cleanup remains eligible for the next recovery tick.
-    await sql.begin(async (tx) => {
-      const [changed] = await tx<{ id: string }[]>`UPDATE grids.v2_transfers
-        SET status='expired',error='artifact_expired',reserved_bytes=0,updated_at=now()
-        WHERE id=${row.id}::uuid AND status=${row.status} AND expires_at<=${now} RETURNING id`;
-      if (changed) await tx`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${changed.id}::uuid`;
-    });
+    await sql.begin((tx) => expireTransfers([row.id], [row.status], now, tx));
   }
   await sql`UPDATE grids.v2_transfers SET recoveries=recoveries+1,
     status=CASE WHEN recoveries+1>=${TRANSFER_MAX_RECOVERIES} THEN 'failed' ELSE 'queued' END,

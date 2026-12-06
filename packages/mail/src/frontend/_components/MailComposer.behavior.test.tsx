@@ -1324,7 +1324,7 @@ describe("MailComposer robustness", () => {
       sendButton().click();
       await waitFor(() => Boolean(dom.root.querySelector("[data-mail-send-again]")));
       expect(failure).toHaveBeenCalledTimes(1);
-      expect(failure.mock.calls[0]![0]).toBe("The mail server does not answer. Your text stays in the draft.");
+      expect(failure.mock.calls[0]![0]).toBe("The mail server does not answer.");
       expect(failure.mock.calls[0]![1]).toMatchObject({ title: "Not sent", action: { label: "Try again" } });
       // The reason stands once, in the toast; the box keeps its bar and text.
       expect(dom.root.querySelector("[data-mail-reply-box='mail']")!.textContent).not.toContain("does not answer");
@@ -1556,9 +1556,7 @@ describe("MailComposer robustness", () => {
     view().dispatch({ changes: { from: view().state.doc.length, insert: " More." }, userEvent: "input.type" });
     dom.root.querySelector<HTMLButtonElement>("[data-mail-write-large]")!.click();
     await waitFor(() => Boolean(dom.root.querySelector("[data-mail-write-large-failed]")));
-    expect(dom.root.querySelector("[data-mail-write-large-failed]")!.textContent).toContain(
-      "The draft could not open large. Your text stays here.",
-    );
+    expect(dom.root.querySelector("[data-mail-write-large-failed]")!.textContent).toContain("The draft could not open large.");
     expect(detached).toEqual([]);
     expect(view().state.doc.toString()).toBe("Hello More.");
     failSave = false;

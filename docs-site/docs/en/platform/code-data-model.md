@@ -169,6 +169,116 @@ An unused binding supplies no chat notice or waiting item.
 
 ## Read through Core Queries
 
+### Load a Code overview during SSR
+
+Use `codeOverview` from `@k2b/cloud/server` for a person's overview. Pass the
+top-level request's `cookie`, `authorization`, `locale`, `requestId` and `signal`.
+The helper sends those credentials only to Core. Use it from any application;
+it has no knowledge of built-in applications.
+
+```ts
+import { codeOverview, getLocale } from "@k2b/cloud/server";
+
+const caller = {
+  cookie: c.req.header("cookie"),
+  authorization: c.req.header("authorization"),
+  locale: getLocale(c),
+  requestId: c.req.header("x-request-id"),
+  signal: c.req.raw.signal,
+};
+const managed = await codeOverview.managed({}, caller);
+const codeIds = managed.items.map((item) => item.codeId);
+// timeZone is the person's resolved zone (the same value used by Cloud's shell).
+const days = await codeOverview.days({ codeIds, timeZone }, caller);
+const failures = await codeOverview.failures({ codeIds }, caller);
+```
+
+`managed` fills a response with up to 50 admitted rows within 800 ms, reading
+at most two candidate batches of 50 after filtering for apps the person may use. Core returns a
+row only after the owner's canonical management read confirms Manage under this person.
+The result includes the Code title, owner reference and current owner title,
+state, pause reason, active version ID, latest run timestamp, `waitingVersion`
+(the newest undecided, unexpired approval version newer than the active version,
+or null), `pages` (up to five title/link pairs), and `pageCount` (all eligible pages).
+The complete response stays within the 256 KiB transport budget; byte-heavy rows
+continue through the same cursor instead of losing fields. Pages follow owner navigation: private,
+static GET pages of the checked, non-revoked active version, home first; active Code
+and Code paused manually retain their pages. Other pauses and drafts return no pages.
+These fields use the same candidate statement and current owner-management check. Personal,
+application-owned and deleting Code are excluded. Explicit Code shares alone
+do not make an owner managed. Missing and refused owners both produce no row.
+
+SSR loads only the first response. Offer a visible **Load more** action for
+`nextCursor`; never loop through all pages during SSR. An empty page with a
+cursor means there is more to read. At the budget or batch limit, the cursor
+continues after the last candidate resolved without a gap. It is encrypted and bound to
+the person. It preserves Code ID order, not a snapshot: changes to Code or
+permissions are rechecked, and restarting the list includes earlier insertions.
+Applications can bind `code.ownerRead` to a bounded management Query using
+`codeOwnerRead` from `@k2b/cloud/contracts`. Core groups candidates by application
+and calls that Query once per application and candidate batch, with at most
+`CODE_LIST_MAX_ITEMS` (50) exact owner references. The application returns only
+current managed references and their titles; missing and refused owners are both
+omitted. Grids bases and Mail mailboxes implement this projection. Applications
+without the binding keep their individual canonical readers. See
+[Implement a managed-owner batch](/en/docs/platform/code-lifecycle#implement-a-managed-owner-batch).
+
+Owner reads run with concurrency at most 8 and at most 2 per provider,
+share a provider catalog and resource answer within this request, and stop at
+the overview's 800 ms budget. Each provider has reserved concurrency so a slow
+app cannot occupy every slot. Pages with more than eight providers divide the
+owner budget between provider waves; each provider gets at most 400 ms.
+Provider errors and slow providers set `partial` when rows are skipped at or
+before the progress cursor. Rows beyond an unresolved gap are retried on the
+next page without changing this page's `partial` state. Undecided app-access
+checks also set `partial`.
+Show a written notice beside the group and a retry that repeats the same input
+cursor, including when that page has no rows. The progress cursor independently
+allows reading further pages. Healthy-provider rows remain available.
+Request cancellation still
+cancels the read; it is not returned as a partial success.
+
+`days` and `failures` accept up to 50 Code IDs, using the same read permissions
+as an ordinary Code read. They also work for personal and explicitly shared
+Code. Every requested Code must be readable; otherwise the whole read fails.
+Their owner permission checks use the same request-local caches, concurrency
+limit and 800 ms budget. An unavailable owner fails the read so the host can
+show an error and retry, rather than returning incomplete run statistics.
+`days` uses the shell's `normalizeTimeZone` rule: Intl-recognized IANA names and
+aliases are accepted in Intl's spelling, including UTC and legacy names. Numeric offsets and
+unrecognized names are rejected as `BAD_INPUT`. It returns 30 local calendar days through today for every Code, oldest first,
+including zero days. Succeeded runs and failed or cancelled runs have separate
+counts; unfinished and skipped runs count as neither. `failures` counts failed
+or cancelled runs in the last seven rolling days and returns the newest
+failure's run ID, timestamp, outcome and localized reason, or null without one.
+It shares the single-Code page's failure query and reason projection.
+
+These are read-only POST routes at `/api/code/overview/managed`, `/days` and
+`/failures`. Use the helper with a root viewer credential, not an invocation
+or child-Query callback. Core's existing root invocation path checks every
+owner with a target-bound invocation; owner apps never receive a person's
+cookie or reusable token. The one-child limit inside a capability invocation
+is unchanged. All three routes share a nine-request allowance per person per
+three-second sliding window using the existing Valkey limiter. One rendered
+overview sends three requests (`managed`, `days`, `failures`), so the allowance
+fits three complete renders. Invalid cursors do not spend
+that allowance. Overload returns 429 with a `Retry-After` that allows the counted
+attempts to expire before retrying. An unavailable limiter returns retryable 503
+with `Retry-After`.
+For 50 resource Codes across three batch-enabled applications, without direct
+Code grants, those three reads perform 3 + 50 + 50 owner calls. Two full
+candidate batches raise that total to 6 + 50 + 50. Only `managed` uses the batch
+projection; statistics retain their ordinary Code-read permission checks.
+Providers without a batch binding still need up to 50 individual managed-owner
+calls per candidate batch, or up to 200 owner calls for a rendered overview
+with two full candidate batches.
+`CodeOverviewError` from `@k2b/cloud/server` exposes `status`, `code` and optional
+`retryAfterMs`: restart a managed list after a cursor `BAD_INPUT` (400), wait
+before retrying a 429, and offer retry for unavailable or timed-out reads
+(503/504). Other failed HTTP reads also require visible recovery feedback.
+
+### Read individual Code data
+
 Use these capabilities through the standard capability client. They all
 check current permissions in Core's Code service.
 
@@ -176,17 +286,43 @@ check current permissions in Core's Code service.
 | --- | --- | --- |
 | `core.code.list` | Optional `owner`, `cursor`, `limit` (1–20) | Visible Code items with `permission` and `nextCursor` |
 | `core.code.read` | `codeId` | `code` (including database bytes, limit and availability) and `permission` |
-| `core.code.owner.pages` | `owner: { type, id }` resource ref | At most 50 member pages from the active checked version, with current Code and owner access, plus `hasMore`; see [owner-page navigation](/en/docs/platform/code-page#list-a-resources-code-pages) |
+| `core.code.owner.pages` | `owner: { type, id }` resource ref | At most 50 member pages from the active checked version for callers who may read the owner, plus `hasMore`; see [owner-page navigation](/en/docs/platform/code-page#list-a-resources-code-pages) |
 | `core.code.owner.account` | `owner: { type, id }` resource ref | One account identity or `null`, requiring current Manage on the owner; target grants remain the target app's responsibility. See [Code account lookup](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account). |
 | `core.code.version.read` | `codeId`, `versionId`, optional `content`, `offset`, `length` | Version metadata and optional text chunk |
 | `core.code.run.list` | `codeId`, optional `cursor`, `limit` (1–50) | Run metadata and `nextCursor` |
 | `core.code.run.read` | `codeId`, `runId`, optional numeric `cursor`, `content`, `offset`, `length` | Run metadata; editor-only `contents` |
-| `core.code.automation.list` | `codeId` | The running version's automations with `kind`, `cron`, optional one-time `at` and `timeZone`, `nextRunAt`, newest `lastRun` and `missingTargets`, plus every `removedTargets` entry |
+| `core.code.automation.list` | `codeId` | The running version's automations with `kind`, `cron`, optional one-time `at` and `timeZone`, `nextRunAt`, newest `lastRun` (with its `id` and, when it failed, the localized `reason` that `code.run.words` gives) and `missingTargets`, plus every `removedTargets` entry |
 | `core.code.run.count` | `since`, at most 7 days ago | `runs` and `failed` of the caller's own personal Code since then |
 | `core.code.run.days` | `codeId`, `timeZone`, optional `days` (1 to 30, default 30) | One entry per local day up to today, oldest first, with `succeeded` and `failed` (cancelled runs count as failed); the run chart of a Code page |
+| `core.code.run.failures` | `codeId`, optional `days` (1 to 7, default 7) | `failed` count and `latestFailure` in the window, or `null` when no run failed |
+| `core.code.run.routes` | `codeId`, optional `days` (1 to 7, default 7) | Up to 970 `items` with `entrypoint`, `calls` and `failed` per route of the running version, or the newest version before activation; `truncated` signals omitted routes |
 | `core.code.summary` | Exact `owner` | For each readable Code: `automations` of the running or newest version, and an empty `access` array; Core does not inventory target rights. For settings and delete dialogs |
 | `core.code.attention` | Exact `owner` | Visible Code items with `reasons`: `run_failed`, `access_missing`, `approval_pending`, `chat_missing` |
 | `core.code.attention.list` | Optional `cursor` | Across owners: resource or application Code the caller may edit that needs them, plus own personal Code with a missing bound chat, with `lastRunAt` and the same `reasons` plus `paused`; checks 50 candidates per page and returns `nextCursor`, also on empty pages |
+
+Use `core.code.run.failures` for a Code page's error count and link to its
+newest failure. `latestFailure` carries `runId`, `at` (the run's creation time),
+the stable `outcome` code and a localized `reason`; either of these fields can be
+`null`. It contains no run input, output or capability-call contents and is
+available to Code readers.
+
+Both count Queries cover rolling 24-hour days through the read time, including
+both boundaries. Failure totals include every trigger, including manual runs.
+Cancelled runs count as failures, as in the run chart.
+Route `calls` count all recorded HTTP attempts, including those still queued,
+running or skipped; manual runs are excluded. Routes without calls have zero
+counts. Removed routes and non-route entrypoints are omitted. Results contain
+the first 970 distinct route entrypoint names in UTF-8 byte order, or fewer
+when legacy names require more space, to keep the complete capability result
+within 256 KiB. `truncated` is `true` when routes were omitted; there is no
+pagination. Counts span all versions that used the same entrypoint name.
+These Queries serve page summaries and are unavailable to
+the Code SDK.
+
+For example, invoke `core.code.run.routes` with
+`{ "codeId": "c_8hw2", "days": 7 }` to populate a route table. Join `items`
+to the displayed manifest by `entrypoint`; each row contains only its counts.
+When `truncated` is `true`, omitted counts are unavailable, not zero.
 
 `core.code.attention` serves an owner's navigation. The reasons per Code are
 cached for 30 seconds, with one computation at a time; who sees which Code is
@@ -251,8 +387,17 @@ and chats, settings, files, Projects, memories, Skills and saved "always
 allow" answers are untouched.
 
 - **Code** (`/app/assistant?code=1`) lists the person's own
-  Code projects: one row per Code with its schedule, state, last run and pages.
-  The sidebar shows the entry only when `core.code.list` with the person as
+  Code projects: one row per Code with its schedule, state, last run, runs of
+  the last 30 days and pages. A second group, **Other Code you manage**, lists
+  Code of places the person manages (Core's `codeOverview.managed` read) with
+  the place's app mark and name, and each row opens that place's Code page. A
+  waiting version says **Version N is awaiting approval**, and its pages link
+  directly to the running Code. Only named pages appear in the list; further pages
+  are counted beside a link to the place's Code page when available. A Code shows
+  **Failed** with Core's reason when
+  its newest run failed. When
+  some places do not answer, the group says so and offers to read again; the
+  person's own Code stays visible. The sidebar shows the entry only when `core.code.list` with the person as
   owner returns an item; when Core cannot answer, the entry stays so the list
   can show its error with a retry. Without Code, two example sentences start a
   chat with Gustav. Each Code opens as a project at

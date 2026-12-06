@@ -1,7 +1,8 @@
 import { highlight } from "@k2b/stdlib";
-import { Menu, useToast } from "@k2b/ui/v2";
+import { Menu, type MenuEntry, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
+import { CodeVersions } from "../CodeVersions";
 import type { CodePageData, CodePageInvoke, CodePageReady } from "../data";
 import { withQuery } from "../page-kit";
 import {
@@ -54,11 +55,73 @@ const fileIcon = (name: string) =>
         : "file";
 
 /**
- * Files (mockup `filesView()`): the tree on the left, one file on the right, read only with colours, the version that
+ * Files (mockup `files()`): the tree on the left, one file on the right, read only with colours, the version that
  * is on or a comparison with an earlier one. File and comparison live in the address (`?file=`, `?compare=`); the
- * browser reads a new choice itself, so the head and the tree stay.
+ * browser reads a new choice itself, so the head and the tree stay. The version switcher in the file's bar also leads
+ * to all versions (`?tab=versions`): their history, what changed, approval and switching on, under the same bar.
  */
-export function CodeProjectFiles(props: { data: CodePageData; state: CodePageReady; text: CodeProjectText }) {
+export function CodeProjectFiles(props: {
+  data: CodePageData;
+  state: CodePageReady;
+  text: CodeProjectText;
+  /** The address asks for all versions (`?tab=versions`) instead of the files. */
+  versions?: boolean;
+  onActivate: () => void;
+}) {
+  return (
+    <Show when={props.versions} fallback={<Files data={props.data} state={props.state} text={props.text} />}>
+      <AllVersions data={props.data} state={props.state} text={props.text} onActivate={props.onActivate} />
+    </Show>
+  );
+}
+
+/** The switcher's way to all versions, after the file choices. */
+const allVersionsEntry = (data: CodePageData, text: CodeProjectText, open: boolean): MenuEntry => ({
+  label: text.v().versionsAll,
+  icon: "history",
+  href: withQuery(data.href, { tab: "versions" }),
+  page: open || undefined,
+});
+
+/**
+ * All versions under the files' bar: the switcher names them and leads back to the running version's files. Readers,
+ * who see no files, get the versions alone.
+ */
+function AllVersions(props: { data: CodePageData; state: CodePageReady; text: CodeProjectText; onActivate: () => void }) {
+  const v = props.text.v;
+  const editor = () => props.state.permission === "editor";
+  return (
+    <div class="cp-fileview cp-versions">
+      <Show when={editor()}>
+        <div class="cp-fbar">
+          <Menu
+            variant="secondary"
+            label={v().versionsAll}
+            items={[
+              ...(props.state.active
+                ? [
+                    {
+                      label: v().versionActive({ version: props.state.active.number }),
+                      icon: "file-code",
+                      href: withQuery(props.data.href, { tab: "code" }),
+                    },
+                  ]
+                : []),
+              allVersionsEntry(props.data, props.text, true),
+            ]}
+          >
+            {v().versionsAll}
+          </Menu>
+        </div>
+      </Show>
+      <div class="cp-legacy">
+        <CodeVersions data={props.data} state={props.state} text={props.text} onActivate={props.onActivate} />
+      </div>
+    </div>
+  );
+}
+
+function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProjectText }) {
   const v = props.text.v;
   const toast = useToast();
   const [view, setView] = createSignal<CodeSourceTabInitial | null>(props.state.sourceTab ?? null);
@@ -120,8 +183,8 @@ export function CodeProjectFiles(props: { data: CodePageData; state: CodePageRea
     if (current.diff?.kind === "rows") for (const file of current.diff.files) listed.add(file.path);
     return [...listed];
   };
-  // waits for P3: the versions join the switcher of Files; until then this entry opens them (`?tab=versions`).
-  const versions = () => ({ label: v().versionsLink, href: withQuery(props.data.href, { tab: "versions" }), icon: "versions" });
+  // Where Files shows no file (none running, or loading failed), the way to all versions stands under the message.
+  const versions = () => ({ label: v().versionsAll, href: withQuery(props.data.href, { tab: "versions" }), icon: "history" });
   return (
     <Show
       when={view() && view()!.state !== "error"}
@@ -187,6 +250,7 @@ export function CodeProjectFiles(props: { data: CodePageData; state: CodePageRea
                         })),
                       ],
                     },
+                    allVersionsEntry(props.data, props.text, false),
                   ]}
                 >
                   {versionLabel()}
@@ -195,10 +259,6 @@ export function CodeProjectFiles(props: { data: CodePageData; state: CodePageRea
                   <b>{current().file}</b>
                 </span>
                 <span class="cp-sp" />
-                <a class="cp-tact" href={versions().href}>
-                  <i class={`ti ti-${versions().icon}`} aria-hidden="true" />
-                  {versions().label}
-                </a>
                 <button
                   type="button"
                   class="cp-ib"

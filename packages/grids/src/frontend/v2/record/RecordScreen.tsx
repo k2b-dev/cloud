@@ -527,7 +527,14 @@ export default function RecordScreen(props: RecordScreenProps) {
   const reread = () => {
     if (!draft.dirty()) void refreshCurrentPath();
   };
-  const save = async () => {
+  /**
+   * One write at a time: the bar and the phone's foot both save, and a second press while the first write runs waits
+   * for it instead of writing again (a new record would otherwise be created twice). What changed meanwhile stays in
+   * the draft for the next save.
+   */
+  let writing: ReturnType<typeof write> | undefined;
+  const save = () => (writing ??= write().finally(() => (writing = undefined)));
+  const write = async () => {
     const current = prepare();
     if (!current) return false;
     try {
@@ -622,6 +629,14 @@ export default function RecordScreen(props: RecordScreenProps) {
       refuse(refused(error));
     },
   });
+  /**
+   * The phone's foot saves as the bar does: a refusal stands in the head, a save that did not reach the base says so
+   * there too, and the draft keeps every change.
+   */
+  const saveNow = mutation.create<void, void>({
+    mutation: async () => void (await save()),
+    onError: () => setRefusal({ message: t().saveFailed }),
+  });
   /** A reversal is a new draft that cancels the finalised record; the page opens it. */
   const reverse = mutation.create<Row, void>({
     mutation: async () => {
@@ -640,8 +655,26 @@ export default function RecordScreen(props: RecordScreenProps) {
     const value = sequence ? row()?.[sequence] : undefined;
     return final() && typeof value === "string" ? value : undefined;
   };
-  /** The record's name in its head: a finalised record's number, then its title (mockup 5B "RE-2026-00215 · Mia Lindqvist"). */
-  const heading = () => (numberOf() ? `${numberOf()} · ${title()}` : title());
+  /** When the record was made or finalised, in its head: "heute 09:58" today, "am 30.11.2026, 10:00" another day. */
+  const madeAt = (iso: string) => {
+    const at = new Date(iso);
+    const day = (moment: Date) => moment.toLocaleDateString("en-CA", { timeZone: props.timeZone });
+    return day(at) === day(new Date())
+      ? t().todayAt({ time: at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", timeZone: props.timeZone }) })
+      : t().onDay({ at: dateText(iso, locale(), true, props.timeZone) });
+  };
+  /** The stored record's first date, as its field shows it: it follows the title of a record without a number. */
+  const dated = () => {
+    const stored = row();
+    const entry = stored ? props.table.fields.find((candidate) => candidate.type === "date" && stored[candidate.name]) : undefined;
+    return stored && entry?.type === "date" ? dateText(stored[entry.name], words().locale, entry.time, words().timeZone) : undefined;
+  };
+  /**
+   * The record's name in its head: a finalised record's number, then its title (mockup 5B "RE-2026-00215 · Mia
+   * Lindqvist"); a record without a number, its title and its first date (mockup cloud/grids-v2-gesamt v3, "Mia
+   * Lindqvist · 30.11.2026").
+   */
+  const heading = () => (numberOf() ? `${numberOf()} · ${title()}` : [title(), dated()].filter(Boolean).join(" · "));
 
   /** Moves the focus to a field: its input, or the first control of its value (a reference, people, a list). */
   const focusField = (name: string) =>
@@ -977,54 +1010,80 @@ export default function RecordScreen(props: RecordScreenProps) {
           ? [{ principal, display: { displayName: by(id), ...(person?.avatarHash ? { avatarHash: person.avatarHash } : {}) } }]
           : [];
       });
+    const [open, setOpen] = createSignal(false);
+    const ids = () => personIdsOf(draft.value()[cell.field.name]);
+    // the platform's picker adds and removes them, in a popover: the record reads as the mockup's, people with faces
+    const picker = () => (
+      <PrincipalPicker
+        label={labelOf(cell.field)}
+        target={{ type: "grids.v2_base", id: props.base.id }}
+        single={!cell.field.multiple}
+        value={picked()}
+        allowAuthenticated={false}
+        onChange={(next) => {
+          // the picker knows the names of what it picked: the page keeps them, so a new pick is named at once
+          setPickedPeople((current) => ({
+            ...current,
+            ...Object.fromEntries(
+              next.flatMap((entry) => {
+                const id = idOf(entry.principal);
+                return id
+                  ? [
+                      [
+                        id,
+                        {
+                          id,
+                          name: entry.display.displayName,
+                          kind: entry.principal.type === "group" ? "group" : entry.principal.type === "user" ? "user" : "service_account",
+                        },
+                      ],
+                    ]
+                  : [];
+              }),
+            ),
+          }));
+          const ids = next.flatMap((entry) => idOf(entry.principal) ?? []);
+          draft.set(cell.field.name, cell.field.multiple ? ids : (ids[0] ?? null));
+        }}
+      />
+    );
     return (
       <dd data-gv-field={cell.field.name}>
-        <Show
-          when={!locked()}
-          fallback={
-            <For each={personIdsOf(draft.value()[cell.field.name])} fallback={<span class="gv-muted">–</span>}>
-              {(id) => (
-                <span class="gv-pp" data-gone={named()[id] && named()[id]!.name !== id ? undefined : ""}>
-                  <Avatar name={by(id)} decorative />
-                  {by(id)}
-                </span>
-              )}
-            </For>
-          }
-        >
-          <PrincipalPicker
-            label={labelOf(cell.field)}
-            target={{ type: "grids.v2_base", id: props.base.id }}
-            single={!cell.field.multiple}
-            value={picked()}
-            allowAuthenticated={false}
-            onChange={(next) => {
-              // the picker knows the names of what it picked: the page keeps them, so a new pick is named at once
-              setPickedPeople((current) => ({
-                ...current,
-                ...Object.fromEntries(
-                  next.flatMap((entry) => {
-                    const id = idOf(entry.principal);
-                    return id
-                      ? [
-                          [
-                            id,
-                            {
-                              id,
-                              name: entry.display.displayName,
-                              kind:
-                                entry.principal.type === "group" ? "group" : entry.principal.type === "user" ? "user" : "service_account",
-                            },
-                          ],
-                        ]
-                      : [];
-                  }),
-                ),
-              }));
-              const ids = next.flatMap((entry) => idOf(entry.principal) ?? []);
-              draft.set(cell.field.name, cell.field.multiple ? ids : (ids[0] ?? null));
-            }}
-          />
+        <For each={ids()} fallback={locked() ? <span class="gv-muted">–</span> : undefined}>
+          {(id) => (
+            <span class="gv-pp" data-gone={named()[id] && named()[id]!.name !== id ? undefined : ""}>
+              <Avatar name={by(id)} decorative />
+              {by(id)}
+            </span>
+          )}
+        </For>
+        <Show when={!locked()}>
+          <Show
+            when={ids().length}
+            fallback={
+              <Popover
+                variant="ghost"
+                flush
+                icon="plus"
+                title={labelOf(cell.field)}
+                open={open()}
+                onOpenChange={setOpen}
+                content={picker()}
+              >
+                {t().chooseReference({ field: labelOf(cell.field) })}
+              </Popover>
+            }
+          >
+            <Popover
+              variant="ghost"
+              label={t().changeReference({ field: labelOf(cell.field) })}
+              icon="pencil"
+              title={labelOf(cell.field)}
+              open={open()}
+              onOpenChange={setOpen}
+              content={picker()}
+            />
+          </Show>
         </Show>
       </dd>
     );
@@ -1105,13 +1164,13 @@ export default function RecordScreen(props: RecordScreenProps) {
               final() && row()?.finalised_at && named()[String(row()!.finalised_by)]
                 ? t().finalisedBy({
                     record: props.table.recordName,
-                    at: dateText(row()!.finalised_at, locale(), true, props.timeZone),
+                    at: madeAt(String(row()!.finalised_at)),
                     by: by(row()!.finalised_by),
                   })
                 : row()
                   ? t().createdBy({
                       record: props.table.recordName,
-                      at: dateText(row()!.created_at, locale(), true, props.timeZone),
+                      at: madeAt(String(row()!.created_at)),
                       by: by(row()!.created_by),
                     })
                   : props.table.name
@@ -1132,8 +1191,9 @@ export default function RecordScreen(props: RecordScreenProps) {
                   <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
                     {t().deleteRecord}
                   </Button>
+                  {/* the record's main action (mockup v3); on the phone it stands in the foot instead */}
                   <Show when={props.table.finalise}>
-                    <Button icon="lock" onClick={askFinalise}>
+                    <Button variant="primary" icon="lock" wideOnly onClick={askFinalise}>
                       {t().finalise}
                     </Button>
                   </Show>
@@ -1147,6 +1207,21 @@ export default function RecordScreen(props: RecordScreenProps) {
               </>
             }
           />
+        }
+        // on the phone the save and the main action stand fixed at the window's bottom (mockup v3, 390)
+        footPhoneOnly
+        footFixed
+        foot={
+          <Show when={!locked()}>
+            <Button busy={saveNow.loading()} disabled={!draft.dirty()} onClick={() => void saveNow.mutate()}>
+              {t().save}
+            </Button>
+            <Show when={!fresh() && props.table.finalise}>
+              <Button variant="primary" icon="lock" onClick={askFinalise}>
+                {t().finalise}
+              </Button>
+            </Show>
+          </Show>
         }
       >
         <Canvas label={heading()}>

@@ -123,7 +123,7 @@ place: [primitives](references/primitives.md).
 | the app's sections in the sidebar | `Nav`; fold rare entries with `items`, unique names; one short entry `hint`; no group description, `action` icon + tooltip only ([long nav](references/look.md#long-navigation)) | `list-detail.tsx` |
 | folders or pages in levels: in the sidebar; as rows (a folder's content); a choice in levels (a category) | a `Nav` group with `tree` (`load`, `loadMore` for what opens); `Table` with `rowKey` and `tree`; `List` with `selection` (`createCollectionSelection`), `onExpandedChange` and `Row value`, `level`, `expanded`, no controls in its rows | `tree.tsx`, `list-keys.tsx` |
 | conversations in the sidebar and a chat thread (bubbles, events, day divider, internal note, anchored history, composer slot) | `Nav list phone="page"`; `Canvas` drawing with `Avatar`, `Text`, `Notice`, `Input` (thread/bubble/composer gaps) | `conversations.tsx` |
-| views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs use `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else). Group/divider pattern and gap: [primitives](references/primitives.md) | `mail.tsx`, `record.tsx` |
+| views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs go in `links` (after the views, behind one quiet line) with `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else); see [primitives](references/primitives.md) | `mail.tsx`, `record.tsx` |
 | where a sub-page stands | `Path` in the head `Bar start` | – |
 | the one main statement and key figures | `StatusRow` in `Pane status` | `table.tsx` |
 | an exception in the statement ("1 ohne Zugriff") | `StatusRow marks` with a `Chip status` | – |
@@ -150,7 +150,7 @@ place: [primitives](references/primitives.md).
 | one statement that stands out in a column (not a message) | `Band tone` with `Text` | – |
 | something that needs this person | `Row yours` or `Chip yours` | `record-groups.tsx` |
 | a form; a free text with suggestions while typing (a maker, a brand); a short form in a dialog, its labels beside the controls | `Field` / `Field.Row` with `Input`, `Select`, `DateInput`, `TimeInput`, `DateTimeInput`, `Check`, `Choice`; suggestions: `Combobox`, the app loads them; `Field.Beside` around a dialog's `Field`s | `form.tsx` (state `maker` for `Combobox`), `dialog-form.tsx` |
-| an editor for rows of several fields (positions, bank accounts) | one box per row, states on its cells: port recipe in a `Canvas` with `Input` and `Select` (gap #5197); one value per row: a `Field` per value | `row-box.tsx` |
+| an editor for rows of several fields (positions, bank accounts) | `RowBox`: one box per row, states on its cells, `Input` and `Select` in them; one value per row: a `Field` per value | `row-box.tsx` |
 | several short values (domains, addresses), an image, a one-time code; code or a query, drawn by the app, with suggestions | `TagsInput`, `ImageInput`, `CodeInput` in a `Field`; `CodeField` (`line` with `CodeField.Token`, `popup` of `CodeField.Option`s) | `settings.tsx`, `code-field.tsx` |
 | a number on a range, a colour | `Slider`, `ColorInput` in a `Field` | `settings.tsx` |
 | stars to rate something (a visit); a given rating shown | `Rating` in a `Field` (`required`, hint, error); `Rating readOnly` | – |
@@ -198,7 +198,7 @@ place: [primitives](references/primitives.md).
    weight). An accent is colour OR weight, never both; codes use the row
    font, numbers in a column tabular, units the same size, only quiet; icons centre on
    the text. Names: free width first, then `drop` a secondary column, then wrap between words: two lines are the aim, a longer name wraps and is never cut.
-   `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap gap](references/look.md#4-rows-keep-one-height)).
+   `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap](references/look.md#4-rows-keep-one-height)).
 8. **Round is what you press; square is what structures.** Buttons, chips,
    inputs and tiles are round; panes, bands, sections, groups are square.
 9. **Lines and air give the rhythm, in two steps.** The clear line
@@ -206,11 +206,11 @@ place: [primitives](references/primitives.md).
    (`--k2-line-subtle`) parts rows; nothing inside one thing (under a section
    head, inside a group). Measure text bottom to next text top: before a group head ≥ 1.5 × the row-to-row gap,
    after it ≤ 0.75 × (8 px-padded `Row`s and centred 44 px table rows alike; [examples](references/look.md#6-two-line-weights)).
-   List group heads stay 43 px high (the normal one-line `ListGroup` box), table group heads keep their own measure; only quiet text-link actions, no button or hint inside.
-   Detail sub-heads: 16 px above, 4 below. Hero padding is the primitive's (`Band` 12/12, `Figures` 16/16), as are the [section sizes](references/look.md#9-dense-not-busy). A list's head and its status row are one block with one line under it.
+   List group heads stay 43 px high (the normal one-line `ListGroup` box), a small table and its phone form draw theirs the same way, the large table and a virtual one keep a tinted or fixed 36 px head; only quiet text-link actions, no button or hint inside.
+   Detail sub-heads: 16 px above, 4 below. Hero padding is the primitive's (`Band` 12/12, `Figures` 16/16), as are the [section sizes](references/look.md#9-dense-not-busy). A list's head and its status row are one block with one line under it; a toolbar in a row of its own under a head draws no line (only tabs keep theirs). No head row of actions alone: they go in the pane's `head` beside its `status`, ending the title row ("5 Buckets … +"); a FilterBar with nothing set ends it too, before that action (`measureV2Layout` reports both).
 
-One primary action per page: the filled `Button variant="primary"` in the
-head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with
+One primary action per page: the filled `Button variant="primary"` in the head, mirrored as `Workspace primary` so the
+phone shows it. An assistant's deed ("Mit Gustav klären") is `Button variant="ai"`, filled plum, no primary: it may stand beside it. Settings that change stored values save with
 `UnsavedBar` (a `createDraft`; it shows only while something changed). A form that makes something new has "Save" as
 the one primary in its pane's `foot`: a bar at its end, and with `footFixed` fixed at the bottom on the phone, where
 `Workspace primary` then does not float. An open dialog or sheet has its own one primary path: alternatives that change the form use `Choice` at the top; others a quiet footer `Menu`. Never tabs inside a dialog ([details](references/primitives.md#overlays-dialog-menu-popover-toast)).

@@ -660,8 +660,33 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   // The filled action of a floating bar (SelectionBar, UnsavedBar) acts on what is chosen or changed, not on the page: it
   // stands beside the page's own main action on purpose.
   const floating = ".k2-selbar, .k2-unsaved";
+  // A SplitButton is one action: the button of its menu takes the main way's look, so only the main way counts.
+  const menuOfSplit = (button: Element) => {
+    const split = button.closest("[data-k2-part='SplitButton']");
+    return !!split && split.querySelector("[data-k2-part='Button']") !== button;
+  };
+  // The line a scrolled-away head leaves (`Pane headScrolls`) repeats the head's deeds: its copy is no action of its own.
+  const headLine = (button: Element) => !!button.closest(".k2-ohead-line");
+  // A head's `Button wideOnly` and its twin in a `Pane footPhoneOnly` are one action, each at its own width (Pane): the
+  // foot's counts only where the head's has left. Each head button has at most one twin: the first foot primary of the
+  // same surface and pane with the same whole label.
+  const wholeLabel = (button: Element) => (button.textContent ?? "").replace(/\s+/g, " ").trim();
+  const paneOf = (button: Element) => button.closest(".k2-pane");
+  const footPrimaries = [...root.querySelectorAll('[data-slot="foot"][data-phone-only] [data-k2-part="Button"][data-variant="primary"]')];
+  const phoneTwins = new Set<Element>();
+  for (const head of root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'][data-wide-only]")) {
+    if (headLine(head) || head.closest('[data-slot="foot"]')) continue;
+    const twin = footPrimaries.find(
+      (foot) =>
+        !phoneTwins.has(foot) &&
+        surfaceOf(foot) === surfaceOf(head) &&
+        paneOf(foot) === paneOf(head) &&
+        wholeLabel(foot) === wholeLabel(head),
+    );
+    if (twin) phoneTwins.add(twin);
+  }
   const allPrimaries = [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'], .k2-fab")].filter(
-    (button) => !button.closest(floating),
+    (button) => !button.closest(floating) && !menuOfSplit(button) && !headLine(button) && (options.layout || !phoneTwins.has(button)),
   );
   const shownPrimaries = allPrimaries.filter((button) => (options.layout ? !hidden(button) : !button.classList.contains("k2-fab")));
   const bySurface = new Map<Element, Element[]>([[root, []]]);
@@ -674,31 +699,43 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const detailIsPage = [...root.querySelectorAll('.k2-pane[data-detail] > [data-k2-part="Back"]')].some((back) => !hidden(back));
   // While entries are chosen the floating main action gives way to the SelectionBar on the phone, on purpose.
   const choosing = [...root.querySelectorAll(".k2-selbar[data-on]")].some((bar) => !hidden(bar));
+  // A pane for a wide screen only (`Pane wideOnly`) says its note on the phone in place of its content: a main action
+  // inside it stays on the wide screen on purpose, as the pane's whole work does.
+  const wideOnlyPane = (button: Element) => !!button.closest(".k2-pane[data-wide-only]");
   if (
     options.layout &&
     !detailIsPage &&
     !choosing &&
     !bySurface.get(root)!.length &&
-    allPrimaries.some((button) => surfaceOf(button) === root && !button.classList.contains("k2-fab"))
+    allPrimaries.some((button) => surfaceOf(button) === root && !button.classList.contains("k2-fab") && !wideOnlyPane(button))
   )
     problems.push("the primary action is hidden at this width: give Workspace a `primary` action so the phone shows it");
-  for (const [surface, primaries] of bySurface) {
-    // The head's twin of the floating button left without `floats`: on the phone both stand, so name the fix.
-    const fab = primaries.find((button) => button.classList.contains("k2-fab"));
-    const twin =
-      fab &&
-      primaries.find(
-        (button) => button !== fab && button.closest('[data-slot="head"]') && quote(button.textContent, 24) === quote(fab.textContent, 24),
-      );
-    if (twin && primaries.length === 2)
-      problems.push(
-        `the head's ${quote(twin.textContent, 24)} repeats the floating button: mark it \`floats\` so the phone shows the main action once`,
-      );
-    else if (primaries.length > 1)
-      problems.push(
-        `${primaries.length} primary buttons ${surface === root ? "" : `in ${surfaceName(surface)} `}(${primaries.map((button) => quote(button.textContent, 24)).join(", ")}): one primary action per ${surface === root ? "page" : "dialog"}; make the others secondary`,
-      );
-  }
+  // Gustav's own deed (a filled button inside a `data-k2b-primary="ai"` scope of the page) is plum and its own role: it
+  // stands beside the page's main action, as in every app. Only a second deed of the same role is a finding; a page
+  // that is AI as a whole (its scope is the root or above it) keeps one primary.
+  const aiDeed = (button: Element) => {
+    const scope = button.closest("[data-k2b-primary]");
+    return !!scope && scope !== root && root.contains(scope) && scope.getAttribute("data-k2b-primary") === "ai";
+  };
+  for (const [surface, all] of bySurface)
+    for (const primaries of [all.filter((b) => !aiDeed(b)), all.filter(aiDeed)]) {
+      // The head's twin of the floating button left without `floats`: on the phone both stand, so name the fix.
+      const fab = primaries.find((button) => button.classList.contains("k2-fab"));
+      const twin =
+        fab &&
+        primaries.find(
+          (button) =>
+            button !== fab && button.closest('[data-slot="head"]') && quote(button.textContent, 24) === quote(fab.textContent, 24),
+        );
+      if (twin && primaries.length === 2)
+        problems.push(
+          `the head's ${quote(twin.textContent, 24)} repeats the floating button: mark it \`floats\` so the phone shows the main action once`,
+        );
+      else if (primaries.length > 1)
+        problems.push(
+          `${primaries.length} primary buttons ${surface === root ? "" : `in ${surfaceName(surface)} `}(${primaries.map((button) => quote(button.textContent, 24)).join(", ")}): one primary action per ${surface === root ? "page" : "dialog"}; make the others secondary`,
+        );
+    }
   // Cut text a person sees: a control's label that does not fit its control, a line of a three-line row that wraps.
   if (options.layout) {
     for (const control of root.querySelectorAll(".k2-btn, .k2-chip, .k2-tab")) {
@@ -739,6 +776,25 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         problems.push(
           `${part(control) || "control"} ${quote(control.getAttribute("aria-label") ?? control.textContent, 30)} cuts its label: give it the room of its whole label`,
         );
+    }
+    // A toolbar or status row in a row of its own under a pane's head draws no line: the head's line parts the head, the
+    // rows and column heads after it draw theirs; so does a bar first in the column right under the head. Only a bar of
+    // tabs keeps the line under its tabs.
+    for (const place of root.querySelectorAll('[data-slot="status"], .k2-scroll')) {
+      const siblings = parentOf(place) ? kids(parentOf(place)!) : [];
+      if (!siblings[siblings.indexOf(place) - 1]?.matches('[data-slot="head"]')) continue;
+      const bars = place.matches(".k2-scroll")
+        ? kids(place)
+            .slice(0, 1)
+            .filter((first) => first.matches(".k2-bar"))
+        : kidsMatching(place, ".k2-bar, .k2-fbar");
+      for (const bar of bars) {
+        if (hidden(bar) || bar.querySelector(".k2-tabs")) continue;
+        if (Number.parseFloat(getComputedStyle(bar).borderBottomWidth) > 0)
+          problems.push(
+            `${part(bar) || "Bar"} ${quote(bar.textContent, 30)} under the head draws a line under it: a toolbar or status row draws no line of its own; lines part rows and stand under tabs and column heads`,
+          );
+      }
     }
     for (const line of root.querySelectorAll(".k2-row[data-lines='3'] > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3)")) {
       if (hidden(line)) continue;

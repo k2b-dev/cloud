@@ -6,13 +6,15 @@ import { parseSchema } from "../engine/schema";
 import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 import { tableLifetimes } from "../engine/table-lifetimes";
+import { RSQL_STATEMENT_MS } from "./create-budget";
+import { TRANSFER_EXPORT_MS } from "./transfer-contracts";
 import type { ContentObject, ContentObjectPage } from "./trash-contracts";
 
 /**
  * Budgets of the platform rsql connection for Grids bases: a transaction may run as long as rsql allows one
  * (30 s), a response is at most rsql's own payload ceiling (1 MiB), and an export gets the time Code's exports get.
  */
-export const GRIDS_RSQL_BUDGETS = { statementMs: 30_000, resultBytes: GRIDS_QUERY_BYTES, exportMs: 120_000 } as const;
+export const GRIDS_RSQL_BUDGETS = { statementMs: RSQL_STATEMENT_MS, resultBytes: GRIDS_QUERY_BYTES, exportMs: TRANSFER_EXPORT_MS } as const;
 
 const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
 

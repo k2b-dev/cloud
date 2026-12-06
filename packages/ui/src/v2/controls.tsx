@@ -35,11 +35,13 @@ import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
 import { DatePicker } from "./date-picker";
 import { Ends } from "./ends";
-import { Avatar, Chip, custom, Icon } from "./marks";
+import { Avatar, Chip, custom, Icon, Mark, type MarkProps } from "./marks";
 import { PageLayer } from "./page-layer";
 import { type DataColor, dataColorOf } from "./palette";
 import { useDataColorNames } from "./palette-names";
+import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
+import { SelectEntries, selectedWords, selectValues } from "./select-values";
 import { useSettingMessages } from "./setting-messages";
 import { textEdge } from "./tokens";
 import type { Action, Person } from "./types";
@@ -62,7 +64,8 @@ export type FieldIds = {
    */
   named: (focus: () => void) => void;
 };
-const FieldContext = createContext<FieldIds>();
+/** The field around a control (internal to v2): a `Field`, or a cell of a `RowBox` that names its control the same way. */
+export const FieldContext = createContext<FieldIds>();
 
 export type FieldProps = {
   /** The question above the control; omit it when the control names itself, such as a consent Check. */
@@ -211,7 +214,9 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       {props.children}
     </FieldContext.Provider>
   );
-  const labelLine = (
+  // made only where it stands: made ahead, a field without a label took a hydration key for a line the server never
+  // sent, and the browser looked for it
+  const labelLine = () => (
     <>
       <span class="k2-field-name">{labelContent()}</span>
       <Show when={props.optional && !props.action}>
@@ -268,7 +273,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
     >
       <Show when={hasLabel()}>
         <span class="k2-field-label" id={label} title={labelText()}>
-          {labelLine}
+          {labelLine()}
         </span>
       </Show>
       {deed}
@@ -288,7 +293,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
       <Show when={hasLabel()}>
         {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a pointer shortcut like a native label's; the control it names is the keyboard target. A <label for> would press the button and open its list. */}
         <span class="k2-field-label" id={label} title={labelText()} onClick={() => named?.()}>
-          {labelLine}
+          {labelLine()}
         </span>
       </Show>
       {deed}
@@ -307,7 +312,7 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
     >
       <Show when={hasLabel()}>
         <label class="k2-field-label" id={label} for={control} title={labelText()}>
-          {labelLine}
+          {labelLine()}
         </label>
       </Show>
       {deed}
@@ -347,6 +352,15 @@ type InputBase = {
   amount?: boolean;
   /** A Tabler icon before the text, such as `search`. */
   icon?: string;
+  /** A code value, such as a key, a token or an ID: the text in the monospace font, each character as wide as the next. */
+  mono?: boolean;
+  /**
+   * With `type="password"`: an eye at the end that shows the value as text and hides it again. It keeps its name
+   * ("Show password") and tells with `aria-pressed` whether the value shows; while it shows, the browser checks no
+   * spelling, so the value goes to no spelling service, and no keyboard corrects or capitalises it, also in a form that
+   * asks for autocorrect. Each field starts hidden.
+   */
+  reveal?: boolean;
   /** A text of several lines: it shows `rows` lines at least and grows with its words up to ten lines, then scrolls. */
   multiline?: boolean;
   /** The lines a multi-line field shows at least; 3 (80 px) when not set. */
@@ -532,6 +546,11 @@ export const Input = (incoming: InputProps) => {
   const head = props.type === "search" ? useContext(HeadSearchContext)?.(props, () => end()) : undefined;
   // the end is made once, here (reading the prop twice would make its JSX twice)
   const end = resolveChildren(() => props.end);
+  const t = useRevealMessages();
+  // a password's eye: the value shows as text while it is pressed
+  const reveal = () => props.reveal === true && props.type === "password" && !props.multiline;
+  const [shown, setShown] = createSignal(false);
+  const revealed = () => reveal() && shown();
   // The browser honours `autofocus` once, for the server's markup. A field made again in the browser (an island
   // renders anew) takes the focus itself, unless the person already put it elsewhere; the page does not scroll for it.
   let control: HTMLInputElement | HTMLTextAreaElement | undefined;
@@ -559,8 +578,17 @@ export const Input = (incoming: InputProps) => {
     autocomplete: props.autocomplete,
     maxlength: props.maxLength,
     inputmode: props.inputMode,
-    spellcheck: props.spellcheck === undefined ? undefined : props.spellcheck ? ("true" as const) : ("false" as const),
-    autocapitalize: props.autocapitalize,
+    // a password shown as text is no text to check, correct or capitalise: the browser would send it to its spelling
+    // service, and a phone's keyboard (or a form's `autocorrect="on"`) would change it as it is typed
+    spellcheck: revealed()
+      ? ("false" as const)
+      : props.spellcheck === undefined
+        ? undefined
+        : props.spellcheck
+          ? ("true" as const)
+          : ("false" as const),
+    autocapitalize: revealed() ? ("off" as const) : props.autocapitalize,
+    autocorrect: revealed() ? ("off" as const) : undefined,
   });
   // a search sent to the server is its own GET form, with the same class and marks, so every rule of a head holds
   const send = () => (props.type === "search" ? props.send : undefined);
@@ -591,6 +619,8 @@ export const Input = (incoming: InputProps) => {
       data-align={props.amount && !props.multiline ? "end" : props.align}
       data-amount={props.amount && !props.multiline ? "" : undefined}
       data-search={props.type === "search" ? "" : undefined}
+      data-mono={props.mono ? "" : undefined}
+      data-reveal={reveal() ? "" : undefined}
       style={props.multiline && props.rows !== undefined ? custom({ "--k2-rows": String(props.rows) }) : undefined}
     >
       <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
@@ -606,7 +636,7 @@ export const Input = (incoming: InputProps) => {
               forwardRef(props.ref, element);
             }}
             tabIndex={hosted() ? -1 : undefined}
-            type={props.type ?? "text"}
+            type={revealed() ? "text" : (props.type ?? "text")}
             min={props.min}
             max={props.max}
             onInput={(event) => props.onInput?.(event.currentTarget.value)}
@@ -634,8 +664,21 @@ export const Input = (incoming: InputProps) => {
           {isServer ? `\n${props.value ?? ""}` : undefined}
         </textarea>
       </Show>
-      <Show when={end() !== undefined}>
-        <span class="k2-input-end">{end()}</span>
+      <Show when={end() !== undefined || reveal()}>
+        <span class="k2-input-end">
+          {/* in the server's markup already, so the field keeps its width when the page comes alive */}
+          <Show when={reveal()}>
+            <Button
+              variant="ghost"
+              icon={shown() ? "eye-off" : "eye"}
+              label={t().showPassword}
+              pressed={shown()}
+              disabled={props.disabled}
+              onClick={() => setShown((now) => !now)}
+            />
+          </Show>
+          {end()}
+        </span>
       </Show>
     </Dynamic>
   );
@@ -653,10 +696,6 @@ export type SelectOption = {
 export type SelectProps = {
   /** The options: words, or a value with its words. */
   options: readonly (string | SelectOption)[];
-  /** The chosen value. With `onChange` the caller holds it; without, the selection keeps the choice itself. */
-  value?: string;
-  /** Called with the value a person chose. */
-  onChange?: (value: string) => void;
   /** The words while nothing is chosen, such as "Kunde wählen". */
   placeholder?: string;
   /** The name the value is sent under in a form; the field's name by default. */
@@ -669,7 +708,27 @@ export type SelectProps = {
    * option that cannot be chosen takes `disabled` in its `SelectOption`.
    */
   disabled?: boolean;
-};
+} & (
+  | {
+      multiple?: false;
+      /** The chosen value. With `onChange` the caller holds it; without, the selection keeps the choice itself. */
+      value?: string;
+      /** Called with the value a person chose. */
+      onChange?: (value: string) => void;
+    }
+  | {
+      /**
+       * Several options may be chosen, for a set too long for a `Choice`: the field stays one line and shows the chosen
+       * words in the order of the options, joined by commas, cut at its end; the list stays open while a person picks
+       * and has a check at each chosen option. A form gets one entry per chosen value.
+       */
+      multiple: true;
+      /** The chosen values. With `onChange` the caller holds them; without, the selection keeps them itself. */
+      value?: readonly string[];
+      /** Called with all chosen values after each change. */
+      onChange?: (values: string[]) => void;
+    }
+);
 
 /** The behaviour of every Select, loaded once: when the page is idle, or when someone opens one first. */
 let selectLive: Promise<typeof import("./select-live")> | undefined;
@@ -700,10 +759,7 @@ export const Select = (incoming: SelectProps) => {
   const failure = createUniqueId();
   let trigger: HTMLButtonElement | undefined;
   field?.named(() => trigger?.focus());
-  const label = () => {
-    const chosen = props.options.find((option) => (typeof option === "string" ? option : option.value) === props.value);
-    return chosen === undefined ? undefined : typeof chosen === "string" ? chosen : chosen.label;
-  };
+  const label = () => selectedWords(props, selectValues(props));
   const placeholder = () => (label() === undefined ? "" : undefined);
   const [Live, setLive] = createSignal<typeof import("./select-live").SelectLive>();
   const [pending, setPending] = createSignal(false);
@@ -712,7 +768,7 @@ export const Select = (incoming: SelectProps) => {
   let input: HTMLInputElement | undefined;
   // the value it began with is the input's default too, which a form's reset puts back
   createRenderEffect(() => {
-    const value = props.value ?? "";
+    const value = props.multiple ? "" : (props.value ?? "");
     if (input) input.defaultValue = value;
   });
   onMount(() => whenIdle(() => void loadSelectLive().catch(() => undefined)));
@@ -800,7 +856,11 @@ export const Select = (incoming: SelectProps) => {
             <span class="k2-input-value" data-placeholder={placeholder()}>
               <span data-slot="select-value" data-placeholder={placeholder()}>
                 <Show when={label()} fallback={props.placeholder ?? ""}>
-                  {(text) => <Ends text={text()} />}
+                  {(text) => (
+                    <Show when={props.multiple} fallback={<Ends text={text()} />}>
+                      {text()}
+                    </Show>
+                  )}
                 </Show>
               </span>
             </span>
@@ -813,14 +873,19 @@ export const Select = (incoming: SelectProps) => {
           </Show>
           {/* the form input core puts beside its trigger: sent under the name, required, and reset with the form to
               the value it began with; a form that finds it empty and required focuses it, and it hands that on */}
+          <Show when={props.multiple}>
+            <SelectEntries name={props.name ?? field?.name} values={selectValues(props)} disabled={props.disabled} />
+          </Show>
           <input
             data-slot="select-form-input"
-            name={props.name ?? field?.name}
+            name={props.multiple ? undefined : (props.name ?? field?.name)}
             ref={(element) => {
               input = element;
-              element.defaultValue = props.value ?? "";
+              // with several values the entries carry the form's data; this input only holds whether any is chosen, so
+              // a reset keeps the choice the label and the entries still show
+              element.defaultValue = props.multiple ? selectValues(props).join(",") : (props.value ?? "");
             }}
-            value={props.value ?? ""}
+            value={props.multiple ? selectValues(props).join(",") : (props.value ?? "")}
             required={field?.required}
             disabled={props.disabled}
             aria-hidden="true"
@@ -2290,6 +2355,10 @@ export type ChoiceOption =
       person?: Person;
       /** The short form an `inline` choice shows, such as "Mo"; `label` still names the option ("Montag"). */
       short?: string;
+      /** The sign of the option in a `cards` choice, before its words, such as a template's symbol in its colour. */
+      mark?: Pick<MarkProps, "icon" | "color">;
+      /** One quiet line under the words in a `cards` choice: what the option holds, such as a template's tables. */
+      meta?: string;
     };
 
 export type ChoiceProps = {
@@ -2304,6 +2373,12 @@ export type ChoiceProps = {
 } & (
   | {
       multiple?: false;
+      /**
+       * The options as cards, two to a row: each leads with its `mark`, its words and its `meta` line, the point at its
+       * end, and the chosen card has the accent's edge. For a choice whose options need a line each to tell them apart,
+       * such as the template of a new base. On the phone one row each, as a list with the chosen row tinted.
+       */
+      cards?: boolean;
       /** The chosen value. */
       value?: string;
       /** Called with the value a person chose. */
@@ -2349,6 +2424,8 @@ const ChoiceGroup = (props: ChoiceProps) => {
   const t = useControlMessages();
   /** A row of chips instead of a column of boxes; only for several to choose. */
   const inline = () => props.multiple === true && props.inline === true;
+  /** Cards with a mark and a quiet line; only for one to choose. */
+  const cards = () => props.multiple !== true && props.cards === true;
   const options = () => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
@@ -2399,6 +2476,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
       aria-describedby={field?.described}
       aria-disabled={props.disabled ? "true" : undefined}
       data-inline={inline() ? "" : undefined}
+      data-cards={cards() ? "" : undefined}
     >
       <For each={options()}>
         {(option, index) => {
@@ -2427,6 +2505,21 @@ const ChoiceGroup = (props: ChoiceProps) => {
               onChange={(event) => choose(option.value, event.currentTarget.checked)}
             />
           );
+          if (cards())
+            return (
+              // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
+              <label class="k2-choice-card" data-checked={on() ? "" : undefined} data-disabled={props.disabled ? "" : undefined}>
+                <Show when={"mark" in option && option.mark}>{(mark) => <Mark {...mark()} />}</Show>
+                <span class="k2-choice-card-text">
+                  <span class="k2-choice-card-label">{option.label}</span>
+                  <Show when={"meta" in option && option.meta}>{(meta) => <span class="k2-choice-card-meta">{meta()}</span>}</Show>
+                </span>
+                <span class="k2-mark">
+                  {box()}
+                  <span class="k2-radio" data-checked={on() ? "" : undefined} data-k2-mark="" />
+                </span>
+              </label>
+            );
           return (
             <Show
               when={inline()}

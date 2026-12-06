@@ -29,6 +29,7 @@ import {
   RetentionPolicyInputSchema,
   type RetentionSummary,
   RetentionTableSchema,
+  type TableRetention,
 } from "./retention-contracts";
 
 type PolicyRow = {
@@ -152,6 +153,35 @@ export async function getRetentionPolicy(baseId: string, tableId: string, caller
     PolicyRow[]
   >`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
   return ok(row ? policyView(row) : null);
+}
+
+/** Display read without a row lock; policy writes recheck the incarnation and revision under the base lock. */
+export async function readTableRetention(baseId: string, table: string, caller: BaseCaller): Promise<Result<TableRetention>> {
+  if (!Uuid.safeParse(baseId).success) return fail(err.notFound("Base"));
+  if (!RetentionTableSchema.safeParse(table).success) return fail(err.badInput("Invalid table name."));
+  const permission = await basePermission(baseId, caller);
+  if (permission === "none") return fail(err.notFound("Base"));
+  try {
+    const store = await baseStore(baseId);
+    if (!store) return fail(err.notFound("Base"));
+    const engine = await GridsBase.open(store, () => new Date().toISOString());
+    if (!engine.schema.tables.some((entry) => entry.name === table)) return fail(err.notFound("Table"));
+    const tableId = await activeTableIdentity(store, table);
+    const [row] = await sql<
+      PolicyRow[]
+    >`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
+    return ok({
+      tableId,
+      schemaVersion: engine.schema.version,
+      policy: row ? policyView(row) : null,
+      editable: hasPermission(permission, "admin"),
+    });
+  } catch (error) {
+    if (!(error instanceof GridsDbError) && !(error instanceof RsqlTransportError)) throw error;
+    if (error instanceof GridsDbError && error.code === "not_found") return fail(err.notFound("Base"));
+    log.warn("The table retention policy could not be read", { baseId, table, code: error.code });
+    return fail(err.unavailable("The table retention policy cannot be read right now."));
+  }
 }
 
 /** Policy and hold lists run two statements (authorization and page), including empty pages. */

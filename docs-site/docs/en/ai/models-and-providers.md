@@ -175,6 +175,13 @@ order. An omitted request uses `balanced`. Empty classes try these alternatives:
 | `thorough` | `balanced`, `fast`, `maximum` |
 | `maximum` | `thorough`, `balanced`, `fast` |
 
+**Administration > AI > Model classes** lists every class and tool with its
+model and provider, effort and price per million tokens. For each class it also
+shows the calls and their cost of the last 14 days, counted by the class people
+asked for, so an empty class shows the use its stand-in answered. Tools record
+no class and show no figures. An empty class says which class stands in and
+offers **Choose model** at its row.
+
 Fallback applies only to empty assignments. Access denial, exhausted budgets,
 disabled models and incompatible capabilities fail without choosing another
 class. With all four classes empty, requests fail with `ai_no_model`. With AI

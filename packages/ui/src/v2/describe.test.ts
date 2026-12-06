@@ -208,6 +208,40 @@ describe("describeV2", () => {
     expect(text).not.toContain("stands alone");
   });
 
+  test("a primary SplitButton is one primary action: its menu's button takes the main way's look", () => {
+    const button = (label: string, name = "") =>
+      `<button class="k2-btn" data-k2-part="Button" data-variant="primary"${name ? ` aria-label="${name}"` : ""}>${label}</button>`;
+    const split = `<span class="k2-split-btn" data-k2-part="SplitButton">${button("Ausführen")}${button("", "Weitere Aktionen")}</span>`;
+    const bar = (inner: string) => `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-end">${inner}</div></div>`;
+    expect(outline(bar(split))).not.toContain("primary buttons");
+    // beside another primary on the page it is still a second one
+    expect(outline(bar(split + button("Speichern")))).toContain('- 2 primary buttons ("Ausführen", "Speichern")');
+  });
+
+  test("a head's wide-only primary and its twin in a phone-only foot are one action, each at its own width", () => {
+    const head = (label: string) =>
+      `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary" data-wide-only="">${label}</button></div></div>`;
+    const foot = (label: string) =>
+      `<div class="k2-slot" data-slot="foot" data-phone-only=""><div class="k2-bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button">Speichern</button><button class="k2-btn" data-k2-part="Button" data-variant="primary">${label}</button></div></div></div>`;
+    expect(outline(head("Finalisieren") + foot("Finalisieren"))).not.toContain("primary buttons");
+    // the line a scrolled-away head leaves repeats its deeds: its copy is no second action
+    const line = `<div class="k2-ohead-line" inert=""><span class="k2-ohead-line-end k2-ohead-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary" data-wide-only="">Finalisieren</button></span></div>`;
+    expect(outline(line + head("Finalisieren") + foot("Finalisieren"))).not.toContain("primary buttons");
+    // another action in the foot is a second primary
+    expect(outline(head("Finalisieren") + foot("Senden"))).toContain('- 2 primary buttons ("Finalisieren", "Senden")');
+    // one head button has one twin: a second foot primary of the same words still counts
+    const twoFeet = outline(head("Finalisieren") + foot("Finalisieren") + foot("Finalisieren"));
+    expect(twoFeet).toContain('- 2 primary buttons ("Finalisieren", "Finalisieren")');
+    // the whole label decides, not its shortened start
+    const long = (kind: string) => `Abrechnung finalisieren: ${kind}`;
+    expect(outline(head(long("Rechnung")) + foot(long("Gutschrift")))).toContain("- 2 primary buttons");
+    expect(outline(head(long("Rechnung")) + foot(long("Rechnung")))).not.toContain("primary buttons");
+    // a foot in another pane is no twin of this head
+    const pane = (inner: string) => `<section class="k2-pane" data-k2-part="Pane">${inner}</section>`;
+    expect(outline(pane(head("Finalisieren")) + pane(foot("Finalisieren")))).toContain("- 2 primary buttons");
+    expect(outline(pane(head("Finalisieren") + foot("Finalisieren")))).not.toContain("primary buttons");
+  });
+
   test("counts the primary action per surface: an open dialog has its own beside the page's", () => {
     const head = `<div class="k2-bar" data-k2-part="Bar"><div class="k2-bar-end"><button class="k2-btn" data-k2-part="Button" data-variant="primary">Schlüssel erstellen</button></div></div>`;
     const dialog = (label: string, buttons: string) =>
@@ -228,6 +262,23 @@ describe("describeV2", () => {
     expect(outline(head + head + dialog("Neuer Schlüssel", primary("Erstellen")))).toContain(
       '- 2 primary buttons ("Schlüssel erstellen", "Schlüssel erstellen"): one primary action per page',
     );
+  });
+
+  test("Gustav's own deed is its own role beside the page's primary action", () => {
+    const primary = (label: string) => `<button class="k2-btn" data-k2-part="Button" data-variant="primary">${label}</button>`;
+    const ai = (label: string) => `<span class="k2-ui" data-k2b-primary="ai">${primary(label)}</span>`;
+    // the head's "Freigabe ansehen" beside the plum "Mit Gustav bearbeiten": no finding
+    expect(outline(primary("Freigabe ansehen") + ai("Mit Gustav bearbeiten"))).not.toContain("primary buttons");
+    // two of the same role still are two
+    expect(outline(primary("Eins") + primary("Zwei") + ai("Mit Gustav bearbeiten"))).toContain('- 2 primary buttons ("Eins", "Zwei")');
+    expect(outline(ai("Mit Gustav bearbeiten") + ai("Mit Gustav klären"))).toContain(
+      '- 2 primary buttons ("Mit Gustav bearbeiten", "Mit Gustav klären")',
+    );
+    // a page that is AI as a whole has one primary action, as every page
+    const window = new Window();
+    windows.push(window);
+    window.document.body.innerHTML = `<div class="k2-ui" data-k2b-primary="ai">${primary("Senden") + primary("Neu")}</div>`;
+    expect(describeV2(window.document.body.firstElementChild as unknown as Element)).toContain('- 2 primary buttons ("Senden", "Neu")');
   });
 
   test("names a toggle that is on", () => {

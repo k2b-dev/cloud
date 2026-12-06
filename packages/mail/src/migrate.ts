@@ -919,6 +919,15 @@ export const migrate = async (): Promise<ReplyDraftMigrationResult> => {
         await migrateWorkspacePreferences(tx);
         await migrateWorkflowAi(tx);
       });
+      // Keep Core's settings lock out of Mail's DDL waits, but retire the override before settings load.
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout = '10s'`;
+        await tx`DO $$ BEGIN
+          IF to_regclass('settings.entries') IS NOT NULL THEN
+            DELETE FROM settings.entries WHERE key = 'mail.ui_v2_pilot';
+          END IF;
+        END $$`.simple();
+      });
       // Release the metadata transaction's ACCESS EXCLUSIVE locks before scanning existing rows.
       await sql.begin(async (tx) => {
         await tx`SET LOCAL lock_timeout = '10s'`;

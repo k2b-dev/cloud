@@ -24,6 +24,33 @@ base grant. Audit preserves the requesting `actor` identity separately.
 
 ## Export a base
 
+In a base's **Settings → General**, **Export** prepares a SQLite download.
+Attachments are already in that file; there is no separate ZIP download.
+Access rights stay with the installation. The settings show the base's total
+storage use and, separately, the size of its published attachments, counted
+once per content hash. Unfinished uploads are excluded from the attachment
+figure; attachment storage is already part of total storage use.
+
+The dialog checks progress every two seconds for up to the two-minute
+snapshot timeout. If preparation takes longer, choose **Check progress**.
+A failed attempt offers **Try again**. An interrupted request keeps the same
+intent, and closing the dialog stops progress requests without cancelling
+the export. Once ready,
+**Download** streams the file directly. Its name uses the base's lowercase
+slug and the export's UTC creation date, for example
+`werkstatt-2026-11-30.sqlite`. Retries keep that name. The dialog uses the
+job's filename as soon as preparation starts, and its size once ready.
+Reopening the dialog checks the job again. **Export again** prepares a fresh
+snapshot after edits. An expired file starts a new export; a refused download
+refreshes the job so you can recover. If the export exceeds your transfer
+budget, ask an administrator to check the storage limits before trying again.
+
+The adjacent save action can copy the file to a Cloud file provider; that
+action holds the file in browser memory.
+
+The size shown before preparation is the base's current storage use.
+
+
 Send `POST /api/grids/v2/transfers` with a fresh UUID `key`:
 
 ```json
@@ -110,8 +137,9 @@ machine codes; clients supply localized display text.
 
 New import results include these check details:
 
-- `readable.records` counts active records across the base's user tables. It
-  excludes audit entries, trash snapshots and internal tables.
+- `readable.tables` counts the schema's user tables, including empty tables.
+  `readable.records` counts active records across those tables. These counts
+  exclude internal tables, audit entries and trash snapshots.
 - `search` reports `state: "running"`, `done` and `total` while protected search
   indexes are rebuilt. These counters count records in tables with a search
   index. A successful result has `state: "done"` and `done === total`, including
@@ -120,6 +148,11 @@ New import results include these check details:
   the stored sum field and `list` as its source list. The check compares the
   stored sum with a fresh sum of the list values. It includes identifiers,
   never the record's contents. No base is published on a mismatch.
+
+For example, `{ "code": "readable", "state": "done", "tables": 12,
+"records": 3400 }` lets a client say that 12 tables and 3,400 records were
+checked. A base with no user tables reports both counts as zero. Older results
+can have `records` without `tables`; omit the unknown count in that case.
 
 Intermediate search progress is published at most once per second and at most
 100 times per attempt, at integer percentage boundaries. The initial and final
@@ -150,6 +183,24 @@ uses `sum_mismatch` instead of `import`; incomplete uploaded chunks use
 `upload_incomplete` instead of `import`. Other recognized codes keep their
 spelling. Unknown historical errors are returned as `transfer_failed`;
 exception messages are never returned in `error`.
+
+Check codes identify the check; `state: "failed"` marks a refused check. The
+transfer's top-level `error` supplies its stable failure reason. Job failures
+such as storage outages or a stopped rebuild need not mean that the file
+failed validation: completed checks stay completed, and an interrupted rebuild
+removes unfinished checks rather than declare the file invalid.
+
+| Check code | Meaning |
+| --- | --- |
+| `is-base` | The file is being checked as a Grids base. |
+| `readable` | The user tables and active records were read; counts describe the checked file. |
+| `sums` | Stored list sums were compared with a fresh recount. |
+| `search` | Protected search indexes are being rebuilt, with `done` and `total`. |
+| `sum-mismatch` | A failed list-sum check; `error` is `sum_mismatch` and identifiers name the location. |
+| `foreign-triggers` | A failed executable-schema check; `error` is `foreign_triggers`. |
+
+Clients translate these codes and the error enum themselves. They must not
+parse diagnostic text or infer a new error code from a failed check's name.
 
 | Status | Next action |
 | --- | --- |
@@ -207,12 +258,18 @@ their announced input size; running exports reserve the source namespace quota.
 Ready exports reduce their reservation to their actual stored bytes in the
 same update that marks them ready. Each reservation has a minimum of 1 MiB
 to bound small artifacts too. Failed and cancelled files keep their reservation
-until expiry; successful imports release it immediately. Retrying an export
-reserves its full source quota again and returns 429 if the owner budget cannot
-cover it. Replaying a creation request key needs no RSQL request. A source quota larger
-than the entire two-base budget returns 413. Exceeding the remaining storage
-or open-slot budget returns 429 with
-`TRANSFER_BUSY`. Finish or retry existing work, or wait for file expiry.
+until expiry; successful imports release it immediately. A new import start can
+expire the oldest failed or cancelled transfers of the same principal early
+when their space is needed, only when that frees enough space; otherwise
+nothing expires. Retrying an export reserves its full source quota again and
+returns 429 if the owner budget cannot cover it. Starting an export does not
+expire retained files early. Replaying a creation request key needs no RSQL
+request. A source quota larger than the entire two-base budget returns 413.
+A new import returns 429 with `TRANSFER_BUSY` when both open slots are occupied
+or when its reservation still would not fit after reclaiming all of the
+principal's failed or cancelled transfers. For export starts and retries,
+exceeding the remaining storage or open-slot budget returns the same 429.
+Finish existing work, retry a failed or cancelled transfer, or wait for file expiry.
 
 ## Operate transfer jobs
 

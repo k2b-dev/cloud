@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Page } from "playwright";
 import { launchHookMs } from "../../../../../ui/test/browser";
 import { PART_ROWS } from "../_fixtures/views";
 import { axeViolations, expectClean, open, phone, shoot, start, stop, wide } from "../_harness/lane-b.browser-page";
@@ -83,6 +84,57 @@ describe("a real table's views", () => {
         await shoot(tab, `grids-v2-view-calendar-light-${view.name}`);
         await expectClean(tab);
         expect(await axeViolations(tab, "[data-k2-workspace]")).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
+  // the light step of each option's colour on a dark page (`--k2-data-<name>`), as its chip in a table takes it
+  const DARK = { Annahme: "#60a5fa", Reparatur: "#34d399", Abholung: "#fbbf24", Lieferung: "#a78bfa" };
+  const darken = (tab: Page) => tab.evaluate(() => document.documentElement.classList.add("dark"));
+
+  for (const view of [wide, phone])
+    test(`a tile's choice stands in its option's own colour, also on a dark page (${view.name})`, async () => {
+      const { context, tab, errors } = await open(view, "/app/grids/v2/werkstatt/ersatzteile/view-tiles");
+      try {
+        const chip = tab.locator("[data-k2-canvas] .gk-card").first().locator(".gk-chip");
+        await chip.waitFor();
+        const tone = () => chip.evaluate((element) => getComputedStyle(element).getPropertyValue("--gk-c").trim().toLowerCase());
+        const color = await chip.getAttribute("data-color");
+        const light = await tone();
+        await darken(tab);
+        await shoot(tab, `grids-v2-view-tiles-dark-${view.name}`);
+        // "Bestellt" is amber in the field's `colors`; its chip mixes the tone into the surface, opaque on the photo
+        expect([color, light, await tone()]).toEqual(["amber", "#b45309", "#fbbf24"]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
+
+  for (const view of [wide, phone])
+    test(`on a dark page the calendar's legend and agenda dots take each option's light step (${view.name})`, async () => {
+      const { context, tab, errors } = await open(view, "/app/grids/v2/werkstatt/termine/view-calendar");
+      try {
+        await darken(tab);
+        await tab
+          .locator(view === wide ? ".gc-week a[href='/app/grids/v2/werkstatt/termine/1']" : ".gc-agenda .gc-row")
+          .first()
+          .waitFor();
+        await shoot(tab, `grids-v2-view-calendar-dark-${view.name}`);
+        if (view === wide) {
+          const legend = await tab
+            .getByRole("group", { name: "Farben" })
+            .locator("i")
+            .evaluateAll((all) => all.map((mark) => getComputedStyle(mark).backgroundColor));
+          expect(legend).toEqual(Object.values(DARK).map(rgb));
+        } else {
+          const dots = await tab
+            .locator(".gc-agenda .gc-row .gc-dot")
+            .evaluateAll((all) => all.slice(0, 3).map((dot) => getComputedStyle(dot).backgroundColor));
+          expect(dots).toEqual([DARK.Annahme, DARK.Abholung, DARK.Reparatur].map(rgb));
+        }
         expect(errors).toEqual([]);
       } finally {
         await context.close();

@@ -24,13 +24,13 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (viewport: { width: number; height: number }, worst: boolean, run: (page: Page) => Promise<void>) => {
+const withPage = async (viewport: { width: number; height: number }, worst: boolean, run: (page: Page) => Promise<void>, signs = false) => {
   const page = await browser.newPage({ viewport });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-worst="${worst ? 1 : 0}"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-worst="${worst ? 1 : 0}" data-signs="${signs ? 1 : 0}"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -88,6 +88,40 @@ test("on the phone the preview is 84 px and shows two columns", async () => {
     expect((await measureV2Layout(page)).problems).toEqual([]);
   });
 });
+
+// Mockup grids-v2-templates-board v5: ways to start that each show only a sign carry it once, in the middle of a lower
+// preview (84 px, 64 px on the phone), and their names stand without a mark; a row that mixes in a table keeps both.
+for (const [width, height] of [
+  [1440, 84],
+  [390, 64],
+] as const)
+  test(`at ${width} px cards that each show a sign show it once, in a ${height} px preview`, async () => {
+    await withPage(
+      { width, height: 900 },
+      false,
+      async (page) => {
+        const shown = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>(".k2-tiles > .k2-tile")].map((card) => {
+            const preview = card.querySelector<HTMLElement>(".k2-tile-preview")!.getBoundingClientRect();
+            const icon = card.querySelector<HTMLElement>(".k2-tile-preview > .k2-icon")!.getBoundingClientRect();
+            return {
+              height: Math.round(preview.height),
+              // the sign stands in the middle of its preview, above the hairline under it
+              centred: Math.abs(icon.top + icon.height / 2 - (preview.top + preview.height / 2)) <= 1,
+              marks: card.querySelectorAll(".k2-tile-top .k2-mk").length,
+            };
+          }),
+        );
+        expect(shown).toEqual(Array.from({ length: 3 }, () => ({ height, centred: true, marks: 0 })));
+        expect((await measureV2Layout(page)).problems).toEqual([]);
+      },
+      true,
+    );
+    // the row of tables and pages keeps the mark by each name
+    await withPage({ width, height: 900 }, false, async (page) => {
+      expect(await page.locator(".k2-tiles > .k2-tile > .k2-tile-top > .k2-mk").count()).toBe(4);
+    });
+  });
 
 test("a long word in the preview ends in … and leaves the cards as wide as each other", async () => {
   await withPage({ width: 1440, height: 900 }, true, async (page) => {

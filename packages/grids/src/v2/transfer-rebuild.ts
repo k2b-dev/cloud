@@ -8,11 +8,11 @@ import { GRIDS_RSQL_BUDGETS } from "./platform-store";
 export const REBUILD_MS = GRIDS_RSQL_BUDGETS.exportMs;
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const Output = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), records: count, searchRecords: count }),
+  z.object({ ok: z.literal(true), tables: count, records: count, searchRecords: count }),
   z.object({
     ok: z.literal(false),
     code: z.string(),
-    details: z.object({ record: z.string(), field: z.string(), list: z.string(), records: count }).optional(),
+    details: z.object({ record: z.string(), field: z.string(), list: z.string(), records: count, tables: count }).optional(),
   }),
 ]);
 
@@ -55,7 +55,7 @@ export async function rebuildTransferFile(
   output: string,
   maxBytes: number,
   signal: AbortSignal,
-): Promise<{ records: number; searchRecords: number }> {
+): Promise<{ tables: number; records: number; searchRecords: number }> {
   const deadline = AbortSignal.timeout(REBUILD_MS);
   const bounded = AbortSignal.any([signal, deadline]);
   bounded.throwIfAborted();
@@ -76,7 +76,7 @@ export async function rebuildTransferFile(
     const result = Output.safeParse(await new Response(child.stdout).json().catch(() => undefined));
     if (!result.success) throw new TransferRebuildError("rebuild_killed", diagnostics);
     if (!result.data.ok) throw new GridsDbError("The imported base failed its checks.", result.data.code, undefined, result.data.details);
-    return { records: result.data.records, searchRecords: result.data.searchRecords };
+    return { tables: result.data.tables, records: result.data.records, searchRecords: result.data.searchRecords };
   } finally {
     bounded.removeEventListener("abort", stop);
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");

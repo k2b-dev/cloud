@@ -42,7 +42,7 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { type OwnOperation, ownStatement } from "./own";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
-import { checkSchemaStatements, schemaBatches, sumSql } from "./schema-sql";
+import { checkSchemaStatements, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl, tableLifetimeSchemaGuard } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashFileRefs, trashInstallGuard, trashTables } from "./trash";
@@ -117,7 +117,7 @@ export class GridsBase {
       // Older preview files get the same generated guard; the ordinary open remains one read.
       const guards = schema.tables.map((table) => ({ sql: recordIdGuard(table.name, "IF NOT EXISTS ") }));
       // rsql accepts at most 100 statements in one transaction.
-      for (let at = 0; at < guards.length; at += 100) await store.transaction(guards.slice(at, at + 100));
+      for (const batch of schemaBatches(guards)) await store.transaction(batch);
     }
     // A stale cold opener can commit its fence after another opener finishes installation.
     // Resume even with a version marker: otherwise a crash can leave writers fenced forever.
@@ -161,7 +161,7 @@ export class GridsBase {
       // rsql accepts at most 100 statements in one transaction; a DROP and its CREATE stay in the same one.
       const batches: Statement[][] = [[]];
       const add = (...group: Statement[]) => {
-        if (batches.at(-1)!.length + group.length > 100) batches.push([]);
+        if (batches.at(-1)!.length + group.length > SQL_TRANSACTION_STATEMENTS) batches.push([]);
         batches.at(-1)!.push(...group);
       };
       for (const sql of definitions) {
@@ -677,6 +677,17 @@ export class GridsBase {
     return (await this.store.query(`${TRASH_READ} WHERE table_name = ? AND row_id > ? ORDER BY row_id LIMIT ?`, [table, after, limit])).map(
       (row) => decodeTrash(JSON.parse(String(row.entry)), this.schema),
     );
+  }
+
+  /** Count headers only, bounded by the platform pagination cap plus one to detect an inexact total. */
+  async countTrashed(table: string): Promise<{ total: number; totalCapped: boolean }> {
+    this.table(table);
+    const [row] = await this.store.query("SELECT count(*) AS total FROM (SELECT 1 FROM grids_trash WHERE table_name = ? LIMIT ?)", [
+      table,
+      PAGE_MAX + 1,
+    ]);
+    const total = Number(row!.total);
+    return { total: Math.min(total, PAGE_MAX), totalCapped: total > PAGE_MAX };
   }
 
   /** Restore a draft through today's input/formula/rule guards, preserving its original identity and creation stamps. */
@@ -1324,7 +1335,8 @@ export async function rebuildImport(
       return { file: paths.output, schema, records, searchRecords };
     } catch (e) {
       if (e instanceof GridsDbError) {
-        if (e.details?.record && e.details.list) throw new GridsDbError(e.message, e.code, e.statementIndex, { ...e.details, records });
+        if (e.details?.record && e.details.list)
+          throw new GridsDbError(e.message, e.code, e.statementIndex, { ...e.details, records, tables: schema.tables.length });
         throw e;
       }
       // The page limit also applies to FTS rebuilding after the copy transaction.

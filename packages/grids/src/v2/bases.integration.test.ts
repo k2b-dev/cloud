@@ -5,6 +5,7 @@ import type { LiveViewer } from "@k2b/cloud/events";
 import { createAppEventTestHarness, createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
+import { get as settingsGet } from "@k2b/cloud/services/settings";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -20,6 +21,7 @@ import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { anna as engineAnna, frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema, Field } from "../engine/model";
+import { cursorOf, type PageCursor, type PageQuery } from "../engine/page";
 import { applySchema, currentBackup, retire } from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
 import { activeTableIdentity } from "../engine/table-lifetimes";
@@ -51,6 +53,11 @@ import { templateSummaries } from "./templates/summaries";
 import { installPurgeGuard, installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
 
 const baseTest = testFor("database", "valkey", "rsql");
+/**
+ * Postgres statements of one page of a table's records (`recordPage`), the first and each next one ("N weitere"): the
+ * base and the caller's access to it. The records themselves come from rsql.
+ */
+const NEXT_PAGE_STATEMENTS = 2;
 /** A base that never restored lives in generation 0, in the object named by its id. */
 const firstPlacement = (id: string) => async () => ({ generation: 0, object: id });
 const v2Router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
@@ -168,6 +175,50 @@ describe("Grids v2 base directory", () => {
     expect(peek.ok ? 200 : peek.error.status).toBe(404);
   });
 
+  baseTest("storage sums published file headers once per hash without reading chunks or unfinished uploads", async () => {
+    const made = await createBase({ name: "File sizes" }, anna.caller);
+    if (!made.ok) throw new Error(made.error.message);
+    created.push(made.data.id);
+    const store = await new PlatformHost(async () => 1_048_576).open(made.data.id);
+    const base = await GridsBase.open(store, frozenClock());
+    const actor = { id: `account:${anna.user.id}` };
+    const bytes = new Uint8Array([1, 2, 3]);
+    const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    await base.stageFileChunk(actor, { sha256, n: 0, bytes, maxBytes: 3 });
+    await base.publishFile(actor, {
+      uploadId: (await base.readFileUpload(sha256))!.uploadId,
+      sha256,
+      type: "application/pdf",
+      size: 3,
+      chunks: 1,
+    });
+    const unfinished = new Uint8Array([4, 5]);
+    await base.stageFileChunk(actor, {
+      sha256: new Bun.CryptoHasher("sha256").update(unfinished).digest("hex"),
+      n: 0,
+      bytes: unfinished,
+      maxBytes: 2,
+    });
+    const opening = spyOn(PlatformHost.prototype, "open").mockResolvedValue(store);
+    const query = spyOn(store, "query");
+    const meter = await meterSql();
+    try {
+      let storage: Awaited<ReturnType<typeof baseStorage>> = null;
+      expect(
+        await meter.during(async () => {
+          storage = await baseStorage(made.data.id);
+        }),
+      ).toHaveLength(1);
+      expect(storage).toMatchObject({ files: 3, used: expect.any(Number) });
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(query.mock.calls[0]?.[0]).toBe("SELECT coalesce(sum(size), 0) AS bytes FROM grids_files");
+    } finally {
+      query.mockRestore();
+      opening.mockRestore();
+      await meter.close();
+    }
+  });
+
   baseTest("invoice templates publish only when all ordinary example writes exist", async () => {
     const insert = GridsBase.prototype.insert;
     let reservations = 0;
@@ -193,6 +244,38 @@ describe("Grids v2 base directory", () => {
       installing.mockRestore();
     }
   });
+
+  baseTest(
+    "appointment examples use the creation clock and creator zone, with the app zone as fallback",
+    async () => {
+      const previous = await settingsGet<string>("app.timezone");
+      const now = "2027-07-11T22:30:00.000Z";
+      await writeKey("app.timezone", "Pacific/Auckland");
+      await invalidateSettingsCache(["app.timezone"]);
+      try {
+        for (const fixture of [
+          { timeZone: "Europe/Berlin", start: "2027-07-12T07:00:00Z" },
+          { timeZone: "America/New_York", start: "2027-07-05T13:00:00Z" },
+          { timeZone: undefined, start: "2027-07-11T21:00:00Z" },
+        ]) {
+          const made = await createBase(
+            { name: "Appointment creation week", template: "termine", examples: true },
+            { ...anna.caller, timeZone: fixture.timeZone },
+            { clock: () => now },
+          );
+          if (!made.ok) throw new Error(made.error.message);
+          created.push(made.data.id);
+          const engine = await openEngine(made.data.id);
+          if (!engine.ok) throw new Error(engine.error.message);
+          expect(await engine.data.get("buchungen", 1)).toMatchObject({ beginn: fixture.start, created_at: now });
+        }
+      } finally {
+        await writeKey("app.timezone", previous);
+        await invalidateSettingsCache(["app.timezone"]);
+      }
+    },
+    30_000,
+  );
 
   baseTest.each([
     [false, 36],
@@ -315,7 +398,7 @@ describe("Grids v2 base directory", () => {
   );
 
   baseTest(
-    "HTTP creates a localized invoice template, ignores examples without a template and rejects unavailable templates",
+    "HTTP creates localized available templates, ignores examples without a template and rejects unknown templates",
     async () => {
       const accountId = crypto.randomUUID();
       await sql`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${accountId}::uuid, 'Template creator', 'standalone')`;
@@ -343,7 +426,7 @@ describe("Grids v2 base directory", () => {
         const specification = await generateSpecs(v2Router);
         const requestBody = specification.paths?.["/api/grids/v2/bases"]?.post?.requestBody;
         expect(JSON.stringify(requestBody)).toContain(`"enum":${JSON.stringify(templateSummaries("en").map((t) => t.id))}`);
-        for (const template of ["unknown", "inventar"]) expect((await call({ name: "Unavailable template", template })).status).toBe(400);
+        expect((await call({ name: "Unavailable template", template: "unknown-template" })).status).toBe(400);
         expect(await sql`SELECT id FROM grids.v2_bases WHERE name = 'Unavailable template'`).toHaveLength(0);
         const response = await call({ name: "Invoices from HTTP", template: "rechnungen", examples: false });
         expect(response.status).toBe(200);
@@ -365,6 +448,14 @@ describe("Grids v2 base directory", () => {
           positionen: [{ bezeichnung: "Workshop service" }],
         });
         expect(await engine.data.get("zahlungen", 1)).toMatchObject({ notiz: "Example payment" });
+        for (const summary of templateSummaries("en").filter((summary) => summary.id !== "rechnungen")) {
+          const response = await call({ name: `${summary.title} from HTTP`, template: summary.id, examples: true });
+          expect(response.status).toBe(200);
+          const base = (await response.json()) as { id: string; icon: string; color: string; tables: { label: string; records: number }[] };
+          ids.push(base.id);
+          expect(base).toMatchObject(summary.sign);
+          expect(base.tables).toMatchObject(summary.examples.map(({ table, count }) => ({ label: table, records: count })));
+        }
         const blank = await call({ name: "Blank despite examples", examples: true });
         expect(blank.status).toBe(200);
         const empty = (await blank.json()) as { id: string; tables: unknown[] };
@@ -865,7 +956,7 @@ describe("Grids v2 base directory", () => {
           read.storage = await baseStorage(id);
         }),
       ).toHaveLength(1);
-      expect(read.storage).toEqual({ used: expect.any(Number), limit: Number(await app.settings.get("grids.v2_base_bytes")) });
+      expect(read.storage).toEqual({ used: expect.any(Number), limit: Number(await app.settings.get("grids.v2_base_bytes")), files: 0 });
       expect(read.storage?.used).toBeGreaterThan(0);
     } finally {
       await meter.close();
@@ -2050,6 +2141,71 @@ describe("Grids v2 base directory", () => {
     },
     120_000,
   );
+
+  baseTest("a table's next page continues after the last row it showed, within its group, and costs what the first costs", async () => {
+    const created = await createBase({ name: "Weitere Seiten" }, anna.caller);
+    if (!created.ok) throw new Error(created.error.message);
+    const id = created.data.id;
+    const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    const version = must(await addTable(id, { version: created.data.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
+    must(
+      await changeFields(
+        id,
+        "kunden",
+        {
+          version,
+          fields: [
+            { id: "name", name: "Name", type: "text" },
+            { id: "stufe", name: "Stufe", type: "select", options: ["a", "b"] },
+          ],
+        },
+        anna.caller,
+      ),
+    );
+    for (let n = 0; n < 7; n++) must(await createRecord(id, "kunden", { name: `Kunde ${n}`, stufe: n % 2 ? "a" : "b" }, anna.caller));
+    // the table's "N weitere": grouped and ordered as the screen asks, three to a page, each after the last row before
+    const query: PageQuery = { sort: { field: "name", direction: "asc" }, group: "stufe", limit: 3 };
+    const read = async (after?: PageCursor) => must(await recordPage(id, "kunden", { ...query, ...(after ? { after } : {}) }, anna.caller));
+    const shown: string[] = [];
+    let page = await read();
+    shown.push(...page.rows.map((row) => String(row.name)));
+    // each page says whether records follow it, and the screen goes on while they do
+    const more = [page.more];
+    while (page.more) {
+      page = await read(cursorOf(query, page.rows.at(-1)!));
+      expect(page.matching).toBe(7);
+      shown.push(...page.rows.map((row) => String(row.name)));
+      more.push(page.more);
+    }
+    expect(shown).toEqual(["Kunde 1", "Kunde 3", "Kunde 5", "Kunde 0", "Kunde 2", "Kunde 4", "Kunde 6"]);
+    expect(more).toEqual([true, true, false]);
+    // a record shown on the first page is deleted before the next: six match, and six are shown after two pages, yet one
+    // follows them; counting the shown rows against the matching ones ended the list there
+    const opening = await read();
+    const gone = opening.rows.find((row) => row.name === "Kunde 3")!;
+    must(await deleteRecord(id, "kunden", String(gone.id), { revision: Number(gone.revision) }, anna.caller));
+    const second = await read(cursorOf(query, opening.rows.at(-1)!));
+    expect(second.rows.map((row) => row.name)).toEqual(["Kunde 0", "Kunde 2", "Kunde 4"]);
+    expect({ matching: second.matching, more: second.more }).toEqual({ matching: 6, more: true });
+    const third = await read(cursorOf(query, second.rows.at(-1)!));
+    expect({ rows: third.rows.map((row) => row.name), more: third.more }).toEqual({ rows: ["Kunde 6"], more: false });
+    // Postgres per page: the next page reads with the caller's rights as the first does, no statement more
+    const first = await read();
+    const meter = await meterSql();
+    try {
+      const statements = {
+        first: (await meter.during(() => read())).length,
+        next: (await meter.during(() => read(cursorOf(query, first.rows.at(-1)!)))).length,
+      };
+      expect(statements).toEqual({ first: NEXT_PAGE_STATEMENTS, next: NEXT_PAGE_STATEMENTS });
+    } finally {
+      await meter.close();
+    }
+    expect((await deleteBase(id, anna.caller)).ok).toBe(true);
+  });
 
   baseTest("records over the API: a read-only key queries, an empty record is made, a value of the wrong kind is a 400", async () => {
     const created = await createBase({ name: "Über die API" }, anna.caller);

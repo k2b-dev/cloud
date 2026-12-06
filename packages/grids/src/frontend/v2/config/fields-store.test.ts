@@ -43,6 +43,8 @@ const preview = (over: Partial<SchemaPreview>): SchemaPreview => ({
   destructive: true,
   blocked: [],
   trashed: [],
+  trashReferences: [],
+  references: [],
   conversions: [],
   violations: [],
   duplicates: [],
@@ -73,6 +75,66 @@ describe("fields screen store", () => {
     }
   });
   for (const locale of ["de", "en"]) {
+    test(`trashed references explain both preview and write refusals in ${locale}`, async () => {
+      const words = v2Messages.resolve([locale]).t;
+      const fetch = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ code: "SCHEMA_TRASH_SCHEMA" }, { status: 409 }));
+      try {
+        const store = apiFieldsStore(
+          "base",
+          "kunden",
+          () => words,
+          () => locale,
+        );
+        const refused = { ok: false as const, reason: words.referenceTargetTrashed };
+        expect(await store.save(7, stored.fields, [])).toEqual(refused);
+        fetch.mockResolvedValue(
+          Response.json({ issues: [], preview: preview({ trashReferences: [{ table: "kunden", field: "rabatt", records: 2 }] }) }),
+        );
+        expect(await store.check(7, stored.fields, [])).toEqual(refused);
+        expect(words.referenceTargetTrashed).not.toBe(words.changedMeanwhile);
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+    test(`reference previews show missing targets and self-reference duplicates in ${locale}`, async () => {
+      const words = v2Messages.resolve([locale]).t;
+      const fetch = spyOn(globalThis, "fetch").mockResolvedValue(
+        Response.json({
+          issues: [],
+          preview: preview({ references: [{ table: "kunden", field: "rabatt", target: "lieferanten", missing: 1 }] }),
+        }),
+      );
+      try {
+        const store = apiFieldsStore(
+          "base",
+          "kunden",
+          () => words,
+          () => locale,
+        );
+        expect(await store.check(7, stored.fields, [])).toEqual({ ok: false, reason: words.referenceTargetMissing });
+        fetch.mockResolvedValue(
+          Response.json({ issues: [], preview: preview({ duplicates: [{ table: "kunden", field: "rabatt", values: 1 }] }) }),
+        );
+        expect(await store.check(7, stored.fields, [])).toEqual({ ok: false, reason: words.valuesRepeat({ field: "Rabatt" }) });
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+    test(`a reference target conflict explains the existing values in ${locale}`, async () => {
+      const words = v2Messages.resolve([locale]).t;
+      const fetch = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ code: "SCHEMA_REFERENCE" }, { status: 409 }));
+      try {
+        const store = apiFieldsStore(
+          "base",
+          "kunden",
+          () => words,
+          () => locale,
+        );
+        expect(await store.save(7, stored.fields, [])).toEqual({ ok: false, reason: words.referenceTargetMissing });
+      } finally {
+        fetch.mockRestore();
+      }
+    });
     test(`backup capacity has its own ${locale} refusal and sends no reload or automatic retry`, async () => {
       const words = v2Messages.resolve([locale]).t;
       const fetch = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ code: "BASE_BACKUP_CAPACITY" }, { status: 409 }));

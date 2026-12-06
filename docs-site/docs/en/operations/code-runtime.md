@@ -5,7 +5,7 @@ section: Operations
 order: 920
 description: Size and diagnose Code route requests in the shared runner pool.
 tags: [code, runner, limits]
-updated: 2026-11-20
+updated: 2026-12-06
 ---
 
 # Operate Code requests
@@ -46,8 +46,16 @@ capacity competes with scheduled runs and authoring checks.
 Host navigation can read a resource's Code pages through
 [`core.code.owner.pages`](/en/docs/platform/code-page#list-a-resources-code-pages).
 Deploy Core and host applications from the same release before consuming this
-query. It reads checked metadata and current permissions without using a
-runner slot. There are no new settings or migrations. A host should read it
+query. It reads checked metadata and the owner's current read permission
+without using a runner slot. Every member who may read the owner receives the
+page links (title and path), also without Code rights; before, only people
+with Code rights did. Core stores the validated page derivation with each immutable
+version, including the derivation format version. Missing or outdated derivations
+are backfilled automatically, active versions first, one manifest per committed
+batch without a delay between batches. Once empty, the background sweep retries
+every minute for rolling deployments; no operator action is needed. Until a version is backfilled,
+both owner navigation and the managed overview hide its pages. Invalid manifests
+remain hidden. A host should read it
 once per request and offer reload when Core or the owner provider is unavailable.
 
 A page response is HTML, at most 128 KiB, in the same runner response budget.
@@ -326,6 +334,25 @@ or parameter routes. Unknown checker page evidence retains the private
 literal GET/ALL fallback. Live run identity reads use the existing authorized
 metadata list in coalesced snapshots; live events remain payload-free.
 
+## Newest run per automation and run hints
+
+Core's Code migration adds the partial index `runs_entrypoint_latest` on
+`code.runs(code_id, entrypoint, created_at DESC)` for runs that are neither
+skipped nor cancelled. `code.automation.list` reads each automation's newest
+result through it, one index step per automation, whatever the run history.
+Core builds the index after its last startup migration with `CREATE INDEX CONCURRENTLY`,
+in the background and outside any transaction: startup does not wait for it,
+and run writes go on while it builds. One replica builds it at a time; a build
+another replica runs is left alone. An invalid leftover of an interrupted build
+is dropped and built again on the next start. Until the index is valid the list
+answers without it, only slower on a long run history. A long transaction, such
+as a nightly dump, can hold the build back; the log names the
+"newest run per automation" index when it was built or could not be.
+
+The run trigger's `code.run` hint now also carries the run's `entrypoint` and
+`createdAt`. Pages of the same release read both; hints already in the outbox
+without them stay valid. The run trigger is replaced when Core starts.
+
 ## Personal Code chat bindings
 
 Core's additive Code migration adds a nullable chat UUID and binding revision.
@@ -348,3 +375,12 @@ needed. Alarm turns share Code's per-source and per-owner daily reference
 limits; owner counters include both. Existing Code budget settings therefore
 also cap scheduled chat messages. See [Chat alarms](/en/docs/ai/chat-alarms) for
 limits, queue holds, archive behavior and recovery after downtime.
+
+## Managed Code overview fields
+
+The managed Code overview also returns each admitted Code's `waitingVersion`
+(number or null), up to five active page title/link pairs in `pages`, and
+`pageCount`. The whole response fits the 256 KiB transport budget; wide metadata
+can shorten a page, with the remaining Codes available through its cursor.
+The extra fields use the existing candidate statement; they add no SQL or
+owner-provider calls per batch.

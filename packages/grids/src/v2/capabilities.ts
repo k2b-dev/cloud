@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type CapabilityExecutionContext, CloudResourceReaderViewSchema } from "@k2b/cloud/contracts";
+import { type CapabilityExecutionContext, CloudResourceReaderViewSchema, codeOwnerRead } from "@k2b/cloud/contracts";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -7,7 +7,7 @@ import { app } from "../config";
 import type { Row } from "../engine/base";
 import { v2Paths } from "../frontend/v2/paths";
 import { gridsActionReview } from "../integrity-review";
-import { basePermission, listV2BaseManagers } from "./access";
+import { basePermission, listV2BaseManagers, managedV2Bases } from "./access";
 import { openBase } from "./bases";
 import { createRecord, getRecord, nextRecordNumber, type RecordRefusal, recordPage, updateRecord } from "./records";
 
@@ -52,6 +52,22 @@ export const v2CapabilityTypes = {
 } as const;
 
 export const v2CapabilityQueries = {
+  "code.owner.read": {
+    title: "Read managed Code owners",
+    description: "Read current titles of exact Code owners the caller manages, in one bounded batch.",
+    input: codeOwnerRead.input,
+    data: codeOwnerRead.data,
+    code: false as const,
+    openWorld: false,
+    run: async (input: z.infer<typeof codeOwnerRead.input>, context: CapabilityExecutionContext) => {
+      if (!(await app.settings.get("grids.v2_preview"))) return ok({ data: { items: [] } });
+      const ids = input.owners
+        .filter((ref) => ref.type === "grids.v2_base" && V2BaseReadInputSchema.shape.id.safeParse(ref.id).success)
+        .map((ref) => ref.id);
+      const rows = await managedV2Bases(ids, { actor: context.actor, accessSubject: context.accessSubject });
+      return ok({ data: { items: rows.map((row) => ({ ref: { type: "grids.v2_base", id: row.id }, title: row.name.slice(0, 500) })) } });
+    },
+  },
   "v2.base.read": {
     title: "Read Grids v2 base",
     description: "Read one grids.v2_base ref: its name and the caller's permission.",

@@ -8,6 +8,7 @@ import { listExpiredRecords } from "../../../v2/retention-review";
 import { trashBasesScreenPage, trashRecordsPage } from "../../../v2/trash-views";
 import { switcherOf } from "../bases/page";
 import { startBaseCode } from "../code/code-nav";
+import { belowBase } from "../titles";
 import ExpiredScreen from "./ExpiredScreen.island";
 import { REVIEW_PAGE } from "./expired-api";
 import { baseTrashView, recordTrashView } from "./model";
@@ -49,7 +50,7 @@ export const recordsTrashPage = ssr<AuthContext>(async (c) => {
   const timeZone = getDateConfig(c).timeZone ?? "UTC";
   const nav = await code.settle(base.permission === "admin");
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={base.name}>
+    <Layout c={c} fullWidth ui="v2" title={belowBase(base, base.name)}>
       <TrashScreen base={base} bases={bases} table={table} page={initial} after={after} timeZone={timeZone} code={nav} />
     </Layout>
   );
@@ -67,7 +68,7 @@ export const expiredPage = ssr<AuthContext>(async (c) => {
   if (!page.ok && page.error.status !== 503 && page.error.status !== 409) return ssr.error(c, page.error.status);
   const nav = await code.settle(base.data.permission === "admin");
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={base.data.name}>
+    <Layout c={c} fullWidth ui="v2" title={belowBase(base.data, base.data.name)}>
       <ExpiredScreen
         base={base.data}
         bases={bases}

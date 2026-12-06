@@ -103,6 +103,14 @@
   display: grid;
   gap: 4px;
 }
+/* the holds share their line with "Sperre setzen" (mockup v3): they give way first, the button keeps its words */
+.bs-with > .bs-holds {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.bs-with > :last-child:not(:first-child) {
+  flex: none;
+}
 /* a hold and the way to release it, for those who manage the base */
 .bs-hold {
   display: flex;

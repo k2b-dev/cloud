@@ -1,7 +1,7 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Menu, type MenuEntry, type MenuItem, useToast } from "@k2b/ui/v2";
+import { type Action, Button, Menu, type MenuEntry, type MenuItem, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { z } from "zod";
 import { openPanel } from "../../../browser/panel";
@@ -10,11 +10,11 @@ import { openActivationDialog, switchOnReady } from "../CodeActivation";
 import { missingCodeChat } from "../CodeChatBinding";
 import { runItems } from "../CodeLaunch";
 import { createCodeLive } from "../CodeLiveStrip";
-import { CodeVersions } from "../CodeVersions";
 import { followCodeRuns } from "../code-live";
 import type { CodeChatBinding, CodePageData, CodePageHidden, CodePageReady, CodePageTab } from "../data";
 import { type PageText, personal, usePageText, withQuery } from "../page-kit";
 import { createRunAction } from "../run-action";
+import { codeTargetName } from "../targets";
 import { CodeProjectEmpty, type CodeProjectEmptyText } from "./CodeProjectEmpty";
 import { CodeProjectFiles } from "./CodeProjectFiles";
 import { CodeProjectHidden, CodeProjectHiddenBody } from "./CodeProjectHidden";
@@ -23,7 +23,7 @@ import { type CodeProjectAccess, CodeProjectRights } from "./CodeProjectRights";
 import { CodeProjectRoutes, codeRoutes } from "./CodeProjectRoutes";
 import { CodeProjectRuns } from "./CodeProjectRuns";
 import { type CodeProjectMessages, codeProjectMessages } from "./messages";
-import { copyText, Empty } from "./parts";
+import { copyText, dayTime, Empty } from "./parts";
 import { codeRightsMessages } from "./rights-messages";
 
 export type { CodeProjectAccess, CodeProjectAccessRequest } from "./CodeProjectRights";
@@ -290,6 +290,27 @@ const PLATFORM_TAB_IDS: readonly CodePageTab[] = ["overview", "runs", "routes", 
  * An app's tabs as the page accepts them: each `id` a short slug that names no platform tab and no other app tab, each
  * `href` a path on this Cloud (`/…`, never `//host` or a scheme). Anything else is the app's mistake and fails loudly.
  */
+/**
+ * How the host's `Pane` around `CodeProject` stands: its way `back` and whether it is a `detail`. A run opened by its
+ * address (`?tab=runs&run=<id>`) is, on the phone, a page of its own (mockup code-ueberall v4): its way back leads to
+ * the runs with the same filters, and the shell shows it in its bar. Otherwise the pane keeps the host's own way back,
+ * such as "‹ Code".
+ */
+export const codeProjectPane = (data: CodePageData, back: Action, locale: string): { back: Action; detail?: true } => {
+  if (data.tab !== "runs" || data.state.kind !== "ready" || !data.state.runSelected) return { back };
+  return {
+    detail: true,
+    back: {
+      label: codeProjectMessages.resolve([locale]).t.backToRuns,
+      href: withQuery(data.href, {
+        tab: "runs",
+        filter: data.state.runFilter === "failed" ? "failed" : undefined,
+        automation: data.state.runAutomation,
+      }),
+    },
+  };
+};
+
 export const checkedTabs = (tabs: readonly CodeProjectTab[] | undefined): readonly CodeProjectTab[] => {
   const seen = new Set<string>();
   for (const tab of tabs ?? []) {
@@ -330,7 +351,13 @@ function Ready(props: {
     const stop = followCodeRuns(
       state().code.id,
       (event) => {
-        live.feed.run({ id: event.runId, state: event.state, createdAt: event.at });
+        // A run the page did not load is placed by its automation and creation time (older events lack both).
+        live.feed.run({
+          id: event.runId,
+          state: event.state,
+          createdAt: event.createdAt ?? event.at,
+          ...(event.entrypoint ? { entrypoint: event.entrypoint } : {}),
+        });
         // The open run ended: its calls and output are read again with the page.
         if (props.state.run?.run.id === event.runId && ["succeeded", "failed", "cancelled", "skipped"].includes(event.state))
           void refreshCurrentPath();
@@ -343,9 +370,14 @@ function Ready(props: {
   });
   const paused = () => code().state === "paused";
   const pendingApproval = () => state().waiting?.status === "pending";
+  /** A version the viewer can switch on; Rights then offers "Switch on version n" as its own blue primary. */
+  const readyToSwitch = () => Boolean(state().waiting && switchOnReady(state()));
+  // "Review approval" on every tab while a version waits (v4), except beside Rights' own switch: one blue primary.
+  const reviewInHead = () =>
+    editor() && (pendingApproval() || (readyToSwitch() && !(current() === "rights" && props.data.activation.allowed)));
   // The dot on Rights: an approval waits (warn) or a run was refused at a target (bad), as the owner's navigation says.
   const rightsDot = (): "warn" | "bad" | undefined =>
-    pendingApproval() || (state().waiting && switchOnReady(state())) ? "warn" : accessMissing(state()) ? "bad" : undefined;
+    pendingApproval() || readyToSwitch() ? "warn" : accessMissing(state()) ? "bad" : undefined;
   const changePaused = mutation.create({
     mutation: async (pause: boolean, { abortSignal }) => {
       const result = await invokeCapabilityWithDataSchema(
@@ -449,11 +481,13 @@ function Ready(props: {
               <span class="cp-lb">{t().resume}</span>
             </Button>
           </Show>
-          <Show when={editor() && pendingApproval()}>
-            {/* Secondary beside Gustav's plum deed: one primary per page (v4 drew both as primary). */}
-            <Button icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
-              <span class="cp-lb">{v().reviewApproval}</span>
-            </Button>
+          <Show when={reviewInHead()}>
+            {/* The page's blue primary beside Gustav's plum deed, which is a role of its own (v4); blue also in the assistant. */}
+            <span class="k2-ui cp-ai" data-k2b-primary="blue">
+              <Button variant="primary" icon="shield-check" href={withQuery(props.data.href, { tab: "rights" })}>
+                <span class="cp-lb">{v().reviewApproval}</span>
+              </Button>
+            </span>
           </Show>
           <Show when={editor() && props.data.editor}>
             {(panel) => (
@@ -480,14 +514,15 @@ function Ready(props: {
         <Match when={props.data.tab === "routes"}>
           <CodeProjectRoutes state={state()} text={props.text} />
         </Match>
-        <Match when={props.data.tab === "code"}>
-          <CodeProjectFiles data={props.data} state={state()} text={props.text} />
-        </Match>
-        {/* waits for P3: versions move into the switcher of Files; the address keeps opening them. */}
-        <Match when={props.data.tab === "versions"}>
-          <div class="cp-legacy">
-            <CodeVersions data={props.data} state={state()} text={props.text} onActivate={activate} />
-          </div>
+        {/* All versions live in the switcher of Files; the old address `?tab=versions` opens them there. */}
+        <Match when={props.data.tab === "code" || props.data.tab === "versions"}>
+          <CodeProjectFiles
+            data={props.data}
+            state={state()}
+            text={props.text}
+            versions={props.data.tab === "versions"}
+            onActivate={activate}
+          />
         </Match>
         <Match when={props.data.tab === "rights" || props.data.tab === "secrets"}>
           <CodeProjectRights data={props.data} state={state()} text={props.text} access={props.access} onActivate={activate} />
@@ -525,22 +560,20 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
     if (!other) return v().runsAsYou;
     return other.name ? v().runsAsPerson({ name: other.name }) : v().runsAsOwner;
   };
-  // The server's count plus the runs that failed while the page is open (the live list is bounded); newest first.
+  // Core's count plus the runs that failed while the page is open (the live list is bounded); newest first. Cancelled
+  // runs count as failures, as Core counts them.
   const failures = () => {
     const known = props.state.failures;
     if (!known) return null;
+    const failed = (state: string | undefined) => state === "failed" || state === "cancelled";
     const before = new Map((props.state.runs?.items ?? []).map((run) => [run.id, run.state]));
-    const fresh = props.live.runs().filter((run) => run.state === "failed" && before.get(run.id) !== "failed");
+    const fresh = props.live.runs().filter((run) => failed(run.state) && !failed(before.get(run.id)));
     const newest = fresh[0];
     if (!newest) return known;
     return { count: known.count + fresh.length, latest: { id: newest.id, createdAt: newest.createdAt } };
   };
   // "heute 8:00", "gestern 8:00", "02.12. 8:00": as the mockup writes the newest failure.
-  const when = (iso: string) => {
-    const yesterday = props.text.day(new Date(Date.parse(props.data.dates.now) - 86_400_000).toISOString());
-    const day = props.text.today(iso) ? v().chartToday : props.text.day(iso) === yesterday ? v().yesterday : props.text.day(iso);
-    return `${day} ${props.text.time(iso)}`;
-  };
+  const when = (iso: string) => dayTime(iso, props.data.dates, props.text);
   return (
     <dl class="cp-facts">
       <div>
@@ -575,7 +608,7 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
         <dt>{v().factRunsAs}</dt>
         <dd>{runsAs()}</dd>
       </div>
-      {/* waits for C1: Core counts the failures of every Code; until then only a known count shows. */}
+      {/* Without Core's count the fact stays out rather than guess. */}
       <Show when={failures()}>
         {(failures) => (
           <div>
@@ -686,8 +719,27 @@ function Problem(props: { state: CodePageReady; data: CodePageData; text: CodePr
   const r = createMemo(() => codeRightsMessages.resolve([locale()]).t);
   const waiting = () => props.state.proposal ?? props.state.waiting;
   const editor = () => props.state.permission === "editor";
+  // The refused target and when that run started, where the page loaded them; else the general sentence.
+  const refused = () => {
+    const call = props.state.refusal?.kind === "target_refused" ? props.state.refusal.call : null;
+    if (!call?.target) return null;
+    const run = props.state.runs?.items.find((item) => item.id === props.state.refusal?.runId);
+    const at = run?.startedAt ?? run?.createdAt;
+    return {
+      target: codeTargetName(call.target, props.data.owner.title),
+      when: at ? { today: props.text.today(at), day: props.text.day(at), time: props.text.time(at) } : null,
+    };
+  };
   const missing = () => {
-    if (!personal(props.data)) return r().missingAccount({ name: props.text.t().accountName({ name: props.data.owner.title }) });
+    const known = refused();
+    const account = props.text.t().accountName({ name: props.data.owner.title });
+    if (known) {
+      if (!personal(props.data)) return r().missingAccountAt({ name: account, ...known });
+      return props.data.owner.runsAs
+        ? r().missingOtherAt({ name: props.data.owner.runsAs.name ?? null, ...known })
+        : r().missingYouAt(known);
+    }
+    if (!personal(props.data)) return r().missingAccount({ name: account });
     return props.data.owner.runsAs ? r().missingOther : r().missingYou;
   };
   return (

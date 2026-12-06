@@ -942,16 +942,33 @@ test("a personal Code opens at its own address with the shared Code page; a malf
     owner: { codeId: "c_woche1" },
     href: "/app/assistant/code/c_woche1",
     canManageOwner: false,
+    ui: "v2",
   });
   const html = await response.text();
-  // v2: the server draws the Code project view itself (mockup code-projekte v21), no loading surface first.
+  // v2: the server draws the shared Code page itself (mockup code-ueberall v4, host Gustav), no loading surface first.
   expect(html).toMatch(/class="cp" data-tab="overview"/);
   expect(html).toMatch(/<h1[^>]*>Weekly sales report<\/h1>/);
+  // Gustav adds no head of its own: the page's head names the Code once, "Your Code" under it, the platform's tabs.
+  expect(html).toContain('<p class="cp-place">Your Code</p>');
+  expect(html).not.toContain("k2-pane-back-name");
+  expect(html).toMatch(/<nav class="cp-tabs" aria-label="Parts of this Code"/);
+  expect(html).toContain('href="/app/assistant/code/c_woche1?tab=routes"');
   const seed = codeSeed(html);
   expect(seed).toMatchObject({ open: true, detail: { href: "/app/assistant/code/c_woche1", owner: { title: "Weekly sales report" } } });
   // The sidebar marks Code while a Code is open.
   expect(html).toMatch(/href="\/app\/assistant\?code=1"[^>]*aria-current="page"|aria-current="page"[^>]*href="\/app\/assistant\?code=1"/);
   expect((await request("https://cloud.example.test/app/assistant/code/not-a-code")).status).toBe(404);
+  // Without a Code to show the page draws no head: the way back names the Code instead, so the name stays on the page.
+  for (const state of ["error", "no-access"] as const) {
+    page.mockResolvedValue({
+      ...codePageFixture(state, "en"),
+      owner: { kind: "person", ref: null, title: "Weekly sales report", typeTitle: null },
+      href: "/app/assistant/code/c_woche1",
+    });
+    const failed = await (await request("https://cloud.example.test/app/assistant/code/c_woche1")).text();
+    expect(failed).not.toContain("<h1");
+    expect(failed).toMatch(/class="k2-pane-back-name" role="heading" aria-level="2">Weekly sales report</);
+  }
 });
 
 test("the Code list loads today's timeline for each card on the server, for the person's local day", async () => {

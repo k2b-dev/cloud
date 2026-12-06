@@ -309,10 +309,16 @@ export default function MailWorkspaceV2(props: {
           folderId: data.folderId,
           scheduled: data.scheduledMode,
         },
+        // The open mailbox's Code (administrators always, others once Core said they may see it).
+        code: mailCodeEntry({
+          mailboxAdmin: c().canAdmin() && !c().assignedOnly(),
+          attention: data.codeAttention ?? null,
+          active: false,
+        }),
       },
       mailboxes: props.shell.mailboxes,
       preferences: props.shell.preferences,
-      labels: { scheduled: c().sidebarText().scheduled, more: c().sidebarText().more },
+      labels: { scheduled: c().sidebarText().scheduled, more: c().sidebarText().more, automations: text().automations },
       openView,
       openMailbox: props.shell.openMailbox,
       rowMenu,
@@ -346,16 +352,10 @@ export default function MailWorkspaceV2(props: {
       items: navItems(),
     },
   ]);
-  // The open mailbox's Code (administrators always, others once Core said they may see it), then the hidden mailboxes.
+  // The hidden mailboxes.
   const navFoot = createMemo(() =>
     mailV2NavFoot({
       open: { id: c().data.mailbox.id, name: c().data.mailbox.name },
-      code: mailCodeEntry({
-        mailboxAdmin: c().canAdmin() && !c().assignedOnly(),
-        attention: c().data.codeAttention ?? null,
-        active: false,
-      }),
-      codeLabel: text().codeOf({ name: c().data.mailbox.name }),
       mailboxes: props.shell.mailboxes,
       preferences: props.shell.preferences,
       hiddenLabel: (count) => text().hidden({ count }),

@@ -12,10 +12,11 @@ updated: 2026-12-05
 
 Grids v2 stores table retention policies and preservation holds separately
 from a base's SQLite file. Shared services manage these policies and holds;
-HTTP routes expose holds, review of expired drafts and their explicit removal.
-The base settings controls follow separately. Production guards protect
-destructive schema changes, backup restore and cleanup, and removal of
-drafts from trash. Removal of a draft preserves its historical audit images.
+HTTP routes expose table periods, holds, review of expired drafts and their
+explicit removal. The table's Rules tab has a Retention section for its trash
+period. Production guards protect destructive schema changes, backup restore
+and cleanup, permanent deletion of a trashed base, and removal of drafts from
+trash. Removal of a draft preserves its historical audit images.
 
 Policies and table holds use the engine's persistent table-incarnation UUID,
 scoped to their base. Names remain display and route keys. Removing a table
@@ -28,6 +29,45 @@ historical provenance never permits destruction; see
 [Table incarnations](grids-table-incarnations.md).
 
 ## Store one period per table
+
+Open the table's **Rules → Retention** section on a computer. **Trash** sets
+the minimum time deleted drafts stay in trash. **No period** keeps them there
+without an expiry. The selector saves each change; it shows **Saved** only
+after the server confirms it. If saving cannot be confirmed, **Reload period**
+reads the stored setting before another change is allowed. Read grants show
+the setting; changing it requires Manage on the base. On a phone, the page
+directs you back to the table and explains that configuration needs a computer.
+Audit history and finalised records remain preserved; this section sets no
+period for them.
+
+After a definite refusal (400, 403, 404, 409 or a 503 from Grids with code
+`UNAVAILABLE`), the request changed no policy and the selector returns to the
+last confirmed period. Choose **Reload period**
+before trying again. Reload also checks your current access: without Manage,
+the selector stays read-only. An unconfirmed save keeps the attempted choice
+visible until you reload the stored period. Gateway 503 responses, 502/504
+responses and unreadable 503 responses leave the save outcome unknown: the
+policy may already have been saved. Reload before changing it again.
+
+The additive HTTP routes under `/api/grids/v2/bases/:id/retention` are:
+
+| Route | Permission | Result |
+| --- | --- | --- |
+| `GET /tables/:table/policy` | Read | `{ tableId, schemaVersion, policy, editable }`; `policy` is null before the first policy, `editable` reports the caller's current Manage permission |
+| `PUT /tables/:table/policy` | Base Manage | The saved policy, or null when an absent policy is left cleared |
+
+PUT accepts `{ tableId, revision, minimumDays }`. Read the current UUID and
+revision first; use revision `0` before the first policy. Set `minimumDays`
+to an integer from 1 to 36,500, or `null` to clear the period. Invalid input
+returns 400, insufficient permission 403, a missing or invisible base/table
+404, a stale policy revision or replaced table 409, and unavailable storage
+or identity verification 503. Retention routes return 404 for a base in trash.
+The screen offers common periods and preserves any other existing period;
+the API accepts the entire day range.
+The read result is a display snapshot and may become stale; writes recheck
+the current table identity, policy revision and Manage permission. A read
+during a restore or schema change can briefly return 503 or 404; choose
+**Reload period** to read it again.
 
 A table has one minimum period of 1–36,500 days. There is no default. An
 absent policy or `minimumDays: null` means destruction must stay blocked.
@@ -173,7 +213,27 @@ statement using the caller's transaction and base lock. A Hold returns
 Label changes and additions remain available. Table Holds use incarnation
 UUIDs, so a Hold on another table does not block the change.
 
-The runtime also installs `retentionBackupHoldGuard` through `installPurgeGuard`.
+Changing a reference field's target also uses this guard: a retained numeric
+ID would otherwise identify a different record. The change keeps existing
+IDs and empty values, and replaces the foreign key in the same schema
+transaction. If an ID is absent from the new table, the whole change is
+refused with `SCHEMA_REFERENCE` (409); references are never cleared by
+`clearFailing`. Finalised reference values refuse retargeting too. Non-empty
+references in the source table’s trash block retargeting with `SCHEMA_TRASH_SCHEMA`
+(409) until those records are restored or removed. The preview reports their
+count, missing target IDs and duplicates in a new self-reference. Retargeting
+writes no record audit rows or events; history resolves old IDs against the new target.
+
+The runtime also installs `retentionBaseGuard` through `installPurgeGuard`.
+Permanent deletion of a trashed base takes `retentionBasePurgeGuard`: one
+statement reads whether the base has active Holds and any policy, and any active
+Hold refuses. Only when policies exist does it walk the content inventory of the
+base and its backups, reading the policies of each bounded page of incarnations
+by their UUIDs, since policies outlive their tables. Each listed incarnation with
+a policy must have passed its period since the base's deletion stamp, and a
+disabled period refuses. An incomplete or failing inventory refuses with
+`PURGE_GUARD_UNAVAILABLE` (503) before any purge intent. Backup operations take
+`retentionBackupHoldGuard`.
 Holds cover restore and backup cleanup under the same base lock and transaction
 as Hold changes. An active base or table Hold refuses restoring the whole base.
 Cleanup checks the exact bounded removal selection against held incarnation
@@ -184,8 +244,9 @@ selected copy is held. Unrelated copies in that batch wait too; cleanup
 does not skip past a held copy to later candidates. An unbound or unavailable
 guard refuses restore with `PURGE_GUARD_UNAVAILABLE` (503) and preserves backups.
 Hold-free cleanup keeps its existing behavior; retention deadlines for backups
-follow separately. The backup binding does not authorize base purge or
-audit-image erasure; record retention keeps its separate binding.
+follow separately. Selective erasure of audit images is not supported:
+removing a record keeps its images, and only deleting a base permanently
+removes them, with the whole base. Record retention keeps its separate binding.
 
 Destructive schema changes also check backup capacity under that lock before
 creating a copy. The budget permits three full objects (active base, previous

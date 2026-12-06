@@ -13,7 +13,7 @@ const partFields: Field[] = [
   { id: "einheit", name: "Einheit", type: "select", options: ["Stück", "Pack", "Meter"] },
   { id: "preis", name: "Preis", type: "money", currency: "EUR", scale: 2 },
   { id: "lagerort", name: "Lagerort", type: "select", options: ["Regal A", "Regal B", "Regal C", "Keller"] },
-  { id: "bestellstatus", name: "Bestellstatus", type: "select", options: ["Vorrätig", "Bestellt"] },
+  { id: "bestellstatus", name: "Bestellstatus", type: "select", options: ["Vorrätig", "Bestellt"], colors: { Bestellt: "amber" } },
   { id: "lieferung", name: "Lieferung erwartet", type: "date" },
   { id: "lieferant", name: "Lieferant", type: "reference", table: "Lieferanten" },
   { id: "notiz", name: "Notiz", type: "longtext" },

@@ -25,6 +25,16 @@ export const RetentionPolicySchema = z
   .strict();
 export type RetentionPolicy = z.infer<typeof RetentionPolicySchema>;
 
+/** Display snapshot without a row lock; writes verify the current table identity and policy revision under lock. */
+export const TableRetentionSchema = z.object({
+  tableId: z.string().uuid(),
+  schemaVersion: z.number().int().nonnegative(),
+  policy: RetentionPolicySchema.nullable(),
+  /** Current caller has Manage; a display hint, rechecked on every write. */
+  editable: z.boolean(),
+});
+export type TableRetention = z.infer<typeof TableRetentionSchema>;
+
 export const HoldScopeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("base") }).strict(),
   z.object({ type: z.literal("table"), table: RetentionTableSchema, tableId: z.string().uuid() }).strict(),

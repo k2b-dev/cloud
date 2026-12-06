@@ -295,7 +295,9 @@ for (const [width, height, expected] of [
         const status = page.locator('.k2-dialog > [data-slot="foot"] [role="status"]');
         expect(await status.innerText()).toBe("3 Dateien · 1,5 von 25 MB");
         const buttons = await box(page.locator('.k2-dialog > [data-slot="foot"] .k2-bar-end'));
-        expect((await box(status)).x + (await box(status)).width).toBeLessThanOrEqual(buttons.x);
+        // beside the buttons; on the phone's sheet on a line of its own above them
+        if (width >= 768) expect((await box(status)).x + (await box(status)).width).toBeLessThanOrEqual(buttons.x);
+        else expect((await box(status)).y + (await box(status)).height).toBeLessThanOrEqual(buttons.y);
         expect(await problems(page, ".k2-dialog")).toEqual([]);
         // `Seam after`: the preview's width is the column after the grip; the arrows move the grip the way they point
         if (width >= 768) {

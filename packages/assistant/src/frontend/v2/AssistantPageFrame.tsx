@@ -110,6 +110,8 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
                     userId={w.props.userId}
                     timeZone={w.props.timeZone}
                     initial={w.codeRendered() ? w.props.code?.page : undefined}
+                    managed={w.codeRendered() ? w.props.code?.managed : undefined}
+                    stats={w.codeRendered() ? w.props.code?.stats : undefined}
                   />
                 )
               : w.mainView() === "code" && w.props.code?.detail

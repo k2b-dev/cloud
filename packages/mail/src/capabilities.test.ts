@@ -1106,6 +1106,8 @@ describe("mail capabilities", () => {
   });
 
   test("declares the complete daily-work v1 surface", () => {
+    expect(mailCapabilities.code?.ownerRead).toBe("code.owner.read");
+    expect(mailCapabilities.queries["code.owner.read"].code).toBe(false);
     expect(Object.keys(mailCapabilities.types).sort()).toEqual([
       "attachment",
       "comment",
@@ -1125,6 +1127,7 @@ describe("mail capabilities", () => {
       "attachment.files.list",
       "attachment.read",
       "attachment.text.read",
+      "code.owner.read",
       "comment.read",
       "conversation.activity.list",
       "conversation.by_sender",

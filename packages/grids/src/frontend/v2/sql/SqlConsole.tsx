@@ -20,7 +20,8 @@ export type SqlConsoleProps = {
 
 /**
  * A base's SQL console: the base's frame with the console's drawing in its Canvas (`SqlConsole.port.tsx`). On the
- * phone the bar's one "…" opens the tables, the saved queries, the runs and the assistant.
+ * phone the bar's one "…" opens the tables, the saved queries and the runs; the assistant waits in the menu beside
+ * "Ausführen", as on a desktop.
  */
 export default function SqlConsole(props: SqlConsoleProps) {
   const locale = useLocale();
@@ -34,7 +35,6 @@ export default function SqlConsole(props: SqlConsoleProps) {
     { label: t().tables, icon: "table", onClick: () => setPhoneSide("tables") },
     { label: t().saved, icon: "star", onClick: () => setPhoneSide("saved") },
     { label: t().history, icon: "history", onClick: () => setPhoneSide("history") },
-    ...(props.data.assistant ? [{ label: t().askWith({ name: props.data.assistant.label }), icon: "sparkles", onClick: ask }] : []),
   ];
   return (
     <GridsV2Frame

@@ -1,7 +1,9 @@
 import { mutation, query as queries } from "@k2b/stdlib/solid";
 import { Bar, Button, Canvas, Dialog, FilterBar, ListOrder, Menu, Notice, Pane, Tabs, useLocale, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, untrack } from "solid-js";
+import { isServer } from "solid-js/web";
 import type { Row } from "../../../engine/base";
+import { cursorOf, PAGE_MAX, type PageCursor } from "../../../engine/page";
 import type { V2RecordPage } from "../../../v2/records";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import type { Base } from "../model";
@@ -36,8 +38,31 @@ export type TableScreenProps = {
   views?: { tabs: ViewSummary[]; open: string; query: string; calendar: boolean };
 };
 
-/** A page of records with the offset it starts at, so the next page knows where to begin. */
-type LoadedPage = V2RecordPage & { offset: number };
+/**
+ * A page of records with where the next one begins (`next`, the keyset cursor after its last row) while records follow
+ * it, as the page itself says (`more`). `index` is its place among the pages and `limit` how many records it asked
+ * for (the default page without one), so reading the pages again asks as many. `shown` names the list state it
+ * answers, so the table keeps its place under it.
+ */
+type LoadedPage = V2RecordPage & { next: PageCursor | null; shown: string; index: number; limit?: number };
+type PageStep = { after: PageCursor; index: number };
+/**
+ * How many rows the table had loaded, kept in the history entry with the place it names (`restoreKey`): a reload or
+ * Back reads them again in one request after the server's first page, and the body comes back to its offset then.
+ */
+type Held = { key: string; rows: number };
+const HELD = "gridsTable";
+const heldOf = (): Held | undefined => {
+  const held: unknown = (history.state as Record<string, unknown> | null)?.[HELD];
+  return typeof held === "object" &&
+    held !== null &&
+    "key" in held &&
+    "rows" in held &&
+    typeof held.key === "string" &&
+    Number.isSafeInteger(held.rows)
+    ? { key: held.key, rows: held.rows as number }
+    : undefined;
+};
 
 /**
  * A table's view as a table, ported from cloud-dev/grids-v2-neu v19 (part 1): the view as a tab with its count, the
@@ -55,21 +80,74 @@ export default function TableScreen(props: TableScreenProps) {
   const listQuery = createMemo(() => tableQuery(props.base.id, props.table, locale(), props.page.titles, { search: false }));
   const [state, setState] = createSignal(props.state);
   const [selected, setSelected] = createSignal<ReadonlySet<number>>(new Set());
-  const records = queries.createInfinite<TableListState, LoadedPage, number>({
+  const shownOf = (source: TableListState) => listQuery().serialize(source).toString();
+  /** The place of the table's rows under a list state: its base, its table and the state, so no other list shares it. */
+  const placeOf = (shown: string) => `grids-table:${props.base.id}:${props.table.id}:${shown}`;
+  /** A page as loaded: the next page begins after its last row, while records follow it. */
+  const loaded = (source: TableListState, page: V2RecordPage, index: number, limit?: number): LoadedPage => {
+    const last = page.rows.at(-1);
+    const next = last && page.more ? cursorOf(pageQueryOf(props.table, source), last) : null;
+    return { ...page, next, shown: shownOf(source), index, ...(limit === undefined ? {} : { limit }) };
+  };
+  /** The rows a reload or Back reads again, while it does: the body waits with its offset until they stand. */
+  const [wanted, setWanted] = createSignal<number>();
+  const records = queries.createInfinite<TableListState, LoadedPage, PageStep>({
     source: state,
-    // next pages by offset until the keyset cursor (`after`) of lane GR-VIEWS is on main in engine/page.ts
-    loadPage: async (source, { cursor, abortSignal }): Promise<LoadedPage> => {
-      const offset = cursor ?? 0;
-      const page = await recordsApi.page(props.base.id, props.table.id, pageQueryOf(props.table, source, offset), abortSignal);
-      return { ...page, offset };
+    // the next page after the last row of the one before (keyset): records written in between move nothing
+    loadPage: async (source, { cursor, abortSignal, cause }): Promise<LoadedPage> => {
+      const index = cursor?.index ?? 0;
+      // a next page reads the default page, or at once the rows a reload or Back reads again; a page read again (a
+      // refresh, a live change) asks as many as it did
+      const limit =
+        cause.type === "load-more"
+          ? untrack(() => (wanted() === undefined ? undefined : Math.min(PAGE_MAX, wanted()! - rows().length)))
+          : cause.type === "source"
+            ? undefined
+            : untrack(pages)[index]?.limit;
+      const query = { ...pageQueryOf(props.table, source), ...(cursor ? { after: cursor.after } : {}), ...(limit ? { limit } : {}) };
+      return loaded(source, await recordsApi.page(props.base.id, props.table.id, query, abortSignal), index, limit);
     },
-    getNextCursor: (page) => (page.offset + page.rows.length < page.matching ? page.offset + page.rows.length : null),
-    initial: { source: props.state, pages: [{ ...props.page, offset: 0 }] },
-    isSameSource: (left, right) => listQuery().serialize(left).toString() === listQuery().serialize(right).toString(),
+    getNextCursor: (page) => (page.next ? { after: page.next, index: page.index + 1 } : null),
+    initial: { source: props.state, pages: [loaded(props.state, props.page, 0)] },
+    isSameSource: (left, right) => shownOf(left) === shownOf(right),
   });
   const pages = () => records.pages();
-  const first = () => pages()[0] ?? { ...props.page, offset: 0 };
-  const rows = () => pages().flatMap((page) => page.rows);
+  const first = () => pages()[0] ?? loaded(props.state, props.page, 0);
+  // a record that moved between two pages (its order changed) shows once, where it was first read
+  const rows = createMemo(() => {
+    const seen = new Set<unknown>();
+    return pages().flatMap((page) => page.rows.filter((row) => !seen.has(row.id) && seen.add(row.id)));
+  });
+  const restoreKey = () => placeOf(first().shown);
+  /** After a reload or Back: the rows the history entry of `shown` held, when more than its first page. */
+  const readBack = (shown: string) => {
+    const held = heldOf();
+    if (held && held.key === placeOf(shown) && held.rows > 0) setWanted(held.rows);
+  };
+  if (!isServer) readBack(first().shown);
+  // once the list state's first page stands: the rows it held, after it, in requests of at most `PAGE_MAX` one after
+  // the other (one for up to that many), until they stand or none follow; then the body comes back. A failed request
+  // or one that brought nothing ends it: the table shows what it has, with its "N weitere".
+  createEffect(() => {
+    const target = wanted();
+    if (target === undefined || records.loading() || records.loadingMore() || first().shown !== shownOf(state())) return;
+    untrack(() => {
+      if (records.error() || rows().length >= target || !pages().at(-1)?.next) return setWanted(undefined);
+      const before = rows().length;
+      void records.loadMore().then(() => {
+        if (untrack(rows).length === before) setWanted(undefined);
+      });
+    });
+  });
+  // the history entry keeps how many rows the list holds now, beside the place the body keeps under the same key
+  createEffect(() => {
+    const held: Held = { key: restoreKey(), rows: rows().length };
+    if (isServer || wanted() !== undefined) return;
+    untrack(() => {
+      const now = heldOf();
+      if (now?.key !== held.key || now.rows !== held.rows) history.replaceState({ ...(history.state ?? {}), [HELD]: held }, "");
+    });
+  });
   const words = (): ValueWords => ({
     locale: locale(),
     yes: t().yes,
@@ -114,12 +192,20 @@ export default function TableScreen(props: TableScreenProps) {
       held.set("stand", "eigen");
       history.replaceState(history.state, "", `${tablePath}?${held.toString()}`);
     }
-    const back = () => apply({ ...listQuery().parse(new URLSearchParams(location.search)).state, ...(open ? { view: open } : {}) });
+    const back = () => {
+      const next = { ...listQuery().parse(new URLSearchParams(location.search)).state, ...(open ? { view: open } : {}) };
+      readBack(shownOf(next));
+      apply(next);
+    };
     window.addEventListener("popstate", back);
     onCleanup(() => window.removeEventListener("popstate", back));
   });
 
-  const more = () => first().matching - rows().length;
+  // what still matches after the loaded rows, by the latest page, while records follow it
+  const more = () => {
+    const last = pages().at(-1);
+    return last?.next ? Math.max(1, last.matching - rows().length) : 0;
+  };
   const select = (id: number, on: boolean) =>
     setSelected((current) => {
       const next = new Set(current);
@@ -159,7 +245,7 @@ export default function TableScreen(props: TableScreenProps) {
     >
       <Pane
         label={props.table.name}
-        scrollKey={`grids-table-${props.table.id}`}
+        scrollKey={`grids-table-${props.base.id}-${props.table.id}`}
         // the views and the filters are one head block of the pane: one line under it, none between them
         head={
           <Bar
@@ -216,21 +302,14 @@ export default function TableScreen(props: TableScreenProps) {
                   <span class="gv-tool">
                     <span class="gv-count">
                       <Show
-                        when={selected().size > 0}
+                        when={filtered()}
                         fallback={
-                          <Show
-                            when={filtered()}
-                            fallback={
-                              <>
-                                <b>{number(first().total)}</b> {props.table.name}
-                              </>
-                            }
-                          >
-                            <b>{number(first().matching)}</b> {t().ofTotal({ total: number(first().total) })}
-                          </Show>
+                          <>
+                            <b>{number(first().total)}</b> {props.table.name}
+                          </>
                         }
                       >
-                        <b>{number(selected().size)}</b> {t().selectedWord}
+                        <b>{number(first().matching)}</b> {t().ofTotal({ total: number(first().total) })}
                       </Show>
                     </span>
                     <span class="gv-tsep" aria-hidden="true" />
@@ -301,7 +380,8 @@ export default function TableScreen(props: TableScreenProps) {
             </Canvas>
           }
         >
-          <Canvas label={props.table.name}>
+          {/* sticky: the column heads hold on the pane's scroll, as the mockup keeps them */}
+          <Canvas label={props.table.name} sticky>
             {/* while other filters load, the rows of the last ones stay in place, quiet (no layout shift) */}
             <div class="gv-view" aria-busy={records.loading() ? "true" : undefined}>
               <RecordsTable
@@ -309,6 +389,8 @@ export default function TableScreen(props: TableScreenProps) {
                 table={props.table}
                 words={words()}
                 rows={rows()}
+                restoreKey={restoreKey()}
+                loading={wanted() !== undefined}
                 sample={first().rows}
                 groups={first().groups}
                 reversals={Object.assign({}, ...pages().map((page) => page.reversals))}

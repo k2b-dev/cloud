@@ -16,7 +16,6 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 const { default: CodeProject, checkedTabs } = await import("./CodeProject");
 const { codeInitCommand } = await import("./CodeProjectEmpty");
-const { recentFailures } = await import("../load");
 const { LocaleProvider } = await import("@k2b/ui");
 
 type Props = Parameters<typeof CodeProject>[0];
@@ -86,17 +85,14 @@ describe("CodeProject head", () => {
     expect(html({ data: ready({}, { tab: "secrets" }) })).toContain('data-tab="rights"');
   });
 
-  test("Files names Versions, which opens ?tab=versions, also without a file to show or with a failure", () => {
-    const link = '<a class="cp-tact" href="/app/mail/Mb4kd2/code?tab=versions">';
-    const code = codePageFixture("code");
-    expect(html({ data: code })).toContain('href="/app/mail/Mb4kd2/code?tab=versions"');
-    expect(words(html({ data: code }))).toContain("Versionen");
-    expect(html({ data: code })).toContain(link);
-    // Without a source view and when it failed, the empty state offers the same way.
+  test("Files leads to all versions through its switcher, and without a file to show or with a failure from the message", () => {
+    // The switcher holds the way (its entries open in the browser, see the behavior test); the bar has no second link.
+    const code = html({ data: codePageFixture("code") });
+    expect(code).not.toContain('class="cp-tact"');
     for (const sourceTab of [{ state: "none" as const }, { state: "error" as const }]) {
       const markup = html({ data: ready({ sourceTab }, { tab: "code" }) });
       expect(markup).toContain('href="/app/mail/Mb4kd2/code?tab=versions"');
-      expect(words(markup)).toContain("Versionen");
+      expect(words(markup)).toContain("Alle Versionen");
     }
   });
 
@@ -312,34 +308,162 @@ describe("a resource's Code the person may not see (mockup v4 noAccessPage)", ()
   });
 });
 
-describe("recentFailures (waits for C1)", () => {
-  const now = new Date("2026-12-05T10:00:00.000Z");
-  const run = (id: string, state: string, daysAgo: number) => ({
-    id,
-    state,
-    createdAt: new Date(now.getTime() - daysAgo * 86_400_000).toISOString(),
+describe("route table", () => {
+  // Any mention, also the routes tab icon button's `title`; the overview must have none.
+  const mentions = (markup: string) => (markup.match(/URL kopieren/g) ?? []).length;
+  // One per copy button: the routes tab's icon button names it in `aria-label` (its `title` repeats it).
+  const copies = (markup: string) => (markup.match(/aria-label="URL kopieren"/g) ?? []).length;
+  // The approved overview (mockup code-ueberall v4) lists only the pages people open, each with Open through Core's page
+  // link; every route, and Copy URL with it, is on the routes tab.
+  test("the overview lists only the pages and copies nothing; Copy URL is on the routes tab for each public route", () => {
+    const state = ready().state as CodePageReady;
+    const routes = (state.automations ?? []).filter((item) => item.kind === "route" && item.route && !item.isNew);
+    const pages = routes.filter((item) => item.pageLink);
+    const others = routes.filter((item) => !item.pageLink);
+    const open = routes.filter((item) => item.route!.public);
+    expect(pages.length).toBeGreaterThan(0);
+    expect(others.length).toBeGreaterThan(0);
+    expect(open.length).toBeGreaterThan(0);
+    expect(open.length).toBeLessThan(routes.length);
+    expect(state.routeLinks?.items.length).toBe(routes.length);
+
+    const overview = html({ data: ready({}, { tab: "overview" }) });
+    expect(mentions(overview)).toBe(0);
+    for (const page of pages) expect(words(overview)).toContain(page.route!.path);
+    for (const route of others) expect(words(overview)).not.toContain(route.route!.path);
+
+    // Members' pages open and downloads download; only routes anyone may call are copied.
+    expect(copies(html({ data: ready({}, { tab: "routes" }) }))).toBe(open.length);
+    // Without projected URLs the routes still stand, with no copy and no route URL.
+    const none = html({ data: ready({ routeLinks: null }, { tab: "routes" }) });
+    expect(copies(none)).toBe(0);
+    for (const route of routes) expect(words(none.replaceAll("<wbr>", ""))).toContain(route.route!.path);
   });
-  test("counts failed runs of seven days when the loaded runs reach back past them", () => {
-    const runs = [run("a", "failed", 0.1), run("b", "succeeded", 1), run("c", "failed", 3), run("d", "failed", 8)];
-    expect(recentFailures(runs, false, now)).toEqual({ count: 2, latest: { id: "a", createdAt: runs[0]!.createdAt } });
-    expect(recentFailures(runs, true, now)).toEqual({ count: 2, latest: { id: "a", createdAt: runs[0]!.createdAt } });
-    expect(recentFailures([run("b", "succeeded", 1)], false, now)).toEqual({ count: 0, latest: null });
+});
+
+/** The markup of one overview section, from its head to the next section. */
+const section = (markup: string, head: string) => {
+  const start = markup.indexOf(`<h2>${head}`);
+  if (start < 0) throw new Error(`Missing section ${head}`);
+  const end = markup.indexOf('<section class="cp-sec"', start);
+  return markup.slice(start, end < 0 ? undefined : end);
+};
+
+describe("CodeProject overview (code-ueberall v4)", () => {
+  const data = ready();
+  if (data.state.kind !== "ready") throw new Error("Expected a ready fixture");
+  const state = data.state;
+  const markup = html({ data });
+
+  test("the description says who wrote it and leads to all files", () => {
+    const head = section(markup, "Beschreibung");
+    // Core's read model writes the description; the page names that source, never a README it did not read.
+    expect(words(head)).toContain(state.words!.current!.description.modelLabel);
+    expect(words(head)).toContain("Alle Dateien ›");
+    expect(head).toContain('href="/app/mail/Mb4kd2/code?tab=code"');
+    expect(markup).not.toContain("README");
   });
-  test("a run exactly seven days old still counts, one millisecond older no longer", () => {
-    const at = (ms: number, id: string) => ({
-      id,
-      state: "failed",
-      createdAt: new Date(now.getTime() - 7 * 86_400_000 - ms).toISOString(),
-    });
-    expect(recentFailures([at(0, "edge")], false, now)).toEqual({ count: 1, latest: { id: "edge", createdAt: at(0, "edge").createdAt } });
-    expect(recentFailures([at(1, "past")], false, now)).toEqual({ count: 0, latest: null });
-    // More runs behind one exactly at the edge may still fall inside the window: unknown.
-    expect(recentFailures([at(0, "edge")], true, now)).toBeNull();
-    expect(recentFailures([at(1, "past")], true, now)).toEqual({ count: 0, latest: null });
+
+  test("Seiten lists the pages with path and access; every route stays on the Routes tab", () => {
+    const pages = section(markup, "Seiten");
+    expect(words(pages)).toContain("Seiten 1 Alle 2 Routen ›");
+    expect(pages).toContain('href="/app/mail/Mb4kd2/code?tab=routes"');
+    expect(words(pages)).toContain("Seite Pfad Zugriff");
+    expect(words(pages)).toContain("Rückruf bestätigen /rueckruf alle Angemeldeten, ohne Gäste Öffnen");
+    expect(pages).toContain('href="/code/c_3mfa/rueckruf"');
+    // The contact form's POST route is no page: it stands only on the Routes tab.
+    expect(pages).not.toContain("/kontakt");
+    // Without a page the section steps aside.
+    expect(html({ data: ready({ automations: state.automations!.filter((item) => !item.pageLink) }) })).not.toContain("<h2>Seiten");
   });
-  test("is unknown when more runs exist inside the window or the runs could not be read", () => {
-    expect(recentFailures([run("a", "failed", 0.1), run("b", "succeeded", 2)], true, now)).toBeNull();
-    expect(recentFailures(null, false, now)).toBeNull();
+
+  test("Automationen shows each automation's trigger, last run and next run", () => {
+    const automations = section(markup, "Automationen");
+    expect(words(automations)).toContain("Automationen 2");
+    expect(words(automations)).toContain("Automation Auslöser Letzter Lauf Nächster Lauf");
+    // NOW is 14.11. 13:49 in Berlin; the newest run started four minutes before.
+    // The dot's colour says how the run ended; a hidden word says it to screen readers too.
+    expect(words(automations)).toContain("Trägt neue Lieferavise ein alle 15 Minuten Erfolgreich, heute 13:45");
+    expect(automations).toMatch(/<span class="cp-state" data-tone="ok"><span[^>]*>Erfolgreich, <\/span>heute 13:45<\/span>/);
+    expect(words(automations)).toContain("Schickt die Wochenübersicht in den Space Logistik montags um 07:00 noch keiner");
+    const paused = section(html({ data: codePageFixture("paused") }), "Automationen");
+    expect(words(paused)).toContain("pausiert");
+  });
+
+  test("a fresh failed last run says why under its automation, from Core's answer, an older one does not", () => {
+    const failed = state.runs!.items.find((run) => run.state === "failed")!;
+    const first = state.automations![0]!;
+    // Newer than every loaded run of that automation, as Core's answer is at load (the loaded runs also seed the live list).
+    const latest = {
+      id: failed.id,
+      state: "failed" as const,
+      createdAt: "2026-11-14T12:48:00.000Z",
+      endedAt: null,
+      reason: "Limit erreicht",
+    };
+    // The page read no words for this run (it only reads the newest finished one); Core's sentence still stands.
+    const unread = { ...state.words!, runs: {} };
+    const fresh = section(html({ data: ready({ automations: [{ ...first, latestRun: latest }], words: unread }) }), "Automationen");
+    expect(fresh).toContain("<tr data-two");
+    expect(words(fresh)).toContain("Limit erreicht");
+    expect(words(fresh)).toContain("Fehlgeschlagen, heute");
+    const old = { ...latest, createdAt: "2026-11-10T07:00:00.000Z" };
+    const stale = section(html({ data: ready({ automations: [{ ...first, latestRun: old }] }) }), "Automationen");
+    expect(stale).not.toContain("data-two");
+    // Without Core's answer the row says so instead of "none yet".
+    const unknown = section(html({ data: ready({ automations: [{ ...first, latestRun: "unavailable" }] }) }), "Automationen");
+    expect(words(unknown)).toContain("nicht verfügbar");
+    expect(words(unknown)).not.toContain("noch keiner");
+  });
+
+  test("Letzte Läufe: five runs, each with day and time, name, trigger and duration in its own column", () => {
+    const recent = section(markup, "Letzte Läufe");
+    expect(words(recent)).toContain("Letzte Läufe Alle Läufe ›");
+    expect(words(recent)).not.toContain("die letzten");
+    const rows = [...recent.matchAll(/<a class="cp-orr" href="([^"]*)"/g)];
+    expect(rows.length).toBe(5);
+    expect(rows[0]![1]).toBe(`/app/mail/Mb4kd2/code?tab=runs&amp;run=${state.runs!.items[0]!.id}`);
+    // Time and name are separate cells, so they can never run into each other ("07:00Zeitplan").
+    expect(recent).toContain(
+      '<span class="cp-ot">heute 13:45</span><span class="cp-on">Trägt neue Lieferavise ein</span><span class="cp-og">Zeitplan</span><span class="cp-od">2,0 s</span>',
+    );
+  });
+
+  test("a failed run in the last runs says why on its own line", () => {
+    const failed = state.runs!.items.find((run) => run.state === "failed")!;
+    const recent = section(html({ data: ready({ runs: { ...state.runs!, items: [failed] } }) }), "Letzte Läufe");
+    expect(recent).toContain(`<span class="cp-ow">${state.words!.runs[failed.id]!.reason}</span>`);
+  });
+
+  test("the side column says what it runs as, its quota and how to edit it locally", () => {
+    const side = markup.slice(markup.indexOf('<aside class="cp-ctx"'));
+    expect(words(side)).toContain(
+      "Läuft als Rechte › Der Code läuft als eigenes Dienstkonto „Code von info@moebel-beispiel.de“. Es darf nur, was man mit ihm teilt.",
+    );
+    expect(side).toContain('href="/app/mail/Mb4kd2/code?tab=rights"');
+    expect(words(side)).toContain(`Kennung ${state.code.serviceAccountHandle}`);
+    expect(words(side)).toContain("Kontingent Datenbank");
+    expect(words(side)).toContain(`Lokal bearbeiten cld code pull ${state.code.id}`);
+    // Readers see no way to Rights and no pull.
+    const reader = html({ data: ready({ permission: "reader" }) });
+    expect(reader).not.toContain("?tab=rights");
+    expect(reader).not.toContain("Lokal bearbeiten");
+  });
+});
+
+describe("Files: all versions in the switcher", () => {
+  test("?tab=versions opens all versions under the files' bar, with the way back to the running version's files", () => {
+    const markup = html({ data: ready({}, { tab: "versions" }) });
+    expect(markup).toContain('class="cp-fileview cp-versions"');
+    expect(words(markup.slice(markup.indexOf('class="cp-fbar"')))).toContain("Alle Versionen");
+    // The versions themselves: the same view as before, with approval and switching on.
+    expect(markup).toContain("cloud-code__md");
+  });
+
+  test("a reader who follows an old versions link gets the versions without the files' switcher", () => {
+    const markup = html({ data: ready({ permission: "reader" }, { tab: "versions" }) });
+    expect(markup).toContain("cloud-code__md");
+    expect(markup).not.toContain('class="cp-fbar"');
   });
 });
 

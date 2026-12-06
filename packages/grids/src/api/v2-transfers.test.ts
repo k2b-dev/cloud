@@ -43,6 +43,17 @@ test("OpenAPI describes binary upload bodies, check details, stable errors and a
   expect(responses).toHaveProperty("401");
   expect(responses).toHaveProperty("403");
   const contract = JSON.stringify(responses);
-  for (const value of ["records", "done", "total", "sum-mismatch", "record", "field", "list", "sum_mismatch", "upload_incomplete"])
+  for (const value of [
+    "tables",
+    "records",
+    "done",
+    "total",
+    "sum-mismatch",
+    "record",
+    "field",
+    "list",
+    "sum_mismatch",
+    "upload_incomplete",
+  ])
     expect(contract).toContain(`"${value}"`);
 });

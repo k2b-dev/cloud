@@ -12,11 +12,13 @@ Bases as SQLite files in rsql. Plan: `cloud-dev/grids-sqlite` (slice 1). No rout
 | `page.ts` | `tablePage`: a page of a table, filtered, ordered, grouped and summed in one statement; `cursorOf` continues it |
 | `store.ts` | The seam: one base = atomic transactions plus export, import, duplicate |
 | `table-lifetimes.ts` | Stable table incarnation UUIDs and indexed historical attribution |
+| `audit-images.ts` | Bounded metadata inventory and successor evidence for retained audit images |
 | `memory-store.ts`, `rsql-store.ts` | SQLite in process (tests), rsql through `@k2b/rsql` |
 
 Rules that hold here:
 
 - Every write is one transaction that sets the actor first; stamps come from SQL, never from parameters.
+- Changing a reference target swaps that column's foreign key in the schema transaction, retaining IDs and nulls. An ID absent from the new table refuses the entire change; `clearFailing` never clears references. Incoming foreign keys keep working because the table itself is not replaced. Retargeting changes the meaning of a link, so it takes a backup, refuses finalised values and uses the schema Hold guard.
 - Trusted Grids modules write view/display metadata with `writeOwn(actor, operations)` after the service's permission check. `OwnOperation` in `own.ts` accepts typed view create/update/delete and display set/delete values, without SQL or arbitrary metadata keys. Unknown tables return `GridsDbError` with code `not_found` before writing. It uses the actor, schema and retired-generation fences in one transaction, returns the operations' results, and adds no record audit entry. Removing a table also removes its views and exact `display:<table>` key.
 - Rules are condition trees. Checks may reference only fields stored in the record; `refsum` and read-time formulas are refused with `schema` and the field identifier before preview or apply. Stored formulas and list sums remain valid. Grids writes every CHECK and trigger itself; a base never carries SQL from outside.
 - Import opens the file read-only with `trusted_schema=OFF`, reads only real tables, and rebuilds DDL and triggers from the parsed schema.

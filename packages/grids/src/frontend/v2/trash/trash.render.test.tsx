@@ -33,8 +33,28 @@ describe("Grids trash initial HTML", () => {
     expect(html).toContain("Anna Roth");
     expect(html).toContain("Gelöscht am");
     expect(html).toContain("Wiederherstellen");
+    expect(html).toContain("12 Entwürfe");
     expect(html).not.toContain('data-k2-part="Loading"');
     expect(html).not.toContain("k2-skeleton");
+  });
+  test("capped totals use localized wording rather than claiming an exact count", () => {
+    for (const [locale, count] of [
+      ["de", "Mehr als 1.000 Entwürfe"],
+      ["en", "More than 1,000 drafts"],
+    ]) {
+      const html = render(
+        () =>
+          createComponent(TrashScreen, {
+            base: WERKSTATT_BASE,
+            bases: SWITCHER,
+            table: TRASH_TABLE,
+            page: { ...trashFixture(), total: 1000, totalCapped: true },
+            timeZone: FIXTURE_TIME_ZONE,
+          }),
+        locale,
+      );
+      expect(html).toContain(count!);
+    }
   });
   test("renders read-only and empty snapshots on the server and uses the request locale", () => {
     const html = render(() =>

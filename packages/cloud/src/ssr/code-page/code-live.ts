@@ -19,7 +19,13 @@ const messages = i18n.define({
 /** Subscribe before loading the initial run snapshot. Return the disposer to the island's cleanup. */
 export function followCodeRuns(
   codeId: string,
-  onRun: (event: { runId: string; state: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "skipped"; at: string }) => void,
+  onRun: (event: {
+    runId: string;
+    state: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "skipped";
+    at: string;
+    entrypoint?: string;
+    createdAt?: string;
+  }) => void,
   onResync?: () => void | Promise<void>,
   /** The live position the page's snapshot belongs to; without it the page refreshes once after admission. */
   cursor: string | null = null,
@@ -45,7 +51,13 @@ export function followCodeRuns(
       apply: async (events) => {
         for (const { data } of events) {
           if (stopped) return;
-          onRun({ runId: data.runId, state: data.state, at: data.at });
+          onRun({
+            runId: data.runId,
+            state: data.state,
+            at: data.at,
+            ...(data.entrypoint ? { entrypoint: data.entrypoint } : {}),
+            ...(data.createdAt ? { createdAt: data.createdAt } : {}),
+          });
         }
       },
       resync: refresh,

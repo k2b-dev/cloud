@@ -45,9 +45,11 @@ type ButtonBase = {
   failed?: string | false | ((error: Error) => string);
   /**
    * The weight of the action: `primary` filled blue (one per page), `secondary` framed (default), `ghost` without a
-   * frame, `text` a quiet text button in a head or at the end of a row. The height comes from the place.
+   * frame, `text` a quiet text button in a head or at the end of a row, `ai` filled plum for a deed the assistant
+   * does with the person ("Mit Gustav klären"), which is not the page's one primary action and may stand beside it.
+   * The height comes from the place.
    */
-  variant?: "primary" | "secondary" | "ghost" | "text";
+  variant?: "primary" | "secondary" | "ghost" | "text" | "ai";
   /** A Tabler icon name before the label. */
   icon?: string;
   /**

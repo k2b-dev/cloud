@@ -2940,6 +2940,8 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
                     call: null,
                     result: pageResult,
                     state: "failed",
+                    // Core's call contract (`CodeCallSchema`) always carries when the call began.
+                    startedAt: now.toISOString(),
                     ...(pageKind ? { refusalKind: pageKind } : {}),
                   },
                 ],

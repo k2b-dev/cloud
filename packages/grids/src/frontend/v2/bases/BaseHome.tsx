@@ -4,8 +4,10 @@ import { createSignal } from "solid-js";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import type { BaseCode } from "../model";
 import { GRIDS_V2_BASE, v2Paths } from "../paths";
+import type { ImportAsked } from "../transfer/ImportFlow";
 import { type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHomeDrawing from "./BaseHome.port";
+import type { NewBaseAsked } from "./CreateBaseDialog";
 import CreateTableDialog from "./CreateTableDialog";
 import { frameBase } from "./frame-base";
 import { basesMessages } from "./messages";
@@ -23,6 +25,10 @@ export type BaseHomeProps = {
   assistant?: { provider: string; label: string };
   /** The address asks for a new table (`?new=table`, the sidebar's "Neu"): the dialog opens with the page. */
   create?: boolean;
+  /** The address asks for a new base (`?new=base`, the switcher's "Neue Base"): its dialog opens with the page. */
+  newBase?: NewBaseAsked;
+  /** The address names an import (`?import=<id>`, from "Aus einer Datei"): its dialog opens with the page. */
+  importing?: ImportAsked;
   liveCursor?: string;
   since?: string;
   /** The base's Code for the sidebar (`startBaseCode`); absent when the person does not see it. */
@@ -39,6 +45,14 @@ export default function BaseHome(props: BaseHomeProps) {
   const t = () => basesMessages.resolve([locale()]).t;
   const [creating, setCreating] = createSignal(props.create === true && base().permission === "admin");
   const manages = () => base().permission === "admin";
+  // the address asks for the dialog only while it is open: closed, a reload no longer opens it
+  const keepCreating = (open: boolean) => {
+    setCreating(open);
+    const url = new URL(location.href);
+    if (open || url.searchParams.get("new") !== "table") return;
+    url.searchParams.delete("new");
+    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  };
 
   const ask = () => {
     if (props.assistant) openPanel(props.assistant.provider);
@@ -92,6 +106,8 @@ export default function BaseHome(props: BaseHomeProps) {
     <GridsV2Frame
       base={frameBase(base(), t().tables, props.code)}
       bases={props.bases}
+      newBase={props.newBase}
+      importing={props.importing}
       live={
         props.liveCursor === undefined
           ? undefined
@@ -122,7 +138,7 @@ export default function BaseHome(props: BaseHomeProps) {
           />
         </Canvas>
       </Pane>
-      <CreateTableDialog base={base()} open={creating()} onOpenChange={setCreating} />
+      <CreateTableDialog base={base()} open={creating()} onOpenChange={keepCreating} />
     </GridsV2Frame>
   );
 }

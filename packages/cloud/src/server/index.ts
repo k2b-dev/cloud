@@ -12,6 +12,7 @@ export { appAssetPath } from "./app-assets";
 export type { AppContext } from "./app-context";
 export { appKey } from "./app-key";
 export { clientIp, clientIpBucket } from "./client-ip";
+export { CodeOverviewError, codeOverview } from "./code-overview";
 export { type CodeOwnerAccountContext, readCodeOwnerAccount } from "./code-owner-account";
 export { DBIP_ATTRIBUTION, type IpCountryResult, ipCountry } from "./ip-country";
 export { DEFAULT_LOCALE, getLocale, LOCALE_COOKIE, LOCALE_HEADER, locale, preferredLocale, resolveLocale } from "./locale";

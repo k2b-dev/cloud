@@ -512,6 +512,12 @@ export type Tab = {
 export type TabsProps = {
   /** The tabs in their order; a tab with `menu` stands at the end. */
   items: readonly Tab[];
+  /**
+   * Tabs that lead to other places, such as a related record or the source, after the views and behind one quiet line:
+   * `Übersicht · Verlauf | Kunde ↗ · Quelle ↗`. Give each its `href` and an `endIcon` (normally `arrow-up-right`).
+   * They hide for lack of room after the views, into the same menu, where a line parts them from the views too.
+   */
+  links?: readonly Tab[];
   /** The name of the tab list, such as "Ansichten", for assistive technology. */
   label: string;
 };
@@ -575,13 +581,17 @@ const countWith = (count: Tab["count"], hidden: number): Tab["count"] => {
  * The open tab stays on the line: where it would hide, it stands right after the tabs before it that leave it room;
  * only where not even it has room beside the menu tab does the menu tab stand for it, marked as open.
  * A tab that holds the focus and hides hands it to the menu tab; a "More" that goes hands it to the last tab.
- * Known: while tabs hide, a gap of less than one tab may stand before the menu tab (closing it would move the menu tab
- * after the page loads).
+ * Known: while tabs hide, the menu tab stands at the end of the room the tabs measure, so a wider gap than between the
+ * tabs may stand before it (closing it would move the menu tab after the page loads).
  */
 export const Tabs = (props: TabsProps) => {
   const t = useUiMessages();
   const locale = useLocale();
-  const plain = createMemo(() => props.items.filter((tab) => !tab.menu));
+  const views = createMemo(() => props.items.filter((tab) => !tab.menu));
+  // the views, then the links: one row of tabs, measured and hidden whole tab by whole tab from its end
+  const plain = createMemo(() => [...views(), ...(props.links ?? []).filter((tab) => !tab.menu)]);
+  // the first link carries the line before it, inside its own box, so it hides with it and is measured with it
+  const divided = (index: number) => index === views().length && index > 0;
   const withMenu = createMemo(() => props.items.filter((tab) => tab.menu));
   // How many plain tabs have room, from the start, each whole (the first one too, so none is ever cut); the rest wrap
   // below the line of the tabs, where nothing shows. The open tab stays: where it would hide, it takes its place right
@@ -672,7 +682,16 @@ export const Tabs = (props: TabsProps) => {
     });
   });
   const hidden = () => plain().filter((_, index) => index >= fit() && index !== kept());
-  const more = () => hidden().map((tab) => asEntry(tab, locale()));
+  // in the menu a line parts hidden links from hidden views, as in the row
+  const more = (): MenuEntry[] => {
+    const entries: MenuEntry[] = [];
+    plain().forEach((tab, index) => {
+      if (index < fit() || index === kept()) return;
+      if (divided(index) && entries.length > 0) entries.push("separator");
+      entries.push(asEntry(tab, locale()));
+    });
+    return entries;
+  };
   return (
     <nav class="k2-tabs-nav" data-k2-part="Tabs" aria-label={props.label} ref={nav}>
       <div class="k2-tabs" ref={row}>
@@ -688,6 +707,7 @@ export const Tabs = (props: TabsProps) => {
               aria-current={tab().current ? "page" : undefined}
               data-overflow={index >= fit() && index !== kept() ? "" : undefined}
               data-kept={index === kept() ? "" : undefined}
+              data-divided={divided(index) ? "" : undefined}
             >
               <TabFace tab={tab()} />
             </Dynamic>
@@ -698,18 +718,18 @@ export const Tabs = (props: TabsProps) => {
         {(tab, index) => (
           <MenuTab
             items={
-              index === withMenu().length - 1 && more().length > 0 ? [...more(), "separator", ...(tab().menu ?? [])] : (tab().menu ?? [])
+              index === withMenu().length - 1 && hidden().length > 0 ? [...more(), "separator", ...(tab().menu ?? [])] : (tab().menu ?? [])
             }
             current={tab().current}
           >
-            <TabFace tab={index === withMenu().length - 1 ? { ...tab(), count: countWith(tab().count, more().length) } : tab()} />
+            <TabFace tab={index === withMenu().length - 1 ? { ...tab(), count: countWith(tab().count, hidden().length) } : tab()} />
           </MenuTab>
         )}
       </Index>
-      <Show when={withMenu().length === 0 && more().length > 0}>
+      <Show when={withMenu().length === 0 && hidden().length > 0}>
         {/* marked, so a bar that measures its start's whole width leaves it out (see `Bar`) */}
         <MenuTab items={more()} current={hidden().some((tab) => tab.current)} more>
-          <TabFace tab={{ label: t().more, count: `+${more().length}` }} />
+          <TabFace tab={{ label: t().more, count: `+${hidden().length}` }} />
         </MenuTab>
       </Show>
     </nav>
@@ -932,9 +952,10 @@ export type StatusRowProps = {
   /**
    * Key figures after the lead. They share the room before the filters with the lead, each up to its own width:
    * beside a short lead they take all the rest (without filters, the row's room); beside a long lead they keep their
-   * width and the lead is cut with "…"; where both are long the lead keeps 40 % (60 % in a row below 600 px) and the
-   * later figures give way, whole, so the filters keep their words and no figure runs under them. On the phone too: they
-   * stay in the row's one line where they fit (the row keeps its 52 px). Put what must stay in `lead`.
+   * width and the lead is cut with "…"; where both are long the lead keeps 40 % and the later figures give way, whole,
+   * so the filters keep their words and no figure runs under them. Below 600 px (the phone, a list beside its detail)
+   * the lead comes first: it stands whole where the row holds it and the figures take what it leaves, in the row's one
+   * line, whole (the row keeps its 52 px). Put what must stay in `lead`.
    */
   facts?: readonly StatusFact[];
   /**

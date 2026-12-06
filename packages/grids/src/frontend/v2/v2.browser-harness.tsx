@@ -2,6 +2,7 @@ import PageMenuButton from "@k2b/cloud/ssr/PageMenuButton";
 import { installPageSwap } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
+import type { Transfer } from "../../v2/transfer-contracts";
 import {
   crowded,
   EMPTY_BASE,
@@ -17,10 +18,12 @@ import { werkstattBaseCode, werkstattCode } from "./_fixtures/code";
 import { expiredFixture, manyExpiredFixture } from "./_fixtures/expired";
 import { fixtureFieldsStore } from "./_fixtures/fields-store";
 import { beyondConsole, sqlConsoleFixture } from "./_fixtures/sql";
+import { templatesFixture } from "./_fixtures/templates";
 import { largeTrashFixture, TRASH_TABLE, trashFixture } from "./_fixtures/trash";
 import { PEOPLE, TABLE_CONFIGS, WERKSTATT } from "./_fixtures/werkstatt";
 import BaseHome from "./bases/BaseHome";
 import BaseSettings from "./bases/BaseSettings";
+import { newBaseAsked } from "./bases/CreateBaseDialog";
 import FirstStart from "./bases/FirstStart";
 import Automations from "./code/Automations";
 import ConfigPending from "./config/ConfigPending";
@@ -43,6 +46,8 @@ import TrashScreen from "./trash/TrashScreen";
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const params = new URLSearchParams(location.search);
+// what the server page reads from its query, as it reads it
+const query = Object.fromEntries(params);
 const [baseId, tableId, area, configTab] = location.pathname.slice(GRIDS_V2_BASE.length + 1).split("/");
 const found = [WERKSTATT_BASE, EMPTY_BASE].find((base) => base.id === baseId);
 // `?viele`: the base with more tables and longer changes than a screen holds
@@ -65,9 +70,15 @@ const view =
   records || rulesTab
     ? await fetch(`/__grids-view${location.pathname}${location.search}`).then((response) => (response.ok ? response.json() : undefined))
     : undefined;
+// the import the address names, read as the server page reads it (the test answers the transfers API)
+const transfer: Transfer | undefined = query.import
+  ? await fetch(`/api/grids/v2/transfers/${query.import}`).then((response) => (response.ok ? response.json() : undefined))
+  : undefined;
+const importing = transfer && { transfer, name: query.name, file: query.file };
 
 performance.mark("grids-render-start");
-render(
+// a test unmounts the page with `__k2GridsDispose()`, as leaving it in Cloud does, to see what still runs after
+const dispose = render(
   () => (
     <LocaleProvider locale="de">
       {base && tableId === "-" && area === "papierkorb" && configTab === "frist" ? (
@@ -131,7 +142,7 @@ render(
       ) : view ? (
         <RecordScreen base={WERKSTATT} timeZone="Europe/Berlin" {...(view as Omit<RecordScreenProps, "base" | "timeZone">)} />
       ) : !baseId ? (
-        <FirstStart />
+        <FirstStart templates={templatesFixture} asked={newBaseAsked(query, templatesFixture)} importing={importing} />
       ) : base && !tableId ? (
         <BaseHome
           liveCursor={params.has("live") ? "0" : undefined}
@@ -142,6 +153,8 @@ render(
           timeZone={FIXTURE_TIME_ZONE}
           assistant={{ provider: "assistant", label: "Gustav" }}
           create={params.get("new") === "table"}
+          newBase={newBaseAsked(query, templatesFixture)}
+          importing={importing}
         />
       ) : base && settingsTab ? (
         <BaseSettings
@@ -188,6 +201,7 @@ render(
   ),
   host,
 );
+Object.assign(window, { __k2GridsDispose: dispose });
 
 performance.mark("grids-render-end");
 

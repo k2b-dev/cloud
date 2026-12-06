@@ -1,3 +1,4 @@
+import { auditImagesSuite } from "./audit-images.suite";
 import { automationSuite } from "./automation.suite";
 import { filesSuite } from "./files.suite";
 import { integritySuite } from "./integrity.suite";
@@ -16,6 +17,7 @@ import { writePathsSuite } from "./write-paths.suite";
 
 // The engine against SQLite in process; engine.integration.test.ts runs the same suites against rsql.
 const host = new MemoryHost();
+auditImagesSuite(host);
 rulesSuite(host);
 noOverlapSuite(host);
 uniqueRulesSuite(host);

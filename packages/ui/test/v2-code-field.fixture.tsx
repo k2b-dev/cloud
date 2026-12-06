@@ -12,10 +12,14 @@ export type CodeFixtureProps = {
   marked?: number;
   mistake?: string;
   field?: boolean;
+  /** With `field`, the Field says the query is wrong. */
+  wrong?: boolean;
   /** The app writes each finished text back in capitals, as an app that normalizes what was typed. */
   upper?: boolean;
   /** A foot inside the frame: "Nur lesen" and where the caret stands. */
   foot?: boolean;
+  /** The field without its own frame, as the area it stands in. */
+  plain?: boolean;
   /** The popup stands open from the first render, at this place. */
   popupAt?: number;
   /** The popup holds 30 choices, more than it shows. */
@@ -108,10 +112,10 @@ const Counted = (props: { name: string; children: JSX.Element }) => {
 };
 
 /** With `field`, the code field is the control of a required `Field` named "query" in a form. */
-const InField = (props: { field?: boolean; children: JSX.Element }) =>
+const InField = (props: { field?: boolean; wrong?: boolean; children: JSX.Element }) =>
   props.field ? (
     <form id="code-form">
-      <Field label="Abfrage" name="query" required>
+      <Field label="Abfrage" name="query" required error={props.wrong ? "Die Abfrage fehlt." : undefined}>
         {props.children}
       </Field>
     </form>
@@ -141,7 +145,7 @@ export const Fixture = (props: CodeFixtureProps) => {
   if (!isServer) window.__code = { value, setValue, caret, keys, inputs, handle: () => handle, setPopupAt, made: {} };
   return (
     <div style={{ display: "grid", gap: "8px", padding: "16px", width: "100%", "box-sizing": "border-box", "align-content": "start" }}>
-      <InField field={props.field}>
+      <InField field={props.field} wrong={props.wrong}>
         <CodeField
           label="Abfrage"
           value={value()}
@@ -151,6 +155,7 @@ export const Fixture = (props: CodeFixtureProps) => {
           }}
           onCaret={setCaret}
           readOnly={props.readOnly}
+          plain={props.plain}
           markedLine={props.marked}
           describedBy="code-error"
           foot={

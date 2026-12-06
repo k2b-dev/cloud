@@ -3,6 +3,7 @@ import type {
   CodePageActivationRow,
   CodePageAutomation,
   CodePageData,
+  CodePageLatestRun,
   CodePageReady,
   CodePageRefusal,
   CodePageRun,
@@ -12,6 +13,7 @@ import type {
   CodePageVersion,
   CodePageWords,
 } from "./data";
+import { linkedRoutes } from "./launch";
 import { sourceTabFixture } from "./source-tab.fixture";
 
 /**
@@ -175,6 +177,20 @@ const runWords = (list: CodePageRun[]): Record<string, CodeRunReadModel> =>
     }),
   );
 
+/** A run as `code.automation.list` answers an automation's newest one, with the reason the run's words give. */
+export const latestRunOf = (run: CodePageRun | null | undefined): CodePageLatestRun | null => {
+  if (!run) return null;
+  return {
+    id: run.id,
+    state: run.state === "succeeded" || run.state === "failed" || run.state === "running" ? run.state : "queued",
+    createdAt: run.createdAt,
+    endedAt: run.endedAt,
+    reason: run.state === "failed" ? (runWords([run])[run.id]?.reason ?? null) : null,
+  };
+};
+const latestOf = (list: CodePageRun[], entrypoint: string) =>
+  latestRunOf(list.find((item) => item.entrypoint === entrypoint && item.state !== "skipped" && item.state !== "cancelled"));
+
 const automations = (list: CodePageRun[], extra: Partial<CodePageAutomation> = {}): CodePageAutomation[] => [
   {
     entrypoint: "lieferungenEintragen",
@@ -184,6 +200,7 @@ const automations = (list: CodePageRun[], extra: Partial<CodePageAutomation> = {
     cron: "*/15 * * * *",
     isNew: false,
     lastRun: list.find((run) => run.state === "succeeded" || run.state === "failed") ?? null,
+    latestRun: latestOf(list, "lieferungenEintragen"),
     nextRunAt: "2026-11-14T13:00:00.000Z",
     ...extra,
   },
@@ -195,6 +212,7 @@ const automations = (list: CodePageRun[], extra: Partial<CodePageAutomation> = {
     cron: "0 7 * * 1",
     isNew: false,
     lastRun: null,
+    latestRun: latestOf(list, "wochenbericht"),
     nextRunAt: "2026-11-16T06:00:00.000Z",
   },
 ];
@@ -414,6 +432,7 @@ const detail = (run: CodePageRun, extra: Partial<NonNullable<CodePageReady["run"
             refusal: null,
             state: "succeeded",
             summary: null,
+            startedAt: new Date(Date.parse(run.startedAt ?? run.createdAt) + 110).toISOString(),
           },
           {
             ordinal: 2,
@@ -424,6 +443,7 @@ const detail = (run: CodePageRun, extra: Partial<NonNullable<CodePageReady["run"
             refusal: "target_refused",
             state: "failed",
             summary: null,
+            startedAt: new Date(Date.parse(run.startedAt ?? run.createdAt) + 1320).toISOString(),
           },
         ]
       : [],
@@ -483,7 +503,9 @@ const ready = (overrides: Partial<CodePageReady> = {}, words: Partial<CodePageWo
     },
     ...overrides,
   };
-  return base;
+  // As the loader projects them for a signed-in member; a state may set its own.
+  if ("routeLinks" in overrides || !base.automations) return base;
+  return { ...base, routeLinks: { base: `/code/${base.code.id}`, items: linkedRoutes(base.code.id, base.automations) } };
 };
 /** Version 5 is ready and still off: the approval card above the situation, its new trigger marked. */
 const withProposal = (status: CodePageVersion["status"], extra: Partial<CodePageVersion> = {}): Partial<CodePageReady> => {
@@ -521,6 +543,8 @@ export const CODE_PAGE_FIXTURE_STATES = [
   "needs-you",
   "paused",
   "with-pages",
+  // Routes tab (code-ueberall v4): every group, a public webhook, counts of seven days
+  "routes",
   "empty",
   "loading",
   "error",
@@ -779,6 +803,77 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
           ],
         }),
       };
+    case "routes": {
+      const page = (entrypoint: string, path: string, title: string) => ({
+        entrypoint,
+        title,
+        path,
+        isRoot: false,
+        href: `/code/c_3mfa${path}`,
+      });
+      const pages = [
+        page("route:GET:/rechnung", "/rechnung", L("Rechnung ausstellen", "Issue invoice")),
+        page("route:GET:/mahnliste", "/mahnliste", L("Mahnliste", "Dunning list")),
+      ];
+      const route = (
+        entrypoint: string,
+        method: string,
+        path: string,
+        title: string,
+        extra: { public?: boolean; page?: boolean } = {},
+      ): CodePageAutomation => ({
+        entrypoint,
+        title,
+        kind: "route",
+        route: { method, path, public: extra.public ?? false, ...(extra.page === undefined ? {} : { page: extra.page }) },
+        ...(pages.some((item) => item.entrypoint === entrypoint) ? { pageLink: pages.find((item) => item.entrypoint === entrypoint) } : {}),
+        cron: null,
+        isNew: false,
+        lastRun: null,
+      });
+      return {
+        ...base,
+        tab: "routes",
+        state: ready({
+          pages: { versionId: versions().v4.id, homeUrl: "/code/c_3mfa/rechnung", pages },
+          automations: [
+            ...automations(runs()).filter((automation) => automation.kind !== "route"),
+            route("route:GET:/rechnung", "GET", "/rechnung", L("Rechnung ausstellen", "Issue invoice"), { page: true }),
+            route("route:GET:/mahnliste", "GET", "/mahnliste", L("Mahnliste", "Dunning list"), { page: true }),
+            route("route:GET:/offen.csv", "GET", "/offen.csv", L("Offene Rechnungen als CSV", "Open invoices as CSV"), { page: false }),
+            route(
+              "route:POST:/rechnung/:id/ausstellen",
+              "POST",
+              "/rechnung/:id/ausstellen",
+              L("„Ausstellen“ auf der Seite", "“Issue” on the page"),
+            ),
+            route(
+              "route:GET:/daten/offen",
+              "GET",
+              "/daten/offen",
+              L("Liste für die Mahnliste (JSON)", "List for the dunning list (JSON)"),
+              {
+                page: false,
+              },
+            ),
+            route("route:POST:/zahlung", "POST", "/zahlung", L("Zahlungseingang von der Bank", "Incoming payment from the bank"), {
+              public: true,
+            }),
+          ],
+          routeCounts: {
+            items: [
+              { entrypoint: "route:GET:/daten/offen", calls: 9, failed: 0 },
+              { entrypoint: "route:GET:/mahnliste", calls: 9, failed: 0 },
+              { entrypoint: "route:GET:/offen.csv", calls: 4, failed: 0 },
+              { entrypoint: "route:GET:/rechnung", calls: 38, failed: 0 },
+              { entrypoint: "route:POST:/rechnung/:id/ausstellen", calls: 11, failed: 0 },
+              { entrypoint: "route:POST:/zahlung", calls: 17, failed: 2 },
+            ],
+            truncated: false,
+          },
+        }),
+      };
+    }
     case "long":
       return {
         ...base,

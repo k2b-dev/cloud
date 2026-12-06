@@ -57,7 +57,8 @@ for (const width of [320, 390, 1440])
             return new Set([...of.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top))).size;
           };
           // the first word of the value: its box, and where the dot stands
-          const text = [...value.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)!;
+          // its first text node, also inside the place that holds the value (HeldValue)
+          const text = document.createTreeWalker(value, NodeFilter.SHOW_TEXT).nextNode()!;
           const first = document.createRange();
           first.setStart(text, 0);
           first.setEnd(

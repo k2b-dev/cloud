@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import { agendaDays, type CalendarEntry, clockOf } from "./calendar-model";
+import { agendaDays, type CalendarEntry, clockOf, dotColor } from "./calendar-model";
 
 export type AgendaListProps = {
   entries: readonly CalendarEntry[];
@@ -64,7 +64,7 @@ export default function AgendaList(props: AgendaListProps) {
                             </Show>
                           </Show>
                         </span>
-                        <span class="gc-dot" style={{ "--c": entry.color }} aria-hidden="true" />
+                        <span class="gc-dot" style={{ "--c": dotColor(entry) }} aria-hidden="true" />
                         <span class="gc-main">
                           <span class="gc-name">{entry.title}</span>
                           <Show when={entry.meta}>

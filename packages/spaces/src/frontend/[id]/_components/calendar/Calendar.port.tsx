@@ -712,7 +712,7 @@ export default function Calendar(props: CalendarProps) {
       throw failed(error);
     }
     // The toast confirms it and offers Undo; the month and the week keep the task struck through, the day lets it go.
-    confirmCompletion({ spaceId: props.spaceId, previous, changed, currentUserId: props.currentUserId }, t, undefined, toast);
+    confirmCompletion({ spaceId: props.spaceId, previous, changed, currentUserId: props.currentUserId }, t, toast);
     reconcileAfterWrite();
   };
 

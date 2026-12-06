@@ -165,6 +165,16 @@ duty. See [Server country lookups](/en/docs/platform#look-up-a-country-on-the-se
 
 See [Server APIs](/en/docs/server) for the request path.
 
+`codeOverview` from `@k2b/cloud/server` reads managed resource Code, seven-day
+failure summaries and thirty-day run charts for an SSR overview. Its methods
+send root viewer credentials only to Core; owner checks remain in canonical
+resource readers. `CodeOverviewError` exposes status, code and retry delay so
+hosts can restart invalid cursors or retry unavailable reads. Inputs and results use `codeOverviewContracts` from
+`@k2b/cloud/contracts`. See [Code overview reads](/en/docs/platform/code-data-model#load-a-code-overview-during-ssr).
+The same entry point exports `codeOwnerRead`, the bounded input/data schemas for
+the optional `code.ownerRead` management Query binding. See
+[managed-owner batches](/en/docs/platform/code-lifecycle#implement-a-managed-owner-batch).
+
 The widget setting types `WidgetSettingField`, `WidgetSettingsDeclaration`,
 `WidgetSettingValue`, and `WidgetSettings`, and the limits
 `WIDGET_SETTINGS_MAX_FIELDS`, `WIDGET_SETTING_MAX_OPTIONS`,

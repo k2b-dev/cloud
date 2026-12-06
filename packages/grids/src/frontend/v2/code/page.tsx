@@ -5,6 +5,7 @@ import type { BaseCaller } from "../../../v2/access";
 import { getBase } from "../../../v2/bases";
 import { switcherOf } from "../bases/page";
 import { v2Paths } from "../paths";
+import { belowBase } from "../titles";
 import Automations from "./Automations.island";
 import { baseCodeRef, startBaseCode } from "./code-nav";
 import { codeMessages } from "./messages";
@@ -32,7 +33,7 @@ export const automationsPage = ssr<AuthContext>(async (c) => {
   ]);
   const nav = await code.settle(manages);
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={codeMessages.resolve([getLocale(c)]).t.codeOf({ base: base.data.name })}>
+    <Layout c={c} fullWidth ui="v2" title={belowBase(base.data, codeMessages.resolve([getLocale(c)]).t.codeOf({ base: base.data.name }))}>
       <Automations base={base.data} bases={bases} code={page} nav={nav} />
     </Layout>
   );

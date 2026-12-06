@@ -12,6 +12,7 @@ import { isDomainCheckPath, isInternalPath, upstreamUrl } from "./request-bounda
 import type { RouteTable } from "./trie";
 import { matchRoute } from "./trie";
 import { type RequestFailureCode, requestFailedAnswer } from "./unavailable-answer";
+import { fetchUpstream } from "./upstream";
 
 // Leave room for the JavaScript header deadline to answer 504 before Bun's
 // coarse client idle timer closes the socket (255 s setting, ~252–256 s).
@@ -282,7 +283,7 @@ export const proxyRequest = async (
         );
       }
       if (!req.body) raiseTimeout();
-      proxyRes = await fetch(targetUrl.href, init);
+      proxyRes = await fetchUpstream(targetUrl, init, appStats.count - 1);
     } finally {
       clearTimeout(uploadTimer);
       clearTimeout(headersTimer);

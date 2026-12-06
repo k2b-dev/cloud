@@ -30,6 +30,15 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        "code.owner.read": {
+          title: "Verwaltete Code-Orte lesen",
+          description: "Aktuelle Namen genau benannter Code-Orte mit Verwaltungsrecht lesen.",
+          input: {
+            owners: "Genau benannte Code-Orte dieser Anwendung; höchstens 50.",
+            "owners[].type": "Qualifizierter Ressourcentyp des Code-Orts.",
+            "owners[].id": "Stabile öffentliche ID des Code-Orts.",
+          },
+        },
         "base.containers": {
           title: "Diskussionsbereiche auflisten",
           description: "Lesbare Grids-Bases seitenweise auflisten.",

@@ -144,6 +144,16 @@ export const registryGapAnswer = (answer: MailAnswer, coreFallthrough: MailAnswe
   (answer.status === 404 && coreFallthrough.status === 404 && JSON.stringify(answer.body) === JSON.stringify(coreFallthrough.body)) ||
   (answer.status === 502 && answer.body === "Bad Gateway — no app registered for this path");
 
+/** A new, empty client adopts the generation sent with the initial snapshot and replay-ready frame. */
+export const notebookReplay = (noteId: string) => ({
+  type: "notes.yjs.replay.request",
+  payload: { noteId, fromCursor: null, restoreRevision: null },
+});
+export const notebookPublish = (noteId: string, payload: string, base: { restoreRevision: string; cursor: string | null }) => ({
+  type: "notes.yjs.sync.publish",
+  payload: { noteId, payload, restoreRevision: base.restoreRevision, baseCursor: base.cursor },
+});
+
 export const mailAttachmentBytes = (length: number, seed: number): Uint8Array => {
   const bytes = new Uint8Array(length);
   let state = seed;
@@ -158,6 +168,7 @@ export const mailAttachmentBytes = (length: number, seed: number): Uint8Array =>
 
 type MailDraftSnapshot = {
   id: string;
+  editMode: "lock";
   conversationId: string | null;
   revision: number;
   body: string;
@@ -169,6 +180,7 @@ const mailDraft = (body: unknown): MailDraftSnapshot => {
   check(
     record(body) &&
       typeof body.id === "string" &&
+      body.editMode === "lock" &&
       (body.conversationId === null || typeof body.conversationId === "string") &&
       Number.isInteger(body.revision) &&
       typeof body.revision === "number" &&
@@ -188,6 +200,7 @@ const mailDraft = (body: unknown): MailDraftSnapshot => {
   });
   return {
     id: body.id,
+    editMode: body.editMode,
     conversationId: body.conversationId,
     revision: body.revision,
     body: body.body,
@@ -195,6 +208,44 @@ const mailDraft = (body: unknown): MailDraftSnapshot => {
     recoveryCopyCount: body.recoveryCopyCount,
     attachments,
   };
+};
+
+/** MailInlineDraft loads these four resources after the mailbox hydrates its ?draft= window. */
+export const openMailComposer = async (
+  base: string,
+  mailboxId: string,
+  draftId: string,
+  sessionToken: string,
+  headers: Record<string, string> = {},
+  get: (url: string, init: RequestInit) => Promise<Response> = fetch,
+) => {
+  const pagePath = `/app/mail/${encodeURIComponent(mailboxId)}?${new URLSearchParams({ draft: draftId })}`;
+  const mailboxPath = `/api/mail/mailboxes/${encodeURIComponent(mailboxId)}`;
+  const draftPath = `${mailboxPath}/drafts/${encodeURIComponent(draftId)}`;
+  const read = async (path: string) => {
+    const response = await get(`${base}${path}`, {
+      headers: { ...headers, origin: ORIGIN, cookie: `session_token=${sessionToken}` },
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+    // Consume every response body, including a failed SSR render.
+    const body = await response.text();
+    check(response.status === 200, `Mail composer GET ${path}: expected 200, got ${response.status}`);
+    return body;
+  };
+  const html = await read(pagePath);
+  check(html.includes(draftId), `SSR mailbox lost selected draft ${draftId}`);
+  const paths = [
+    draftPath,
+    `${draftPath}/attachment-uploads`,
+    `${mailboxPath}/compose-templates`,
+    `${mailboxPath}/compose-signature-defaults`,
+  ];
+  const [snapshot, ...lists] = await Promise.all(paths.map(async (path) => JSON.parse(await read(path)) as unknown));
+  const draft = mailDraft(snapshot);
+  check(draft.id === draftId && draft.state === "draft", "Composer loaded a different or closed draft");
+  check(lists.every(Array.isArray), "Composer uploads, templates and signature defaults must be arrays");
+  return { draft, pagePath, paths };
 };
 const mailLease = (body: unknown) => {
   check(
@@ -698,6 +749,7 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
       const note = await request<{ id: string }>("notebooks", a, `/api/notebooks/${notebook.id}/notes`, token, "POST", { contentMd: "" });
       const docs = [new Y.Doc(), new Y.Doc()];
       const clients: Awaited<ReturnType<typeof openSocket>>[] = [];
+      const bases: { restoreRevision: string; cursor: string | null }[] = [];
       try {
         for (const [index, replica] of [a, b].entries()) {
           const doc = docs[index];
@@ -708,7 +760,12 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
             const payload = raw.payload;
             check(typeof payload === "object" && payload !== null, "Missing Notebooks payload");
             if (raw.type === "notes.yjs.error") throw new Error(`Notebooks rejected client: ${JSON.stringify(payload)}`);
-            if (raw.type === "notes.yjs.replay.ready") ready = true;
+            if (raw.type === "notes.yjs.replay.ready") {
+              check("restoreRevision" in payload && typeof payload.restoreRevision === "string", "Missing document generation");
+              check("cursor" in payload && (payload.cursor === null || typeof payload.cursor === "string"), "Missing replay cursor");
+              bases[index] = { restoreRevision: payload.restoreRevision, cursor: payload.cursor };
+              ready = true;
+            }
             if (raw.type === "notes.yjs.sync.push" && "updates" in payload) {
               check(Array.isArray(payload.updates), "Missing Yjs updates");
               for (const update of payload.updates) {
@@ -718,7 +775,7 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
             }
           });
           clients.push(reader);
-          reader.socket.send(JSON.stringify({ type: "notes.yjs.replay.request", payload: { noteId: note.id, fromCursor: null } }));
+          reader.socket.send(JSON.stringify(notebookReplay(note.id)));
           await poll(`Notebooks replica ${replica.number} replay ready`, async () => {
             reader.healthy();
             return ready;
@@ -726,16 +783,14 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
           reader.markServed();
         }
         const [docA, docB] = docs,
-          writer = clients[0];
-        check(docA && docB && writer, "Missing Yjs clients");
+          writer = clients[0],
+          base = bases[0];
+        check(docA && docB && writer && base, "Missing Yjs clients or confirmed generation");
         const marker = `scale-yjs-${runId}`;
         const state = Y.encodeStateVector(docA);
         docA.getText("codemirror").insert(docA.getText("codemirror").length, marker);
         writer.socket.send(
-          JSON.stringify({
-            type: "notes.yjs.sync.publish",
-            payload: { noteId: note.id, payload: Buffer.from(Y.encodeStateAsUpdate(docA, state)).toString("base64") },
-          }),
+          JSON.stringify(notebookPublish(note.id, Buffer.from(Y.encodeStateAsUpdate(docA, state)).toString("base64"), base)),
         );
         await poll("Yjs convergence on B", async () => {
           for (const client of clients) client.healthy();
@@ -914,6 +969,8 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
         description: "Disposable compose acceptance",
       });
       mailboxPath = `/api/mail/mailboxes/${mailbox.id}`;
+      // These scenarios exercise exclusive editing; new mailboxes now default to shared drafts.
+      expectSuccess(await mailCall(a, mailboxPath, token, "PATCH", { draftEditMode: "lock" }), "Select exclusive draft editing");
       identityId = randomBytes(3).toString("hex");
       // Only provider verification lacks an inert public API. Seed it atomically, before any draft exists.
       // resolveMailExecution allows actorSend with active health even when sync_enabled is false.
@@ -976,16 +1033,25 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
         expectSuccess(await mailCall(gateway, `${mailboxPath}/drafts`, token, "POST", content("Compose opened")), "Gateway draft creation"),
       );
       draftPath = `${mailboxPath}/drafts/${draft.id}`;
-      const composerPath = `/app/mail/${mailbox.id}/compose/${draft.id}`;
-      const page = await fetch(`${gateway}${composerPath}`, {
-        headers: { ...GATEWAY_HOST_HEADER, cookie: `session_token=${token}` },
-        redirect: "manual",
-        signal: AbortSignal.timeout(10_000),
-      });
-      // Consume the body too, so rendering errors and open response streams cannot be hidden by headers.
-      const html = await page.text();
-      check(page.status === 200 && html.includes(draft.id), `SSR composer ${composerPath}: ${page.status}`);
-      phase("mail-compose-ssr", { via: "gateway", path: composerPath, status: page.status });
+      // A 200 mailbox shell alone does not load a composer. Exercise its hydration reads as well,
+      // through the gateway and each named replica, before recording either replica as served.
+      for (const target of [gateway, a, b]) {
+        const opened = await openMailComposer(
+          typeof target === "string" ? target : target.url,
+          mailbox.id,
+          draft.id,
+          token,
+          typeof target === "string" ? GATEWAY_HOST_HEADER : {},
+        );
+        check(opened.draft.revision === draft.revision && opened.draft.body === draft.body, "Composer loaded stale draft content");
+        if (typeof target !== "string") served("mail", target);
+        phase("mail-compose-ssr", {
+          via: typeof target === "string" ? "gateway" : target.id,
+          path: opened.pagePath,
+          reads: opened.paths,
+          status: 200,
+        });
+      }
       const editorId = crypto.randomUUID();
       lease = mailLease(expectSuccess(await mailCall(a, `${draftPath}/lease`, token, "POST", { editorId }), "Acquire E1 on A"));
       const repeated = mailLease(expectSuccess(await mailCall(b, `${draftPath}/lease`, token, "POST", { editorId }), "Repeat E1 on B"));
@@ -1051,17 +1117,20 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
       const { a, b } = pair("mail");
       const editorId = crypto.randomUUID();
       const startedAt = Date.now();
-      expectFailure(await mailCall(b, `${draftPath}/lease`, token, "POST", { editorId }), 409, "DRAFT_LEASE_HELD", "E2 before old release");
       const t1 = editing().lease.token;
+      const resumed = mailLease(
+        expectSuccess(await mailCall(b, `${draftPath}/lease`, token, "POST", { editorId }), "Own E2 before old release"),
+      );
+      check(resumed.token === t1, "Another own editor did not resume the person's lease");
       expectSuccess(await mailCall(a, `${draftPath}/lease`, token, "DELETE", { token: t1 }), "Old page release on A");
-      // One attempt, deliberately outside poll: a committed release must be visible immediately.
+      // Once another own editor shares the lease, closing the old page must not release its protection.
       const t2 = mailLease(expectSuccess(await mailCall(b, `${draftPath}/lease`, token, "POST", { editorId }), "E2 after release"));
-      check(Date.now() - startedAt < 10_000 && t2.token !== t1, "Reload exceeded the client's grace or reused T1");
+      check(Date.now() - startedAt < 10_000 && t2.token === t1, "Reload exceeded the client's grace or lost the person's lease");
       expectSuccess(await mailCall(b, `${draftPath}/lease`, token, "DELETE", { token: t2.token }), "E2 release on B");
       const t3 = mailLease(
         expectSuccess(await mailCall(a, `${draftPath}/lease`, token, "POST", { editorId: crypto.randomUUID() }), "E3 after release"),
       );
-      check(t3.token !== t2.token, "Second reload reused T2");
+      check(t3.token === t2.token, "Second reload lost the person's shared reservation");
       lease = t3;
       return {
         acquireBeforeRelease: b.id,
@@ -1076,8 +1145,27 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
     await composeScenario("mail-compose-takeover", async () => {
       const { a, b } = pair("mail");
       const current = editing();
-      const second = await login();
-      check(second.session_token !== token && second.user.id === admin.user.id, "Expected a second session of the same admin");
+      // Sessions of one person share ownership. A real conflict requires a different actor,
+      // provisioned and granted access through the public identity and mailbox APIs.
+      const collaborator = await request<{ id: string }>("core", coreB, "/api/admin/identity/service-accounts", token, "POST", {
+        name: `Scale collaborator ${runId}`,
+      });
+      const credential = await request<{ token: string }>(
+        "core",
+        coreB,
+        `/api/admin/identity/service-accounts/${collaborator.id}/api-keys`,
+        token,
+        "POST",
+        { name: "Scale takeover" },
+      );
+      check(typeof credential.token === "string" && credential.token.length > 0, "Collaborator credential missing");
+      expectSuccess(
+        await mailCall(a, `${mailboxPath}/access`, token, "POST", {
+          principal: { type: "service_account", serviceAccountId: collaborator.id },
+          permission: "admin",
+        }),
+        "Grant collaborator mailbox access",
+      );
       const pendingLiveRows = async () => {
         const [row] = await db<{ count: number }[]>`
           SELECT count(*)::int AS count FROM events.outbox WHERE kind = 'live' AND app_id = 'mail'
@@ -1110,12 +1198,12 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
         );
         reader.markServed();
         expectFailure(
-          await mailCall(b, `${draftPath}/lease`, second.session_token, "POST", {}),
+          await mailCall(b, `${draftPath}/lease`, credential.token, "POST", {}),
           409,
           "DRAFT_LEASE_HELD",
-          "Second session plain acquire",
+          "Different actor plain acquire",
         );
-        const held = expectSuccess(await mailCall(b, `${draftPath}/lease`, second.session_token), "Conflict holder on B");
+        const held = expectSuccess(await mailCall(b, `${draftPath}/lease`, credential.token), "Conflict holder on B");
         check(
           record(held) && record(held.holder) && held.holder.id === current.lease.holder.id && held.acquiredAt === current.lease.acquiredAt,
           "B did not name the original holder",
@@ -1125,11 +1213,11 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
         frames.length = 0;
         const taken = mailLease(
           expectSuccess(
-            await mailCall(b, `${draftPath}/lease`, second.session_token, "POST", { takeover: true, editorId: crypto.randomUUID() }),
+            await mailCall(b, `${draftPath}/lease`, credential.token, "POST", { takeover: true, editorId: crypto.randomUUID() }),
             "Takeover on B",
           ),
         );
-        check(taken.token !== current.lease.token, "Takeover reused T3");
+        check(taken.token !== current.lease.token && taken.holder.id === collaborator.id, "Takeover reused T3 or lost the new holder");
         const relevantEvent = () =>
           frames.find(
             (frame) =>
@@ -1151,8 +1239,8 @@ export const run = async (options: ReturnType<typeof parseOptions>) => {
           "DRAFT_LEASE_NOT_OWNED",
           "Old T3 heartbeat",
         );
-        await heartbeat(a, second.session_token, taken);
-        expectSuccess(await mailCall(a, `${draftPath}/lease`, second.session_token, "DELETE", { token: taken.token }), "Release T4");
+        await heartbeat(a, credential.token, taken);
+        expectSuccess(await mailCall(a, `${draftPath}/lease`, credential.token, "DELETE", { token: taken.token }), "Release T4");
         lease = mailLease(
           expectSuccess(await mailCall(b, `${draftPath}/lease`, token, "POST", { editorId: crypto.randomUUID() }), "Reacquire E5"),
         );

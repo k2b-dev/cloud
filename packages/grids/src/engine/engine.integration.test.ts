@@ -1,6 +1,7 @@
 import { afterAll } from "bun:test";
 import { createRsqlClient } from "@k2b/rsql";
 import { suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { auditImagesSuite } from "./audit-images.suite";
 import { automationSuite } from "./automation.suite";
 import { filesSuite } from "./files.suite";
 import { integritySuite } from "./integrity.suite";
@@ -43,6 +44,7 @@ suiteFor("rsql")("Grids engine on rsql", () => {
       }),
     );
   }, 10_000);
+  auditImagesSuite(host);
   rulesSuite(host);
   noOverlapSuite(host);
   uniqueRulesSuite(host);

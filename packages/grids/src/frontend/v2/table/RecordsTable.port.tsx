@@ -1,5 +1,5 @@
-import { Avatar, Check, Chip } from "@k2b/ui/v2";
-import { createMemo, For, type JSX, Match, Show, Switch } from "solid-js";
+import { Avatar, Check, Chip, Tools, VirtualTableBody } from "@k2b/ui/v2";
+import { type Accessor, createMemo, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Field } from "../../../engine/model";
 import type { PageGroup } from "../../../engine/page";
@@ -24,6 +24,10 @@ export type RecordsTableProps = {
   table: ViewTable;
   words: ValueWords;
   rows: Row[];
+  /** Names what the table shows (its base, table and list state): it comes back to its place under it after a reload. */
+  restoreKey: string;
+  /** While the rows the table held before a reload or Back are read again: it comes back to its place after them. */
+  loading?: boolean;
   /** The view's first page: which columns hold a value is read from it alone, so the columns stay as pages load. */
   sample: Row[];
   groups: PageGroup[];
@@ -45,6 +49,9 @@ export type RecordsTableProps = {
   /** The last row: "N weitere" (a v2 control made by the screen), while more rows match. */
   more?: JSX.Element;
 };
+
+type GroupItem = { key: string; group: PageGroup };
+type RowItem = { key: string; row: Row };
 
 /**
  * Fields a row shows in a cell: everything that reads as one short value. Lists, long texts, files, app objects and
@@ -94,6 +101,39 @@ export default function RecordsTable(props: RecordsTableProps) {
     ),
   );
   // the state stands before the first number, as in the mockup (Nr., Kunde, Datum, Zustand, Netto …)
+  // The table lays out its columns fixed (VirtualTableBody): the window holds only some rows, and columns sized by their
+  // content would change as it scrolls. A column of numbers, running numbers or days is as wide as its longest value on
+  // the view's first page (the rows the mockup's table sized itself by), at least as wide as its head; the first page
+  // decides, so later pages never move the columns, and a longer value later ends in "…". States, choices, Ja/Nein and
+  // people have a width of their kind; the row's link and longer texts share the rest (port stylesheet, `data-col`).
+  const columnOf = (field: Field) =>
+    field === lead()
+      ? undefined
+      : numeric(field)
+        ? "number"
+        : field.type === "sequence" ||
+            field.type === "date" ||
+            field.type === "boolean" ||
+            field.type === "select" ||
+            field.type === "person"
+          ? field.type
+          : undefined;
+  /**
+   * The characters a column of numbers, running numbers or days is wide for (`data-chars`, port stylesheet), within its
+   * kind's range.
+   */
+  const charsOf = (field: Field) => {
+    const kind = columnOf(field);
+    if (kind !== "number" && kind !== "sequence" && kind !== "date") return undefined;
+    const longest = Math.max(
+      0,
+      ...props.sample.map((row) => (kind === "sequence" ? String(row[field.name] ?? "") : text(field, row)).length),
+    );
+    // the head's word (12 px, about 0.8 of a 13 px digit, or of a 12 px mono one) beside its order arrow (two characters)
+    const head = Math.ceil(labelOf(field).length * (kind === "sequence" ? 1 : 0.8)) + 2;
+    const [least, most] = kind === "sequence" ? [8, 18] : kind === "date" ? [11, 20] : [6, 14];
+    return Math.min(most, Math.max(least, longest, head));
+  };
   const stateBefore = () => (props.table.finalise ? (fields().find(numeric) ?? null) : undefined);
   const year = () => props.today.slice(0, 4);
   // a day of this year as the mockup writes it ("Mo., 30.11."), any other with its year
@@ -153,11 +193,12 @@ export default function RecordsTable(props: RecordsTableProps) {
       .map((field) => ` · ${labelOf(field)} ${numberText(field, group.sums[field.name], props.words.locale)}`)
       .join("");
 
-  const GroupRow = (group: PageGroup) => {
-    const label = groupLabel(group.key);
+  /** A group's head: made once for its key, it reads the group's count and sums as they change. */
+  const GroupRow = (group: Accessor<PageGroup>) => {
+    const label = () => groupLabel(group().key);
     const face = () => {
       const field = groupField();
-      return group.key !== null && (field?.type === "reference" || field?.type === "person");
+      return group().key !== null && (field?.type === "reference" || field?.type === "person");
     };
     return (
       <tr class="gv-grp">
@@ -168,25 +209,39 @@ export default function RecordsTable(props: RecordsTableProps) {
               fallback={
                 <>
                   <Show when={props.grouped === STATE}>
-                    <span class="gv-dot" data-ok={group.key === "final" ? "" : undefined} />
+                    <span class="gv-dot" data-ok={group().key === "final" ? "" : undefined} />
                   </Show>
-                  <b>{label}</b>
+                  <b>{label()}</b>
                 </>
               }
             >
-              <Avatar name={label} decorative />
-              <b>{label}</b>
+              <Avatar name={label()} decorative />
+              <b>{label()}</b>
             </Show>
             <span class="gv-grp-sums">
-              {group.count.toLocaleString(props.words.locale)}
+              {group().count.toLocaleString(props.words.locale)}
               {/* on the phone a group head is its name and count, as in the mockup */}
-              <span class="gv-grp-more">{sums(group)}</span>
+              <span class="gv-grp-more">{sums(group())}</span>
             </span>
           </span>
         </td>
       </tr>
     );
   };
+
+  // the rows as the table draws them: a group's head before the first row of each group, with the group's count and sums
+  const items = createMemo(() => {
+    const out: (GroupItem | RowItem)[] = [];
+    props.rows.forEach((row, index) => {
+      const key = groupKey(row);
+      if (props.grouped && (index === 0 || groupKey(props.rows[index - 1]!) !== key)) {
+        const group = props.groups.find((entry) => keyOf(entry.key) === key);
+        if (group) out.push({ key: `group:${key}`, group });
+      }
+      out.push({ key: `row:${String(row.id)}`, row });
+    });
+    return out;
+  });
 
   /** The row's state (`.state`): a dot and a word, a reversal with its original, a cancelled original struck through. */
   const State = (cell: { row: Row }) => (
@@ -308,7 +363,8 @@ export default function RecordsTable(props: RecordsTableProps) {
   );
 
   return (
-    <table data-port class="gv-tbl">
+    // every row of the table counts, its head too; while more rows match, their number is open
+    <table data-port class="gv-tbl" aria-rowcount={props.more ? -1 : items().length + 1}>
       <thead>
         <tr>
           {/* the box column of the @k2b/ui table (Table select): its width, its box, no line after it */}
@@ -319,11 +375,15 @@ export default function RecordsTable(props: RecordsTableProps) {
             {(field) => (
               <>
                 <Show when={stateBefore() === field}>
-                  <th scope="col">{props.t.state}</th>
+                  <th scope="col" data-col="state">
+                    {props.t.state}
+                  </th>
                 </Show>
                 <th
                   scope="col"
                   class={numeric(field) ? "gv-num" : undefined}
+                  data-col={columnOf(field)}
+                  data-chars={charsOf(field)}
                   data-sorted={props.sorted === field.name ? "" : undefined}
                   aria-sort={props.sorted === field.name ? (props.descending ? "descending" : "ascending") : undefined}
                 >
@@ -336,64 +396,72 @@ export default function RecordsTable(props: RecordsTableProps) {
             )}
           </For>
           <Show when={stateBefore() === null}>
-            <th scope="col">{props.t.state}</th>
+            <th scope="col" data-col="state">
+              {props.t.state}
+            </th>
           </Show>
           <th class="gv-w1 gv-acts-h">
             <span class="gv-sr">{props.t.actions}</span>
           </th>
         </tr>
       </thead>
-      <tbody>
-        <For each={props.rows}>
-          {(row, index) => {
-            const group = () =>
-              props.grouped && (index() === 0 || groupKey(props.rows[index() - 1]!) !== groupKey(row))
-                ? props.groups.find((entry) => keyOf(entry.key) === groupKey(row))
-                : undefined;
-            return (
-              <>
-                <Show when={group()}>{(entry) => GroupRow(entry())}</Show>
-                <tr data-selected={props.selected.has(row.id as number) ? "" : undefined} data-draft={final(row) ? undefined : ""}>
-                  <td class="gv-sel">
-                    <Check
-                      label={props.t.selectRow({ name: title(row) })}
-                      labelHidden
-                      checked={props.selected.has(row.id as number)}
-                      onChange={(on) => props.onSelect(row.id as number, on)}
-                    />
-                  </td>
-                  <For each={fields()}>
-                    {(field) => (
-                      <>
-                        <Show when={stateBefore() === field}>
-                          <td>
-                            <State row={row} />
-                          </td>
-                        </Show>
-                        <Cell field={field} row={row} />
-                      </>
-                    )}
-                  </For>
-                  <Show when={stateBefore() === null}>
-                    <td>
-                      <State row={row} />
-                    </td>
-                  </Show>
-                  <td>
-                    <span class="gv-acts">{props.actions(row, title(row))}</span>
-                  </td>
-                </tr>
-              </>
-            );
-          }}
-        </For>
-        <Show when={props.more}>
+      {/* only the rows in and near the view stand in the page (@k2b/ui VirtualTableBody); a group's head is an item */}
+      <VirtualTableBody
+        items={items()}
+        rowKey={(item) => item.key}
+        columns={fields().length + 3}
+        // the port's rows: 44 px, a group's head 34 px; drawn rows are measured (58 px on the phone)
+        estimate={(item) => ("group" in item ? 34 : 44)}
+        restoreKey={props.restoreKey}
+        loading={props.loading}
+        row={(item) => {
+          const entry = item();
+          if ("group" in entry) return GroupRow(() => (item() as GroupItem).group);
+          const row = () => (item() as RowItem).row;
+          return (
+            <tr data-selected={props.selected.has(row().id as number) ? "" : undefined} data-draft={final(row()) ? undefined : ""}>
+              <td class="gv-sel">
+                <Check
+                  label={props.t.selectRow({ name: title(row()) })}
+                  labelHidden
+                  checked={props.selected.has(row().id as number)}
+                  onChange={(on) => props.onSelect(row().id as number, on)}
+                />
+              </td>
+              <For each={fields()}>
+                {(field) => (
+                  <>
+                    <Show when={stateBefore() === field}>
+                      <td>
+                        <State row={row()} />
+                      </td>
+                    </Show>
+                    <Cell field={field} row={row()} />
+                  </>
+                )}
+              </For>
+              <Show when={stateBefore() === null}>
+                <td>
+                  <State row={row()} />
+                </td>
+              </Show>
+              <td>
+                <span class="gv-acts">
+                  <Tools>{props.actions(row(), title(row()))}</Tools>
+                </span>
+              </td>
+            </tr>
+          );
+        }}
+      />
+      <Show when={props.more}>
+        <tbody>
           <tr class="gv-more">
             <td />
             <td colSpan={fields().length + 2}>{props.more}</td>
           </tr>
-        </Show>
-      </tbody>
+        </tbody>
+      </Show>
     </table>
   );
 }

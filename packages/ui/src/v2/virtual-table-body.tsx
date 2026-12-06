@@ -12,8 +12,9 @@ import {
   untrack,
 } from "solid-js";
 import { isServer } from "solid-js/web";
-import { useVirtualRows, type VirtualOptions } from "./behavior/virtual";
+import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging } from "./behavior/virtual";
 import { safeProps } from "./safe-props";
+import { useVirtualMessages } from "./virtual-messages";
 
 /**
  * The controls of an element that Tab stops at, in order: those in the sequence (`tabIndex` 0 or more), enabled, drawn
@@ -44,19 +45,33 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
   columns: number;
   /**
    * The height in px of the item's row before it was drawn. A drawn row is measured, and a row not drawn yet takes its
-   * estimate scaled by how the drawn rows compare to theirs, so a phone layout with taller rows keeps its scrollbar.
+   * estimate scaled by how the drawn rows of the same estimate compare to it, so a phone layout with taller rows keeps
+   * its scrollbar.
    */
   estimate: (item: T) => number;
   /** Rows of the table's head before the body, so `aria-rowindex` counts from the table's first row (1 by default). */
   headRows?: number;
+  /**
+   * The app's continuation state, as with `VirtualList` (its `createInfinite` or the same four accessors): the body then
+   * loads the next page as the view nears the loaded end, and a reload or Back comes back to a place beyond the first
+   * page by loading the pages up to it again, one at a time, until a page adds no rows or fails. The app still draws its
+   * own "N more" row with the retry after this body.
+   */
+  paging?: VirtualPaging;
+  /**
+   * While true, the app reads rows again that the list held before a reload or Back (in one request, after the server's
+   * page): the body waits with the place stored under `restoreKey`, and comes back to its offset once they stand.
+   */
+  loading?: boolean;
 };
 
 /**
  * The body of an app's own `<table>` for unbounded rows, with the same engine as `Table` with `virtual` and
  * `VirtualList`: only the rows in and near the view are in the page, with a spacer row before and after them. The app
  * keeps its markup, its columns and its stylesheet; the body owns which rows exist, their places, the kept focus and the
- * place a reload or Back comes back to (`restoreKey`). Loading more stays the app's: "N more" in a row of a second
- * `<tbody>` after this one. Set `aria-rowcount` on the table when not every row is loaded.
+ * place a reload or Back comes back to (`restoreKey`). With `paging` it loads the next page near the end and the pages
+ * up to a stored place; the control for more stays the app's: "N more" in a row of a second `<tbody>` after this one.
+ * Set `aria-rowcount` on the table when not every row is loaded.
  *
  * The table lays out its columns fixed (`table-layout: fixed`, widths on the head's cells) and has no vertical
  * `border-spacing`: the window holds only some rows, so columns sized by their content would change as it scrolls, and
@@ -92,19 +107,33 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
   const measured = new Map<string, number>();
   let measuredWidth: number | undefined;
   const [version, setVersion] = createSignal(0);
-  /** How the drawn rows compare to their estimates: the scale for rows not drawn yet. */
+  /**
+   * How the drawn rows compare to their estimates: the scale for a row not drawn yet, from the drawn rows of its own
+   * estimate, else from all drawn rows. Rows and group heads grow apart on the phone (58 px rows estimated at 44, heads
+   * of 34 that stay near it); one scale for both missed a list's end by rows after a first view of few rows (#4942).
+   */
   const scale = createMemo(() => {
     version();
-    let drawn = 0;
-    let estimated = 0;
+    const byEstimate = new Map<number, { drawn: number; estimated: number }>();
+    const all = { drawn: 0, estimated: 0 };
     const { keys, rows } = entries();
     keys.forEach((key, index) => {
       const height = measured.get(key);
       if (height === undefined) return;
-      drawn += height;
-      estimated += props.estimate(rows[index]!);
+      const estimate = props.estimate(rows[index]!);
+      const same = byEstimate.get(estimate) ?? { drawn: 0, estimated: 0 };
+      for (const sum of [same, all]) {
+        sum.drawn += height;
+        sum.estimated += estimate;
+      }
+      byEstimate.set(estimate, same);
     });
-    return drawn && estimated ? drawn / estimated : 1;
+    const ratio = (sum: { drawn: number; estimated: number }) => (sum.drawn && sum.estimated ? sum.drawn / sum.estimated : undefined);
+    const overall = ratio(all) ?? 1;
+    return (estimate: number) => {
+      const same = byEstimate.get(estimate);
+      return (same && ratio(same)) ?? overall;
+    };
   });
   const measure = () => {
     if (!root) return;
@@ -131,11 +160,26 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     height: (index) => {
       version();
       const { keys, rows } = entries();
-      return measured.get(keys[index]!) ?? props.estimate(rows[index]!) * scale();
+      const estimate = props.estimate(rows[index]!);
+      return measured.get(keys[index]!) ?? estimate * scale()(estimate);
     },
     root: () => root,
     restoreKey: () => props.restoreKey,
+    more: () => props.paging?.hasMore() ?? false,
+    failed: () => paging.failed(),
+    loading: () => props.loading === true || paging.waiting() || (props.paging?.loadingMore() ?? false),
+    load: () => void paging.load(),
     measure,
+  });
+  const t = useVirtualMessages();
+  // A page that adds no rows counts as no progress: after ten in a row the body stops asking (`failed`), so neither the
+  // prefetch nor a stored place loops on a continuation that never ends.
+  const paging = useVirtualPaging({
+    rows: () => props.items,
+    key: (item) => props.rowKey(item),
+    paging: () => props.paging,
+    restoring: () => windowed.restoring(),
+    loaded: (count) => t().loaded({ count }),
   });
   // The window holds only some rows: a table that sized its columns by their content would size them by the rows in
   // the window and change them as it scrolls, and vertical spacing between rows lies outside the measured heights.
@@ -184,7 +228,8 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
     }
   };
   return (
-    <tbody ref={root} data-k2-part="VirtualTableBody" onKeyDown={tab}>
+    // its role said: an app's phone layout of blocks (`display: block`) takes a table's own roles from it in WebKit
+    <tbody ref={root} role="rowgroup" data-k2-part="VirtualTableBody" onKeyDown={tab}>
       <For each={shown()}>
         {(key) => {
           // a row that left the data keeps its last place and object until it goes

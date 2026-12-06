@@ -14,6 +14,7 @@ import {
 } from "@k2b/cloud/contracts/storage-buckets";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
+import { plexPreloads } from "../../../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { adminShellRuntime } from "../admin-v2.shell-fixture";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
@@ -50,6 +51,10 @@ export const STORAGE_FIXTURE_IDS = {
 } as const;
 
 const tested = "2026-11-10T08:42:00.000Z";
+/** The moment the synthetic server renders, so "vor 6 Min." never depends on the day the test runs. */
+export const FIXTURE_NOW = "2026-11-10T12:06:00.000Z";
+/** The apps' names as the runtime knows them; usage reads their IDs from the bucket. */
+const APP_NAMES: Record<string, string> = { kiosk: "Kiosk", rechnungen: "Rechnungen", venue: "Venue" };
 const bucket = (patch: Partial<AdminStorageBucket> & Pick<AdminStorageBucket, "id" | "name" | "bucket">): AdminStorageBucket => ({
   isDefault: false,
   access: "own",
@@ -57,7 +62,7 @@ const bucket = (patch: Partial<AdminStorageBucket> & Pick<AdminStorageBucket, "i
   region: null,
   hasCredentials: true,
   removedAt: null,
-  check: { state: "ok", step: null, checkedAt: tested },
+  check: { state: "ok", step: null, checkedAt: tested, code: null, message: null },
   revision: 3,
   updatedAt: "2026-11-09T15:00:00.000Z",
   updatedBy: lea,
@@ -73,7 +78,7 @@ const defaultBucket = (): AdminStorageBucket =>
     region: "garage",
     bucket: "cloud-objekte",
     revision: null,
-    check: { state: "ok", step: null, checkedAt: "2026-11-10T08:40:00.000Z" },
+    check: { state: "ok", step: null, checkedAt: "2026-11-10T08:40:00.000Z", code: null, message: null },
   });
 
 const furtherBuckets = (): AdminStorageBucket[] => [
@@ -90,6 +95,7 @@ const furtherBuckets = (): AdminStorageBucket[] => [
     access: "inherit",
     hasCredentials: false,
     bucket: "cloud-medien",
+    check: { state: "untested", step: null, checkedAt: null, code: null, message: null },
   }),
   bucket({
     id: StorageBucketIdSchema.parse(STORAGE_FIXTURE_IDS.customer),
@@ -97,7 +103,7 @@ const furtherBuckets = (): AdminStorageBucket[] => [
     endpoint: "https://s3.hofmann-gmbh.example",
     region: "eu-central-1",
     bucket: "cloud-ablage",
-    check: { state: "failed", step: "write", checkedAt: tested },
+    check: { state: "failed", step: "write", checkedAt: tested, code: "403", message: "The object store denied access." },
   }),
   bucket({
     id: StorageBucketIdSchema.parse(STORAGE_FIXTURE_IDS.backup),
@@ -253,8 +259,8 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
     ...current,
     check:
       control.failingTests.has(current.id) || control.failingTests.has(current.name)
-        ? { state: "failed", step: "write", checkedAt: "2026-11-10T12:00:00.000Z" }
-        : { state: "ok", step: null, checkedAt: "2026-11-10T12:00:00.000Z" },
+        ? { state: "failed", step: "write", checkedAt: "2026-11-10T12:00:00.000Z", code: null, message: null }
+        : { state: "ok", step: null, checkedAt: "2026-11-10T12:00:00.000Z", code: null, message: null },
   });
   const replace = (next: AdminStorageBucket) => {
     items = (items ?? []).map((item) => (item.id === next.id ? next : item));
@@ -358,9 +364,17 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
         : requested === "new"
           ? { kind: "new" }
           : found
-            ? { kind: "bucket", bucket: found }
+            ? { kind: "bucket", bucket: found, edit: c.req.query("edit") === "1" }
             : { kind: "unknown" };
-    const props = { nav: adminNavFixture("/admin/storage"), items, selection, defaultEntries: defaultEntries(), timeZone: "Europe/Berlin" };
+    const props = {
+      nav: adminNavFixture("/admin/storage"),
+      items,
+      selection,
+      defaultEntries: defaultEntries(),
+      appNames: APP_NAMES,
+      timeZone: "Europe/Berlin",
+      now: FIXTURE_NOW,
+    };
     const body = renderToString(() =>
       createComponent(AdminLayout, {
         c,
@@ -372,10 +386,12 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
       }),
     );
     return c.html(
-      `<!doctype html><html lang="${locale}" class="${theme}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"><style>${css}</style></head><body class="k2b-ui${theme === "dark" ? " k2b-dark" : ""}">${body}<script type="application/json" id="screen-props">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script src="/fixture.js"></script></body></html>`,
+      `<!doctype html><html lang="${locale}" class="${theme}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${plex.links}<link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"><style>${css}</style></head><body class="k2b-ui${theme === "dark" ? " k2b-dark" : ""}">${body}<script type="application/json" id="screen-props">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script src="/fixture.js"></script></body></html>`,
     );
   });
 
+  // the page preloads the Plex faces as a Cloud page does, and the first fonts.css waits for them (font-display: optional)
+  const plex = plexPreloads("/public/fonts/");
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: options.port ?? 0,
@@ -386,7 +402,11 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
       if (url.pathname === "/fixture.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
       if (url.pathname.startsWith("/public/")) {
         const path = resolve(root, `.${url.pathname}`);
-        return path.startsWith(`${publicDir}/`) ? new Response(Bun.file(path)) : new Response(null, { status: 404 });
+        if (!path.startsWith(`${publicDir}/`)) return new Response(null, { status: 404 });
+        if (url.pathname === "/public/fonts.css") await plex.ready;
+        const response = new Response(Bun.file(path));
+        plex.served(url.pathname);
+        return response;
       }
       if (url.pathname.startsWith("/api/admin/core/storage")) return api(request, url.pathname.replace("/api/admin/core/storage", ""));
       if (url.pathname.startsWith("/api/")) return Response.json({ message: "Synthetic fixture: unavailable" }, { status: 503 });

@@ -14,10 +14,10 @@ import {
   Dialog,
   Field,
   Input,
+  Menu,
   type NavProps,
   Notice,
   Pane,
-  Section,
   Select,
   StatusRow,
   Table,
@@ -174,17 +174,27 @@ export default function NavigationScreen(props: NavigationScreenProps) {
       detailEmpty={{ icon: "layout-sidebar", text: t().noneOpen }}
       // on the phone the main action floats over the list only; an open entry is a page of its own without it
       primary={entry() ? undefined : newAction}
-      head={<Bar end={<Button variant="primary" icon="plus" label={t().newShortcut} href={newAction.href} />} />}
     >
       <Pane.Split>
         <Pane
           label={t().title}
+          // no head row of actions alone: the deed ends the list's title row; on the phone it floats
+          // the bar's cache follows every change by itself, so clearing it by hand is a rare deed behind "…"
+          head={
+            <Bar
+              end={
+                <>
+                  <Menu items={[{ label: t().clearCache, icon: "eraser", disabled: cacheBusy(), onClick: () => void clearCache() }]} />
+                  <Button variant="primary" icon="plus" label={t().newShortcut} href={newAction.href} floats />
+                </>
+              }
+            />
+          }
           // the list keeps its ideal width beside an open entry and takes the room while none is open (identity rule 5)
           width={entry() ? { min: 420, default: 640 } : undefined}
           scrollKey="admin-navigation"
           status={<StatusRow lead={t().shortcuts({ count: state().entries.length })} />}
         >
-          <Text muted>{t().description}</Text>
           <Table
             label={t().title}
             rows={state().entries}
@@ -210,12 +220,6 @@ export default function NavigationScreen(props: NavigationScreenProps) {
               { title: t().audience, cell: audience },
             ]}
           />
-          <Section
-            icon="database-cog"
-            title={t().cacheTitle}
-            summary={t().cacheHint}
-            actions={[{ label: t().clearCache, icon: "eraser", onClick: () => void clearCache(), disabled: cacheBusy() }]}
-          />
         </Pane>
         {entry() ? (
           <Pane
@@ -225,7 +229,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
             head={
               <Bar
                 start={<Text type="body">{opened() ? label(opened()!.shortcut) : t().newShortcut}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={NAVIGATION_PATH} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={NAVIGATION_PATH} />}
               />
             }
           >

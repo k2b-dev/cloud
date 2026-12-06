@@ -57,6 +57,9 @@ export default function DisplayScreen(props: DisplayScreenProps) {
     const current = settings();
     const [meta, start, end] = current.tiles.fields;
     const choice = value(current.tiles.choice);
+    const choiceField = props.config.fields.find((field) => field.id === current.tiles.choice);
+    const color =
+      choiceField?.type === "select" && Object.hasOwn(choiceField.colors ?? {}, choice) ? choiceField.colors?.[choice] : undefined;
     return {
       id: "preview",
       href: "#",
@@ -64,7 +67,7 @@ export default function DisplayScreen(props: DisplayScreenProps) {
       meta: meta ? { text: value(meta) } : undefined,
       foot: [start ? { text: value(start) } : undefined, end ? { text: value(end) } : undefined],
       picture: current.tiles.picture ? props.preview.picture : null,
-      choice: choice ? { label: choice, tone: "warn" } : undefined,
+      choice: choice ? { label: choice, ...(color ? { color } : {}) } : undefined,
     };
   };
   const title = () => tv().configTitle({ table: props.config.name });

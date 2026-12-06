@@ -1,6 +1,5 @@
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities";
 import { type CodeVersionReadModel, CodeVersionReadModelSchema } from "@k2b/cloud/contracts/code-read-model";
-import { codeOwnPath } from "@k2b/cloud/contracts/code-routes";
 import { z } from "zod";
 
 /** A target or event place, named as the Code page names it. */
@@ -74,14 +73,6 @@ const PreviewSchema = z.object({
 export type CodeVersionPreview = z.infer<typeof PreviewSchema>;
 
 export { codeVersionPageHref } from "./code-version-page";
-
-/** The Code's own page: its first route a browser can open (GET or ALL) without named segments, served under `/code/<id>`. */
-export const codeVersionOwnPageHref = (preview: CodeVersionPreview): string | null => {
-  const route = preview.automations?.find(
-    (entry) => (entry.route?.method === "GET" || entry.route?.method === "ALL") && !entry.route.path.includes(":"),
-  )?.route;
-  return route ? codeOwnPath(preview.codeId, route.path) : null;
-};
 
 const StatusSchema = z.object({
   state: z.enum(["pending", "preflight", "applying", "waiting", "rolling_back", "failed", "active", "cancelled"]),

@@ -661,6 +661,73 @@ for (const width of [1440, 390])
     });
   });
 
+for (const width of [1440, 390])
+  test(`at ${width} px a plain field is its place: no edge, corners or ring, from one side to the other; focus is an edge of 2 px inside, over the numbers`, async () => {
+    await withPage({ value: "SELECT a\nFROM t", plain: true }, { width }, async (page) => {
+      const frame = page.locator(".k2-codefield");
+      const look = () =>
+        frame.evaluate((element) => {
+          const style = getComputedStyle(element);
+          const edge = getComputedStyle(element, "::after");
+          const place = element.parentElement!.getBoundingClientRect();
+          const parent = getComputedStyle(element.parentElement!);
+          const box = element.getBoundingClientRect();
+          const scroll = element.querySelector(".k2-codefield-scroll")!.getBoundingClientRect();
+          return {
+            border: style.borderTopWidth,
+            radius: style.borderTopLeftRadius,
+            ring: style.boxShadow,
+            edge: edge.boxShadow,
+            above: Number(edge.zIndex) > Number(getComputedStyle(element.querySelector(".k2-codefield-num")!).zIndex),
+            fills:
+              Math.abs(box.width - (place.width - Number.parseFloat(parent.paddingLeft) - Number.parseFloat(parent.paddingRight))) <= 1,
+            scrollAtEdge: Math.abs(scroll.top - box.top) <= 0.5 && Math.abs(scroll.left - box.left) <= 0.5,
+          };
+        });
+      const calm = await look();
+      expect(calm).toEqual({ border: "0px", radius: "0px", ring: "none", edge: "none", above: true, fills: true, scrollAtEdge: true });
+      // the edge lies over the field and lets presses through: a press at the text field's edge still puts the caret there
+      await area(page).click({ position: { x: 2, y: 2 } });
+      await settled(page);
+      expect(await area(page).evaluate((field) => field === document.activeElement)).toBe(true);
+      const focused = await look();
+      expect(focused.ring).toBe("none");
+      expect(focused.edge).toBe("rgb(37, 99, 235) 0px 0px 0px 2px inset");
+      expect(focused.border).toBe("0px");
+    });
+  });
+
+test("a plain field that is wrong shows an edge of 1 px inside in the colour of an error, until it has the focus", async () => {
+  await withPage({ value: "", plain: true, field: true, wrong: true }, {}, async (page) => {
+    const frame = page.locator(".k2-codefield");
+    const edge = () => frame.evaluate((element) => getComputedStyle(element, "::after").boxShadow);
+    expect(await frame.getAttribute("data-invalid")).toBe("");
+    expect(await frame.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");
+    expect(await edge()).toMatch(/0px 0px 0px 1px inset$/);
+    expect(await edge()).not.toContain("rgb(37, 99, 235)");
+    await area(page).focus();
+    await settled(page);
+    expect(await edge()).toBe("rgb(37, 99, 235) 0px 0px 0px 2px inset");
+  });
+});
+
+test("in forced colours, which drop every shadow, a plain field keeps both edges as outlines: wrong dashed, focus solid", async () => {
+  const options: Options = { beforeHydrate: (page) => page.emulateMedia({ forcedColors: "active" }) };
+  await withPage({ value: "", plain: true, field: true, wrong: true }, options, async (page) => {
+    const frame = page.locator(".k2-codefield");
+    const edge = () =>
+      frame.evaluate((element) => {
+        const style = getComputedStyle(element, "::after");
+        return { style: style.outlineStyle, width: style.outlineWidth, offset: style.outlineOffset };
+      });
+    expect(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)).toBe(true);
+    expect(await edge()).toEqual({ style: "dashed", width: "1px", offset: "-1px" });
+    await area(page).focus();
+    await settled(page);
+    expect(await edge()).toEqual({ style: "solid", width: "2px", offset: "-2px" });
+  });
+});
+
 test("a host that gives every element a face keeps none inside the field: numbers, drawing, words and text field read in its mono face", async () => {
   await withPage({ value: "SELECT a\nFROM t", mistake: "t" }, {}, async (page) => {
     await page.addStyleTag({ content: "* { font-family: serif; }" });

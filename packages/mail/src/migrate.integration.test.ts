@@ -47,6 +47,55 @@ const previousMailStartup = (previousLiveFunction: string) =>
  * to lose when the baseline is regenerated.
  */
 suite("mail baseline schema", () => {
+  test("keeps Core settings available while Mail metadata waits for a schema lock", async () => {
+    const reader = await sql.reserve();
+    let running: Promise<unknown> | undefined;
+    try {
+      await reader`BEGIN`.simple();
+      await reader`LOCK TABLE mail.remote_resources IN ACCESS SHARE MODE`.simple();
+      const [holder] = await reader<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      if (!holder) throw new Error("Schema lock holder missing");
+      running = migrate().then(
+        () => null,
+        (error: unknown) => error,
+      );
+      let blocked = false;
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity WHERE ${holder.pid}::int = ANY(pg_blocking_pids(pid))
+        ) AS waiting`;
+        if (row?.waiting) {
+          blocked = true;
+          break;
+        }
+        await Bun.sleep(10);
+      }
+      expect(blocked).toBe(true);
+      await sql.begin(async (tx) => {
+        await tx`LOCK TABLE settings.entries IN SHARE MODE NOWAIT`.simple();
+      });
+    } finally {
+      await reader`ROLLBACK`.simple();
+      reader.release();
+      if (running) expect(await running).toBeNull();
+    }
+  });
+
+  test("removes only the retired interface pilot override on every startup", async () => {
+    await sql`INSERT INTO settings.entries (key, value)
+      VALUES ('mail.ui_v2_pilot', 'retired-value'), ('mail.cleanup_test', 'keep-value')
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+    try {
+      await migrate();
+      await migrate();
+      expect(await sql`SELECT key FROM settings.entries WHERE key = 'mail.ui_v2_pilot'`).toHaveLength(0);
+      const [kept] = await sql<{ value: string }[]>`SELECT value FROM settings.entries WHERE key = 'mail.cleanup_test'`;
+      expect(kept?.value).toBe("keep-value");
+    } finally {
+      await sql`DELETE FROM settings.entries WHERE key IN ('mail.ui_v2_pilot', 'mail.cleanup_test')`;
+    }
+  });
+
   test("records the baseline and compatibility markers once and preserves their timestamps on rerun", async () => {
     await migrate();
     const first = await sql<{ version: number; name: string; applied_at: Date }[]>`
@@ -632,11 +681,15 @@ suite("mail baseline schema", () => {
   });
 
   test("builds the BM25 index once at a time without session locks, and replaces a broken one", async () => {
-    const [extension] = await sql<{ installed: boolean }[]>`
-      SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch') AS installed
+    const [extension] = await sql<{ available: boolean; installed: boolean }[]>`
+      SELECT
+        EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_textsearch') AS available,
+        EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_textsearch') AS installed
     `;
-    // The extension is optional and CI databases run without it; run this file against one that has it.
-    if (!extension?.installed) return;
+    // Native-only servers still cover the fallback above. An extension-capable server must
+    // exercise the build: a missing preload or failed template setup must never pass silently.
+    if (!extension?.available) return;
+    expect(extension.installed, "pg_textsearch is available but was not enabled by integration setup; check its preload").toBe(true);
     const index = async () => {
       const [row] = await sql<{ method: string | null; valid: boolean | null }[]>`
         SELECT

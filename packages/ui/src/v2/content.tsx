@@ -42,7 +42,7 @@ import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
-import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderRows, PlaceholderValue } from "./states";
+import { Empty, type EmptyProps, HeldValue, Loading, LoadingStatus, PlaceholderRows } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -83,6 +83,11 @@ export type TextProps = {
    * of something else.
    */
   title?: string;
+  /**
+   * A symbol before the words, in the quiet tone and 6 px from them, such as the kind of a table or view in a list of
+   * names: the symbol and its words are one thing, which a wrapping line never parts. Read once, when the Text is made.
+   */
+  icon?: string;
   /** The words. */
   children: JSX.Element;
 };
@@ -95,22 +100,29 @@ const weightClass = { medium: "k2-medium", strong: "k2-strong" } as const;
  * block that carries the text edge itself; anywhere else (a bar, a row, a sentence) it runs inline, and in a bar it is
  * cut to one line with "…". The stylesheet decides by place, so text passed as data behaves the same.
  */
-export const Text = (props: TextProps) => (
-  <Dynamic
-    component={props.href ? "a" : "span"}
-    href={props.href}
-    target={props.href && props.newTab ? "_blank" : undefined}
-    rel={props.href && props.newTab ? "noopener" : undefined}
-    title={props.title}
-    class={`k2-text${props.type ? ` ${typeClass[props.type]}` : ""}${props.weight ? ` ${weightClass[props.weight]}` : ""}${props.muted ? " k2-muted" : ""}${props.href ? " k2-link" : ""}`}
-    data-k2-part="Text"
-    data-type={props.type}
-    data-tone={props.tone}
-    data-mono={props.mono ? "" : undefined}
-  >
-    {props.children}
-  </Dynamic>
-);
+export const Text = (props: TextProps) => {
+  // without an icon the words are the only child, as they always were: the server sets no markers in them (an icon is
+  // read once, when the Text is made)
+  const icon = props.icon;
+  const content = icon === undefined ? () => props.children : () => [<Icon name={icon} tone="subtle" />, props.children];
+  return (
+    <Dynamic
+      component={props.href ? "a" : "span"}
+      href={props.href}
+      target={props.href && props.newTab ? "_blank" : undefined}
+      rel={props.href && props.newTab ? "noopener" : undefined}
+      title={props.title}
+      class={`k2-text${props.type ? ` ${typeClass[props.type]}` : ""}${props.weight ? ` ${weightClass[props.weight]}` : ""}${props.muted ? " k2-muted" : ""}${props.href ? " k2-link" : ""}`}
+      data-k2-part="Text"
+      data-type={props.type}
+      data-tone={props.tone}
+      data-mono={props.mono ? "" : undefined}
+      data-icon={icon ? "" : undefined}
+    >
+      {content()}
+    </Dynamic>
+  );
+};
 
 /**
  * A hit of a search inside words, such as the letters of a row's title that match what was searched: a quiet tint
@@ -205,14 +217,19 @@ export type InlineProps = {
    * in a column: for things that can be more than a line holds, such as picked chips and the button that adds one.
    */
   wrap?: boolean;
+  /**
+   * Things that are each a symbol with its words (`Text icon`), such as the tables a template makes: 14 px between
+   * them, so each pair reads as one beside the 6 px inside it. Lines that wrap stay 8 px apart.
+   */
+  loose?: boolean;
 };
 
 /**
- * One line of things with the one fixed gap of 8 px. In a column it carries the text edge itself. In a column narrower
+ * One line of things with the one fixed gap of 8 px (14 px `loose`). In a column it carries the text edge itself. In a column narrower
  * than 480 px it wraps onto more lines instead of cutting a thing; in a bar it flows together with the bar's end.
  */
 export const Inline = (props: InlineProps) => (
-  <div class="k2-inline" data-k2-part="Inline" data-wrap={props.wrap ? "" : undefined}>
+  <div class="k2-inline" data-k2-part="Inline" data-wrap={props.wrap ? "" : undefined} data-loose={props.loose ? "" : undefined}>
     {props.children}
   </div>
 );
@@ -271,6 +288,11 @@ export type FactsProps = {
    */
   fixedLabels?: boolean;
   /**
+   * A hairline between the rows (never under the last) and 40 px a row, for facts that each hold a list, such as what
+   * a template makes: its tables, its views and its rules. Not with `inline`.
+   */
+  lines?: boolean;
+  /**
    * The sum of the items, such as the gross amount under net and VAT: the last row, strong, under a line. Every value is
    * an amount then and stands at the end of one column, its digits under each other; the block is as wide as they need.
    * Not with `inline`.
@@ -307,6 +329,7 @@ export const Facts = (props: FactsProps) => {
       data-k2-part={part}
       data-inline={props.inline ? "" : undefined}
       data-fixed={props.fixedLabels && !props.inline ? "" : undefined}
+      data-lines={props.lines && !props.inline ? "" : undefined}
       data-total={total() ? "" : undefined}
       aria-busy={props.loading ? "true" : undefined}
     >
@@ -325,9 +348,7 @@ export const Facts = (props: FactsProps) => {
                 )}
               </Show>
               <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
-                <Show when={!props.loading} fallback={<PlaceholderValue>{item.value}</PlaceholderValue>}>
-                  {item.value}
-                </Show>
+                <HeldValue loading={props.loading}>{item.value}</HeldValue>
                 <Show when={item.hint}>
                   <small>{item.hint}</small>
                 </Show>
@@ -1229,11 +1250,15 @@ export type Column<T> = {
    * column is exactly that wide; cut text never widens it.
    */
   width?: ColumnWidth;
-  /** A text column that may wrap to at most three lines; the row grows, every other cell stays on its first line. */
+  /**
+   * A text column that wraps between words and is never cut; only a word wider than the column breaks inside it. The row
+   * grows with its longest text, every other cell stays on its first line. Without a `rest` column, the first column
+   * that wraps takes the rest of the row, so its text needs few lines; its `width` is its least.
+   */
   wrap?: boolean;
   /**
    * The column takes the rest of the row, such as the name, so a quiet column after it ("Geändert") keeps its width
-   * at the end; without it the last column takes the rest. Its `width` (or nothing) is its least: where the table has
+   * at the end; without it the first column that wraps takes the rest, else the last column. Its `width` (or nothing) is its least: where the table has
    * less room than all widths together, it scrolls sideways instead of squeezing the columns. One column per table.
    */
   rest?: boolean;
@@ -1614,7 +1639,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     return draggable(width) && index !== restIndex() ? width : undefined;
   };
   // the column that takes the rest of the row: the one marked `rest`, else none (the last one does in a small table)
-  const restIndex = () => props.columns.findIndex((column) => column.rest);
+  // the column that takes the rest of the row: the one marked `rest`, else the first that wraps, so the free width goes
+  // to the text that needs lines and not to a quiet column at the end
+  const restIndex = () => {
+    const marked = props.columns.findIndex((column) => column.rest);
+    return marked >= 0 ? marked : props.columns.findIndex((column) => column.wrap);
+  };
   const key = (row: T, index: number) => props.rowKey?.(row) ?? String(index);
 
   // ── Rows in levels (`tree`) ──
@@ -2542,13 +2572,19 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     return sizes()[index] ?? retainedWidth(props.persist, index, dragWidth(index)) ?? (width ? columnPx(width) : undefined);
   };
   const sizeOf = (px: number | undefined) => (px === undefined ? undefined : { width: `${px}px` });
-  // with a column that takes the rest (the one marked `rest`, else the last one of a small table): every width together,
-  // the rest's own as its least, is the table's least, so a place narrower than that scrolls sideways instead of
-  // squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0)
-  const least = () =>
+  // with a column that takes the rest (the one marked `rest` or the first that wraps, else the last one of a small
+  // table): every width together, the rest's own as its least, is the table's least, so a place narrower than that
+  // scrolls sideways instead of squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0); in a
+  // narrow pane the columns that `drop` leave, and their widths with them
+  const leastOf = (narrow: boolean) =>
     restIndex() < 0 && (grid() || !sized())
       ? undefined
-      : `${props.columns.reduce((sum, _, index) => sum + (columnWidth(index) ?? 0), (selection() ? 44 : 0) + (props.menu ? ROW_MENU_PX : 0))}px`;
+      : `${props.columns.reduce(
+          (sum, column, index) => sum + (narrow && column.drop ? 0 : (columnWidth(index) ?? 0)),
+          (selection() ? 44 : 0) + (props.menu ? ROW_MENU_PX : 0),
+        )}px`;
+  const least = () => leastOf(false);
+  const leastNarrow = () => (props.columns.some((column) => column.drop) ? leastOf(true) : undefined);
   // The sticky first data column stands after the box column (44 px).
   const stickyLeft = () => (selection() ? "44px" : "0px");
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
@@ -2751,7 +2787,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           // a column that leads with the thing's mark makes every row 44 px, as the mockup's lists
           data-marks={props.columns.some((column) => column.mark) ? "" : undefined}
           data-rest={least() ? "" : undefined}
-          style={custom({ "--k2-table-least": least() })}
+          style={custom({ "--k2-table-least": least(), "--k2-table-least-narrow": leastNarrow() })}
           aria-label={props.label}
           aria-busy={loading() ? "true" : undefined}
           aria-rowcount={virtualized() ? (continuation()?.hasMore() || morePositions().length > 0 ? -1 : items().length + 1) : undefined}
@@ -2781,12 +2817,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <Show when={selection()}>
                 <col style={{ width: "44px" }} />
               </Show>
-              {/* every column is its default wide; the one marked `rest` takes the rest of the row, else the last one of a
-                  small table */}
+              {/* every column is its default wide; the one marked `rest` (or the first that wraps) takes the rest of the
+                  row, else the last one of a small table */}
               <For each={props.columns}>
                 {(column, index) => (
                   <col
                     {...(dragWidth(index()) ? widthCookieAttrs(props.persist, index()) : {})}
+                    // a column that drops leaves its width too, so the cells after it keep theirs
+                    data-drop={column.drop ? "" : undefined}
                     style={
                       index() === restIndex()
                         ? undefined
@@ -2938,12 +2976,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
                       >
                         <td colSpan={span()}>
-                          <span class="k2-group-row">
+                          {/* while the rows load again the head is the old result's: its place stays, its words go
+                              under a bar and out of reach */}
+                          <span class="k2-group-row" data-held={retainingGroups() ? "" : undefined}>
                             {item.group.head()}
                             <Show when={item.group.meta}>
                               <span class="k2-group-row-meta">{item.group.meta}</span>
                             </Show>
                             <Show when={item.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
+                            <Show when={retainingGroups()}>
+                              <span class="k2-skel" data-over="" aria-hidden="true" />
+                            </Show>
                           </span>
                         </td>
                       </tr>
@@ -3229,12 +3272,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-group={virtualized() ? "" : undefined}
                               data-virtual-index={virtualized() ? phonePositions().get(item) : undefined}
                             >
-                              <div class="k2-bar-start k2-group-row">
+                              <div class="k2-bar-start k2-group-row" data-held={retainingGroups() ? "" : undefined}>
                                 {item.group.head()}
                                 <Show when={item.group.count ?? item.group.meta}>
                                   <span class="k2-t-meta">{item.group.count ?? item.group.meta}</span>
                                 </Show>
                                 <Show when={item.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
+                                <Show when={retainingGroups()}>
+                                  <span class="k2-skel" data-over="" aria-hidden="true" />
+                                </Show>
                               </div>
                             </div>
                           ) : "detail" in item ? (

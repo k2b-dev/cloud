@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceItem, SpaceWormhole } from "@/contracts";
@@ -347,9 +347,12 @@ describe("Spaces Kanban drop indicator", () => {
       ],
       [archiveWormhole],
     );
-    // the wormhole's own toast (with its link to the destination) is still the shared v1 one
-    const { toast } = await import("@k2b/ui");
-    const successes = spyOn(toast, "success").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
+    // each move confirms in the board's v2 toast, with a link to the item in its new Space
+    const successes = () =>
+      [...dom.document.querySelectorAll('.k2-toast[data-type="success"]')].map((toast) => [
+        toast.querySelector(".k2-toast-text")?.textContent,
+        toast.querySelector("a")?.getAttribute("href"),
+      ]);
     Object.assign(globalThis, { HTMLInputElement: dom.window.HTMLInputElement, HTMLSlotElement: dom.window.HTMLSlotElement });
     const dialog = () => dom.document.querySelector<HTMLElement>('[role="alertdialog"]');
     const dialogButton = (label: string) =>
@@ -378,20 +381,20 @@ describe("Spaces Kanban drop indicator", () => {
     await settle(() => slots()[0] === "Open: B");
 
     // Removing the card is optimistic. Wait for the answered transfer before starting another drag.
-    await settle(() => successes.mock.calls.length === 1);
+    await settle(() => successes().length === 1);
+    expect(successes()).toEqual([["Moved to Archive / Inbox.", "/app/spaces/Space2?view=kanban&item=A"]]);
 
     // The holder's own claim ends without a question.
     await dropOnWormhole("B");
     await settle(() => transfers.length === 2);
     expect(dialog()).toBeNull();
     expect(transfers[1]).toEqual({ itemId: "B", wormholeId: "Worm01", json: { claimId: own.id } });
-    await settle(() => successes.mock.calls.length === 2);
+    await settle(() => successes().length === 2);
     expect(errorToasts(dom.document)).toEqual([]);
 
     answerTransfer = pending;
     dispose();
     await flush();
-    successes.mockRestore();
     // A popup that held the focus checks it again one task after it closes, also one of an earlier test of this file; the
     // check needs the DOM still standing, so the test lets that task run before the cleanup removes it.
     await Bun.sleep(0);

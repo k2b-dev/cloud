@@ -159,8 +159,8 @@ export const WERKSTATT_ACCESS: AccessEntry[] = [
   grant("5", { principal: { type: "authenticated" }, permission: "read" }),
 ];
 
-/** What Werkstatt holds in rsql and its own budget, as the settings read them (mockup: "24 MB von 1 GB"). */
-export const WERKSTATT_STORAGE = { used: 24_000_000, limit: 1_000_000_000 };
+/** What Werkstatt holds in rsql and its own budget, as the settings read them (mockup: "334 MB von 1 GB"). */
+export const WERKSTATT_STORAGE = { used: 334_000_000, limit: 1_000_000_000, files: 310_000_000 };
 
 /** What Werkstatt keeps: invoices and payments ten years, the other four tables without a period, and one hold. */
 export const WERKSTATT_RETENTION: RetentionSummary = {

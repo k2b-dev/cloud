@@ -3,9 +3,11 @@ import type { AccessEntry } from "@k2b/cloud/contracts";
 import { Canvas, createDraft, Dialog, Notice, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
+import { exportFileName } from "../../../v2/transfer-contracts";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
 import type { BaseCode } from "../model";
 import { type BaseSettingsTab, GRIDS_V2_BASE, v2Paths } from "../paths";
+import ExportTransferDialog from "../transfer/ExportTransferDialog";
 import { type BaseLink, type BaseView, basesApi } from "./api";
 import BaseHead from "./BaseHead";
 import BaseSettingsDrawing, { type BaseIdentity } from "./BaseSettings.port";
@@ -22,7 +24,7 @@ export type BaseSettingsProps = {
   /** Who has access, as the server read it for the first picture. */
   entries: AccessEntry[];
   /** What the base holds and its own budget; `null` while rsql cannot answer, and on the tab Zugriff. */
-  storage: { used: number; limit: number | null } | null;
+  storage: { used: number; limit: number | null; files: number } | null;
   /** What the base keeps and what holds it; `null` when it cannot be read, and on the tab Zugriff. */
   retention: RetentionSummary | null;
   /** The drafts past their table's period and how many a hold keeps; `null` when they cannot be counted, and on the tab Zugriff. */
@@ -72,6 +74,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
       },
     );
   };
+  const [exporting, setExporting] = createSignal(false);
   const [setting, setSetting] = createSignal(false);
   const [releasing, setReleasing] = createSignal<NamedHold>();
   /** A restore or schema change the page could not take a fresh read for: it says so and offers the reload. */
@@ -160,6 +163,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
               now={props.now}
               timeZone={props.timeZone}
               entries={entries()}
+              onExport={() => setExporting(true)}
               onRemove={remove}
               onEditAccess={editAccess}
               onSetHold={() => setSetting(true)}
@@ -167,6 +171,19 @@ export default function BaseSettings(props: BaseSettingsProps) {
             />
           </div>
         </Canvas>
+        <ExportTransferDialog
+          baseId={stored().id}
+          base={{
+            name: stored().name,
+            sign: { icon: stored().icon, color: baseColor(stored().color) },
+            fileName: exportFileName(stored().name, props.now),
+            bytes: props.storage?.used ?? null,
+            tables: stored().tables.length,
+            filesBytes: props.storage?.files ?? 0,
+          }}
+          open={exporting()}
+          onOpenChange={setExporting}
+        />
         <Show when={props.tab === "allgemein" && manages()}>
           <SetHoldDialog
             baseId={stored().id}

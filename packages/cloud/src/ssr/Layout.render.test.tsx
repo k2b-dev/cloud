@@ -321,6 +321,13 @@ describe("Cloud layouts SSR", () => {
       (await (await server.request(`/layout${query}`)).text()).match(/<main[^>]*class="([^"]*layout-content-main[^"]*)"/)?.[1] ?? "";
     expect((await main("?ui=v2")).split(" ")).toContain("k2-ui");
     expect((await main("")).split(" ")).not.toContain("k2-ui");
+    // A focus page has no shell around its content, and its area is the scope as well (#5779)
+    const focus = async (query: string) =>
+      (await (await server.request(`/layout?focusMode=true${query}`)).text()).match(
+        /<main[^>]*class="([^"]*)"[^>]*data-cloud-app-area/,
+      )?.[1] ?? "";
+    expect((await focus("&ui=v2")).split(" ")).toEqual(["min-h-0", "min-w-0", "flex-1", "k2-ui"]);
+    expect((await focus("")).split(" ")).toEqual(["min-h-0", "min-w-0", "flex-1"]);
     // The scope sets the v2 type and ink, so it never reaches the body, the shell or a v1 page.
     const html = await (await server.request("/layout?ui=v2")).text();
     expect(html.match(/<body[^>]*class="([^"]*)"/)?.[1]?.split(" ")).not.toContain("k2-ui");

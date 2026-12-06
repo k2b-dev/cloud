@@ -92,7 +92,7 @@ For grouped lists, `groups` gives each group's row count and replaces `rows`. Nu
 <Loading groups={[{ rows: 2, head: "section" }, { rows: 3, head: "section" }]} lines={2} lead="mark" action />
 ```
 
-A `Table` with existing grouped rows keeps its visible group heads and each group’s row count during later loads. Set `loading` on the table; its data rows become skeletons under the same heads.
+A `Table` with existing grouped rows keeps the place of its group heads and each group’s row count during later loads. Set `loading` on the table: its data rows become skeletons, and each group head becomes one bar over its words, count and action, which nobody sees or reaches until the new rows arrive. The column head stays, as the columns do not change.
 On the phone, existing rows supply their avatar or mark, time and marks to the loading shape, with or without groups. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape. Without data, the table reserves two text lines.
 
 The skeleton uses the result row's text roles, padding, minimum heights and control layout. It announces loading once; its bars and reserved controls are hidden from assistive technology and take no focus.

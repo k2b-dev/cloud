@@ -1,18 +1,18 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { Button, useToast } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { PendingAccessEntry } from "../../../access/access-draft";
 import type { CloudResourceRef } from "../../../contracts/capabilities";
 import type { CodeVersionReadModel } from "../../../contracts/code-read-model";
+import { switchOnReady } from "../CodeActivation";
 import { CodeRefusalNotice } from "../CodeRefusalNotice";
-import { CodeSecretsTab } from "../CodeSecrets";
-import { CodeVersionApproval } from "../CodeVersionApproval";
-import type { CodePageData, CodePageReady, CodePageTarget } from "../data";
-import { personal } from "../page-kit";
+import type { CodePageData, CodePageReady, CodePageTarget, CodePageVersion } from "../data";
+import { personal, withQuery } from "../page-kit";
 import { codeOperationText, codeTargetName } from "../targets";
 import type { CodeProjectText } from "./CodeProject";
 import { codeRoutes } from "./CodeProjectRoutes";
+import { CodeSecretsList } from "./CodeProjectSecrets";
 import { copyText } from "./parts";
 import { type CodeRightsMessages, codeRightsMessages } from "./rights-messages";
 
@@ -102,20 +102,13 @@ export function CodeProjectRights(props: {
               <p class="cp-lead">{r().approvalLead({ version: version().number, when: when(version().createdAt) })}</p>
             </div>
             <div>
-              <Show when={proposalWords()?.changes}>
-                {(changes) => (
-                  <>
-                    <p>{changes().text}</p>
-                    <ApprovalDiff rows={changes().rows} text={props.text} r={r()} />
-                  </>
-                )}
-              </Show>
-              <CodeVersionApproval
+              <Approval
                 data={props.data}
                 state={props.state}
                 version={version()}
                 words={proposalWords()}
                 text={props.text}
+                r={r()}
                 onActivate={props.onActivate}
               />
             </div>
@@ -228,11 +221,99 @@ export function CodeProjectRights(props: {
           <h2 id="cp-rx-secrets">{r().secretsTitle}</h2>
           <p class="cp-lead">{r().secretsLead}</p>
         </div>
-        <div class="cp-rx-secrets">
-          <CodeSecretsTab data={props.data} state={props.state} />
+        <div>
+          <CodeSecretsList
+            data={props.data}
+            state={props.state}
+            words={{ none: r().secretsNone, add: r().secretsAdd, replace: r().secretsReplace, more: v().more }}
+          />
         </div>
       </section>
     </div>
+  );
+}
+
+/**
+ * A version that waits, flat in its section as v4 draws it: one sentence, what changes as `+`/`−` rows, then the deeds
+ * in one row, "Switch on version n" (the page's primary) and "See changes". While it waits for an administrator, needs
+ * changes or was rejected, the sentence says so and nothing switches it on; the administrator decides in Cloud admin.
+ */
+function Approval(props: {
+  data: CodePageData;
+  state: CodePageReady;
+  version: CodePageVersion;
+  words: CodeVersionReadModel | null;
+  text: CodeProjectText;
+  r: CodeRightsMessages;
+  onActivate: () => void;
+}) {
+  const t = props.text.t;
+  const running = () => props.state.active?.number ?? null;
+  const number = () => props.version.number;
+  const status = () => props.version.status;
+  const decided = () => status() === "changes_requested" || status() === "rejected";
+  const canSwitchOn = () =>
+    status() !== "pending" && !decided() && switchOnReady(props.state) && props.state.waiting?.id === props.version.id;
+  const allowed = () => props.data.activation.allowed;
+  const phone = () => {
+    const activation = props.data.activation;
+    return !activation.allowed && activation.reason === "phone";
+  };
+  const decidedBy = () => props.version.decidedBy?.name ?? null;
+  const sentence = () => {
+    // The difference below says what changes; the read model's short label ("access or triggers changed") is no sentence.
+    const parts =
+      status() === "pending"
+        ? [t().approvalWaiting({ version: number() }), t().approvalAdminNext, t().approvalKeep({ running: running() })]
+        : status() === "changes_requested"
+          ? [
+              t().approvalChanges({ version: number() }),
+              t().approvalReviewed({ name: decidedBy() }),
+              t().approvalKeepNow({ running: running() }),
+            ]
+          : status() === "rejected"
+            ? [
+                t().approvalRejected({ version: number() }),
+                t().approvalRejectedBy({ name: decidedBy() }),
+                t().approvalKeepNow({ running: running() }),
+              ]
+            : [
+                personal(props.data) ? props.r.readyYou : props.r.readyPlace({ name: props.data.owner.title }),
+                t().approvalKeep({ running: running() }),
+              ];
+    return parts.filter(Boolean).join(" ");
+  };
+  return (
+    <>
+      <p>{sentence()}</p>
+      <Show when={decided() && props.version.decisionComment}>
+        {(comment) => (
+          <p class="cp-after">
+            <span class="cp-muted">
+              {status() === "changes_requested" ? t().messageFrom({ name: decidedBy() }) : t().reasonFrom({ name: decidedBy() })}:{" "}
+            </span>
+            {comment()}
+          </p>
+        )}
+      </Show>
+      <Show when={props.words?.changes}>{(changes) => <ApprovalDiff rows={changes().rows} text={props.text} r={props.r} />}</Show>
+      <div class="cp-deeds">
+        <Show when={canSwitchOn() && allowed()}>
+          {/* Blue as every page's primary, also in the assistant; Gustav's deed stays plum. */}
+          <span class="k2-ui cp-ai" data-k2b-primary="blue">
+            <Button variant="primary" icon="player-play" onClick={() => props.onActivate()}>
+              {t().switchOnVersion({ version: number() })}
+            </Button>
+          </span>
+        </Show>
+        <Button icon="code" href={withQuery(props.data.href, { tab: "versions", version: props.version.id })}>
+          {props.r.seeChanges}
+        </Button>
+      </div>
+      <Show when={canSwitchOn() && phone()}>
+        <p class="cp-muted cp-after">{t().phoneShort}</p>
+      </Show>
+    </>
   );
 }
 
@@ -341,24 +422,43 @@ function RightRow(props: {
           <span class="cp-state" data-tone="bad">
             {props.r.accessMissing}
           </span>
-          <Show
-            when={grant()}
-            fallback={
-              <Show when={handle()}>
-                {(value) => (
-                  <button type="button" class="cp-sbtn" onClick={() => void copyText(value(), toast, v())}>
-                    {props.r.copyHandle}
-                  </button>
-                )}
-              </Show>
-            }
-          >
-            {(request) => (
-              <button type="button" class="cp-sbtn" aria-busy={opening() ? "true" : undefined} onClick={() => void give(request())}>
-                {props.r.grantAccess}
-              </button>
-            )}
-          </Show>
+          {/* Every refused right offers one way on: the app's access dialog, its managers, the handle, else the run. */}
+          <Switch>
+            <Match when={grant()}>
+              {(request) => (
+                <button type="button" class="cp-sbtn" aria-busy={opening() ? "true" : undefined} onClick={() => void give(request())}>
+                  {props.r.grantAccess}
+                </button>
+              )}
+            </Match>
+            <Match when={props.right.target.href}>
+              {(href) => (
+                <a class="cp-sbtn" href={href()}>
+                  {props.r.whoManages}
+                  <span class="cp-chev" aria-hidden="true">
+                    ›
+                  </span>
+                </a>
+              )}
+            </Match>
+            <Match when={handle()}>
+              {(value) => (
+                <button type="button" class="cp-sbtn" onClick={() => void copyText(value(), toast, v())}>
+                  {props.r.copyHandle}
+                </button>
+              )}
+            </Match>
+            <Match when={props.state.refusal?.runId}>
+              {(run) => (
+                <a class="cp-sbtn" href={withQuery(props.data.href, { tab: "runs", run: run() })}>
+                  {props.r.seeRun}
+                  <span class="cp-chev" aria-hidden="true">
+                    ›
+                  </span>
+                </a>
+              )}
+            </Match>
+          </Switch>
         </span>
       </Show>
     </li>

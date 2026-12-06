@@ -39,6 +39,7 @@
 @import "./blocks-panels.port.css";
 @import "./code-page.css";
 @import "./code-project.port.css";
+@import "./code-project-runs.port.css";
 @import "./feat-code.css";
 @import "./input.css";
 @import "./resource-search.css";
@@ -457,7 +458,7 @@ solid-island {
     top: env(safe-area-inset-top, 0px);
     right: env(safe-area-inset-right, 0px);
     z-index: 1;
-    & :is(.layout-header-title, .layout-header-title-menu) {
+    & :is(.layout-header-title, .layout-header-title-menu, .layout-header-up) {
       display: none;
     }
   }
@@ -580,6 +581,30 @@ solid-island {
   font-size: 1rem;
   opacity: 0.7;
 }
+/* The way up in the phone bar: the page above it, after a chevron, as a detail's way back (`Back`) stands there. */
+.layout-header-up {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 2rem;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: -0.5rem;
+  padding: 0 0.5rem;
+  border-radius: var(--k2b-radius-control);
+  color: inherit;
+  text-decoration: none;
+}
+.layout-header-up:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.layout-header-up:focus-visible {
+  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
+  outline-offset: 1px;
+}
+.layout-header-up > i {
+  flex: none;
+  font-size: 1.125rem;
+}
 
 /* The page's menu "…" in the phone bar: there only where the page has one (Layout marks it on its shell). As strong
    as the dropdown's own display (`.k2b-ui .k2b-dropdown`), and after it. */
@@ -597,6 +622,11 @@ solid-island {
   }
   .layout-shell-content[data-workspace-navigation] .layout-header-title-menu {
     display: inline-flex;
+  }
+  /* A v2 page with a page above it names that page as its way up in the title's place ("‹ Rechnungen"); the title
+     and its menu step back, after the rules above. */
+  .layout-header [data-header-up] :is(.layout-header-title, .layout-header-title-menu) {
+    display: none;
   }
   /* The card reaches the screen's bottom edge; only its content keeps clear
      of the home indicator. The app's one primary action stays the round

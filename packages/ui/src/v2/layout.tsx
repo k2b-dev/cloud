@@ -37,7 +37,7 @@ import { BarFold, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
-import { Empty, PlaceholderValue } from "./states";
+import { Empty, HeldValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
@@ -360,6 +360,8 @@ type HeadBlock = () =>
       toolbar: () => JSX.Element | undefined;
       /** Whether the toolbar holds nothing set (a FilterBar without a filter): it then stands in the head's own row. */
       quiet: () => boolean;
+      /** A FilterBar beside a StatusRow: `"quiet"` while it ends the status row's row, `"set"` once it has a row of its own. */
+      pair: () => "quiet" | "set" | undefined;
       tell: (block: string | undefined) => void;
     }
   | undefined;
@@ -658,6 +660,8 @@ export type PaneProps = {
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
    * joins the head's row. A `FilterBar` joins it only while nothing is set ("+ Filter"); with a filter set its
    * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
+   * Any other status (a `Bar`) keeps its own row under the head and draws no line under it; only a bar of tabs keeps
+   * the line under its tabs.
    */
   status?: JSX.Element;
   /**
@@ -780,7 +784,10 @@ export type PaneProps = {
    * page keeps 24 px and the bar free under its end and a field that takes the focus scrolls above the bar, so the bar
    * covers nothing; toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar, which stays on the
    * window's bottom. The fixed bar is the one marked `footFixed`; every other foot stays a bar at the end of its pane.
-   * A form whose main action must stay in reach takes a foot; a short one may end in a plain `Bar`. A form whose foot
+   * A form whose main action must stay in reach takes a foot; a short one may end in a plain `Bar`, which as the pane's
+   * last part draws no line below, as the last section. Bars and sections share one rule: the floating bars after them
+   * do not count, a foot that shows at that width does (a `footPhoneOnly` foot only on the phone), so a bar or a
+   * section right before it keeps its line. A form whose foot
    * saves needs no `UnsavedBar`; where a pane has both, the bar stands 8 px above the fixed foot on the phone.
    */
   foot?: JSX.Element;
@@ -862,6 +869,13 @@ export const Pane = (incoming: PaneProps) => {
   });
   // whether the status is a toolbar of the list (StatusRow, FilterBar): only a toolbar joins the head as one block
   const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
+  // A FilterBar beside the list's StatusRow (#5792): while nothing is set "+ Filter" ends the status row's row, never a
+  // row of its own; once a filter is set the statements take a row under it (v2.css `data-pair`)
+  const pair = () => {
+    const filter = toolbars().find((toolbar) => toolbar.filter);
+    if (!filter || !toolbars().some((toolbar) => !toolbar.filter)) return undefined;
+    return filter.quiet() ? "quiet" : "set";
+  };
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
@@ -902,6 +916,7 @@ export const Pane = (incoming: PaneProps) => {
       return {
         toolbar: () => (toolbars().length > 0 ? status() : undefined),
         quiet: () => toolbars().length > 0 && toolbars().every((toolbar) => toolbar.quiet()),
+        pair,
         tell: setBlock,
       };
     };
@@ -926,7 +941,7 @@ export const Pane = (incoming: PaneProps) => {
         </div>
       </Show>
       <Show when={status() && block() === undefined}>
-        <div class="k2-slot" data-slot="status">
+        <div class="k2-slot" data-slot="status" data-pair={pair()}>
           {status()}
         </div>
       </Show>
@@ -1396,7 +1411,7 @@ export const Bar = (props: BarProps) => {
       </Show>
       <Show when={toolbar()}>
         {(part) => (
-          <div class="k2-slot" data-slot="status">
+          <div class="k2-slot" data-slot="status" data-pair={headBlock?.pair()}>
             {part()}
           </div>
         )}
@@ -1513,16 +1528,14 @@ export const Cells = /* @__PURE__ */ Object.assign(
             <i class="ti ti-chevron-right k2-icon k2-cell-go" aria-hidden="true" />
           </Show>
           <span class="k2-cell-value">
-            <Show when={!props.loading} fallback={<PlaceholderValue>{props.value}</PlaceholderValue>}>
-              {props.value}
-            </Show>
+            <HeldValue loading={props.loading}>{props.value}</HeldValue>
             <Show when={props.trend}>{(trend) => <Spark {...trend()} />}</Show>
           </span>
           <Show when={meta() !== undefined}>
             <span class="k2-cell-meta">
-              <Show when={!props.loading} fallback={<PlaceholderValue said={false}>{meta()}</PlaceholderValue>}>
+              <HeldValue loading={props.loading} said={false}>
                 {meta()}
-              </Show>
+              </HeldValue>
             </span>
           </Show>
         </div>
@@ -1735,17 +1748,21 @@ const TileName = (props: { tile: Tile }) => (
   </span>
 );
 
-const TileCard = (props: { tile: Tile }) => (
+/** `signed`: every card of the grid shows only a sign as its preview, so the sign stands there and not again by the name. */
+const TileCard = (props: { tile: Tile; signed?: boolean }) => (
   <div
     class="k2-tile"
     role="listitem"
     data-open={props.tile.href !== undefined || props.tile.onOpen ? "" : undefined}
     data-preview={props.tile.preview ? "" : undefined}
+    data-color={props.tile.color ? "" : undefined}
     style={custom({ "--k2-c": props.tile.color })}
   >
     <Show when={props.tile.preview}>{(preview) => <TilePreviewView preview={preview()} />}</Show>
     <span class="k2-tile-top">
-      <Mark icon={props.tile.icon} color={props.tile.color} />
+      <Show when={!props.signed}>
+        <Mark icon={props.tile.icon} color={props.tile.color} />
+      </Show>
       <TileName tile={props.tile} />
       <Show when={props.tile.trend}>{(trend) => <Spark {...trend()} />}</Show>
     </span>
@@ -1892,6 +1909,8 @@ export const Tiles = (props: TilesProps) => {
   const t = useOverlayMessages();
   // with the tile that makes a new one: fewer than a row stand together (`data-short`)
   const tiles = () => props.items.length + (props.create ? 1 : 0);
+  // ways to start whose previews are all signs (mockup grids-v2-templates-board v5): a lower preview, no second sign
+  const signs = () => props.variant === "card" && props.items.length > 0 && props.items.every((tile) => Boolean(tile.preview?.icon));
   return (
     <div
       class="k2-tiles"
@@ -1900,6 +1919,7 @@ export const Tiles = (props: TilesProps) => {
       data-selecting={props.select && props.select.selected.length > 0 ? "" : undefined}
       data-per-row={props.perRow ? "" : undefined}
       data-short={props.perRow && tiles() < Math.floor(props.perRow) ? "" : undefined}
+      data-signs={signs() ? "" : undefined}
       style={props.perRow ? perRowStyle(props.perRow) : undefined}
       role="list"
       aria-label={props.label}
@@ -1929,7 +1949,7 @@ export const Tiles = (props: TilesProps) => {
           </For>
         }
       >
-        <For each={props.items}>{(tile) => <TileCard tile={tile} />}</For>
+        <For each={props.items}>{(tile) => <TileCard tile={tile} signed={signs()} />}</For>
         <Show when={props.create}>{(create) => <TileMake create={create()} />}</Show>
       </Show>
       <Show when={props.more}>{(more) => <ActionButton action={more()} variant="text" />}</Show>

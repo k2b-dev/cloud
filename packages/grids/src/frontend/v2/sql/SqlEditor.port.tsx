@@ -57,8 +57,6 @@ export type SqlEditorProps = {
   /** The place of an error to underline: its line and character, from 1. */
   problem?: { line?: number; column?: number } | null;
   label: string;
-  readOnly: string;
-  place: (at: { line: number; column: number }) => string;
   typeOf: (field: SqlFieldInfo) => string;
   tableWord: string;
   /** The foot of the names offered: "Felder von" before a table's name, or "Tabellen und Felder", then the keys. */
@@ -70,14 +68,13 @@ export type SqlEditorProps = {
 };
 
 /**
- * The console's editor (mockup cloud-dev/grids-v2-gesamt v3, sql.html `.sq-ed`): a `CodeField` of @k2b/ui that draws
- * the query with its words coloured (the base's tables in green), the place of an error underlined and its line's
- * number marked, and in its foot where the caret stands. Typing a name offers the tables and fields it may mean, each
- * with its symbol, and under them whose they are and the keys. ⌘↵ or Ctrl+↵ runs the query.
+ * The console's editor (mockup cloud-dev/grids-v2-gesamt v3, sql.html `.sq-ed`): a plain `CodeField` of @k2b/ui, the
+ * console's area itself from one pane edge to the other, that draws the query with its words coloured (the base's
+ * tables in green), the place of an error underlined and its line's number marked. Typing a name offers the tables and
+ * fields it may mean, each with its symbol, and under them whose they are and the keys. ⌘↵ or Ctrl+↵ runs the query.
  */
 export default function SqlEditor(props: SqlEditorProps) {
   let field: CodeFieldHandle | undefined;
-  const [caret, setCaret] = createSignal({ line: 1, column: 1 });
   // the caret as an offset in the text, where a name from the side goes in
   const [at, setAt] = createSignal(0);
   // the names offered, and the table whose fields they are after "alias."
@@ -162,12 +159,7 @@ export default function SqlEditor(props: SqlEditorProps) {
         label={props.label}
         rows={3}
         markedLine={props.problem?.line}
-        foot={
-          <>
-            <span>{props.readOnly}</span>
-            <span>{props.place(caret())}</span>
-          </>
-        }
+        plain
         ref={(handle) => {
           field = handle;
         }}
@@ -180,7 +172,6 @@ export default function SqlEditor(props: SqlEditorProps) {
           else setChoices(null);
         }}
         onCaret={(place) => {
-          setCaret(place);
           const offset = offsetOfCaret(props.text, place);
           setAt(offset);
           // the caret left the word being completed (a click, an arrow): its names go away

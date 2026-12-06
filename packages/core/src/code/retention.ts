@@ -1,10 +1,22 @@
-import { logger, startRuntimeInterval } from "@k2b/cloud/services";
+import { backgroundWork, logger, startRuntimeInterval } from "@k2b/cloud/services";
 import { expireCodeChatDrafts } from "./chat-drafts";
+import { backfillCodePages } from "./page-backfill";
 import { expireCodePageReports } from "./page-reports";
 import { expireCodeRuns } from "./store";
 
-/** Core lifecycle owns one bounded batch per minute; replicas skip each other's locked rows. Stop drains the in-flight batch. */
+/** Drain the upgrade backlog immediately; empty passes retry at the retention cadence for rolling deployments. */
 export const startCodeRunRetention = (): (() => Promise<void>) => {
+  const pages = startRuntimeInterval({
+    intervalMs: 60_000,
+    run: async (signal) => {
+      while (!backgroundWork.paused() && (await backfillCodePages(undefined, signal))) {}
+    },
+    onError: (error) => {
+      logger("core:code-pages").error("Code page backfill failed; the next batch will retry", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    },
+  });
   const retention = startRuntimeInterval({
     intervalMs: 60_000,
     run: async () => {
@@ -18,5 +30,7 @@ export const startCodeRunRetention = (): (() => Promise<void>) => {
       });
     },
   });
-  return () => retention.stop();
+  return async () => {
+    await Promise.all([pages.stop(), retention.stop()]);
+  };
 };

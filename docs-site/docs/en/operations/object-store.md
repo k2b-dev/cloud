@@ -55,10 +55,20 @@ rate-limit setting; that is not credential isolation.
 
 The credentials use Core's encrypted secret fields. They are not environment
 variables. Require TLS outside a trusted internal network. Do not let
-application users choose the endpoint. Save changes, then use **Test connection**:
-Cloud writes, reads and deletes one small `cloud-connection-test/<random-id>`
-object. A failed check leaves a visible error and can be retried after correcting
-the saved settings. If cleanup fails, remove leftover test objects after repair.
+application users choose the endpoint. Save changes, then use **Test**:
+Cloud lists the bucket, then writes, reads and deletes one small
+`cloud-connection-test/<random-id>` object. A failed check shows the step,
+a stable error code and a safe explanation, with advice for the permission or
+connection to check. Provider messages, keys and signed URLs are never stored
+in the check. Correct the settings, then test again. If cleanup fails, remove
+leftover test objects after repair.
+
+Grant the key `s3:ListBucket` on the bucket and `s3:PutObject`, `s3:GetObject`
+and `s3:DeleteObject` on its objects so the connection test can complete.
+
+**Used by** names the applications sharing each storage package; packages whose
+applications are unavailable keep their package name. Reading this list stops
+when the request is cancelled or reaches Cloud's ten-second request budget.
 
 Every operation reads the saved connection in one settings snapshot. Changes,
 including credential rotation and limits, apply to the next operation without a
@@ -87,7 +97,10 @@ For each bucket, choose the access:
 Keys are encrypted in the database with the installation `APP_SECRET`, like AI
 provider keys, and are never shown again. There is no environment variable.
 Saving always saves; Cloud then tests the connection at once and shows the
-result, also on the bucket's list row. A test result counts only for the
+result, also on the bucket's list row with the time of its last test. A failed
+or untested bucket can be tested again from its row (**Test again**, **Test**).
+Opening a bucket shows its connection, the apps that use it and who changed it
+last; **Edit** opens its form. A test result counts only for the
 configuration it tested: after any change of endpoint, region, bucket or keys,
 including the default's for **Like Default**, the bucket shows **Not tested**
 until the next test. Cloud does not poll.
@@ -98,8 +111,9 @@ those settings. A change applies to the next operation in every process.
 Objects never move: after a change of target, apps and public links read the
 new target. To move data, copy the objects in the S3 service first.
 
-**Usage** reads the package names with objects under `private/` and `public/`
-directly from the bucket, so it also shows stopped apps. It reads one listing
+**Used by** reads the package names with objects under `private/` and `public/`
+directly from the bucket on request and shows the apps by name, so it also
+shows stopped apps. It reads one listing
 page of each prefix and says when there are more.
 
 **Remove** only disconnects the bucket: Cloud deletes its stored keys and keeps

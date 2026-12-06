@@ -327,7 +327,8 @@ export default function MailReaderV2(props: {
     const mailboxId = data().mailbox.id;
     const status = mailSenderIdentityStatusMessages.resolve([locale()]).t;
     const detail = senderUnavailableDetail(data().identities, locale());
-    if (!c().canAdmin()) return void showToast(`${status.cannotSend}. ${status.askAdmin}`, { status: "bad" });
+    // one sentence, as a v2 toast takes: a confirm question always has a second button, which here would answer nothing
+    if (!c().canAdmin()) return void showToast(status.cannotSendAskAdmin, { status: "bad" });
     const open = await Dialog.confirm({ title: status.cannotSend, description: detail, confirm: status.openSenderSettings });
     if (open && mailboxId === data().mailbox.id) void c().openSettings("delivery");
   };

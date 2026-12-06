@@ -38,13 +38,13 @@ export type CreateItemOptions = {
 export function createItemController(props: CreateItemProps) {
   const t = useSpaceMessages();
   const locale = useLocale();
-  const retryToast = createRetryToasts();
   const toast = useToast();
+  const retryToast = createRetryToasts(toast);
   const defaultType = () => props.defaultType ?? "task";
   const label = () => (defaultType() === "event" ? t.newEvent : t.newTask);
   const [pending, setPending] = createSignal(false);
   const refreshWorkspace = (): void =>
-    void invalidateSpacesData().catch(() => retryToast(t.workspaceRefreshAfterCreateFailed, t.retry, refreshWorkspace));
+    void invalidateSpacesData().catch(() => retryToast(t.workspaceRefreshAfterCreateFailed, refreshWorkspace));
   const createItem = async (options: CreateItemOptions = {}) => {
     if (pending()) return;
     setPending(true);

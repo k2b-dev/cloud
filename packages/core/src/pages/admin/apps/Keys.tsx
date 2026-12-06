@@ -345,87 +345,85 @@ export default function Keys(props: KeysProps) {
           </Show>
         </Show>
       </Show>
-      <Toggle
+      {/* A section that folds, not a bar above it: folded, its head stands alone, and as the pane's last part it draws no
+          line below (maintainer, 05.12.). */}
+      <Section
+        icon="certificate"
+        title={t().tokensTitle}
+        count={tokens.data()?.total}
         open={showTokens()}
-        label={t().tokens({ count: tokens.data()?.total ?? 0 })}
-        onToggle={() => setShowTokens((open) => !open)}
-      />
-      <Show when={showTokens()}>
-        <Section
-          icon="certificate"
-          title={t().tokensTitle}
-          summary={t().tokensText}
-          actions={[{ label: t().tokenCreate, icon: "plus", onClick: () => setTokenDialogOpen(true) }]}
-        >
-          <Show when={tokenProblem()}>{(problem) => <Notice tone="bad">{problem()}</Notice>}</Show>
-          <Show when={tokens.error() && tokens.data() === undefined}>
-            <Failed text={t().tokensFailed} onRetry={() => void tokens.refresh()} />
+        onOpenChange={setShowTokens}
+        summary={t().tokensText}
+        actions={[{ label: t().tokenCreate, icon: "plus", onClick: () => setTokenDialogOpen(true) }]}
+      >
+        <Show when={tokenProblem()}>{(problem) => <Notice tone="bad">{problem()}</Notice>}</Show>
+        <Show when={tokens.error() && tokens.data() === undefined}>
+          <Failed text={t().tokensFailed} onRetry={() => void tokens.refresh()} />
+        </Show>
+        <Show when={tokens.data() !== undefined && tokenReadFailed()}>
+          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void tokens.refresh() }]}>
+            {t().tokensFailed}
+          </Notice>
+        </Show>
+        <Show when={!tokens.error() || tokens.data() !== undefined}>
+          <Show
+            when={
+              (!tokens.loading() && (!tokens.refreshing() || tokenRead() === "confirm" || tokenReadFailed())) ||
+              tokens.data()?.items.length === 0
+            }
+            fallback={<Loading rows={tokens.data()?.items.length ?? 1} lines={2} />}
+          >
+            <Show when={(tokens.data()?.items.length ?? 0) > 0} fallback={<Text muted>{t().noTokens}</Text>}>
+              <List label={t().tokensTitle}>
+                <For each={tokens.data()?.items ?? []}>
+                  {(token) => (
+                    <Row
+                      icon="certificate"
+                      lines={[
+                        token.name,
+                        [
+                          token.tokenPrefix,
+                          token.expiresAt ? t().tokenExpires({ date: formatDate(token.expiresAt, context()) }) : t().tokenNoExpiry,
+                          token.lastUsedAt ? t().usedAt({ when: dates.formatTimeSpan(token.lastUsedAt, context()) }) : t().neverUsed,
+                        ].join(" · "),
+                      ]}
+                      marks={stateChip(tokenStatus(token))}
+                      end={
+                        <Show when={token.status !== "revoked"}>
+                          <Menu
+                            label={t().actionsFor({ name: token.name })}
+                            items={[{ icon: "key-off", label: t().revoke, danger: true, onClick: () => void revokeToken(token) }]}
+                          />
+                        </Show>
+                      }
+                    />
+                  )}
+                </For>
+              </List>
+            </Show>
           </Show>
-          <Show when={tokens.data() !== undefined && tokenReadFailed()}>
-            <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void tokens.refresh() }]}>
-              {t().tokensFailed}
-            </Notice>
-          </Show>
-          <Show when={!tokens.error() || tokens.data() !== undefined}>
-            <Show
-              when={
-                (!tokens.loading() && (!tokens.refreshing() || tokenRead() === "confirm" || tokenReadFailed())) ||
-                tokens.data()?.items.length === 0
+          <Show when={(tokens.data()?.total ?? 0) > PER_PAGE}>
+            <Bar
+              start={
+                <>
+                  <Button
+                    disabled={tokenPage() <= 1 || tokens.loading() || tokens.refreshing()}
+                    onClick={() => setTokenPage((page) => page - 1)}
+                  >
+                    {t().previous}
+                  </Button>
+                  <Button
+                    disabled={!tokens.data()?.hasNext || tokens.loading() || tokens.refreshing()}
+                    onClick={() => setTokenPage((page) => page + 1)}
+                  >
+                    {t().next}
+                  </Button>
+                </>
               }
-              fallback={<Loading rows={tokens.data()?.items.length ?? 1} lines={2} />}
-            >
-              <Show when={(tokens.data()?.items.length ?? 0) > 0} fallback={<Text muted>{t().noTokens}</Text>}>
-                <List label={t().tokensTitle}>
-                  <For each={tokens.data()?.items ?? []}>
-                    {(token) => (
-                      <Row
-                        icon="certificate"
-                        lines={[
-                          token.name,
-                          [
-                            token.tokenPrefix,
-                            token.expiresAt ? t().tokenExpires({ date: formatDate(token.expiresAt, context()) }) : t().tokenNoExpiry,
-                            token.lastUsedAt ? t().usedAt({ when: dates.formatTimeSpan(token.lastUsedAt, context()) }) : t().neverUsed,
-                          ].join(" · "),
-                        ]}
-                        marks={stateChip(tokenStatus(token))}
-                        end={
-                          <Show when={token.status !== "revoked"}>
-                            <Menu
-                              label={t().actionsFor({ name: token.name })}
-                              items={[{ icon: "key-off", label: t().revoke, danger: true, onClick: () => void revokeToken(token) }]}
-                            />
-                          </Show>
-                        }
-                      />
-                    )}
-                  </For>
-                </List>
-              </Show>
-            </Show>
-            <Show when={(tokens.data()?.total ?? 0) > PER_PAGE}>
-              <Bar
-                start={
-                  <>
-                    <Button
-                      disabled={tokenPage() <= 1 || tokens.loading() || tokens.refreshing()}
-                      onClick={() => setTokenPage((page) => page - 1)}
-                    >
-                      {t().previous}
-                    </Button>
-                    <Button
-                      disabled={!tokens.data()?.hasNext || tokens.loading() || tokens.refreshing()}
-                      onClick={() => setTokenPage((page) => page + 1)}
-                    >
-                      {t().next}
-                    </Button>
-                  </>
-                }
-              />
-            </Show>
+            />
           </Show>
-        </Section>
-      </Show>
+        </Show>
+      </Section>
       <TokenDialog
         app={props.app}
         t={t()}

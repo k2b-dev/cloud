@@ -558,7 +558,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   // Nothing set (no statement, no draft): the bar is the filter button in its pane's head and gives up its own row
   // there (Valentin 28.11.: "+ Filter" in the head until a filter is set); with the first statement it takes its row.
   const quiet = () => shown().length === 0;
-  useStatusToolbar(quiet);
+  useStatusToolbar(quiet, true);
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again

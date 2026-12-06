@@ -3,15 +3,19 @@ import { type AuthContext, jsonResponse, respond } from "@k2b/cloud/server";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { createHold, listHolds, releaseHold } from "../v2/retention";
+import { createHold, listHolds, readTableRetention, releaseHold, setRetentionPolicy } from "../v2/retention";
 import {
   DestroyRecordsInputSchema,
   ExpiredRecordSchema,
   HoldInputSchema,
   HoldSchema,
   ReleaseHoldInputSchema,
+  RetentionPolicyInputSchema,
+  RetentionPolicySchema,
+  RetentionTableSchema,
   ReviewedRecordSchema,
   SettingsRetentionSchema,
+  TableRetentionSchema,
 } from "../v2/retention-contracts";
 import { destroyReviewedRecords, listExpiredRecords, readSettingsRetention } from "../v2/retention-review";
 import { v } from "./validator";
@@ -26,9 +30,9 @@ const info = (summary: string, schema: z.ZodType) =>
     summary,
     responses: {
       200: jsonResponse(schema, "Result"),
-      400: jsonResponse(ErrorResponseSchema, "Invalid selection, hold, reason or cursor"),
+      400: jsonResponse(ErrorResponseSchema, "Invalid table, selection, hold, reason or cursor"),
       401: jsonResponse(ErrorResponseSchema, "Authentication required"),
-      403: jsonResponse(ErrorResponseSchema, "Read to list; base Manage to set/release holds or destroy drafts"),
+      403: jsonResponse(ErrorResponseSchema, "Read to list; base Manage to change periods, set/release holds or destroy drafts"),
       404: jsonResponse(ErrorResponseSchema, "Not visible, not found, or preview disabled"),
       409: jsonResponse(
         ErrorResponseSchema,
@@ -41,6 +45,41 @@ const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubj
 
 /** Mounted under /v2/bases/:id/retention, inheriting authentication and the v2 preview gate. */
 const v2RetentionApi = new Hono<AuthContext>()
+  .get(
+    "/tables/:table/policy",
+    info("Read the current table incarnation and its record retention period (Read)", TableRetentionSchema),
+    v("param", Id.extend({ table: RetentionTableSchema })),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return respond(c, await readTableRetention(id, table, caller(c)));
+    },
+  )
+  .put(
+    "/tables/:table/policy",
+    describeRoute({
+      tags: ["Grids v2:Retention"],
+      summary: "Set or clear a table's record retention period (base Manage)",
+      description:
+        "Supply the current tableId and policy revision (0 before the first policy). minimumDays is 1–36500, or null to clear the period. " +
+        "Clearing blocks draft removal; it never means zero days. Periods start at the draft's deletion time, never erase automatically, " +
+        "and do not apply to audit images or finalised records. An active hold continues to prevent removal.",
+      responses: {
+        200: jsonResponse(RetentionPolicySchema.nullable(), "The saved policy; null if an absent policy was left cleared"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid period, table identity or revision"),
+        401: jsonResponse(ErrorResponseSchema, "Authentication required"),
+        403: jsonResponse(ErrorResponseSchema, "Base Manage required"),
+        404: jsonResponse(ErrorResponseSchema, "Base or table not visible, missing or in trash; preview disabled"),
+        409: jsonResponse(ErrorResponseSchema, "Policy revision or table incarnation changed; read again"),
+        503: jsonResponse(ErrorResponseSchema, "Table identity unavailable; no policy was changed"),
+      },
+    }),
+    v("param", Id.extend({ table: RetentionTableSchema })),
+    v("json", RetentionPolicyInputSchema),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return respond(c, await setRetentionPolicy(id, table, c.req.valid("json"), caller(c)));
+    },
+  )
   .get(
     "/holds",
     info(

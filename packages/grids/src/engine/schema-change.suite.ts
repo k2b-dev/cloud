@@ -17,7 +17,7 @@ import {
   schemaVersions,
   unretire,
 } from "./schema-change";
-import { SQL_REQUEST_BYTES, schemaBatches, schemaRequestBytes } from "./schema-sql";
+import { SQL_REQUEST_BYTES, SQL_TRANSACTION_STATEMENTS, schemaBatches, schemaRequestBytes } from "./schema-sql";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -324,46 +324,72 @@ export function schemaChangeSuite(host: Host) {
       expect(copies).toBe(0);
       expect(watched.schema).toEqual(base.schema);
     });
-    test("schema statement budget includes every fixed write at the rsql transaction cap", async () => {
-      const source: Table = { name: "items", label: "Items", fields: [{ name: "name", type: "text" }], rules: {} };
-      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, source), frozenClock());
-      const requested = (extra: number) =>
-        withTables(
-          1,
-          withFields(source, [...source.fields, ...Array.from({ length: extra }, (_, i): Field => ({ name: `extra_${i}`, type: "text" }))]),
-        );
-      const generated = planSchemaChange(base.schema, requested(1)).statements.length - 1;
-      // rsql permits 100 entries. applySchema adds context open/close, migration
-      // insert/recheck, and the schema write: five entries besides the plan.
-      const planned = 100 - 5;
-      const atCap = requested(planned - generated);
-      expect(planSchemaChange(base.schema, atCap).statements).toHaveLength(planned);
-      const transaction = base.store.transaction.bind(base.store);
-      const sizes: number[] = [];
-      const meter = spyOn(base.store, "transaction").mockImplementation((statements) => {
-        sizes.push(statements.length);
-        return transaction(statements);
-      });
-      try {
-        await apply(base, atCap);
-        expect(Math.max(...sizes)).toBe(100);
-        expect(base.schema.tables[0]!.fields).toEqual(atCap.tables[0]!.fields);
-      } finally {
-        meter.mockRestore();
-      }
+    for (const retarget of [false, true]) {
+      test(`schema statement budget includes every fixed write${retarget ? " and the retarget trash guard" : ""} at the rsql cap`, async () => {
+        const source: Table = {
+          name: "items",
+          label: "Items",
+          fields: [
+            { name: "name", type: "text" },
+            { name: "obsolete", type: "text" },
+            ...(retarget ? [{ name: "link", type: "reference" as const, table: "target_a" }] : []),
+          ],
+          rules: {},
+        };
+        const targets: Table[] = retarget ? ["target_a", "target_b"].map((name) => ({ name, label: name, fields: [], rules: {} })) : [];
+        const initial = withTables(1, ...targets, source);
+        const base = await GridsBase.create(host, `sc${n++}`, initial, frozenClock());
+        const requested = (extra: number) =>
+          withTables(
+            1,
+            withFields(source, [
+              { name: "name", type: "text" },
+              ...(retarget ? [{ name: "link", type: "reference" as const, table: "target_b" }] : []),
+              ...Array.from({ length: extra }, (_, i): Field => ({ name: `extra_${i}`, type: "text" })),
+            ]),
+            ...targets,
+          );
+        const generated = planSchemaChange(base.schema, requested(1)).statements.length - 1;
+        // Context open/close, migration insert/recheck and schema write use five entries.
+        // A retarget adds the temporary trash-check trigger and its drop in the same transaction.
+        const planned = SQL_TRANSACTION_STATEMENTS - 5 - (retarget ? 2 : 0);
+        const atCap = requested(planned - generated);
+        expect(planSchemaChange(base.schema, atCap).statements).toHaveLength(planned);
+        expect(planSchemaChange(base.schema, atCap).destructive).toBe(true);
+        expect((await previewSchema(base, atCap)).version).toBe(base.schema.version + 1);
+        const transaction = base.store.transaction.bind(base.store);
+        const sizes: number[] = [];
+        const meter = spyOn(base.store, "transaction").mockImplementation((statements) => {
+          sizes.push(statements.length);
+          return transaction(statements);
+        });
+        try {
+          await apply(base, atCap);
+          expect(Math.max(...sizes)).toBe(SQL_TRANSACTION_STATEMENTS);
+          expect(base.schema.tables.find((table) => table.name === source.name)!.fields).toEqual(
+            atCap.tables.find((table) => table.name === source.name)!.fields,
+          );
+        } finally {
+          meter.mockRestore();
+        }
 
-      const refused = await GridsBase.create(host, `sc${n++}`, withTables(1, source), frozenClock());
-      const copy = spyOn(refused.store, "duplicate");
-      try {
-        expect(await code(apply(refused, requested(planned - generated + 1)))).toBe("schema");
-        expect(refused.schema.version).toBe(1);
-        expect((await GridsBase.open(refused.store, frozenClock())).schema.tables[0]!.fields).toEqual(source.fields);
-        expect(copy).not.toHaveBeenCalled();
-        expect(await schemaVersions(refused)).toEqual([]);
-      } finally {
-        copy.mockRestore();
-      }
-    });
+        const refused = await GridsBase.create(host, `sc${n++}`, initial, frozenClock());
+        const tooLarge = requested(planned - generated + 1);
+        const copy = spyOn(refused.store, "duplicate");
+        try {
+          expect(await code(previewSchema(refused, tooLarge))).toBe("schema");
+          expect(await code(apply(refused, tooLarge))).toBe("schema");
+          expect(refused.schema.version).toBe(1);
+          expect(
+            (await GridsBase.open(refused.store, frozenClock())).schema.tables.find((table) => table.name === source.name)!.fields,
+          ).toEqual(source.fields);
+          expect(copy).not.toHaveBeenCalled();
+          expect(await schemaVersions(refused)).toEqual([]);
+        } finally {
+          copy.mockRestore();
+        }
+      });
+    }
     /** A base with customers and orders pointing to them, the case that rules out rebuilding tables. */
     const seeded = async () => {
       const base = await empty();
@@ -373,6 +399,187 @@ export function schemaChangeSuite(host: Host) {
       await base.insert(anna, "orders", { customer_id: mia, note: "12" });
       return { base, mia, tom };
     };
+
+    test("reference retargeting replaces the foreign key and keeps valid existing values atomically", async () => {
+      const { base, mia } = await seeded();
+      const suppliers: Table = { ...customers, name: "supplier", label: "Suppliers" };
+      const shipments: Table = {
+        name: "shipment",
+        label: "Shipments",
+        fields: [{ name: "order_id", type: "reference", table: "orders" }],
+        rules: {},
+      };
+      await apply(base, withTables(1, customers, suppliers, orders, shipments));
+      const shipment = await base.insert(anna, "shipment", { order_id: 1 });
+      const shared = await base.insert(anna, "supplier", { name: "Shared ID" });
+      expect(shared).toBe(mia);
+      await base.insert(anna, "supplier", { name: "Second supplier" });
+      const onlyNew = await base.insert(anna, "supplier", { name: "Only new target" });
+      const nextOrders = withFields(orders, [
+        { name: "customer_id", type: "reference", table: "supplier", required: true },
+        orders.fields[1]!,
+      ]);
+      const [indexBefore] = await base.store.query("SELECT rowid FROM sqlite_schema WHERE name = ?", ["grids_orders_updated_at"]);
+      expect(indexBefore).toBeDefined();
+      const result = await apply(base, withTables(1, customers, suppliers, nextOrders, shipments));
+      const [indexAfter] = await base.store.query("SELECT rowid FROM sqlite_schema WHERE name = ?", ["grids_orders_updated_at"]);
+      expect(indexAfter).toEqual(indexBefore);
+      expect(result.preview.destructive).toBe(true);
+      expect(result.backup).not.toBeNull();
+      const [ddl] = await base.store.query("SELECT sql FROM sqlite_schema WHERE name = 'orders'");
+      expect(ddl?.sql).toContain('REFERENCES "supplier"');
+      expect(ddl?.sql).not.toContain('REFERENCES "customer"');
+      expect((await base.get("orders", 1))?.customer_id).toBe(shared);
+      expect((await base.get("shipment", shipment))?.order_id).toBe(1);
+      expect(await base.insert(anna, "orders", { customer_id: onlyNew })).toBeGreaterThan(1);
+      await base.delete(anna, "customer", mia);
+      expect(await code(base.delete(anna, "supplier", shared))).toBe("reference");
+      await verify(base);
+    });
+
+    test("reference retargeting refuses an existing value absent from the new table without a partial schema change", async () => {
+      const { base } = await seeded();
+      const suppliers: Table = { ...customers, name: "supplier", label: "Suppliers" };
+      await apply(base, withTables(1, customers, suppliers, orders));
+      const before = await base.get("orders", 1);
+      const schema = base.schema;
+      const nextOrders = withFields(orders, [
+        { name: "customer_id", type: "reference", table: "supplier", required: true },
+        orders.fields[1]!,
+      ]);
+      expect(await code(apply(base, withTables(1, customers, suppliers, nextOrders)))).toBe("reference");
+      expect(
+        await code(
+          applySchema(base, anna, withTables(1, customers, suppliers, nextOrders), {
+            expectVersion: schema.version,
+            backupName: "without_clearing_references",
+            clearFailing: true,
+          }),
+        ),
+      ).toBe("reference");
+      expect(base.schema).toEqual(schema);
+      expect(await GridsBase.open(base.store, frozenClock()).then((opened) => opened.schema)).toEqual(schema);
+      expect(await base.get("orders", 1)).toEqual(before);
+      const [ddl] = await base.store.query("SELECT sql FROM sqlite_schema WHERE name = 'orders'");
+      expect(ddl?.sql).toContain('REFERENCES "customer"');
+      expect(ddl?.sql).not.toContain('REFERENCES "supplier"');
+      expect(await schemaVersions(base)).toHaveLength(2);
+    });
+
+    for (const self of [false, true]) {
+      test(`reference retargeting ${self ? "from" : "to"} a self reference preserves nulls and regenerates its index`, async () => {
+        const supplier: Table = { ...customers, name: "supplier" };
+        const source = withFields(orders, [{ name: "parent", type: "reference", table: self ? "orders" : "supplier" }]);
+        const base = await GridsBase.create(host, `sc${n++}`, withTables(1, supplier, source), frozenClock());
+        await base.insert(anna, "supplier", { name: "Shared ID" });
+        const row = await base.insert(anna, "orders", { parent: null });
+        await base.update(anna, "orders", row, { parent: row });
+        const empty = await base.insert(anna, "orders", { parent: null });
+        const next = withFields(source, [{ name: "parent", type: "reference", table: self ? "supplier" : "orders" }]);
+        await apply(base, withTables(1, supplier, next));
+        expect((await base.get("orders", row))?.parent).toBe(row);
+        expect((await base.get("orders", empty))?.parent).toBeNull();
+        expect(
+          (await base.store.query("SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE 'grids_orders_parent_%'")).map(
+            (r) => r.name,
+          ),
+        ).toEqual([self ? "grids_orders_parent_ref" : "grids_orders_parent_unique"]);
+        await verify(base);
+      });
+    }
+
+    test("reference retarget preview reports missing IDs and self-reference duplicates", async () => {
+      const { base } = await seeded();
+      const supplier: Table = { ...customers, name: "supplier" };
+      await apply(base, withTables(1, customers, supplier, orders));
+      const external = withFields(orders, [{ name: "customer_id", type: "reference", table: "supplier" }, orders.fields[1]!]);
+      expect((await previewSchema(base, withTables(1, customers, supplier, external))).references).toEqual([
+        { table: "orders", field: "customer_id", target: "supplier", missing: 1 },
+      ]);
+      await base.insert(anna, "orders", { customer_id: 1 });
+      const self = withFields(orders, [{ name: "customer_id", type: "reference", table: "orders" }, orders.fields[1]!]);
+      expect((await previewSchema(base, withTables(1, customers, supplier, self))).duplicates).toEqual([
+        { table: "orders", field: "customer_id", values: 1 },
+      ]);
+      const copy = spyOn(base.store, "duplicate");
+      try {
+        expect(await code(apply(base, withTables(1, customers, supplier, self)))).toBe("unique");
+        expect(copy).not.toHaveBeenCalled();
+      } finally {
+        copy.mockRestore();
+      }
+    });
+
+    for (const late of [false, true])
+      test(`reference retargeting refuses a value in trash${late ? " written after preview" : ""}`, async () => {
+        const { base } = await seeded();
+        const supplier: Table = { ...customers, name: "supplier" };
+        await apply(base, withTables(1, customers, supplier, orders));
+        await base.insert(anna, "supplier", { name: "Same ID, different record" });
+        const nextOrders = withFields(orders, [
+          { name: "customer_id", type: "reference", table: "supplier", required: true },
+          orders.fields[1]!,
+        ]);
+        const next = withTables(1, customers, supplier, nextOrders);
+        const schema = base.schema;
+        if (!late) await base.delete(anna, "orders", 1);
+        const preview = await previewSchema(base, next);
+        expect(preview.trashReferences).toEqual(late ? [] : [{ table: "orders", field: "customer_id", records: 1 }]);
+        if (late) await base.delete(ben, "orders", 1);
+        expect(await code(applySchema(base, anna, next, { expectVersion: schema.version, backupName: "retarget_trash", preview }))).toBe(
+          "trash_schema",
+        );
+        expect(base.schema).toEqual(schema);
+        expect((await base.getTrashed("orders", 1))?.record.customer_id).toBe(1);
+        const [ddl] = await base.store.query("SELECT sql FROM sqlite_schema WHERE name = ?", ["orders"]);
+        expect(ddl?.sql).toContain('REFERENCES "customer"');
+        const row = (await base.getTrashed("orders", 1))!;
+        await base.restore(anna, "orders", 1, { expectRevision: Number(row.record.revision) });
+        expect((await base.get("orders", 1))?.customer_id).toBe(1);
+      });
+
+    test("reference retargeting cannot change the meaning of a finalised reference", async () => {
+      const supplier: Table = { ...customers, name: "supplier" };
+      const numbered = {
+        ...orders,
+        fields: [...orders.fields, { name: "number", type: "sequence" as const, prefix: "N-", width: 4 }],
+        rules: { finalise: { sequenceField: "number" } },
+      };
+      const base = await GridsBase.create(host, `sc${n++}`, withTables(1, customers, supplier, numbered), frozenClock());
+      const target = await base.insert(anna, "customer", { name: "Original" });
+      await base.insert(anna, "supplier", { name: "Different meaning" });
+      const record = await base.insert(anna, "orders", { customer_id: target });
+      await base.finalise(anna, "orders", record, {});
+      const next = withFields(
+        numbered,
+        numbered.fields.map((f) => (f.type === "reference" ? { ...f, table: "supplier" } : f)),
+      );
+      expect(await code(apply(base, withTables(1, customers, supplier, next)))).toBe("blocked");
+      expect(base.schema.version).toBe(1);
+      expect(await schemaVersions(base)).toEqual([]);
+    });
+
+    test("reference retargeting rechecks values written after its preview in the schema transaction", async () => {
+      const { base } = await seeded();
+      const supplier: Table = { ...customers, name: "supplier" };
+      await apply(base, withTables(1, customers, supplier, orders));
+      await base.insert(anna, "supplier", { name: "Shared ID" });
+      const duplicate = base.store.duplicate.bind(base.store);
+      const duringBackup = spyOn(base.store, "duplicate").mockImplementation(async (name) => {
+        const copy = await duplicate(name);
+        await base.insert(ben, "orders", { customer_id: 2 });
+        return copy;
+      });
+      try {
+        const next = withFields(orders, [{ name: "customer_id", type: "reference", table: "supplier", required: true }, orders.fields[1]!]);
+        expect(await code(apply(base, withTables(1, customers, supplier, next)))).toBe("reference");
+        expect(base.schema.version).toBe(3);
+        expect((await base.get("orders", 2))?.customer_id).toBe(2);
+        expect(await schemaVersions(base)).toHaveLength(2);
+      } finally {
+        duringBackup.mockRestore();
+      }
+    });
 
     for (const existingSum of [false, true]) {
       test(`refsum fills wait for a new child table with an ${existingSum ? "existing" : "absent"} side table`, async () => {

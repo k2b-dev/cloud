@@ -7,7 +7,7 @@ import { HEAD_STATES, type HeadState, headActionFixture } from "./head-action.fi
 
 declare global {
   interface Window {
-    codeHead: { show: (state: HeadState) => void; run: (run: CodeLiveRun) => void };
+    codeHead: { ready: boolean; show: (state: HeadState) => void; run: (run: CodeLiveRun) => void };
   }
 }
 const params = new URL(location.href).searchParams;
@@ -25,7 +25,7 @@ const data = createRoot(() =>
   }),
 );
 let feed: CodeLiveFeed | undefined;
-window.codeHead = { show: setName, run: (run) => feed?.run(run) };
+window.codeHead = { ready: false, show: setName, run: (run) => feed?.run(run) };
 render(
   () => (
     <LocaleProvider locale={locale}>
@@ -42,3 +42,5 @@ render(
   ),
   document.getElementById("root")!,
 );
+// Render has returned and the live-feed mount hooks have run, including for non-ready fixture states.
+window.codeHead.ready = true;

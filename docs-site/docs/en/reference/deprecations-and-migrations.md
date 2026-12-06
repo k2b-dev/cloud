@@ -10,6 +10,12 @@ updated: 2026-12-05
 
 # Deprecations and migrations
 
+## Storage connection tests require bucket listing
+
+Operator note: the connection test now also requires `s3:ListBucket`; before
+upgrading, grant it alongside the object Put/Get/Delete rights described in
+[Object store operations](/en/docs/operations/object-store).
+
 ## Code page tabs: Versions and Secrets move into Files and Rights
 
 The UI v2 Code page (`CodeProject`) shows the tabs Overview, Runs, Routes,
@@ -37,7 +43,7 @@ owner into a person's UUID or drop account-owned history. See
 ## Mail interface pilot removed
 
 Mail uses UI v2 for everyone. The `mail.ui_v2_pilot` setting is removed;
-existing stored values are ignored and need no cleanup. See
+Mail removes the retired stored override during startup without operator action. See
 [Mail interface v2](/en/docs/operations/mail-ui-v2-pilot).
 
 ## In-app Help removed

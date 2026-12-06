@@ -122,7 +122,7 @@ describe("records as tiles and calendar entries", () => {
     monteur: "account:1",
   };
 
-  test("a tile shows title, the first field quiet, two at its foot and the choice on its picture", () => {
+  test("a tile shows title, the first field quiet, two at its foot and the choice on its picture in its option's colour", () => {
     expect(plain(tileOf(row, ctx))).toEqual({
       id: "7",
       href: "/app/grids/v2/00000000-0000-4000-8000-000000000001/ersatzteile/7",
@@ -130,8 +130,10 @@ describe("records as tiles and calendar entries", () => {
       meta: { text: "SH-B01S", mono: true },
       foot: [{ text: "0", tone: "bad" }, { text: "24,90 €" }],
       picture: null,
-      choice: { label: "Regal B", tone: "neutral" },
+      choice: { label: "Regal B", color: "emerald" },
     });
+    // a plain option's chip carries no colour: it stays grey
+    expect(tileOf({ ...row, lagerort: "Regal A" }, ctx).choice).toEqual({ label: "Regal A" });
     expect(tileOf({ id: 8 }, ctx).title).toBe("#8");
   });
 
@@ -142,6 +144,7 @@ describe("records as tiles and calendar entries", () => {
       meta: "SH-B01S · 0",
       // the option's own colour (emerald), not a colour by its place among the options
       color: "#047857",
+      tone: "emerald",
       start: "2026-12-03T09:00:00Z",
       revision: 3,
       href: "/app/grids/v2/00000000-0000-4000-8000-000000000001/ersatzteile/7",
@@ -151,8 +154,8 @@ describe("records as tiles and calendar entries", () => {
     expect(day?.allDay).toBe(true);
     expect(legendOf(ctx)).toEqual([
       { label: "Regal A", color: "#71717a" },
-      { label: "Regal B", color: "#047857" },
-      { label: "Keller, hinten", color: "#b45309" },
+      { label: "Regal B", color: "#047857", tone: "emerald" },
+      { label: "Keller, hinten", color: "#b45309", tone: "amber" },
     ]);
     // an option without a colour is grey
     expect(entryOf({ ...row, lagerort: "Regal A" }, ctx)?.color).toBe("#71717a");

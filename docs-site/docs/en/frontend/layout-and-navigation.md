@@ -25,7 +25,9 @@ panels, so they can identify the current person just as on a regular page.
 
 The phone header names the current app. A page that an app hosts for someone
 else, such as a Code page, passes `headTitle="page"`. The header then shows the
-page's own title, or the Cloud's name when the page has none.
+page's own title, or the Cloud's name when the page has none. A signed-in v2
+page with a level above it names that level instead, as its way up (see
+[Show the way up](#show-the-way-up)).
 
 Application authors put objects in the sidebar and views of the open object
 in `AppWorkspace.Head` as `ViewTabs` links with `?view=`. Filter chips and
@@ -423,6 +425,12 @@ The way up appears where the page's title belongs:
   1024 px; render a heading or `PageTrail` when the page should name itself.
 - A page without a workspace gets a row from the shell above its content, only
   when there is a level above.
+- On a signed-in phone, a v2 page (`ui="v2"`) with a level above shows the
+  parent in the phone bar in the title's place, such as "‹ Rechnungen" for a
+  record below its table. It leads back to that page as this tab left it, and
+  its accessible name names the parent ("Back to Rechnungen"). The title and
+  the app menu step back; search, the page's menu and the app grid stay. An
+  open detail's `Back` takes the place instead. From 768 px nothing changes.
 - An app that draws its own header places `PageTrail` there, from
   `@k2b/cloud/ssr/islands`. It shows the same title and way up from the same
   title array, as a heading, and the head and the shell's row step back while

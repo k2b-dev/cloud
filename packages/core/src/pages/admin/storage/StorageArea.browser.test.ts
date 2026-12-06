@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
+import { cutStatusWords, echoGroups, trailingLines } from "../head-rule.test-fixture";
 import { STORAGE_FIXTURE_IDS, storageAreaBrowserFixture } from "./StorageArea.browser-fixture";
 
 let browser: Browser;
@@ -52,7 +53,7 @@ const loadsBucket = async (page: Page, id: string, action: () => Promise<void>) 
 const detail = (page: Page) => page.locator('main [data-k2-part="Pane"]').last();
 const WORDS: Record<string, RegExp> = {
   save: /^(Speichern|Anlegen)$/,
-  test: /^(Verbindung testen|Erneut testen)$/,
+  test: /^(Testen|Erneut testen)$/,
   remove: /^Entfernen$/,
   restore: /^Wiederherstellen$/,
 };
@@ -81,12 +82,13 @@ const fixtureReset = () => {
 const cases = [
   {
     query: "state=liste",
-    expect: ["Standard", "Weitere Buckets", "Archiv", "Test fehlgeschlagen", "Entfernt"],
+    expect: ["Standard · integriert", "Archiv", "Schreiben fehlgeschlagen", "Nicht getestet"],
   },
-  { query: `state=liste&bucket=${archive}`, expect: ["Erreichbar · getestet", archive] },
+  { query: `state=liste&bucket=${archive}`, expect: ["Verbindung", "Genutzt von", archive] },
+  { query: `state=liste&bucket=${archive}&edit=1`, expect: ["Name und ID", archive] },
   {
     query: `state=liste&bucket=${STORAGE_FIXTURE_IDS.customer}`,
-    expect: ["Test fehlgeschlagen beim Schreiben."],
+    expect: ["Test beim Schreiben fehlgeschlagen"],
   },
   { query: `state=liste&bucket=${STORAGE_FIXTURE_IDS.backup}`, expect: ["Entfernt am", "storage_bucket_disconnected", "Letztes Ziel"] },
   { query: "state=liste&bucket=new", expect: ["Neuer Bucket", "Wird beim Anlegen vergeben."] },
@@ -110,8 +112,17 @@ for (const view of [desktop, phone])
         });
         // On a phone the list and the detail are separate levels; the bucket's own texts show in the detail.
         const text = await page.locator("main").first().innerText();
-        for (const expected of item.expect)
-          if (view === desktop || !["Weitere Buckets"].includes(expected)) expect(text).toContain(expected);
+        for (const expected of item.expect) expect(text).toContain(expected);
+        if (view.width === 1440 && item.query === `state=liste&bucket=${STORAGE_FIXTURE_IDS.customer}`) {
+          expect(text).toContain("(403)");
+          expect(text).toContain("Der Objektspeicher hat den Zugriff verweigert.");
+          expect(text).toContain("Prüfe, ob der Schlüssel Objekte in diesem Bucket schreiben darf.");
+        }
+        // the default bucket carries its mark at its row; no group repeats the name of its only row
+        expect(await echoGroups(page)).toEqual([]);
+        const at = { query: item.query, width: view.width };
+        expect({ ...at, cut: await cutStatusWords(page) }).toEqual({ ...at, cut: [] });
+        expect({ ...at, trailing: await trailingLines(page) }).toEqual({ ...at, trailing: [] });
         expect(errors).toEqual([]);
       } finally {
         await page.close();
@@ -120,7 +131,7 @@ for (const view of [desktop, phone])
 
 test("editing the name enables Save without moving the form's buttons", async () => {
   fixtureReset();
-  const { page, errors } = await open(`state=liste&bucket=${archive}`);
+  const { page, errors } = await open(`state=liste&bucket=${archive}&edit=1`);
   try {
     const save = headAction(page, "save");
     expect(await save.isDisabled()).toBe(true);
@@ -139,7 +150,7 @@ test("editing the name enables Save without moving the form's buttons", async ()
 
 test("renaming keeps the ID, sends no keys and shows the new name in the list", async () => {
   fixtureReset();
-  const { page, errors } = await open(`state=liste&bucket=${archive}`);
+  const { page, errors } = await open(`state=liste&bucket=${archive}&edit=1`);
   try {
     await field(page, "Name").fill("Archiv 2026");
     await loadsBucket(page, archive, () => headAction(page, "save").click());
@@ -182,7 +193,9 @@ test("adding a bucket like Default tests it at once", async () => {
       name: "Rechnungen",
       bucket: "cloud-rechnungen",
     });
-    expect(await page.getByText("Erreichbar · getestet", { exact: false }).first().isVisible()).toBe(true);
+    // the new bucket opens as it reads: reachable, without a band
+    await detail(page).getByRole("heading", { name: "Verbindung" }).waitFor();
+    expect(await page.locator('main [data-k2-part="Notice"]').count()).toBe(0);
     expect(await row(page, "Rechnungen").isVisible()).toBe(true);
     expect(errors).toEqual([]);
   } finally {
@@ -195,9 +208,9 @@ test("a failed test stays visible with Test again", async () => {
   const { page, errors } = await open(`state=liste&bucket=${archive}`);
   try {
     fixture.control.failingTests.add(archive);
-    await loadsBucket(page, archive, () => headAction(page, "test").click());
-    expect(await page.locator('main [data-k2-part="Notice"]').first().innerText()).toContain("Test fehlgeschlagen beim Schreiben.");
-    expect(await headAction(page, "test").innerText()).toBe("Erneut testen");
+    await loadsBucket(page, archive, () => detail(page).getByRole("button", { name: "Testen" }).click());
+    expect(await page.locator('main [data-k2-part="Notice"]').first().innerText()).toContain("Test beim Schreiben fehlgeschlagen");
+    await detail(page).getByRole("button", { name: "Erneut testen" }).waitFor();
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -245,7 +258,7 @@ test("a taken name shows at the field when adding a bucket with own keys", async
 
 test("a conflict offers the other version or mine", async () => {
   fixtureReset();
-  const { page, errors } = await open(`state=liste&bucket=${archive}`);
+  const { page, errors } = await open(`state=liste&bucket=${archive}&edit=1`);
   try {
     fixture.control.conflictNext = true;
     await field(page, "Name").fill("Archiv neu");
@@ -265,12 +278,12 @@ test("removing names the apps with data and mutes the removed bucket in the list
   fixtureReset();
   const { page, errors } = await open(`state=liste&bucket=${archive}`);
   try {
-    await page.getByRole("button", { name: "Belegung anzeigen" }).click();
-    await page.locator("main").getByText("kiosk").first().waitFor();
+    await page.getByRole("button", { name: "Apps anzeigen" }).click();
+    await page.locator("main").getByText("Kiosk").first().waitFor();
     await headAction(page, "remove").click();
     const dialog = page.getByRole("alertdialog");
     await dialog.waitFor();
-    expect(await dialog.innerText()).toContain("kiosk, rechnungen");
+    expect(await dialog.innerText()).toContain("Kiosk, Rechnungen");
     await dialog.getByRole("button", { name: "Entfernen", exact: true }).click();
     await page.locator('main [data-k2-part="Notice"]', { hasText: "Entfernt am" }).waitFor();
     expect(fixture.control.requests.some((request) => request.method === "DELETE" && request.path === `/buckets/${archive}`)).toBe(true);
@@ -303,7 +316,8 @@ test("restoring with fresh keys tests the bucket again", async () => {
     await field(page, "Access-Key-ID").fill("GKexample");
     await field(page, "Secret-Access-Key").fill("not-a-real-secret");
     await loadsBucket(page, STORAGE_FIXTURE_IDS.backup, () => headAction(page, "restore").click());
-    await page.getByText("Erreichbar · getestet", { exact: false }).first().waitFor();
+    await detail(page).getByRole("heading", { name: "Genutzt von" }).waitFor();
+    expect(await page.locator('main [data-k2-part="Notice"]').count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -335,22 +349,38 @@ test("usage that cannot be read says so and reads again on request", async () =>
   fixture.control.failUsage = true;
   const { page, errors } = await open(`state=liste&bucket=${archive}`);
   try {
-    await page.getByRole("button", { name: "Belegung anzeigen" }).click();
+    await page.getByRole("button", { name: "Apps anzeigen" }).click();
     await page.locator('main [data-k2-part="Failed"]').waitFor();
     fixture.control.failUsage = false;
     await page.locator('main [data-k2-part="Failed"]').getByRole("button").click();
-    await page.locator("main").getByText("kiosk").first().waitFor();
+    await page.locator("main").getByText("Kiosk").first().waitFor();
     expect(errors).toEqual([]);
   } finally {
     await page.close();
   }
 });
 
-test("on a phone the list leads to the bucket and its actions follow its fields", async () => {
+test("on a phone the list leads to the bucket and its form's actions follow its fields", async () => {
   fixtureReset();
   const { page, errors } = await open("state=liste", phone);
   try {
     await loadsBucket(page, archive, () => row(page, "Archiv").click());
+    await detail(page).getByRole("heading", { name: "Verbindung" }).waitFor();
+    // one way back: "‹ Speicher" stands for the head's ×, which gives way on the phone
+    expect(await page.getByRole("link", { name: "Speicher", exact: true }).filter({ visible: true }).count()).toBe(1);
+    expect(await detail(page).getByRole("link", { name: "Schließen", exact: true }).filter({ visible: true }).count()).toBe(0);
+    // "Genutzt von" keeps its one deed's words: they fit beside the title
+    const show = detail(page).getByRole("button", { name: "Apps anzeigen", exact: true });
+    expect(await show.locator(".k2-btn-label").evaluate((label) => label.getBoundingClientRect().width > 1)).toBe(true);
+    expect(await show.innerText()).toBe("Apps anzeigen");
+    await page.goto(`${fixture.url}?bucket=${archive}&edit=1`);
+    await page.waitForFunction(() => document.body?.dataset.ready === "true");
+    // cancelling the edit leads where the wide screen's × leads: the bucket's view, not the list
+    const back = page.getByRole("link", { name: "Archiv", exact: true }).filter({ visible: true });
+    expect(await back.count()).toBe(1);
+    const cancelled = new URL((await back.getAttribute("href")) ?? "", fixture.url).searchParams;
+    expect({ bucket: cancelled.get("bucket"), edit: cancelled.get("edit") }).toEqual({ bucket: archive, edit: null });
+    expect(await page.getByRole("link", { name: "Speicher", exact: true }).filter({ visible: true }).count()).toBe(0);
     const save = headAction(page, "save");
     await save.scrollIntoViewIfNeeded();
     expect(await save.isVisible()).toBe(true);
@@ -363,7 +393,7 @@ test("on a phone the list leads to the bucket and its actions follow its fields"
 
 test("the list and an open bucket keep the v2 layout rules at every width", async () => {
   fixtureReset();
-  for (const query of ["state=liste", `state=liste&bucket=${archive}`, "state=liste&bucket=new"])
+  for (const query of ["state=liste", `state=liste&bucket=${archive}`, `state=liste&bucket=${archive}&edit=1`, "state=liste&bucket=new"])
     for (const width of [1440, 1024, 390]) {
       const { page, errors } = await open(query, { width, height: 900 });
       try {
@@ -377,4 +407,71 @@ test("the list and an open bucket keep the v2 layout rules at every width", asyn
         await page.close();
       }
     }
-}, 60_000);
+}, 90_000);
+
+/** The column heads of the bucket list, in order. */
+const heads = (page: Page) =>
+  page
+    .locator("main thead th")
+    .filter({ visible: true })
+    .evaluateAll((cells) => cells.map((cell) => cell.textContent?.trim() ?? ""));
+
+test("a failed bucket is tested again from its row, and the list stays where it is", async () => {
+  fixtureReset();
+  const { page, errors } = await open("state=liste");
+  try {
+    // the list without `state`, so the synthetic Core keeps its buckets when the page loads again
+    await page.goto(fixture.url);
+    await page.waitForFunction(() => document.body?.dataset.ready === "true");
+    const failed = page.locator("main tbody tr", { hasText: "Kunde Hofmann" });
+    expect(await failed.innerText()).toContain("Schreiben fehlgeschlagen");
+    await page.evaluate(() => {
+      document.documentElement.dataset.previousDocument = "true";
+    });
+    await failed.getByRole("button", { name: "Erneut testen" }).click();
+    await page.waitForFunction(
+      () => document.documentElement.dataset.previousDocument === undefined && document.body?.dataset.ready === "true",
+    );
+    expect(fixture.control.requests.map((request) => `${request.method} ${request.path}`)).toContain(
+      `POST /buckets/${STORAGE_FIXTURE_IDS.customer}/test`,
+    );
+    // the list stays the list: no bucket opened, the row reads the new result
+    expect(new URL(page.url()).searchParams.get("bucket")).toBeNull();
+    expect(await page.locator("main tbody tr", { hasText: "Kunde Hofmann" }).innerText()).toContain("Erreichbar");
+    // an untested bucket offers its first test at the row the same way
+    await page.locator("main tbody tr", { hasText: "Medien" }).getByRole("button", { name: "Testen" }).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("opening a bucket narrows the list and reads its connection, its apps by name and who changed it", async () => {
+  fixtureReset();
+  const { page, errors } = await open("state=liste");
+  try {
+    expect(await heads(page)).toEqual(["Bucket", "Server und S3-Bucket", "Schlüssel", "Letzter Test", "Zustand"]);
+    const archiveRow = await page.locator("main tbody tr", { hasText: "Archiv" }).innerText();
+    expect(archiveRow).toContain("fsn1.objekt-anbieter.example · cloud-archiv");
+    expect(archiveRow).toContain("Eigene");
+    expect(archiveRow).toContain("vor 3 Std.");
+    expect(await page.locator("main tbody tr", { hasText: "Medien" }).innerText()).toContain("Wie Standard");
+    expect(await page.locator("main tbody tr", { hasText: "Backup" }).innerText()).toContain("Entfernt am 3. Nov.");
+    await loadsBucket(page, archive, () => row(page, "Archiv").click());
+    expect(await heads(page)).toEqual(["Bucket", "Letzter Test", "Zustand"]);
+    const facts = await detail(page).innerText();
+    for (const expected of ["https://fsn1.objekt-anbieter.example", "fsn1", "cloud-archiv", "Eigene · hinterlegt", archive])
+      expect(facts).toContain(expected);
+    expect(facts).toMatch(/Lea Schulz · 9\. Nov\., 16:00/);
+    await detail(page).getByRole("button", { name: "Apps anzeigen" }).click();
+    await detail(page).getByText("Kiosk").waitFor();
+    // apps by their names, never their IDs
+    expect(await detail(page).getByText("kiosk", { exact: true }).count()).toBe(0);
+    expect(await detail(page).getByRole("link", { name: "Bearbeiten" }).getAttribute("href")).toBe(
+      `/admin/storage?bucket=${archive}&edit=1`,
+    );
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});

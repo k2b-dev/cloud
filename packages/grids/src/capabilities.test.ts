@@ -482,6 +482,8 @@ describe("Grids capabilities", () => {
     }
   });
   test("declares the curated v1 surface", () => {
+    expect(gridsCapabilities.code?.ownerRead).toBe("code.owner.read");
+    expect(gridsCapabilities.queries["code.owner.read"].code).toBe(false);
     expect(gridsCapabilities.protocolVersion).toBe(2);
     expect(Object.keys(gridsCapabilities.types ?? {}).sort()).toEqual([
       "base",
@@ -497,6 +499,7 @@ describe("Grids capabilities", () => {
       "base.list",
       "base.read",
       "base.search",
+      "code.owner.read",
       "document.content.read",
       "document.list",
       "document.read",
