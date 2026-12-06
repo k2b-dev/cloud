@@ -91,13 +91,23 @@ export function CodeProjectRights(props: {
       ),
     }));
   };
-  const current = () => (rights() ?? []).filter((right) => !right.removedIn);
-  const reading = () => current().filter((right) => right.policy === "automatic" && right.kind === "query");
-  const changing = () => current().filter((right) => right.policy === "automatic" && right.kind === "action");
-  const approval = () => current().filter((right) => right.policy === "admin");
-  const forbidden = () => current().filter((right) => right.policy === "never");
-  const unknown = () => current().filter((right) => right.policy === null || (right.policy === "automatic" && !right.kind));
-  const removed = () => (rights() ?? []).filter((right) => right.removedIn);
+  const groups = () => {
+    const all = rights() ?? [];
+    const current = all.filter((right) => !right.removedIn);
+    const unknown = current.filter((right) => right.policy === null || (right.policy === "automatic" && !right.kind));
+    return [
+      { title: r().groupRead, rights: current.filter((right) => right.policy === "automatic" && right.kind === "query") },
+      { title: r().groupChange, rights: current.filter((right) => right.policy === "automatic" && right.kind === "action") },
+      {
+        title: r().withApproval,
+        rights: current.filter((right) => right.policy === "admin"),
+        empty: !activeWords()?.mayDo.rights?.more && !unknown.length ? r().none : undefined,
+      },
+      { title: r().groupForbidden, rights: current.filter((right) => right.policy === "never") },
+      { title: r().groupUnknown, rights: unknown },
+      { title: r().groupRemoved, rights: all.filter((right) => right.removedIn) },
+    ];
+  };
   // A refusal no right of the list carries (a policy, an approval, a target the Code picked at run time) keeps its notice.
   const looseRefusal = () => {
     const current = refusal();
@@ -177,18 +187,7 @@ export function CodeProjectRights(props: {
                 when={list().length}
                 fallback={<p class="cp-muted">{props.state.code.activeVersionId ? r().mayNone : r().mayInactive}</p>}
               >
-                <Group title={r().groupRead} rights={reading()} {...props} r={r()} />
-                <Group title={r().groupChange} rights={changing()} {...props} r={r()} />
-                <Group
-                  title={r().withApproval}
-                  rights={approval()}
-                  {...props}
-                  r={r()}
-                  empty={!activeWords()?.mayDo.rights?.more && !unknown().length ? r().none : undefined}
-                />
-                <Group title={r().groupForbidden} rights={forbidden()} {...props} r={r()} />
-                <Group title={r().groupUnknown} rights={unknown()} {...props} r={r()} />
-                <Group title={r().groupRemoved} rights={removed()} {...props} r={r()} />
+                <For each={groups()}>{(group) => <Group {...props} {...group} r={r()} />}</For>
               </Show>
             )}
           </Show>
