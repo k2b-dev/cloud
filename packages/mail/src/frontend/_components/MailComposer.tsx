@@ -4359,7 +4359,7 @@ export default function MailComposer(props: {
           size="sm"
           variant="ai"
           type="button"
-          aria-label={t().writeWithAi}
+          aria-label={t().formulateLabel}
           loading={composeWithAi.loading()}
           disabled={!editable() || uploads().length > 0 || composeWithAi.loading()}
           onClick={() =>
@@ -4369,7 +4369,7 @@ export default function MailComposer(props: {
           }
         >
           <i class="ti ti-sparkles" aria-hidden="true" />
-          <span class="hidden sm:inline">{t().writeWithAi}</span>
+          <span class="hidden sm:inline">{t().formulate}</span>
         </Button>
         <Show when={signatureChoiceVisible()}>
           <MailComposerSignature

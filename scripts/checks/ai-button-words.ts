@@ -26,7 +26,7 @@ const isPlum = (attributes: ts.JsxAttributes): boolean => {
   return variant === "ai" || (variant === "primary" && literal(attributes, "icon") === "sparkles");
 };
 
-/** Why the words name the assistant, or undefined when they are its verb alone. */
+/** Why the words name the assistant or AI, or undefined when they are its verb alone. */
 const namesAssistant = (node: ts.Node): string | undefined => {
   if (
     (ts.isJsxText(node) ||
@@ -34,10 +34,10 @@ const namesAssistant = (node: ts.Node): string | undefined => {
       ts.isTemplateHead(node) ||
       ts.isTemplateMiddle(node) ||
       ts.isTemplateTail(node)) &&
-    /Gustav/.test(node.text)
+    /\b(?:Gustav|KI|AI)\b/.test(node.text)
   )
     return `the words "${node.text.trim()}"`;
-  if (ts.isIdentifier(node) && /gustav/i.test(node.text)) return `the message ${node.text}`;
+  if (ts.isIdentifier(node) && /gustav|(?:with|mit)(?:ai|ki)(?![a-z])/i.test(node.text)) return `the message ${node.text}`;
   // a message made with the assistant's name, such as `editWith({ name: panel().label })`
   if (ts.isCallExpression(node))
     for (const argument of node.arguments)
@@ -52,12 +52,13 @@ const namesAssistant = (node: ts.Node): string | undefined => {
 
 /**
  * The assistant's plum button already says it is the assistant, so its words are the verb alone ("Untersuchen", not
- * "Mit Gustav klären"): people learn that the plum sparkle means the assistant. Its `label` may still name the
- * assistant after the verb for assistive technology ("Bearbeiten mit Gustav"); only the visible words are checked.
+ * "Mit Gustav klären", "Formulieren", not "Mit KI schreiben"): people learn that the plum sparkle means the assistant
+ * or AI. Its `label` (or `aria-label`) may still name them after the verb for assistive technology ("Bearbeiten mit
+ * Gustav", "Formulieren mit KI"); only the visible words are checked.
  */
 export const rule: Rule = {
   name: "ai-button-words",
-  description: "the assistant's plum button shows its verb alone, never the assistant's name",
+  description: "the assistant's plum button shows its verb alone, never the assistant's name or AI",
   run: async ({ workspaceRoot }) => {
     const roots = [join(workspaceRoot, "packages"), join(workspaceRoot, "docs-site", "src")];
     const findings: Finding[] = [];
@@ -74,7 +75,7 @@ export const rule: Rule = {
             findings.push({
               file,
               line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
-              message: `The assistant's plum button shows ${why}: its words are the verb alone ("Untersuchen"); name the assistant in \`label\` after the verb if assistive technology needs it.`,
+              message: `The assistant's plum button shows ${why}: its words are the verb alone ("Untersuchen"); name the assistant or AI in \`label\` after the verb if assistive technology needs it.`,
             });
         }
         ts.forEachChild(node, visit);
