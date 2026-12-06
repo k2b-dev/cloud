@@ -20,6 +20,13 @@ type EmptyCommon = {
   action?: Action & { floats?: boolean };
   /** A second, quieter way out after the first, such as "Ganzes Notizbuch zeigen"; a text button. */
   secondary?: Action;
+  /**
+   * The state is all its place holds, such as a panel page whose content the state replaced: the sign, the sentence
+   * and the ways out stand in the middle of the whole free place, across and in the height (approved 06.12.). It
+   * grows in a column of full height; the place grows with taller content, so nothing is cut away above. A state in a
+   * list or a column of data keeps its place on the text edge, where the data will stand.
+   */
+  fill?: boolean;
 };
 
 export type EmptyProps = EmptyCommon &
@@ -69,7 +76,7 @@ export type EmptyProps = EmptyCommon &
  * `illustration`, the picture, a title, the sentence and the way out stand in the middle of the place.
  */
 export const Empty = (props: EmptyProps) => (
-  <div class="k2-state" data-k2-part="Empty">
+  <div class="k2-state" data-k2-part="Empty" data-fill={props.fill ? "" : undefined}>
     {/* the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)` */}
     {props.illustration ?? (
       <span class="k2-sign" data-tone={props.tone}>

@@ -210,7 +210,11 @@ suite("assigned-only Mail reads fail closed across services, HTTP and capabiliti
     if (!row) throw new Error("Draft fixture was not created");
     return row.id;
   };
-  const createSubmission = async (draftId: string, state: "scheduled" | "failed", messageId: string | null = null): Promise<string> => {
+  const createSubmission = async (
+    draftId: string,
+    state: "scheduled" | "failed" | "cancelled",
+    messageId: string | null = null,
+  ): Promise<string> => {
     const key = crypto.randomUUID();
     const [command] = await sql<{ id: string }[]>`INSERT INTO mail.commands
       (mailbox_id, kind, actor_kind, actor_id, idempotency_key, request_hash, target, payload,
@@ -508,6 +512,11 @@ suite("assigned-only Mail reads fail closed across services, HTTP and capabiliti
     if (visible) expect(unwrap(await scheduledSends.getScheduledSend({ ...params, scheduledSendId: scheduled1 })).draftId).toBe(draft1);
     else notFound(await scheduledSends.getScheduledSend({ ...params, scheduledSendId: scheduled1 }));
     notFound(await scheduledSends.getScheduledSend({ ...params, scheduledSendId: crypto.randomUUID() }));
+    // The draft's own page reads its send only where the draft is visible; a hidden draft has none.
+    expect(unwrap(await scheduledSends.getDraftDelivery({ ...params, draftId: draft1 }))?.submissionId ?? null).toBe(
+      visible ? scheduled1 : null,
+    );
+    expect(unwrap(await scheduledSends.getDraftDelivery({ ...params, draftId: draft3 }))).toBeNull();
     const scheduledResponse = await call(tokenA, `${base()}/scheduled-sends`);
     expect(scheduledResponse.status).toBe(200);
     expect(await scheduledResponse.json()).toMatchObject({
@@ -616,6 +625,21 @@ suite("assigned-only Mail reads fail closed across services, HTTP and capabiliti
     expect((await call(tokenA, `${base()}/conversations/by-reference?value=${conversation.reference}`)).status).toBe(404);
     expect((await call(tokenA, `${base()}/workspace-detail/${conversation.shortId}`)).status).toBe(404);
   };
+
+  test("a draft's own page reads its newest send only: a later cancellation wins over an older waiting send", async () => {
+    const params = { context: contextFor(owner), mailboxId, draftId: draft1 };
+    expect(unwrap(await scheduledSends.getDraftDelivery(params))).toMatchObject({ submissionId: scheduled1, waiting: true });
+    const cancelled = await createSubmission(draft1, "cancelled");
+    try {
+      expect(unwrap(await scheduledSends.getDraftDelivery(params))).toBeNull();
+    } finally {
+      const [removed] = await sql<
+        { command_id: string }[]
+      >`DELETE FROM mail.outbox_submissions WHERE id = ${cancelled}::uuid RETURNING command_id`;
+      await sql`DELETE FROM mail.commands WHERE id = ${removed!.command_id}::uuid`;
+    }
+    expect(unwrap(await scheduledSends.getDraftDelivery(params))).toMatchObject({ submissionId: scheduled1, waiting: true });
+  });
 
   test("waiting sends without a scheduled time share visibility, pagination and counts; undo stays hidden", async () => {
     const params = { context: contextFor(readerA), mailboxId };
