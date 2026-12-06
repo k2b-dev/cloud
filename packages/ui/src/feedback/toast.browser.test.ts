@@ -266,34 +266,72 @@ test("a window that grows back while the stack still glides lifts it from its pl
       page.evaluate(() => document.querySelector<HTMLElement>("[data-k2b-toast-container]")!.style.getPropertyValue("--k2b-toast-lift"));
     const lifted = await lift();
     expect(Number.parseFloat(lifted)).toBeGreaterThan(200);
-    // Too low for the lifted stack: it glides back to its place at rest. The test holds the glide halfway, so the window
-    // grows again while the stack stands between its two places, as when 900 → 481 → 900 px happens within 70 ms.
+    // Too low for the lifted stack: it glides back to its place at rest. The test stops the glide and holds the stack
+    // halfway between its two places (an engine's own glide is too quick and, in WebKit, snaps on a resize), so the window
+    // grows again while the stack is on its way, as when 900 → 481 → 900 px happens within 70 ms.
     await page.setViewportSize({ width: 1440, height: 481 });
     await page.waitForFunction(
       () => !document.querySelector<HTMLElement>("[data-k2b-toast-container]")?.style.getPropertyValue("--k2b-toast-lift"),
     );
-    const halfway = await page.evaluate(() => {
+    const halfway = await page.evaluate((lifted) => {
       const rail = document.querySelector<HTMLElement>("[data-k2b-toast-container]")!;
       const glide = rail
         .getAnimations()
         .find((animation) => animation instanceof CSSTransition && animation.transitionProperty === "translate");
       if (!glide) return null;
-      glide.pause();
-      glide.currentTime = Number(glide.effect?.getTiming().duration) / 2;
-      return getComputedStyle(rail).translate;
-    });
-    expect(halfway).not.toBeNull();
-    expect(halfway).not.toBe("none");
+      glide.cancel();
+      const at = `0 -${Number.parseFloat(lifted) / 2}px`;
+      rail.animate([{ translate: at }, { translate: at }], { id: "hold", duration: 60_000 });
+      return rail.getBoundingClientRect().bottom;
+    }, lifted);
+    expect(halfway).toBe(481 - Number.parseFloat(lifted) / 2);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForFunction(
       () => !!document.querySelector<HTMLElement>("[data-k2b-toast-container]")?.style.getPropertyValue("--k2b-toast-lift"),
     );
     // the same lift as before, measured from the place at rest: the toast stands 8 px above Save again
     expect(await lift()).toBe(lifted);
+    await page.evaluate(() =>
+      document
+        .querySelector<HTMLElement>("[data-k2b-toast-container]")!
+        .getAnimations()
+        .find((animation) => animation.id === "hold")
+        ?.cancel(),
+    );
     await settled(page);
     const card = (await page.locator(".k2b-toast").boundingBox())!;
     expect(card.y + card.height + 8).toBeLessThanOrEqual(save.y + 0.5);
     expect(card.y + card.height + 8).toBeGreaterThan(save.y - 1.5);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
+test("without the top layer, under a transformed ancestor, a toast still lands 8 px above the control just pressed", async () => {
+  const page = await open();
+  try {
+    // An engine without popovers keeps the rail in the page; a transformed body then contains it instead of the window.
+    await page.evaluate(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+      document.body.style.cssText = "height:900px;transform:translateY(-100px)";
+      const send = document.createElement("button");
+      send.id = "send";
+      send.textContent = "Send";
+      send.style.cssText = "position:fixed;right:30px;bottom:77px;width:96px;height:32px";
+      send.addEventListener("click", () =>
+        (window as unknown as ToastWindow).toast.error("The mail server does not answer.", { title: "Not sent", duration: 0 }),
+      );
+      document.body.append(send);
+    });
+    await settled(page);
+    const send = (await page.locator("#send").boundingBox())!;
+    await page.mouse.click(send.x + send.width / 2, send.y + send.height / 2);
+    await arrived(page);
+    await settled(page);
+    expect(await page.locator("[data-k2b-toast-container]").evaluate((rail) => rail.matches(":popover-open"))).toBe(false);
+    const card = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(card.y + card.height + 8).toBeLessThanOrEqual(send.y + 0.5);
+    expect(card.y + card.height + 8).toBeGreaterThan(send.y - 1.5);
   } finally {
     await page.context().close();
   }

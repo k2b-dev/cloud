@@ -560,12 +560,13 @@ const layoutRail = (rail: HTMLElement): void => {
   });
   // Fanned out, the stack stays on screen: when it is taller than the room up to the far edge, the older toasts move
   // closer and overlap, each still showing its top with its close button and title.
-  // The rail's edge at rest comes from its layout (its used `top` or `bottom`), never from its box: the box carries the
-  // lift's translate, which may be halfway through its move when the window changes its size. The box gives only its sides.
+  // The rail's box carries the lift's translate, which may be partway through its move when the window changes its size;
+  // without the translate it renders at this moment, the box stands at rest, in the window, whatever block contains it.
   const railBox = rail.getBoundingClientRect();
   const viewHeight = rail.ownerDocument.documentElement.clientHeight;
   const lift = Number.parseFloat(rail.style.getPropertyValue("--k2b-toast-lift")) || 0;
-  const edge = top ? Number.parseFloat(style.top) || 0 : viewHeight - (Number.parseFloat(style.bottom) || 0);
+  const shift = Number.parseFloat(style.getPropertyValue("translate").trim().split(/\s+/)[1] ?? "") || 0;
+  const edge = (top ? railBox.top : railBox.bottom) - shift;
   const room = (top ? viewHeight - edge : edge - lift) - padTop - padBottom;
   const place = (
     slot: HTMLElement,
@@ -646,7 +647,7 @@ const clearance = (control: HTMLElement | undefined, stack: LiftedStack): number
   return reaches ? Math.ceil(rest - (box.top - CLEAR_PX)) : 0;
 };
 
-/** The stack a layout lifts: `rest` is its bottom at rest in the window, from the rail's layout, without the lift. */
+/** The stack a layout lifts: `rest` is its bottom at rest in the window, without the translate the rail renders now. */
 type LiftedStack = { box: DOMRect; style: CSSStyleDeclaration; top: boolean; covered: number; rest: number };
 
 /**
