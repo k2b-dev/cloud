@@ -1050,6 +1050,24 @@ const visibleSearchControls = (page: Page) =>
       .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? ""),
   );
 
+/** The computed face of the code field, one of its lines, a highlighted token in it and the file's name in its bar. */
+const codeFonts = (pane: Locator) =>
+  pane.locator('[data-code-source-region="code-tab"]').evaluate((pre) => {
+    const face = (node: Element | null) => (node ? getComputedStyle(node).fontFamily : null);
+    const probe = document.createElement("i");
+    probe.style.fontFamily = "var(--font-mono)";
+    document.body.append(probe);
+    const mono = getComputedStyle(probe).fontFamily;
+    probe.remove();
+    return {
+      mono,
+      pre: face(pre),
+      line: face(pre.querySelector(":scope > div")),
+      token: face(pre.querySelector('[class^="hl-"]')),
+      name: face(document.querySelector(".cp-fileview > .cp-fbar .cp-path b")),
+    };
+  });
+
 const shoot = async (page: Page, name: string) => {
   if (!shots) return;
   // A font that a part uses first (Plex Mono in code) swaps in after the first paint; the picture waits for it.
@@ -2288,6 +2306,12 @@ describe("Assistant on v2", () => {
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
         await pane.locator('[data-code-source-region="code-tab"]').waitFor();
         await settled(page);
+        // The code and the file's name stand in the mono face down to each line and token (global.css's `*` rule
+        // named every element sans), as in the mockup.
+        const fonts = await codeFonts(pane);
+        // WebKit writes the family without quotes
+        expect(fonts.mono).toMatch(/^"?Geist Mono"?, /);
+        expect(fonts).toEqual({ mono: fonts.mono, pre: fonts.mono, line: fonts.mono, token: fonts.mono, name: fonts.mono });
         const bar = pane.locator(".cp-fileview > .cp-fbar");
         const switcher = bar.getByRole("button", { name: "Version 3", exact: true });
         // Earlier than the running version: the bar compares it with that one, off until pressed.
@@ -2467,6 +2491,8 @@ describe("Assistant on v2", () => {
           if (tab === "code") {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();
             expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
+            const fonts = await codeFonts(pane);
+            expect(fonts).toEqual({ mono: fonts.mono, pre: fonts.mono, line: fonts.mono, token: fonts.mono, name: fonts.mono });
           }
           if (tab === "versions") {
             // All versions live under the files' bar in the frame of Runs: a flat list and the chosen version (the

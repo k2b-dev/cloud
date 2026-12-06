@@ -1433,6 +1433,8 @@ a.cp-rrow:hover {
 .cp-fbar .cp-path b {
   color: var(--k2-n950);
   font-weight: 500;
+  /* the global `*` rule would give it the sans face again */
+  font-family: inherit;
 }
 .cp-fileview > .cp-code,
 .cp-fileview > .cp-diff {
