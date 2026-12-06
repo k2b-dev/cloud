@@ -749,8 +749,7 @@ describe("Tabelle", () => {
           },
           { times: 1 },
         );
-        const restored = (offset: number) =>
-          document.querySelector(".gv-tbl")?.closest<HTMLElement>(".k2-scroll")?.scrollTop === offset;
+        const restored = (offset: number) => document.querySelector(".gv-tbl")?.closest<HTMLElement>(".k2-scroll")?.scrollTop === offset;
         try {
           const reading = tab.waitForRequest("**/__grids-view**");
           await navigate();
