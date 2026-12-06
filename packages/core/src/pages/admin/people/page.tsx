@@ -102,7 +102,7 @@ export const peoplePage = ssr<AuthContext>(async (c) => {
         state={state}
         first={first}
         overview={overview}
-        groupNames={(groups?.items ?? []).map((group) => ({ value: group.id, label: groupDisplayName(group.name, locale) }))}
+        groupNames={(groups?.items ?? []).map((group) => ({ value: group.id, label: groupDisplayName(group, locale), meta: group.name }))}
         open={open}
         now={now.toISOString()}
         timeZone={timeZone}

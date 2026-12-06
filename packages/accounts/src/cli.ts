@@ -68,6 +68,7 @@ type BaseGroup = {
   id: string;
   provider: UserProvider;
   name: string;
+  label?: string;
   description: string | null;
   gidnumber: number | null;
   /** Absent from servers that predate personal Linux groups. */
@@ -339,7 +340,7 @@ const userRows = (items: BaseUser[]) =>
 
 const groupRows = (items: BaseGroup[]) =>
   items.map((group) => ({
-    name: group.name,
+    name: group.label ?? group.name,
     provider: group.provider,
     posix: group.gidnumber === null ? "no" : "yes",
     description: truncate(group.description, 70),

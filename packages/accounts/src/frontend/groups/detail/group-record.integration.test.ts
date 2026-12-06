@@ -6,6 +6,7 @@ import { sql } from "@k2b/cloud";
 import type { CloudRuntime } from "@k2b/cloud/contracts";
 import { type AuthContext, auth } from "@k2b/cloud/server";
 import { accountsAppService, audit } from "@k2b/cloud/services";
+import { groups as accountGroups } from "@k2b/cloud/services/accounts";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
@@ -342,13 +343,11 @@ suite("a group record's statements per tab (integration)", () => {
       const wholeList = await (async () => {
         const meter = await meterSql();
         try {
+          const lookup = await meter.during(() => accountGroups.get({ id: bigId }));
+          expect(lookup).toHaveLength(1);
           // the statements that load the whole list's rows (the group itself, which every page reads, is not one)
           const statements = await meter.during(() => accountsAppService.group.member.list({ id: bigId, recursive: false }));
-          return statements.filter(
-            (text) =>
-              !text.startsWith("SELECT g.id, g.provider, g.name, g.description, g.gid_number, personal_owner") &&
-              !text.includes("WHERE id = $1 ::uuid"),
-          );
+          return statements.filter((text) => !lookup.includes(text) && !text.includes("WHERE id = $1 ::uuid"));
         } finally {
           await meter.close();
         }

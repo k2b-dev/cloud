@@ -96,7 +96,19 @@ export default function BaseHome(props: BaseHomeProps) {
     items: [
       { label: t().settings, icon: "settings", href: v2Paths.settings(base().id) },
       { label: t().access, icon: "lock-access", href: v2Paths.settings(base().id, "zugriff") },
-      ...(manages() ? [{ label: t().toTrash, icon: "trash", danger: true, onClick: remove }] : []),
+      ...(manages()
+        ? [
+            {
+              label: t().toTrash,
+              icon: "trash",
+              danger: true,
+              // The confirmation owns the interaction; do not keep its launching menu pending until it answers.
+              onClick: () => {
+                void remove();
+              },
+            },
+          ]
+        : []),
     ],
   });
   // an empty base has its own "Tabelle" in the middle, the page's one main action
