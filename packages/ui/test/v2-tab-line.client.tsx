@@ -160,6 +160,12 @@ const Live = (props: { selecting?: boolean }) => {
   );
 };
 
+const periods = [
+  { label: "Monat", value: "Monat" },
+  { label: "Woche", value: "Woche" },
+  { label: "Quartal", value: "Quartal" },
+];
+
 const Stated = (props: { link?: boolean }) => (
   <Pane
     label="Posten"
@@ -167,9 +173,19 @@ const Stated = (props: { link?: boolean }) => (
       <Bar
         start={views()}
         end={
-          <Button variant="primary" icon="plus">
-            Posten
-          </Button>
+          <>
+            {/* a menu named by its value, which reserves the room of every value (a grid of them) */}
+            <Menu
+              name="Zeitraum"
+              values={periods.map((period) => period.value)}
+              items={[{ title: "Zeitraum", choice: "Monat", onChoose: () => {}, items: periods }]}
+            >
+              Monat
+            </Menu>
+            <Button variant="primary" icon="plus">
+              Posten
+            </Button>
+          </>
         }
       />
     }
@@ -182,7 +198,7 @@ const Stated = (props: { link?: boolean }) => (
         select={{ label: "Alle auswählen", checked: false }}
         marks={<Chip status="bad">1 ohne Ort</Chip>}
         facts={[
-          { value: 12, after: "offen" },
+          { value: 12, after: "offen", href: "#offen" },
           { before: "Summe", value: "4.210 €" },
         ]}
         shortcuts={[{ keys: [menuKeys("arrowup"), menuKeys("arrowdown")], label: "Wählen" }]}

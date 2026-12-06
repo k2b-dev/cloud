@@ -347,7 +347,8 @@ export const TriggerFace = (props: {
     <Show when={!props.iconOnly}>
       <span class="k2-btn-label" data-reserve={props.reserve ? "" : undefined}>
         {props.prefix && <span class="k2-hidden-text">{`${props.prefix}: `}</span>}
-        {props.reserve ? <span>{props.label}</span> : props.label}
+        {/* the shown words, named so a row's strut (v2.css) stands in them and not as a cell of the reserve's grid */}
+        {props.reserve ? <span class="k2-btn-shown">{props.label}</span> : props.label}
         {/* drawn by the stylesheet (`content: attr(…)`), so no text of the page holds them: a fold, a name or a test reading
             the button's words reads the shown value alone */}
         <For each={props.reserve}>{(words) => <span aria-hidden="true" data-value={words} />}</For>

@@ -214,8 +214,27 @@ const rowWords: Record<(typeof oneRowCases)[number], string[]> = {
   space: ["Werkstatt", "Teilen", "Ansicht", "Aufgabe"],
   live: ["Filter", "214 Posten", "Teilen", "Posten"],
   selecting: ["3 ausgewählt", "Teilen", "Auswahl aufheben", "Teilen", "Posten"],
-  stated: ["214 Posten", "1 ohne Ort", "12 offen", "Summe 4.210 €", "Pfeil nach oben↑Pfeil nach unten↓Wählen", "Ort", "Posten"],
-  statedLink: ["214 Posten›", "1 ohne Ort", "12 offen", "Summe 4.210 €", "Pfeil nach oben↑Pfeil nach unten↓Wählen", "Ort", "Posten"],
+  // the linked fact's "›" and the value menu's name for assistive technology ("Zeitraum: ") are in its words' text
+  stated: [
+    "214 Posten",
+    "1 ohne Ort",
+    "12› offen",
+    "Summe 4.210 €",
+    "Pfeil nach oben↑Pfeil nach unten↓Wählen",
+    "Ort",
+    "Zeitraum: Monat",
+    "Posten",
+  ],
+  statedLink: [
+    "214 Posten›",
+    "1 ohne Ort",
+    "12› offen",
+    "Summe 4.210 €",
+    "Pfeil nach oben↑Pfeil nach unten↓Wählen",
+    "Ort",
+    "Zeitraum: Monat",
+    "Posten",
+  ],
 };
 
 /**
@@ -230,16 +249,82 @@ const oneBaseline = (width: number, which: (typeof oneRowCases)[number], seen: r
     for (const symbol of row.symbols) expect({ symbol: symbol.what, off: symbol.off }).toEqual({ symbol: symbol.what, off: 0 });
   });
 
+/** A fact that is a link stands whole in its figures' line, which clips: its words and its hit box are not cut. */
+const wholeLinkedFact = (width: number, which: "stated" | "statedLink") =>
+  withPage(width, which, async (page) => {
+    const found = await page.evaluate(() => {
+      const link = document.querySelector<HTMLElement>(".k2-status-facts .k2-fact .k2-number-link");
+      if (!link || link.getClientRects().length === 0) return null;
+      const facts = link.closest(".k2-status-facts")!.getBoundingClientRect();
+      const box = link.getBoundingClientRect();
+      // a fact the row has no room for wraps wholly below the figures' line, out of sight (by design)
+      if (box.top >= facts.bottom) return null;
+      const words = document.createRange();
+      words.selectNodeContents(link);
+      const text = words.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return {
+        box: box.top >= facts.top && box.bottom <= facts.bottom,
+        words: text.top >= facts.top && text.bottom <= facts.bottom,
+        hit: hit !== null && link.contains(hit),
+      };
+    });
+    // in sight it is never cut; from 1080 px of pane the row has room for it
+    if (width >= 1080 || found) expect(found).toEqual({ box: true, words: true, hit: true });
+  });
+
+/** What stands above the list stays while the list switches; each switch round-trips to the start. */
+const switchesStay = (width: number) =>
+  withPage(width, "live", async (page) => {
+    const start = await aboveList(page);
+    expect(start.end.length).toBeGreaterThan(0);
+    const switches: [string, Partial<LiveState>, (keyof AboveList)[]][] = [
+      ["a selection", { selecting: true }, ["tabs", "end", "list"]],
+      // the set filters take a row of their own under the head: only the list moves down
+      ["a filter", { filtered: true }, ["tabs", "end"]],
+      ["loading", { loading: true }, ["tabs", "end", "list"]],
+      ["a count that gains a digit", { count: 10 }, ["end", "list"]],
+    ];
+    for (const [name, next, stays] of switches) {
+      const now = await switched(page, next);
+      for (const part of stays) expect({ switch: name, [part]: now[part] }).toEqual({ switch: name, [part]: start[part] });
+      expect(await switched(page, { selecting: false, filtered: false, loading: false, count: 9 })).toEqual(start);
+    }
+  });
+
+/** #5898: the selection takes the quiet toolbar's place in the head's one row (48 px) and moves nothing above the list. */
+const selectionJoins = (width: number) =>
+  withPage(width, "live", async (page) => {
+    const start = await aboveList(page);
+    const head = () =>
+      page.evaluate(() => document.querySelector('.k2-pane > [data-slot="head"] > .k2-bar')!.getBoundingClientRect().height);
+    const height = await head();
+    expect(await switched(page, { selecting: true })).toEqual(start);
+    expect(await head()).toBe(height);
+    // the quiet head's 48 px (`--k2-h-block`), its line within
+    if (width >= textEdge.phoneBelow) expect(height).toBe(48);
+  });
+
+// Panes between the phone and 1080 px (the window is the pane and its two edge lines): the quiet head is one row there
+// too, so a selection takes its place without a second row.
+describe.each([768, 900, 1079])("%i px of pane", (pane) => {
+  test("live: a selection, a filter, loading and a count leave what stands above the list in place", () => switchesStay(pane + 2));
+  test("live: a selection that joins the head's row moves nothing above the list", () => selectionJoins(pane + 2));
+});
+
 // The boundary: a window of 1082 px gives the fixture's pane 1080 px (its two edge lines), where a StatusRow joins the
-// head's row; there the selection's first action and the StatusRow's filter fold into their "…".
-const without = (which: (typeof oneRowCases)[number], at: number) => rowWords[which].filter((_, index) => index !== at);
+// head's row; there the selection's first action, the StatusRow's keys and its filter fold into their "…".
+const without = (which: (typeof oneRowCases)[number], ...at: number[]) => rowWords[which].filter((_, index) => !at.includes(index));
 describe("1080 px of pane", () => {
   test.each([
     ["live", rowWords.live],
     ["selecting", without("selecting", 1)],
-    ["stated", without("stated", 5)],
-    ["statedLink", without("statedLink", 5)],
+    ["stated", without("stated", 4, 5)],
+    ["statedLink", without("statedLink", 4, 5)],
   ] as const)("%s: one baseline in the head row with tabs", (which, seen) => oneBaseline(1082, which, seen));
+  test.each(["stated", "statedLink"] as const)("%s: a linked fact keeps its words and its hit box whole", (which) =>
+    wholeLinkedFact(1082, which),
+  );
 });
 
 describe.each([1440, 390])("%i px", (width) => {
@@ -284,38 +369,13 @@ describe.each([1440, 390])("%i px", (width) => {
 
   // Nothing above the list moves when its state changes; a count that gains a digit still moves the tabs after it
   // (#5899).
-  test("live: a selection, a filter, loading and a count leave what stands above the list in place", async () => {
-    await withPage(width, "live", async (page) => {
-      const start = await aboveList(page);
-      expect(start.end.length).toBeGreaterThan(0);
-      const switches: [string, Partial<LiveState>, (keyof AboveList)[]][] = [
-        ["a selection", { selecting: true }, ["tabs", "end", "list"]],
-        // the set filters take a row of their own under the head: only the list moves down
-        ["a filter", { filtered: true }, ["tabs", "end"]],
-        ["loading", { loading: true }, ["tabs", "end", "list"]],
-        ["a count that gains a digit", { count: 10 }, ["end", "list"]],
-      ];
-      for (const [name, next, stays] of switches) {
-        const now = await switched(page, next);
-        for (const part of stays) expect({ switch: name, [part]: now[part] }).toEqual({ switch: name, [part]: start[part] });
-        expect(await switched(page, { selecting: false, filtered: false, loading: false, count: 9 })).toEqual(start);
-      }
-    });
-  });
+  test("live: a selection, a filter, loading and a count leave what stands above the list in place", () => switchesStay(width));
 
-  // #5898: from 1080 px the selection joins the head's one row, which keeps the quiet head's 48 px
-  test("live: a selection that joins the head's row moves nothing above the list", async () => {
-    await withPage(width, "live", async (page) => {
-      const start = await aboveList(page);
-      const head = () =>
-        page.evaluate(() => document.querySelector('.k2-pane > [data-slot="head"] > .k2-bar')!.getBoundingClientRect().height);
-      const height = await head();
-      expect(await switched(page, { selecting: true })).toEqual(start);
-      expect(await head()).toBe(height);
-      // the quiet head's 48 px (`--k2-h-block`), its line within
-      if (width >= 1080) expect(height).toBe(48);
-    });
-  });
+  test("live: a selection that joins the head's row moves nothing above the list", () => selectionJoins(width));
+
+  test.each(["stated", "statedLink"] as const)("%s: a linked fact keeps its words and its hit box whole", (which) =>
+    wholeLinkedFact(width, which),
+  );
 
   test.todo("live: a tab count that gains a digit leaves the tabs after it in place (#5899 turns it green)", async () => {
     await withPage(width, "live", async (page) => {
