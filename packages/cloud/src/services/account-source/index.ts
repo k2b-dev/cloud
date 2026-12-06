@@ -34,13 +34,10 @@ const sourceId = (): string => {
 };
 
 /** Until the operator's switch release sets `app_owned`, Core's own directory sync is the only writer. */
-const ownSource = async (tx: SQL, source: string, mode: "share" | "update"): Promise<void> => {
-  // KEY SHARE as the fence takes it; snapshots serialize on NO KEY UPDATE, which writers' KEY SHARE does not block.
-  const [row] =
-    mode === "update"
-      ? await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source} FOR NO KEY UPDATE`
-      : await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = ${source} FOR KEY SHARE`;
-  if (!row?.app_owned)
+const ownSource = async (tx: SQL, source: string): Promise<void> => {
+  // The fence's shared source lock; snapshots serialize on their sync_generation update.
+  const [row] = await tx<{ owned: boolean }[]>`SELECT auth.account_source_owned(${source}) AS owned`;
+  if (!row?.owned)
     throw new SourceWriteRefused("account_source_not_owner", "This application does not own an account source in Core.", 403);
   await writeAs(tx, source);
 };
@@ -54,8 +51,8 @@ const writeAs = (tx: SQL, source: string) => tx`SELECT set_config('cloud.account
 /**
  * Handle writes, reservations and known-name changes take this lock; Core's handle trigger takes it too.
  * Lock order: Core's administrator lock, then accounts and groups, including rows a foreign key check locks, then this
- * lock. The handle trigger fires after its row is locked, so it keeps the same order. The source row lock (`ownSource`,
- * the fence) conflicts only with the ownership switch, which holds no other lock, so its place in the order is free.
+ * lock. The handle trigger fires after its row is locked, so it keeps the same order. The source lock (`ownSource`, the
+ * fence) conflicts only with the ownership switch, which holds no other lock, so its place in the order is free.
  */
 const lockHandles = (tx: SQL) => tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.handles', 0))`;
 
@@ -152,7 +149,7 @@ export const accountSource = {
       const source = sourceId();
       const request = parse(ReserveHandleInputSchema, input);
       return sql.begin(async (tx) => {
-        await ownSource(tx, source, "share");
+        await ownSource(tx, source);
         if (request.account) {
           // Locked before the handle lock: the reservation's foreign key check would otherwise wait for it afterwards.
           const [own] = await tx`SELECT 1 FROM auth.users WHERE id = ${request.account}::uuid AND uid = ${request.handle} FOR SHARE`;
@@ -198,7 +195,7 @@ export const accountSource = {
       const limits = snapshot.final ? await destructionLimits(source) : undefined;
       const before = await listUsableAdmins(sql);
       const applied = await sql.begin(async (tx) => {
-        await ownSource(tx, source, "update");
+        await ownSource(tx, source);
         const [advanced] = await tx`UPDATE auth.sources SET sync_generation = ${snapshot.generation}
           WHERE id = ${source} AND sync_generation < ${snapshot.generation} RETURNING id`;
         if (!advanced) throw new SourceWriteRefused("stale_generation", "Core already applied a newer snapshot of this source.", 409);
@@ -244,7 +241,7 @@ export const accountSource = {
       const change = parse(SourceUpsertInputSchema, input);
       const before = await listUsableAdmins(sql);
       const applied = await sql.begin(async (tx) => {
-        await ownSource(tx, source, "share");
+        await ownSource(tx, source);
         return applySourceSnapshot(tx, {
           source,
           observedAt: change.observedAt,
@@ -264,7 +261,7 @@ export const accountSource = {
       const source = sourceId();
       const { externalId } = parse(SourceAccountRefSchema, input);
       await sql.begin(async (tx) => {
-        await ownSource(tx, source, "share");
+        await ownSource(tx, source);
         const account = await accountOf(tx, source, externalId);
         await session.revokeAllForUserInTransaction(tx, account.id);
       });
@@ -278,7 +275,7 @@ export const accountSource = {
       const request: SourceRemoveInput = parse(SourceRemoveInputSchema, input);
       const before = await listUsableAdmins(sql);
       await sql.begin(async (tx) => {
-        await ownSource(tx, source, "share");
+        await ownSource(tx, source);
         const account = await accountOf(tx, source, request.externalId);
         await session.revokeAllForUserInTransaction(tx, account.id);
         if (request.purge) {
