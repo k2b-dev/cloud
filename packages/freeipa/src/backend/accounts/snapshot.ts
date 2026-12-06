@@ -184,8 +184,9 @@ type Call = (method: string, options: Record<string, unknown>, maxResponseBytes:
  * other incomplete answer fails the snapshot.
  */
 const readList = async (call: Call, method: string, options: Record<string, unknown>, entity: string, limit: number) => {
-  // FreeIPA reads `sizelimit: 0` as unlimited: without room for one entry, refuse before asking.
-  if (limit <= 0) throw new SnapshotRefused(`FreeIPA has more names than one snapshot carries; no room for ${entity} entries.`);
+  // FreeIPA reads `sizelimit: 0` as unlimited, so the limit asked is at least 1: with no room left, one entry proves
+  // the list is not empty and refuses, an empty answer fits.
+  if (limit < 0) throw new SnapshotRefused(`FreeIPA has more names than one snapshot carries; no room for ${entity} entries.`);
   const response = await call(method, { ...options, sizelimit: limit + 1 }, DIRECTORY_RESPONSE_LIMIT_BYTES);
   if (response.error?.kind === "too_large")
     throw new SnapshotRefused(`FreeIPA's ${entity} list is larger than ${DIRECTORY_RESPONSE_LIMIT_BYTES} bytes.`);
