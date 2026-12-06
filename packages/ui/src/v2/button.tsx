@@ -12,7 +12,9 @@ import {
   Show,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
+import { assistantWord } from "./button-messages";
 import { linkOr } from "./link";
 import type { MarkReason } from "./mark-reason";
 import { Icon } from "./marks";
@@ -230,15 +232,14 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   const reason = createMemo(() => (disabled() ? props.reason : undefined));
   // the assistant's deed shows its verb alone ("Untersuchen"): assistive technology hears whose deed it is, before a
   // reason, unless its name already says so (a `label` or words with "Assistent" in them), so it is never said twice
-  const t = useUiMessages();
+  const locale = useLocale();
   const whose = () => {
-    if (props.variant !== "ai") return undefined;
-    const word = t().assistant.toLocaleLowerCase();
-    const words = label();
-    const named = [props.label, typeof words === "string" ? words : undefined].some((name) => name?.toLocaleLowerCase().includes(word));
-    return named ? undefined : t().assistant;
+    if (props.variant !== "ai") return;
+    const word = assistantWord(locale());
+    const name = props.label ?? label();
+    return typeof name === "string" && name.toLocaleLowerCase().includes(word.toLocaleLowerCase()) ? undefined : word;
   };
-  const description = () => [whose(), reason()].filter((part) => part !== undefined).join(". ") || undefined;
+  const description = () => [whose(), reason()].filter(Boolean).join(". ") || undefined;
   const [box, setBox] = createSignal<HTMLElement>();
   // a press before the tip is there opens it at once when it comes, for the reason it saw: a new reason, or none in
   // between (enabled and disabled again, below), takes the question back
