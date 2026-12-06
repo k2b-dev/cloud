@@ -449,7 +449,16 @@ const codeProjectOf = (url: URL) => {
   const tab = url.searchParams.get("tab");
   const chosen = url.searchParams.get("state") as CodePageFixtureState | null;
   const data = codePageFixture(
-    chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : tab === "versions" ? "versions" : "personal"),
+    chosen ??
+      (tab === "runs"
+        ? "run-failed"
+        : tab === "code"
+          ? "code"
+          : tab === "versions"
+            ? "versions"
+            : tab === "routes"
+              ? "routes"
+              : "personal"),
   );
   const personal = codePageFixture("personal");
   // As the server says it: a run named in the address is the phone's second step.
@@ -1942,7 +1951,7 @@ describe("Assistant on v2", () => {
     }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
-    for (const tab of ["overview", "runs", "code", "versions"] as const)
+    for (const tab of ["overview", "runs", "code", "versions", "routes"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
         // The overview shows a Code with a page, two automations and a database, so pages, last runs and quota all stand.
         const address = tab === "overview" ? "/app/assistant/code/c_woche1?state=with-pages" : `/app/assistant/code/c_woche1?tab=${tab}`;
@@ -1970,7 +1979,7 @@ describe("Assistant on v2", () => {
             const label = (text: string | null) => (text ?? "").replace(/\s*\d+$/, "");
             expect((await tabs.locator("a").allTextContents()).map(label)).toEqual(["Übersicht", "Läufe", "Routen", "Dateien", "Rechte"]);
             expect(label(await tabs.locator('a[aria-current="page"]').textContent())).toBe(
-              { overview: "Übersicht", runs: "Läufe", code: "Dateien", versions: "Dateien" }[tab],
+              { overview: "Übersicht", runs: "Läufe", code: "Dateien", versions: "Dateien", routes: "Routen" }[tab],
             );
             // Gustav's deed is plum in every app.
             const edit = head.getByRole("button", { name: "Mit Gustav bearbeiten" });
@@ -2046,6 +2055,29 @@ describe("Assistant on v2", () => {
             await pane.locator(".cp-day").last().focus();
             await pane.locator(".cp-day").last().locator(".cp-ctip").waitFor({ state: "visible" });
             expect(await pane.locator(".cp-day").last().getAttribute("aria-label")).toBe("heute: 2 erfolgreich, 0 fehlgeschlagen");
+          }
+          if (tab === "routes") {
+            // Mockup code-ueberall v4 `routes()`: one table, a group row per kind, the public webhook marked.
+            expect(await pane.locator(".cp-routes-grp").allTextContents()).toEqual([
+              "Seiten und Downloads3Öffnet man im Browser.",
+              "Formulare und API2Rufen die Seiten des Codes auf.",
+              "Webhooks1Rufen andere Dienste von außen auf.",
+            ]);
+            expect(await pane.locator("tr:has([data-public]) .cp-routes-path").allTextContents()).toEqual(["/zahlung"]);
+            // Nothing runs out sideways inside the page, which scrolls only down (a borrowed nowrap once clipped the lead at 390).
+            expect(await pane.locator(".cp").evaluate((root) => root.scrollWidth <= root.clientWidth)).toBe(true);
+            // Worst case: the longest path the checker allows (200 characters) and a long title still stay inside.
+            const worst = await pane.locator(".cp").evaluate((root) => {
+              const row = root.querySelector('tr[data-entrypoint="route:POST:/rechnung/:id/ausstellen"]')!;
+              const path = `/${Array.from({ length: 20 }, (_, index) => `abschnitt-${index}`).join("/")}`.slice(0, 200);
+              row.querySelector(".cp-routes-path")!.innerHTML = (path.match(/[^/]*\/|[^/]+$/g) ?? [path]).join("<wbr>");
+              row.querySelectorAll("td")[1]!.textContent = "Rechnung mit allen Positionen, Rabatten und Zahlungsbedingungen ausstellen";
+              return root.scrollWidth <= root.clientWidth;
+            });
+            expect(worst).toBe(true);
+            const row = await pane.locator('tr[data-entrypoint="route:GET:/rechnung"] td').first().boundingBox();
+            // 40 px rows as in v4 (the collapsed border may add its pixel).
+            if (view === wide || view === large) expect([40, 41]).toContain(Math.round(row!.height));
           }
           if (tab === "code") {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();
