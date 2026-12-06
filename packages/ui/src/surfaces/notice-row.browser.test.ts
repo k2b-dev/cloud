@@ -36,10 +36,10 @@ const split = (loading = false) =>
     children: "Load images",
   });
 const notices = [
-  ["split", { tile: "ti ti-photo-shield", tileColor: "rgb(124, 58, 237)", children: text("External images blocked · Protects against tracking when you open the message"), action: split() }],
-  ["loading", { tile: "ti ti-photo-shield", tileColor: "rgb(124, 58, 237)", children: text("Loading images…"), action: split(true) }],
-  ["danger", { tone: "danger", tile: "ti ti-photo-x", children: text("Images could not be loaded"), action: createComponent(Button, { variant: "secondary", size: "sm", children: "Retry" }) }],
-  ["plain", { children: text("Release note"), action: createComponent(Button, { variant: "secondary", size: "sm", children: "Open" }) }],
+  ["split", { tile: "ti ti-photo-shield", tileColor: "rgb(124, 58, 237)", children: text("External images blocked · Protects against tracking when you open the message"), get action() { return split(); } }],
+  ["loading", { tile: "ti ti-photo-shield", tileColor: "rgb(124, 58, 237)", children: text("Loading images…"), get action() { return split(true); } }],
+  ["danger", { tone: "danger", tile: "ti ti-photo-x", children: text("Images could not be loaded"), get action() { return createComponent(Button, { variant: "secondary", size: "sm", children: "Retry" }); } }],
+  ["plain", { children: text("Release note"), get action() { return createComponent(Button, { variant: "secondary", size: "sm", children: "Open" }); } }],
   ["calm", { title: "Release note", detail: "Version 2.4 is available." }],
 ];
 const app = document.getElementById("app");
