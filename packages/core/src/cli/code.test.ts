@@ -544,6 +544,73 @@ test("init preflights existing and unsafe resource destinations before creating 
   }
 });
 
+test.each([undefined, "Custom"])("short init resolves a generic owner, keeps ID-based folders and honors title %j", async (title) => {
+  const root = await mkdtemp(join(tmpdir(), "cloud-code-short-"));
+  dirs.push(root);
+  const run = context(["init", "example/invoices"], { out: root, ...(title ? { title } : {}) }, "json", (path, input) =>
+    path.endsWith("/ownerResolve")
+      ? Response.json({ version: 1, owner: config.owner, title: "Invoices" })
+      : Response.json({ version: 1, config: { ...config, title: input.title }, files: { "code.ts": source } }),
+  );
+  expect(await code.run(run.ctx)).toBe(0);
+  expect(run.requests).toEqual([
+    { path: "/api/code/authoring/ownerResolve", input: { appId: "example", reference: "invoices" } },
+    { path: "/api/code/authoring/init", input: { title: title ?? "Code von Invoices", owner: config.owner } },
+  ]);
+  expect((await loadCodeProject(join(root, "example", "box_1234"))).config.owner).toEqual(config.owner);
+});
+
+test("short init preflights the resolved resource before remote creation", async () => {
+  const { root } = await project();
+  const run = context(["init", "example/Invoices"], { out: root, title: "Custom" }, "json", () =>
+    Response.json({ version: 1, owner: config.owner, title: "Invoices" }),
+  );
+  expect(await code.run(run.ctx)).toBe(1);
+  expect(run.requests).toHaveLength(1);
+  expect(run.requests[0]?.path).toEndWith("/ownerResolve");
+});
+
+test("short init bounds the generated title without splitting an emoji", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cloud-code-title-"));
+  dirs.push(root);
+  const run = context(["init", "example/Long name"], { out: root }, "json", (path, input) =>
+    path.endsWith("/ownerResolve")
+      ? Response.json({ version: 1, owner: config.owner, title: `${"a".repeat(190)}😀long` })
+      : Response.json({ version: 1, config: { ...config, title: input.title }, files: { "code.ts": source } }),
+  );
+  expect(await code.run(run.ctx)).toBe(0);
+  expect(run.requests[1]?.input.title).toBe(`Code von ${"a".repeat(190)}`);
+});
+
+test("invalid and mixed short init addresses never contact Cloud", async () => {
+  for (const [address, flags] of [
+    ["example", {}],
+    ["example/", {}],
+    ["/Invoices", {}],
+    ["example/Invoices", { app: "example" }],
+    ["example/Invoices", { "owner-type": "example.box", "owner-id": "box_1234" }],
+  ] as const) {
+    const run = context(["init", address], { ...flags, title: "New" });
+    expect(await code.run(run.ctx)).toBe(1);
+    expect(run.requests).toEqual([]);
+  }
+});
+
+test("short init preserves a lookup failure without creating Code", async () => {
+  const run = context(["init", "example/Invoices"], {}, "json", () =>
+    Response.json(
+      {
+        version: 1,
+        error: { code: "BAD_INPUT", message: "Ambiguous: Invoices (example.box, box_1234)", details: null },
+      },
+      { status: 400 },
+    ),
+  );
+  expect(await code.run(run.ctx)).toBe(1);
+  expect(run.requests).toHaveLength(1);
+  expect(run.printed).toMatchObject([{ error: { code: "BAD_INPUT" } }]);
+});
+
 test("init reports the created Code config when a local checkout fails after the response", async () => {
   const { root } = await project();
   const personal: CodeProject = { ...config, owner: { kind: "person", userId: uuid } };

@@ -1050,6 +1050,24 @@ const visibleSearchControls = (page: Page) =>
       .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? ""),
   );
 
+/** The computed face of the code field, one of its lines, a highlighted token in it and the file's name in its bar. */
+const codeFonts = (pane: Locator) =>
+  pane.locator('[data-code-source-region="code-tab"]').evaluate((pre) => {
+    const face = (node: Element | null) => (node ? getComputedStyle(node).fontFamily : null);
+    const probe = document.createElement("i");
+    probe.style.fontFamily = "var(--font-mono)";
+    document.body.append(probe);
+    const mono = getComputedStyle(probe).fontFamily;
+    probe.remove();
+    return {
+      mono,
+      pre: face(pre),
+      line: face(pre.querySelector(":scope > div")),
+      token: face(pre.querySelector('[class^="hl-"]')),
+      name: face(document.querySelector(".cp-fileview > .cp-fbar .cp-path b")),
+    };
+  });
+
 const shoot = async (page: Page, name: string) => {
   if (!shots) return;
   // A font that a part uses first (Plex Mono in code) swaps in after the first paint; the picture waits for it.
@@ -2278,6 +2296,85 @@ describe("Assistant on v2", () => {
       }
     }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name}: the files' version switcher names each version with when it ran, and the chosen one's files stand under it`, async () => {
+      // Mockup code-ueberall v4, Gustav › Dateien › Versionen: version 3 is chosen while 4 runs and 5 waits, still off.
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?tab=code&state=code-version", {
+        open: false,
+      });
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+        await pane.locator('[data-code-source-region="code-tab"]').waitFor();
+        await settled(page);
+        // The code and the file's name stand in the mono face down to each line and token (global.css's `*` rule
+        // named every element sans), as in the mockup.
+        const fonts = await codeFonts(pane);
+        // WebKit writes the family without quotes
+        expect(fonts.mono).toMatch(/^"?Geist Mono"?, /);
+        expect(fonts).toEqual({ mono: fonts.mono, pre: fonts.mono, line: fonts.mono, token: fonts.mono, name: fonts.mono });
+        const bar = pane.locator(".cp-fileview > .cp-fbar");
+        const switcher = bar.getByRole("button", { name: "Version 3", exact: true });
+        // Earlier than the running version: the bar compares it with that one, off until pressed.
+        expect(await bar.getByRole("button", { name: "Mit der aktiven Version vergleichen" }).getAttribute("aria-pressed")).toBe("false");
+        const place = async () => ({
+          bar: await bar.boundingBox(),
+          switcher: await switcher.boundingBox(),
+          code: await pane.locator('[data-code-source-region="code-tab"]').boundingBox(),
+        });
+        const closed = await place();
+        await switcher.click();
+        await page.getByRole("menuitemradio").first().waitFor();
+        await settled(page);
+        // Newest first: the one that waits, the running one with since when and who switched it on, earlier ones with
+        // when they ran; a version that never ran says its state. The way to all versions stays after them.
+        const entries = await page.getByRole("menuitemradio").evaluateAll((nodes) =>
+          nodes.map((node) => ({
+            name: node.querySelector(".k2-mi-label")?.textContent,
+            dot: node.querySelector(".k2-mi-lead")?.getAttribute("data-status") ?? null,
+            chosen: node.getAttribute("aria-checked"),
+          })),
+        );
+        expect(entries).toEqual([
+          { name: "Version 5 · Bereit, noch aus", dot: "warn", chosen: "false" },
+          { name: "Version 4 · aktiv seit 28.10.", dot: "ok", chosen: "false" },
+          { name: "Version 3 · 21.10. bis 28.10.", dot: "neutral", chosen: "true" },
+          { name: "Version 2 · Abgelehnt", dot: "neutral", chosen: "false" },
+          { name: "Version 1 · 14.10. bis 21.10.", dot: "neutral", chosen: "false" },
+        ]);
+        expect(
+          await page
+            .getByRole("menuitemradio", { name: /^Version 4 · aktiv seit/ })
+            .locator(".k2-mi-desc")
+            .textContent(),
+        ).toBe("eingeschaltet von Ben Schulz");
+        expect(await page.getByRole("menuitem", { name: "Alle Versionen" }).getAttribute("href")).toBe(
+          "/app/assistant/code/c_woche1?tab=versions",
+        );
+        // The menu stands inside the screen, and opening it moves nothing on the page.
+        const menu = await page
+          .getByRole("menuitemradio")
+          .first()
+          .evaluate((node) => node.closest('[role="menu"], [role="dialog"]')!.getBoundingClientRect().toJSON());
+        expect(menu.left >= 0 && menu.right <= view.width && menu.bottom <= view.height).toBe(true);
+        expect(await place()).toEqual(closed);
+        await shoot(page, `${view.name}-code-version-switcher`);
+        await page.keyboard.press("Escape");
+        await page.getByRole("menuitemradio").first().waitFor({ state: "hidden" });
+        expect(await place()).toEqual(closed);
+        // The bar and the code it controls belong together: no line or shadow between them.
+        expect(await bar.evaluate((node) => [getComputedStyle(node).borderBottomWidth, getComputedStyle(node).boxShadow])).toEqual([
+          "0px",
+          "none",
+        ]);
+        await shoot(page, `${view.name}-code-files`);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   for (const view of [phone, narrow, wide, large])
     for (const tab of ["overview", "runs", "code", "versions", "routes"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
@@ -2400,6 +2497,8 @@ describe("Assistant on v2", () => {
           if (tab === "code") {
             await pane.locator('[data-code-source-region="code-tab"]').waitFor();
             expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
+            const fonts = await codeFonts(pane);
+            expect(fonts).toEqual({ mono: fonts.mono, pre: fonts.mono, line: fonts.mono, token: fonts.mono, name: fonts.mono });
           }
           if (tab === "versions") {
             // All versions live under the files' bar in the frame of Runs: a flat list and the chosen version (the

@@ -23,6 +23,7 @@ import { type Code, codeQueryContracts } from "./contracts";
 import { readCodeDetails } from "./database";
 import { simulateCodeEvent } from "./event-preview";
 import { listCodeRunsWithEvents } from "./events";
+import { resolveCodeOwner } from "./owner-lookup";
 import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, updateCodePolicy } from "./policy";
 import { type CodePolicyRow, codeOperationPolicyRow, isCodeAiOperation } from "./policy-contracts";
 import { publicRouteReadRefusals } from "./public-route-reads";
@@ -200,6 +201,7 @@ async function check(input: CodeAuthoringInput<"check">, context: CodeContext, p
 }
 /** Shared CLI/chat service. Calls the same owning services as capabilities and never executes source in Core. */
 export const codeAuthoringServices = {
+  ownerResolve: resolveCodeOwner,
   review: readCodeReview,
   reviewStop: cancelCodeReviewRevision,
   reviewRequestAgain: requestCodeVersionApprovalAgain,
