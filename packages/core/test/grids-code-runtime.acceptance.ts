@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { appRegistry, bindProcessSync, capabilityRegistry, sql, unbindProcessSync } from "@k2b/cloud";
+import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { formatAppKey } from "@k2b/cloud/app-key";
 import { RUNNER_PATHS } from "@k2b/cloud/code/runner";
 import { AppAccessRuleSchema } from "@k2b/cloud/contracts/app-access";
@@ -46,6 +46,7 @@ import { CODE_SETTINGS } from "../src/code/settings";
 import { findCode } from "../src/code/store";
 import { decideCodeVersion, setCodePaused, startCodeVersionApprovals } from "../src/code/versions";
 import { app as coreApp } from "../src/config";
+import { publishProvider } from "./code-file-runtime.test-fixture";
 
 // Explicit opt-in probe: this needs Docker and the installed production AppArmor profile.
 // It is not part of the infrastructure-only Core integration suite.
@@ -95,22 +96,6 @@ const GridsFixtureSchema = z.object({
   vatProject: z.record(z.string(), z.string()),
   invoiceProject: z.record(z.string(), z.string()),
 });
-
-async function publishProvider(
-  meta: z.infer<typeof MetaSchema>,
-  provider: { manifest: z.infer<typeof AcceptanceProviderSchema>["manifest"] },
-  baseUrl: string,
-) {
-  await capabilityRegistry().upsert({ key: `capabilities/${meta.id}`, value: { appId: meta.id, manifest: provider.manifest } });
-  await appRegistry().upsert({
-    key: `apps/${meta.id}`,
-    value: {
-      ...meta,
-      baseUrl,
-      capabilities: { protocolVersion: provider.manifest.protocolVersion, manifestHash: provider.manifest.manifestHash },
-    },
-  });
-}
 
 async function until(description: string, predicate: () => Promise<boolean>) {
   const deadline = performance.now() + 30_000;
