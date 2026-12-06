@@ -1171,7 +1171,9 @@ screens. Compact buttons keep 28 px.
 
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
   `text` (quiet, in heads and at row ends), `ai` (filled plum, a deed the
-  assistant does with the person, such as "Mit Gustav klären"; no primary,
+  assistant does with the person, such as "Untersuchen" on a failed run; its
+  words are the verb alone, never the assistant's name, and assistive
+  technology hears "Assistant" as its description; no primary,
   so it may stand beside the page's one); `icon`, `avatar` (an
   `<Avatar {...person} decorative />`, such as the one a thread is assigned
   to; the face comes with `Avatar`, so a page without one loads none of

@@ -83,7 +83,7 @@ const mount = (props: { initial: CodeOverviewPage; managed?: ManagedCodePage | n
 test("an example sentence starts a chat with its words, the create action without", () => {
   const view = mount({ initial: EMPTY, managed: page([]) }, () => Response.json({}));
   view.button("Fasse mir jeden Montag")!.click();
-  view.button("Mit Gustav anlegen")!.click();
+  view.button("Anlegen")!.click();
   expect(view.started).toEqual(["Fasse mir jeden Montag meine offenen Angebote zusammen", undefined]);
 });
 

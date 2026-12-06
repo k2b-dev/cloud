@@ -517,8 +517,13 @@ function Ready(props: {
             {(panel) => (
               // Gustav's own deed is plum in every app (`data-k2b-primary="ai"`).
               <span class="k2-ui cp-ai" data-k2b-primary="ai">
-                <Button variant="primary" icon="sparkles" onClick={() => openPanel(panel().provider)}>
-                  <span class="cp-lb">{v().editWith({ name: panel().label })}</span>
+                <Button
+                  variant="primary"
+                  icon="sparkles"
+                  label={v().editWith({ name: panel().label })}
+                  onClick={() => openPanel(panel().provider)}
+                >
+                  <span class="cp-lb">{v().edit}</span>
                 </Button>
               </span>
             )}

@@ -6305,9 +6305,9 @@
   border-color: var(--k2-bad);
   color: var(--k2-surface);
 }
-/* A deed the assistant does with the person (`Button variant="ai"`, "Mit Gustav klären"): filled in the assistant's
+/* A deed the assistant does with the person (`Button variant="ai"`, "Untersuchen" on a failed run): filled in the assistant's
    plum, in light and dark, with white words and sign. It is no primary action: it stands beside the page's one primary,
-   and the layout check does not count it as a second. */
+   and the layout check does not count it as a second. The plum says whose deed it is: its words are the verb alone. */
 .k2-ui .k2-btn[data-variant="ai"] {
   background: var(--k2-ai-fill);
   border-color: var(--k2-ai-fill);
