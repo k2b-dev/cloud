@@ -4,7 +4,7 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
 import { HEAD_RUN_ID, HEAD_STATES, type HeadState } from "./head-action.fixture";
 
 let browser: Browser;
@@ -113,7 +113,7 @@ const fontPreloads = () =>
     .join("");
 const html = (locale: string, theme: string) =>
   `<!doctype html><html lang="${locale}" data-theme="${theme}" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fontPreloads()}<link rel="stylesheet" href="/__head.css"><script type="module" src="${entryPath}"></script></head><body class="k2b-ui"><main id="root" style="padding:32px 24px;max-width:1440px;margin:auto"></main></body></html>`;
-async function open(state: HeadState, width: number, locale = "de", theme = "light", query = "") {
+async function open(state: HeadState, width: number, locale = "de", theme = "light", query = "", prepare?: (page: Page) => Promise<void>) {
   const context = await browser.newContext({
     viewport: { width, height: width === 390 ? 780 : 900 },
     reducedMotion: "reduce",
@@ -133,10 +133,14 @@ async function open(state: HeadState, width: number, locale = "de", theme = "lig
       let key = 0;
       Object.defineProperty(crypto, "randomUUID", { value: () => `00000000-0000-4000-8000-${String(++key).padStart(12, "0")}` });
     }, fixedNow);
+    await prepare?.(page);
     await page.goto(`${origin}/?state=${state}&locale=${locale}&theme=${theme}${query}`);
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-    });
+    await waitInPage(
+      page,
+      "Code Launch harness did not finish mounting",
+      () => window.codeHead?.ready === true,
+      () => harnessErrors.get(page) ?? [],
+    );
     await settled(page);
     // Guard: one harness, one page. Every scene fails if a second evaluation of the entry renders the page again.
     const pages = await page.locator(".cloud-code").count();
@@ -147,6 +151,39 @@ async function open(state: HeadState, width: number, locale = "de", theme = "lig
     throw error;
   }
 }
+test("harness readiness waits for a mount held beyond document load and layout settling", async () => {
+  const requested = Promise.withResolvers<Page>();
+  const release = Promise.withResolvers<void>();
+  const opening = open("schedules", 1440, "de", "light", "", async (page) => {
+    // Top-level module work can outlive load. Hold it explicitly, without a timer or slower product code.
+    await page.route(`**${entryPath}`, (route) =>
+      route.fulfill({ contentType: "text/javascript", body: `await fetch("/__mount");\n${scripts.get(entryPath)!}` }),
+    );
+    await page.route("**/__mount", async (route) => {
+      requested.resolve(page);
+      await release.promise;
+      await route.fulfill({ body: "" });
+    });
+  });
+  // Handle an early open rejection while the test inspects the held mount.
+  void opening.catch(() => {});
+  try {
+    const pending = await requested.promise;
+    await pending.waitForLoadState("load");
+    await settled(pending);
+    expect(await pending.locator(".cloud-code").count()).toBe(0);
+    expect(await pending.evaluate(() => window.codeHead?.ready === true)).toBe(false);
+    release.resolve();
+    const page = await opening;
+    expect(await page.evaluate(() => window.codeHead.ready)).toBe(true);
+    expect(await page.locator(".cloud-code").count()).toBe(1);
+    expect(harnessErrors.get(page)).toEqual([]);
+  } finally {
+    release.resolve();
+    const page = await opening.catch(() => undefined);
+    await page?.context().close();
+  }
+});
 async function shot(page: Page, motif: string, width: number) {
   if (!process.env.CODE_HEAD_SHOTS) return;
   await settled(page);
