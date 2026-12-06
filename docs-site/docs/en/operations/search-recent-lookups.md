@@ -1,7 +1,11 @@
 ---
 title: Recently opened search lookup upgrade
+navTitle: Recent search lookup upgrade
 section: Operations
+order: 1262
 description: Roll out per-resource search tags and storage lookup audits.
+tags: [operations, upgrades, search, capabilities, audit]
+updated: 2026-12-06
 ---
 
 # Recently opened search lookup upgrade
