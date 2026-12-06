@@ -80,7 +80,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
         }}
         openContext={(title) => w.openChatContext(title)}
         openChat={() => (w.mainView() || w.activeProject() ? null : (w.activeConversation() ?? null))}
-        // No floating New chat: Code has its own main action ("Mit Gustav anlegen", mockup code-projekte v21), a Project its
+        // No floating New chat: Code has its own main action ("Anlegen" in Gustav's plum, mockup code-projekte v21), a Project its
         // composer, which starts its new chat (look rules).
         newChat={() => ({
           label: w.t().newChat,
