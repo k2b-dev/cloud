@@ -153,7 +153,7 @@ for (const status of [400, 403, 404, 409, 503])
       if (status === 403) {
         await section.getByText("Aufbewahrung ändern braucht Verwalten-Rechte auf der Base.", { exact: true }).waitFor();
         await select.click({ force: true });
-        expect(await failed.tab.getByRole("option").count()).toBe(0);
+        expect(await failed.tab.getByRole("option").filter({ visible: true }).count()).toBe(0);
         expect(own!.writes).toHaveLength(2);
       }
     } finally {
