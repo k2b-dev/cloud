@@ -1,0 +1,294 @@
+import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { Button } from "@k2b/ui/v2";
+import { createSignal, For, Show } from "solid-js";
+import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
+import type { CodeVersionReadModel } from "../../../contracts/code-read-model";
+import { type CodePageData, type CodePageReady, type CodePageVersion, coreQuery, VersionListSchema } from "../data";
+import { versionStatus, withQuery } from "../page-kit";
+import type { CodeProjectText } from "./CodeProject";
+import { CodeProjectApproval, CodeProjectDiff } from "./CodeProjectApproval";
+import { Empty } from "./parts";
+
+/** Each "Load older versions" asks Core for this many more, as on the v1 page. */
+const MORE = 20;
+
+/**
+ * A version's tone as the v2 page draws it: neutral while all is well (the running version keeps a quiet word beside
+ * its dot), warn while it waits for a decision or for switching on, red once revoked.
+ */
+const toneOf = (tone: ReturnType<typeof versionStatus>["tone"]) =>
+  tone === "ok" ? "ok" : tone === "warn" || tone === "ai" ? "warn" : tone === "danger" ? "bad" : "none";
+
+/**
+ * All versions under the files' bar, in the frame of Runs (mockup code-ueberall v4, the files' versions list
+ * `.vers .vr` and Rights' flat approval): every version a row on the left (dot, number, state; who and when below),
+ * the chosen one on the right with the decision while it waits, what changes, what Gustav wrote and the examples. The
+ * choice lives in the address (`&version=`), and without one the page chooses the waiting, running or newest version.
+ * On the phone a chosen version is a page of its own; its way back is the host pane's (`codeProjectPane`).
+ */
+export function CodeProjectVersions(props: { data: CodePageData; state: CodePageReady; text: CodeProjectText; onActivate: () => void }) {
+  const v = props.text.v;
+  const t = props.text.t;
+  const [older, setOlder] = createSignal<CodePageVersion[]>([]);
+  const [more, setMore] = createSignal(props.state.moreVersions);
+  const [loading, setLoading] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
+  const all = () => [...props.state.versions, ...older()];
+  const selected = () => props.state.diff?.version ?? null;
+  const words = (): CodeVersionReadModel | null => {
+    const version = selected();
+    if (!version) return null;
+    const models = props.state.words;
+    return [models?.selected, models?.proposal, models?.current].find((model) => model?.versionId === version.id) ?? null;
+  };
+  const status = (version: CodePageVersion) => versionStatus(version, props.state.active, t());
+  // Loading again keeps the address, so the chosen version stays chosen.
+  const retry = () => ({ label: v().tryAgain, onClick: () => void refreshCurrentPath() });
+  const meta = (version: CodePageVersion) =>
+    t().versionMeta({ name: version.createdBy?.name ?? null, date: props.text.short(version.createdAt), decision: version.decisionLabel });
+  const loadOlder = async () => {
+    const before = all().at(-1)?.number;
+    if (!before || loading()) return;
+    setLoading(true);
+    setFailed(false);
+    const result = await invokeCapabilityWithDataSchema(
+      coreQuery("code.version.list", { codeId: props.state.code.id, limit: MORE, before }),
+      VersionListSchema,
+    ).catch(() => null);
+    setLoading(false);
+    if (!result?.ok) return setFailed(true);
+    setOlder([
+      ...older(),
+      ...result.data.data.items.map((receipt) => ({
+        id: receipt.version.id,
+        number: receipt.version.number,
+        status: receipt.status,
+        // Names come with the page; older entries read on demand show their date only.
+        createdBy: null,
+        createdAt: receipt.version.createdAt,
+        decisionLabel: receipt.decision?.label ?? null,
+        decidedBy: null,
+        active: receipt.version.id === props.state.code.activeVersionId,
+      })),
+    ]);
+    setMore(result.data.data.nextBefore !== null);
+  };
+  return (
+    <Show
+      when={!props.state.versionsFailed}
+      fallback={<Empty icon="alert-triangle" tone="bad" title={t().versionsFailed} text={t().loadKeeps} retry={retry()} />}
+    >
+      <div class="cp-runs cp-vers">
+        <div class="cp-split">
+          <div class="cp-rlist">
+            <div class="cp-rscroll">
+              <ul class="cp-vlist" aria-label={v().versionsAll}>
+                <For each={all()}>
+                  {(version) => (
+                    <li>
+                      <a
+                        class="cp-vrow"
+                        href={withQuery(props.data.href, { tab: "versions", version: version.id })}
+                        aria-current={version.id === selected()?.id ? "true" : undefined}
+                      >
+                        <span class="cp-dot" data-tone={toneOf(status(version).tone)} aria-hidden="true" />
+                        <span class="cp-vt">
+                          <b>{t().versionLine({ version: version.number })}</b>
+                          <span class="cp-vst" data-tone={toneOf(status(version).tone)}>
+                            {" · "}
+                            {status(version).label}
+                          </span>
+                        </span>
+                        <span class="cp-vm">{meta(version)}</span>
+                      </a>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={more() || failed()}>
+                <div class="cp-rmore">
+                  <Show when={failed()}>
+                    <span class="cp-rw" role="alert">
+                      {t().olderFailed}
+                    </span>
+                  </Show>
+                  <Show when={more()}>
+                    <Button variant="text" icon={failed() ? "refresh" : "chevron-down"} busy={loading()} onClick={() => void loadOlder()}>
+                      {t().olderVersions}
+                    </Button>
+                  </Show>
+                </div>
+              </Show>
+            </div>
+            {/* Only editors may read the source (F30), so only they get the way to it. */}
+            <Show when={props.state.permission === "editor"}>
+              <p class="cp-vhint">
+                {v().versionsPullHint} <code>cld code pull</code>
+              </p>
+            </Show>
+          </div>
+          <div class="cp-rdet">
+            <Show
+              when={selected() && words() ? { version: selected()!, words: words()! } : null}
+              fallback={
+                <Show
+                  when={props.state.selectionFailed || selected()}
+                  fallback={<Empty icon="list-search" title={t().pickVersion} text={null} />}
+                >
+                  <Empty icon="alert-triangle" tone="bad" title={t().versionLoadFailed} text={t().selectionKeeps} retry={retry()} />
+                </Show>
+              }
+            >
+              {(chosen) => (
+                <VersionDetail
+                  data={props.data}
+                  state={props.state}
+                  version={chosen().version}
+                  words={chosen().words}
+                  text={props.text}
+                  onActivate={props.onActivate}
+                />
+              )}
+            </Show>
+          </div>
+        </div>
+      </div>
+    </Show>
+  );
+}
+
+/** One version: its head with the decision while it waits, what changes, Gustav's words and the examples, flat. */
+function VersionDetail(props: {
+  data: CodePageData;
+  state: CodePageReady;
+  version: CodePageVersion;
+  words: CodeVersionReadModel;
+  text: CodeProjectText;
+  onActivate: () => void;
+}) {
+  const t = props.text.t;
+  const status = () => versionStatus(props.version, props.state.active, t());
+  /** A version that waits for a decision or for switching on says so under its head and offers the deed. */
+  const waits = () => {
+    const version = props.version;
+    if (version.active) return false;
+    if (version.status === "rejected" || version.status === "changes_requested" || version.status === "pending") return true;
+    return version.id === props.state.waiting?.id;
+  };
+  const changes = () => props.words.changes;
+  const first = () => changes().state === "first";
+  return (
+    <>
+      <section class="cp-ds" aria-labelledby="cp-version-title">
+        <div class="cp-dtop">
+          <h2 id="cp-version-title">{t().versionLine({ version: props.version.number })}</h2>
+        </div>
+        <p class="cp-dfacts">
+          <span class="cp-state" data-tone={toneOf(status().tone)}>
+            {status().label}
+          </span>
+          <span>
+            {t().versionMeta({
+              name: props.version.createdBy?.name ?? null,
+              date: props.text.short(props.version.createdAt),
+              decision: props.version.decisionLabel,
+            })}
+          </span>
+        </p>
+        <Show when={waits()}>
+          <div class="cp-vapp">
+            <CodeProjectApproval
+              data={props.data}
+              state={props.state}
+              version={props.version}
+              words={props.words}
+              text={props.text}
+              inPlace
+              onActivate={props.onActivate}
+            />
+          </div>
+        </Show>
+      </section>
+      <section class="cp-ds">
+        <h3>
+          {first() ? t().firstTitle : t().changesTitle}
+          <Show when={!first() && changes().state !== "unavailable"}>
+            <span class="cp-c">{changes().text}</span>
+          </Show>
+        </h3>
+        <Show when={first()}>
+          <p class="cp-muted">{t().firstVersionNote}</p>
+        </Show>
+        <Show when={changes().state !== "unavailable"} fallback={<p class="cp-muted">{changes().text}</p>}>
+          <CodeProjectDiff rows={changes().rows} text={props.text} openable all={first()} />
+        </Show>
+        <p class="cp-hint">{changes().assurance}</p>
+      </section>
+      <Show when={props.words.description.text}>
+        {(story) => (
+          <section class="cp-ds">
+            <h3>
+              {t().changedBy({ name: props.text.editorName() })}
+              <Show when={props.words.description.state === "visible"}>
+                <span class="cp-c cp-src">{props.words.description.modelLabel}</span>
+              </Show>
+            </h3>
+            <p class="cp-prose">{story()}</p>
+          </section>
+        )}
+      </Show>
+      <Show when={props.words.examples.state !== "none" || props.words.examples.items.length > 0}>
+        <Examples words={props.words} text={props.text} />
+      </Show>
+    </>
+  );
+}
+
+/** The examples Gustav tried: what "successful" means, then each case with its result word and any difference. */
+function Examples(props: { words: CodeVersionReadModel; text: CodeProjectText }) {
+  const t = props.text.t;
+  const examples = () => props.words.examples;
+  return (
+    <section class="cp-ds">
+      <h3>
+        {t().examplesTitle}
+        <span class="cp-c">{examples().summary}</span>
+      </h3>
+      <Show
+        when={examples().items.length > 0}
+        fallback={<p class="cp-muted">{examples().state === "none" ? t().examplesNone : examples().summary}</p>}
+      >
+        <p class="cp-muted">{examples().explanation}</p>
+        <ul class="cp-exs">
+          <For each={examples().items}>
+            {(example) => (
+              <li>
+                <span class="cp-dot" data-tone={example.state === "succeeded" ? "ok" : "bad"} aria-hidden="true" />
+                <b>{example.name}</b>
+                <span class="cp-vst" data-tone={example.state === "succeeded" ? "none" : "bad"}>
+                  {example.status}
+                </span>
+                <span class="cp-vm">{example.sentence}</span>
+                <Show when={example.differences.length > 0}>
+                  <dl class="cp-exdiff">
+                    <For each={example.differences}>
+                      {(difference) => (
+                        <>
+                          <Show when={difference.subject}>{(subject) => <dt class="cp-exsub">{subject()}</dt>}</Show>
+                          <dt>{t().expected}</dt>
+                          <dd>{difference.expected}</dd>
+                          <dt>{t().happened}</dt>
+                          <dd>{difference.actual}</dd>
+                        </>
+                      )}
+                    </For>
+                  </dl>
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </section>
+  );
+}

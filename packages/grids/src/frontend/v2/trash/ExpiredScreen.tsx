@@ -25,6 +25,7 @@ import GridsV2Frame, { TRASH } from "../_frame/GridsV2Frame";
 import type { BaseLink, BaseView } from "../bases/api";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
+import type { BaseCode } from "../model";
 import { GRIDS_ACCENT, v2Paths } from "../paths";
 import { TrashError } from "./api";
 import { DESTROY_AT_ONCE, destroyExpired, draftKey, type ExpiredView, type Outcome, readExpired } from "./expired-api";
@@ -40,6 +41,8 @@ export type ExpiredScreenProps = {
   /** The moment the server rendered and the viewer's time zone: a day of this year leaves its year out. */
   now: string;
   timeZone: string;
+  /** The base's Code for the sidebar (`startBaseCode`); absent when the person does not see it. */
+  code?: BaseCode;
 };
 
 /**
@@ -207,7 +210,7 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
   ];
 
   return (
-    <GridsV2Frame base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables)} bases={props.bases} current={TRASH}>
+    <GridsV2Frame base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables, props.code)} bases={props.bases} current={TRASH}>
       <Pane
         label={t().expired}
         print

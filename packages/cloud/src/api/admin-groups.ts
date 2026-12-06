@@ -1,7 +1,7 @@
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { BaseGroupSchema, GroupDirectoryPageSchema, GroupMembersPageSchema, GroupRecordSchema } from "../contracts";
+import { BaseGroupSchema, GroupDirectoryPageSchema, GroupMembersPageSchema, GroupNameInputSchema, GroupRecordSchema } from "../contracts";
 import { type AuthContext, auth, expectUserBackedActor, jsonResponse, requiresAdmin, requiresAuth, respond, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { accountsAppService } from "../services";
@@ -11,18 +11,8 @@ import { isMembersCursor, MEMBERS_SEARCH_MAX } from "../services/accounts/group-
 /** Longest description of a group the service takes. */
 const DESCRIPTION_MAX = 4000;
 const IdSchema = z.object({ id: z.uuid() });
-/** Core's short form of a group name, as the group dialogs have always made it. */
-const GroupNameSchema = z
-  .string()
-  .max(120)
-  .transform((value) =>
-    value
-      .trim()
-      .toLowerCase()
-      .replace(/[_ ]/g, "-")
-      .replace(/[^a-z0-9-]/g, ""),
-  )
-  .pipe(z.string().min(1));
+/** Display text; the permission-aware service derives Core's stable identifier. */
+const GroupNameSchema = GroupNameInputSchema;
 const EntryType = z.enum(["user", "group", "service_account"]);
 const EntrySchema = z.object({ type: EntryType, id: z.uuid() });
 const EntryParamSchema = z.object({ id: z.uuid(), type: EntryType, entry: z.uuid() });
@@ -110,7 +100,7 @@ export const createAdminGroupRoutes = (
       describeRoute({
         tags: ["Groups"],
         summary: "Create a Core group",
-        description: "Administrators only. The name takes Core's short form: lower case, hyphens for spaces, letters and digits.",
+        description: "Administrators only. The typed name is kept as label; name is the normalized, unique Core identifier.",
         ...requiresAdmin,
         responses: { 201: jsonResponse(BaseGroupSchema, "The new group") },
       }),

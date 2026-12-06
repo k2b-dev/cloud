@@ -34,10 +34,13 @@ export const WERKSTATT: Base = {
       ],
     },
   ],
-  pages: [
-    { id: "rechnung-ausstellen", name: "Rechnung ausstellen", icon: "code", color: "#7c3aed" },
-    { id: "mahnliste", name: "Mahnliste", icon: "code", color: "#7c3aed" },
-  ],
+  code: {
+    attention: false,
+    pages: [
+      { title: "Rechnung ausstellen", href: "/code/c_w7f3a9/rechnung" },
+      { title: "Mahnliste", href: "/code/c_w7f3a9/mahnliste" },
+    ],
+  },
 };
 
 export const PEOPLE = {

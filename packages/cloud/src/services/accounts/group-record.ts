@@ -32,10 +32,10 @@ export const loadGroupRecord = async (scope: GroupDirectoryScope, id: string): P
   const everything = "all" in scope;
   const [row] = await sql<DbRow[]>`
     WITH target AS (
-      SELECT g.id, g.name, g.description, g.source FROM auth.groups g
+      SELECT g.id, g.name, g.label, g.description, g.source FROM auth.groups g
       WHERE g.id = ${id}::uuid AND ${groupInScope(scope)}
     ), children AS (
-      SELECT child.id, child.name, child.source FROM target t
+      SELECT child.id, child.name, child.label, child.source FROM target t
       JOIN auth.group_groups_v2 gg ON gg.parent_group_id = t.id
       JOIN auth.groups child ON child.id = gg.child_group_id AND child.source = t.source
       WHERE t.source = 'core'
@@ -44,27 +44,27 @@ export const loadGroupRecord = async (scope: GroupDirectoryScope, id: string): P
     )
     SELECT t.*,
       ${listOf(sql`
-        SELECT c.id, c.name, COALESCE(n.members, 0) AS members, LOWER(c.name) AS sort_name
+        SELECT c.id, c.name, c.label, COALESCE(n.members, 0) AS members, LEFT(LOWER(COALESCE(c.label, c.name)), 200) AS sort_name
         FROM children c LEFT JOIN counted n ON n.root = c.id
       `)} AS inside,
       ${listOf(sql`
-        SELECT m.id, m.kind, m.name, m.avatar_hash AS "avatarHash", LOWER(m.name) AS sort_name FROM (
+        SELECT m.id, m.kind, m.name, m.label, m.avatar_hash AS "avatarHash", LEFT(LOWER(COALESCE(m.label, m.name)), 200) AS sort_name FROM (
           SELECT u.id, CASE WHEN u.profile = 'guest' THEN 'guest' ELSE 'person' END AS kind,
-            COALESCE(NULLIF(u.display_name, ''), u.mail, u.uid) AS name, u.avatar_hash
+            COALESCE(NULLIF(u.display_name, ''), u.mail, u.uid) AS name, NULL::text AS label, u.avatar_hash
           FROM auth.group_manager_users_v2 gm JOIN auth.users u ON u.id = gm.user_id
           WHERE gm.group_id = t.id AND t.source = 'core'
           UNION ALL
-          SELECT mg.id, 'group', mg.name, NULL
+          SELECT mg.id, 'group', mg.name, mg.label, NULL
           FROM auth.group_manager_groups_v2 gm JOIN auth.groups mg ON mg.id = gm.manager_group_id
           WHERE gm.group_id = t.id AND t.source = 'core'
           UNION ALL
-          SELECT s.id, 'agent', s.name, s.avatar_hash
+          SELECT s.id, 'agent', s.name, NULL, s.avatar_hash
           FROM auth.group_manager_service_accounts gm JOIN auth.service_accounts s ON s.id = gm.service_account_id
           WHERE gm.group_id = t.id AND t.source = 'core'
         ) m
       `)} AS managers,
       ${listOf(sql`
-        SELECT p.id, p.name, ${everything ? grantsOf(sql`p.id`) : sql`NULL::int`} AS grants, LOWER(p.name) AS sort_name
+        SELECT p.id, p.name, p.label, ${everything ? grantsOf(sql`p.id`) : sql`NULL::int`} AS grants, LEFT(LOWER(COALESCE(p.label, p.name)), 200) AS sort_name
         FROM auth.group_groups_v2 gg JOIN auth.groups p ON p.id = gg.parent_group_id AND p.source = t.source
         WHERE gg.child_group_id = t.id AND t.source = 'core'
       `)} AS parents,
@@ -92,11 +92,18 @@ export const loadGroupRecord = async (scope: GroupDirectoryScope, id: string): P
   return {
     id: row.id as string,
     name: row.name as string,
+    ...(typeof row.label === "string" ? { label: row.label } : {}),
     description: (row.description as string | null) || null,
     source: row.source as GroupRecord["source"],
-    inside: listFrom("inside", ({ id: child, name, members }) => ({ id: child, name, members })),
-    managers: listFrom("managers", ({ id: manager, kind, name, avatarHash }) => ({ id: manager, kind, name, avatarHash })),
-    parents: listFrom("parents", ({ id: parent, name, grants }) => ({ id: parent, name, grants })),
+    inside: listFrom("inside", ({ id: child, name, label, members }) => ({ id: child, name, ...(label ? { label } : {}), members })),
+    managers: listFrom("managers", ({ id: manager, kind, name, label, avatarHash }) => ({
+      id: manager,
+      kind,
+      name,
+      ...(label ? { label } : {}),
+      avatarHash,
+    })),
+    parents: listFrom("parents", ({ id: parent, name, label, grants }) => ({ id: parent, name, ...(label ? { label } : {}), grants })),
     opens: read<GroupRecord["opens"]>(row.opens ?? null),
   };
 };

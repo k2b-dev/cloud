@@ -106,7 +106,7 @@ jobs:
           changed=$(git diff --name-only --no-renames "$BASE" HEAD)
           printf '%s\n' "$changed"
           match() { grep -qE "$1" <<<"$changed" && echo true || echo false; }
-          shared='^(packages/cloud/|packages/core/|packages/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
+          shared='^(packages/cloud/|packages/core/|packages/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|psql\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
           # Workspaces with tests that `bun run test --browser` runs: they start a browser through
           # packages/ui/test/browser.ts and need no integration targets. Some import tests/fixtures/.
           # The documentation's browser tests live in docs-site/src.
@@ -365,9 +365,8 @@ jobs:
           docker create --name ci-mail-bm25-nats --publish 127.0.0.1:4222:4222 nats:2.14.3-alpine --config /etc/nats.conf
           docker cp .github/nats-ci.conf ci-mail-bm25-nats:/etc/nats.conf
           docker start ci-mail-bm25-nats
-          timeout 60s sh -c 'until docker exec ci-mail-bm25 pg_isready -U cloud -d cloud_bm25_test; do sleep 1; done'
           # Fail before tests if the image or preload loses the extension.
-          docker exec ci-mail-bm25 psql -v ON_ERROR_STOP=1 -U cloud -d cloud_bm25_test \
+          .github/psql.sh ci-mail-bm25 cloud cloud_bm25_test \
             -c 'CREATE EXTENSION pg_textsearch' -c "SELECT extversion FROM pg_extension WHERE extname = 'pg_textsearch'"
       - name: Exercise Mail BM25 build, repair, startup serialization and retired Help cleanup
         run: |
@@ -498,7 +497,7 @@ jobs:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           docker exec "$POSTGRES_CONTAINER" sh -ec 'test "$(stat -f -c %T "$PGDATA")" = tmpfs'
-          docker exec "$POSTGRES_CONTAINER" psql -U cloud -d cloud_ci_test \
+          .github/psql.sh "$POSTGRES_CONTAINER" cloud cloud_ci_test \
             -c 'SHOW fsync' -c 'SHOW synchronous_commit' -c 'SHOW full_page_writes'
           # Run inside the disposable container so the sampler survives the
           # step boundary. The always-step below stops it and prints its log.
@@ -651,7 +650,7 @@ jobs:
             -c auto_explain.log_min_duration=250ms -c auto_explain.log_analyze=off \
             -c auto_explain.log_nested_statements=on
           docker run --detach --name grids-nats --publish 127.0.0.1:4222:4222 --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
-          timeout 60s bash -c 'until docker exec grids-postgres pg_isready -U grids_test -d grids_test; do sleep 1; done'
+          .github/psql.sh grids-postgres grids_test grids_test -c 'SELECT 1'
           curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 "$CLOUD_TEST_GOTENBERG_URL/health"
       - uses: ./.github/actions/install
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1043,8 +1042,7 @@ jobs:
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           docker run --detach --name nats --network cloud-smoke --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
           docker run --detach --name valkey --network cloud-smoke valkey/valkey:8-alpine
-          # The init server accepts Unix-socket connections before restarting; wait for TCP.
-          timeout 60s bash -c 'until docker exec postgres pg_isready -h 127.0.0.1 -U ipa -d ipa; do sleep 1; done'
+          .github/psql.sh postgres ipa ipa -c 'SELECT 1'
           trap 'docker logs --tail 200 notes 2>&1 || true' ERR
           docker exec postgres createdb -U ipa notes_test
           docker run --detach --name notes --network cloud-smoke \
