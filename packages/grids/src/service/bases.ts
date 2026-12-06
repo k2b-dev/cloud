@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type AccessSubject, buildAccessPrincipalTierConditions } from "@k2b/cloud/server";
-import { logger, toPgUuidArray } from "@k2b/cloud/services";
+import { logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { publishGridsLifecycleEvent } from "../app-events";
 import { DocumentDefaultsSchema } from "../contracts";
@@ -63,6 +63,9 @@ export const listVisible = async (params: {
   userGroups: string[];
   serviceAccountId?: string | null;
   baseId?: string;
+  shortIds?: string[];
+  /** Additional parent bases of table refs in a bounded lookup. */
+  lookupBaseIds?: string[];
   /** Exact name, for address resolution. */
   name?: string;
   query?: string;
@@ -74,6 +77,9 @@ export const listVisible = async (params: {
   const query = params.query?.trim().toLowerCase();
   const conditions: any[] = [sql`b.deleted_at IS NULL`];
   if (params.baseId) conditions.push(sql`b.id = ${params.baseId}::uuid`);
+  if (params.shortIds)
+    conditions.push(sql`(b.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])
+      OR b.id = ANY(${toPgUuidArray(params.lookupBaseIds ?? [])}::uuid[]))`);
   if (params.name !== undefined) conditions.push(sql`b.name = ${params.name}`);
   if (query) {
     const pattern = `%${escapeLikePattern(query)}%`;

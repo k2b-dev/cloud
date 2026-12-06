@@ -1,5 +1,6 @@
 import { consumeCommandLink, registerCommandHandler, registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { chooseFiles } from "@k2b/cloud/browser/files";
+import { onPanelBeforeLeave } from "@k2b/cloud/browser/panel";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { navigateTo, onBeforeLeave } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
@@ -1863,6 +1864,20 @@ export default function MailComposer(props: {
     if (!options?.preserveDraft && untouched() && editable()) return void (await discardDraft(true));
     await leaveComposer();
   };
+  onMount(() =>
+    onCleanup(
+      onPanelBeforeLeave(
+        () =>
+          !hasUnsavedChanges() &&
+          !uploadsInProgress() &&
+          composerTransition.active() === null &&
+          lastDeliveryAttempt === null &&
+          !sendingHere() &&
+          !sharedState()?.rejectedEdit &&
+          !sharedState()?.structuring,
+      ),
+    ),
+  );
   props.host?.register({
     collapse,
     send: () => void sendOrSayWhy({}),

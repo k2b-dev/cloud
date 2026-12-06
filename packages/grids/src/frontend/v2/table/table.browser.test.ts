@@ -31,6 +31,7 @@ afterAll(stopV2Browser);
 declare global {
   interface Window {
     __gridsResizeWrites: string[];
+    __gridsReleaseEndScroll?: () => void;
   }
 }
 
@@ -58,16 +59,25 @@ const rows = (tab: Page) => table(tab).locator("tbody tr:not(.gv-grp, .gv-more, 
  * its last row once the view scrolled to the end.
  */
 const held = async (tab: Page) => {
-  await table(tab).evaluate((element) => {
+  await settled(tab);
+  // Restoration and measured row heights can move the end after a scroll. Follow it until the final row stands,
+  // then read its index in that same browser task, without sampling an earlier window between two calls.
+  const end = await tab.waitForFunction(() => {
+    const element = document.querySelector<HTMLTableElement>("table.gv-tbl");
+    if (!element) return 0;
     let scroller = element.parentElement;
     while (scroller && !(/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight))
       scroller = scroller.parentElement;
-    (scroller ?? document.documentElement).scrollTop = 1e9;
+    const view = scroller ?? document.documentElement;
+    view.scrollTop = view.scrollHeight;
+    const last = element.tBodies[0]?.lastElementChild;
+    return last instanceof HTMLElement && last.matches("tr[data-virtual-index]") ? Number(last.dataset.virtualIndex) + 1 : 0;
   });
-  await settled(tab);
-  return table(tab)
-    .locator("[data-virtual-index]")
-    .evaluateAll((all) => Math.max(...all.map((row) => Number((row as HTMLElement).dataset.virtualIndex))) + 1);
+  try {
+    return await end.jsonValue();
+  } finally {
+    await end.dispose();
+  }
 };
 /**
  * Whether the column heads stand at the top of the pane's scroll (sticky), and the values that end in "…" in the rows
@@ -154,6 +164,48 @@ const open = (address: string, view = wide, engine = werkstatt.engine, calls?: {
   openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls), shellOf(address));
 
 describe("Tabelle", () => {
+  test("counting the held rows waits for the end window after a delayed scroll event", async () => {
+    const { context, tab, errors } = await open(ALLE);
+    let reading: Promise<number> | undefined;
+    try {
+      // Hold delivery of the scroll, as a busy browser can, while layout and its frames still settle.
+      await table(tab).evaluate((element) => {
+        const scroller = element.closest<HTMLElement>(".k2-scroll")!;
+        const hold = (event: Event) => {
+          if (event.target !== scroller) return;
+          event.stopImmediatePropagation();
+          scroller.dataset.testScrollHeld = "true";
+        };
+        document.addEventListener("scroll", hold, true);
+        window.__gridsReleaseEndScroll = () => {
+          document.removeEventListener("scroll", hold, true);
+          scroller.dispatchEvent(new Event("scroll"));
+          delete window.__gridsReleaseEndScroll;
+        };
+      });
+      let finished = false;
+      reading = held(tab).then((count) => {
+        finished = true;
+        return count;
+      });
+      await tab.waitForFunction(
+        () => document.querySelector<HTMLElement>(".gv-tbl")?.closest<HTMLElement>(".k2-scroll")?.dataset.testScrollHeld === "true",
+      );
+      await settled(tab);
+      expect(finished).toBe(false);
+      await tab.evaluate(() => window.__gridsReleaseEndScroll?.());
+      expect(await reading).toBe(102);
+      expect(errors).toEqual([]);
+    } finally {
+      try {
+        await tab.evaluate(() => window.__gridsReleaseEndScroll?.());
+        await reading;
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("groups the records by state with the groups' counts and sums, and pages the rest from the records API", async () => {
     const { context, tab, errors } = await open(ALLE);
     try {

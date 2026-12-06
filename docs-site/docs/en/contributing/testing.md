@@ -1187,8 +1187,16 @@ running, or its transaction keeps holding locks, and every later hook would
 wait on them. In a private database that the process owns, nothing else runs,
 so after each test the fixture ends that leftover work: a statement still
 running for more than 250 ms is cancelled, and a transaction left open is
-ended. It logs each with its statement and blocking processes, so the report
-also names what held the timed-out test. `useFreshDatabase()` and
+ended. Termination waits for the backend to exit and release its locks, within
+the fixture's own five-second deadline shared across all ended transactions.
+The eight-transaction regression measured about 1.2 seconds on the test VM.
+The cleanup hook allows ten seconds, so the fixture can report its own timeout
+before Bun's hook watchdog expires. If a backend does not exit, cleanup fails
+rather than reporting it ended. Termination and its failure recheck match both
+the PID and the owned database; a stale PID belonging to another database is ignored.
+Ordinary cleanup with no leftover work adds no wait. It logs each with its
+statement and blocking processes, so the report also names what held the
+timed-out test. `useFreshDatabase()` and
 `useMigratedDatabase()` mark their database as owned; a preload that binds
 its own private database calls `ownTestDatabase(name)`, as Filesv2's does.
 The shared test database is never touched this way, because other processes
@@ -1539,6 +1547,17 @@ uses PostgreSQL 15 without it; production Compose leaves Postgres to the
 operator, so this job builds its own test image. Extension creation must
 succeed before tests start. When the package is available, the BM25 build test
 also requires integration setup to have enabled it in its private database.
+
+Manual PostgreSQL waits and SQL commands in all GitHub workflows, including
+nightly and release runs, use `.github/psql.sh`.
+It requires a successful `SELECT 1` over TCP against the named database within
+60 seconds before running the requested command once. A socket-only init
+server or a `pg_isready` success for a missing database does not pass this
+check. A timeout reports the last probe's error to help diagnose missing
+databases, authentication failures, or unreachable servers. The `ci-postgres`
+rule scans every workflow and prevents direct Docker or Compose SQL commands
+and readiness probes, including quoted scripts that span lines, from
+bypassing the helper.
 
 On a pull request, the unit, WebKit, and integration shards test only the
 affected workspaces: the changed ones, every workspace that depends on them

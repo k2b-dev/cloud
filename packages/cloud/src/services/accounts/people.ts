@@ -113,7 +113,7 @@ export const toPeopleEntry = (row: DbRow): PeopleEntry => ({
   locked: Boolean(row.locked),
   expires: iso(row.expires),
   lastSeen: iso(row.last_seen),
-  group: row.group_id ? { id: row.group_id as string, name: row.group_name as string } : null,
+  group: row.group_id ? { id: row.group_id as string, name: row.group_name as string, label: row.group_label as string | null } : null,
   groupCount: Number(row.group_count ?? 0),
   need: row.need ? { reason: row.need as PeopleNeed["reason"], at: iso(row.need_at)! } : null,
 });
@@ -192,16 +192,16 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
     )
     SELECT o.*, o.need_order::text AS need_order_text,
       ${cursor ? sql`NULL::int` : sql`(SELECT COUNT(*)::int FROM ordered)`} AS total,
-      g.id AS group_id, g.name AS group_name, COALESCE(g.count, 0)::int AS group_count
+      g.id AS group_id, g.name AS group_name, g.label AS group_label, COALESCE(g.count, 0)::int AS group_count
     FROM (SELECT * FROM ordered o ${start} ORDER BY o.rank, o.need_order, o.sort_name, o.id LIMIT ${PEOPLE_PAGE + 1}) o
     LEFT JOIN LATERAL (
-      SELECT d.id, d.name, COUNT(*) OVER () AS count FROM (
-        SELECT g.id, g.name FROM auth.user_groups_v2 ug JOIN auth.groups g ON g.id = ug.group_id
+      SELECT d.id, d.name, d.label, COUNT(*) OVER () AS count FROM (
+        SELECT g.id, g.name, g.label FROM auth.user_groups_v2 ug JOIN auth.groups g ON g.id = ug.group_id
         WHERE o.kind <> 'agent' AND ug.user_id = o.id AND NOT EXISTS (SELECT 1 FROM auth.personal_groups pg WHERE pg.group_id = g.id)
         UNION ALL
-        SELECT g.id, g.name FROM auth.service_account_groups sg JOIN auth.groups g ON g.id = sg.group_id
+        SELECT g.id, g.name, g.label FROM auth.service_account_groups sg JOIN auth.groups g ON g.id = sg.group_id
         WHERE o.kind = 'agent' AND sg.service_account_id = o.id
-      ) d ORDER BY d.name LIMIT 1
+      ) d ORDER BY COALESCE(NULLIF(d.label, ''), d.name), d.name LIMIT 1
     ) g ON TRUE
     ORDER BY o.rank, o.need_order, o.sort_name, o.id`;
   const page = rows.slice(0, PEOPLE_PAGE);

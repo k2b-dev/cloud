@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { getProcessSync, type ProcessSync, sql, startProcessSync } from "@k2b/cloud";
-import { type CloudRuntime, UserSchema } from "@k2b/cloud/contracts";
+import { type CapabilityExecutionContext, type CloudRuntime, UniversalSearchDataSchema, UserSchema } from "@k2b/cloud/contracts";
 import type { AppEventEnvelope } from "@k2b/cloud/events";
 import { type AuthContext, type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities, previews, secrets } from "@k2b/cloud/services";
@@ -10,19 +10,21 @@ import { z } from "zod";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
+import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import { filegateErrorCode } from "../api/filegate-error";
+import { filesCapabilities } from "../capabilities";
 import { bindings } from "../data/bases";
 import { recent } from "../data/marks";
 import { operations, ROOT_LOCK_WAIT_MS, withRootLock, withUploadLock } from "../data/operations";
-import { resolveEntryRefId } from "../data/references";
+import { persistedEntryRefId, resolveEntryRefId, resolveEntryRefIds } from "../data/references";
 import { markdownRevision } from "../document-assets";
 import type { DocumentFormat } from "../documents";
 import { migrate } from "../migrate";
 import { entryRefId, stableEntryRefId } from "../resource-ref";
-import { createFilesService, FilesError } from ".";
+import { createFilesService, FilesError, filesService } from ".";
 import { systemCall } from "./activity";
 import { connectFilegate } from "./filegate-facade";
 import { createTemplateService } from "./templates";
@@ -757,6 +759,7 @@ suite("Files service and durable bindings", () => {
     await migrateAudit();
     await sql`ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS display_name text, ADD COLUMN IF NOT EXISTS avatar_hash text`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,provider text,gid_number integer)`.simple();
+    await migrateGroupLabels();
     // the administration's template list names service accounts that may use a template, as the platform keeps them
     await sql`CREATE TABLE IF NOT EXISTS auth.service_accounts(id uuid PRIMARY KEY,name text,kind text,status text)`.simple();
     await migratePosix();
@@ -823,6 +826,121 @@ suite("Files service and durable bindings", () => {
     expect(
       (await getProcessSync().resources()).find((resource) => resource.kind === "mutex" && resource.id === "filesv2:operations")?.state,
     ).toBe("ready");
+  });
+  test("search lookup keeps file/folder places, omits deleted and revoked entries and costs the same SQL for one or twenty refs", async () => {
+    const actor = await user("alice", "ipa");
+    if (actor.kind !== "user") throw new Error("Expected user fixture");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Reports");
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const paths = ["Reports", ...Array.from({ length: 19 }, (_, index) => `Reports/report-${index}.txt`)];
+    for (const path of paths.slice(1)) directory("freeipa", `users/alice/${path}`, 1001, 2001, "0640", false);
+    const refs = paths.map((path) => ({ type: "filesv2.entry", id: entryRefId(baseId, path)! }));
+    const context: CapabilityExecutionContext = {
+      actor,
+      accessSubject: { type: "user", userId: actor.user.id },
+      user: actor.user,
+      locale: "en",
+      requestId: "search-lookup-test",
+      origin: "app",
+      signal: new AbortController().signal,
+    };
+    const lookup = spyOn(filesService, "lookupEntries").mockImplementation(service.lookupEntries);
+    const query = filesCapabilities.queries["entry.search"];
+    expect(query.universalSearch.lookup).toBe(true);
+    const read = async (count: number, requested = refs) => {
+      const result = await query.run({ query: "ignored", tags: [], limit: count, refs: requested.slice(0, count) }, context);
+      if (!result.ok) throw new Error("Search lookup failed");
+      return UniversalSearchDataSchema.parse(result.data.data);
+    };
+    try {
+      const meter = await meterSql();
+      try {
+        const one = await meter.during(() => read(1));
+        const twenty = await meter.during(() => read(20));
+        expect([one.length, twenty.length]).toEqual([10, 10]);
+      } finally {
+        await meter.close();
+      }
+      const rows = await read(20);
+      expect(rows).toHaveLength(20);
+      expect(rows.find((row) => row.title === "report-0.txt")).toMatchObject({ location: "alice / Reports", ref: refs[1] });
+      const folders = Array.from({ length: 10 }, (_, index) => `folder-${index}-${"x".repeat(30)}`);
+      for (let count = 1; count <= folders.length; count++)
+        directory("freeipa", `users/alice/Reports/${folders.slice(0, count).join("/")}`);
+      const longPath = `Reports/${folders.join("/")}/persisted.txt`;
+      directory("freeipa", `users/alice/${longPath}`, 1001, 2001, "0640", false);
+      const persisted = await persistedEntryRefId(baseId, longPath);
+      expect(persisted).toStartWith("p:");
+      const persistedMeter = await meterSql();
+      try {
+        expect(await persistedMeter.during(() => service.lookupEntries(testCall(actor), [persisted]))).toHaveLength(11);
+      } finally {
+        await persistedMeter.close();
+      }
+      expect(await service.lookupEntries(testCall(actor), [persisted])).toMatchObject([
+        { id: persisted, entry: { name: "persisted.txt", path: longPath } },
+      ]);
+      expect(
+        await query.run(
+          {
+            query: "",
+            tags: [],
+            limit: 2,
+            refs: [
+              { type: "other.entry", id: refs[0]!.id },
+              { type: "filesv2.foreign", id: refs[0]!.id },
+            ],
+          },
+          context,
+        ),
+      ).toMatchObject({ ok: true, data: { data: [] } });
+      nodes.delete("freeipa:users/alice/Reports/report-0.txt");
+      directory("freeipa", "users/alice/Reports/report-1.txt", 999, 999, "0600", false);
+      expect(await read(20)).toHaveLength(18);
+      // The batch also stays fixed when each ref lives in a different base.
+      const across = [refs[0]!];
+      for (let index = 0; index < 19; index++) {
+        const name = `lookup-team-${index}`;
+        const gid = 3000 + index;
+        const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(name,provider,gid_number)
+          VALUES(${name},'ipa',${gid}) RETURNING id`;
+        await sql`INSERT INTO auth.user_groups_v2 VALUES(${id(actor)},${group!.id})`;
+        await sql`INSERT INTO auth.ipa_user_effective_groups VALUES(${id(actor)},${name})`;
+        directory("freeipa", `groups/${name}`, 10001, gid, "2770");
+        directory("freeipa", `groups/${name}/shared.txt`, 999, gid, "0640", false);
+        across.push({ type: "filesv2.entry", id: entryRefId(`freeipa:groups:${group!.id}`, "shared.txt")! });
+      }
+      await service.bases(testCall(actor));
+      const acrossMeter = await meterSql();
+      try {
+        const one = await acrossMeter.during(() => read(1, across));
+        const twenty = await acrossMeter.during(() => read(20, across));
+        expect([one.length, twenty.length]).toEqual([10, 10]);
+      } finally {
+        await acrossMeter.close();
+      }
+      expect(await read(20, across)).toHaveLength(20);
+      directory("freeipa", "users/alice", 1001, 2001, "0600");
+      expect(await read(20)).toEqual([]);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+  test("search lookup resolves one or twenty persisted long-path refs in one statement", async () => {
+    const baseId = "cloud:users:10000000-0000-4000-8000-000000000001";
+    const paths = Array.from({ length: 20 }, (_, index) => `${"long-folder/".repeat(40)}file-${index}.txt`);
+    const ids = await Promise.all(paths.map((path) => persistedEntryRefId(baseId, path)));
+    const meter = await meterSql();
+    try {
+      expect(await meter.during(() => resolveEntryRefIds(ids.slice(0, 1)))).toHaveLength(1);
+      expect(await meter.during(() => resolveEntryRefIds(ids))).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
+    const resolved = await resolveEntryRefIds([...ids, "p:" + "0".repeat(64)]);
+    expect(resolved.size).toBe(20);
+    for (const [index, id] of ids.entries()) expect(resolved.get(id)).toEqual({ baseId, path: paths[index]! });
   });
   test("external IPA home is detected without index/provisioning and direct lease checks current Unix rights", async () => {
     const actor = await user("alice", "ipa");
@@ -3444,9 +3562,14 @@ suite("Files service and durable bindings", () => {
     expect(result.items.find((item) => item.name === "ghost")).toMatchObject({ identityId: null, status: "orphaned" });
     for (const q of ["alice example", "ALI"])
       expect((await service.admin(testCall(admin), { area: "cloud", kind: "users", q })).items.map((item) => item.name)).toEqual(["alice"]);
-    await sql`INSERT INTO auth.groups(name,provider,gid_number) VALUES('team','local',200003)`;
+    await sql`INSERT INTO auth.groups(name,label,provider,gid_number) VALUES('team','Büro Leitung','local',200003)`;
+    const lookups = displayNameLookups.length;
     const groups = await service.admin(testCall(admin), { area: "cloud", kind: "groups" });
-    expect(groups.items.map((item) => [item.name, item.displayName])).toEqual([["team", "team"]]);
+    expect(displayNameLookups).toHaveLength(lookups + 1);
+    expect(groups.items.map((item) => [item.name, item.displayName])).toEqual([["team", "Büro Leitung"]]);
+    expect(
+      (await service.admin(testCall(admin), { area: "cloud", kind: "groups", q: "büro leitung" })).items.map((item) => item.name),
+    ).toEqual(["team"]);
   });
   test("inventory display names are resolved only for administrators", async () => {
     const member = await user("member");

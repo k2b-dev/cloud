@@ -24,6 +24,9 @@ export const codeRightsMessages = i18n.define({
     en: {
       approvalTitle: "Approval",
       withApproval: "With approval",
+      changeAdded: "New",
+      changeRemoved: "Dropped",
+      changeSame: "Unchanged",
       approvalLead: ({ version, when }: Version & { when: string }) => `Version ${version} · ${when}`,
       readyYou: "It runs only once you switch it on.",
       readyPlace: ({ name }: Name) => `It runs only once someone who manages ${name} switches it on.`,
@@ -77,6 +80,9 @@ export const codeRightsMessages = i18n.define({
     de: {
       approvalTitle: "Freigabe",
       withApproval: "Mit Freigabe",
+      changeAdded: "Neu",
+      changeRemoved: "Entfällt",
+      changeSame: "Bleibt gleich",
       approvalLead: ({ version, when }: Version & { when: string }) => `Version ${version} · ${when}`,
       readyYou: "Sie läuft erst, wenn du sie einschaltest.",
       readyPlace: ({ name }: Name) => `Sie läuft erst, wenn jemand, der ${name} verwaltet, sie einschaltet.`,

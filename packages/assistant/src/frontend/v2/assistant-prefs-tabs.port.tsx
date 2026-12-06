@@ -379,16 +379,18 @@ export function SkillsTab(props: {
       updateAccess: (accessId, permission) => assistantApi.updateSkillAccess(skill.id, accessId, permission),
       revokeAccess: (accessId) => assistantApi.revokeSkillAccess(skill.id, accessId),
       // The projects that pass the Skill on stand as the dialog's own read-only section.
-      extraSections: (
-        <Show when={loaded.projects.length}>
-          <SkillProjectsSection
-            projects={loaded.projects}
-            title={text("Access through projects")}
-            summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
-            unnamed={text("Project without access to its details")}
-          />
-        </Show>
-      ),
+      get extraSections() {
+        return (
+          <Show when={loaded.projects.length}>
+            <SkillProjectsSection
+              projects={loaded.projects}
+              title={text("Access through projects")}
+              summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
+              unnamed={text("Project without access to its details")}
+            />
+          </Show>
+        );
+      },
     });
   };
   const meta = (skill: AiSkillSummary) =>

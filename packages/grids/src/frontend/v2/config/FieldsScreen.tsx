@@ -212,7 +212,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
                 for (const id of Object.keys(previous)) if (!(id in next)) next[id] = undefined;
                 draft.saved(next, previous);
                 show(read.config);
-                setBase(frameBase(storedBase, basesMessages.resolve([locale()]).t.tables));
+                setBase(frameBase(storedBase, basesMessages.resolve([locale()]).t.tables, base().code));
                 settle(false);
                 if (open() && !fields().some((field) => field.id === open())) go(undefined);
               },

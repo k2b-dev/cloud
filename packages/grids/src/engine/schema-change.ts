@@ -17,7 +17,15 @@ import { conditionRefs, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, scaleOf, stored, type Table } from "./model";
 import { overlapInvalidIds } from "./no-overlap";
 import { checkSchemaGrowth, checkTypeChangeCapacity, parseSchema } from "./schema";
-import { checkSchemaStatements, checkSchemaTransaction, either, SQL_TRANSACTION_STATEMENTS, schemaBatches, sumSql } from "./schema-sql";
+import {
+  allSql,
+  checkSchemaStatements,
+  checkSchemaTransaction,
+  either,
+  SQL_TRANSACTION_STATEMENTS,
+  schemaBatches,
+  sumSql,
+} from "./schema-sql";
 import { type BaseStore, GridsDbError, type Statement } from "./store";
 import { beginTableLifetime } from "./table-lifetimes";
 import { uniqueRuleDuplicates } from "./unique-rules";
@@ -107,7 +115,7 @@ const conversion = (field: string, to: Extract<Field, { type: "integer" | "decim
   const { valid, value } = textToScaled(q(field), to.type === "decimal" ? to.scale : 0);
   const rules = [valid];
   if (to.required) rules.push(`(${value}) IS NOT NULL`);
-  return { ok: `(${rules.join(" AND ")})`, value };
+  return { ok: allSql(rules), value };
 };
 
 /**

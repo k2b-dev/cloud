@@ -929,22 +929,59 @@ const runBaseSearch = async (input: UniversalSearchInput, context: CapabilityExe
   const scope = await gateCredentialScopeFor(access, "read");
   const { viewer, boundBaseId } = visibleBaseParams(access);
   if (!scope.ok || boundBaseId === null) return ok({ data: [] });
+  const tables = input.refs
+    ? await gridsService.table.listByShortIds(input.refs.filter((ref) => ref.type === "grids.table").map((ref) => ref.id))
+    : [];
   const result = await gridsService.base.listVisible({
     ...viewer,
     ...(boundBaseId ? { baseId: boundBaseId } : {}),
-    query: input.query,
-    limit: input.limit,
+    ...(input.refs
+      ? {
+          shortIds: input.refs.filter((ref) => ref.type === "grids.base").map((ref) => ref.id),
+          lookupBaseIds: tables.map((table) => table.baseId),
+        }
+      : {}),
+    query: input.refs ? "" : input.query,
+    limit: input.refs ? input.refs.length : input.limit,
     offset: 0,
   });
-  const data: CloudResourceView[] = result.items.map((base) => ({
-    ref: { type: "grids.base", id: base.shortId },
-    title: base.name,
-    preview: base.description ?? undefined,
-    icon: "ti ti-table",
-    priority: 7,
-    metadata: [{ label: t.type, value: t.base }],
-    links: [{ rel: "open", href: baseHref(base) }],
-  }));
+  const requestedBases = input.refs ? new Set(input.refs.filter((ref) => ref.type === "grids.base").map((ref) => ref.id)) : undefined;
+  const data: CloudResourceView[] = result.items
+    .filter((base) => !requestedBases || requestedBases.has(base.shortId))
+    .map((base) => ({
+      ref: { type: "grids.base", id: base.shortId },
+      tag: "grid",
+      title: base.name,
+      location: "Grids",
+      preview: base.description ?? undefined,
+      icon: "ti ti-table",
+      priority: 7,
+      metadata: [{ label: t.type, value: t.base }],
+      links: [{ rel: "open", href: baseHref(base) }],
+    }));
+  const bases = new Map(result.items.map((base) => [base.id, base]));
+  for (const table of tables) {
+    const base = bases.get(table.baseId);
+    if (!base) continue;
+    data.push({
+      ref: { type: "grids.table", id: table.shortId },
+      tag: "grid",
+      title: table.name,
+      location:
+        base.name
+          .replace(/[\r\n]+/g, " ")
+          .trim()
+          .slice(0, 200) || undefined,
+      preview: table.description ?? undefined,
+      icon: table.icon ?? "ti ti-table",
+      priority: 7,
+      metadata: [
+        { label: t.type, value: t.table },
+        { label: t.base, value: base.name },
+      ],
+      links: [{ rel: "open", href: tableHref(base, table) }],
+    });
+  }
   return ok({ data });
 };
 
@@ -1954,7 +1991,12 @@ const prepareViewCreate = async (input: z.infer<typeof ViewCreateInputSchema>, c
 
 export const gridsCapabilities = defineCapabilities({
   protocolVersion: 2,
-  code: { owners: ["v2_base"], ownerRead: "code.owner.read" },
+  // a base's Code page, "Automationen" (`v2Paths.automations`); links to a base's Code lead there
+  code: {
+    owners: ["v2_base"],
+    ownerRead: "code.owner.read",
+    pages: { v2_base: "/app/grids/v2/{id}/-/automationen" },
+  },
   events: gridsEvents,
   presentation: gridsCapabilityPresentation,
   types: {
@@ -2014,7 +2056,7 @@ export const gridsCapabilities = defineCapabilities({
       input: UniversalSearchInputSchema,
       data: UniversalSearchDataSchema,
       openWorld: false,
-      universalSearch: { tags: [{ tag: "grid", title: "Grids", description: "Show Grids bases only.", aliases: ["grids"] }] },
+      universalSearch: { lookup: true, tags: [{ tag: "grid", title: "Grids", description: "Show Grids bases only.", aliases: ["grids"] }] },
       run: runBaseSearch,
     },
     "base.list": {

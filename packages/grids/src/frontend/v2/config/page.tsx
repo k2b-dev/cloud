@@ -12,6 +12,7 @@ import { DISPLAY_CONFIGS, DISPLAY_SETTINGS, PREVIEW_RECORDS } from "../_fixtures
 import { WERKSTATT } from "../_fixtures/werkstatt";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
+import { startBaseCode } from "../code/code-nav";
 import { v2Messages } from "../messages";
 import { CONFIG_TABS, type ConfigTab } from "../paths";
 import { belowTable } from "../titles";
@@ -47,6 +48,7 @@ export default ssr<AuthContext>(async (c) => {
   }
   const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
   const baseId = c.req.param("baseId") ?? "";
+  const code = startBaseCode(c, baseId);
   const liveCursor = await gridsLive.cursor();
   const tableId = c.req.param("tableId") ?? "";
   const [base, table, display] = await Promise.all([
@@ -58,7 +60,7 @@ export default ssr<AuthContext>(async (c) => {
   if (!table.ok) return ssr.error(c, table.error.status);
   if (display && !display.ok) return ssr.error(c, display.error.status);
   const { t } = v2Messages.resolve([locale]);
-  const frame = frameBase(base.data, basesMessages.resolve([locale]).t.tables);
+  const frame = frameBase(base.data, basesMessages.resolve([locale]).t.tables, await code.settle(base.data.permission === "admin"));
   const config = tableConfigOf(table.data, t, locale);
   if (display?.ok) {
     const editor = displayEditorProps(display.data, table.data, config, locale);
