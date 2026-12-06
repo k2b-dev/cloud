@@ -89,6 +89,8 @@ const VersionReceiptSchema = z.object({
     .nullable(),
   /** When the version last ran (`until` null while it runs); null when it never ran. Older Cores leave it out. */
   active: z.object({ from: z.string(), until: z.string().nullable() }).nullable().optional(),
+  /** The author's one line on what the version changes; null without one. Older Cores leave it out. */
+  summary: z.string().nullable().optional(),
 });
 export const VersionListSchema = z.object({ items: z.array(VersionReceiptSchema), nextBefore: z.number().int().nullable() });
 export const VersionReadSchema = z.object({
@@ -413,6 +415,8 @@ export type CodePageVersion = {
   active: boolean;
   /** When it last ran, from its latest switch-on until the next one (`until` null while it runs); null: never ran or unknown. */
   ran?: { from: string; until: string | null } | null;
+  /** The author's one line on what it changes; null: none recorded or unknown. */
+  summary?: string | null;
 };
 export type CodePageDiff = {
   version: CodePageVersion;

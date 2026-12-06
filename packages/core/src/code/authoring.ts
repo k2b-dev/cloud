@@ -348,6 +348,7 @@ export const codeAuthoringServices = {
           : checked.manifest,
         baseVersionId: input.baseVersionId,
         tests: input.tests,
+        summary: input.summary,
       },
       context,
     );

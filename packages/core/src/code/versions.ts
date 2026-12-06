@@ -287,8 +287,10 @@ async function submissionEvidence(
 }
 /** Only a still-expired, undecided submission may start a fresh human-requested attempt. */
 async function expiredSubmission(codeId: string, versionId: string, db: SQL) {
-  const [submission] = await db<{ origin: unknown; created_by: string | null; expired: boolean; withdrawn: boolean; decided: boolean }[]>`
-    SELECT s.origin,v.created_by,(r.status='expired' OR (r.status='pending' AND r.expires_at<=now())) AS expired,
+  const [submission] = await db<
+    { origin: unknown; summary: string | null; created_by: string | null; expired: boolean; withdrawn: boolean; decided: boolean }[]
+  >`
+    SELECT s.origin,s.summary,v.created_by,(r.status='expired' OR (r.status='pending' AND r.expires_at<=now())) AS expired,
       EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=v.id) AS withdrawn,
       EXISTS(SELECT 1 FROM code.version_decisions d WHERE d.version_id=v.id) AS decided
     FROM code.version_submissions s JOIN code.versions v ON v.id=s.version_id
@@ -318,6 +320,7 @@ export async function requestCodeVersionApprovalAgain(input: { codeId: string; v
       bundle: snapshot.bundle,
       manifest: CodeCheckedVersionManifestSchema.parse(snapshot.manifest),
       baseVersionId: input.versionId,
+      ...(submission.summary ? { summary: submission.summary } : {}),
     },
     {
       ...context,
@@ -416,8 +419,8 @@ export async function submitCodeVersion(
       approvalId = asked.id;
       reviewDigest = approvalReviewDigest(review);
     }
-    await tx`INSERT INTO code.version_submissions(version_id,code_id,binding,approval_id,review_digest,evidence,origin,locale)
-      VALUES(${version.id}::uuid,${code.id},${JSON.stringify(binding)}::text::jsonb,${approvalId}::uuid,${reviewDigest},${JSON.stringify(evidence)}::text::jsonb,${JSON.stringify(CodeSubmissionOriginSchema.parse(context.submissionOrigin ?? { kind: "cli" }))}::text::jsonb,${context.locale ?? "en"})`;
+    await tx`INSERT INTO code.version_submissions(version_id,code_id,binding,approval_id,review_digest,evidence,origin,locale,summary)
+      VALUES(${version.id}::uuid,${code.id},${JSON.stringify(binding)}::text::jsonb,${approvalId}::uuid,${reviewDigest},${JSON.stringify(evidence)}::text::jsonb,${JSON.stringify(CodeSubmissionOriginSchema.parse(context.submissionOrigin ?? { kind: "cli" }))}::text::jsonb,${context.locale ?? "en"},${input.summary ?? null})`;
     if (context.reviewTurn)
       await tx`UPDATE code.review_chat_work SET state='submitted',submitted_version_id=${version.id}::uuid,updated_at=now()
         WHERE version_id=${context.reviewTurn.versionId}::uuid AND turn_id=${context.reviewTurn.turnId}::uuid`;
@@ -441,6 +444,7 @@ export async function submitCodeVersion(
       status: approvalId ? ("pending" as const) : ("submitted" as const),
       decision: null,
       origin: CodeSubmissionOriginSchema.parse(context.submissionOrigin ?? { kind: "cli" }),
+      summary: input.summary ?? null,
     };
   });
   // The immutable version is already committed; missing model text never invalidates a submission.
@@ -520,6 +524,7 @@ type SubmissionRow = {
   withdrawn: boolean;
   revoked: boolean;
   origin: CodeSubmissionOrigin;
+  summary: string | null;
   approval_id: string | null;
   status: string | null;
   unexpired: boolean | null;
@@ -537,6 +542,7 @@ function submissionReceipt(version: CodeVersion, row: SubmissionRow, context: Co
     binding: CodeVersionBindingSchema.parse(row.binding),
     approvalId: row.approval_id,
     origin: row.origin,
+    summary: row.summary ?? null,
     status: row.revoked
       ? "revoked"
       : row.withdrawn

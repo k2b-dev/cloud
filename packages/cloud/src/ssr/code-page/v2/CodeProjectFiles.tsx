@@ -220,13 +220,15 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
               ? "bad"
               : "neutral",
       aside,
+      // the running one says who switched it on; another what it changes, or who made it when it says nothing
       description: by
         ? v().switchedOnBy({ name: by })
-        : t.versionMeta({
+        : (version.summary ??
+          t.versionMeta({
             name: version.createdBy?.name ?? null,
             date: props.text.short(version.createdAt),
             decision: version.decisionLabel,
-          }),
+          })),
     };
   };
   /**

@@ -478,6 +478,22 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       generated.mockRestore();
     }
   });
+  test("a version keeps its author's one-line summary for everyone who reads the Code; one without says null", async () => {
+    const code = await newCode();
+    const first = await submitCodeVersion(input(code, "without summary"), author);
+    const second = await submitCodeVersion(
+      { ...input(code, "with summary", first.version.id), summary: "Frist von 14 auf 10 Tage" },
+      author,
+    );
+    expect([first.summary, second.summary]).toEqual([null, "Frist von 14 auf 10 Tage"]);
+    await expect(submitCodeVersion({ ...input(code, "too long", second.version.id), summary: "x".repeat(121) }, author)).rejects.toThrow();
+    await addCodeShare(code.id, { type: "user", userId: strangerId }, "reader", author);
+    const listed = await listCodeVersions({ codeId: code.id, limit: 20 }, context(strangerId));
+    expect(listed.items.map((item) => [item.version.number, item.summary])).toEqual([
+      [second.version.number, "Frist von 14 auf 10 Tage"],
+      [first.version.number, null],
+    ]);
+  });
   test("submission provenance is immutable and Code waits fourteen days while Actions keep one", async () => {
     const code = await newCode();
     const origin = { kind: "ai_chat" as const, conversationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", automaticAfterReview: true };
@@ -596,7 +612,10 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     const code = await newCode();
     const chat = await ai.aiConversations.createConversation({ ownerUserId: authorId });
     const origin = { kind: "ai_chat" as const, conversationId: chat.id, cardAnchor: "original-card", automaticAfterReview: true };
-    const submitted = await submitCodeVersion(input(code, "same"), { ...author, submissionOrigin: origin });
+    const submitted = await submitCodeVersion(
+      { ...input(code, "same"), summary: "Mahnung per Mail" },
+      { ...author, submissionOrigin: origin },
+    );
     const retry = () => codeAuthoringServices.reviewRequestAgain({ codeId: code.id, versionId: submitted.version.id }, author);
     await expect(retry()).rejects.toMatchObject({ code: "CONFLICT" });
     const share = await addCodeShare(code.id, { type: "user", userId: strangerId }, "editor", author);
@@ -618,6 +637,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     const next = codeAuthoringContracts.reviewRequestAgain.data.parse(await retry());
     expect(next.origin).toEqual({ ...origin, cardAnchor: `code-version-${submitted.version.id}` });
     expect(next.binding.sourceHash).toBe(submitted.binding.sourceHash);
+    expect(next.summary).toBe("Mahnung per Mail");
     expect(next.binding.bundleHash).toBe(submitted.binding.bundleHash);
     expect(next.status).toBe("pending");
     await expect(retry()).rejects.toMatchObject({ code: "CONFLICT" });

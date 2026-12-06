@@ -30,6 +30,18 @@ export const CodeVersionBindingSchema = z
     comparisonBundleHash: hash.nullable().describe("Baseline bundle hash or null."),
   })
   .strict();
+/** A version's summary fits the second line of the Code page's version switcher, as a commit subject does. */
+export const CODE_VERSION_SUMMARY_CHARACTERS = 120;
+/** What a version changes, in one line of everyday words; everyone who may read the Code's versions reads it. */
+export const CodeVersionSummarySchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(CODE_VERSION_SUMMARY_CHARACTERS)
+  .regex(/^[^\r\n]*$/, "One line.")
+  .describe(
+    `What this version changes compared with the one before, in one line of at most ${CODE_VERSION_SUMMARY_CHARACTERS} characters of everyday words in the person's language, such as "Frist von 14 auf 10 Tage" or "CSV-Download dazu"; no IDs or code names. Everyone who may read the Code's versions sees it.`,
+  );
 /** Hash and baseline binding, also persisted independently of expiring platform requests. */
 export type CodeVersionBinding = z.infer<typeof CodeVersionBindingSchema>;
 /** Full ordered rows, directly assignable to @k2b/ui CodeDiffFile; no hunk truncation or hidden context. */
@@ -73,6 +85,8 @@ const submission = z
     approvalId: z.uuid().nullable(),
     decision: CodeVersionDecisionSchema.nullable(),
     origin: CodeSubmissionOriginSchema.optional(),
+    /** The author's one line on what the version changes; null when it was submitted without one. */
+    summary: z.string().nullable().optional(),
     /**
      * When the version last ran, in version lists only: from its latest switch-on until another version was switched on
      * after it (`until` null while it still is the one switched on); null when it never was switched on.
@@ -97,6 +111,7 @@ export const codeVersionContracts = {
         tests: CodeSourceFilesSchema.optional().describe(
           "Declarative test/**/*.json fixtures. Core runs them against fake data at submission and records the result for reviewers; a failing test does not refuse the version.",
         ),
+        summary: CodeVersionSummarySchema.optional(),
       })
       .strict(),
     data: submission,

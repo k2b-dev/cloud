@@ -5,7 +5,7 @@ section: Platform services
 order: 962
 description: Submit checked Code, compare complete source versions and decide hash-bound Cloud-admin approvals.
 tags: [code, approvals, versions]
-updated: 2026-11-30
+updated: 2026-12-06
 ---
 
 # Code versions and approval
@@ -27,6 +27,13 @@ Resource Actions (`code.version.submit`, `code.version.approve`,
 `target: { type: "core.code", id: codeId }` beside domain `input`. Flat chat and
 MCP tools use `code`. Remove `codeId` from their inputs; Queries and exported
 service schemas keep it.
+
+Pass `summary` with a submission: one line of at most 120 characters on what the
+version changes compared with the one before, such as "Frist von 14 auf 10 Tage".
+Core stores it with the version and refuses longer text or a line break.
+Everyone who may read the Code's versions sees it. Gustav passes it with
+`code_submit`, and `cld code submit --summary` sends it from a terminal.
+A new review request for an expired version keeps its summary.
 
 Submission may carry `tests`, the declarative `test/**/*.json` fixtures. Core
 runs them once against fake data and stores the counts, plus the calls per
@@ -413,7 +420,8 @@ of transient platform approval requests. An undecided expired request has
 `status: "expired"`; submit again to request a new review. Each receipt also says
 when the version last ran: `active: { from, until }` from its latest switch-on until
 another version was switched on after it (`until` is null while it is the one switched
-on), or `active: null` when it was never switched on.
+on), or `active: null` when it was never switched on. `summary` is the author's line,
+or null for a version submitted without one.
 
 `core.code.pause` at the Code target manually pauses its automations: schedules,
 events and manual automation runs cannot start or make further calls. Its pages
