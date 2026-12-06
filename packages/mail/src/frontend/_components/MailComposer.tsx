@@ -97,7 +97,7 @@ import { createDefaultMailComposerPanesLayout, reconcileLargeMailComposerPanes, 
 import { defaultSignatureTemplateId, type MailComposerSignatures, signatureOptions } from "./mail-composer-signature";
 import { createMailComposerTransition } from "./mail-composer-transition";
 import { useMailContactDirectory } from "./mail-contact-directory-context";
-import { showDeliveryToast } from "./mail-delivery-toast";
+import { type MailDelivery, showDeliveryToast } from "./mail-delivery-toast";
 import { copySharedDraft } from "./mail-draft-document-actions";
 import { confirmSharedDraftRecipients } from "./mail-draft-document-confirmation";
 import { mailDraftPeers } from "./mail-draft-document-presence";
@@ -224,7 +224,7 @@ export type MailComposerHost = {
     sheet: Accessor<boolean>;
   };
   /** Announces a queued or scheduled send in place of the composer's own notice, such as with Undo. */
-  delivered?: (delivery: { submissionId: string | null; scheduledAt: string | null; undoSeconds: number }) => void;
+  delivered?: (delivery: MailDelivery) => void;
 };
 
 export default function MailComposer(props: {
@@ -1249,6 +1249,7 @@ export default function MailComposer(props: {
       submissionId: null,
       scheduledAt: closed.state === "scheduled" ? (attempt.scheduledAt ?? null) : null,
       undoSeconds: attempt.request.undoSeconds,
+      undoUntil: null,
     };
     if (props.host?.delivered) props.host.delivered(delivery);
     else showDeliveryToast(delivery, { locale: locale(), dateConfig: props.dateConfig });
@@ -1352,6 +1353,7 @@ export default function MailComposer(props: {
         submissionId: typeof submissionId === "string" ? submissionId : null,
         scheduledAt: attempt.scheduledAt ?? null,
         undoSeconds: attempt.request.undoSeconds,
+        undoUntil: typeof command.result.undoUntil === "string" ? command.result.undoUntil : null,
       };
       if (props.host?.delivered) props.host.delivered(delivery);
       else showDeliveryToast(delivery, { locale: locale(), dateConfig: props.dateConfig });

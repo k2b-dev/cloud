@@ -4,6 +4,13 @@ import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codePerson 
 import type { CodeAuthoringInput } from "./authoring-contracts";
 import { codeVersionMessages } from "./version-messages";
 
+/** Keep public IDs literal when a person copies a candidate's command into a POSIX shell. */
+const idCommand = (appId: string, id: string) => {
+  const reference = `${appId}/${id}`;
+  const argument = /^[a-zA-Z0-9_./-]+$/.test(reference) ? reference : `'${reference.replaceAll("'", `'\\''`)}'`;
+  return `cld code init ${argument}`;
+};
+
 /** Resolve only through the owning app's declared provider under the original request authority. */
 export async function resolveCodeOwner(input: CodeAuthoringInput<"ownerResolve">, context: CodeContext) {
   codePerson(context);
@@ -41,7 +48,7 @@ export async function resolveCodeOwner(input: CodeAuthoringInput<"ownerResolve">
   if (hasMore || items.length > 1)
     throw new CodeDataError(
       "BAD_INPUT",
-      `${t.ownerLookupAmbiguous}\n${items.map((item) => `${JSON.stringify(item.title)} (${item.ref.type}, ${item.ref.id})`).join("\n")}${hasMore ? `\n${t.ownerLookupMore}` : ""}`,
+      `${t.ownerLookupAmbiguous}\n${items.map((item) => `${JSON.stringify(item.title)} (${item.ref.type}, ${item.ref.id}): ${idCommand(input.appId, item.ref.id)}`).join("\n")}${hasMore ? `\n${t.ownerLookupMore}` : ""}`,
     );
   const match = items[0];
   if (!match) throw new CodeDataError("NOT_FOUND", t.ownerLookupMissing);

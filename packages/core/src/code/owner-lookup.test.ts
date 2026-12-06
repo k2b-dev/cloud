@@ -77,6 +77,44 @@ test("an incomplete answer without candidates reports provider unavailability", 
   await expect(resolveCodeOwner(input, context)).rejects.toBeInstanceOf(CodeOwnerUnavailableError);
 });
 
+test.each(["en", "de"])("same-name Grids candidates offer exact ID commands (%s)", async (locale) => {
+  const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  const { catalog } = setup(ids.map((id) => ({ ref: { type: "grids.v2_base", id }, title: "Werkstatt" })));
+  const grids = codeOwnerCatalogFixture("grids", "v2_base");
+  catalog.mockResolvedValue({
+    ok: true,
+    data: { ...grids, manifest: { ...grids.manifest, code: { owners: ["v2_base"], ownerLookup: "owner.lookup" } } },
+  });
+  await expect(resolveCodeOwner({ appId: "grids", reference: "werkstatt" }, { ...context, locale })).rejects.toMatchObject({
+    code: "BAD_INPUT",
+    message: expect.stringContaining(locale === "de" ? "mehrdeutig" : "ambiguous"),
+  });
+  for (const id of ids)
+    await expect(resolveCodeOwner({ appId: "grids", reference: "werkstatt" }, { ...context, locale })).rejects.toThrow(
+      `"Werkstatt" (grids.v2_base, ${id}): cld code init grids/${id}`,
+    );
+});
+
+test("ID commands in ambiguity errors quote shell characters as one argument", async () => {
+  const id = "O'Brien $(printf injected) `printf unsafe`";
+  setup([item, { ref: { ...ref, id }, title: "Workshop" }]);
+  try {
+    await resolveCodeOwner(input, context);
+    throw new Error("Expected ambiguity");
+  } catch (error) {
+    expect(error).toMatchObject({ code: "BAD_INPUT" });
+    if (!(error instanceof Error)) throw error;
+    const command = error.message
+      .split("\n")
+      .find((line) => line.includes(id))
+      ?.split(": cld code init ")[1];
+    expect(command).toBeDefined();
+    const shell = Bun.spawnSync(["sh", "-c", `printf '%s\\n' ${command}`]);
+    expect(shell.exitCode).toBe(0);
+    expect(shell.stdout.toString()).toBe(`inventory/${id}\n`);
+  }
+});
+
 test("no managed match returns not found without a candidate identity", async () => {
   setup([]);
   await expect(resolveCodeOwner(input, context)).rejects.toMatchObject({ code: "NOT_FOUND" });

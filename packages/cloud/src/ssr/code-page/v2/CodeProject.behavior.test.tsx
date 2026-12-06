@@ -319,6 +319,9 @@ test.skipIf(isServer)("the version switcher in Files shows a chosen version's fi
     expect(switcher().textContent).toContain("Version 4 · on");
     // The version that is on compares with nothing.
     expect(compare()).toBeNull();
+    // Before the file the folder `cld code pull` writes this Code into; the files as a ZIP for a computer.
+    expect(bar().querySelector(".cp-path")?.textContent).toBe("mail/Mb4kd2 / code.ts");
+    expect(bar().querySelector("[data-wide-only]")?.textContent).toContain("As ZIP");
     switcher().click();
     await tick();
     // Each version newest first, its state as a dot and when it ran after its name; all versions after them.
@@ -334,7 +337,13 @@ test.skipIf(isServer)("the version switcher in Files shows a chosen version's fi
       ["Version 2 · Rejected", "neutral"],
       ["Version 1 · 10/14 to 10/21", "neutral"],
     ]);
-    expect(entries[0]?.querySelector(".k2-mi-desc")?.textContent).toBe("switched on by Ben Schulz");
+    // Below each name: who switched on the running one, what an earlier one changes, who made one without a summary.
+    expect(entries.map((node) => node.querySelector(".k2-mi-desc")?.textContent)).toEqual([
+      "switched on by Ben Schulz",
+      "CSV download added",
+      "Outages from status.example added",
+      expect.stringMatching(/^by Lea Muster · /),
+    ]);
     expect(entries[0]?.getAttribute("aria-checked")).toBe("true");
     const all = [...dom.document.querySelectorAll<HTMLElement>("[role=menuitem]")].at(-1);
     expect(all?.textContent?.trim()).toBe("All versions");
@@ -651,6 +660,93 @@ test.skipIf(isServer)("“Copy URL” on the routes tab copies a route under /co
     expect(new URL(written[0]!).pathname).toBe(`/code/${base.state.code.id}/code/import`);
   } finally {
     dispose();
+    follow.mockRestore();
+    dom.cleanup();
+  }
+});
+
+test.skipIf(isServer)("leaving Files during As ZIP ends the read in flight, starts no further read and downloads nothing", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, client, live } = modules!;
+  const zipModule = await import("./code-zip");
+  const data = codePageFixture("code", "en");
+  dom.window.history.replaceState(null, "", "/app/mail/Mb4kd2/code?tab=code");
+  const reads: Record<string, unknown>[] = [];
+  let fetchOfRead: ((input: string) => Promise<Response>) | undefined;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // A fictional Core: version 4 has two files, and the first file's read waits until the test lets it go.
+  const invoke = spyOn(client, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema, options) => {
+    const input = invocation.input as Record<string, unknown>;
+    if (invocation.capabilityId !== "code.version.read")
+      return { ok: false, error: { code: "NOT_FOUND", message: "Not found", status: 404 } };
+    reads.push(input);
+    if (input.content) {
+      fetchOfRead = options?.fetch;
+      await held;
+    }
+    const answer = {
+      version: {
+        id: SOURCE_TAB_ENABLED.id,
+        number: 4,
+        files: ["code.ts", "seite.tsx"],
+        createdBy: null,
+        createdAt: "2026-10-28T09:00:00.000Z",
+      },
+      content: input.content ? { text: "const vier = 4;", nextOffset: null } : null,
+      pages: null,
+    };
+    return { ok: true, data: capabilityResultSchema(schema).parse({ data: answer }) };
+  });
+  const download = spyOn(zipModule, "downloadAsZip").mockImplementation(async () => {});
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        signals.push(init?.signal);
+        return new Response("{}");
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+  delegateEvents(["click"]);
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, { data });
+        },
+      }),
+    dom.root,
+  );
+  let disposed = false;
+  try {
+    await tick();
+    const zip = [...dom.root.querySelectorAll<HTMLButtonElement>(".cp-fileview > .cp-fbar button")].find((button) =>
+      button.textContent?.includes("As ZIP"),
+    );
+    zip!.click();
+    for (let attempt = 0; attempt < 50 && !fetchOfRead; attempt++) await tick();
+    expect(reads.map((input) => (input.content as { path: string } | undefined)?.path ?? "files")).toEqual(["files", "code.ts"]);
+    dispose();
+    disposed = true;
+    // The request in flight carries the ended signal.
+    await fetchOfRead!("/api/capabilities/v1/queries/core/code.version.read");
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
+    release();
+    for (let attempt = 0; attempt < 10; attempt++) await tick();
+    expect(reads).toHaveLength(2);
+    expect(download).not.toHaveBeenCalled();
+  } finally {
+    release();
+    if (!disposed) dispose();
+    invoke.mockRestore();
+    download.mockRestore();
+    fetchSpy.mockRestore();
     follow.mockRestore();
     dom.cleanup();
   }
