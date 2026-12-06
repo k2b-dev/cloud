@@ -1323,6 +1323,13 @@ describe("Mail on the v2", () => {
       await page.getByText("Der Mailserver antwortet nicht.").first().waitFor();
       expect(await composer.locator('[contenteditable="true"]').first().textContent()).toContain("Danke, KW 49 passt uns.");
       await settled(page);
+      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/send-failed-toast-light-1440.png` });
+      // The failure's toast lands 8 px above Send, never on it, so Send stays in reach for the next try; and the stack
+      // stays folded, since no pointer came to it.
+      const sendBox = (await send.boundingBox())!;
+      const toastBox = (await page.locator(".k2b-toast").first().boundingBox())!;
+      expect(toastBox.y + toastBox.height + 8).toBeLessThanOrEqual(sendBox.y + 0.5);
+      expect(await page.locator("[data-k2b-toast-container]").getAttribute("data-expanded")).toBe("false");
       const again = api.nextSend();
       await send.click();
       // The same draft goes out again through the same command.

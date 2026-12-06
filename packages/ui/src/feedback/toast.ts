@@ -216,6 +216,24 @@ const stackOpen = (): boolean => pointerHolds.size + focusHolds.size + tapHolds.
 const railHeld = (): boolean => stackOpen() || gestureHolds.size > 0;
 
 /**
+ * A toast lands clear of what the person just did. On a wide screen a toast that arrives rises clear of the control
+ * pressed last (by pointer, or by Enter or Space; a press inside the rail keeps it), so a failed "Send" never lands on
+ * the Send button the person wants to press again. And a card hovers only once the pointer has moved since it came: a
+ * toast that slides under a resting pointer, as where the person just clicked, does not fan the stack out by itself
+ * (WebKit even reports that hover late, while the person reads).
+ */
+const PRESSABLE = 'button, a[href], [role="button"], input[type="submit"], input[type="button"], summary';
+/** The stack stands this far above the control it keeps clear of, and this far below the window's top at most. */
+const CLEAR_PX = 8;
+const WINDOW_EDGE_PX = 16;
+const pressedControls = new WeakMap<Document, HTMLElement | null>();
+/** The control the next layout keeps the stack clear of: set when a toast arrives, taken by its first layout. */
+const landings = new WeakMap<Document, HTMLElement>();
+/** Where the pointer was last seen in each document, and how often it has moved to a new place there. */
+const pointerPlaces = new WeakMap<Document, { x: number; y: number; moves: number }>();
+const pointerMoves = (doc: Document): number => pointerPlaces.get(doc)?.moves ?? 0;
+
+/**
  * Firefox and WebKit fire no focusout when a focused element leaves the document, and WebKit no pointerleave when
  * the hovered element inside a card is removed, as when custom content replaces a button or the rail's scope
  * unmounts. While anything holds the rail, a change to the document or the pointer moving onto something else
@@ -315,6 +333,33 @@ const wireDocument = (doc: Document): void => {
     },
     true,
   );
+  // The pointer's place and the control pressed last; boundary events of a move come before the move itself, so a card
+  // entered by a move still sees the count from before it.
+  const track = (event: PointerEvent) => {
+    const place = pointerPlaces.get(doc);
+    if (place?.x === event.clientX && place.y === event.clientY) return;
+    pointerPlaces.set(doc, { x: event.clientX, y: event.clientY, moves: (place?.moves ?? 0) + 1 });
+  };
+  const press = (target: EventTarget | null) => {
+    if (!(target instanceof Element) || target.closest(`[${CONTAINER_ATTRIBUTE}]`)) return;
+    pressedControls.set(doc, target.closest<HTMLElement>(PRESSABLE));
+  };
+  doc.addEventListener("pointermove", track, true);
+  doc.addEventListener(
+    "pointerdown",
+    (event) => {
+      track(event);
+      press(event.target);
+    },
+    true,
+  );
+  doc.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Enter" || event.key === " ") press(doc.activeElement);
+    },
+    true,
+  );
   const view = doc.defaultView;
   const relayout = () => scheduleLayout(doc);
   view?.addEventListener("resize", relayout);
@@ -374,7 +419,7 @@ const ensureContainer = (): HTMLElement | null => {
     "width:var(--k2b-toast-rail-width,min(25.5rem,calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px))));" +
     "height:0px;max-width:100vw;max-height:none;" +
     "margin:0;padding:var(--k2b-toast-rail-padding,0.75rem 1rem 1rem);border:0;background:transparent;overflow:visible;" +
-    "pointer-events:none;";
+    "translate:0 calc(var(--k2b-toast-lift,0px) * -1);pointer-events:none;";
   getK2bPortalRoot(undefined, document.body).appendChild(container);
   return container;
 };
@@ -570,7 +615,48 @@ const layoutRail = (rail: HTMLElement): void => {
         ? extent
         : base + frontHeight + Math.min(stack.length - 1, MAX_VISIBLE_TOASTS - 1) * STACK_PEEK_PX;
   for (const [slot, scrolls] of overflowing) slot.toggleAttribute("data-scrolls", scrolls);
+  liftRail(rail, { box: railBox, style, top, covered });
   rail.style.height = covered > 0 ? `${covered + padTop + padBottom}px` : "0px";
+};
+
+/**
+ * How far a stack that covers `covered` px must rise to stand 8 px above `control`: 0 where the control does not reach
+ * into the stack's place at rest, or where the lifted stack would not stand whole in the window.
+ */
+const clearance = (control: HTMLElement, rail: { box: DOMRect; style: CSSStyleDeclaration; covered: number }, lift: number): number => {
+  if (!control.isConnected) return 0;
+  const box = control.getBoundingClientRect();
+  if (box.width === 0 && box.height === 0) return 0;
+  const bottom = rail.box.bottom + lift - (Number.parseFloat(rail.style.paddingBottom) || 0);
+  const left = rail.box.left + (Number.parseFloat(rail.style.paddingLeft) || 0);
+  const right = rail.box.right - (Number.parseFloat(rail.style.paddingRight) || 0);
+  const reaches = box.right > left && box.left < right && box.top - CLEAR_PX < bottom && box.bottom + CLEAR_PX > bottom - rail.covered;
+  if (!reaches) return 0;
+  const lifted = box.top - CLEAR_PX;
+  return lifted - rail.covered >= WINDOW_EDGE_PX ? Math.ceil(bottom - lifted) : 0;
+};
+
+/**
+ * Lifts the stack clear of the control pressed before a toast arrived (`--k2b-toast-lift`, a translate of the rail),
+ * at the bottom edge of a wide screen only; a phone keeps its places. The lift is decided when a toast arrives and kept
+ * while the stack shows, so nothing moves under the person reading it; an empty rail drops it. The first toast lands in
+ * its place at once; a stack already shown glides there in `--k2b-motion-stack`, as it makes room.
+ */
+const liftRail = (rail: HTMLElement, stack: { box: DOMRect; style: CSSStyleDeclaration; top: boolean; covered: number }): void => {
+  const doc = rail.ownerDocument;
+  const control = landings.get(doc);
+  landings.delete(doc);
+  const was = Number.parseFloat(rail.style.getPropertyValue("--k2b-toast-lift")) || 0;
+  const narrow = doc.defaultView?.matchMedia?.(NARROW_RAIL_QUERY).matches ?? false;
+  const lift = stack.top || narrow || stack.covered === 0 ? 0 : control ? clearance(control, stack, was) : was;
+  if (lift === was) return;
+  const shown = (Number.parseFloat(rail.style.height) || 0) > 0;
+  if (!shown) rail.style.transition = "none";
+  if (lift > 0) rail.style.setProperty("--k2b-toast-lift", `${lift}px`);
+  else rail.style.removeProperty("--k2b-toast-lift");
+  if (shown) return;
+  rail.getBoundingClientRect();
+  rail.style.removeProperty("transition");
 };
 
 /**
@@ -584,9 +670,13 @@ type RailItem = {
 };
 
 const railItem = (card: HTMLElement): RailItem => {
-  card.addEventListener("pointerenter", (event) => {
-    if (event.pointerType !== "touch") setHold(pointerHolds, card, true);
-  });
+  // Until the pointer moves on, a card under it slid there and is not hovered (see `landings`).
+  const arrived = pointerMoves(card.ownerDocument);
+  const hover = (event: PointerEvent) => {
+    if (event.pointerType !== "touch" && pointerMoves(card.ownerDocument) !== arrived) setHold(pointerHolds, card, true);
+  };
+  card.addEventListener("pointerenter", hover);
+  card.addEventListener("pointermove", hover);
   card.addEventListener("pointerleave", (event) => {
     if (event.pointerType !== "touch") setHold(pointerHolds, card, false);
   });
@@ -1093,6 +1183,8 @@ const showToast = (description: string, options?: ToastOptions): ToastHandle => 
     },
   };
   liveToasts.add(live);
+  const pressed = pressedControls.get(doc);
+  if (pressed) landings.set(doc, pressed);
   promoteToTopLayer(initialContainer).appendChild(item.slot);
   item.open();
   say();
@@ -1200,3 +1292,6 @@ toastFn.dismissAll = () => {
 };
 
 export const toast: ToastFn = toastFn;
+
+// The press and the pointer's place that come before the first toast count too (see `landings`).
+if (typeof document !== "undefined") wireDocument(document);
