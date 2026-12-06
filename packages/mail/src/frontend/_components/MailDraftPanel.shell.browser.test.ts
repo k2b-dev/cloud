@@ -486,6 +486,19 @@ for (const [width, height] of [
         await frame.locator(".cloud-panel-page .mail-inline-draft[data-suggestion]").waitFor();
         // The frame holds Mail's page alone, never a second shell.
         expect(await frame.locator("[data-cloud-app-area], #cloud-panel").count()).toBe(0);
+        // A long recipient ("Carla Berger <c.berger@…>") ends in "…" inside its row of the frame and keeps its ×.
+        const chips = await frame.locator(".mail-compose-frame").evaluate((composer) =>
+          [...composer.querySelectorAll(".mail-recipient-pill-shell")].map((chip) => {
+            const remove = chip.querySelector(".mail-recipient-remove")!.getBoundingClientRect();
+            const row = chip.closest(".k2-composer-field")!.getBoundingClientRect();
+            const chain: string[] = [];
+            for (let at: Element | null = chip; at && at !== composer; at = at.parentElement)
+              chain.push(`${at.className.toString().slice(0, 40)}=${Math.round(at.getBoundingClientRect().right)}`);
+            return remove.width > 0 && remove.right <= row.right + 0.5 ? true : chain.join(" | ");
+          }),
+        );
+        expect(chips.length).toBeGreaterThan(0);
+        expect(chips.filter((inside) => inside !== true)).toEqual([]);
         await shoot("entwurf");
         const saved = tab.waitForResponse((response) => response.url().endsWith("/drafts/Draft1") && response.request().method() === "PUT");
         await frame.getByRole("textbox", { name: "Betreff", exact: true }).fill(`${title}: Montage und Anfahrt`);

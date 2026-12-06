@@ -305,11 +305,18 @@ for (const width of [1440, 390])
               foot.querySelector(".mail-compose-window-status")!.getBoundingClientRect().left -
               Math.max(...tools.map((button) => button.getBoundingClientRect().right)),
             sideways: document.documentElement.scrollWidth - window.innerWidth,
+            later: (() => {
+              const button = [...foot.querySelectorAll("button")].find((each) => each.textContent?.includes("Send later"))!;
+              return { width: Math.round(button.getBoundingClientRect().width), name: button.textContent?.trim() };
+            })(),
             // a long recipient ends in "…" inside its row, its × still there
-            chipsInside: [...composer.querySelectorAll(".mail-recipient-pill-shell")].every((chip) => {
+            chipsInside: [...composer.querySelectorAll(".mail-recipient-pill-shell")].map((chip) => {
               const remove = chip.querySelector(".mail-recipient-remove")!.getBoundingClientRect();
-              const row = chip.closest(".mail-recipient-control")!.getBoundingClientRect();
-              return remove.width > 0 && remove.right <= row.right + 0.5;
+              const row = chip.closest(".k2-composer-field")!.getBoundingClientRect();
+              const chain: string[] = [];
+              for (let at: Element | null = chip; at && at !== composer; at = at.parentElement)
+                chain.push(`${at.className.toString().slice(0, 40)}=${Math.round(at.getBoundingClientRect().right)}`);
+              return remove.width > 0 && remove.right <= row.right + 0.5 ? true : chain.join(" | ");
             }),
             // who suggested it stays on one line
             suggestedByLines: (() => {
@@ -319,7 +326,12 @@ for (const width of [1440, 390])
             })(),
           };
         });
-        expect(framed.chipsInside).toBe(true);
+        expect(framed.chipsInside.filter((inside) => inside !== true)).toEqual([]);
+        // Send later has its words where the panel is wide enough (the composer measures itself, not the screen),
+        // its symbol alone on the phone; its words stay its name
+        if (width === 1440) expect(framed.later.width).toBeGreaterThan(32);
+        else expect(framed.later.width).toBeLessThanOrEqual(32);
+        expect(framed.later.name).toBe("Send later");
         expect(framed.suggestedByLines).toBe(1);
         expect(framed.labels).toEqual(["From", "To", "Cc", "Bcc", "Subject"]);
         // the five labels, the text and the attachment on the 16 px edge

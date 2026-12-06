@@ -1,6 +1,6 @@
 import { Composer, type ComposerField } from "@k2b/editor/composer";
-import { Button, Menu, type MenuEntry, phoneQuery, Text } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Button, Menu, type MenuEntry, Text } from "@k2b/ui/v2";
+import { Show } from "solid-js";
 import type { MailComposeFrameParts, MailComposeFrameSend } from "../mail-compose-frame";
 import type { MailReplyFrameChoice } from "../mail-reply-frame";
 import type { MailV2Text } from "./mail-v2-messages";
@@ -16,14 +16,6 @@ import type { MailV2Text } from "./mail-v2-messages";
  */
 export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: MailV2Text }) {
   const parts = () => props.parts;
-  const [phone, setPhone] = createSignal(false);
-  onMount(() => {
-    const media = window.matchMedia(phoneQuery);
-    const update = () => setPhone(media.matches);
-    update();
-    media.addEventListener("change", update);
-    onCleanup(() => media.removeEventListener("change", update));
-  });
   /** One choice under its heading: the chosen option carries the tick, a choice closes the menu. */
   const choice = (title: string, of: MailReplyFrameChoice): MenuEntry[] => [
     { title, choice: of.value(), onChoose: (value) => of.choose(value), items: of.options() },
@@ -138,23 +130,11 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
           />
           {/* what the mockup's bar does not show (assistant, preview, options) waits here, after its own tools */}
           <Menu variant="ghost" icon="dots" label={parts().tools.more.label()} items={parts().tools.more.items()} />
-          {/* Send later beside the tools, as the mockup has it; on the phone its symbol alone keeps the bar one row. */}
-          <Show
-            when={!phone()}
-            fallback={
-              <Menu
-                variant="ghost"
-                icon="clock"
-                label={parts().sendLater.label()}
-                disabled={parts().sendLater.disabled?.()}
-                items={parts().sendLater.items()}
-              />
-            }
-          >
-            <Menu variant="secondary" icon="clock" disabled={parts().sendLater.disabled?.()} items={parts().sendLater.items()}>
-              {parts().sendLater.label()}
-            </Menu>
-          </Show>
+          {/* Send later beside the tools, as the mockup has it. Where the composer itself is narrow (a phone, a narrow
+              window) its symbol alone keeps the bar one row: the composer's own width decides, not the screen's. */}
+          <Menu variant="secondary" icon="clock" disabled={parts().sendLater.disabled?.()} items={parts().sendLater.items()}>
+            {parts().sendLater.label()}
+          </Menu>
         </>
       }
       actions={
