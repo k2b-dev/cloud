@@ -261,7 +261,7 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 - Put every control in a `Field`; give it a `label` unless the control names itself. Use `Field.Row` for fields side by side, which stack on the phone, and one `Field.Beside` for the fields of a short form in a dialog, so their controls start on one edge.
 - Put an error at its field, and a conflict in a `Notice` that names the deed.
-- End a form with a page of its own in its pane's `foot`: "Abbrechen", then the save. Mark the foot with the page's main action `footFixed`, so it stays in reach on the phone. A short form whose save stays in reach on the phone may end in a plain `Bar` right after the fields instead; as the pane's last part it draws no line below. A bar or a section right before a pane's `foot` keeps its line: the foot counts as what follows, a floating bar does not.
+- End a form with a page of its own in its pane's `foot`: "Abbrechen", then the save. Mark the foot with the page's main action `footFixed`, so it stays in reach on the phone. A short form whose save stays in reach on the phone may end in a plain `Bar` right after the fields instead; as the pane's last part it draws no line below. A bar or a section right before a pane's `foot` keeps its line where the foot shows: the foot counts as what follows, a floating bar does not, and a `footPhoneOnly` foot counts only on the phone.
 - Show `busy` while saving, and `disabled` while saving cannot work.
 
 ### Don't
