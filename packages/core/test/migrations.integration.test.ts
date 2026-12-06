@@ -14,7 +14,7 @@ const runAllMigrations = async (): Promise<void> => {
     "filesv2",
     "gateway-ops",
     "grids",
-    "ipa-hosts",
+    "freeipa",
     "mail",
     "notebooks",
     "oauth",

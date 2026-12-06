@@ -51,6 +51,13 @@ export const DEVELOPMENT_APP_KEYS = [
     grants: [],
   },
   {
+    appId: "freeipa",
+    keyId: "b75beaab-38d8-41ef-bf89-1e7bb009f65e",
+    publicKey: "6lm8Lld0M9_rXhLikfv-Deeafpxph6_M4awef9XuzcY",
+    fingerprint: "485e81fdead5b4853c6ef52f1af0870b",
+    grants: [],
+  },
+  {
     appId: "gateway-ops",
     keyId: "2281bbeb-f8c5-4173-a7f7-be216dacc806",
     publicKey: "BFU26m_hEN_7Q77soCzvcYVYmLjK7RZIQcNAXTYKFsY",
@@ -62,13 +69,6 @@ export const DEVELOPMENT_APP_KEYS = [
     keyId: "210348f7-e5cc-46c3-a0cb-4a39dadd6968",
     publicKey: "tK6B5DDTNPRCZqWVZedu__EpSNxGtSU55grve7GTerk",
     fingerprint: "146a2d65725eeb1ab10735091a983292",
-    grants: [],
-  },
-  {
-    appId: "ipa-hosts",
-    keyId: "dcdffa65-ab83-4852-ab50-e6d562c30977",
-    publicKey: "PsxVGmC41WF-xlP9E3GOQYevaHmBUViCH165PW_Y4kk",
-    fingerprint: "74d7c6cafa519929cb828d47c044b64f",
     grants: [],
   },
   {

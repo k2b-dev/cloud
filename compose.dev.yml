@@ -333,27 +333,27 @@ services:
       - ./styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/filesv2/src/index.ts
 
-  app-ipa-hosts:
+  app-freeipa:
     secrets:
-      - source: ipa-hosts-app-key
-        target: ipa-hosts.key
+      - source: freeipa-app-key
+        target: freeipa.key
     depends_on:
       app-core:
         condition: service_healthy
     environment:
       NODE_ENV: development
-      APP_ID: ipa-hosts
-      CLOUD_APP_KEY_FILE: /run/secrets/ipa-hosts.key
+      APP_ID: freeipa
+      CLOUD_APP_KEY_FILE: /run/secrets/freeipa.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-ipa-hosts
+    container_name: app-freeipa
     profiles: [extra]
     volumes:
       - ./packages/cloud/src:/app/packages/cloud/src
       - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/ipa-hosts/src:/app/packages/ipa-hosts/src
+      - ./packages/freeipa/src:/app/packages/freeipa/src
       - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/ipa-hosts/src/index.ts
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/freeipa/src/index.ts
 
   app-mail:
     secrets:
@@ -594,12 +594,12 @@ secrets:
     file: ./.local/dev-app-keys/dashboard.key
   filesv2-app-key:
     file: ./.local/dev-app-keys/filesv2.key
+  freeipa-app-key:
+    file: ./.local/dev-app-keys/freeipa.key
   gateway-ops-app-key:
     file: ./.local/dev-app-keys/gateway-ops.key
   grids-app-key:
     file: ./.local/dev-app-keys/grids.key
-  ipa-hosts-app-key:
-    file: ./.local/dev-app-keys/ipa-hosts.key
   mail-app-key:
     file: ./.local/dev-app-keys/mail.key
   notebooks-app-key:

@@ -10,6 +10,18 @@ updated: 2026-12-06
 
 # Deprecations and migrations
 
+## Hosts becomes the FreeIPA application
+
+Operator note: the Hosts application (`ipa-hosts`) is now the FreeIPA
+application (`freeipa`). Deploy the service `app-freeipa` with the image
+`cloud-app-freeipa` instead of `app-ipa-hosts`; the generated Compose files
+already do. Core removes what it kept for `ipa-hosts` once (audit event
+`app.removed`) and drops the old host mirror; the first sync of the new
+application rebuilds it from FreeIPA. Pages under `/admin/ipa-hosts` redirect to
+`/admin/freeipa`, and `cld ipa-hosts` becomes `cld freeipa`. Rail entries,
+dashboard widgets and dashboard shortcuts of `ipa-hosts` move to `freeipa`.
+The FreeIPA connection settings stay where they are.
+
 ## Storage connection tests require bucket listing
 
 Operator note: the connection test now also requires `s3:ListBucket`; before

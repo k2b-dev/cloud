@@ -231,6 +231,19 @@ services:
     <<: *app-defaults
     image: ghcr.io/k2b-dev/cloud-app-filesv2:${CLOUD_IMAGE_TAG:?CLOUD_IMAGE_TAG is required}
 
+  app-freeipa:
+    secrets:
+      - source: freeipa-app-key
+        target: freeipa.key
+    depends_on:
+      app-core:
+        condition: service_healthy
+    environment:
+      CLOUD_APP_KEY_FILE: /run/secrets/freeipa.key
+      CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
+    <<: *app-defaults
+    image: ghcr.io/k2b-dev/cloud-app-freeipa:${CLOUD_IMAGE_TAG:?CLOUD_IMAGE_TAG is required}
+
   app-grids:
     secrets:
       - source: grids-app-key
@@ -243,19 +256,6 @@ services:
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app-defaults
     image: ghcr.io/k2b-dev/cloud-app-grids:${CLOUD_IMAGE_TAG:?CLOUD_IMAGE_TAG is required}
-
-  app-ipa-hosts:
-    secrets:
-      - source: ipa-hosts-app-key
-        target: ipa-hosts.key
-    depends_on:
-      app-core:
-        condition: service_healthy
-    environment:
-      CLOUD_APP_KEY_FILE: /run/secrets/ipa-hosts.key
-      CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
-    <<: *app-defaults
-    image: ghcr.io/k2b-dev/cloud-app-ipa-hosts:${CLOUD_IMAGE_TAG:?CLOUD_IMAGE_TAG is required}
 
   app-mail:
     secrets:
@@ -428,12 +428,12 @@ secrets:
     file: ./secrets/dashboard.key
   filesv2-app-key:
     file: ./secrets/filesv2.key
+  freeipa-app-key:
+    file: ./secrets/freeipa.key
   gateway-ops-app-key:
     file: ./secrets/gateway-ops.key
   grids-app-key:
     file: ./secrets/grids.key
-  ipa-hosts-app-key:
-    file: ./secrets/ipa-hosts.key
   mail-app-key:
     file: ./secrets/mail.key
   notebooks-app-key:

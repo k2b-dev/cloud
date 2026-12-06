@@ -44,6 +44,12 @@
       "grants": []
     },
     {
+      "appId": "freeipa",
+      "keyId": "b75beaab-38d8-41ef-bf89-1e7bb009f65e",
+      "seed": "HIhDhzoKDVTJt1eT-yhp14pS8aHei-woJml86mdqhHA",
+      "grants": []
+    },
+    {
       "appId": "gateway-ops",
       "keyId": "2281bbeb-f8c5-4173-a7f7-be216dacc806",
       "seed": "IoG76_jFkXMH974hbazIBjmk21A9BF_KUbK4u-kWwcc",
@@ -53,12 +59,6 @@
       "appId": "grids",
       "keyId": "210348f7-e5cc-46c3-a0cb-4a39dadd6968",
       "seed": "IQNI9-XMxsOwy0o52t1paH70o28fTiggQJm0wsRz2N8",
-      "grants": []
-    },
-    {
-      "appId": "ipa-hosts",
-      "keyId": "dcdffa65-ab83-4852-ab50-e6d562c30977",
-      "seed": "3N_6ZauDqFJbUObVYsMJd14PFiCyTvSUJ3R_udvLMwQ",
       "grants": []
     },
     {

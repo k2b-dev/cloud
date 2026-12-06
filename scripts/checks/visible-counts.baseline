@@ -15,7 +15,7 @@ packages/cloud/src/ssr/page-swap.browser.test.ts | 1
 packages/core/src/pages/admin/ai/AiReview.browser.test.ts | 3
 packages/core/src/pages/admin/code/CodeArea.browser.test.ts | 1
 packages/grids/src/frontend/v2/config/config.browser.test.ts | 2
-packages/ipa-hosts/src/frontend/_components/HostsScreen.browser.test.ts | 1
+packages/freeipa/src/frontend/_components/HostsScreen.browser.test.ts | 1
 packages/mail/src/frontend/_components/MailRecipientInput.browser.test.ts | 1
 packages/notebooks/src/frontend/[id]/_components/editor/shared-text-editor.browser.test.ts | 2
 packages/ui/src/actions/dropdown-search.browser.test.ts | 1

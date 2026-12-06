@@ -1,5 +1,5 @@
 export const schedulerRegistrationCases = [
-  ["packages/ipa-hosts/src/backend/sync.ts", "ipaHostsSyncRuntime", "ipa-hosts:sync", "*/5 * * * *"],
+  ["packages/freeipa/src/backend/sync.ts", "ipaHostsSyncRuntime", "freeipa:sync", "*/5 * * * *"],
   ["packages/notebooks/src/service/backup.ts", "snapshotRuntime", "notebooks:snapshot:s3", "0 3 * * *"],
   ["packages/notebooks/src/service/reindex-scheduler.ts", "reindexRuntime", "notebooks:reindex", "0 */12 * * *"],
   ["packages/cloud/src/services/account-lifecycle/scheduler.ts", "lifecycleJobs", "auth:ipa:sync", "*/5 * * * *"],
@@ -36,8 +36,8 @@ export async function runSchedulerRegistrationCase(
         const { createSync } = await import(Bun.resolveSync("@k2b/sync", root + "packages/cloud"));
         const { connectTestNats, testSyncNamespace } = await import(root + "scripts/fixtures/test-infra.ts");
         connection = await connectTestNats();
-        broker = createSync({ connection, namespace: testSyncNamespace("cron-pattern"), application: "ipa-hosts", defaults: { replicas: 1 } });
-        scheduler = broker.scheduler({ id: "ipa-hosts" });
+        broker = createSync({ connection, namespace: testSyncNamespace("cron-pattern"), application: "freeipa", defaults: { replicas: 1 } });
+        scheduler = broker.scheduler({ id: "freeipa" });
       }
 
       let failure;

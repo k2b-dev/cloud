@@ -97,3 +97,33 @@ dbTest("stored boards from before entry ids read back with the key as id", async
     expect((await getUserSettings(userId)).settings.board).toEqual([{ id: "weather/current", key: "weather/current", size: "small" }]);
   });
 });
+
+dbTest("widgets and shortcuts of a renamed application follow it to its new ID on the next start", async () => {
+  await withUser(async (userId) => {
+    const layout = { widgets: [{ key: "ipa-hosts/sync", zone: "context", span: "standard" }], order: ["ipa-hosts/sync"] };
+    const board = [
+      { id: "hosts", key: "ipa-hosts/sync", size: "medium" },
+      { id: "weather/current", key: "weather/current", size: "small" },
+    ];
+    const shortcuts = [shortcut, { id: "hosts", kind: "app", appId: "ipa-hosts" }];
+    // Shortcuts as plain JSON; the layout and the board as a JSON string inside jsonb, as earlier writes stored them.
+    await sql`
+      INSERT INTO dashboard.user_settings (user_id, hidden_widgets, shortcuts, widget_layout, board)
+      VALUES (${userId}, ARRAY['ipa-hosts/sync', 'quotes/quote']::text[], ${JSON.stringify(shortcuts)}::text::jsonb,
+        to_jsonb(${JSON.stringify(layout)}::text), to_jsonb(${JSON.stringify(board)}::text))
+    `;
+    await migrate();
+    await migrate();
+    const [row] = await sql<{ board: unknown; shortcuts: unknown; hidden: string[]; layout: unknown }[]>`
+      SELECT board, shortcuts, hidden_widgets AS hidden, widget_layout AS layout FROM dashboard.user_settings WHERE user_id = ${userId}`;
+    expect(row).toEqual({
+      board: [
+        { id: "hosts", key: "freeipa/sync", size: "medium" },
+        { id: "weather/current", key: "weather/current", size: "small" },
+      ],
+      shortcuts: [shortcut, { id: "hosts", kind: "app", appId: "freeipa" }],
+      hidden: ["freeipa/sync", "quotes/quote"],
+      layout: { widgets: [{ key: "freeipa/sync", zone: "context", span: "standard" }], order: ["freeipa/sync"] },
+    });
+  });
+});

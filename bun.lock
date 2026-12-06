@@ -456,8 +456,8 @@
         "typescript": "catalog:",
       },
     },
-    "packages/ipa-hosts": {
-      "name": "@k2b/cloud-app-ipa-hosts",
+    "packages/freeipa": {
+      "name": "@k2b/cloud-app-freeipa",
       "version": "0.0.0",
       "dependencies": {
         "@k2b/cloud": "workspace:*",
@@ -1347,7 +1347,7 @@
 
     "@k2b/cloud-app-grids": ["@k2b/cloud-app-grids@workspace:packages/grids"],
 
-    "@k2b/cloud-app-ipa-hosts": ["@k2b/cloud-app-ipa-hosts@workspace:packages/ipa-hosts"],
+    "@k2b/cloud-app-freeipa": ["@k2b/cloud-app-freeipa@workspace:packages/freeipa"],
 
     "@k2b/cloud-app-mail": ["@k2b/cloud-app-mail@workspace:packages/mail"],
 
