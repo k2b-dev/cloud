@@ -1200,6 +1200,22 @@ this Code. For example, mailbox Code can keep
 `app.on("mail.message.received", handler)` unchanged. Personal Code has no
 implicit place and must supply a handle.
 
+Give an event automation a short display title with a literal options object
+before its handler. Both forms support it:
+
+```ts
+app.on("grids.v2_record.saved", { title: "Calculate VAT" }, async event => {
+  // Prepare amounts when an invoice record was saved.
+});
+app.on(spaces.space("Spc001"), "spaces.item.due", { title: "Prepare reminders" }, async event => {
+  // Read the due item.
+});
+```
+
+The title is checked as plain text, at most 200 characters. It does not change
+the event, its resource, grants or stable entrypoint. Localize the title when
+generating a template source.
+
 The handler receives the typed reference envelope: `id`, `type`, `version`,
 `source`, `time`, `subject`, `place`, optional `cause`, and `data`. Data stays
 reference-only; the event grants no access. Actual SDK calls still check their

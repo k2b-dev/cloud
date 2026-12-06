@@ -1403,3 +1403,15 @@ test("test CLI accepts every server difference field without weakening the stric
   expect(invocation.errors).toEqual([]);
   expect(invocation.printed).toEqual([response]);
 });
+
+test("source collection retains only the root README alongside executable files", async () => {
+  const { directory } = await project();
+  await Bun.write(join(directory, "README.md"), "Project summary");
+  await Bun.write(join(directory, "notes.md"), "Not source");
+  await Bun.write(join(directory, "nested/README.md"), "Not the summary");
+  const files = await readCodeFiles(directory);
+  expect(files["README.md"]).toBe("Project summary");
+  expect(files["code.ts"]).toBe(source);
+  expect(files).not.toHaveProperty("notes.md");
+  expect(files).not.toHaveProperty("nested/README.md");
+});
