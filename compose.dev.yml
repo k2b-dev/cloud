@@ -153,27 +153,6 @@ services:
       - ./styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/dashboard/src/index.ts
 
-  app-pwa:
-    secrets:
-      - source: pwa-app-key
-        target: pwa.key
-    depends_on:
-      app-core:
-        condition: service_healthy
-    environment:
-      NODE_ENV: development
-      APP_ID: pwa
-      CLOUD_APP_KEY_FILE: /run/secrets/pwa.key
-      CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
-    <<: *app
-    container_name: app-pwa
-    volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/pwa/src:/app/packages/pwa/src
-      - ./styles.css:/app/styles.css
-    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/pwa/src/index.ts
-
   app-accounts:
     secrets:
       - source: accounts-app-key
@@ -244,6 +223,30 @@ services:
       - ./packages/notebooks/src:/app/packages/notebooks/src
       - ./styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/notebooks/src/index.ts
+
+  # The Cloud app is hidden and not maintained for now: while it does not run,
+  # Cloud shows no entry for it. Start it only on purpose.
+  app-pwa:
+    secrets:
+      - source: pwa-app-key
+        target: pwa.key
+    depends_on:
+      app-core:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      APP_ID: pwa
+      CLOUD_APP_KEY_FILE: /run/secrets/pwa.key
+      CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
+    <<: *app
+    container_name: app-pwa
+    profiles: [extra]
+    volumes:
+      - ./packages/cloud/src:/app/packages/cloud/src
+      - ./packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./packages/pwa/src:/app/packages/pwa/src
+      - ./styles.css:/app/styles.css
+    command: bun run --preload=/app/packages/cloud/scripts/preload.ts packages/pwa/src/index.ts
 
   app-chat:
     secrets:

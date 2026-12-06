@@ -5,7 +5,7 @@ section: Operations
 order: 1110
 description: Develop a built-in application inside the Cloud monorepo.
 tags: [development, monorepo, docker]
-updated: 2026-11-01
+updated: 2026-11-28
 ---
 
 # Monorepo development
@@ -44,7 +44,7 @@ The local administrator login is `/auth/login?method=admin` with token
 
 `bun run dev` starts Postgres, Valkey, a second Valkey for integration tests, a persistent single-node NATS JetStream server, Geo, Filegate, Gotenberg, and ClickHouse in the
 background. It then stays in the foreground and runs the gateway, Gateway Ops,
-Core, Dashboard, Accounts, Assistant, and the Cloud app shell (`app-pwa`).
+Core, Dashboard, Accounts, and Assistant.
 
 Use `bun run dev:full` only when you need every optional application.
 
@@ -111,8 +111,10 @@ On iPad, test Safari's **Share → Add to Home Screen** steps before JavaScript
 runs, then pair the installed app. When pairing on the same iPad, copy the
 link from **App → Pair a device** on the web and paste it into the app.
 
-The Cloud app is unreleased. Its shell (`app-pwa`) runs in the core development
-stack, while `compose.prod.yml` starts it only with the `unreleased` profile.
+The Cloud app is hidden and not maintained for now. Its shell (`app-pwa`) is an
+optional development application, so start it with `bun run dev:start pwa`;
+`compose.prod.yml` starts it only with the `unreleased` profile. While it does
+not run, Cloud shows no **App** item and no app pairing.
 
 A device cannot reach `localhost`, and browsers install apps and register
 service workers only over HTTPS. To try the app on a device:
@@ -442,7 +444,7 @@ for test installations. Until its release it has no row in the
 deployment requirements and no catalog page. Chat (`app-chat`) is unreleased
 this way; in development it is an optional application, so start it with
 `bun run dev:start chat` or `bun run dev:full`. The Cloud app (`app-pwa`) is
-unreleased the same way but starts with the default development stack. The
+unreleased and optional the same way. The
 release pull request removes the profile line.
 
 A worker without HTTP routes should be a separate service. It should not
