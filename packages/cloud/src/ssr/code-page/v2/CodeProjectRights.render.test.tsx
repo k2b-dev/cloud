@@ -8,6 +8,7 @@ import { renderedText, withoutComments } from "../../../../../../scripts/fixture
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { type CodePageFixtureState, codePageFixture } from "../code-page.fixture";
 import type { CodePageData, CodePageReady } from "../data";
+import { codeRightsProvenanceFixture } from "./rights-provenance.fixture";
 
 const root = mkdtempSync(resolve(tmpdir(), "cloud-code-rights-render-"));
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
@@ -100,6 +101,55 @@ const group = (markup: string, title: string) => {
 const rightsTab = (markup: string) => /<a href="[^"]*\?tab=rights"[^>]*>(.*?)<\/a>/.exec(markup)?.[1] ?? "";
 
 describe("CodeProject rights tab", () => {
+  test("a pending first version never supplies the active rights; a missing active snapshot stays unavailable", () => {
+    const data = rights("approval");
+    if (data.state.kind !== "ready") throw new Error("Expected a ready fixture");
+    data.state.code = { ...data.state.code, activeVersionId: null };
+    data.state.active = null;
+    const pending = html({ data });
+    expect(words(pending)).toContain("Es ist noch keine Version aktiv.");
+    expect(group(pending, "Lesen")).toBeNull();
+    expect(group(pending, "Ändern")).toBeNull();
+    data.state.code = { ...data.state.code, activeVersionId: "missing-active-version" };
+    const missing = html({ data });
+    expect(words(missing)).toContain("Die Rechte der aktiven Version lassen sich gerade nicht lesen.");
+    expect(group(missing, "Lesen")).toBeNull();
+  });
+
+  test("canonical per-right facts own approval groups, removed declarations, decisions and unknown states", () => {
+    const data = codeRightsProvenanceFixture();
+    if (data.state.kind !== "ready" || !data.state.words?.current?.mayDo.rights) throw new Error("Missing fixture");
+    // Neither operation names nor page-local registry labels choose whether a right needs approval.
+    data.state.operationLabels = {};
+    const markup = html({ data });
+    expect(group(markup, "Mit Freigabe")).toEqual(["Aufgabe erstellen | Spaces · Space Logistik"]);
+    expect(group(markup, "Nicht mehr angefordert")).toEqual(["Unterhaltungen verschieben | Mail · info@moebel-beispiel.de"]);
+    expect(words(markup)).toContain("Version 4 freigegeben 28.10. von Ben Schulz");
+    expect(words(markup)).toContain("Freigabe für Version 3 widerrufen 27.10. von Jana Probe");
+    expect(words(markup)).toContain("Ab Version 4 nicht mehr angefordert");
+    const detailed = data.state.words.current.mayDo.rights;
+    detailed.items[0] = {
+      ...detailed.items[0]!,
+      policy: null,
+      target: null,
+      targetLabel: "Ziel nicht sichtbar",
+      introduced: null,
+    };
+    detailed.more = 7;
+    detailed.moreText = "7 weitere";
+    const unknown = html({ data });
+    expect(group(unknown, "Weitere Rechte")).toEqual(["Unterhaltungen lesen | Ziel nicht sichtbar"]);
+    expect(words(unknown)).toContain("Versionsherkunft nicht verfügbar");
+    expect(words(unknown)).toContain("Freigabeanforderung nicht verfügbar");
+    expect(words(unknown)).toContain("7 weitere");
+    detailed.items[0] = { ...detailed.items[0]!, policy: "never" };
+    const forbidden = html({ data });
+    expect(group(forbidden, "Nicht erlaubt")).toEqual(["Unterhaltungen lesen | Ziel nicht sichtbar"]);
+    expect(group(forbidden, "Lesen")).toBeNull();
+    delete data.state.words.current.mayDo.rights;
+    expect(words(html({ data }))).toContain("Die Rechte der aktiven Version lassen sich gerade nicht lesen.");
+  });
+
   test("shows runs-as, what the Code may do grouped into reading and changing, who sees it and its secrets", () => {
     const noSecrets = { items: [], more: false, selected: null, notice: null, latest: null };
     const markup = html({ data: rights("overview", { secrets: noSecrets }) });
@@ -108,12 +158,13 @@ describe("CodeProject rights tab", () => {
     expect(text).toContain("Der Code läuft als eigenes Dienstkonto.");
     expect(text).toContain("Dienstkonto Code von info@moebel-beispiel.de");
     expect(text).toContain("Kennung code-7k2q9m4xwt");
-    expect(text).toContain("Aus der aktiven Version 4.");
+    expect(text).toContain("Erstmals in Version 1");
+    expect(text).not.toContain("Aus der aktiven Version");
     expect(group(markup, "Lesen")).toEqual(["Unterhaltungen lesen | Mail · info@moebel-beispiel.de"]);
     expect(group(markup, "Ändern")).toEqual([
       "Unterhaltungen markieren | Mail · info@moebel-beispiel.de",
       "Unterhaltungen zuweisen | Mail · info@moebel-beispiel.de",
-      "Aufgabe erstellen | Spaces · Space Lg8x2q",
+      "Aufgabe erstellen | Spaces · Space Logistik",
     ]);
     // No state is claimed for a right nobody refused.
     expect(text).not.toContain("Zugriff fehlt");
@@ -132,7 +183,7 @@ describe("CodeProject rights tab", () => {
     // The app opens the target's access dialog for the active Code account.
     const give = row(html({ data: rights("refused", { account }), access }));
     expect(group(html({ data: rights("refused", { account }), access }), "Ändern")).toContain(
-      "Aufgabe erstellen | Spaces · Space Lg8x2q | Zugriff fehlt",
+      "Aufgabe erstellen | Spaces · Space Logistik | Zugriff fehlt",
     );
     expect(words(give)).toContain("Zugriff geben");
     // Without that dialog, or without the account (Core gave none, or it is disabled): the target's page.

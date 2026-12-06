@@ -27,6 +27,36 @@ const model = (locale = "de"): CodeVersionReadModel => ({
   notices: { items: [], more: 0, moreText: null },
 });
 
+test("detailed rights gain a target only from their independent reader; provenance never changes", async () => {
+  const input = model();
+  const fact = {
+    operation: "spaces.task.create",
+    title: "Aufgabe anlegen",
+    targetLabel: "Spaces · Space",
+    target: null,
+    targetHint: { ref: { type: "spaces.space", id: "space1" }, text: "Spaces · {name}" },
+    kind: "action" as const,
+    policy: "admin" as const,
+    introduced: { id: input.versionId, number: 1, at: input.submittedAt },
+    granted: null,
+    revoked: null,
+    removedIn: null,
+  };
+  input.mayDo.rights = { items: [fact], more: 0, moreText: null };
+  for (const allow of [false, true]) {
+    const named = await nameCodeGrantTargets(
+      input,
+      async (_call, schema) =>
+        allow
+          ? { ok: true, data: { data: schema.parse({ view: { title: "Logistik", permission: "read" } }) } }
+          : { ok: false, error: { code: "FORBIDDEN", message: "Hidden", status: 403 } },
+      () => "space.read",
+    );
+    expect(named.mayDo.rights?.items[0]).toEqual(allow ? { ...fact, target: fact.targetHint.ref, targetLabel: "Spaces · Logistik" } : fact);
+    expect(CodeVersionReadModelSchema.parse(named)).toEqual(named);
+  }
+});
+
 test("grant names use an independent canonical reader and only its authorized title and open link", async () => {
   for (const locale of ["de", "en"]) {
     const input = model(locale);
@@ -159,6 +189,26 @@ test("50 distinct grant targets use at most eight concurrent reader calls", asyn
     ...template,
     target: { ref: { type: "spaces.space", id: `space${index}` }, text: "Aufgabe anlegen · {name}" },
   }));
+  // The detailed projection shares the same total reader budget, even for disjoint dropped targets.
+  input.mayDo.rights = {
+    items: [
+      {
+        operation: "spaces.task.create",
+        title: "Create task",
+        targetLabel: "Space",
+        target: null,
+        targetHint: { ref: { type: "spaces.space", id: "removed-space" }, text: "Spaces · {name}" },
+        kind: "action",
+        policy: "automatic",
+        introduced: null,
+        granted: null,
+        revoked: null,
+        removedIn: null,
+      },
+    ],
+    more: 0,
+    moreText: null,
+  };
   let active = 0;
   let maximum = 0;
   let calls = 0;
@@ -173,6 +223,7 @@ test("50 distinct grant targets use at most eight concurrent reader calls", asyn
   expect(calls).toBe(50);
   expect(maximum).toBe(8);
   expect(active).toBe(0);
+  expect(named.mayDo.rights?.items[0]?.target).toBeNull();
   expect(CodeVersionReadModelSchema.parse(named)).toEqual(named);
 });
 

@@ -5,7 +5,7 @@ section: Platform services
 order: 972
 description: Read authorized version facts, example results and confirmed automation activity in the request language.
 tags: [code, versions, runs]
-updated: 2026-11-21
+updated: 2026-12-06
 ---
 
 # Code in words
@@ -33,6 +33,28 @@ to this Code. Ordinary Code read permission suffices.
   failure does not undo the submission.
 - `mayDo` contains checked operation titles and authorized target names and
   open links. It contains no model explanation or model-generated titles.
+  The full version Query also supplies `mayDo.rights`, a bounded detailed list
+  for the Rights tab. Each entry has an operation, its localized `title` and
+  `targetLabel`, its registry `kind`, and these factual fields:
+  `introduced` names the first saved version declaring that exact operation
+  and target; `granted` records the displayed version's explicit administrator
+  approval; `revoked` records that approval's permanent revocation. Version
+  references contain `id`, `number` and `at`; decisions contain `version`,
+  `at` and a visible deciding person's `by: {name}`, or null.
+  `policy` reflects the current effective policy: `automatic`, `admin`
+  (approval required), or `never` (forbidden). It is null when the operation or
+  policy is unavailable. The UI groups allowed rows under Read, Change and
+  With approval; forbidden rows appear under Not allowed. Declarations dropped against the immediately
+  preceding saved version appear separately with `removedIn`; their approval
+  evidence belongs to that preceding version. These are source declarations
+  and version decisions, not resource sharing history or proof of current
+  resource access. An operation reintroduced later keeps its original
+  `introduced` version. A different comparison does not change this history.
+  Compact projections may omit `rights`; consumers must then show that the
+  detailed history is unavailable.
+  The Rights tab displays the active version's facts. A first version awaiting
+  activation does not become active rights; a missing active snapshot stays
+  visibly unavailable.
 - `timing` describes schedules, manual runs, pages and event triggers.
 - `changes` compares permissions, triggers, internet destinations, credential
   bindings, pages and database use. Rows contain `kind`, `text` and optional
@@ -111,8 +133,16 @@ other Code readers keep the neutral sentence. Without an available naming hint,
 Changing the binding updates this hint
 without changing version permissions, comparisons, or admin approvals.
 
-The SQL meter pins the personal version read to three statements without a
-binding and four with a binding, excluding canonical target readers' own costs.
+Detailed rights expose a static `target` only after a canonical reader permits
+it. An unavailable reader may supply `targetHint: {ref, text}` for an independent
+read through `nameCodeGrantTargets`; an explicit denial supplies no hint.
+Failed naming keeps the neutral label and no authorized target. Directory
+visibility also applies to the people who approved or revoked a version.
+
+The SQL meter pins the personal version read to four statements without a
+binding and five with a binding, excluding canonical target readers' own costs.
+The additional history statement returns at most 50 rights and a remainder
+count, independent of the number of saved versions.
 
 Descriptions and example text are visible only when the caller can read every
 version target. Otherwise the answer explains that the description names
