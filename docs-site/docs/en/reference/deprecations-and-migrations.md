@@ -18,9 +18,9 @@ application (`freeipa`). Deploy the service `app-freeipa` with the image
 already do. Core removes what it kept for `ipa-hosts` once (audit event
 `app.removed`) and drops the old host mirror; the first sync of the new
 application rebuilds it from FreeIPA. Pages under `/admin/ipa-hosts` redirect to
-`/admin/freeipa`, and `cld ipa-hosts` becomes `cld freeipa`. Administrators
-re-add the Hosts widget and rail shortcut. The FreeIPA connection settings stay
-where they are.
+`/admin/freeipa`, and `cld ipa-hosts` becomes `cld freeipa`. Rail entries,
+dashboard widgets and dashboard shortcuts of `ipa-hosts` move to `freeipa`.
+The FreeIPA connection settings stay where they are.
 
 ## Storage connection tests require bucket listing
 

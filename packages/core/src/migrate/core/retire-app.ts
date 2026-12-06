@@ -4,9 +4,13 @@ import type { SQL } from "bun";
 /**
  * Removes everything Core keeps for a retired application, once (`remove-<appId>-app-v1`). Core runs it after every
  * platform table exists, even without the retired application. `schema` is the application's own schema, dropped
- * with it; `counted` is one of its tables whose row count the audit event records.
+ * with it; `counted` is one of its tables whose row count the audit event records. `movedTo` names the application
+ * that took it over: people's and the installation's rail entries move there instead of disappearing.
  */
-export const retireApp = async (db: SQL, retired: { appId: string; schema?: string; counted?: string }): Promise<void> => {
+export const retireApp = async (
+  db: SQL,
+  retired: { appId: string; schema?: string; counted?: string; movedTo?: string },
+): Promise<void> => {
   const { appId } = retired;
   const keys = await db.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`core.remove-${appId}-app`}, 0))`;
@@ -27,6 +31,7 @@ export const retireApp = async (db: SQL, retired: { appId: string; schema?: stri
     }
     if (retired.schema) await tx`DROP SCHEMA IF EXISTS ${tx(retired.schema)} CASCADE`;
     await track("auth.access", tx`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM auth.app_access WHERE app_id = ${appId})`);
+    if (retired.movedTo) await moveRailEntries(tx, appId, retired.movedTo, track);
     await track("auth.app_access_state", tx`DELETE FROM auth.app_access_state WHERE app_id = ${appId}`);
     await track(
       "auth.access",
@@ -179,4 +184,33 @@ export const retireApp = async (db: SQL, retired: { appId: string; schema?: stri
       console.warn("[settings] Removed application settings; unavailable cache entries expire within five minutes");
     }
   }
+};
+
+/** An entry for the new application that already exists wins; the old one then goes with the retired application. */
+const moveRailEntries = async (
+  tx: SQL,
+  from: string,
+  to: string,
+  track: (table: string, query: PromiseLike<{ count: number }>) => Promise<void>,
+): Promise<void> => {
+  await track(
+    "auth.rail_shortcuts.moved",
+    tx`UPDATE auth.rail_shortcuts SET shortcut = jsonb_set(shortcut, '{appId}', to_jsonb(${to}::text))
+      WHERE shortcut->>'kind' = 'app' AND shortcut->>'appId' = ${from}
+        AND NOT EXISTS (SELECT 1 FROM auth.rail_shortcuts s WHERE s.shortcut->>'kind' = 'app' AND s.shortcut->>'appId' = ${to})`,
+  );
+  await track(
+    "auth.rail_preferences.moved",
+    tx`UPDATE auth.rail_preferences p SET
+      visibility = CASE WHEN visibility ? ${from} AND NOT visibility ? ${to}
+        THEN (visibility - ${from}) || jsonb_build_object(${to}::text, visibility->${from}) ELSE visibility END,
+      shortcuts = CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(p.shortcuts) s WHERE s->>'kind' = 'app' AND s->>'appId' = ${to})
+        THEN shortcuts
+        ELSE (SELECT coalesce(jsonb_agg(CASE WHEN s.value->>'kind' = 'app' AND s.value->>'appId' = ${from}
+          THEN jsonb_set(s.value, '{appId}', to_jsonb(${to}::text)) ELSE s.value END ORDER BY s.position), '[]'::jsonb)
+          FROM jsonb_array_elements(p.shortcuts) WITH ORDINALITY s(value, position)) END,
+      revision = revision + 1
+      WHERE visibility ? ${from} OR EXISTS (SELECT 1 FROM jsonb_array_elements(p.shortcuts) s
+        WHERE s->>'kind' = 'app' AND s->>'appId' = ${from})`,
+  );
 };

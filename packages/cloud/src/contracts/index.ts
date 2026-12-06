@@ -59,6 +59,7 @@ export * from "./pwa";
 export { RailAccessSchema, type RailAdminEntry, RailAdminInputSchema, RailAdminSchema, type RailAdminState } from "./rail-admin";
 export type { RailShortcut } from "./rail-preferences";
 export * from "./registry";
+export * from "./renamed-apps";
 export * from "./resource-clipboard";
 export { type ResolvedCloudResourceUrl, ResolvedCloudResourceUrlSchema } from "./resource-resolution";
 export * from "./resource-types";
