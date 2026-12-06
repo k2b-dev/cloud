@@ -12,6 +12,7 @@ import {
   Show,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
 import type { MarkReason } from "./mark-reason";
@@ -189,6 +190,32 @@ const loadTip = () => {
   );
 };
 
+/**
+ * The text that resolved children show, the same on the server and in the browser: strings, the browser's nodes, and
+ * the server's markup (Solid renders an element there as `{ t: "<span>…</span>" }`), without its tags.
+ */
+const textOf = (value: unknown): string => {
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (Array.isArray(value)) return value.map(textOf).join(" ");
+  if (typeof Node !== "undefined" && value instanceof Node) return value.textContent ?? "";
+  if (value && typeof value === "object" && "t" in value && typeof value.t === "string") return value.t.replace(/<[^>]*>/g, " ");
+  return "";
+};
+
+/**
+ * Whether `text` holds `word` as a word of its own, also with a short ending ("Assistant settings", "den Assistenten
+ * fragen"), but not inside a longer word ("Apply for assistantship", "Assistentenrechte").
+ */
+const hasWord = (text: string, word: string, locale: string): boolean => {
+  const wanted = word.toLocaleLowerCase(locale);
+  for (const part of new Intl.Segmenter(locale, { granularity: "word" }).segment(text))
+    if (part.isWordLike) {
+      const found = part.segment.toLocaleLowerCase(locale);
+      if (found.startsWith(wanted) && found.length - wanted.length <= 3) return true;
+    }
+  return false;
+};
+
 /** `Button` with the look of the phone's floating main action (`fab`), for `Workspace` only. */
 export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
@@ -231,12 +258,12 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // the assistant's deed shows its verb alone ("Untersuchen"): assistive technology hears whose deed it is, before a
   // reason, unless its name already says so (a `label` or words with "Assistent" in them), so it is never said twice
   const t = useUiMessages();
+  const locale = useLocale();
   const whose = () => {
     if (props.variant !== "ai") return undefined;
-    const word = t().assistant.toLocaleLowerCase();
-    const words = label();
-    const named = [props.label, typeof words === "string" ? words : undefined].some((name) => name?.toLocaleLowerCase().includes(word));
-    return named ? undefined : t().assistant;
+    // the name assistive technology hears: the `label`, else the words, also inside their own elements
+    const name = props.label ?? textOf(label());
+    return hasWord(name, t().assistant, locale()) ? undefined : t().assistant;
   };
   const description = () => [whose(), reason()].filter((part) => part !== undefined).join(". ") || undefined;
   const [box, setBox] = createSignal<HTMLElement>();

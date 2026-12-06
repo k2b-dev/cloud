@@ -53,6 +53,14 @@ render(
               Fragen
             </Button>
           </div>
+          {/* words in an element of their own that already name the assistant: no second "Assistent" */}
+          <Bar
+            end={
+              <Button variant="ai" icon="settings">
+                <span>Assistent einrichten</span>
+              </Button>
+            }
+          />
         </Section>
       </Pane>
     </Workspace>

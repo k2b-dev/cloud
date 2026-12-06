@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { mutation } from "@k2b/stdlib/solid";
 import { createComponent, type JSX } from "solid-js";
-import { renderToString } from "solid-js/web";
+import { Dynamic, renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import type { ButtonMutation } from "./index";
 
@@ -1023,16 +1023,28 @@ test("a button without a reason sends the markup it sent before; a disabled one 
   );
   expect(draw({ variant: "ai", label: "Ask the assistant", children: "Ask" })).not.toContain("aria-description");
   expect(draw({ variant: "ai", children: "Assistant settings" })).not.toContain("aria-description");
+  // a word of its own, also with a short ending ("assistants"), never inside a longer one ("assistantship"), and also
+  // when the words stand in an element of their own
+  expect(draw({ variant: "ai", children: "Apply for assistantship" })).toContain('aria-description="Assistant"');
+  expect(draw({ variant: "ai", label: "Open the assistants' corner", children: "Open" })).not.toContain("aria-description");
+  expect(draw({ variant: "ai", children: createComponent(Dynamic, { component: "span", children: "Assistant settings" }) })).not.toContain(
+    "aria-description",
+  );
   const { LocaleProvider } = await import("../intl/locale");
   const german = renderToString(() =>
     createComponent(LocaleProvider, {
       locale: "de",
       get children() {
-        return createComponent(Button, { variant: "ai", children: "Untersuchen" });
+        return [
+          createComponent(Button, { variant: "ai", children: "Untersuchen" }),
+          createComponent(Button, { variant: "ai", children: "Assistentenrechte prüfen" }),
+          createComponent(Button, { variant: "ai", label: "Fragen beim Assistenten", children: "Fragen" }),
+        ];
       },
     }),
   );
-  expect(german).toContain('aria-description="Assistent"');
+  // German too: inside a compound it is described, an inflected word of its own names it already
+  expect(german.match(/aria-description="Assistent"/g)).toHaveLength(2);
   // a disabled link with a reason is an anchor without an address that still takes the focus
   const link = draw({ disabled: true, href: "/x", reason: "Nur eine Admin-Person", children: "Öffnen" });
   for (const part of ['role="link"', 'tabindex="0"', 'aria-disabled="true"']) expect(link).toContain(part);
