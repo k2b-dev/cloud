@@ -140,6 +140,7 @@ describe("Grids v2 › bases", () => {
       // the base goes to the trash from its "…" too, after a question
       await tab.getByRole("menuitem", { name: "In den Papierkorb" }).click();
       await tab.getByRole("alertdialog", { name: "Werkstatt löschen?" }).waitFor({ state: "visible" });
+      expect(await tab.getByRole("menu").count()).toBe(0);
       await tab.keyboard.press("Escape");
       await tab.getByRole("alertdialog").waitFor({ state: "detached" });
       // the dark theme: the base's colour and the sign of Code take the theme's lighter data colours
@@ -149,6 +150,32 @@ describe("Grids v2 › bases", () => {
       );
       await settled(tab);
       await shoot(tab, "bases-home-dark-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the delete confirmation owns Escape even before its first focus leaves the menu", async () => {
+    const { context, tab, errors } = await openV2(wide, HOME);
+    try {
+      const calls = await api(tab, () => ({ json: {} }));
+      await tab.getByRole("button", { name: "Mehr zu dieser Base" }).click();
+      await tab.getByRole("menuitem", { name: "In den Papierkorb" }).waitFor();
+      // Hold the browser's focus transfer at the confirmation boundary: Escape can arrive while the
+      // pointer's menu item still has focus. It must not be consumed by a pending menu behind the question.
+      await tab.evaluate(() => {
+        const focus = HTMLElement.prototype.focus;
+        HTMLElement.prototype.focus = function (...args) {
+          if (this.closest('[role="alertdialog"]')) return;
+          focus.apply(this, args);
+        };
+      });
+      await tab.getByRole("menuitem", { name: "In den Papierkorb" }).click();
+      await tab.getByRole("alertdialog", { name: "Werkstatt löschen?" }).waitFor({ state: "visible" });
+      await tab.keyboard.press("Escape");
+      await tab.getByRole("alertdialog").waitFor({ state: "detached" });
+      expect(calls.filter((call) => call.method === "DELETE")).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
