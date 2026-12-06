@@ -103,13 +103,14 @@ export const get = async (params: { id: string }): Promise<BaseGroup | null> => 
 
 export const create = async (params: { name: string; description?: string }, db: typeof sql = sql): Promise<MutationResult<BaseGroup>> => {
   const parsed = GroupNameInputSchema.safeParse(params.name);
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]!.message, status: 400 };
+  if (!parsed.success) return { ok: false, code: "invalid_name", error: parsed.error.issues[0]!.message, status: 400 };
   const label = parsed.data;
   const name = label
     .toLowerCase()
     .replace(/[_ ]/g, "-")
     .replace(/[^a-z0-9-]/g, "");
-  if (!name) return { ok: false, error: "Choose a group name containing an ASCII letter, digit or hyphen.", status: 400 };
+  if (!name)
+    return { ok: false, code: "invalid_name", error: "Choose a group name containing an ASCII letter, digit or hyphen.", status: 400 };
   const storedCn = `local:${name}`;
   try {
     const rows = await db<DbRow[]>`
@@ -135,7 +136,7 @@ export const create = async (params: { name: string; description?: string }, db:
       isUniqueViolation(error, "groups_provider_name_unique") ||
       isUniqueViolation(error, "source_handle_reserved")
     ) {
-      return { ok: false, error: "A local group with the same normalized name already exists.", status: 409 };
+      return { ok: false, code: "group_conflict", error: "A local group with the same normalized name already exists.", status: 409 };
     }
     throw error;
   }
