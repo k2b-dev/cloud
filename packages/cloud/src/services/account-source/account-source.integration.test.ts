@@ -5,6 +5,7 @@ import { bindProcessApplicationId, clearProcessApplicationId } from "../../_inte
 import type { SourceAccount } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
 import { localGroups } from "../accounts";
+import { setAccountAdmin } from "../accounts/admins";
 import * as settings from "../settings";
 import { accountSource } from ".";
 
@@ -300,5 +301,51 @@ suiteFor("database", "valkey")("account source writes", () => {
     commitNames.open();
     await knownNames;
     expect(await coreBob).toMatchObject({ errno: "23505", constraint: "source_handle_reserved" });
+  });
+
+  test("after the switch Core still grants and withdraws administrators when the source may not set them", async () => {
+    await sql`UPDATE settings.migrations SET applied_at = clock_timestamp() - interval '1 hour' WHERE name = 'account-admin-fields-v1'`;
+    await sql`INSERT INTO auth.users (uid, source, profile, is_admin) VALUES ('keeper', 'core', 'user', true)`;
+    await sync({ accounts: [person("e-ada", "ada")] });
+    const ada = await account("e-ada");
+    const projection = async () =>
+      (await sql`SELECT 1 FROM auth.ipa_user_effective_groups WHERE user_id = ${ada?.id}::uuid AND group_name = 'cloud:admin'`).length;
+    expect(await setAccountAdmin({ id: ada?.id, admin: true })).toMatchObject({ ok: true });
+    expect(await projection()).toBe(1);
+    expect(await setAccountAdmin({ id: ada?.id, admin: false })).toMatchObject({ ok: true });
+    expect(await projection()).toBe(0);
+  });
+
+  test("a reservation for an account waits for a write that holds the account; neither waits for the other in turn", async () => {
+    await sync({ accounts: [person("e-ada", "ada")] });
+    const ada = await account("e-ada");
+    const locked = latch();
+    const rename = latch();
+    // As an upsert does: the account row first, then a rename, which takes the handle lock.
+    const upsert = asSource(async (tx) => {
+      await tx`SELECT 1 FROM auth.users WHERE id = ${ada?.id}::uuid FOR UPDATE`;
+      locked.open();
+      await rename.done;
+      await tx`UPDATE auth.users SET uid = 'ada.l', source_observed_at = clock_timestamp() WHERE id = ${ada?.id}::uuid`;
+    });
+    await locked.done;
+    const reserved = accountSource.reserveHandle({ kind: "account", handle: "ada", account: ada?.id });
+    expect(await waitsOn("Lock", "AND uid =")).toBe(true);
+    rename.open();
+    await upsert;
+    // No deadlock: the reservation ran after the rename and finds the username changed.
+    expect(await reserved).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  });
+
+  test("a group name of another source is taken in both directions", async () => {
+    expect(await localGroups.create({ name: "Staff" })).toMatchObject({ ok: true });
+    const imported = await sync({ accounts: [], groups: [group("g-staff", "staff"), group("g-ops", "ops")] });
+    expect(imported).toMatchObject({ ok: true, data: { conflicts: [{ kind: "group", externalId: "g-staff", code: "handle_taken" }] } });
+    expect(await sql<{ cn: string }[]>`SELECT cn FROM auth.groups WHERE name = 'staff'`).toEqual([{ cn: "local:staff" }]);
+    expect(await localGroups.create({ name: "Ops" })).toMatchObject({ ok: false, code: "group_conflict", status: 409 });
+    expect(await accountSource.reserveHandle({ kind: "group", handle: "staff" })).toMatchObject({
+      ok: false,
+      error: { code: "handle_taken" },
+    });
   });
 });

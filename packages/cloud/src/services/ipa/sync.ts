@@ -509,6 +509,9 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   const transactionStartedAt = Date.now();
   const adminsBeforeSync = await listUsableAdmins(sql);
   const { syncedUserIdByUid, groupSnapshotAt } = await sql.begin(async (tx) => {
+    // Lock order shared with account source writers: the source row before any account or group.
+    const [source] = await tx<{ app_owned: boolean }[]>`SELECT app_owned FROM auth.sources WHERE id = 'freeipa' FOR SHARE`;
+    if (source?.app_owned) throw new Error("The FreeIPA application owns the source; Core's sync stops.");
     // 1. Upsert active IPA users by directory identity (entry ID, else username for an unbound account).
     //    Email never selects an account: a shared or reused address is reported as a conflict instead.
     const claimedRowIds = new Set<string>();

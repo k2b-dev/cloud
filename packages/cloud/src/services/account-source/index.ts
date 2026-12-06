@@ -44,10 +44,17 @@ const ownSource = async (tx: SQL, source: string, mode: "share" | "update"): Pro
   await writeAs(tx, source);
 };
 
-/** Names this transaction as the source's writer; Core's ownership fence refuses every other writer of an owned source. */
+/**
+ * Names this transaction as the source's writer; Core's ownership fence refuses every other writer of an owned source.
+ * A cooperative marker inside the operator's trusted database boundary, not an authenticated identity.
+ */
 const writeAs = (tx: SQL, source: string) => tx`SELECT set_config('cloud.account_source', ${source}, true)`;
 
-/** Handle writes, reservations and known-name changes take this lock; Core's handle trigger takes it too. */
+/**
+ * Handle writes, reservations and known-name changes take this lock; Core's handle trigger takes it too.
+ * Lock order of every write here: the source row (`ownSource`), then accounts and groups, including rows a foreign key
+ * check locks, then this lock. The handle trigger fires after its row is locked, so it keeps the same order.
+ */
 const lockHandles = (tx: SQL) => tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.handles', 0))`;
 
 /** Core's destruction limits per source; the FreeIPA source keeps its existing settings. */
@@ -106,6 +113,8 @@ const handleTaken = async (tx: SQL, params: { kind: "account" | "group"; handle:
 /** Reports, when given, apply after the account commit, as in Core's own directory sync. */
 const finishAdmins = async (source: string, reports: SourceAdminReport[] | null, before: UsableAdmin[]): Promise<string[]> =>
   sql.begin(async (tx) => {
+    // The source row first, as in every other write of this source; then accounts through the administrator report.
+    await tx`SELECT 1 FROM auth.sources WHERE id = ${source} FOR SHARE`;
     await writeAs(tx, source);
     const kept = reports ? (await applySourceAdmins(tx, source, reports)).protected : [];
     const after = await listUsableAdmins(tx);
@@ -144,11 +153,12 @@ export const accountSource = {
       const request = parse(ReserveHandleInputSchema, input);
       return sql.begin(async (tx) => {
         await ownSource(tx, source, "share");
-        await lockHandles(tx);
         if (request.account) {
-          const [own] = await tx`SELECT 1 FROM auth.users WHERE id = ${request.account}::uuid AND uid = ${request.handle}`;
+          // Locked before the handle lock: the reservation's foreign key check would otherwise wait for it afterwards.
+          const [own] = await tx`SELECT 1 FROM auth.users WHERE id = ${request.account}::uuid AND uid = ${request.handle} FOR SHARE`;
           if (!own) throw new SourceWriteRefused("invalid_input", "An account reserves only its own username.", 400);
         }
+        await lockHandles(tx);
         if (await handleTaken(tx, { ...request, source })) {
           const [free] = await tx<{ handle: string }[]>`SELECT ${request.handle} || n AS handle FROM generate_series(2, 99) n
             WHERE NOT EXISTS (SELECT 1 FROM auth.users WHERE uid = ${request.handle} || n)
