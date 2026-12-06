@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.82.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.81.0...npm-cloud-v0.82.0) (2026-12-06)
+
+
+### Features
+
+* **assistant:** Gustav's Code list shows Code of places you manage with runs and failures ([#5773](https://github.com/k2b-dev/cloud/issues/5773)) ([08b02c2](https://github.com/k2b-dev/cloud/commit/08b02c26cbd391d2fc76aa7673957c2e7b1237b0))
+* **assistant:** open and send real Mail drafts from Gustav's results ([#5864](https://github.com/k2b-dev/cloud/issues/5864)) ([338beb5](https://github.com/k2b-dev/cloud/commit/338beb544249443ba935edd4b9b20ec5d6a2e9cb))
+* **cloud:** a v2 page's phone bar names the page above it as its way up ([#5775](https://github.com/k2b-dev/cloud/issues/5775)) ([a3e6154](https://github.com/k2b-dev/cloud/commit/a3e6154eaf7d177cd7313055b2c02b4238f9d7b0))
+* **cloud:** all versions on the v2 Code page are a flat list beside the chosen version, with the same approval as Rights ([#5861](https://github.com/k2b-dev/cloud/issues/5861)) ([24ccb69](https://github.com/k2b-dev/cloud/commit/24ccb69eccceb2e872e12de2ccf89dc01047e26b))
+* **cloud:** resolve resource Code accounts for explicit access grants ([#5717](https://github.com/k2b-dev/cloud/issues/5717)) ([3b66b53](https://github.com/k2b-dev/cloud/commit/3b66b530eac49292450df2cd59ef557e97b8d2b0))
+* **cloud:** the Code page's failures fact counts with Core's code.run.failures ([#5759](https://github.com/k2b-dev/cloud/issues/5759)) ([37e6260](https://github.com/k2b-dev/cloud/commit/37e6260f2d0969121992296ea608a4d145f9ba48))
+* **cloud:** the v2 Code overview shows its pages, each automation's last run and the last runs as in code-ueberall v4, and Files holds all versions ([#5747](https://github.com/k2b-dev/cloud/issues/5747)) ([08acec7](https://github.com/k2b-dev/cloud/commit/08acec7f3cb60032fdffbead2352234b2f0e8326))
+* **cloud:** the v2 Code page has Routes and Rights tabs, room for an app's own tabs, and the head and words of code-ueberall v4 ([#5716](https://github.com/k2b-dev/cloud/issues/5716)) ([c22f5fd](https://github.com/k2b-dev/cloud/commit/c22f5fd26e392d985718be9646e8d4557eb98d00))
+* **cloud:** the v2 Code page's Rights tab shows what the Code runs as and may do, missing access with a way on, the approval, who sees it and its secrets ([#5744](https://github.com/k2b-dev/cloud/issues/5744)) ([bfbac40](https://github.com/k2b-dev/cloud/commit/bfbac4037d3095a4031fa5188e4861faab03815b))
+* **cloud:** the v2 Rights tab adds, replaces, rebinds and deletes secrets in v2 dialogs ([#5789](https://github.com/k2b-dev/cloud/issues/5789)) ([6470a37](https://github.com/k2b-dev/cloud/commit/6470a374b6b31df4852346df1c7ce68cdd1376dd))
+* **cloud:** the v2 Routes tab groups a Code's routes and shows calls and failures of seven days ([#5754](https://github.com/k2b-dev/cloud/issues/5754)) ([cb10caf](https://github.com/k2b-dev/cloud/commit/cb10caf097b9f85291d3ebce97b16c578eb2d25a))
+* **cloud:** the v2 runs tab lists runs by day in pages of 50, with v4's rows, filters and run detail ([#5802](https://github.com/k2b-dev/cloud/issues/5802)) ([7087585](https://github.com/k2b-dev/cloud/commit/70875852ff9d71078f5137d4a6ee0f6baa85c9f9))
+* **code:** a route path under /code/ is a route of its Code at every caller ([#5760](https://github.com/k2b-dev/cloud/issues/5760)) ([bd31e9b](https://github.com/k2b-dev/cloud/commit/bd31e9b4ba908c2e09fac09f132989a830a410ba))
+* **core:** admin storage shows its last test and retest at the row, and model classes show price and 14-day use ([#5795](https://github.com/k2b-dev/cloud/issues/5795)) ([9fc44bf](https://github.com/k2b-dev/cloud/commit/9fc44bfb91682875aafc1e1a0b68a8e15c60e2bb))
+* **core:** batch managed Code owner reads by application ([#5774](https://github.com/k2b-dev/cloud/issues/5774)) ([e24f0f3](https://github.com/k2b-dev/cloud/commit/e24f0f3a2e94e346cf67e3b43e907f2e00939c2f))
+* **core:** include waiting versions and pages in the managed Code overview ([#5797](https://github.com/k2b-dev/cloud/issues/5797)) ([b9d471d](https://github.com/k2b-dev/cloud/commit/b9d471dd090ee8b0c6635fe03c5d65964d47179d))
+* **core:** preserve group display names ([#5828](https://github.com/k2b-dev/cloud/issues/5828)) ([175a005](https://github.com/k2b-dev/cloud/commit/175a005bc731f5c0718ac9a7bfc078521c8e9452))
+* **core:** provide authorized Code overview reads ([#5730](https://github.com/k2b-dev/cloud/issues/5730)) ([9865fe7](https://github.com/k2b-dev/cloud/commit/9865fe7a21cde81aa217234fbff13f30e9d9d214))
+* **core:** show provenance for each Code right ([#5847](https://github.com/k2b-dev/cloud/issues/5847)) ([da77709](https://github.com/k2b-dev/cloud/commit/da77709cc3be4165880667bfc242a05cd68d5b80))
+* **core:** storage tests name their cause and need bucket listing; model costs show when partial ([#5815](https://github.com/k2b-dev/cloud/issues/5815)) ([8d865e4](https://github.com/k2b-dev/cloud/commit/8d865e444ed18fc8849ea99603ac36d10412441c))
+* **grids:** a v2 base's Code has its own page, Automationen, in the sidebar's group Seiten ([#5866](https://github.com/k2b-dev/cloud/issues/5866)) ([f507b07](https://github.com/k2b-dev/cloud/commit/f507b0709f7f03af09c8756a81813283a8ab1f30))
+* **grids:** a v2 base's settings say what it holds and keeps, and list who has access ([#5690](https://github.com/k2b-dev/cloud/issues/5690)) ([582e129](https://github.com/k2b-dev/cloud/commit/582e129804e216dbee865535c908530a26ce66d6))
+* **grids:** support invoice preparation through Code ([#5831](https://github.com/k2b-dev/cloud/issues/5831)) ([1765416](https://github.com/k2b-dev/cloud/commit/1765416d8184f43014cb2e0eae939ded00f3b882))
+* **search:** enrich recently opened app resources ([#5843](https://github.com/k2b-dev/cloud/issues/5843)) ([cbe4e46](https://github.com/k2b-dev/cloud/commit/cbe4e46635c7976cb538b4830f55120e13ce04f4))
+* **ui:** Button variant "ai", a plum deed of the assistant beside the page's one primary action ([#5778](https://github.com/k2b-dev/cloud/issues/5778)) ([eab0594](https://github.com/k2b-dev/cloud/commit/eab059419d27aa42b7214c3e2bbc3de526d3de98))
+
+
+### Bug Fixes
+
+* **accounts:** resolve and order groups by their display labels ([#5871](https://github.com/k2b-dev/cloud/issues/5871)) ([060856a](https://github.com/k2b-dev/cloud/commit/060856a91dfe3cfeef9ed014983d7d1c871fe290))
+* **assistant:** the Gustav v2 test shell keeps Layout's order, so its phone pictures show one bar as the real shell does ([#5729](https://github.com/k2b-dev/cloud/issues/5729)) ([f9a826e](https://github.com/k2b-dev/cloud/commit/f9a826e5897d556293ead7557f613edc6afbb169))
+* **cloud:** a v2 focus page's content stands in the v2 scope ([#5784](https://github.com/k2b-dev/cloud/issues/5784)) ([29bdcff](https://github.com/k2b-dev/cloud/commit/29bdcffe731b3bc65e5fe3398c3606e073865d33))
+* **cloud:** own deferred access and launchpad props ([#5830](https://github.com/k2b-dev/cloud/issues/5830)) ([eaf6ea7](https://github.com/k2b-dev/cloud/commit/eaf6ea79aa800a8e45b16e9fda9c347afd0e6bde))
+* **cloud:** wait for Code Launch harness readiness ([#5810](https://github.com/k2b-dev/cloud/issues/5810)) ([e097e70](https://github.com/k2b-dev/cloud/commit/e097e70effadee0f4d082e9e263b9da8ca16fb02))
+* **code:** route URLs on the Code overview follow the page-link rule ([#5733](https://github.com/k2b-dev/cloud/issues/5733)) ([3d09c9b](https://github.com/k2b-dev/cloud/commit/3d09c9b3e9d82f662a59fbcfdc3770c77024831f))
+* **ui:** a ghost button that starts a value stands with its words on the text edge ([#5706](https://github.com/k2b-dev/cloud/issues/5706)) ([f08134f](https://github.com/k2b-dev/cloud/commit/f08134f20cfd13bbf00bd7d24654de03884117ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.69.0 to 0.70.0
+    * @k2b/editor bumped from 0.18.0 to 0.18.1
+
 ## [0.81.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.80.0...npm-cloud-v0.81.0) (2026-12-05)
 
 
