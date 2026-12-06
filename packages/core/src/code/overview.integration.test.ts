@@ -91,6 +91,7 @@ suiteFor(
   let gapFailure = false;
   let gapFailureReads = 0;
   let longOwnerTitle: string | undefined;
+  let readerOnly = false;
   beforeAll(async () => {
     database = await useFreshDatabase("core_code_overview");
     await migrateAuth();
@@ -165,7 +166,7 @@ suiteFor(
         ctx.signal?.throwIfAborted();
         return owner.ref.id === "private-2"
           ? null
-          : { title: longOwnerTitle ?? `Owner ${owner.ref.id}`, admin: owner.ref.id !== "private-1" };
+          : { title: longOwnerTitle ?? `Owner ${owner.ref.id}`, admin: !readerOnly && owner.ref.id !== "private-1" };
       } finally {
         inFlight--;
       }
@@ -198,6 +199,46 @@ suiteFor(
       expect(peak).toBeLessThanOrEqual(8);
       expect((await listManagedOverviewCode({ cursor: page!.nextCursor! }, context())).items).toHaveLength(3);
       await expect(listManagedOverviewCode({ cursor: page!.nextCursor! }, context(other))).rejects.toThrow("cursor");
+    } finally {
+      await meter.close();
+    }
+  });
+
+  test("Code service accounts cannot read any overview, even when delegated to a manager", async () => {
+    const accountContext: access.CodeContext = {
+      ...context(),
+      authority: {
+        ...context().authority,
+        actor: {
+          kind: "service_account",
+          serviceAccount: {
+            id: crypto.randomUUID(),
+            name: "Code",
+            kind: "code",
+            status: "active",
+            delegatedUserId: manager,
+            appId: null,
+            resourceType: null,
+            resourceId: null,
+            createdBy: manager,
+            createdAt: fixed.toISOString(),
+          },
+          delegatedUser: user(manager),
+          scopes: [],
+        },
+      },
+    };
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        for (const read of [
+          () => listManagedOverviewCode({}, accountContext),
+          () => countOverviewRunDays({ codeIds: [personal[0]!], timeZone: "Europe/Berlin" }, accountContext),
+          () => countOverviewFailures({ codeIds: [personal[0]!] }, accountContext),
+        ])
+          await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
+      });
+      expect(statements).toHaveLength(0);
     } finally {
       await meter.close();
     }
@@ -257,6 +298,9 @@ suiteFor(
           page = await listManagedOverviewCode({}, context());
         });
         expect(statements).toHaveLength(2); // Same two candidate batches as before, no statement per Code or page.
+        expect(
+          statements.every((statement) => statement.includes("v.manifest->'entrypoints'") && !statement.includes("v.manifest END")),
+        ).toBe(true);
         const item = page!.items.find((item) => item.codeId === codeId)!;
         expect(item.waitingVersion).toBe(4);
         expect(item.pages).toHaveLength(5);
@@ -267,6 +311,12 @@ suiteFor(
         expect(codeOverviewContracts.managed.data.parse(page)).toEqual(page!);
         expect(page!.items.find((item) => item.codeId === managed[0])).toMatchObject({ waitingVersion: null, pages: [] });
         expect((await listManagedOverviewCode({}, context(other))).items).toEqual([]);
+        readerOnly = true;
+        try {
+          expect((await listManagedOverviewCode({}, context())).items).toEqual([]);
+        } finally {
+          readerOnly = false;
+        }
         console.info("managed detail payload bytes", Buffer.byteLength(JSON.stringify(page)));
       } finally {
         await meter.close();
@@ -745,6 +795,7 @@ suiteFor(
         [new access.CodeOwnerUnavailableError("fixture"), 503, "code_owner_unavailable"],
         [new access.CodeDataError("BAD_INPUT", "Use a supported time zone."), 400, "BAD_INPUT"],
         [new Error("private server message"), 500, "code_overview_failed"],
+        [new overview.CodeOverviewResultError("private metadata exceeds budget"), 500, "code_overview_failed"],
       ] as const) {
         authority.mockReturnValue(context(crypto.randomUUID()).authority);
         failure = error;
