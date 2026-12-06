@@ -64,6 +64,8 @@ export const listVisible = async (params: {
   serviceAccountId?: string | null;
   baseId?: string;
   shortIds?: string[];
+  /** Additional parent bases of table refs in a bounded lookup. */
+  lookupBaseIds?: string[];
   /** Exact name, for address resolution. */
   name?: string;
   query?: string;
@@ -75,7 +77,9 @@ export const listVisible = async (params: {
   const query = params.query?.trim().toLowerCase();
   const conditions: any[] = [sql`b.deleted_at IS NULL`];
   if (params.baseId) conditions.push(sql`b.id = ${params.baseId}::uuid`);
-  if (params.shortIds) conditions.push(sql`b.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])`);
+  if (params.shortIds)
+    conditions.push(sql`(b.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])
+      OR b.id = ANY(${toPgUuidArray(params.lookupBaseIds ?? [])}::uuid[]))`);
   if (params.name !== undefined) conditions.push(sql`b.name = ${params.name}`);
   if (query) {
     const pattern = `%${escapeLikePattern(query)}%`;

@@ -436,7 +436,9 @@ const runNotebookSearch = async (input: UniversalSearchInput, context: Capabilit
   });
   const data: CloudResourceView[] = page.items.map((notebook) => ({
     ref: { type: "notebooks.notebook", id: notebook.shortId },
+    tag: "notebook",
     title: notebook.name,
+    location: "Notebooks",
     preview: notebook.description ?? undefined,
     icon: notebook.icon ?? "ti ti-notebook",
     priority: 7,
@@ -461,6 +463,7 @@ const runNoteSearch = async (input: UniversalSearchInput, context: CapabilityExe
   });
   const data: CloudResourceView[] = hits.hits.map(({ note, notebook, snippet }) => ({
     ref: { type: "notebooks.note", id: note.shortId },
+    tag: "note",
     title: note.title,
     location:
       notebook.name
@@ -1329,10 +1332,13 @@ export const notebooksCapabilities = defineCapabilities({
         tags: [{ tag: "notebook", title: "Notebooks", description: "Show notebooks only.", aliases: ["notebooks"] }],
         lookup: true,
       },
-      run: async (input, context) => {
+      run: async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
         if (!input.refs) return runNotebookSearch(input, context);
         const lookup = { ...input, query: "", tags: [], scope: undefined, limit: input.refs.length };
-        const [notebooks, notes] = await Promise.all([runNotebookSearch(lookup, context), runNoteSearch(lookup, context)]);
+        const [notebooks, notes] = await Promise.all([
+          input.refs.some((ref) => ref.type === "notebooks.notebook") ? runNotebookSearch(lookup, context) : ok({ data: [] }),
+          input.refs.some((ref) => ref.type === "notebooks.note") ? runNoteSearch(lookup, context) : ok({ data: [] }),
+        ]);
         if (!notebooks.ok) return notebooks;
         if (!notes.ok) return notes;
         return ok({ data: [...notebooks.data.data, ...notes.data.data] });

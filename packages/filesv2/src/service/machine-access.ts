@@ -164,11 +164,16 @@ export async function storagePermission(actor: RequestActor, binding: Binding, p
 }
 
 /** Current read grants for a search lookup, evaluated together rather than once per file. No transfer authority. */
-export async function readableStoragePaths(actor: RequestActor, paths: { id: string; bindingId: string; path: string }[]) {
+export async function readableStoragePaths(
+  actor: RequestActor,
+  paths: { id: string; bindingId: string; path: string }[],
+  machineCredentialCurrent = false,
+) {
   if (!paths.length) return new Set<string>();
   if (actor.kind === "service_account") {
-    if (machineActor(actor)) await currentMachine(actor);
-    else if (actor.serviceAccount.kind === "user_delegated" && actor.delegatedUser) await currentCredential(actor);
+    if (machineActor(actor)) {
+      if (!machineCredentialCurrent) await currentMachine(actor);
+    } else if (actor.serviceAccount.kind === "user_delegated" && actor.delegatedUser) await currentCredential(actor);
     else return new Set<string>();
   }
   if (!hasPermission(filesScope(actor), "read")) return new Set<string>();
@@ -184,13 +189,26 @@ export async function readableStoragePaths(actor: RequestActor, paths: { id: str
     )
   `;
   const allowed = new Set(rows.map((row) => row.id));
-  await audit.record({
-    action: "files.storage.read",
-    actor: filesAuditActor(actor),
-    outcome: allowed.size ? "allowed" : "denied",
-    requestId: requestIds.get(actor) ?? actor.delegation?.requestId,
-    metadata: { ...principalMetadata(actor), lookup: true, checked: paths.length, readable: allowed.size },
-  });
+  await audit.recordMany(
+    [...Map.groupBy(paths, (entry) => entry.bindingId)].map(([bindingId, entries]) => ({
+      action: "files.storage.read",
+      actor: filesAuditActor(actor),
+      target: { type: "filesv2.storage", id: bindingId },
+      outcome: entries.every((entry) => allowed.has(entry.id)) ? "allowed" : "denied",
+      requestId: requestIds.get(actor) ?? actor.delegation?.requestId,
+      metadata: {
+        ...principalMetadata(actor),
+        lookup: true,
+        checked: entries.length,
+        readable: entries.filter((entry) => allowed.has(entry.id)).length,
+        paths: entries.map((entry) => ({
+          pathHash: createHash("sha256").update(entry.path).digest("hex"),
+          depth: entry.path ? entry.path.split("/").length : 0,
+          outcome: allowed.has(entry.id) ? "allowed" : "denied",
+        })),
+      },
+    })),
+  );
   return allowed;
 }
 export async function checkStorage(

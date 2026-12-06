@@ -773,7 +773,9 @@ const runSpaceSearch = async (input: UniversalSearchInput, context: CapabilityEx
   const words = input.query.trim().toLocaleLowerCase();
   const data: CloudResourceView[] = publicSpaces.map((entry) => ({
     ref: { type: "spaces.space", id: entry.id },
+    tag: "space",
     title: entry.name,
+    location: "Spaces",
     preview: entry.description ?? undefined,
     icon: "ti ti-layout-kanban",
     priority: words && entry.name.trim().toLocaleLowerCase() === words ? 9 : 7,
@@ -821,6 +823,7 @@ const runItemSearch = async (
     const space = publicSpaces[index]!;
     return {
       ref: { type: "spaces.item", id: item.id },
+      tag: isEvent(item) ? "event" : "task",
       title: item.title,
       location:
         space.name
@@ -2649,10 +2652,13 @@ export const spacesCapabilities = defineCapabilities({
         tags: [{ tag: "space", title: "Spaces", description: "Show spaces only.", aliases: ["spaces"] }],
         lookup: true,
       },
-      run: async (input, context) => {
+      run: async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
         if (!input.refs) return runSpaceSearch(input, context);
         const lookup = { ...input, query: "", tags: [], scope: undefined, limit: input.refs.length };
-        const [spaces, items] = await Promise.all([runSpaceSearch(lookup, context), runItemSearch(lookup, context)]);
+        const [spaces, items] = await Promise.all([
+          input.refs.some((ref) => ref.type === "spaces.space") ? runSpaceSearch(lookup, context) : ok({ data: [] }),
+          input.refs.some((ref) => ref.type === "spaces.item") ? runItemSearch(lookup, context) : ok({ data: [] }),
+        ]);
         if (!spaces.ok) return spaces;
         if (!items.ok) return items;
         return ok({ data: [...spaces.data.data, ...items.data.data] });

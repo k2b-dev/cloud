@@ -59,3 +59,10 @@ test("search groups are omitted when unset and survive only when supplied", () =
   expect(Object.hasOwn(CloudResourceViewSchema.parse(view), "group")).toBe(false);
   expect(CloudResourceViewSchema.parse({ ...view, group: "An Orten" })).toEqual({ ...view, group: "An Orten" });
 });
+
+test("mixed lookup views keep their own bounded canonical tag", () => {
+  const view = { ref, title: "Deploy", tag: "task", links: [{ rel: "open" as const, href: "/app/spaces" }] };
+  expect(CloudResourceViewSchema.parse(view).tag).toBe("task");
+  for (const tag of ["", "two tags", "#task", "x".repeat(65)])
+    expect(CloudResourceViewSchema.safeParse({ ...view, tag }).success).toBeFalse();
+});

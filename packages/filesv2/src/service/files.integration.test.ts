@@ -856,13 +856,43 @@ suite("Files service and durable bindings", () => {
       try {
         const one = await meter.during(() => read(1));
         const twenty = await meter.during(() => read(20));
-        expect([one.length, twenty.length]).toEqual([11, 11]);
+        expect([one.length, twenty.length]).toEqual([10, 10]);
       } finally {
         await meter.close();
       }
       const rows = await read(20);
       expect(rows).toHaveLength(20);
       expect(rows.find((row) => row.title === "report-0.txt")).toMatchObject({ location: "alice / Reports", ref: refs[1] });
+      const folders = Array.from({ length: 10 }, (_, index) => `folder-${index}-${"x".repeat(30)}`);
+      for (let count = 1; count <= folders.length; count++)
+        directory("freeipa", `users/alice/Reports/${folders.slice(0, count).join("/")}`);
+      const longPath = `Reports/${folders.join("/")}/persisted.txt`;
+      directory("freeipa", `users/alice/${longPath}`, 1001, 2001, "0640", false);
+      const persisted = await persistedEntryRefId(baseId, longPath);
+      expect(persisted).toStartWith("p:");
+      const persistedMeter = await meterSql();
+      try {
+        expect(await persistedMeter.during(() => service.lookupEntries(testCall(actor), [persisted]))).toHaveLength(11);
+      } finally {
+        await persistedMeter.close();
+      }
+      expect(await service.lookupEntries(testCall(actor), [persisted])).toMatchObject([
+        { id: persisted, entry: { name: "persisted.txt", path: longPath } },
+      ]);
+      expect(
+        await query.run(
+          {
+            query: "",
+            tags: [],
+            limit: 2,
+            refs: [
+              { type: "other.entry", id: refs[0]!.id },
+              { type: "filesv2.foreign", id: refs[0]!.id },
+            ],
+          },
+          context,
+        ),
+      ).toMatchObject({ ok: true, data: { data: [] } });
       nodes.delete("freeipa:users/alice/Reports/report-0.txt");
       directory("freeipa", "users/alice/Reports/report-1.txt", 999, 999, "0600", false);
       expect(await read(20)).toHaveLength(18);
@@ -884,7 +914,7 @@ suite("Files service and durable bindings", () => {
       try {
         const one = await acrossMeter.during(() => read(1, across));
         const twenty = await acrossMeter.during(() => read(20, across));
-        expect([one.length, twenty.length]).toEqual([11, 11]);
+        expect([one.length, twenty.length]).toEqual([10, 10]);
       } finally {
         await acrossMeter.close();
       }

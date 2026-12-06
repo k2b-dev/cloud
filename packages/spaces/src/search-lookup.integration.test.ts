@@ -78,6 +78,15 @@ postgresTest(
       try {
         expect(await meter.during(() => read(2))).toHaveLength(9);
         expect(await meter.during(() => read(20))).toHaveLength(9);
+        const readRefs = (requested: typeof refs) => query.run({ query: "", tags: [], limit: requested.length, refs: requested }, context);
+        expect(await meter.during(() => readRefs(refs.filter((ref) => ref.type === "spaces.space")))).toHaveLength(3);
+        expect(await meter.during(() => readRefs(refs.filter((ref) => ref.type === "spaces.item")))).toHaveLength(6);
+        const foreign = [
+          { type: "other.item", id: items[0]!.shortId },
+          { type: "spaces.foreign", id: items[0]!.shortId },
+        ];
+        expect(await meter.during(() => readRefs(foreign))).toHaveLength(0);
+        expect(await readRefs(foreign)).toMatchObject({ ok: true, data: { data: [] } });
       } finally {
         await meter.close();
       }
@@ -87,6 +96,8 @@ postgresTest(
       if (!found.ok) throw new Error(found.error.message);
       expect(rows.filter((row) => row.ref.type === "spaces.item")).toEqual(found.data.data);
       expect(rows.find((row) => row.ref.type === "spaces.item")?.location).toBe("Project planning");
+      expect(rows.find((row) => row.ref.id === items[0]!.shortId)?.tag).toBe("event");
+      expect(rows.find((row) => row.ref.id === items[1]!.shortId)?.tag).toBe("task");
       await sql`DELETE FROM spaces.items WHERE id = ${items[0]!.id}::uuid`;
       expect(await read(20)).toHaveLength(19);
       await sql`DELETE FROM auth.access WHERE id = ${accessId}::uuid`;

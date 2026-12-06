@@ -456,6 +456,7 @@ export function createFilesService(
   async function grantedStorage(actor: RequestActor, config: Config, lookupBaseIds?: string[]): Promise<Candidate[]> {
     if (config.unreadable || !config.cloud.enabled) return [];
     if (lookupBaseIds) {
+      if (!lookupBaseIds.some((id) => id.startsWith("cloud:"))) return [];
       const rows = await lookupStorageCandidates(actor, lookupBaseIds);
       return rows
         .filter(
@@ -3005,6 +3006,7 @@ export function createFilesService(
       const readable = await readableStoragePaths(
         call.actor,
         located.flatMap(({ id, base, path }) => (base.item.storage ? [{ id, bindingId: base.item.storage.id, path }] : [])),
+        Boolean(state.machine),
       );
       const output: { id: string; base: BaseSummary; entry: FileEntry }[] = [];
       for (const entry of located) {

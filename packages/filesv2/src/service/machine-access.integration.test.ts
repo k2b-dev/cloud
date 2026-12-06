@@ -318,7 +318,7 @@ suite("Files machine storage through actual API tokens", () => {
     try {
       const one = await meter.during(() => read(1));
       const twenty = await meter.during(() => read(20));
-      expect([one.length, twenty.length]).toEqual([9, 9]);
+      expect([one.length, twenty.length]).toEqual([7, 7]);
     } finally {
       await meter.close();
     }
@@ -338,15 +338,32 @@ suite("Files machine storage through actual API tokens", () => {
     try {
       const one = await acrossMeter.during(() => read(1, across));
       const twenty = await acrossMeter.during(() => read(20, across));
-      expect([one.length, twenty.length]).toEqual([9, 9]);
+      expect([one.length, twenty.length]).toEqual([7, 7]);
     } finally {
       await acrossMeter.close();
     }
+    const [before] = await sql<{ id: number }[]>`SELECT COALESCE(max(id), 0)::int AS id FROM audit.events`;
     expect(await read(20, across)).toHaveLength(20);
+    const audits = await sql<{ target_id: string; outcome: string; metadata: { paths: { pathHash: string; outcome: string }[] } }[]>`
+      SELECT target_id, outcome, metadata FROM audit.events WHERE id > ${before!.id} AND action = 'files.storage.read' AND metadata->>'lookup' = 'true'`;
+    expect(audits.map((row) => row.target_id).sort()).toEqual([storage.id, otherStorage.id].sort());
+    expect(
+      audits.every(
+        (row) =>
+          row.outcome === "allowed" &&
+          row.metadata.paths.every((path) => /^[a-f0-9]{64}$/.test(path.pathHash) && path.outcome === "allowed"),
+      ),
+    ).toBe(true);
     await service.revokeStorage(call(), otherStorage.id, otherGrant.id);
     await service.revokeStorage(call(), storage.id, grant.id);
     const scoped = await service.grantStorage(call(), storage.id, { path: "folder-0", principal, permission: "read" });
     expect((await read(20)).map((row) => row.ref)).toEqual([refs[0]!]);
+    const [partial] = await sql<
+      { outcome: string; metadata: { checked: number; readable: number; paths: { pathHash: string; outcome: string }[] } }[]
+    >`
+      SELECT outcome, metadata FROM audit.events WHERE action = 'files.storage.read' AND target_id = ${storage.id} AND metadata->>'lookup' = 'true' ORDER BY id DESC LIMIT 1`;
+    expect(partial).toMatchObject({ outcome: "denied", metadata: { checked: 20, readable: 1 } });
+    expect(partial!.metadata.paths.filter((path) => path.outcome === "allowed")).toHaveLength(1);
     await service.revokeStorage(call(), storage.id, scoped.id);
     expect(await read(20)).toEqual([]);
   });

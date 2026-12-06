@@ -61,6 +61,7 @@ const entrySearchView = (base: BaseSummary, entry: FileEntry, id: string, contex
   const href = entryHref(base.id, entry.path, entry.directory);
   return {
     ref: { type: ENTRY_TYPE, id },
+    tag: "file",
     title: entry.name,
     preview: location.slice(0, 2000),
     location:

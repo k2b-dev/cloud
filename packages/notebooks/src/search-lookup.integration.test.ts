@@ -77,6 +77,15 @@ postgresTest("one lookup describes notebooks and notes, excludes deleted/revoked
     try {
       expect(await meter.during(() => read(2))).toHaveLength(4);
       expect(await meter.during(() => read(20))).toHaveLength(4);
+      const readRefs = (requested: typeof refs) => query.run({ query: "", tags: [], limit: requested.length, refs: requested }, context);
+      expect(await meter.during(() => readRefs(refs.filter((ref) => ref.type === "notebooks.note")))).toHaveLength(2);
+      expect(await meter.during(() => readRefs(refs.filter((ref) => ref.type === "notebooks.notebook")))).toHaveLength(2);
+      const foreign = [
+        { type: "other.note", id: notes[0]!.shortId },
+        { type: "notebooks.foreign", id: notes[0]!.shortId },
+      ];
+      expect(await meter.during(() => readRefs(foreign))).toHaveLength(0);
+      expect(await readRefs(foreign)).toMatchObject({ ok: true, data: { data: [] } });
     } finally {
       await meter.close();
     }
@@ -86,6 +95,7 @@ postgresTest("one lookup describes notebooks and notes, excludes deleted/revoked
     if (!found.ok) throw new Error(found.error.message);
     expect(rows.filter((row) => row.ref.type === "notebooks.note")).toEqual(found.data.data);
     expect(rows.find((row) => row.ref.type === "notebooks.note")?.location).toBe("Project notes");
+    expect(rows.find((row) => row.ref.type === "notebooks.note")?.tag).toBe("note");
     await sql`DELETE FROM notebooks.notes WHERE id = ${notes[0]!.id}::uuid`;
     expect(await read(20)).toHaveLength(19);
     await sql`DELETE FROM auth.access WHERE id = ${accessId}::uuid`;
