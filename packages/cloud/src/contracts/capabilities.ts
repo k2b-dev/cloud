@@ -207,9 +207,7 @@ export const LinkedCloudResourceReferenceSchema = CloudResourceReferenceSchema.e
 
 export const CapabilitySemanticLinkSchema = z
   .object({
-    rel: z
-      .enum(["open", "edit", "status", "preview", "download", "frame"])
-      .describe("Semantic relationship; frame is a provider-owned PanelLayout route; clients decide how to present it."),
+    rel: z.enum(["open", "edit", "status", "preview", "download"]).describe("Semantic relationship; clients decide how to present it."),
     href: z
       .string()
       .min(1)
@@ -220,7 +218,20 @@ export const CapabilitySemanticLinkSchema = z
   })
   .strict();
 
+/**
+ * A result envelope's link. Only here may a reader add `frame`, its provider-owned PanelLayout route: data schemas
+ * (Universal Search views, calendar and discussion sources) keep the links of earlier releases, so the manifests those
+ * releases compiled keep their hashes.
+ */
+const CapabilityResultLinkSchema = CapabilitySemanticLinkSchema.extend({
+  rel: z
+    .enum([...CapabilitySemanticLinkSchema.shape.rel.options, "frame"])
+    .describe("Semantic relationship; frame is a provider-owned PanelLayout route; clients decide how to present it."),
+});
+
 export type CapabilitySemanticLink = z.infer<typeof CapabilitySemanticLinkSchema>;
+/** A result envelope's link: a semantic link, or a reader's `frame`. */
+export type CapabilityResultLink = z.infer<typeof CapabilityResultLinkSchema>;
 
 const CapabilityReviewDateTimeSchema = z.string().datetime({ offset: true });
 const CapabilityReviewDateSchema = z.union([z.iso.date(), CapabilityReviewDateTimeSchema]);
@@ -551,7 +562,7 @@ export type CapabilityResult<T> = {
   receipt?: CapabilityActionReceipt;
   refs?: CloudResourceReference[];
   page?: CapabilityPage;
-  links?: CapabilitySemanticLink[];
+  links?: CapabilityResultLink[];
   view?: BlockView;
   /** Only for a dashboard tile; every other caller's result leaves it out. */
   widget?: CapabilityWidgetAnswer;
@@ -586,7 +597,7 @@ const resultSchema = <T extends z.ZodType>(
           .max(100)
           .optional(),
         page: CapabilityPageSchema.optional(),
-        links: z.array(CapabilitySemanticLinkSchema).max(20).optional(),
+        links: z.array(CapabilityResultLinkSchema).max(20).optional(),
         receipt: options.opaqueReceipt
           ? z.record(z.string(), z.unknown()).optional()
           : options.consumer
