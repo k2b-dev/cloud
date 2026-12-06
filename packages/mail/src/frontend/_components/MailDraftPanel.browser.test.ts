@@ -294,6 +294,17 @@ for (const width of [1440, 390])
           const send = [...foot.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Send")!;
           return {
             labels: rows.map((row) => row.querySelector(".k2-composer-field-label")!.textContent),
+            // every label in one type step: size, line, weight and ink; one label per row, drawn once
+            labelType: [
+              ...new Set(
+                rows.map((row) => {
+                  const label = row.querySelector(".k2-composer-field-label")!;
+                  const style = getComputedStyle(label);
+                  return `${style.fontSize} ${style.lineHeight} ${style.fontWeight} ${style.color} ${style.fontSynthesis} ${style.webkitTextStrokeWidth} ${style.textShadow}`;
+                }),
+              ),
+            ],
+            labelsPerRow: rows.map((row) => row.querySelectorAll(".k2-composer-field-label").length),
             left: [
               ...rows.map((row) => row.querySelector(".k2-composer-field-label")!),
               composer.querySelector('[role="textbox"][aria-label="Message body"]')!,
@@ -334,6 +345,8 @@ for (const width of [1440, 390])
         expect(framed.later.name).toBe("Send later");
         expect(framed.suggestedByLines).toBe(1);
         expect(framed.labels).toEqual(["From", "To", "Cc", "Bcc", "Subject"]);
+        expect(framed.labelType).toHaveLength(1);
+        expect(framed.labelsPerRow).toEqual([1, 1, 1, 1, 1]);
         // the five labels, the text and the attachment on the 16 px edge
         expect(framed.left).toHaveLength(7);
         for (const edge of framed.left) expect(edge).toBeCloseTo(16, 0);
