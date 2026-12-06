@@ -66,13 +66,15 @@ describe("the Spaces home on v2", () => {
       }, 60_000);
 
   // Nothing to do (the shared rule of 06.12.): the check alone in the middle of the free list, its sentence for
-  // assistive technology only, no Empty with words beside it. At 768 px the activity stands under the list (or is
-  // gone without any), so the free list is the height above it.
+  // assistive technology only, no Empty with words beside it. Where the list and the activity stack (a content width
+  // of 601 to 960 px, such as 1024 px beside the sidebar) the activity stands under the list, or is gone without any,
+  // so the free list is the height above it; at 768 px beside the sidebar the list is the page, as on the phone.
   const tablet: View = { width: 768, height: 1024, touch: true, name: "768" };
   for (const [view, state] of [
     [wide, "empty"],
+    [narrow, "empty"],
+    [narrow, "empty-quiet"],
     [tablet, "empty"],
-    [tablet, "empty-quiet"],
     [phone, "empty"],
   ] as const)
     test(`${view.name} ${state}: a view with nothing left to do shows the check alone in the middle of the free list`, async () => {
@@ -115,8 +117,8 @@ describe("the Spaces home on v2", () => {
         expect(Math.abs(found.height)).toBeLessThanOrEqual(1);
         expect(found.empties).toBe(0);
         expect(Math.abs(found.reach)).toBeLessThanOrEqual(1);
-        // 768 px is the stacked width between the phone and the side-by-side split
-        if (view === tablet)
+        // 1024 px is a stacked width between the phone and the side-by-side split
+        if (view === narrow)
           expect({ stacked: found.stacked, inRange: found.content > 600 && found.content <= 960 }).toEqual({
             stacked: true,
             inRange: true,
