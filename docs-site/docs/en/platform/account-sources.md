@@ -93,14 +93,15 @@ reports the name, or when it is still unused one full snapshot cycle later.
 
 `accountSource.status()` reports whether Core accepts your writes now, the
 `generation` of the last snapshot it applied, and `next`: the generation and
-observation time for your next snapshot, taken from Core's database clock.
-Read your directory only while you own the source, and only after this call.
-Every write still checks ownership itself and returns
-`account_source_not_owner` otherwise.
+observation time Core reserves for your next snapshot. Every call reserves a
+new pair, unique and increasing, also when the database clock steps back.
+`next` is `null` while you do not own the source. Read your directory only
+while you own the source, and only after this call. Every write still checks
+ownership itself and returns `account_source_not_owner` otherwise.
 
 ```ts
 const status = await accountSource.status();
-if (!status.ok || !status.data.owned) return; // not declared, or not yet the owner
+if (!status.ok || !status.data.next) return; // not declared, or not the owner
 const { generation, observedAt } = status.data.next; // ask before you read
 const directory = await readDirectory();
 ```

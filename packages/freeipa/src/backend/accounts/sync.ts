@@ -36,7 +36,7 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
     if (status.error.code === "account_source_not_declared") return { outcome: "skipped", reason: "not_declared" };
     throw new Error(`Core could not report the account source: ${status.error.message}`);
   }
-  if (!status.data.owned) return { outcome: "skipped", reason: "not_owner" };
+  if (!status.data.owned || !status.data.next) return { outcome: "skipped", reason: "not_owner" };
 
   const { generation, observedAt } = status.data.next;
   const { skipped, ...snapshot } = await deps.read(signal).catch((error: unknown) => {
