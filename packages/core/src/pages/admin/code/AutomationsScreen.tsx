@@ -505,8 +505,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
           />
           {/* k2b-ui gap: Hero figure (#4360). The list's count leads; a count of usual size is never cut. The open reports
               (first: they ask for action) and the owners are figures beside it; each stands whole or gives way whole where
-              the row is narrow (maintainer, 05.12.). k2b-ui gap: below 600 px the figures keep 40 % of the start, so a count
-              of five digits and more beside them is still cut on the phone. */}
+              the row is narrow (maintainer, 05.12.); below 600 px the count comes first and the figures take what it leaves. */}
           <StatusRow
             lead={codes ? (codes.total ? t().codeCount({ n: codes.total }) : t().noneYet) : t().sectionLabel({ s: "code" })}
             facts={[

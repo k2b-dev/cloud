@@ -1,0 +1,6 @@
+### A share kept for the status row's figures stood empty and cut the lead on the phone
+
+- **What happened:** At 390 px the managed Code list with 25,000 automations showed "25.000 Automatio…" in its status row with no figure beside it. The figures "12 offene Meldungen" and "640 Besitzer" had both folded out of sight, but their box still took 116 px of the row. At 320 px even "14 Automationen" was cut the same way.
+- **Root cause:** Below 600 px, the lead and the figures shared the row's start 60 : 40 by their flex weights, each up to its own width. The figures stand on one clipped line that hides what wraps. Flex layout sizes that box by the width of all figures on one line, not by the figures that stay in sight. When its first figure was wider than the 40 % share, the share stayed empty, and the lead was still held to 60 %.
+- **Error class:** A flex share for a "drop what does not fit" box (`flex-wrap` on one clipped line). The box keeps its share even when nothing in it fits, and its neighbour is cut for nothing.
+- **Guard:** `status-table.browser.test.ts` ("a phone row of 320/390 px …: the lead comes first") sets a long count, short figures, a figure longer than the row, and a lead longer than the row. It checks that a cut lead stands beside no figure and an empty box of at most 0.5 px. Six of its eight cases fail with the old 60 : 40 share.

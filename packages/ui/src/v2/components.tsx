@@ -952,9 +952,10 @@ export type StatusRowProps = {
   /**
    * Key figures after the lead. They share the room before the filters with the lead, each up to its own width:
    * beside a short lead they take all the rest (without filters, the row's room); beside a long lead they keep their
-   * width and the lead is cut with "…"; where both are long the lead keeps 40 % (60 % in a row below 600 px) and the
-   * later figures give way, whole, so the filters keep their words and no figure runs under them. On the phone too: they
-   * stay in the row's one line where they fit (the row keeps its 52 px). Put what must stay in `lead`.
+   * width and the lead is cut with "…"; where both are long the lead keeps 40 % and the later figures give way, whole,
+   * so the filters keep their words and no figure runs under them. Below 600 px (the phone, a list beside its detail)
+   * the lead comes first: it stands whole where the row holds it and the figures take what it leaves, in the row's one
+   * line, whole (the row keeps its 52 px). Put what must stay in `lead`.
    */
   facts?: readonly StatusFact[];
   /**
