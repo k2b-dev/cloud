@@ -150,6 +150,7 @@ test("a toast lands clear of the control just pressed, and one under the resting
       document.body.append(send);
     });
     const rail = page.locator("[data-k2b-toast-container]");
+    await settled(page);
     const send = (await page.locator("#send").boundingBox())!;
     await page.mouse.click(send.x + send.width / 2, send.y + send.height / 2);
     await arrived(page);
@@ -169,12 +170,12 @@ test("a toast lands clear of the control just pressed, and one under the resting
     await page.mouse.move(1300, 850);
     await page.evaluate(() => (window as unknown as ToastWindow).toast("Link copied", { duration: 0 }));
     await arrived(page);
-    const resting = (await page.locator(".k2b-toast").boundingBox())!;
-    expect(resting.y).toBeLessThan(850);
-    expect(resting.y + resting.height).toBeGreaterThan(850);
     // fixed wait: as above, the late hover WebKit reports
     await page.waitForTimeout(600);
     await settled(page);
+    const resting = (await page.locator(".k2b-toast").boundingBox())!;
+    expect(resting.y).toBeLessThan(850);
+    expect(resting.y + resting.height).toBeGreaterThan(850);
     expect(await rail.getAttribute("data-expanded")).toBe("false");
     await page.mouse.move(1302, 850);
     await page.waitForFunction(() => document.querySelector("[data-k2b-toast-container]")?.getAttribute("data-expanded") === "true");

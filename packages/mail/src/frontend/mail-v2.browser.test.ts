@@ -1323,7 +1323,8 @@ describe("Mail on the v2", () => {
       await page.getByText("Der Mailserver antwortet nicht.").first().waitFor();
       expect(await composer.locator('[contenteditable="true"]').first().textContent()).toContain("Danke, KW 49 passt uns.");
       await settled(page);
-      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/send-failed-toast-light-1440.png` });
+      if (process.env.MAIL_V2_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/send-failed-toast-light-1440.png` });
       // The failure's toast lands 8 px above Send, never on it, so Send stays in reach for the next try; and the stack
       // stays folded, since no pointer came to it.
       const sendBox = (await send.boundingBox())!;
