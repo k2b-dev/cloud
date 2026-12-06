@@ -158,6 +158,16 @@ suite("mail access to assigned conversations", () => {
       expect(await lookupManagedMailboxOwners(ids[0]!, owner.context)).toEqual([]);
       expect((await lookupManagedMailboxOwners(ids[1]!, owner.context)).map((row) => row.short_id)).toEqual([ids[1]!]);
       expect(await lookupManagedMailboxOwners("Batch mailbox", outsider.context)).toEqual([]);
+      await sql`UPDATE mail.mailboxes SET name=${ids[1]!} WHERE short_id=${ids[2]!}`;
+      expect((await lookupManagedMailboxOwners(ids[1]!, owner.context)).map((row) => row.short_id)).toEqual([ids[1]!]);
+      const [exact] = await sql<{ id: string }[]>`SELECT id FROM mail.mailboxes WHERE short_id=${ids[1]!}`;
+      await sql`UPDATE mail.mailboxes SET name=${exact!.id} WHERE short_id=${ids[2]!}`;
+      for (const reference of [exact!.id, exact!.id.toUpperCase()])
+        expect((await lookupManagedMailboxOwners(reference, owner.context)).map((row) => row.short_id)).toEqual([ids[1]!]);
+      const missing = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      await sql`UPDATE mail.mailboxes SET name=${missing} WHERE short_id=${ids[2]!}`;
+      expect((await lookupManagedMailboxOwners(missing.toUpperCase(), owner.context)).map((row) => row.short_id)).toEqual([ids[2]!]);
+      await sql`UPDATE mail.mailboxes SET name='Batch mailbox' WHERE short_id=${ids[2]!}`;
       await sql`UPDATE mail.mailboxes SET deleted_at=now() WHERE short_id=${ids[1]!}`;
       expect(await managedMailboxOwners([ids[1]!, "missing"], owner.context)).toEqual([]);
       expect(await lookupManagedMailboxOwners(ids[1]!, owner.context)).toEqual([]);

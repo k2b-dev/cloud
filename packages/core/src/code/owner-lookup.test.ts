@@ -63,7 +63,6 @@ test("an arbitrary application's declared lookup receives the exact original aut
 test.each([
   [[item, { ref: { ...ref, id: "item_02" }, title: "Workshop" }], false],
   [[item], true],
-  [[], true],
 ] as const)("ambiguity and incomplete answers never establish uniqueness (%j, %j)", async (items, hasMore) => {
   setup([...items], hasMore);
   await expect(resolveCodeOwner(input, context)).rejects.toMatchObject({
@@ -71,6 +70,11 @@ test.each([
     message: expect.stringContaining("ambiguous"),
   });
   if (items.length) await expect(resolveCodeOwner(input, context)).rejects.toThrow("item_01");
+});
+
+test("an incomplete answer without candidates reports provider unavailability", async () => {
+  setup([], true);
+  await expect(resolveCodeOwner(input, context)).rejects.toBeInstanceOf(CodeOwnerUnavailableError);
 });
 
 test("no managed match returns not found without a candidate identity", async () => {

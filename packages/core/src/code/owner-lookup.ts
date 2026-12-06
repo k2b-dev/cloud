@@ -30,6 +30,7 @@ export async function resolveCodeOwner(input: CodeAuthoringInput<"ownerResolve">
     throw new CodeOwnerUnavailableError(`Code owner lookup unavailable: ${result.error.code}`);
   }
   const { items, hasMore } = result.data.data;
+  if (hasMore && !items.length) throw new CodeOwnerUnavailableError("Incomplete Code owner lookup without candidates");
   const seen = new Set<string>();
   for (const item of items) {
     const key = JSON.stringify(item.ref);

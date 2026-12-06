@@ -19,7 +19,9 @@ cld code check ./code/example/box_1234
 
 `init <app>/<owner>` resolves a resource through the application's declared
 Code owner lookup. Grids and Mail accept an exact ID or case-insensitive exact
-name; quote references containing spaces. Only currently managed resources
+name; an authorized ID match wins over a name. Both apps accept UUIDs in either
+letter case; Mail also accepts its short IDs. Quote references containing spaces.
+Only currently managed resources
 participate. Missing or ambiguous references fail, with authorized candidates
 listed for ambiguity; select one using `--owner-type` and `--owner-id`.
 Do not combine a reference with owner flags. Apps without lookup support use

@@ -20,6 +20,7 @@ import {
 import { accounts, audit, type ServiceAccountKind } from "@k2b/cloud/services";
 import { resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result, tryCatch, unwrap } from "@k2b/stdlib";
+import { z } from "zod";
 import { MAIL_APP_ID, MAILBOX_RESOURCE_TYPE } from "../app-identity";
 import { auditActorFromRequest, capByCredentialScopes, isResourceBoundToMailbox, type MailRequestContext, userBackedActor } from "./auth";
 
@@ -326,11 +327,16 @@ export const lookupManagedMailboxOwners = async (reference: string, context: Mai
   const account = context.actor.kind === "service_account" ? context.actor.serviceAccount : null;
   const boundId = account?.kind === "resource_bound" ? account.resourceId : null;
   if (boundId && !isResourceBoundToMailbox(context, boundId)) return [];
-  return sql<{ id: string; short_id: string; name: string }[]>`SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
-    WHERE (m.short_id=${reference} OR lower(m.name)=lower(${reference})) AND m.deleted_at IS NULL
+  const managed = sql`m.deleted_at IS NULL
       AND (${boundId}::text IS NULL OR m.id::text=${boundId}) AND EXISTS (
         SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id=ma.access_id
-        WHERE ma.mailbox_id=m.id AND a.permission='admin' AND ${mailboxAccessPrincipalCondition(context.accessSubject)})
+        WHERE ma.mailbox_id=m.id AND a.permission='admin' AND ${mailboxAccessPrincipalCondition(context.accessSubject)})`;
+  const id = z.uuid().safeParse(reference).success ? sql`m.id=${reference}::uuid` : sql`m.short_id=${reference}`;
+  const exact = await sql<{ id: string; short_id: string; name: string }[]>`SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
+    WHERE ${id} AND ${managed}`;
+  if (exact.length) return exact;
+  return sql<{ id: string; short_id: string; name: string }[]>`SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
+    WHERE lower(m.name)=lower(${reference}) AND ${managed}
     ORDER BY m.short_id LIMIT ${CODE_LIST_MAX_ITEMS + 1}`;
 };
 

@@ -27,7 +27,9 @@ cld code check ./code/example/box_1234
 
 Use `cld code init <app>/<owner>` when the application supports short owner
 references. Grids accepts a base ID or its exact name; Mail accepts a mailbox's
-short ID or exact name. Both compare names without regard to case. Quote the
+short ID, UUID or exact name. An authorized exact ID match takes precedence
+over a matching name. UUIDs accept either letter case; both apps compare names
+without regard to case. Quote the
 whole reference when it contains spaces. These are resource owners;
 `--app <id>` still selects an application owner.
 

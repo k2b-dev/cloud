@@ -124,7 +124,9 @@ The binding names an app-wide `code: false` Query with those exact schemas,
 no target or additional references. Input is `{ reference: string }`, a trimmed
 nonempty value of at most 500 characters. The application defines its exact
 ID, name or existing slug matching; it must not choose a likely fuzzy match.
-Grids and Mail accept public IDs or case-insensitive exact names.
+Grids and Mail prefer an authorized exact ID match before trying a
+case-insensitive exact name. Both accept UUIDs in either letter case; Mail also
+accepts its public short IDs and returns those in owner references.
 
 Return `{ items: [{ ref: { type, id }, title }], hasMore: boolean }`. Include
 only live owners the caller currently manages, using the request's `actor`
@@ -136,7 +138,8 @@ belong to this application's declared `code.owners`.
 
 Core resolves through this manifest binding with the original request
 authority. It accepts exactly one candidate only when `hasMore` is false;
-duplicate, foreign or undeclared references fail closed. Ambiguity lists
+duplicate, foreign or undeclared references fail closed. An incomplete answer
+without candidates is a provider failure. Ambiguity lists
 authorized titles, types and IDs so the caller can use the explicit flags.
 Lookup itself creates nothing. The existing creation service still checks
 live owner administration and the one-Code-per-resource rule.

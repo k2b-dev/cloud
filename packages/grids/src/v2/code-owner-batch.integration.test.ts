@@ -98,6 +98,19 @@ suiteFor("database")("Grids Code owner management batch", () => {
     await sql`INSERT INTO grids.v2_base_access(base_id,access_id) VALUES(${extra}::uuid,${grant!.id}::uuid)`;
     expect(await lookupManagedV2Bases("Batch base", caller)).toHaveLength(51);
   });
+  test.each([false, true])("an exact base UUID wins over a name match (uppercase: %j), with name fallback", async (uppercase) => {
+    const first = ids[4]!;
+    const second = ids[5]!;
+    const missing = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    try {
+      await sql`UPDATE grids.v2_bases SET name=${first} WHERE id=${second}::uuid`;
+      expect((await lookupManagedV2Bases(uppercase ? first.toUpperCase() : first, caller)).map((row) => row.id)).toEqual([first]);
+      await sql`UPDATE grids.v2_bases SET name=${missing} WHERE id=${second}::uuid`;
+      expect((await lookupManagedV2Bases(uppercase ? missing.toUpperCase() : missing, caller)).map((row) => row.id)).toEqual([second]);
+    } finally {
+      await sql`UPDATE grids.v2_bases SET name='Batch base' WHERE id=${second}::uuid`;
+    }
+  });
   test("fifty owners cost one grouped statement and repeat the canonical admin decision after changes", async () => {
     const meter = await meterSql();
     try {
