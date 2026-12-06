@@ -4,12 +4,19 @@ import { withTableLock } from "@k2b/cloud/services/migration-ddl";
 /**
  * Expand only: storage for account sources that write through the platform contract.
  *
- * - Ownership fence: `auth.sources.app_owned` stays false until the switch release. Every write of a source's
- *   accounts, groups, memberships and compatibility rows locks that source's `auth.sources` row FOR SHARE inside its
- *   own transaction. While the source is app-owned, only a transaction that names it in `cloud.account_source`
- *   may write; every other writer, also an older release, fails. Setting `app_owned` waits for running writers.
- * - Handles stay two namespaces (accounts `uid`, groups `name`); reservations and names a source knows bind both.
- *   Every handle write, reservation and known-name change serializes on one advisory lock, `core.auth.handles`.
+ * - Ownership fence: `auth.sources.app_owned` stays false until the switch release. Every write of what a source
+ *   owns (its accounts' directory fields, its groups, their memberships and managers, the flat compatibility rows)
+ *   locks that source's `auth.sources` row FOR SHARE inside its own transaction. While the source is app-owned, only
+ *   a transaction that names it in `cloud.account_source` may write; every other writer, also an older release, fails.
+ *   Setting `app_owned` waits for running writers. Core's administrator decisions (`is_admin`, `admin_claim`
+ *   and the `cloud:admin` projection) are not source data and stay writable.
+ *   `cloud.account_source` and `cloud.account_source_fenced` are cooperative writer markers inside the operator's
+ *   trusted database boundary, which every Cloud process shares; they are no authenticated identity.
+ * - Handles stay two namespaces (accounts `uid`, groups `name`); existing groups of another source, reservations
+ *   and names a source knows bind them. Every handle write, reservation and known-name change takes one advisory
+ *   lock, `core.auth.handles`.
+ * - Lock order for every writer: the source row, then accounts and groups (also rows a foreign key check locks),
+ *   then the handle lock. A trigger takes the handle lock only after the row it writes is locked.
  */
 export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<void> => {
   // Reads pg_class with the statement's snapshot: to_regclass would use the session's name cache, which an advisory
@@ -73,11 +80,17 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
           -- Only the fields a source owns; other updates of the row are no source write.
           IF NOT EXISTS (SELECT 1 FROM unnest(CASE TG_TABLE_NAME
               WHEN 'users' THEN ARRAY['uid', 'mail', 'given_name', 'sn', 'display_name', 'profile', 'status', 'external_id',
-                'source', 'account_expires', 'admin_claim']
+                'source', 'account_expires']
               ELSE ARRAY['cn', 'name', 'label', 'description', 'external_id', 'source'] END) AS field
             WHERE v_new -> field IS DISTINCT FROM v_old -> field) THEN
             RETURN NEW;
           END IF;
+        END IF;
+        -- Core's administrator projection, not a directory membership.
+        IF TG_TABLE_NAME = 'ipa_user_effective_groups'
+          AND 'cloud:admin' IN (coalesce(v_new ->> 'group_name', ''), coalesce(v_old ->> 'group_name', '')) THEN
+          IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+          RETURN NEW;
         END IF;
         IF TG_TABLE_NAME IN ('users', 'groups') THEN
           v_sources := ARRAY[v_new ->> 'source', v_old ->> 'source'];
@@ -103,7 +116,7 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
         RETURN NEW;
       END $$;
       CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE OF uid, mail, given_name, sn, display_name,
-        profile, status, external_id, source, provider, account_expires, admin_claim ON auth.users
+        profile, status, external_id, source, provider, account_expires ON auth.users
         FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence();
       CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE OF cn, name, label, description, external_id,
         source, provider ON auth.groups
@@ -119,7 +132,8 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
       CREATE TRIGGER account_source_fence BEFORE INSERT OR DELETE OR UPDATE ON auth.ipa_user_effective_groups
         FOR EACH ROW EXECUTE FUNCTION auth.account_source_fence('user_id', 'users');
 
-      -- Group handles are names: Core stores its own groups' cn as local:<name>.
+      -- Group handles are names: Core stores its own groups' cn as local:<name>. A group of another source holds its
+      -- name against Core's own groups and app-owned sources; Core's built-in directory sync keeps its earlier rules.
       CREATE FUNCTION auth.account_source_handles() RETURNS trigger LANGUAGE plpgsql AS $$
       DECLARE v_handle text; v_kind text;
       BEGIN
@@ -139,7 +153,10 @@ export const migrateAccountSourceWrites = async (db: typeof sql = sql): Promise<
         IF EXISTS (SELECT 1 FROM auth.handle_reservations r WHERE r.kind = v_kind AND r.handle = v_handle
             AND (r.source IS DISTINCT FROM NEW.source
               OR (r.account_id IS NOT NULL AND r.account_id IS DISTINCT FROM NEW.id)))
-          OR EXISTS (SELECT 1 FROM auth.source_names n WHERE n.name = v_handle AND n.source IS DISTINCT FROM NEW.source) THEN
+          OR EXISTS (SELECT 1 FROM auth.source_names n WHERE n.name = v_handle AND n.source IS DISTINCT FROM NEW.source)
+          OR (v_kind = 'group'
+            AND EXISTS (SELECT 1 FROM auth.groups g WHERE g.name = v_handle AND g.source IS DISTINCT FROM NEW.source)
+            AND (NEW.source = 'core' OR EXISTS (SELECT 1 FROM auth.sources s WHERE s.id = NEW.source AND s.app_owned))) THEN
           RAISE EXCEPTION 'The handle is reserved by an account source' USING ERRCODE = '23505', CONSTRAINT = 'source_handle_reserved';
         END IF;
         RETURN NEW;

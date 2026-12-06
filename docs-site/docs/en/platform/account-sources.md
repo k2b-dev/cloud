@@ -44,7 +44,9 @@ written for every source; a further source needs a Core release that adds it.
 Ownership is enforced in the database. While an application owns the
 source, a write of its accounts, groups, or memberships by any other writer
 fails, also by an older Core release. Handing the source over waits until
-writes that already started have committed.
+writes that already started have committed. Administrator decisions stay
+with Core: while the source may not set administrators, Core's
+administrators still grant and withdraw them for your accounts.
 
 Each call returns a `Result`. Errors carry a fixed `code`; Core never says in
 a public response whether an account exists.
@@ -75,7 +77,9 @@ A handle is taken when an account or group of that kind uses it, another
 source or account reserved it, or another source reports it as a known
 name. Core itself obeys the same rule: it cannot create a Core account or
 group with a name your source knows or reserved. A group's handle is its
-name; Core's own groups keep the same name rule. Every handle write,
+name: a group of another source holds it, so a Core group `staff` makes
+your directory group `staff` a `handle_taken` conflict, and the other way
+round. Every handle write,
 reservation, and known-name change takes one lock, so two writers can never
 both take the same name.
 

@@ -308,7 +308,8 @@ accounts through the [account-source contract](/en/docs/platform/account-sources
 Until a later release hands the source to that application, Core's FreeIPA
 sync described here stays the only writer, and nothing changes for
 operators. Core then also refuses new Core accounts and groups whose name
-FreeIPA reports as known.
+FreeIPA reports as known. Already now, a new Core group cannot take the name
+of a FreeIPA group; existing groups with the same name stay as they are.
 
 The database enforces the handover. Once the application owns the source,
 every other write of FreeIPA accounts, groups, and memberships fails, also
