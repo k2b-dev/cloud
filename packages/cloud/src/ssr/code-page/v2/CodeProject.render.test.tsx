@@ -269,6 +269,21 @@ describe("the app's words before the owner has Code (mockup v4 emptyPage)", () =
     expect(shell.exitCode).toBe(0);
     expect(shell.stdout.toString().split("\n").slice(0, -1)).toEqual(["--title", title, "--owner-type", ref.type, "--owner-id", ref.id]);
   });
+
+  test("an app's short reference is displayed and passed as one literal shell argument", () => {
+    const ref = { type: "demo.item", id: "item_1" };
+    expect(codeInitCommand("Example", ref, "grids/werkstatt")).toBe("cld code init grids/werkstatt");
+    for (const reference of ["grids/werkstatt", "mail/Customer service", "demo/O'Brien $(printf injected) `printf unsafe` & Co"]) {
+      const line = codeInitCommand("Example", ref, reference);
+      const shell = Bun.spawnSync(["sh", "-c", line.replace(/^cld code init/, "printf '%s\\n'")]);
+      expect(shell.exitCode).toBe(0);
+      expect(shell.stdout.toString().split("\n").slice(0, -1)).toEqual([reference]);
+    }
+    const markup = html({ data: codePageFixture("empty"), empty: { ...empty, ownerReference: "mail/customer-service" } });
+    expect(words(markup)).toContain("cld code init mail/customer-service");
+    expect(markup).toContain('<span class="cp-cli-word">mail/customer-service</span>');
+    expect(markup).not.toContain("--owner-type");
+  });
 });
 
 describe("a resource's Code the person may not see (mockup v4 noAccessPage)", () => {

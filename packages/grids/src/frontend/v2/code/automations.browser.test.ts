@@ -174,9 +174,14 @@ describe("Grids v2 › Automationen", () => {
         await tab.waitForFunction(() => (window as unknown as { asked: string[] }).asked.length === 1);
         expect(await tab.evaluate(() => (window as unknown as { asked: string[] }).asked)).toEqual(["assistant"]);
         // the sentence shows the whole command, wrapped inside the pane; the copy button copies exactly that line
-        const line = `cld code init --title 'Code von Werkstatt' --owner-type 'grids.v2_base' --owner-id '${WERKSTATT_BASE.id}'`;
+        const line = "cld code init grids/werkstatt";
         const shown = tab.locator(".cp-new-cli .cp-mono");
         expect(await shown.innerText()).toBe(line);
+        expect(await shown.evaluate((el) => getComputedStyle(el).overflowWrap)).toBe("normal");
+        expect(await shown.evaluate((el) => getComputedStyle(el).wordBreak)).toBe("normal");
+        const ownerWord = shown.locator(".cp-cli-word").last();
+        expect(await ownerWord.innerText()).toBe("grids/werkstatt");
+        expect(await ownerWord.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("nowrap");
         const within = (el: Element) => el.getBoundingClientRect().right <= (el.closest(".cp-new")?.getBoundingClientRect().right ?? 0);
         expect(await shown.evaluate(within)).toBe(true);
         await tab.getByRole("button", { name: "Ganzen Befehl kopieren" }).click();

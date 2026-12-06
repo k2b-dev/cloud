@@ -70,9 +70,21 @@ describe("Grids v2 › Automationen on the server", () => {
     expect(html).toContain("Noch kein Code für Werkstatt.");
     expect(html).toContain("Mit Code bekommt die Base eigene Seiten");
     expect(html.match(/<li><button type="button"/g)?.length).toBe(3);
-    // the whole command stands in the sentence (quotes may be escaped in markup)
-    const command = html.match(/cld code init --title .*? --owner-id (?:'|&#39;)([^'&]+)(?:'|&#39;)/);
-    expect(command?.[1]).toBe(WERKSTATT_BASE.id);
+    expect(html.replace(/<[^>]*>/g, "")).toContain("cld code init grids/werkstatt");
+    expect(html).not.toContain("--owner-type");
+  });
+
+  test("the short reference retains Unicode names and quotes names with spaces", () => {
+    const html = render(() =>
+      createComponent(Automations, {
+        base: { ...WERKSTATT_BASE, name: "İstanbul Centre" },
+        bases: SWITCHER,
+        code: werkstattCode({ empty: true }),
+        nav: werkstattBaseCode(false, false),
+      }),
+    );
+    const words = html.replace(/<[^>]*>/g, "");
+    expect(words).toMatch(/cld code init (?:'|&#39;)grids\/İstanbul centre(?:'|&#39;)/);
   });
 
   test("a run refused at the base: the head says access is missing, Rights offers Zugriff geben for the base", () => {
