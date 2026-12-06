@@ -12,10 +12,10 @@ declare global {
   }
 }
 
-const head = <Bar start={<Text type="lead">Klärfälle</Text>} />;
+const head = () => <Bar start={<Text type="lead">Klärfälle</Text>} />;
 
 const detail = () => (
-  <Workspace detail head={head}>
+  <Workspace detail head={head()}>
     <Pane.Split>
       <Pane label="Offene Fälle" status={<StatusRow lead="2 offen" />}>
         <List label="Offene Fälle">
@@ -28,7 +28,7 @@ const detail = () => (
 );
 
 const done = () => (
-  <Workspace head={head}>
+  <Workspace head={head()}>
     <Pane label="Offene Fälle" status={<StatusRow lead="0 offen" />}>
       <Done />
     </Pane>

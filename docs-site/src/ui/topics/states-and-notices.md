@@ -159,7 +159,6 @@ A placeholder for content that is no list, such as `Facts` or `Cells`: `Loading`
 - Put `Failed` beside rows or fields that stay on screen; a `Notice` with a retry says it there.
 - Show a toast for a problem that stays at a place.
 - Use one sentence for "nothing yet" and "nothing behind this filter".
-- Give an empty detail column words or a sign of its own, or add words to `Done`.
 
 ## Next
 

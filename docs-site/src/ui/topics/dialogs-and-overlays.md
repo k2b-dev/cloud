@@ -105,7 +105,6 @@ A dialog with steps (a wizard) is not there either; write `// k2b-ui gap: dialog
 ### Don't
 
 - Open a dialog from a dialog; put the next step in the same one.
-- Add padding, margins or a larger font to a dialog's content; the dialog sets its room and sizes.
 - Use a toast for a problem at a place; that is a `Notice` or `Failed` there.
 - Confirm a dialog with `Workspace primary` or with a button on the page behind it.
 - Return a Promise from a menu entry that opens `Dialog.confirm`; the menu would stay open and busy while it asks.
