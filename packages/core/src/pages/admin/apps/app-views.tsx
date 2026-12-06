@@ -1,5 +1,5 @@
 import { navigateTo } from "@k2b/ssr/nav";
-import { Bar, Button, Chip, Dialog, Facts, Notice, Row, Section, Table, Tabs, Text, useToast } from "@k2b/ui/v2";
+import { Bar, Button, Chip, Dialog, Facts, Notice, Row, Section, SegmentedControl, Table, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { adminToasts } from "../_area/toasts";
@@ -22,6 +22,7 @@ import { removeAppListing } from "./remove-app";
 import type { AppPageData, DetailData } from "./view-data";
 
 type Ctx = { t: AppsPageMessages; f: AppsFormat; locale: string; list: AppsListState };
+type RouteTable = Extract<DetailData, { view: "routes" }>["tables"][number];
 
 export const STATUS: Record<AppStatusKind, "ok" | "warn" | "bad" | undefined> = { ok: "ok", warn: "warn", error: "bad", idle: undefined };
 export const statusLabel = (t: AppsPageMessages, status: AppStatusKind) =>
@@ -375,15 +376,57 @@ export function RoutesView(props: Ctx & { detail: Extract<DetailData, { view: "r
   const f = props.f;
   const entry = props.app.entry;
   const misrouted = () => (props.detail.tables[0]?.rows ?? []).filter((row) => row.router === "missing");
+  // a figure of a route, or "–" where no provider counted it or the router does not send it here
+  const figure = (table: RouteTable, row: RouteTable["rows"][number], value: number | null) =>
+    table.provider === null || row.router === "missing" || value === null ? "–" : f.number(value);
+  const RoutesTable = (table: RouteTable) => (
+    <Table
+      label={t.routes}
+      rows={table.rows}
+      rowKey={(row) => row.prefix}
+      columns={[
+        { title: t.route, width: { min: 140, default: 180 }, cell: (row) => row.prefix },
+        { title: t.requests, align: "end", width: { min: 80, default: 100 }, cell: (row) => figure(table, row, row.requests) },
+        { title: t.errors, align: "end", width: { min: 70, default: 90 }, cell: (row) => figure(table, row, row.errors) },
+        {
+          title: t.router,
+          drop: true,
+          cell: (row) =>
+            row.router === "missing" ? (
+              <Chip status="bad">{t.routerMissing}</Chip>
+            ) : row.router === "unknown" ? (
+              t.routerUnknown
+            ) : (
+              <StateWord>{t.routerActive}</StateWord>
+            ),
+        },
+      ]}
+      // the phone has no column heads: each figure carries the head's word, so "4.847 · 114" never stands unnamed
+      phone={(row) => ({
+        lines: [
+          row.prefix,
+          row.router === "missing"
+            ? t.routerMissing
+            : `${t.requests} ${figure(table, row, row.requests)} · ${t.errors} ${figure(table, row, row.errors)}`,
+        ],
+      })}
+    />
+  );
   return (
     <>
-      <Tabs
-        label={t.window}
-        items={WINDOWS.map((window) => ({
-          label: t.windowLabel({ window }),
-          href: appsHref({ app: entry.id, view: "routes", window, list: props.list }),
-          current: window === props.detail.window,
-        }))}
+      {/* the window is a value of the figures, not a view: a segmented choice whose values are addresses */}
+      <Bar
+        start={
+          <SegmentedControl
+            label={t.window}
+            value={props.detail.window}
+            options={WINDOWS.map((window) => ({
+              value: window,
+              label: t.windowLabel({ window }),
+              href: appsHref({ app: entry.id, view: "routes", window, list: props.list }),
+            }))}
+          />
+        }
       />
       <For each={props.detail.failures}>
         {(provider) => (
@@ -416,51 +459,17 @@ export function RoutesView(props: Ctx & { detail: Extract<DetailData, { view: "r
           </Notice>
         )}
       </For>
-      <For each={props.detail.tables}>
-        {(table) => (
-          <Section icon="route" title={t.numbersFrom({ providers: table.provider ?? "–" })}>
-            <Table
-              label={t.routes}
-              rows={table.rows}
-              rowKey={(row) => row.prefix}
-              columns={[
-                { title: t.route, width: { min: 140, default: 180 }, cell: (row) => row.prefix },
-                {
-                  title: t.requests,
-                  align: "end",
-                  width: { min: 80, default: 100 },
-                  cell: (row) =>
-                    table.provider === null || row.router === "missing" || row.requests === null ? "–" : f.number(row.requests),
-                },
-                {
-                  title: t.errors,
-                  align: "end",
-                  width: { min: 70, default: 90 },
-                  cell: (row) => (table.provider === null || row.router === "missing" || row.errors === null ? "–" : f.number(row.errors)),
-                },
-                {
-                  title: t.router,
-                  drop: true,
-                  cell: (row) =>
-                    row.router === "missing" ? (
-                      <Chip status="bad">{t.routerMissing}</Chip>
-                    ) : row.router === "unknown" ? (
-                      t.routerUnknown
-                    ) : (
-                      <StateWord>{t.routerActive}</StateWord>
-                    ),
-                },
-              ]}
-              phone={(row) => ({
-                lines: [
-                  row.prefix,
-                  row.requests === null ? "–" : `${f.number(row.requests)} · ${row.errors === null ? "–" : f.number(row.errors)}`,
-                ],
-              })}
-            />
-          </Section>
-        )}
-      </For>
+      {/* one provider: the table under the window, its column heads say what each figure is; several: each under its
+          provider's name */}
+      <Show when={props.detail.tables.length > 1} fallback={<For each={props.detail.tables}>{(table) => <RoutesTable {...table} />}</For>}>
+        <For each={props.detail.tables}>
+          {(table) => (
+            <Section icon="route" title={table.provider ?? t.routes}>
+              <RoutesTable {...table} />
+            </Section>
+          )}
+        </For>
+      </Show>
       <FootLinks
         links={[
           ...(props.detail.telemetryHref ? [{ label: t.openTelemetry, href: props.detail.telemetryHref }] : []),

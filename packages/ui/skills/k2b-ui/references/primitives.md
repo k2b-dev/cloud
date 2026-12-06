@@ -330,7 +330,8 @@ it draws the column), so the column never jumps when it appears.
 ### Bar
 
 A bar of fixed height with one line below: `start`, `end`. A bar that ends
-a pane's content, such as a short form's buttons, draws none. Height comes
+a pane's content, such as a short form's buttons, draws none, as the last
+section; before a pane's `foot` both keep theirs where the foot shows. Height comes
 from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
 controls take their size from it too: 28 px inside a pane (also a bar in
 markup ported from a mockup, such as a head's edge row with "‹ ›"), with
@@ -1224,7 +1225,9 @@ screens. Compact buttons keep 28 px.
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
   keeps its height), one control as child. Place fields directly in a
-  `Band`, or in a titled `Section` for a detail form. `Field.Row`
+  `Band`, or in a titled `Section` for a detail form; a short form directly
+  in a pane's column keeps 12 px before each field as well, so a hint never
+  sits on the next label. `Field.Row`
   aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). `Field.Beside`
   holds the fields of a short form, such as a dialog's: their labels stand
   in one column of 132 px beside the controls, which start on one edge,
