@@ -14,11 +14,71 @@ export type StorageBucketState = "ok" | "failed" | "untested" | "removed";
 export const storageBucketState = (bucket: AdminStorageBucket): StorageBucketState => (bucket.removedAt ? "removed" : bucket.check.state);
 
 export const storageStepLabel = (t: StorageAreaMessages, step: StorageBucketCheckStep | null): string =>
-  step === "write" ? t.writeStep : step === "read" ? t.readStep : step === "delete" ? t.deleteStep : t.configStep;
+  step === "connect"
+    ? t.connectStep
+    : step === "list"
+      ? t.listStep
+      : step === "write"
+        ? t.writeStep
+        : step === "read"
+          ? t.readStep
+          : step === "delete"
+            ? t.deleteStep
+            : t.configStep;
+
+export const storageFailureAdvice = (t: StorageAreaMessages, step: StorageBucketCheckStep | null): string =>
+  step === "connect"
+    ? t.connectAdvice
+    : step === "list"
+      ? t.listAdvice
+      : step === "write"
+        ? t.writeAdvice
+        : step === "read"
+          ? t.readAdvice
+          : step === "delete"
+            ? t.deleteAdvice
+            : t.configAdvice;
+
+/** Localize the fixed server diagnostic; never introduce untrusted provider text into the band. */
+export const storageFailureCause = (t: StorageAreaMessages, code: string | null): string =>
+  code === "403"
+    ? t.causeDenied
+    : code === "404"
+      ? t.causeMissing
+      : code === "connection_refused" || code === "host_not_found" || code === "timeout"
+        ? t.causeConnection
+        : code === "storage_not_configured" || code === "storage_unreadable"
+          ? t.causeConfig
+          : t.causeRequest;
+
+/** More than one application may share a package. Keep every name in runtime order. */
+export const storagePackageNames = (apps: readonly { id: string; package?: string; name: string }[]): Record<string, string> => {
+  const names = new Map<string, Set<string>>();
+  for (const app of apps) {
+    const key = app.package ?? app.id;
+    const group = names.get(key) ?? new Set<string>();
+    group.add(app.name);
+    names.set(key, group);
+  }
+  return Object.fromEntries([...names].map(([key, group]) => [key, [...group].join(", ")]));
+};
+
+export const storagePackageLabel = (names: Record<string, string>, name: string): string =>
+  Object.hasOwn(names, name) ? names[name]! : name;
 
 /** A failed test at its row, by the step it stopped at: "Schreiben fehlgeschlagen". */
 export const storageFailedLabel = (t: StorageAreaMessages, step: StorageBucketCheckStep | null): string =>
-  step === "write" ? t.failedWrite : step === "read" ? t.failedRead : step === "delete" ? t.failedDelete : t.failedConfig;
+  step === "connect"
+    ? t.failedConnect
+    : step === "list"
+      ? t.failedList
+      : step === "write"
+        ? t.failedWrite
+        : step === "read"
+          ? t.failedRead
+          : step === "delete"
+            ? t.failedDelete
+            : t.failedConfig;
 
 /** The administrator's name for a bucket; the default bucket is named in the reader's language. */
 export const storageBucketName = (t: StorageAreaMessages, bucket: Pick<AdminStorageBucket, "isDefault" | "name">): string =>

@@ -62,7 +62,7 @@ const bucket = (patch: Partial<AdminStorageBucket> & Pick<AdminStorageBucket, "i
   region: null,
   hasCredentials: true,
   removedAt: null,
-  check: { state: "ok", step: null, checkedAt: tested },
+  check: { state: "ok", step: null, checkedAt: tested, code: null, message: null },
   revision: 3,
   updatedAt: "2026-11-09T15:00:00.000Z",
   updatedBy: lea,
@@ -78,7 +78,7 @@ const defaultBucket = (): AdminStorageBucket =>
     region: "garage",
     bucket: "cloud-objekte",
     revision: null,
-    check: { state: "ok", step: null, checkedAt: "2026-11-10T08:40:00.000Z" },
+    check: { state: "ok", step: null, checkedAt: "2026-11-10T08:40:00.000Z", code: null, message: null },
   });
 
 const furtherBuckets = (): AdminStorageBucket[] => [
@@ -95,7 +95,7 @@ const furtherBuckets = (): AdminStorageBucket[] => [
     access: "inherit",
     hasCredentials: false,
     bucket: "cloud-medien",
-    check: { state: "untested", step: null, checkedAt: null },
+    check: { state: "untested", step: null, checkedAt: null, code: null, message: null },
   }),
   bucket({
     id: StorageBucketIdSchema.parse(STORAGE_FIXTURE_IDS.customer),
@@ -103,7 +103,7 @@ const furtherBuckets = (): AdminStorageBucket[] => [
     endpoint: "https://s3.hofmann-gmbh.example",
     region: "eu-central-1",
     bucket: "cloud-ablage",
-    check: { state: "failed", step: "write", checkedAt: tested },
+    check: { state: "failed", step: "write", checkedAt: tested, code: "403", message: "The object store denied access." },
   }),
   bucket({
     id: StorageBucketIdSchema.parse(STORAGE_FIXTURE_IDS.backup),
@@ -259,8 +259,8 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
     ...current,
     check:
       control.failingTests.has(current.id) || control.failingTests.has(current.name)
-        ? { state: "failed", step: "write", checkedAt: "2026-11-10T12:00:00.000Z" }
-        : { state: "ok", step: null, checkedAt: "2026-11-10T12:00:00.000Z" },
+        ? { state: "failed", step: "write", checkedAt: "2026-11-10T12:00:00.000Z", code: null, message: null }
+        : { state: "ok", step: null, checkedAt: "2026-11-10T12:00:00.000Z", code: null, message: null },
   });
   const replace = (next: AdminStorageBucket) => {
     items = (items ?? []).map((item) => (item.id === next.id ? next : item));

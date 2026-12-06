@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
-import { storageEndpointHost } from "./presentation";
+import { storageEndpointHost, storagePackageLabel, storagePackageNames } from "./presentation";
+
+test("usage names shared storage packages, default app IDs and unknown package fallbacks", () => {
+  const names = storagePackageNames([
+    { id: "orders", package: "shop", name: "Orders" },
+    { id: "catalog", package: "shop", name: "Catalog" },
+    { id: "notes", name: "Notes" },
+  ]);
+  expect(names).toEqual({ shop: "Orders, Catalog", notes: "Notes" });
+  expect(storagePackageLabel(names, "shop")).toBe("Orders, Catalog");
+  expect(storagePackageLabel(names, "archive")).toBe("archive");
+  expect(storagePackageLabel(names, "constructor")).toBe("constructor");
+});
 
 test("the list line shows the endpoint's host, parsed rather than matched", () => {
   expect(storageEndpointHost("https://fsn1.objekt-anbieter.example")).toBe("fsn1.objekt-anbieter.example");

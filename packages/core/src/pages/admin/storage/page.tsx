@@ -7,6 +7,7 @@ import { ssr } from "../../../config";
 import { settingsDocumentationHref } from "../settings/documentation";
 import { buildEntries } from "../settings/entries";
 import { storageAreaMessages } from "./messages";
+import { storagePackageNames } from "./presentation";
 import type { StorageSelection } from "./StorageScreen";
 import StorageScreen from "./StorageScreen.island";
 
@@ -39,7 +40,7 @@ export default ssr<AuthContext>(async (c) => {
         items={items}
         selection={selection}
         defaultEntries={defaultEntries}
-        appNames={Object.fromEntries(getLocalizedRuntimeContext(c).apps.map((app) => [app.id, app.name]))}
+        appNames={storagePackageNames(getLocalizedRuntimeContext(c).apps)}
         documentationHref={settingsDocumentationHref(documentationBase, "storage")}
         timeZone={getTimeZone(c)}
         now={new Date().toISOString()}

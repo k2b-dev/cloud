@@ -21,5 +21,10 @@ export const migrateStorageBuckets = async (db: SQL = sql): Promise<void> => {
       signature TEXT NOT NULL, ok BOOLEAN NOT NULL, step TEXT CHECK (step IN ('config','write','read','delete')),
       checked_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )`.simple();
+    await tx`ALTER TABLE platform.storage_bucket_checks
+      ADD COLUMN IF NOT EXISTS code VARCHAR(64), ADD COLUMN IF NOT EXISTS message VARCHAR(160)`.simple();
+    await tx`ALTER TABLE platform.storage_bucket_checks DROP CONSTRAINT IF EXISTS storage_bucket_checks_step_check`.simple();
+    await tx`ALTER TABLE platform.storage_bucket_checks ADD CONSTRAINT storage_bucket_checks_step_check
+      CHECK (step IN ('config','connect','list','write','read','delete'))`.simple();
   });
 };

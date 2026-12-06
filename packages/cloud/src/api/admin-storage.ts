@@ -68,17 +68,18 @@ export const createAdminStorageRoutes = (authenticate: MiddlewareHandler<AuthCon
       c.json({ items: await storageBucketStore.list() }),
     )
     .post("/buckets", route("Connect a storage bucket", response, 201), validate("json", StorageBucketCreateSchema), async (c) =>
-      c.json({ bucket: await storageBucketStore.create(c.req.valid("json"), context(c)) }, 201),
+      c.json({ bucket: await storageBucketStore.create(c.req.valid("json"), context(c), c.req.raw.signal) }, 201),
     )
     .put(
       "/buckets/:id",
       route("Update a storage bucket"),
       validate("param", param),
       validate("json", StorageBucketUpdateSchema),
-      async (c) => c.json({ bucket: await storageBucketStore.update(c.req.valid("param").id, c.req.valid("json"), context(c)) }),
+      async (c) =>
+        c.json({ bucket: await storageBucketStore.update(c.req.valid("param").id, c.req.valid("json"), context(c), c.req.raw.signal) }),
     )
     .post("/buckets/:id/test", route("Test a storage bucket"), validate("param", param), async (c) =>
-      c.json({ bucket: await storageBucketStore.test(c.req.valid("param").id, context(c)) }),
+      c.json({ bucket: await storageBucketStore.test(c.req.valid("param").id, context(c), c.req.raw.signal) }),
     )
     .delete("/buckets/:id", route("Disconnect a storage bucket"), validate("param", param), async (c) =>
       c.json({ bucket: await storageBucketStore.remove(c.req.valid("param").id, context(c)) }),
@@ -88,12 +89,13 @@ export const createAdminStorageRoutes = (authenticate: MiddlewareHandler<AuthCon
       route("Reconnect a storage bucket"),
       validate("param", param),
       validate("json", StorageBucketRestoreSchema),
-      async (c) => c.json({ bucket: await storageBucketStore.restore(c.req.valid("param").id, c.req.valid("json"), context(c)) }),
+      async (c) =>
+        c.json({ bucket: await storageBucketStore.restore(c.req.valid("param").id, c.req.valid("json"), context(c), c.req.raw.signal) }),
     )
     .get(
       "/buckets/:id/usage",
       route("List application areas in a storage bucket", StorageBucketUsageSchema),
       validate("param", param),
-      async (c) => c.json(await storageBucketStore.usage(c.req.valid("param").id)),
+      async (c) => c.json(await storageBucketStore.usage(c.req.valid("param").id, c.req.raw.signal)),
     );
 export default createAdminStorageRoutes();

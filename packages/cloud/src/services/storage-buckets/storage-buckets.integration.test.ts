@@ -92,8 +92,20 @@ suiteFor(
     expect(await storage.file("default.txt").text()).toBe("default");
     const missing = StorageBucketIdSchema.parse("00000000-0000-4000-8000-000000000099");
     await expect(objectStoreBackend(missing)).rejects.toMatchObject({ code: "storage_not_configured" });
+    // Upgrade the pre-diagnostic table too: retain its old results without inventing a cause.
+    await sql`CREATE SCHEMA IF NOT EXISTS platform`.simple();
+    await sql`CREATE TABLE platform.storage_bucket_checks (
+      bucket_id TEXT PRIMARY KEY, signature TEXT NOT NULL, ok BOOLEAN NOT NULL,
+      step TEXT CHECK (step IN ('config','write','read','delete')), checked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`.simple();
+    await sql`INSERT INTO platform.storage_bucket_checks(bucket_id,signature,ok,step)
+      VALUES ('default','old-signature',false,'write')`;
     await migrateStorageBuckets();
     await migrateStorageBuckets();
+    const [upgraded] = await sql<
+      { step: string; code: string | null; message: string | null }[]
+    >`SELECT step,code,message FROM platform.storage_bucket_checks WHERE bucket_id='default'`;
+    expect(upgraded).toEqual({ step: "write", code: null, message: null });
     const [tables] = await sql<
       { count: number }[]
     >`SELECT count(*)::int AS count FROM pg_tables WHERE schemaname = 'platform' AND tablename LIKE 'storage_bucket%'`;
@@ -239,17 +251,27 @@ suiteFor(
     expect((await request("/buckets/00000000-0000-4000-8000-000000000099/test", "POST")).status).toBe(404);
   });
 
-  test("failed automatic checks save the bucket and expose only the failing step", async () => {
+  test("failed automatic checks persist a safe cause and the failing step", async () => {
     const fail = spyOn(console, "error").mockImplementation(() => {});
     try {
       const response = await request("/buckets", "POST", { ...own("Unreachable"), endpoint: "http://127.0.0.1:1" });
       expect(response.status).toBe(201);
       const added = await responseBucket(response);
       expect(added.check.state).toBe("failed");
-      expect(added.check.step).toBe("write");
+      expect(added.check.step === "list" || added.check.step === "connect").toBe(true);
+      expect(added.check.code).toBeTruthy();
+      expect(added.check.message).toBeTruthy();
+      const saved = await storageBucketStore.get(added.id);
+      expect(saved.check).toEqual(added.check);
+      expect(JSON.stringify(saved.check)).not.toContain(secretAccessKey);
       expect((await storageBucketStore.get(added.id)).id).toBe(added.id);
       expect((await request(`/buckets/${added.id}/usage`)).status).toBe(502);
       await storageBucketStore.remove(added.id, context);
+      const rejected = await storageBucketStore.create({ ...own("Rejected credentials"), secretAccessKey: "invalid-fixture-key" }, context);
+      expect(rejected.check).toMatchObject({ state: "failed", step: "list", code: "403", message: "The object store denied access." });
+      expect((await storageBucketStore.get(rejected.id)).check).toEqual(rejected.check);
+      expect(JSON.stringify(rejected.check)).not.toContain("invalid-fixture-key");
+      await storageBucketStore.remove(rejected.id, context);
     } finally {
       fail.mockRestore();
     }

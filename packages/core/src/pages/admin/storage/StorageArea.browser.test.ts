@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdirSync } from "node:fs";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
@@ -113,6 +114,13 @@ for (const view of [desktop, phone])
         // On a phone the list and the detail are separate levels; the bucket's own texts show in the detail.
         const text = await page.locator("main").first().innerText();
         for (const expected of item.expect) expect(text).toContain(expected);
+        if (view.width === 1440 && item.query === `state=liste&bucket=${STORAGE_FIXTURE_IDS.customer}`) {
+          expect(text).toContain("(403)");
+          expect(text).toContain("Der Objektspeicher hat den Zugriff verweigert.");
+          expect(text).toContain("Prüfe, ob der Schlüssel Objekte in diesem Bucket schreiben darf.");
+          mkdirSync("artifacts/AB2", { recursive: true });
+          await page.screenshot({ path: "artifacts/AB2/storage-failed-light-1440.png", fullPage: true });
+        }
         // the default bucket carries its mark at its row; no group repeats the name of its only row
         expect(await echoGroups(page)).toEqual([]);
         const at = { query: item.query, width: view.width };
