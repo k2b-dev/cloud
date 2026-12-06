@@ -21,7 +21,6 @@ packages/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.te
 packages/notebooks/src/frontend/[id]/_components/editor/page-templates.browser.test.ts
 packages/notebooks/src/frontend/[id]/_components/editor/shared-text-editor.browser.test.ts
 packages/notebooks/src/frontend/_components/AdminNotebooksAppSettings.browser.test.ts
-packages/tools/src/frontend/tools-v2.browser.test.ts
 packages/ui/src/actions/view-tabs.browser.test.ts
 packages/ui/src/content/activity-list.browser.test.ts
 packages/ui/src/feedback/dialog-scroll.browser.test.ts
