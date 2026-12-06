@@ -16,7 +16,7 @@ test("application data declarations load before platform startup", async () => {
     "filesv2",
     "gateway",
     "gateway-ops",
-    "ipa-hosts",
+    "freeipa",
     "notebooks",
     "oauth",
     "proxy-auth",

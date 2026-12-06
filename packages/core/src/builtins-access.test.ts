@@ -22,7 +22,7 @@ const rules = {
   filesv2: "signedIn",
   "gateway-ops": "roles",
   grids: "noGuests",
-  "ipa-hosts": "roles",
+  "freeipa": "roles",
   mail: "noGuests",
   notebooks: "signedIn",
   oauth: "roles",

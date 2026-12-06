@@ -23,7 +23,7 @@ export const FIRST_PARTY_MODULES: Readonly<Record<string, string>> = {
       "contacts",
       "filesv2",
       "grids",
-      "ipa-hosts",
+      "freeipa",
       "mail",
       "notebooks",
       "oauth",

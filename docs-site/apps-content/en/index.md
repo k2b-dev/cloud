@@ -55,7 +55,7 @@ resources it owns, and which Cloud building blocks it uses.
 | Application | Use it for |
 | --- | --- |
 | [Gateway](/en/apps/gateway-ops) | Gateway status, registered applications, routes, and operational events |
-| [Hosts](/en/apps/ipa-hosts) | FreeIPA hosts, host groups, and mirrored membership data |
+| [FreeIPA](/en/apps/freeipa) | FreeIPA hosts, host groups, and mirrored membership data |
 | [Pulse](/en/apps/pulse) | Sources for collecting metrics, events, and states |
 
 The [UI catalog](/en/ui) in Fibel documents the reusable component package.

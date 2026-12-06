@@ -5,10 +5,22 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # Deprecations and migrations
+
+## Hosts becomes the FreeIPA application
+
+Operator note: the Hosts application (`ipa-hosts`) is now the FreeIPA
+application (`freeipa`). Deploy the service `app-freeipa` with the image
+`cloud-app-freeipa` instead of `app-ipa-hosts`; the generated Compose files
+already do. Core removes what it kept for `ipa-hosts` once (audit event
+`app.removed`) and drops the old host mirror; the first sync of the new
+application rebuilds it from FreeIPA. Pages under `/admin/ipa-hosts` redirect to
+`/admin/freeipa`, and `cld ipa-hosts` becomes `cld freeipa`. Administrators
+re-add the Hosts widget and rail shortcut. The FreeIPA connection settings stay
+where they are.
 
 ## Storage connection tests require bucket listing
 

@@ -265,10 +265,10 @@ const adminQueue = (size: DashboardWidgetSize): BuiltInWidgetFixture[] => {
 };
 
 const ipaHosts = (size: DashboardWidgetSize): BuiltInWidgetFixture[] => {
-  const base = { title: "IPA-Hosts", icon: "ti ti-server", href: "/admin/ipa-hosts" };
+  const base = { title: "FreeIPA-Hosts", icon: "ti ti-server", href: "/admin/freeipa" };
   return [
     {
-      key: "ipa-hosts/sync",
+      key: "freeipa/sync",
       size,
       variant: "ungrouped",
       response: {
@@ -298,7 +298,7 @@ const ipaHosts = (size: DashboardWidgetSize): BuiltInWidgetFixture[] => {
       },
     },
     {
-      key: "ipa-hosts/sync",
+      key: "freeipa/sync",
       size,
       variant: "empty mirror",
       response: {
@@ -548,7 +548,7 @@ export const builtInWidgets: {
   { key: "notebooks/recent", sizes: ["medium", "large"], fixtures: recentNotes },
   { key: "weather/current", sizes: ["small", "medium", "large"], fixtures: weather },
   { key: "accounts/admin-queue", sizes: ["small", "medium", "large"], fixtures: adminQueue },
-  { key: "ipa-hosts/sync", sizes: ["small", "medium"], fixtures: ipaHosts },
+  { key: "freeipa/sync", sizes: ["small", "medium"], fixtures: ipaHosts },
   { key: "gateway-ops/health", sizes: ["small", "medium"], fixtures: platformHealth },
   { key: "gateway-ops/errors", sizes: ["small", "medium"], fixtures: logs },
   { key: "quotes/quote", sizes: ["medium"], fixtures: quote },

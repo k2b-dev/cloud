@@ -80,7 +80,7 @@ transition behavior.
 
 ## Built-in application rules
 
-Gateway (`gateway-ops`), Hosts (`ipa-hosts`), OAuth, and Proxy Auth declare administrator-only use.
+Gateway (`gateway-ops`), FreeIPA (`freeipa`), OAuth, and Proxy Auth declare administrator-only use.
 Spaces, Grids, Contacts, Mail, Pulse, and Venue declare `appAccess.noGuests()`;
 see the [guest upgrade check](#check-guest-access-before-upgrading). Other built-in
 applications retain their declared rules and existing route and resource

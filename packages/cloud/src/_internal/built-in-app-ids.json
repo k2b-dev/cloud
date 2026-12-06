@@ -10,7 +10,7 @@
   "gateway",
   "gateway-ops",
   "grids",
-  "ipa-hosts",
+  "freeipa",
   "mail",
   "notebooks",
   "oauth",

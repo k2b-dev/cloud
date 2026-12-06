@@ -21,7 +21,7 @@ const protectedPages = [
   "/admin/mail/security",
   "/admin/spaces",
   "/admin/weather",
-  "/admin/ipa-hosts",
+  "/admin/freeipa",
   "/admin/proxy-auth",
   "/admin/oauth",
   "/admin/observability/gateway",
@@ -50,7 +50,7 @@ const pagePrefixes = [
     "venue",
     "weather",
   ].map((app) => `/app/${app}`),
-  ...["contacts", "grids", "notebooks", "mail", "spaces", "weather", "ipa-hosts", "proxy-auth", "oauth", "gateway", "observability"].map(
+  ...["contacts", "grids", "notebooks", "mail", "spaces", "weather", "freeipa", "proxy-auth", "oauth", "gateway", "observability"].map(
     (app) => `/admin/${app}`,
   ),
   "/tools",
