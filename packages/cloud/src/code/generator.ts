@@ -323,7 +323,9 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
   schedule(when: ({ cron: string; at?: never } | { at: string; cron?: never }) & { timeZone?: string; name: string; title?: string }, handler: CodeScheduleHandler): CodeApp<Variables>;
   /** Without a handle, the checked event is scoped to this resource Code owner. An explicit handle binds a readable place. */
   on<Event extends keyof CodeEvents>(event: Event, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
+  on<Event extends keyof CodeEvents>(event: Event, options: { title: string }, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
   on<Event extends keyof CodeEvents>(handle: CodeHandle<string>, event: Event, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
+  on<Event extends keyof CodeEvents>(handle: CodeHandle<string>, event: Event, options: { title: string }, handler: (event: CodeEvents[Event]) => void | Promise<void>): CodeApp<Variables>;
   get(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;
   get(path: string, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>, options?: CodeRouteOptions): CodeApp<Variables>;
   post(path: string, options: CodeRouteOptions, handler: (c: CodeContext<Variables>) => CodeResponse | Promise<CodeResponse>): CodeApp<Variables>;

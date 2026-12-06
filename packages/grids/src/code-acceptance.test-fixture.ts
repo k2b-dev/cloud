@@ -34,7 +34,8 @@ export async function createTemplateScenario(userId: string, examples: boolean) 
     accessSubject: { type: "user" as const, userId },
     locale: examples ? "de" : "en",
   };
-  const made = await createBase({ name: "Invoice template", template: "rechnungen", examples }, caller);
+  const name = examples ? "Rechnungen" : "Invoices";
+  const made = await createBase({ name, template: "rechnungen", examples }, caller);
   if (!made.ok) throw new Error(made.error.message);
   const baseId = made.data.id;
   const engine = await openBase(baseId, caller, "admin");
@@ -61,14 +62,15 @@ export async function createTemplateScenario(userId: string, examples: boolean) 
   return {
     baseId,
     source,
+    name,
     async install(cookie: string) {
       const router = new Hono<AuthContext>();
       router.post("/", async (c) => {
         c.set("actor", caller.actor);
         c.set("accessSubject", caller.accessSubject);
-        return c.json({ installed: await installTemplateCode(c, baseId, "Invoice template") });
+        return c.json({ installed: await installTemplateCode(c, baseId, name) });
       });
-      const response = await router.request("http://grids.test/", { method: "POST", headers: { cookie } });
+      const response = await router.request("http://grids.test/", { method: "POST", headers: { cookie, "x-cloud-locale": caller.locale } });
       return z.object({ installed: z.boolean() }).parse(await response.json()).installed;
     },
     deliver: () => deliverChanges(baseId),

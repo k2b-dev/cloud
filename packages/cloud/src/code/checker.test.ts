@@ -19,7 +19,7 @@ import {
 import { generatedFileQueries } from "../../../core/src/code/files/capabilities";
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
-import { invoiceSource } from "../../../grids/src/v2/templates/invoice-source";
+import { invoiceReadme, invoiceSource } from "../../../grids/src/v2/templates/invoice-source";
 import { mailCapabilities } from "../../../mail/src/capabilities";
 import { buildCodeStdlib, codeStdlibDeclarationNames } from "../../scripts/code-check-stdlib";
 import { capabilityHash } from "../_internal/capability-schemas";
@@ -119,9 +119,12 @@ test.each([
     owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
   });
   const source = invoiceSource(locale).replace("const allowedGroupIds: string[] = [];", `const allowedGroupIds: string[] = ${audience};`);
-  const request = { ...base, entry: "code.ts", files: { "code.ts": source }, sdk, locale };
+  const request = { ...base, entry: "code.ts", files: { "code.ts": source, "README.md": invoiceReadme(locale) }, sdk, locale };
   const result = await checkCode(request, { ...host, worker: join(directory, "image/check-worker.js") });
   if (!result.ok) throw new Error(JSON.stringify({ locale, audience, diagnostics: result.diagnostics }));
+  expect(result.manifest.entrypoints.find((entry) => entry.kind === "event")?.title).toBe(
+    locale === "de" ? "USt berechnen" : "Calculate VAT",
+  );
   expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
   expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);
 });
@@ -1827,3 +1830,33 @@ routes.get("/public", c => c.json({ user: c.user, order: c.get("order") }), { pu
     body: JSON.stringify({ user: null, order: ["outer"] }),
   });
 }, 30_000);
+
+test("README is project text, never an executable entry or import", async () => {
+  const files = { "code.ts": 'import { app } from "@sdk"; import "./README.md"; export default app;', "README.md": "Project summary" };
+  const entry = await checkCode({ ...base, files, entry: "README.md" }, host);
+  expect(entry).toMatchObject({ ok: false, diagnostics: [{ code: "code_source_path" }] });
+  const imported = await checkCode({ ...base, files, entry: "code.ts" }, host);
+  expect(imported.ok).toBe(false);
+});
+
+test("event titles are checked plain literals for both owner and explicit places", async () => {
+  const fixture = sdkFixture();
+  fixture.events![0]!.place = "workshop";
+  const sdk = generateCodeSdk([fixture], {
+    mode: "resource",
+    owner: { kind: "resource", ref: { type: "work-shop.workshop", id: "owner-shop" } },
+  });
+  const result = await check(
+    'import { app, work_shop } from "@sdk"; app.on(work_shop.workshop("one"), "work-shop.changed", {title:"Bestand prüfen"}, () => {}); export default app;',
+    { sdk },
+  );
+  expect(result).toMatchObject({ ok: true, manifest: { entrypoints: [{ title: "Bestand prüfen", event: { place: { id: "one" } } }] } });
+  const dynamic = await check(
+    'import { app } from "@sdk"; app.on("work-shop.changed", {title:String(Date.now())}, () => {}); export default app;',
+    { sdk },
+  );
+  expect(dynamic).toMatchObject({
+    ok: false,
+    diagnostics: expect.arrayContaining([expect.objectContaining({ code: "code_static_title" })]),
+  });
+});

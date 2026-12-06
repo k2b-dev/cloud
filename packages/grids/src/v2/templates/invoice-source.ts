@@ -4,6 +4,9 @@ const messages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      automationTitle: "Calculate VAT",
+      readme:
+        "Prepares invoices and calculates VAT and gross amounts when records are saved. The pages list invoices and prepare their amounts. A person reviews and issues each invoice in Grids. Configure the page audience, grant the Code account Edit access to the base, approve and activate the Code explicitly.",
       accessDenied: "Ask the base manager to configure access to this page.",
       expectedInteger: "Expected a scaled integer",
       expectedLines: "Expected invoice lines",
@@ -34,6 +37,9 @@ const messages = i18n.define({
       allInvoices: "All invoices",
     },
     de: {
+      automationTitle: "USt berechnen",
+      readme:
+        "Bereitet Rechnungen vor und berechnet beim Speichern Umsatzsteuer und Bruttobeträge. Die Seiten zeigen Rechnungen und bereiten ihre Beträge vor. Eine Person prüft jede Rechnung und stellt sie in Grids aus. Richte den Seitenzugriff ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich.",
       accessDenied: "Bitte die Base-Verwaltung, den Zugriff auf diese Seite einzurichten.",
       expectedInteger: "Eine skalierte Ganzzahl wird erwartet",
       expectedLines: "Rechnungspositionen werden erwartet",
@@ -116,7 +122,7 @@ async function prepare(recordId: string) {
     idempotencyKey: "invoice-vat:" + recordId + ":" + record.revision });
   return t.prepared;
 }
-app.on("grids.v2_record.saved", async event => {
+app.on("grids.v2_record.saved", { title: ${JSON.stringify(resolved.t.automationTitle)} }, async event => {
   if (event.data.table === "rechnungen") await prepare(String(event.data.record));
 });
 
@@ -127,7 +133,7 @@ app.get("/", async c => {
   const offset = Number(raw);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return c.json({ error: t.invalidPage }, 400);
   const { data } = await owner.v2.records.list({ table: "rechnungen", limit: 50, offset });
-  return html\`<title>\${t.listTitle}</title><main class="page">
+  return html\`<title>\${t.listTitle}</title><style>.table a { color: var(--k2-text); text-decoration: none; font-weight: 500; } .table a:hover { text-decoration: underline; }</style><main class="page">
     <h1>\${t.listTitle}</h1><p>\${t.intro}</p>
     <section class="section"><h2>\${t.invoices}</h2>
     \${data.rows.length ? html\`<table class="table"><thead><tr><th>\${t.invoice}</th><th>\${t.status}</th><th class="num">\${t.gross}</th></tr></thead>
@@ -146,7 +152,7 @@ app.get("/invoices/:record", async c => {
     <p>\${t.preparationHint}</p>
     \${record.state === "final" ? html\`<p>\${t.issuedHint}</p>\` : html\`<form method="post" action="/invoices/\${String(record.id)}">
       <button class="btn primary">\${t.prepare}</button></form>\`}
-    <p><a href="/">\${t.allInvoices}</a></p></main>\`;
+    <p><a class="btn" href="/">\${t.allInvoices}</a></p></main>\`;
 });
 app.post("/invoices/:record", async c => {
   try {
@@ -160,3 +166,6 @@ app.post("/invoices/:record", async c => {
 export default app;
 `;
 }
+
+/** Plain-language project summary, saved and exported with the exact source. */
+export const invoiceReadme = (locale: string): string => messages.resolve([locale]).t.readme;

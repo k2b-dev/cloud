@@ -105,6 +105,7 @@ const GridsFixtureSchema = z.object({
     output: z.promise(
       z.object({
         baseId: z.uuid(),
+        name: z.string(),
         source: CodeProjectSourceSchema,
         install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
         deliver: z.function({ input: [], output: z.promise(z.number()) }),
@@ -484,7 +485,7 @@ suiteFor(
         phase = `invoice template Code, examples=${examples}`;
         const template = await grids.createTemplateScenario(user.id, examples);
         try {
-          const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: "Invoice template" };
+          const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
           await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
           await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
           const signed = await signSessionToken({
@@ -498,6 +499,7 @@ suiteFor(
           expect(await template.install("session_token=" + signed.token)).toBe(true);
           const installed = await installCodeOwnerProject(input, context);
           expect(await installCodeOwnerProject(input, context)).toEqual(installed);
+          expect(template.source.files["README.md"]).toContain(examples ? "Bereitet Rechnungen" : "Prepares invoices");
           const installedCode = await findCode(installed.codeId);
           expect(installedCode).toMatchObject({ state: "draft", activeVersionId: null });
           if (!installedCode?.serviceAccountId) throw new Error("Template account missing");
@@ -514,6 +516,7 @@ suiteFor(
           // A person explicitly chooses the page's audience; the shipped source defaults to deny.
           phase = `invoice template configured-audience submission, examples=${examples}`;
           const files = {
+            ...template.source.files,
             "code.ts": template.source.files["code.ts"]!.replace(
               "const allowedGroupIds: string[] = [];",
               'const allowedGroupIds: string[] = ["invoice-preparers"];',
@@ -618,7 +621,15 @@ suiteFor(
               headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": examples ? "de" : "en" },
             });
             const model = await response.text();
-            expect(JSON.parse(model)).toMatchObject({ state: { kind: "ready", code: { state: "active" } } });
+            expect(JSON.parse(model)).toMatchObject({
+              state: {
+                kind: "ready",
+                code: { state: "active" },
+                words: { current: { description: { state: "visible", modelLabel: examples ? "aus README.md" : "from README.md" } } },
+              },
+            });
+            expect(model).toContain(examples ? "USt berechnen" : "Calculate VAT");
+            if (examples) expect(model).toContain("Datensatz gespeichert");
             await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "code-page.json"), model);
           }
           await template.revoke(grant);

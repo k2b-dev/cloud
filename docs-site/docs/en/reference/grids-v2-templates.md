@@ -202,3 +202,7 @@ exercises Memory and rsql, its rules, single-query table pages and export/import
 templates and describes their localized tables, views, rules, available
 example counts and sign. It imports no engine, database or example rows.
 Server-side installation is exported separately by `index.ts`.
+
+The invoice project includes a localized README summary and a checked display
+title for its VAT automation. Its trigger uses the translated Grids event
+catalog. The README and title travel with the source in a base archive.
