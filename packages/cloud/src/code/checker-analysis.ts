@@ -66,7 +66,7 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
     [
       root + request.entry,
       ...Object.keys(request.files)
-        .filter((name) => name !== request.entry)
+        .filter((name) => name !== request.entry && /\.tsx?$/.test(name))
         .map((name) => root + name),
       root + "sdk.d.ts",
     ],
@@ -796,7 +796,18 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
             }
           }
           if (method === "on" && collecting) {
-            const explicit = node.arguments.length === 3;
+            const explicit = declaration && "parameters" in declaration && declaration.parameters[0]?.name.getText() === "handle";
+            const options = node.arguments.length === (explicit ? 4 : 3) ? node.arguments[explicit ? 2 : 1] : undefined;
+            const titleProperty =
+              options && ts.isObjectLiteralExpression(options)
+                ? options.properties.find((p) => ts.isPropertyAssignment(p) && p.name.getText() === "title")
+                : undefined;
+            const title =
+              titleProperty && ts.isPropertyAssignment(titleProperty) && ts.isStringLiteralLike(titleProperty.initializer)
+                ? CodeAutomationTitleSchema.safeParse(titleProperty.initializer.text)
+                : null;
+            if (options && (!title?.success || !ts.isObjectLiteralExpression(options) || options.properties.length !== 1))
+              report(options, "code_static_title", t.static_title);
             const eventNode = node.arguments[explicit ? 1 : 0];
             const eventNames = eventNode && literals(eventNode);
             const owner = request.sdk.manifest.owner;
@@ -820,12 +831,13 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
               const entrypoint = `event:${name}@${spec.version}${own ? "" : `:place:${result.entrypoints.filter((entry) => entry.kind === "event").length}`}`;
               if (entryNames.has(entrypoint)) report(node, "code_duplicate_on", t.duplicate_on2);
               entryNames.add(entrypoint);
-              const handler = node.arguments[explicit ? 2 : 1];
+              const handler = node.arguments[node.arguments.length - 1];
               if (handler) handlers.push({ handler, name: entrypoint });
               const sf = node.getSourceFile();
               result.entrypoints.push({
                 kind: "event",
                 entrypoint,
+                ...(title?.success ? { title: title.data } : {}),
                 cron: null,
                 event: { type: name, version: spec.version, place: { type: place.type!, id: place.ids[0]! } },
                 file: sf.fileName.slice(root.length),
@@ -1037,7 +1049,7 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
     }
     ts.forEachChild(node, visit);
   }
-  const sourceOrder = [...ordered, ...Object.keys(request.files).filter((name) => !reachable.has(name))];
+  const sourceOrder = [...ordered, ...Object.keys(request.files).filter((name) => /\.tsx?$/.test(name) && !reachable.has(name))];
   // A module suspended at a top-level await lets later modules register first, so file order no longer proves order.
   const topLevelAwait = sourceOrder.some((name) => {
     const sf = program.getSourceFile(root + name);

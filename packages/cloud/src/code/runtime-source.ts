@@ -1,5 +1,5 @@
 /** The generated module has no package, network, database, credential or environment imports. */
-export const CODE_SDK_RUNTIME = String.raw`
+export const codeSdkRuntime = (hasEvents: boolean): string => String.raw`
 class CodeError extends Error {
   constructor(code, status = 400, message = code, details = null) {
     super(message);
@@ -234,22 +234,31 @@ app.schedule = (...args) => {
   schedules.push({ kind: "schedule", entrypoint, ...timing, ...(title === undefined ? {} : { title }), handler: fn });
   return app;
 };
-app.on = (...args) => {
-  const explicit = args.length === 3;
+${
+  hasEvents
+    ? String.raw`app.on = (...args) => {
+  const explicit = typeof args[0] !== "string";
   const eventType = args[explicit ? 1 : 0];
-  const fn = args[explicit ? 2 : 1];
+  const fn = args.at(-1);
+  const options = args.length === (explicit ? 4 : 3) ? args[explicit ? 2 : 1] : undefined;
+  const title = options?.title;
+  if (options !== undefined && (!options || typeof options !== "object" || Object.keys(options).some(key => key !== "title") ||
+      typeof title !== "string" || !title.trim() || title.trim().length > 200 || /[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(title)))
+    throw new CodeError("code_static_title");
   const place = explicit ? handles.get(args[0]) : manifest.owner?.kind === "resource" ? manifest.owner.ref : undefined;
   const spec = manifest.events.find(event => event.type === eventType);
-  if (![2, 3].includes(args.length) || typeof fn !== "function" || !spec || !place || spec.place !== place.type)
+  if (!(explicit ? [3, 4] : [2, 3]).includes(args.length) || typeof fn !== "function" || !spec || !place || spec.place !== place.type)
     throw new CodeError("code_event_owner");
   const own = manifest.owner?.kind === "resource" && place.type === manifest.owner.ref.type && place.id === manifest.owner.ref.id;
   const entrypoint = "event:" + eventType + "@" + spec.version + (own ? "" : ":place:" + schedules.filter(value => value.kind === "event").length);
   if (schedules.some(value => value.kind === "event" && value.event.type === eventType &&
       value.event.version === spec.version && value.event.place.type === place.type && value.event.place.id === place.id))
     throw new CodeError("code_duplicate_on");
-  schedules.push({ kind: "event", entrypoint, cron: null, event: { type: eventType, version: spec.version, place: { type: place.type, id: place.id } }, handler: fn });
+  schedules.push({ kind: "event", entrypoint, cron: null, ...(title === undefined ? {} : { title: title.trim() }), event: { type: eventType, version: spec.version, place: { type: place.type, id: place.id } }, handler: fn });
   return app;
-};
+};`
+    : `app.on = () => { throw new CodeError("code_event_owner"); };`
+}
 for (const method of ["get", "post", "put", "delete", "all"]) app[method] = (path, second, third) => {
   const [handler, options] = typeof second === "function" ? [second, third] : [third, second];
   if (typeof path !== "string" || typeof handler !== "function") throw new CodeError("code_sdk_invalid_route");

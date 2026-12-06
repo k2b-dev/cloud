@@ -78,7 +78,11 @@ export async function readCodeFiles(directory: string, tests = false) {
         await visit(path);
         continue;
       }
-      if (!item.isFile() || !(tests ? item.name.endsWith(".json") : /\.tsx?$/.test(item.name))) continue;
+      if (
+        !item.isFile() ||
+        !(tests ? item.name.endsWith(".json") : /\.tsx?$/.test(item.name) || (folder === directory && item.name === "README.md"))
+      )
+        continue;
       const stat = await lstat(path);
       if ((!tests && Object.keys(files).length >= CODE_CHECK_LIMITS.files) || bytes + stat.size > CODE_CHECK_LIMITS.requestBytes)
         throw new Error("Local Code files exceed the checker request budget.");
