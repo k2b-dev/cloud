@@ -18,6 +18,6 @@ The Help panel, article APIs, and Assistant and MCP Help tools are no longer ava
 
 The release containing the `remove-help-schema` Core setup step permanently removes `help.corpora`, `help.documents`, their indexes and constraints, and the empty `help` schema. The one-release retention period after `cloud-v0.87.0` has elapsed. These tables contain derived articles, not user data. No manual SQL or configuration change is needed; fresh installations and later restarts skip the cleanup when the schema is absent.
 
-Before upgrading, keep your normal database backup and ensure no application from before the Help removal still runs against this database. Restoring those older versions requires the pre-upgrade backup if their Help catalog is needed.
+Before upgrading, keep your normal database backup and ensure no application from before the Help removal still runs against this database. To recover the removed catalog exactly, restore it from the pre-upgrade backup.
 
 Cleanup runs in one transaction without `CASCADE`. Unexpected objects inside `help`, or external dependencies on its tables, stop setup and roll back the cleanup. Inspect the reported dependency before retrying Core; do not broaden the drop to other schemas. Lock waits use the standard migration limit of two seconds per attempt with up to eight attempts. If setup exhausts those attempts, resolve the reported blocker and restart Core. The operator-installed `pg_textsearch` extension stays installed.
