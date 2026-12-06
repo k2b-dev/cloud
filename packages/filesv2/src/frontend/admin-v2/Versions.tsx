@@ -1,5 +1,5 @@
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Canvas, Dialog, Failed, Icon, Input, Notice, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Canvas, Dialog, Facts, Failed, Icon, Input, Notice, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { AdminBrowseResult, FileEntry, FileVersion } from "../../contracts";
@@ -11,6 +11,7 @@ import { pendingLayout } from "./pending-layout";
 /**
  * The saved versions of one file, in a dialog (cloud-dev/files-admin-v2 v2, screen 09): when, size, comment and who.
  * Only the administration deletes a version for good; it types the file's full path first, as for every deletion.
+ * The name, path, lead and states are the dialog's own primitives on its edge; only the table is the port's drawing.
  */
 export default function Versions(props: {
   browse: AdminBrowseResult;
@@ -76,6 +77,7 @@ export default function Versions(props: {
     <Dialog
       wide
       title={t().versions}
+      meta={props.entry?.name}
       open={!!props.entry}
       onOpenChange={(open) => {
         if (open) return;
@@ -95,22 +97,21 @@ export default function Versions(props: {
         </Show>
       }
     >
-      <Canvas label={t().versions}>
-        <div ref={layout.ref} class="fa fa-dlg">
-          <div>
-            <div class="fa-t1">{props.entry?.name}</div>
-            <code class="fa-muted">{path()}</code>
-          </div>
-          <p class="fa-hint fa-small">{t().versionsLead}</p>
-          <Show when={currentVersions() !== undefined && readFailed()}>
-            <Notice tone="bad" inset actions={[{ label: t().retry, icon: "refresh", onClick: () => void versions.refresh() }]}>
-              {failedMessage()}
-            </Notice>
-          </Show>
-          <Show when={currentVersions() === undefined && versions.error()}>
-            <Failed text={failedMessage()} onRetry={() => void versions.refresh()} />
-          </Show>
-          <Show when={currentVersions()?.length || foreground()}>
+      <Facts items={[{ label: t().path, value: path(), mono: true }]} />
+      <Text type="meta" muted>
+        {t().versionsLead}
+      </Text>
+      <Show when={currentVersions() !== undefined && readFailed()}>
+        <Notice tone="bad" inset actions={[{ label: t().retry, icon: "refresh", onClick: () => void versions.refresh() }]}>
+          {failedMessage()}
+        </Notice>
+      </Show>
+      <Show when={currentVersions() === undefined && versions.error()}>
+        <Failed text={failedMessage()} onRetry={() => void versions.refresh()} />
+      </Show>
+      <Show when={currentVersions()?.length || foreground()}>
+        <Canvas label={t().versions}>
+          <div ref={layout.ref} class="fa fa-dlg">
             <Show when={foreground()}>
               <span class="fa-sr" role="status">
                 {t().loading}
@@ -166,7 +167,7 @@ export default function Versions(props: {
                         <td data-num="" class="fa-muted">
                           {f.bytes(version.size)}
                         </td>
-                        <td>
+                        <td data-fit="">
                           <div class="fa-cell">
                             <span class="fa-trunc">{version.comment || <span class="fa-muted">—</span>}</span>
                             <Show when={version.author}>
@@ -192,12 +193,12 @@ export default function Versions(props: {
                 </Show>
               </tbody>
             </table>
-          </Show>
-          <Show when={currentVersions()?.length === 0}>
-            <p class="fa-hint">{t().noVersions}</p>
-          </Show>
-        </div>
-      </Canvas>
+          </div>
+        </Canvas>
+      </Show>
+      <Show when={currentVersions()?.length === 0}>
+        <Text muted>{t().noVersions}</Text>
+      </Show>
       <Show when={deleteTarget()}>
         {(version) => (
           <>
