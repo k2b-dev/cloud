@@ -168,6 +168,10 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // Code page's version choice has them: entries render in every `Menu`, so they load with it; the colours and the
 // stronger words are CSS on the lead's `data-status`, the aside one shared template. Measured 06.12.2026 on main
 // 7d81e67b84: 80 995 bytes, with it 81 226 (231 more); the reserve stays.
+// The assistant's button (`Button variant="ai"`) shows its verb alone, and assistive technology hears whose deed it is
+// as its description ("Assistant"/"Assistent", in a catalog of the Button's own, `button-messages.ts`), unless its name
+// already says so. Every `Button` carries the check. Measured 06.12.2026 on main 5a3f608f42: 81 226 bytes, with it
+// 81 623 (397 more); the reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -189,7 +193,8 @@ const leanBudget =
   730 +
   70 +
   157 +
-  231;
+  231 +
+  397;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -324,7 +329,9 @@ test("Board brings the board along, and only it", async () => {
 // Suspense of its own instead of the page's. Since 04.12.2026 the tip loads through a signal instead of `lazy` and that
 // Suspense, which suspends nothing and spares a Chat island Solid's Suspense (1,085 B): 5,352 B, within the budget. A
 // failed load is retried by the next focus or press, and a press counts only for the reason it saw: 5,395 B.
-const buttonBudget = Math.ceil(5_187 * 1.1);
+// Measured 06.12.2026 on main 5a3f608f42: 5,489 B; with the assistant's description of `variant="ai"` (its check, the
+// locale and the Button's own one-word catalog instead of the whole ui catalog) 6,001 B (512 more).
+const buttonBudget = Math.ceil(5_187 * 1.1) + 512;
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound
