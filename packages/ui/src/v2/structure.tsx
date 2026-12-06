@@ -71,8 +71,9 @@ export type SectionProps = {
    */
   meta?: string;
   /**
-   * At most two text buttons in the head. On the phone one alone keeps its words, which fit beside the title (a long
-   * title wraps); two, or one beside a search or a fold, keep only their leading symbol. As any `Action`, one with `items`
+   * At most two text buttons in the head. On the phone one alone keeps its words: on the title's line while both fit,
+   * else on a line of its own under the title, which keeps its words, and words longer than that line end in "…". Two,
+   * or one beside a search or a fold, keep only their leading symbol. As any `Action`, one with `items`
    * opens them as its menu and one `busy` shows its progress.
    */
   actions?: TwoActions;

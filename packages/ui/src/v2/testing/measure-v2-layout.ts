@@ -1069,9 +1069,15 @@ function measureInPage(options: InPage): DomResult {
     if (phone)
       for (const pane of panes) {
         if (!pane.matches('[data-detail]:not([data-phone="sheet"])') || !pane.querySelector(":scope > .k2-pane-back")) continue;
-        const closes = Array.from(
-          pane.querySelectorAll(':scope > [data-slot="head"] .k2-btn, :scope > .k2-scroll > [data-slot="head"] .k2-btn'),
-        ).filter((button) => visible(button) && button.querySelector(':scope > .k2-icon[data-name="x"]:first-child'));
+        // the head, and the status row that carries the name and the × under a head of tabs; a × of a layer opened in
+        // them (a dialog, a popover, a menu) closes that layer and is no way back
+        const bars = ':is([data-slot="head"], [data-slot="status"])';
+        const closes = Array.from(pane.querySelectorAll(`:scope > ${bars} .k2-btn, :scope > .k2-scroll > ${bars} .k2-btn`)).filter(
+          (button) =>
+            visible(button) &&
+            button.querySelector(':scope > .k2-icon[data-name="x"]:first-child') &&
+            !pane.contains(button.parentElement?.closest('dialog, [popover], [role="dialog"], [role="menu"], [role="listbox"]') ?? null),
+        );
         for (const button of closes)
           back.push(
             `${paneName(pane)} shows its way back and a close × "${button.getAttribute("aria-label") ?? labelOf(button)}" in its head: two ways back on the phone; mark the × \`Button closes\``,

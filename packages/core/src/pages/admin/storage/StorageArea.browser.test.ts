@@ -370,6 +370,12 @@ test("on a phone the list leads to the bucket and its form's actions follow its 
     expect(await show.innerText()).toBe("Apps anzeigen");
     await page.goto(`${fixture.url}?bucket=${archive}&edit=1`);
     await page.waitForFunction(() => document.body?.dataset.ready === "true");
+    // cancelling the edit leads where the wide screen's × leads: the bucket's view, not the list
+    const back = page.getByRole("link", { name: "Archiv", exact: true }).filter({ visible: true });
+    expect(await back.count()).toBe(1);
+    const cancelled = new URL((await back.getAttribute("href")) ?? "", fixture.url).searchParams;
+    expect({ bucket: cancelled.get("bucket"), edit: cancelled.get("edit") }).toEqual({ bucket: archive, edit: null });
+    expect(await page.getByRole("link", { name: "Speicher", exact: true }).filter({ visible: true }).count()).toBe(0);
     const save = headAction(page, "save");
     await save.scrollIntoViewIfNeeded();
     expect(await save.isVisible()).toBe(true);
