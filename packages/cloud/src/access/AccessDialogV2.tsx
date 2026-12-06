@@ -308,9 +308,11 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
         : rowsProps.rows.filter((row, index) => index < SECTION_ROWS || state.mark(row) !== null || revealed() === row.key),
     );
     return (
-      <For each={shown().map((row) => row.key)}>
-        {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRow row={row()} />}</Show>}
-      </For>
+      <List>
+        <For each={shown().map((row) => row.key)}>
+          {(key) => <Show when={state.rows().find((row) => row.key === key)}>{(row) => <AccessRow row={row()} />}</Show>}
+        </For>
+      </List>
     );
   };
   const more = (id: string, rows: readonly DraftRow[]) =>
@@ -354,7 +356,8 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
               {/* k2b-ui gap: Setting (#4223): a switch at a row's end has no name of its own; the row already shows it. */}
               <Check
                 switch
-                label={<span class="k2-hidden-text">{label}</span>}
+                label={label}
+                labelHidden
                 checked={state.generalOn(type)}
                 disabled={!editable() || state.loading() || Boolean(row() && state.lastManagers().has(row()!.key))}
                 onChange={(value) => state.toggleGeneral(type, value)}

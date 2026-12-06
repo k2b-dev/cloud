@@ -12,6 +12,15 @@ afterEach(() => {
 });
 const routes = createAdminStorageRoutes();
 
+test("bucket usage forwards the request's cancellation signal", async () => {
+  const authorized = createAdminStorageRoutes(async (_c, next) => next());
+  const usage = spyOn(storageBucketStore, "usage").mockResolvedValue({ packages: [], truncated: false });
+  restores.push(usage);
+  const request = new Request("http://localhost/buckets/default/usage");
+  expect((await authorized.request(request)).status).toBe(200);
+  expect(usage).toHaveBeenCalledWith("default", request.signal);
+});
+
 test("storage administration requires an administrator before reading buckets", async () => {
   const read = spyOn(storageBucketStore, "list").mockResolvedValue([]);
   const authenticate = spyOn(session, "authenticateRequest").mockResolvedValue(null);

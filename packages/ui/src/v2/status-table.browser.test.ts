@@ -297,8 +297,8 @@ for (const width of [1440, 1024])
 // The order of giving way (Tools, U3): the lead and the figures share the room before the filters, each up to its own
 // width. In rows of 1440 and 1024 px the figures keep their width and only the lead gives way (cut with "…" at 1024 px);
 // in a row of 700 px both are long for their part: the lead is cut and keeps 40 %, the later figures fold; below 600 px
-// (560), where the controls fold, the lead keeps 60 %. On the phone the figures and filters leave and the lead takes
-// the row.
+// (560), where the controls fold, the lead comes first: longer than the row, it takes all of it and the figures fold.
+// On the phone the lead takes the row as well.
 for (const [width, column] of [
   [1440, 1440],
   [1440, 1024],
@@ -339,15 +339,51 @@ for (const [width, column] of [
           expect(Math.abs(room.lead / (room.lead + room.facts) - 0.4)).toBeLessThanOrEqual(0.02);
         }
         if (column === 560) {
-          // below 600 px, where the controls fold, the lead keeps 60 % (about a word beside them)
+          // below 600 px, where the controls fold, the lead comes first: longer than the row, it takes the start
           expect(found.lead.cut).toBe(true);
-          expect(found.shown.filter(Boolean).length).toBeLessThan(3);
-          expect(Math.abs(room.lead / (room.lead + room.facts) - 0.6)).toBeLessThanOrEqual(0.02);
+          expect(found.shown).toEqual([false, false, false]);
+          expect(room.facts).toBeLessThanOrEqual(0.5);
         }
       },
       { width, column },
     );
   });
+
+// Below 600 px (the phone, a list beside its detail) the lead comes first: it takes its whole width where the row holds
+// it, and the figures take what it leaves, whole figure by whole figure. The managed Code list showed why: a 40 % share
+// kept for its figures stood empty, as its first figure was wider than the share, and cut "25.000 Automatio…" for
+// nothing. So a lead is cut only where the figures hold no room at all; a figure longer than the row folds and leaves
+// the lead whole; a lead longer than the row is cut at the start's end with "…", no figure beside it.
+for (const width of [320, 390])
+  for (const side of ["short", "fits", "long", "longLead"] as const)
+    test(`a phone row of ${width} px with ${side} figures: the lead comes first, the figures take what it leaves`, async () => {
+      await withPage(
+        async (page) => {
+          await page.evaluate((wanted) => window.__k2Share?.(wanted), side);
+          await settled(page);
+          const found = await page.evaluate(statusRow);
+          expectHeld(found);
+          const facts = await page.evaluate(
+            () => document.querySelector('[data-k2-part="StatusRow"] .k2-status-facts')!.getBoundingClientRect().width,
+          );
+          // the figures never keep room the lead needs: a cut lead stands beside no figure and an empty place
+          if (found.lead.cut) {
+            expect(found.shown.some(Boolean)).toBe(false);
+            expect(facts).toBeLessThanOrEqual(0.5);
+          }
+          // a lead longer than the row is cut; a count of usual length beside a figure longer than the row stands whole,
+          // as a short count does beside figures that fit (at 390 px the first stays, at 320 px it folds whole)
+          if (side === "longLead") expect(found.lead.cut).toBe(true);
+          if (side === "long") expect(found.shown).toEqual([false]);
+          if (side === "long" && width === 390) expect(found.lead.cut).toBe(false);
+          if (side === "fits") {
+            expect(found.lead.cut).toBe(false);
+            expect(found.shown).toEqual([width === 390, false]);
+          }
+        },
+        { width },
+      );
+    });
 
 // Mail's list column (a select box, a short lead, one long figure, no filters): beside the short lead the figure takes
 // all the rest of the row (Opus review of #4259: a cap on the figures hid it). At 432 px the figure is longer than that

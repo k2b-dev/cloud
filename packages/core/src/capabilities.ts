@@ -33,6 +33,8 @@ import {
   CloudResourceRefSchema,
   type CloudResourceView,
   capabilityPage,
+  codeOwnerAccount,
+  codeOwnerPages,
   defineCapabilities,
   geoContract,
   geoMapContract,
@@ -63,6 +65,8 @@ import { readCodeDetails } from "./code/database";
 import { cancelCodeEventCatchup, readCodeEventCatchup, resumeCodeEventCatchup, startCodeEventCatchup } from "./code/event-catchup";
 import { listCodeRunsWithEvents, replayCodeEventDelivery } from "./code/events";
 import { generatedFileQueries } from "./code/files/capabilities";
+import { readCodeOwnerAccount } from "./code/owner-account";
+import { readCodeOwnerPages } from "./code/owner-pages";
 import { effectiveCodePolicy, previewCodePolicy, readCodePolicy, updateCodePolicy } from "./code/policy";
 import { CODE_POLICY_ROWS, codePolicyContracts } from "./code/policy-contracts";
 import { runCodeQuery } from "./code/queries";
@@ -70,6 +74,7 @@ import { codeReadModelQueries } from "./code/read-model/capabilities";
 import { readCodeReview } from "./code/review";
 import { CodeReviewInputSchema, CodeReviewSchema } from "./code/review-contracts";
 import { codeReviewEvents, readableCodePrincipals } from "./code/review-events";
+import { codeRunCountContracts, countCodeRouteRuns, countCodeRunFailures } from "./code/run-counts";
 import { startCodeRun } from "./code/scheduling";
 import { codeSchedulingContracts } from "./code/scheduling-contracts";
 import { codeSecretContracts } from "./code/secret-contracts";
@@ -782,6 +787,21 @@ export const aiCapabilities = defineCapabilities({
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => readCodeAttention(input, ctx)),
     },
+    "code.owner.account": {
+      title: "Read an owner's Code account",
+      description: "Resolve one resource's Code account with live owner Manage. The target application checks its own grants separately.",
+      ...codeOwnerAccount,
+      openWorld: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => readCodeOwnerAccount(input, ctx)),
+    },
+    "code.owner.pages": {
+      title: "List an owner's Code pages",
+      description:
+        "Read bounded member-page navigation (titles and paths) for one resource's active Code when the caller may read the resource.",
+      ...codeOwnerPages,
+      openWorld: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => readCodeOwnerPages(input, ctx)),
+    },
     "code.summary": {
       title: "Summarize an owner's Code",
       description: "Count readable automations and accessible targets for one exact owner. No names or contents.",
@@ -853,6 +873,22 @@ export const aiCapabilities = defineCapabilities({
       ...codeAutomationContracts.list,
       openWorld: false,
       run: (input, context) => runCodeQuery(context, (ctx) => listCodeAutomations(input, ctx)),
+    },
+    "code.run.failures": {
+      title: "Count a Code's failed runs",
+      description: "Count failed and cancelled runs over at most 7 rolling days, with the newest failure in that window.",
+      ...codeRunCountContracts.failures,
+      openWorld: false,
+      code: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => countCodeRunFailures(input, ctx)),
+    },
+    "code.run.routes": {
+      title: "Count a Code's route calls",
+      description: "Count HTTP route calls and failures over at most 7 rolling days for the running version, or newest before activation.",
+      ...codeRunCountContracts.routes,
+      openWorld: false,
+      code: false,
+      run: (input, context) => runCodeQuery(context, (ctx) => countCodeRouteRuns(input, ctx)),
     },
     "code.run.days": {
       title: "Count a Code's runs per day",

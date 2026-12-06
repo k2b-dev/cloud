@@ -29,7 +29,9 @@ Application database connection**. The same fields are also available under
 `--from <file|->`; never put credentials in command arguments. No Cloud
 environment variable is introduced. **RSQL 1.3.0 is a hard minimum: upgrade
 the RSQL server before upgrading Cloud.** The image and platform client use
-1.3.0. Protected database creation refuses servers that do not confirm FTS
+1.4.0. The Grids v2 SQL console needs RSQL 1.4.0, which returns a query's
+column order; on 1.3.0 its queries fail as unavailable while everything else
+works. Protected database creation refuses servers that do not confirm FTS
 overwriting; it does not continue with unprotected content.
 Applications can also enable FTS overwriting when creating their databases
 and finish committed erasures through the app-bound `purge()` operation.
@@ -39,6 +41,13 @@ protected contents. Existing bases created without protection can retain older
 FTS residue. Upgrading the server or enabling protection later does not erase
 that residue; storage completion can remain refused until the authorized
 erasure path rebuilds the affected search indexes.
+
+When running Grids, set `RSQL_WRITE_TIMEOUT_MS=30000` or higher on the RSQL
+service. Its HTTP write deadline must cover Grids' 30-second statement budget.
+RSQL 1.4.0 defaults to 15 seconds: a namespace creation that takes longer can
+succeed while its response is discarded, leaving Cloud reporting
+`rsql_unavailable` even though the namespace exists. Apply this setting to the
+RSQL server's environment.
 
 Upgrade all Core replicas and the platform together before deploying apps that
 consume the [application database API](/en/docs/platform/application-databases).

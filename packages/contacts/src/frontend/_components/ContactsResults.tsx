@@ -13,7 +13,7 @@ import {
   useLocale,
   ViewTabs,
 } from "@k2b/ui";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { Contact, ContactPresenceFilter, ContactSort, ContactTag } from "../../service";
 import { buildContactsQueryHref, readContactsQueryOptions } from "../contacts-query";
@@ -294,7 +294,11 @@ export default function ContactsResults(props: Props) {
     const applied = navigation.apply(loaded.source, loaded.href, () => {
       const visibleIds = new Set(loaded.contacts.map((contact) => contact.id));
       setSelectedIds((selected) => selected.filter((id) => visibleIds.has(id)));
-      setQuery(new URL(loaded.href, window.location.origin).searchParams.get("search") ?? "");
+      // A key typed meanwhile supersedes the search, so an answer that arrives here holds the words in the field, or
+      // another view's. Same words keep the field as typed: a space at its end is the next word's start, and the caret
+      // stays where it is.
+      const search = new URL(loaded.href, window.location.origin).searchParams.get("search") ?? "";
+      if (search !== untrack(query).trim()) setQuery(search);
     });
     if (applied) return;
 

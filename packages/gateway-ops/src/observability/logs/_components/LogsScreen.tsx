@@ -1,4 +1,5 @@
 import type { AdminAreaGroup } from "@k2b/cloud/ssr";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query as readQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -343,7 +344,7 @@ export default function LogsScreen(props: LogsScreenProps) {
                 placeholder={t().searchShort}
                 value={state().search ?? ""}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   if (event.key === "Enter") search(input.value);
                   if (event.key === "Escape" && input.value) {

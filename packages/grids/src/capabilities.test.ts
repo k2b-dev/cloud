@@ -153,6 +153,7 @@ test("container targets stay out of Grids input and flat tools use the fixed typ
     "v2.record.create": "v2_base",
     "v2.record.update": "v2_base",
     "v2.record.finalize": "v2_base",
+    "v2.file.upload": "v2_base",
     "document.create": "table",
     "record.atomic": "base",
     "record.close": "table",
@@ -481,6 +482,8 @@ describe("Grids capabilities", () => {
     }
   });
   test("declares the curated v1 surface", () => {
+    expect(gridsCapabilities.code?.ownerRead).toBe("code.owner.read");
+    expect(gridsCapabilities.queries["code.owner.read"].code).toBe(false);
     expect(gridsCapabilities.protocolVersion).toBe(2);
     expect(Object.keys(gridsCapabilities.types ?? {}).sort()).toEqual([
       "base",
@@ -496,6 +499,7 @@ describe("Grids capabilities", () => {
       "base.list",
       "base.read",
       "base.search",
+      "code.owner.read",
       "document.content.read",
       "document.list",
       "document.read",
@@ -527,6 +531,7 @@ describe("Grids capabilities", () => {
       "record.finalize",
       "record.update",
       "record.upsert-external",
+      "v2.file.upload",
       "v2.record.create",
       "v2.record.finalize",
       "v2.record.update",

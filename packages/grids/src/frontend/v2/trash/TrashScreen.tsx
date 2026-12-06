@@ -5,6 +5,7 @@ import {
   Dialog,
   Empty,
   Failed,
+  Inline,
   List,
   Loading,
   Menu,
@@ -55,7 +56,7 @@ export default function TrashScreen(props: TrashScreenProps) {
     source,
     initial: { source: source(), data: props.page },
     enabled,
-    load: (_source, { abortSignal }) =>
+    load: (_source, { abortSignal }): Promise<TrashView> =>
       props.base && !props.table
         ? Promise.resolve({ entries: [], next: null })
         : props.base && props.table
@@ -165,6 +166,9 @@ export default function TrashScreen(props: TrashScreenProps) {
     if (!(error instanceof TrashError)) return t().writeFailed;
     if (error.code === "PURGE_PENDING") return t().pending;
     if (error.code === "PURGE_GUARD_UNAVAILABLE") return t().guard;
+    if (error.code === "PURGE_HELD") return props.base ? t().held : t().baseHeld;
+    if (error.code === "RETENTION_POLICY_REQUIRED") return props.base ? t().policyRequired : t().basePolicy;
+    if (error.code === "RETENTION_PENDING") return props.base ? t().retained : t().baseRetained;
     if (error.code === "BASE_PURGING" || error.code === "RECORD_PURGING") return t().purging;
     if (error.status === 400) {
       const message = error.message.trim();
@@ -206,7 +210,12 @@ export default function TrashScreen(props: TrashScreenProps) {
             <Tabs
               label={t().trash}
               items={[
-                ...(draftsBase() ? [{ label: t().drafts, href: draftsPath(), current: !!props.base }] : []),
+                ...(draftsBase()
+                  ? [
+                      { label: t().drafts, href: draftsPath(), current: !!props.base },
+                      { label: t().expired, href: v2Paths.expired(draftsBase() ?? "") },
+                    ]
+                  : []),
                 { label: t().bases, href: v2Paths.trashBases(undefined, draftsBase(), draftsTable()), current: !props.base },
               ]}
             />
@@ -217,9 +226,19 @@ export default function TrashScreen(props: TrashScreenProps) {
         props.base ? (
           <Bar
             start={
-              <Menu label={t().table} disabled={!props.base.tables.length} items={tableItems()}>
-                {props.base.tables.find((table) => table.name === props.table?.name)?.label ?? t().table}
-              </Menu>
+              <Inline>
+                <Menu label={t().table} disabled={!props.base.tables.length} items={tableItems()}>
+                  {props.base.tables.find((table) => table.name === props.table?.name)?.label ?? t().table}
+                </Menu>
+                <Show when={items.data()?.total !== undefined}>
+                  <Text type="meta">
+                    {t().draftCount({
+                      count: (items.data()?.total ?? 0).toLocaleString(locale()),
+                      more: items.data()?.totalCapped ?? false,
+                    })}
+                  </Text>
+                </Show>
+              </Inline>
             }
           />
         ) : undefined

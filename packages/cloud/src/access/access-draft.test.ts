@@ -10,6 +10,7 @@ import {
   removeRow,
   restoreRow,
   saveOrder,
+  seedAccessDraft,
   setLevel,
 } from "./access-draft";
 
@@ -23,6 +24,40 @@ const entry = (id: string, userId: string, permission: AccessEntry["permission"]
 const mia = entry("11111111-1111-4111-8111-111111111111", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "admin", "Mia");
 const lea = entry("22222222-2222-4222-8222-222222222222", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "read", "Lea");
 const tom = { type: "user" as const, userId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" };
+
+test("pending seeds preserve other scopes, stronger grants and explicit denials", () => {
+  const scoped = { ...lea, id: "scoped", scope: "assigned", permission: "write" as const };
+  const denied = { ...lea, id: "denied", permission: "none" as const };
+  const pending = { principal: lea.principal, display: { displayName: "Lea" }, permission: "write" as const };
+  const draft = seedAccessDraft([mia, scoped, denied], [pending, pending]);
+  expect(draftChanges(draft)).toEqual([]);
+  expect(draft.base).toEqual([mia, scoped, denied]);
+  expect(draftRows(draft).find((row) => row.entry?.id === "scoped")?.next).toEqual({ permission: "write", scope: "assigned" });
+  expect(draftChanges(seedAccessDraft([mia], [{ ...pending, principal: mia.principal, permission: "read" }]))).toEqual([]);
+});
+
+test("same principal with distinct pending scopes can be removed or saved independently", () => {
+  const pending = { principal: tom, display: { displayName: "Tom" }, permission: "write" as const };
+  let draft = seedAccessDraft([mia], [pending, { ...pending, scope: "assigned" }, pending]);
+  expect(draftChanges(draft)).toHaveLength(2);
+  const scoped = draftRows(draft).find((row) => row.next?.scope === "assigned")!;
+  const removed = removeRow(draft, scoped);
+  expect(draftChanges(removed)).toHaveLength(1);
+  expect(draftChanges(removed)).toMatchObject([{ kind: "add", level: { permission: "write" } }]);
+  const change = draftChanges(draft)[0]!;
+  draft = applied(draft, change, { id: "saved", principal: tom, permission: "write", createdAt: "2026-12-05T00:00:00Z" });
+  expect(draftChanges(draft)).toMatchObject([{ kind: "add", level: { permission: "write", scope: "assigned" } }]);
+});
+
+test("changing a proposed scope keeps row identity and never removes a sibling proposal", () => {
+  const pending = { principal: tom, display: { displayName: "Tom" }, permission: "write" as const };
+  let draft = seedAccessDraft([mia], [pending, { ...pending, scope: "assigned" }]);
+  const scoped = draftRows(draft).find((row) => row.next?.scope === "assigned")!;
+  draft = setLevel(draft, scoped, { permission: "read" });
+  expect(new Set(draftRows(draft).map((row) => row.key)).size).toBe(3);
+  expect(draftRows(draft).find((row) => row.key === scoped.key)?.next).toEqual({ permission: "read" });
+  expect(draftChanges(removeRow(draft, draftRows(draft).find((row) => row.key === scoped.key)!))).toHaveLength(1);
+});
 
 test("nothing changes before saving, and every pending change is listed once", () => {
   let draft = emptyDraft([mia, lea]);

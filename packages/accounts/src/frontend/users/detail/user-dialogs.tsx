@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, DateInput, Dialog, Facts, Field, Input, Lookup, type LookupLoad, Notice, Text } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
@@ -60,7 +61,7 @@ export function EditUserDialog(props: { user: User; localEmailOptional: boolean;
     if (outcome === "success") props.close(true);
   };
   const enter = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && !event.isComposing) void save();
+    if (event.key === "Enter" && !isComposingKey(event)) void save();
   };
   return (
     <Dialog

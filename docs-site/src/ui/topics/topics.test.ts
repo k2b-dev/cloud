@@ -37,8 +37,10 @@ describe("recipes", () => {
   });
 
   test("the recipes of topic 2 offer their states", () => {
-    expect(Object.keys(recipeStates("table"))).toEqual(["empty", "loading", "failed"]);
+    expect(Object.keys(recipeStates("table"))).toEqual(["empty", "loading", "failed", "paying"]);
     expect(Object.keys(recipeStates("list-detail"))).toEqual(["closed", "loading"]);
+    expect(Object.keys(recipeStates("list-keys"))).toEqual(["none", "deep"]);
+    expect(Object.keys(recipeStates("table-expand"))).toEqual(["closed", "end"]);
   });
 });
 
@@ -71,6 +73,7 @@ describe("topic pages", () => {
     expect(topic?.parts).toEqual([
       "List",
       "VirtualList",
+      "VirtualTableBody",
       "Row",
       "NowLine",
       "Table",
@@ -117,7 +120,7 @@ describe("the Markdown twin for search and read_doc", () => {
   });
 
   test("carries each recipe's path, states and whole file", () => {
-    expect(twin).toContain("`packages/ui/skills/k2b-ui/recipes/table.tsx` (states: empty, loading, failed)");
+    expect(twin).toContain("`packages/ui/skills/k2b-ui/recipes/table.tsx` (states: empty, loading, failed, paying)");
     expect(twin).toContain(`\`\`\`tsx\n${recipeSource.table?.trimEnd()}\n\`\`\``);
     expect(twin).toContain("`packages/ui/skills/k2b-ui/recipes/list-detail.tsx` (states: closed, loading)");
   });

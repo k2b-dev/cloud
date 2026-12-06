@@ -1,7 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { dates as calendar } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Notice, Pane, pageAccent } from "@k2b/ui/v2";
+import { Canvas, Notice, Pane, pageAccent, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
@@ -75,7 +75,7 @@ type Props = {
 export default function SpacesCalendarRoute(props: Props) {
   const t = useSpaceMessages();
   const locale = useLocale();
-  const retryToast = createRetryToasts();
+  const retryToast = createRetryToasts(useToast());
   const [selectedItemId, setSelectedItemId] = createSignal(props.selectedItemId);
   const streamOf = (source: string, snapshot: CalendarState): StreamState | null =>
     isBlockLoadingCalendarView(snapshot.view)
@@ -191,7 +191,7 @@ export default function SpacesCalendarRoute(props: Props) {
         return;
       }
     } catch {
-      if (!load.signal.aborted) retryToast(t.calendarDaysLoadFailed, t.retry, () => loadBlock(edge));
+      if (!load.signal.aborted) retryToast(t.calendarDaysLoadFailed, () => loadBlock(edge));
     } finally {
       loads.delete(load);
       setLoadingBlocks((count) => count - 1);

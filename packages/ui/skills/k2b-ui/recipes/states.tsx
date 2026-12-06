@@ -2,7 +2,8 @@
 // SSR supplies the initial rows: this recipe offers no first-paint loading scene. Nothing yet and nothing behind a
 // filter are two different sentences with their own way out; data that failed to load offers "Erneut versuchen" there.
 // For later-load shapes and marks, see mockup/starter.html and references/look.md. A problem
-// a person must fix is a Notice that names the deed; a connection that retries on its own says so in the status row.
+// a person must fix is a Notice that names the deed; a connection that retries on its own says so in the status row; a
+// fact about the place that is no warning is a neutral Notice.
 import { Bar, Button, Chip, Empty, Failed, List, Nav, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
 
 type Delivery = { id: string; supplier: string; place: string; time: string; state: "ok" | "warn" | "bad" };
@@ -24,6 +25,8 @@ type Props = {
   problem?: boolean;
   /** The live connection dropped and retries on its own. */
   reconnecting?: boolean;
+  /** A fact about the place that is no warning: a neutral notice, grey, with a quiet sign. */
+  notice?: boolean;
 };
 
 export default function IncomingGoods(props: Props) {
@@ -83,12 +86,19 @@ export default function IncomingGoods(props: Props) {
         }
       >
         {props.problem && (
+          // the scale failed before the page loaded: the problem stands, so it is not announced as an alert on each visit
           <Notice
             tone="bad"
+            announce={false}
             title="Waage an Tor 2 antwortet nicht"
             actions={[{ label: "Schlüssel prüfen", forward: true, href: "#waage" }]}
           >
             Seit 10:20 kommen keine Gewichte an. Einlieferungen an Tor 2 brauchen bis dahin ein Gewicht von Hand.
+          </Notice>
+        )}
+        {props.notice && (
+          <Notice tone="neutral" title="Inventur am Freitag">
+            Am 12.12. nimmt das Lager ab 14 Uhr nichts an. Was danach kommt, nimmt Tor 1 am Montag an.
           </Notice>
         )}
         {props.failed ? (
@@ -131,4 +141,5 @@ export const states = {
   failed: () => <IncomingGoods failed />,
   problem: () => <IncomingGoods problem />,
   reconnecting: () => <IncomingGoods reconnecting />,
+  notice: () => <IncomingGoods notice />,
 };

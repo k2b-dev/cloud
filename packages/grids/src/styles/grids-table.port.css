@@ -50,12 +50,135 @@
   }
 }
 
-/* the table (.tbl.tight) */
+/* the table (.tbl.tight). Only the rows in view stand in the page (VirtualTableBody), so the columns are laid out fixed:
+   a column of one short kind of value has the width the mockup gives it, the row's link and longer texts share the
+   rest, and a value wider than its column ends with "…" instead of widening it as rows come and go. */
 .gv-tbl {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 13px;
+}
+/* widths as the mockup's table lays them out at 1440 px by their content (border box) */
+.gv-tbl th.gv-sel {
+  width: 36px;
+}
+.gv-tbl th[data-col="state"] {
+  width: 156px;
+}
+/* a column of numbers (13 px tabular digits, 7.8 px each, and 21 px of padding) or running numbers (12 px mono, 7.2 px,
+   its lock and padding 41 px, WebKit's mono included) is as wide as the characters of its longest value on the first page,
+   measured at 1440 px */
+.gv-tbl th[data-col="number"][data-chars="6"] {
+  width: 68px;
+}
+.gv-tbl th[data-col="number"][data-chars="7"] {
+  width: 76px;
+}
+.gv-tbl th[data-col="number"][data-chars="8"] {
+  width: 84px;
+}
+.gv-tbl th[data-col="number"][data-chars="9"] {
+  width: 92px;
+}
+.gv-tbl th[data-col="number"][data-chars="10"] {
+  width: 99px;
+}
+.gv-tbl th[data-col="number"][data-chars="11"] {
+  width: 107px;
+}
+.gv-tbl th[data-col="number"][data-chars="12"] {
+  width: 115px;
+}
+.gv-tbl th[data-col="number"][data-chars="13"] {
+  width: 123px;
+}
+.gv-tbl th[data-col="number"][data-chars="14"] {
+  width: 131px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="8"] {
+  width: 99px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="9"] {
+  width: 106px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="10"] {
+  width: 113px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="11"] {
+  width: 121px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="12"] {
+  width: 128px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="13"] {
+  width: 135px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="14"] {
+  width: 142px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="15"] {
+  width: 149px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="16"] {
+  width: 157px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="17"] {
+  width: 164px;
+}
+.gv-tbl th[data-col="sequence"][data-chars="18"] {
+  width: 171px;
+}
+/* a column of days, 20 px of padding: a day of this year or another ("So., 30.08." 66 px of words, "31.08.2025" 68)
+   takes 90 px, a longer one 6.6 px a character and 21 px ("31.08.2026, 14:30" 108 px of words) */
+.gv-tbl th[data-col="date"][data-chars="11"] {
+  width: 90px;
+}
+.gv-tbl th[data-col="date"][data-chars="12"] {
+  width: 101px;
+}
+.gv-tbl th[data-col="date"][data-chars="13"] {
+  width: 107px;
+}
+.gv-tbl th[data-col="date"][data-chars="14"] {
+  width: 114px;
+}
+.gv-tbl th[data-col="date"][data-chars="15"] {
+  width: 120px;
+}
+.gv-tbl th[data-col="date"][data-chars="16"] {
+  width: 127px;
+}
+.gv-tbl th[data-col="date"][data-chars="17"] {
+  width: 134px;
+}
+.gv-tbl th[data-col="date"][data-chars="18"] {
+  width: 140px;
+}
+.gv-tbl th[data-col="date"][data-chars="19"] {
+  width: 147px;
+}
+.gv-tbl th[data-col="date"][data-chars="20"] {
+  width: 153px;
+}
+.gv-tbl th[data-col="select"] {
+  width: 140px;
+}
+.gv-tbl th[data-col="boolean"] {
+  width: 80px;
+}
+.gv-tbl th[data-col="person"] {
+  width: 168px;
+}
+/* edit, open and "…" under the pointer at the small control size (Tools, 28 px, as the mockup's 26 px): the column keeps
+   their room (3 × 28 + 2 × 2 + 10 + 24 px of padding), so no row moves when they show */
+.gv-tbl th.gv-acts-h {
+  width: 122px;
+}
+.gv-tbl td:not(.gv-sel, :last-child) {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .gv-tbl th {
   position: sticky;
@@ -90,7 +213,8 @@
 .gv-tbl th + th {
   box-shadow: inset 1px 0 0 var(--k2-line-subtle);
 }
-.gv-tbl tr:last-child td {
+/* the table's last row draws no line under it; with "N weitere" after the rows, that is its own row */
+.gv-tbl tbody:last-child > tr:last-child td {
   border-bottom: 0;
 }
 .gv-tbl td:first-child,
@@ -205,11 +329,17 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
 }
 .gv-cust-main {
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+/* a name wider than its column (laid out fixed) ends with "…" */
+.gv-cust-nm {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .gv-pmeta,
 .gv-pamt {
@@ -316,9 +446,12 @@
   .gv-tbl td + td {
     box-shadow: none;
   }
+  /* the row's 58 px less its padding and its line: a row of one line (a chip that leads, no quiet values) stands in
+     its middle */
   .gv-cust {
     display: flex;
     gap: 12px;
+    min-height: 39px;
   }
   .gv-face-one {
     display: none;

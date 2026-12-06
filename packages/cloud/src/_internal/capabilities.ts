@@ -14,6 +14,7 @@ import {
   CapabilitySubscriptionManifestSchema,
   CodeAccountTypeLabelsSchema,
 } from "../contracts/capabilities";
+import { codeOwnerRead } from "../contracts/code-owner-read";
 import { RESOURCE_PAGES_PER_TYPE, resourcePageIssue } from "../contracts/resource-pages";
 import { sql } from "../runtime/clients";
 import { hasOAuthScope } from "../server/oauth-scope";
@@ -1373,6 +1374,7 @@ export const compileCapabilities = (
       ? {
           code: {
             owners: [...(definitions.code?.owners ?? [])].sort(),
+            ...(definitions.code?.ownerRead ? { ownerRead: definitions.code.ownerRead } : {}),
             ...(definitions.code?.pages ? { pages: { ...definitions.code.pages } } : {}),
             ...(definitions.code?.publicRoutes === false ? { publicRoutes: false as const } : {}),
           },
@@ -1411,6 +1413,20 @@ export const compileCapabilities = (
     manifestHash: capabilityHash(manifestBase),
   });
   // Exact schema identity is a producer check; deployed consumers allow compatible versions.
+  if (manifest.code?.ownerRead) {
+    const reader = queries.get(manifest.code.ownerRead);
+    if (
+      !reader ||
+      reader.manifest.target ||
+      reader.manifest.appOnly ||
+      Object.keys(reader.manifest.refs ?? {}).length ||
+      Object.keys(reader.manifest.inputRefs ?? {}).length ||
+      reader.manifest.code !== false ||
+      capabilityHash(reader.manifest.inputSchema) !== capabilityHash(projectSchema(codeOwnerRead.input, "Code owners input", "input")) ||
+      capabilityHash(reader.manifest.dataSchema) !== capabilityHash(projectSchema(codeOwnerRead.data, "Code owners data", "output"))
+    )
+      throw new Error("Code ownerRead must name an app-wide code:false Query using codeOwnerRead input and data.");
+  }
   for (const type of manifest.types) {
     if (!type.assistant) continue;
     const provider = manifest.queries.find((query) => query.localId === type.assistant!.provider);

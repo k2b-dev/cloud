@@ -1,6 +1,7 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -269,7 +270,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                     placeholder={searchWords().placeholder}
                     value={props.searches[props.view]}
                     onKeyDown={(event) => {
-                      if (event.isComposing) return;
+                      if (isComposingKey(event)) return;
                       const input = event.currentTarget as HTMLInputElement;
                       if (event.key === "Enter") search(input.value);
                       if (event.key === "Escape" && input.value) {

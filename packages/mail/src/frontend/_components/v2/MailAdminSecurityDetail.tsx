@@ -78,7 +78,7 @@ export default function MailAdminSecurityDetail(props: Props) {
           end={
             <>
               <Menu label={words().moreActionsFor({ name: name() })} items={props.deeds} />
-              <Button variant="ghost" icon="x" label={t().close} href={props.closeHref} />
+              <Button variant="ghost" icon="x" closes label={t().close} href={props.closeHref} />
             </>
           }
         />

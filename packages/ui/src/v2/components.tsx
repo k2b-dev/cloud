@@ -15,6 +15,7 @@ import {
   onMount,
   children as resolveChildren,
   Show,
+  sharedConfig,
   untrack,
   useContext,
 } from "solid-js";
@@ -27,6 +28,7 @@ import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { HeadScrollsContext } from "./head-scrolls";
+import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
@@ -36,9 +38,12 @@ import type { NavTreeGroup } from "./nav-tree";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
+import { type RecordPager, RecordPagerControls } from "./record-pager";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
+import { useStepsMessages } from "./steps-messages";
 import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
+import { wordsOf } from "./words";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -507,6 +512,12 @@ export type Tab = {
 export type TabsProps = {
   /** The tabs in their order; a tab with `menu` stands at the end. */
   items: readonly Tab[];
+  /**
+   * Tabs that lead to other places, such as a related record or the source, after the views and behind one quiet line:
+   * `Übersicht · Verlauf | Kunde ↗ · Quelle ↗`. Give each its `href` and an `endIcon` (normally `arrow-up-right`).
+   * They hide for lack of room after the views, into the same menu, where a line parts them from the views too.
+   */
+  links?: readonly Tab[];
   /** The name of the tab list, such as "Ansichten", for assistive technology. */
   label: string;
 };
@@ -570,13 +581,17 @@ const countWith = (count: Tab["count"], hidden: number): Tab["count"] => {
  * The open tab stays on the line: where it would hide, it stands right after the tabs before it that leave it room;
  * only where not even it has room beside the menu tab does the menu tab stand for it, marked as open.
  * A tab that holds the focus and hides hands it to the menu tab; a "More" that goes hands it to the last tab.
- * Known: while tabs hide, a gap of less than one tab may stand before the menu tab (closing it would move the menu tab
- * after the page loads).
+ * Known: while tabs hide, the menu tab stands at the end of the room the tabs measure, so a wider gap than between the
+ * tabs may stand before it (closing it would move the menu tab after the page loads).
  */
 export const Tabs = (props: TabsProps) => {
   const t = useUiMessages();
   const locale = useLocale();
-  const plain = createMemo(() => props.items.filter((tab) => !tab.menu));
+  const views = createMemo(() => props.items.filter((tab) => !tab.menu));
+  // the views, then the links: one row of tabs, measured and hidden whole tab by whole tab from its end
+  const plain = createMemo(() => [...views(), ...(props.links ?? []).filter((tab) => !tab.menu)]);
+  // the first link carries the line before it, inside its own box, so it hides with it and is measured with it
+  const divided = (index: number) => index === views().length && index > 0;
   const withMenu = createMemo(() => props.items.filter((tab) => tab.menu));
   // How many plain tabs have room, from the start, each whole (the first one too, so none is ever cut); the rest wrap
   // below the line of the tabs, where nothing shows. The open tab stays: where it would hide, it takes its place right
@@ -667,7 +682,16 @@ export const Tabs = (props: TabsProps) => {
     });
   });
   const hidden = () => plain().filter((_, index) => index >= fit() && index !== kept());
-  const more = () => hidden().map((tab) => asEntry(tab, locale()));
+  // in the menu a line parts hidden links from hidden views, as in the row
+  const more = (): MenuEntry[] => {
+    const entries: MenuEntry[] = [];
+    plain().forEach((tab, index) => {
+      if (index < fit() || index === kept()) return;
+      if (divided(index) && entries.length > 0) entries.push("separator");
+      entries.push(asEntry(tab, locale()));
+    });
+    return entries;
+  };
   return (
     <nav class="k2-tabs-nav" data-k2-part="Tabs" aria-label={props.label} ref={nav}>
       <div class="k2-tabs" ref={row}>
@@ -683,6 +707,7 @@ export const Tabs = (props: TabsProps) => {
               aria-current={tab().current ? "page" : undefined}
               data-overflow={index >= fit() && index !== kept() ? "" : undefined}
               data-kept={index === kept() ? "" : undefined}
+              data-divided={divided(index) ? "" : undefined}
             >
               <TabFace tab={tab()} />
             </Dynamic>
@@ -693,18 +718,18 @@ export const Tabs = (props: TabsProps) => {
         {(tab, index) => (
           <MenuTab
             items={
-              index === withMenu().length - 1 && more().length > 0 ? [...more(), "separator", ...(tab().menu ?? [])] : (tab().menu ?? [])
+              index === withMenu().length - 1 && hidden().length > 0 ? [...more(), "separator", ...(tab().menu ?? [])] : (tab().menu ?? [])
             }
             current={tab().current}
           >
-            <TabFace tab={index === withMenu().length - 1 ? { ...tab(), count: countWith(tab().count, more().length) } : tab()} />
+            <TabFace tab={index === withMenu().length - 1 ? { ...tab(), count: countWith(tab().count, hidden().length) } : tab()} />
           </MenuTab>
         )}
       </Index>
-      <Show when={withMenu().length === 0 && more().length > 0}>
+      <Show when={withMenu().length === 0 && hidden().length > 0}>
         {/* marked, so a bar that measures its start's whole width leaves it out (see `Bar`) */}
         <MenuTab items={more()} current={hidden().some((tab) => tab.current)} more>
-          <TabFace tab={{ label: t().more, count: `+${more().length}` }} />
+          <TabFace tab={{ label: t().more, count: `+${hidden().length}` }} />
         </MenuTab>
       </Show>
     </nav>
@@ -897,6 +922,9 @@ export type StatusFact = {
   after?: string;
 };
 
+/** One shortcut a `StatusRow` names: its keycaps (one combination or several, such as ↑ and ↓) and their deed. */
+export type StatusShortcut = { keys: MenuKeys | readonly MenuKeys[]; label: string };
+
 export type StatusRowProps = {
   /** The lead's target. A lead with a status stays a state and ignores this link. */
   href?: string;
@@ -924,11 +952,20 @@ export type StatusRowProps = {
   /**
    * Key figures after the lead. They share the room before the filters with the lead, each up to its own width:
    * beside a short lead they take all the rest (without filters, the row's room); beside a long lead they keep their
-   * width and the lead is cut with "…"; where both are long the lead keeps 40 % (60 % in a row below 600 px) and the
-   * later figures give way, whole, so the filters keep their words and no figure runs under them. On the phone too: they
-   * stay in the row's one line where they fit (the row keeps its 52 px). Put what must stay in `lead`.
+   * width and the lead is cut with "…"; where both are long the lead keeps 40 % and the later figures give way, whole,
+   * so the filters keep their words and no figure runs under them. Below 600 px (the phone, a list beside its detail)
+   * the lead comes first: it stands whole where the row holds it and the figures take what it leaves, in the row's one
+   * line, whole (the row keeps its 52 px). Put what must stay in `lead`.
    */
   facts?: readonly StatusFact[];
+  /**
+   * The keys of the column, each as keycaps with its deed in a quiet word, such as
+   * `{ keys: [menuKeys("arrowup"), menuKeys("arrowdown")], label: "Wählen" }`: at the end of the statement, before the
+   * filters. They take only what the lead and the figures leave, on one line; where not all fit, the later ones give
+   * way, whole. A touch screen without a pointer that hovers does not show them (the stylesheet alone, so the server's
+   * page is the same and nothing moves). `menuKeys` brings the keycaps' code along, so a row without them loads none.
+   */
+  shortcuts?: readonly StatusShortcut[];
   /**
    * Tinted chips that belong to the statement, such as an exception: `<Chip status="bad">1 ohne Zugriff</Chip>`
    * (rule 2). They stand after the lead, keep their width while the lead is cut with "…", stay on the phone, and give
@@ -1128,6 +1165,18 @@ export const StatusRow = (incoming: StatusRowProps) => {
               </For>
             </span>
           </Show>
+          <Show when={props.shortcuts?.length}>
+            <span class="k2-status-keys">
+              <For each={props.shortcuts}>
+                {(shortcut) => (
+                  <span class="k2-status-key">
+                    <For each={[shortcut.keys].flat()}>{(keys) => keys.Caps()}</For>
+                    {shortcut.label}
+                  </span>
+                )}
+              </For>
+            </span>
+          </Show>
         </div>
         <Show when={holdsContent(filters)}>
           <div class="k2-bar-end">
@@ -1206,8 +1255,11 @@ export const StatusRow = (incoming: StatusRowProps) => {
 // ── Notice ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type NoticeBase = {
-  /** What it is: a note of a person, a summary by AI, something wrong, something waiting. */
-  tone: "note" | "ai" | "bad" | "warn";
+  /**
+   * What it is: a note of a person that asks for care (`note`, yellow), words to read that are no warning such as an
+   * internal note (`neutral`, grey), a summary by AI, something wrong, something waiting.
+   */
+  tone: "note" | "neutral" | "ai" | "bad" | "warn";
   /**
    * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
    * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
@@ -1225,6 +1277,12 @@ type NoticeBase = {
    * notice is a band from edge to edge with a line under it.
    */
   inset?: boolean;
+  /**
+   * `false` for a problem that is already there when the page loads, such as a record that stands in error: a `bad`
+   * notice then reads as a note and is not announced as an alert. By default a `bad` notice is an alert, so a problem
+   * that arrives while a person works is read out at once.
+   */
+  announce?: boolean;
 };
 
 /**
@@ -1258,7 +1316,7 @@ export type NoticeProps = NoticeBase &
     deeds?: FourActions;
   };
 
-const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
+const toneIcon = { note: "note", neutral: "info-circle", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
 let warnedDeedsBeside = false;
 
@@ -1282,7 +1340,7 @@ export const Notice = (props: NoticeProps) => {
       data-inset={props.inset ? "" : undefined}
       data-bare={props.icon === false ? "" : undefined}
       data-deeds={deeds().length ? "" : undefined}
-      role={props.tone === "bad" ? "alert" : "note"}
+      role={props.tone === "bad" && props.announce !== false ? "alert" : "note"}
     >
       <Show when={props.icon !== false}>
         <Icon name={props.icon || toneIcon[props.tone]} />
@@ -1487,53 +1545,103 @@ export type Step = {
   label: string;
   /** A quiet line under the step, such as a date or "10 von 18". */
   meta?: string;
+  /** Makes `meta` a link, such as a document number that opens the document ("AB-2611-00004"). */
+  href?: string;
+  /** Opens `href` in place, where the app does that. */
+  onNavigate?: OnNavigate;
 } & (
-  | { state: "done" | "now" | "next"; reason?: never }
   | {
-      /** Late or overdue: an amber warning instead of a completion tick. */
-      state: "late";
-      /** Why it is late, in words, such as "14 days overdue". Visible and read by assistive technology. */
+      /**
+       * Done (grey with a tick), the one running now (a blue ring), still to come (empty), or partly done (half
+       * filled, such as a part payment: say how much in `meta`, "312,00 von 412,00 €"). For a run of a workflow, where
+       * a step fails and the steps after it do not happen: failed (red with a cross) and skipped (a quiet dash, its
+       * words quiet).
+       */
+      state: "done" | "now" | "next" | "partial" | "failed" | "skipped";
+      reason?: never;
+    }
+  | {
+      /**
+       * Late or overdue: an amber warning instead of a completion tick. Ended: the way stopped here and goes no
+       * further, such as a cancelled or refused delivery (a dark ring with a square); leave out the steps it never
+       * reaches.
+       */
+      state: "late" | "ended";
+      /**
+       * In words: why it is late, such as "14 days overdue", or how it ended and by whom, such as "Storniert von der
+       * Kundin am 2. Sep.". Visible and read by assistive technology.
+       */
       reason: string;
     }
 );
 
-/** A way of a few steps: done grey, running blue, next empty, and late amber with its reason in words. */
+/**
+ * A way of a few steps: done grey, running blue, next empty, partly done half filled, late amber and ended dark, both
+ * with their reason in words; in a run, failed red and skipped quiet.
+ */
 export type StepsProps = {
   /** The steps in their order. */
   items: readonly Step[];
   /** The name of the way, such as "Weg der Einlieferung", for assistive technology. */
   label: string;
+  /**
+   * The way runs down at every width, each step's `meta` (a time, "2,3 s · Vorlage Rechnung") on a quiet line under
+   * its words: the steps of a run. Without it the way runs across and goes down on the phone.
+   */
+  vertical?: boolean;
 };
 
-export const Steps = (props: StepsProps) => (
-  <ol
-    class="k2-steps"
-    data-k2-part="Steps"
-    data-k2-figure=""
-    aria-label={props.label}
-    style={custom({ "--k2-steps": String(props.items.length) })}
-  >
-    <For each={props.items}>
-      {(step) => (
-        <li class="k2-step" data-state={step.state} aria-current={step.state === "now" ? "step" : undefined}>
-          <span class="k2-step-mark">
-            <Show when={step.state === "done"}>
-              <Icon name="check" />
+export const Steps = (props: StepsProps) => {
+  const t = useStepsMessages();
+  return (
+    <ol
+      class="k2-steps"
+      data-k2-part="Steps"
+      data-k2-figure=""
+      data-vertical={props.vertical ? "" : undefined}
+      aria-label={props.label}
+      style={custom({ "--k2-steps": String(props.items.length) })}
+    >
+      <For each={props.items}>
+        {(step) => (
+          <li class="k2-step" data-state={step.state} aria-current={step.state === "now" ? "step" : undefined}>
+            {/* the state in words for assistive technology; the running step is aria-current as well */}
+            <span class="k2-step-mark" role="img" aria-label={t()[step.state]}>
+              <Show when={step.state === "done"}>
+                <Icon name="check" />
+              </Show>
+              <Show when={step.state === "late"}>
+                <Icon name="exclamation-mark" />
+              </Show>
+              <Show when={step.state === "failed"}>
+                <Icon name="x" />
+              </Show>
+              <Show when={step.state === "skipped"}>
+                <Icon name="minus" />
+              </Show>
+            </span>
+            <span class="k2-step-label">{step.label}</span>
+            <Show when={step.meta}>
+              {(meta) => (
+                <Dynamic
+                  component={linkOr(step.href, "span")}
+                  class={step.href === undefined ? "k2-t-meta" : "k2-t-meta k2-link"}
+                  href={step.href}
+                  onNavigate={step.onNavigate}
+                >
+                  {meta()}
+                </Dynamic>
+              )}
             </Show>
-            <Show when={step.state === "late"}>
-              <Icon name="exclamation-mark" />
+            <Show when={step.state === "late" || step.state === "ended" ? step.reason : undefined}>
+              {(reason) => <span class="k2-t-meta">{reason()}</span>}
             </Show>
-          </span>
-          <span class="k2-step-label">{step.label}</span>
-          <Show when={step.meta}>
-            <span class="k2-t-meta">{step.meta}</span>
-          </Show>
-          <Show when={step.state === "late" ? step.reason : undefined}>{(reason) => <span class="k2-t-meta">{reason()}</span>}</Show>
-        </li>
-      )}
-    </For>
-  </ol>
-);
+          </li>
+        )}
+      </For>
+    </ol>
+  );
+};
 
 // ── RecordHead ───────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1575,7 +1683,10 @@ export type RecordNote = {
 };
 
 export type RecordHeadProps = {
-  /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
+  /**
+   * The name of the record, the page's heading. One line, cut with "…" where the head has no room; as a pane's `head`
+   * on the phone two lines, then "…". Its hint on hover says it whole.
+   */
   name: string;
   /**
    * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
@@ -1596,6 +1707,14 @@ export type RecordHeadProps = {
   problem?: JSX.Element;
   /** As a pane's `head`: the record's one problem, or a fact to know first, with what follows from it and its deed. */
   note?: RecordNote;
+  /**
+   * As a pane's `head`: paging through the records of the list it was opened from, such as the next delivery of a
+   * filtered list. "‹ 3 von 17 ›" stands before the deeds at the end of the name's line; "3 von 17" leads back to the
+   * list (on the phone only "‹" and "›" stand). ← and → page too, but not in a field, a dialog or a menu, and not on a
+   * key that is held. A missing `prev` or `next` (the first or the last record) leaves its button there, disabled,
+   * so nothing moves from record to record.
+   */
+  pager?: RecordPager;
   /**
    * As a pane's `head`: the record's views as the last line of its head, standing on its bottom edge: a `Tabs`, or a
    * `Bar` with `Tabs` in its start and the views' own controls at its end.
@@ -1705,9 +1824,11 @@ const useHeadFold = (parts: FoldParts, deeds: () => JSX.Element) => {
       waiting.delete(trigger);
     };
   };
+  // the server drew the row (hydration): its name keeps the height of that page (bar-fold.ts)
+  const served = sharedConfig.context !== undefined;
   onMount(() => {
     if (!row) return;
-    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts);
+    const fold = watchFold(row, (entries, menu) => batch(() => (setFolded(entries), setHost(menu))), parts, served);
     watch = fold;
     for (const trigger of waiting.keys()) waiting.set(trigger, fold.offer(trigger));
     onCleanup(() => {
@@ -1802,8 +1923,16 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
           )}
         </For>
       </span>
-      <Show when={actions()}>
+      <Show when={actions() || props.pager}>
         <span class="k2-ohead-line-end k2-ohead-end">
+          <Show when={props.pager}>
+            {(pager) => (
+              // a copy, as the deeds are: the keys stay with the head's own pager
+              <BarFold.Provider value={undefined}>
+                <RecordPagerControls pager={pager()} keys={false} />
+              </BarFold.Provider>
+            )}
+          </Show>
           {actions()}
           {head.more()}
         </span>
@@ -1821,7 +1950,11 @@ const RecordHeadBlock = (
 ) => {
   // its own deeds, made once (#5378); where they do not fit beside the whole name, they fold into "…"
   const head = useHeadFold(
-    { start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)", end: ":scope > .k2-ohead-end" },
+    {
+      start: ":scope > :is(.k2-av, .k2-mk, .k2-ohead-name, .k2-chip)",
+      end: ":scope > .k2-ohead-end",
+      name: ":scope > .k2-ohead-name > .k2-record-title",
+    },
     () => props.actions,
   );
   const actions = head.deeds;
@@ -1831,14 +1964,24 @@ const RecordHeadBlock = (
         <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
         <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
         <div class="k2-ohead-name">
-          <h1 class="k2-record-title">{props.name}</h1>
+          <h1 class="k2-record-title" title={props.name}>
+            {props.name}
+          </h1>
           <Show when={props.meta}>
             <span class="k2-ohead-meta">{props.meta}</span>
           </Show>
         </div>
         <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
-        <Show when={actions()}>
+        <Show when={actions() || props.pager}>
           <div class="k2-ohead-end">
+            <Show when={props.pager}>
+              {(pager) => (
+                // its steps are no deeds of the record: they never fold into its "…"
+                <BarFold.Provider value={undefined}>
+                  <RecordPagerControls pager={pager()} />
+                </BarFold.Provider>
+              )}
+            </Show>
             {actions()}
             {head.more()}
           </div>
@@ -1930,7 +2073,7 @@ const RecordLine = (props: RecordHeadProps) => {
             const button = event.currentTarget.querySelector<HTMLElement>(":scope > .k2-btn");
             const label = button?.querySelector<HTMLElement>(":scope > .k2-btn-label");
             if (!button || !label) return;
-            if (label.scrollWidth > label.clientWidth + 0.5) button.title = label.textContent?.trim() ?? "";
+            if (label.scrollWidth > label.clientWidth + 0.5) button.title = wordsOf(label);
             else button.removeAttribute("title");
           }}
         >

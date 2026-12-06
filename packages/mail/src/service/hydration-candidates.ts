@@ -1,4 +1,5 @@
 import type { sql } from "@k2b/cloud";
+import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { ENVELOPE_BATCH_SIZE } from "./connectors/contract";
 
 /** Keep Postgres microseconds; converting the date to a JavaScript Date would lose progress. */
@@ -101,3 +102,60 @@ export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, prob
 };
 
 export const hydrationPosition = (row: HydrationCandidate): HydrationPosition => ({ date: row.cursor_date, id: row.id });
+
+/** One indexed batch per status: at most 4 × 20 rows before source eligibility filters. */
+export const directHydrationPrefixQuery = (db: typeof sql, mailboxId: string) => {
+  return db`
+    SELECT candidate.* FROM (VALUES ('envelope'), ('headers'), ('body'), ('failed')) status(value)
+    CROSS JOIN LATERAL (
+      SELECT mc.id, mc.size_bytes, mc.hydration_status, mc.hydration_attempt, mc.hydration_claimed_at, mc.internal_date
+      FROM mail.message_contents mc
+      WHERE mc.mailbox_id = ${mailboxId}::uuid
+        AND mc.hydration_status = status.value
+        AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
+      ORDER BY mc.internal_date DESC, mc.id LIMIT ${HYDRATION_BATCH_SIZE}
+    ) candidate
+  `;
+};
+
+/** Direct requests include their target without sorting or filtering an entire folder. */
+export const imapHydrationCandidatesQuery = (
+  db: typeof sql,
+  params: {
+    mailboxId: string;
+    folderId: string;
+    bindingId: string;
+    targetId: string;
+    takesRetries: boolean;
+    candidateIds?: string[];
+  },
+) => {
+  const columns = db`mc.id, mc.size_bytes, mc.hydration_status, mc.hydration_attempt, mc.hydration_claimed_at, mc.internal_date`;
+  const pending = params.candidateIds
+    ? db`SELECT ${columns} FROM mail.message_contents mc
+        WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.id = ANY(${toPgUuidArray(params.candidateIds)}::uuid[])`
+    : directHydrationPrefixQuery(db, params.mailboxId);
+  return db<{ id: string; uid: string | number; uid_validity: string | number }[]>`
+    WITH pending AS MATERIALIZED (${pending}), candidates AS (
+      SELECT * FROM pending
+      ${
+        params.candidateIds
+          ? db``
+          : db`UNION
+        SELECT ${columns} FROM mail.message_contents mc
+        WHERE mc.id = ${params.targetId}::uuid AND mc.mailbox_id = ${params.mailboxId}::uuid`
+      }
+    )
+    SELECT mc.id, rmr.uid, rmr.uid_validity
+    FROM candidates mc
+    JOIN mail.remote_message_refs rmr ON rmr.message_id = mc.id
+      AND rmr.folder_id = ${params.folderId}::uuid AND rmr.stale_at IS NULL
+    JOIN mail.binding_folder_refs bfr ON bfr.folder_id = rmr.folder_id
+      AND bfr.binding_id = ${params.bindingId}::uuid AND bfr.uid_validity = rmr.uid_validity
+    WHERE mc.hydration_status <> 'complete' AND mc.hydration_attempt < 5
+      AND (mc.hydration_status <> 'hydrating' OR mc.hydration_claimed_at < now() - interval '15 minutes')
+      AND (mc.hydration_attempt = 0 OR ${params.takesRetries})
+    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id
+    LIMIT ${HYDRATION_BATCH_SIZE}
+  `;
+};

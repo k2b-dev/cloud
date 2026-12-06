@@ -15,6 +15,7 @@ import {
   type CloudResourceView,
   capabilityPage,
   cloudResourceHref,
+  codeOwnerRead,
   defineCapabilities,
   UniversalSearchDataSchema,
   type UniversalSearchInput,
@@ -1247,6 +1248,21 @@ const runSearch = async (
 };
 
 const queryDefinitions = {
+  "code.owner.read": {
+    title: "Read managed Code owners",
+    description: "Read current titles of exact Code owners the caller manages, in one bounded batch.",
+    input: codeOwnerRead.input,
+    data: codeOwnerRead.data,
+    code: false as const,
+    openWorld: false,
+    run: async (input: z.infer<typeof codeOwnerRead.input>, context: CapabilityExecutionContext) => {
+      const ids = input.owners.filter((ref) => ref.type === "mail.mailbox").map((ref) => ref.id);
+      const rows = await mailboxAccess.managedMailboxOwners(ids, requestContext(context));
+      return ok({
+        data: { items: rows.map((row) => ({ ref: { type: "mail.mailbox", id: row.short_id }, title: row.name.slice(0, 500) })) },
+      });
+    },
+  },
   "message.event": {
     title: "Resolve a historical mail receipt",
     description: "Resolve an incoming message reference to its source-owned receipt envelope with current whole-mailbox read permission.",
@@ -5921,7 +5937,7 @@ const actionDefinitions = {
 export const mailCapabilities = localizeCapabilityErrors(
   defineCapabilities({
     protocolVersion: 2,
-    code: { owners: ["mailbox"], pages: { mailbox: "/app/mail/{id}/code" } },
+    code: { owners: ["mailbox"], ownerRead: "code.owner.read", pages: { mailbox: "/app/mail/{id}/code" } },
     presentation: mailCapabilityPresentation,
     commands: {
       "draft.calendar": {

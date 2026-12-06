@@ -1,17 +1,22 @@
 import { createComponent, type JSX } from "solid-js";
 import * as actions from "../../../../packages/ui/skills/k2b-ui/recipes/actions";
+import * as codeField from "../../../../packages/ui/skills/k2b-ui/recipes/code-field";
 import * as content from "../../../../packages/ui/skills/k2b-ui/recipes/content";
 import * as conversations from "../../../../packages/ui/skills/k2b-ui/recipes/conversations";
 import * as detailSheet from "../../../../packages/ui/skills/k2b-ui/recipes/detail-sheet";
+import * as dialogForm from "../../../../packages/ui/skills/k2b-ui/recipes/dialog-form";
 import * as dialogs from "../../../../packages/ui/skills/k2b-ui/recipes/dialogs";
+import * as factsTotalSign from "../../../../packages/ui/skills/k2b-ui/recipes/facts-total-sign";
 import * as files from "../../../../packages/ui/skills/k2b-ui/recipes/files";
 import * as filteredTable from "../../../../packages/ui/skills/k2b-ui/recipes/filtered-table";
 import * as form from "../../../../packages/ui/skills/k2b-ui/recipes/form";
 import * as formDetail from "../../../../packages/ui/skills/k2b-ui/recipes/form-detail";
+import * as formHeadAction from "../../../../packages/ui/skills/k2b-ui/recipes/form-head-action";
 import * as frame from "../../../../packages/ui/skills/k2b-ui/recipes/frame";
 import * as home from "../../../../packages/ui/skills/k2b-ui/recipes/home";
 import * as illustratedStates from "../../../../packages/ui/skills/k2b-ui/recipes/illustrated-states";
 import * as listDetail from "../../../../packages/ui/skills/k2b-ui/recipes/list-detail";
+import * as listKeys from "../../../../packages/ui/skills/k2b-ui/recipes/list-keys";
 import * as mail from "../../../../packages/ui/skills/k2b-ui/recipes/mail";
 import * as overview from "../../../../packages/ui/skills/k2b-ui/recipes/overview";
 import * as publicPage from "../../../../packages/ui/skills/k2b-ui/recipes/public-page";
@@ -24,6 +29,7 @@ import * as settingsPage from "../../../../packages/ui/skills/k2b-ui/recipes/set
 import * as start from "../../../../packages/ui/skills/k2b-ui/recipes/start";
 import * as states from "../../../../packages/ui/skills/k2b-ui/recipes/states";
 import * as table from "../../../../packages/ui/skills/k2b-ui/recipes/table";
+import * as tableExpand from "../../../../packages/ui/skills/k2b-ui/recipes/table-expand";
 import * as tree from "../../../../packages/ui/skills/k2b-ui/recipes/tree";
 
 /**
@@ -55,18 +61,22 @@ const RECIPE_LOCALE = "de";
 /** Every recipe by its file name without `.tsx`. A new recipe file is one line here; a test fails on a missing one. */
 export const recipes = {
   actions,
+  "code-field": codeField,
   content,
   conversations,
   "detail-sheet": detailSheet,
+  "dialog-form": dialogForm,
   dialogs,
   files,
   "filtered-table": filteredTable,
   form,
   "form-detail": formDetail,
+  "form-head-action": formHeadAction,
   frame,
   home,
   "illustrated-states": illustratedStates,
   "list-detail": listDetail,
+  "list-keys": listKeys,
   mail,
   "public-page": publicPage,
   overview,
@@ -74,11 +84,13 @@ export const recipes = {
   "record-groups": recordGroups,
   "record-scroll": recordScroll,
   "row-box": rowBox,
+  "facts-total-sign": factsTotalSign,
   "settings-page": settingsPage,
   settings,
   start,
   states,
   table,
+  "table-expand": tableExpand,
   tree,
 } satisfies Record<string, RecipeModule>;
 

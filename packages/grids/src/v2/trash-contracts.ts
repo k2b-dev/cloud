@@ -1,4 +1,4 @@
-import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
+import { err, fail, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import type { TableLifetimePage } from "../engine/table-lifetimes";
 import type { DeletionStamp } from "../engine/trash";
@@ -13,7 +13,15 @@ export type ContentObject = {
 };
 export type ContentObjectPage = { entries: ContentObject[]; next: string | null };
 
+export type SchemaContentTarget = {
+  kind: "schema";
+  baseId: string;
+  version: number;
+  tables: { table: string; tableId: string; fields: string[] | null }[];
+};
+
 export type TrashTarget =
+  | SchemaContentTarget
   | {
       kind: "base";
       baseId: string;
@@ -25,6 +33,7 @@ export type TrashTarget =
       kind: "base";
       baseId: string;
       operation: "backup_restore" | "backup_cleanup";
+      /** Cleanup exposes its exact bounded removal selection; restore exposes the base inventory. */
       contents: (input?: { after?: string; limit?: number }) => Promise<ContentObjectPage>;
     }
   | { kind: "record"; baseId: string; table: string; tableId: string; recordId: number; revision: number; deletion: DeletionStamp };
@@ -32,6 +41,23 @@ export type TrashPage<T> = { entries: T[]; next: string | null };
 export type TrashPageInput = { after?: string; limit?: number };
 export type PurgeGuard = (target: TrashTarget, context: { tx: SQL; caller?: BaseCaller }) => Promise<Result<void, ServiceError>>;
 let purgeGuard: PurgeGuard | undefined;
+type RecordPurgeGuard = (
+  target: Extract<TrashTarget, { kind: "record" }>,
+  context: { tx: SQL; caller?: BaseCaller },
+) => Promise<Result<void, ServiceError>>;
+let recordPurgeGuard: RecordPurgeGuard | undefined;
+type SchemaHoldGuard = (target: SchemaContentTarget, context: { tx: SQL; caller?: BaseCaller }) => Promise<Result<void, ServiceError>>;
+let schemaHoldGuard: SchemaHoldGuard | undefined;
+
+/** Schema protection can be installed before the complete base/backup destruction guard. */
+export const installSchemaHoldGuard = (guard?: SchemaHoldGuard): void => {
+  schemaHoldGuard = guard;
+};
+
+/** Record retention is independent of the existing base and backup guard. */
+export const installRecordPurgeGuard = (guard?: RecordPurgeGuard): void => {
+  recordPurgeGuard = guard;
+};
 
 /** Startup binding owned by retention/Holds. A request never supplies an allow callback. */
 export const installPurgeGuard = (guard?: PurgeGuard): void => {
@@ -41,10 +67,12 @@ export const installPurgeGuard = (guard?: PurgeGuard): void => {
 /** Call only while holding the same v2_bases row lock that every Hold mutation acquires. */
 export async function checkPurge(target: TrashTarget, tx: SQL, caller?: BaseCaller): Promise<Result<void>> {
   try {
-    if (purgeGuard) return await purgeGuard(target, { tx, caller });
-    // Before the optional retention module is installed there are no Holds to check.
-    // Existing backup operations keep working; permanent deletion always needs its guard.
-    if (target.kind === "base" && (target.operation === "backup_restore" || target.operation === "backup_cleanup")) return ok();
+    if (target.kind === "schema") {
+      if (schemaHoldGuard) return await schemaHoldGuard(target, { tx, caller });
+    } else {
+      if (target.kind === "record" && recordPurgeGuard) return await recordPurgeGuard(target, { tx, caller });
+      if (purgeGuard) return await purgeGuard(target, { tx, caller });
+    }
   } catch {
     /* Fail closed when retention or Holds cannot be checked. */
   }

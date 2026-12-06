@@ -14,6 +14,7 @@ import {
 import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
+import type { MarkReason } from "./mark-reason";
 import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
 import { noMemo } from "./no-memo";
@@ -44,9 +45,11 @@ type ButtonBase = {
   failed?: string | false | ((error: Error) => string);
   /**
    * The weight of the action: `primary` filled blue (one per page), `secondary` framed (default), `ghost` without a
-   * frame, `text` a quiet text button in a head or at the end of a row. The height comes from the place.
+   * frame, `text` a quiet text button in a head or at the end of a row, `ai` filled plum for a deed the assistant
+   * does with the person ("Mit Gustav klären"), which is not the page's one primary action and may stand beside it.
+   * The height comes from the place.
    */
-  variant?: "primary" | "secondary" | "ghost" | "text";
+  variant?: "primary" | "secondary" | "ghost" | "text" | "ai";
   /** A Tabler icon name before the label. */
   icon?: string;
   /**
@@ -69,8 +72,23 @@ type ButtonBase = {
   menu?: boolean;
   /** The button leads further, to a page with more: a chevron to the right after the label. */
   forward?: boolean;
-  /** The deed cannot be taken now: dimmed, and pressed no time; say why in the sentence beside it. */
+  /**
+   * A `ghost` button with words that starts a value, such as "Datei hinzufügen" alone in a record's value or
+   * "Hinzufügen" after a field's chips: its words stand on the text edge, as the value's text does, and its surface
+   * reaches 8 px past them on both sides (the gap of a line of chips, so after a chip it covers nothing).
+   */
+  flush?: boolean;
+  /** The deed cannot be taken now: dimmed, and pressed no time; say why in the sentence beside it, or in `reason`. */
   disabled?: boolean;
+  /**
+   * With `disabled`: why the deed cannot be taken now. The button keeps the focus, so the keyboard, a touch and
+   * assistive technology reach it: a press does nothing and shows the reason as its tip, as hover and the keyboard's
+   * focus do, and assistive technology hears it as the button's description. A submit button with its reason sends
+   * its form by no press, before and after the page wakes, and by no Enter in a field while it is its form's first
+   * submit button. While a reason holds, the button is no submitter: do not send a form through it
+   * (`requestSubmit(button)` throws).
+   */
+  reason?: string;
   /**
    * The deed of the button is under way, such as a save that waits for the server: a turning sign over the label, the
    * width kept, pressed no second time. Its name stays; assistive technology hears it as unavailable for now, and the
@@ -110,6 +128,11 @@ type ButtonBase = {
    */
   wideOnly?: boolean;
   /**
+   * The deed destroys or cannot be taken back, such as "In den Papierkorb" at the end of a page's settings: a framed
+   * button's words and edge, and a filled one, in the colour of wrong. Ask with `Dialog.confirm` before it acts.
+   */
+  danger?: boolean;
+  /**
    * The close x of a detail's head. On the phone the detail is a page with its way back (`Pane back`) above it, which
    * stands for the x there, so the head lets it go: the detail has one way back.
    */
@@ -145,8 +168,26 @@ export type ButtonProps = ButtonBase &
       }
   );
 
-/** The one button: round, one height per place, a link through `href`. An icon button must have a label. */
-export const Button = (props: ButtonProps) => {
+// The tip with the reason of a disabled button (`reason`), loaded by the first button that has one: a button without a
+// reason carries none of it. Where it cannot load, the browser's own hint (`title`) keeps showing the reason, and the
+// next focus or press on a button with its reason asks again (as a box's reason does, controls.tsx). A signal,
+// not `lazy`: the tip on its way suspends nothing, so a Suspense around the button never shows its fallback for it, and
+// no Suspense of its own is needed.
+const [reasonTip, setReasonTip] = createSignal<typeof MarkReason>();
+let tipAsked = false;
+const loadTip = () => {
+  if (tipAsked) return;
+  tipAsked = true;
+  void import("./mark-reason").then(
+    ({ MarkReason }) => setReasonTip(() => MarkReason),
+    () => {
+      tipAsked = false;
+    },
+  );
+};
+
+/** `Button` with the look of the phone's floating main action (`fab`), for `Workspace` only. */
+export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
   const label = resolveChildren(() => props.children);
   // made once and read from here: reading `avatar` again would make its JSX again
@@ -181,6 +222,13 @@ export const Button = (props: ButtonProps) => {
   const busy = () => busyProp() || (["pending", "loading"].includes(mutation()?.status() ?? "") && !elsewhere());
   // while another bound button's call runs, this one takes no press (the mutation would drop it) and shows so
   const off = () => disabled() || busy() || elsewhere();
+  // A disabled button with its reason keeps the focus (`aria-disabled`, not `disabled`), so every way reaches the reason:
+  // its description, and a tip on hover, focus and press, loaded by the first such button (the browser's hint until).
+  const reason = createMemo(() => (disabled() ? props.reason : undefined));
+  const [box, setBox] = createSignal<HTMLElement>();
+  // a press before the tip is there opens it at once when it comes, for the reason it saw: a new reason, or none in
+  // between (enabled and disabled again, below), takes the question back
+  const [asked, setAsked] = createSignal<string>();
   // Link reads this during a click; keep its condition out of JSX's lazily created memos.
   const navigation = () => (off() || href() === undefined || download() ? undefined : onNavigate());
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
@@ -215,29 +263,46 @@ export const Button = (props: ButtonProps) => {
   // with `about`, the name is the button's own (its words, or its label for a symbol) and then what it is about
   // (made only then, so the ids of every other button and of the page around it stay as they were)
   const self = props.about ? createUniqueId() : "";
-  return (
-    // a disabled link is an anchor without an address: it leads nowhere and takes no `onNavigate`
+  // A submit button with its reason is a plain button (a press before the page wakes sends nothing), and a natively
+  // disabled submit button stands in its place, unseen. Enter in a field sends nothing only while that stand-in is its
+  // form's first submit button in the document: after an enabled submit button of the form (such as this button outside
+  // its form with `form=`, after an enabled submit button inside it), Enter goes to that one. While a reason holds, the
+  // button is no submitter (`requestSubmit(button)` and `new FormData(form, button)` throw).
+  const standIn = () => reason() !== undefined && props.href === undefined && props.type === "submit";
+  // a disabled link is an anchor without an address: it leads nowhere and takes no `onNavigate`
+  const main = (
     <Dynamic
       component={off() && props.href !== undefined ? "a" : linkOr(props.href, "button")}
       href={noMemo(() => (off() ? undefined : href()))}
       onNavigate={navigation()}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
-      type={props.href ? undefined : (props.type ?? "button")}
+      type={noMemo(() => (props.href ? undefined : standIn() ? "button" : (props.type ?? "button")))}
       form={props.href ? undefined : props.form}
       name={props.href ? undefined : props.name}
       value={noMemo(() => (props.href ? undefined : props.value))}
-      disabled={noMemo(() => (href() ? undefined : disabled()))}
-      aria-disabled={(props.href && props.disabled) || busy() || elsewhere() ? "true" : undefined}
+      disabled={noMemo(() => (href() || reason() !== undefined ? undefined : disabled()))}
+      aria-disabled={(props.href && props.disabled) || busy() || elsewhere() || reason() !== undefined ? "true" : undefined}
+      aria-description={reason()}
+      // a disabled link with its reason is an anchor without an address, which takes no focus by itself
+      role={props.href !== undefined && reason() !== undefined ? "link" : undefined}
+      tabindex={props.href !== undefined && reason() !== undefined ? 0 : undefined}
       aria-busy={busy() ? "true" : undefined}
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       aria-label={props.label}
       id={props.about ? self : undefined}
       aria-labelledby={props.about ? `${self} ${props.about}` : undefined}
-      title={iconOnly() ? props.label : props.title}
+      title={reason() ?? (iconOnly() ? props.label : props.title)}
       aria-haspopup={props.menu ? "menu" : undefined}
+      // a tip that could not load is asked for again by the next focus or press (below)
+      onFocusIn={() => reason() !== undefined && loadTip()}
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
-        if (off()) event.preventDefault();
-        else {
+        if (off()) {
+          event.preventDefault();
+          if (reason() !== undefined) {
+            setAsked(reason());
+            loadTip();
+          }
+        } else {
           if (press) press();
           else {
             const bound = mutation();
@@ -249,8 +314,9 @@ export const Button = (props: ButtonProps) => {
       }}
       ref={(button: HTMLElement) => {
         element = button;
+        setBox(button);
       }}
-      class="k2-btn"
+      class={props.fab ? "k2-btn k2-fab" : "k2-btn"}
       data-k2-part="Button"
       data-busy={busy() ? "" : undefined}
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
@@ -259,7 +325,9 @@ export const Button = (props: ButtonProps) => {
       data-keep={props.keep ? "" : undefined}
       data-floats={props.floats ? "" : undefined}
       data-wide-only={props.wideOnly ? "" : undefined}
+      data-danger={props.danger ? "" : undefined}
       data-closes={props.closes ? "" : undefined}
+      data-flush={props.flush ? "" : undefined}
     >
       <>
         <Show when={avatar()} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>
@@ -280,10 +348,31 @@ export const Button = (props: ButtonProps) => {
             <Icon name="loader-2" />
           </span>
         </Show>
+        {/* the tip stands at the end of the page (PageLayer), never inside the button or its name */}
+        <Show when={reason() !== undefined && box()}>
+          {(at) => {
+            setAsked();
+            loadTip();
+            return (
+              <Show when={reasonTip()}>
+                {(tip) => <Dynamic component={tip()} box={at()} reason={reason() ?? ""} asked={asked() === reason()} alone />}
+              </Show>
+            );
+          }}
+        </Show>
       </>
     </Dynamic>
   );
+  // one node, as before, for every button but a submit button with its reason
+  return (
+    <Show when={standIn()} fallback={main}>
+      {[<button type="submit" form={props.form} disabled hidden aria-hidden="true" tabindex={-1} />, main]}
+    </Show>
+  );
 };
+
+/** The one button: round, one height per place, a link through `href`. An icon button must have a label. */
+export const Button: (props: ButtonProps) => JSX.Element = ButtonPart;
 
 /** An action as data turned into a button of the given weight; without an icon it always shows its label. */
 export const ActionButton = (props: {
@@ -305,6 +394,7 @@ export const ActionButton = (props: {
         label={props.action.label}
         disabled={props.action.disabled}
         items={props.action.items ?? []}
+        title={props.titled && !(props.iconOnly && props.action.icon) ? props.action.label : undefined}
       >
         {props.iconOnly && props.action.icon ? undefined : props.action.label}
       </ActionMenu>
@@ -323,6 +413,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          reason={props.action.reason}
           busy={props.action.busy}
           floats={props.floats}
         >
@@ -340,6 +431,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          reason={props.action.reason}
           busy={props.action.busy}
         />
       )}

@@ -42,7 +42,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Button
 
-The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant.
+The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant. `ai` is filled plum in light and dark for a deed the assistant does with the person, such as "Mit Gustav klären" on a failed run. It is no primary action: it may stand beside the page's one primary, and the layout check does not count it as a second.
 
 Bind the mutation that changes the data, created with `mutation.create()` from `@k2b/stdlib/solid`:
 
@@ -58,7 +58,11 @@ Each new failure shows one toast with Retry: it repeats the failed call with its
 
 A deed every row runs on its own, such as a delete or a revoke, gets one mutation per row id, created with `mutation.keyed((id) => …)` in the list's component so a re-rendered row keeps its running call, and rows run in parallel. Several buttons may bind one mutation only when one call at a time is right, such as a reorder: only the pressed button turns busy, and its failure shows one toast whose Retry repeats that call; a press on another row while one runs is dropped. A call no button started (a form's Enter, a hotkey) makes every bound button busy and is reported once.
 
+A deed that destroys or cannot be taken back, such as "In den Papierkorb" in a row of a settings page, is `danger`: a framed button's words and edge, and a filled one, take the colour of wrong. Ask with `Dialog.confirm` before it acts. Several such deeds at the end of a page belong in a `DangerZone`.
+
 A toast reports a deed; a fixable error belongs at its place. Set `failed={false}` when a field error or `Notice` reports it there. The Button never aborts work: a dialog's Cancel calls `save.abort()`.
+
+A `ghost` button with words that starts a value, such as "Datei hinzufügen" alone in a record's value or a picker's "Hinzufügen" after its chips, is marked `flush` (`Button flush`, `Popover flush`, `Menu flush`). Its words stand on the text edge, where the value's text starts, and its surface reaches 8 px past them on both sides, out over the edge. 8 px is the gap of a line of chips, so beside a chip it covers nothing, and when it wraps to its own line it still starts on the edge. It holds wherever the value stands: as the value of `Facts` (a menu that chooses a model), in a line inside a line, and directly in a column. A button at the end of a head or a bar keeps its plain inset.
 
 <Props of="Button" />
 
@@ -76,7 +80,7 @@ A main way with a menu of the other ways beside it, such as "Neue Aufgabe" with 
 
 ### Menu
 
-More deeds behind a button or behind "…": items, sections, one choice, toggles and submenus. An entry may carry a data `color`, such as the colour of an area in a filter: a dot before its words, in place of an icon; it adds nothing to the entry's name. An entry whose `onClick` returns a Promise keeps the menu open and turns until it settles.
+More deeds behind a button or behind "…": items, sections, one choice, toggles and submenus. An entry may carry a data `color`, such as the colour of an area in a filter: a dot before its words, in place of an icon; it adds nothing to the entry's name. An entry whose `onClick` returns a Promise keeps the menu open and turns until it settles. The one entry that stands apart from the deeds around it, such as making something with the assistant, takes an `accent` from the data palette: its words and its symbol in that colour, a little towards the ink, so the words keep 4.5:1 on the menu and on a marked entry, light and dark. `danger` and `disabled` take its place; use it for one entry of a menu at most.
 
 An entry can also open a `panel`, such as a `DatePicker`, as its next step: `panel: menuPanel((close) => …)`, which brings the panel's code along, so a menu without a panel loads none of it. The panel is a dialog of its own: it takes the place of the menu the entry stands in (on the phone a sheet of its own), under a head that leads back. Its keys and focus are its own, so the arrows walk a calendar, not the menu; Escape and the back button lead back to the entry. An entry that sets a value through its submenu or panel shows that value with `current` at its end, in the app's colour, in place of `meta`. A choice whose options say enough by themselves, such as offered times with the one set now ticked, may go without a heading (`title: ""`).
 
@@ -84,7 +88,7 @@ An entry can also open a `panel`, such as a `DatePicker`, as its next step: `pan
 
 ### Menu.Context
 
-The same menu on the thing itself: a right-click or a long press at the pointer, Shift+F10 or the context menu key at the thing. It adds no wrapper, so a `Row` stays a child of its `List`.
+The same menu on the thing itself: a right-click or a long press at the pointer, Shift+F10 or the context menu key at the thing. On the phone it opens as a sheet, like every menu there, by a long press or by the menu key; with `title` and `label`, the sheet names the deed and the thing in its head, such as "Status ändern" over the card's title. It adds no wrapper, so a `Row` stays a child of its `List`.
 
 <Props of="Menu.Context" />
 
@@ -92,7 +96,17 @@ The same menu on the thing itself: a right-click or a long press at the pointer,
 
 A panel behind a button: Escape and a press outside close it, the focus moves in and back. With `tip`, a hint after a moment on hover or focus.
 
+Menus, popovers and drawers keep their room and their drag in registered custom properties. `popupPropertiesScript`, an inline script in the page's `<head>`, registers them before the first paint. Cloud puts it in the head of every page; a page outside Cloud adds `<script>${popupPropertiesScript}</script>` itself. Without it the page works the same, but the first popup registers them after the page is drawn, and WebKit then restyles the whole page once.
+
 <Props of="Popover" />
+
+### Kbd
+
+A shortcut as keycaps, such as ⌘ K on a Mac and Strg + K elsewhere; assistive technology hears the keys by name. A menu entry shows its shortcut with `keys: menuKeys("mod+d")`, which brings the keycaps along, so a menu without shortcuts loads none of them.
+
+The markup is the same on every device: a shortcut whose caps differ by keyboard holds both, and the one that does not show is not rendered, so it is not heard either. `keyboardPlatformScript`, an inline script in the page's `<head>`, sets `<html data-k2-keyboard="apple">` on a Mac, iPhone or iPad before the first paint, and the Apple caps show. Cloud puts it in the head of every page; a page outside Cloud adds `<script>${keyboardPlatformScript}</script>` itself. Without it a page shows Strg + K. An explicit `platform` shows that keyboard only.
+
+<Props of="Kbd" />
 
 ## Not in v2 yet
 

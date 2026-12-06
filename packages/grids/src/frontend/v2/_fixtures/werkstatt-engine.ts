@@ -1,10 +1,12 @@
 import type { Page as Tab } from "playwright";
+import { RulesChangeSchema } from "../../../api/v2-tables";
 import { GridsBase, type Row } from "../../../engine/base";
 import { MemoryHost } from "../../../engine/memory-store";
-import type { BaseSchema, TableRules } from "../../../engine/model";
+import type { BaseSchema } from "../../../engine/model";
 import { type PageQuery, tablePage, tableTitles } from "../../../engine/page";
 import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
+import { activeTableIdentity } from "../../../engine/table-lifetimes";
 import { checkFileRefs, fileOfRecord, readUpload, storeFile, type UploadClaims } from "../../../v2/files";
 import type { V2Person } from "../../../v2/people";
 import { personIds, readChanges, readRecord } from "../../../v2/record-views";
@@ -225,7 +227,7 @@ export async function tableProps(engine: GridsBase, path: string, search: string
   const t = engine.schema.tables.find((x) => x.name === name);
   if (!t) return undefined;
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
-  const { state } = tableQuery(BASE, table, "de").parse(new URLSearchParams(search));
+  const { state } = tableQuery(BASE, table, "de", {}, { search: false }).parse(new URLSearchParams(search));
   const page = await tablePage(engine, name, pageQueryOf(table, state));
   return { table, state, page: { ...page, people: PEOPLE }, today: "2026-12-01", timeZone: "Europe/Berlin" };
 }
@@ -268,16 +270,31 @@ export async function rulesProps(engine: GridsBase, path: string) {
       ? { finalised: Number((await engine.store.query(`SELECT count(*) AS n FROM "${name}" WHERE state = 'final'`))[0]?.n ?? 0) }
       : {}),
     size: 3_400_000,
-    rules: t.rules.checks?.length ?? 0,
+    rules: (t.rules.checks?.length ?? 0) + (t.rules.unique?.length ?? 0) + (t.rules.noOverlap?.length ?? 0),
     fields: fieldsOfTable(engine.schema, t.name),
     versions: [],
+    examples: {},
   };
-  return { config, rules: t.rules, nextNumber: t.rules.finalise ? await engine.nextNumber(t.name) : null };
+  return {
+    config,
+    rules: t.rules,
+    nextNumber: t.rules.finalise ? await engine.nextNumber(t.name) : null,
+    retention: {
+      tableId: await activeTableIdentity(engine.store, t.name),
+      schemaVersion: engine.schema.version,
+      policy: null,
+      editable: true,
+    },
+    editable: true,
+  };
 }
 
 /** The rules API of a table, by the engine: a dry run, and the save as a new schema version (as `v2/tables.ts`). */
 export async function rulesAnswer(engine: GridsBase, method: string, table: string, preview: boolean, body: unknown) {
-  const { version, rules } = body as { version: number; rules: TableRules };
+  // as `api/v2-tables.ts`: a request outside the transport contract (a message too long, say) is refused as input
+  const request = RulesChangeSchema.safeParse(body);
+  if (!request.success) return { status: 400, json: { code: "VALIDATION_FAILED", message: "Invalid request" } };
+  const { version, rules } = request.data;
   // as `v2/tables.ts`: a version the base has moved past is a conflict
   if (version !== engine.schema.version) return { status: 409, json: { code: "CONFLICT", message: "changed" } };
   const next: BaseSchema = { ...engine.schema, tables: engine.schema.tables.map((t) => (t.name === table ? { ...t, rules } : t)) };
@@ -289,7 +306,14 @@ export async function rulesAnswer(engine: GridsBase, method: string, table: stri
       return { status: 200, json: { id: table, schemaVersion: engine.schema.version, rules: t.rules } };
     }
   } catch (error) {
-    if (error instanceof GridsDbError) return { status: 400, json: { code: error.code.toUpperCase(), message: error.message } };
+    // as `v2/tables.ts`: a schema the engine does not take is bad input in its words, what stored records break a conflict
+    if (error instanceof GridsDbError) {
+      if (error.code === "schema")
+        return { status: 400, json: { code: "BAD_INPUT", message: error.message.replace(/^invalid schema: /, "") } };
+      if (["blocked", "conversion", "schema_rows", "trash_schema", "unique", "schema_empty"].includes(error.code))
+        return { status: 409, json: { code: `SCHEMA_${error.code.toUpperCase()}`, message: error.message } };
+      return { status: 400, json: { code: error.code.toUpperCase(), message: error.message } };
+    }
     throw error;
   }
   return { status: 404, json: { message: "Not found" } };

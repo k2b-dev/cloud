@@ -1,0 +1,6 @@
+### A toast that slid in under the resting pointer animated while the page settled
+
+- **What happened:** The WebKit browser test "a failed send keeps the reply open with its text, and Send repeats it" in `packages/mail/src/frontend/mail-v2.browser.test.ts` failed now and then with `settled: the page kept animating`. The animation was the opacity of the toast's close button.
+- **Root cause:** After the click on Send, the pointer stayed on the button. The failure's toast then appeared at 1440 px exactly under the pointer. WebKit fires `pointerenter` on an element that moves under a resting pointer only after a delay, so the toast stack fanned out several hundred milliseconds later. The close button then faded in, sometimes while `settled()` waited. Whether this happened depended on load, so the test failed only sometimes.
+- **Error class:** The pointer rests where a toast or another overlay appears, and a delayed hover starts an animation while a test waits for a quiet page.
+- **Guard:** After a click whose answer is a toast, the test moves the pointer away (`page.mouse.move(0, 0)`) before it waits, as a person does. The `settled()` rule stays strict, so a late hover animation still fails the test. In `mail-v2.browser.test.ts`, this was the only `settled()` call that ran while a toast was shown.

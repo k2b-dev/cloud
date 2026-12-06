@@ -76,6 +76,34 @@ Administration › Code. Every item includes the Code title, job kind (`code.del
 attempt count, next retry time and a stable `lastError` code. Its state is
 `pending`, `running` or `waiting`. Completed jobs disappear. The deletion job remains visible until cleanup succeeds.
 
+## Implement a managed-owner batch
+
+An application with `code.owners` can supply one management projection for the
+[managed Code overview](/en/docs/platform/code-data-model#load-a-code-overview-during-ssr).
+Import `codeOwnerRead` from `@k2b/cloud/contracts`, use its `input` and `data`
+schemas on an ordinary application-wide Query, and name that Query in
+`code: { owners: ["item"], ownerRead: "code.owner.read" }`.
+The Query declares `code: false`; it has no resource `target` and is not an
+app-only capability. Its local ID is chosen by the application.
+
+The input is `{ owners: [{ type, id }] }`, with 1 to `CODE_LIST_MAX_ITEMS` (50)
+exact public owner references. Return `{ items: [{ ref: { type, id }, title }] }`
+only for requested, active resources the caller currently manages. Use the same
+permission service and grant predicates as the individual canonical reader:
+`actor` supplies identity, credential limits and audit; `accessSubject` selects
+grants. An explicit Code share or resource Read/Write grant does not qualify.
+Missing and refused resources both produce no item. A provider failure must
+fail the Query so Core can show a partial result with retry. Never return counts
+or details about omitted resources, unrelated references or duplicate items.
+Titles are nonempty strings of at most 500 characters.
+
+Core uses the existing target- and operation-bound root invocation path under
+the person's authority, with one call per application and candidate batch.
+This adds no credential forwarding and does not change the child-Query limit.
+No binding is required for older applications: their canonical individual
+readers remain supported. Deploy batch-capable Core before applications publish
+the new binding; see [rollout](/en/docs/operations/upgrade-to-code#managed-code-owner-batches).
+
 ## Check the owner before running
 
 A resource's canonical reader supplies `codeResourceTitle(tx, id)`. This

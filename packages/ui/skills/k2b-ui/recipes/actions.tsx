@@ -1,5 +1,6 @@
 // Recipe: where deeds stand. The head holds the views, a hint, a filter menu with ticks, a view menu and the one main action;
 // each row has its deeds behind its own "…" and on a right-click or a long press, plus a star that is pressed or not.
+// A deed's shortcut shows as keycaps (`menuKeys`): the markup holds both keyboards, the page's `keyboardPlatformScript` picks one.
 // An offer the address names opens beside the list with its own deeds in its head; "Senden" turns while it sends, and a deed that cannot be
 // taken now is disabled in a notice that says why. Deleting an offer answers with a toast and "Rückgängig".
 import {
@@ -9,6 +10,7 @@ import {
   List,
   Menu,
   type MenuEntry,
+  menuKeys,
   Nav,
   Notice,
   Pane,
@@ -55,7 +57,7 @@ export default function OfferActions(props: Props) {
   };
   // The same deeds behind the row's "…" and on its right-click: one list, given to both.
   const deeds = (offer: Offer): MenuEntry[] => [
-    { label: "Duplizieren", icon: "copy", meta: "⌘ D" },
+    { label: "Duplizieren", icon: "copy", keys: menuKeys("mod+d") },
     { label: "Verschieben nach", icon: "folder", items: [{ label: "Werkstatt" }, { label: "Montage" }, { label: "Archiv" }] },
     { label: "Löschen", icon: "trash", danger: true, onClick: () => remove(offer) },
   ];

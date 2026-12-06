@@ -1,4 +1,5 @@
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { IconInput } from "@k2b/ui";
 import { Button, confirm, Dialog, Field, Input, List, Notice, Row, Text } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
@@ -34,7 +35,7 @@ export const openMessageMutationDialog = async (props: MessageMutationProps) => 
 
 /** Enter in a one-line field saves, as v1's form did. */
 const enterSaves = (save: () => void) => (event: KeyboardEvent) => {
-  if (event.key !== "Enter" || event.isComposing) return;
+  if (event.key !== "Enter" || isComposingKey(event)) return;
   event.preventDefault();
   save();
 };

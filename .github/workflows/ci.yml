@@ -59,6 +59,7 @@ jobs:
     outputs:
       cloud: ${{ steps.filter.outputs.cloud }}
       grids: ${{ steps.filter.outputs.grids }}
+      mail: ${{ steps.filter.outputs.mail }}
       stdlib: ${{ steps.filter.outputs.stdlib }}
       ui: ${{ steps.filter.outputs.ui }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -92,7 +93,7 @@ jobs:
           # Without the base, a commit that changes the release manifest against its parent still
           # gets the release checks. Without a parent, it gets them too: they are only stricter.
           all() {
-            for key in cloud grids stdlib ui docs images runner packed webkit releasebody; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
+            for key in cloud grids mail stdlib ui docs images runner packed webkit releasebody; do echo "$key=true" >> "$GITHUB_OUTPUT"; done
             echo "bundles=$apps" >> "$GITHUB_OUTPUT"
             echo "release=$(git diff --quiet HEAD^1 HEAD -- .release-please-manifest.json 2>/dev/null && echo false || echo true)" | tee -a "$GITHUB_OUTPUT"
             bun scripts/affected-workspaces.ts --all | tee -a "$GITHUB_OUTPUT"
@@ -105,7 +106,7 @@ jobs:
           changed=$(git diff --name-only --no-renames "$BASE" HEAD)
           printf '%s\n' "$changed"
           match() { grep -qE "$1" <<<"$changed" && echo true || echo false; }
-          shared='^(packages/cloud/|packages/core/|packages/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|Dockerfile|\.dockerignore|\.github/(workflows/|actions/|nats-ci\.conf|pull-images\.sh|retry\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
+          shared='^(packages/cloud/|packages/core/|packages/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
           # Workspaces with tests that `bun run test --browser` runs: they start a browser through
           # packages/ui/test/browser.ts and need no integration targets. Some import tests/fixtures/.
           # The documentation's browser tests live in docs-site/src.
@@ -119,6 +120,7 @@ jobs:
           {
             echo "cloud=$(match "$shared")"
             echo "grids=$(match '^packages/grids/')"
+            echo "mail=$(match "$shared|^packages/mail/")"
             echo "stdlib=$(match '^packages/stdlib/')"
             echo "ui=$(match '^(packages/ui/|packages/ssr/|packages/stdlib/|fixtures/ui-ssr/)')"
             echo "docs=$(match '^(docs-site/|skills/)')"
@@ -213,15 +215,22 @@ jobs:
       # with a predicted slowest shard <= 15 min for unit/integration;
       # WebKit reserves more headroom as described below.
       # Unit timings are maxima from the twelve runs 46211307791 to 46214033922
-      # of 29 November 2026 (#4684). Split by file times from those runs and from
-      # 46 runs of unit shard 1: @k2b/cloud-app-mail shell (mail-shell-*) and
-      # code-v2 (MailboxCode, mail-v2*) out of Mail rest, which alone took up to
+      # of 29 November 2026 (#4684). Files and Grids (including behavior) refreshed
+      # from scripts/test-weights.ts, keeping only these four entries from the full
+      # import of 26 runs on 2–5 December (#5661): latest green
+      # PR + merge_group per six-hour UTC bucket on 2–4 December, plus deadline
+      # runs 47456316416 and 47468885590. Completed suite maxima: Files 450/78.1 s
+      # (24/24 samples), Grids 692.3/66.7 s (24/26 samples); cut times are lower bounds.
+      # Grids max: run 47450641970, SHA ffaad872d7434c50a4c07083c1fd8491c4c30db7.
+      # Split by file times from the November runs and from
+      # 46 runs of unit shard 1: @k2b/cloud-app-mail code-v2 (MailboxCode, mail-v2*)
+      # out of Mail rest, which alone took up to
       # 959 s, and @k2b/ui v2-islands-recipes out of @k2b/ui v2 (up to 879 s).
       # @k2b/ui v2-controls (menus, overlays, heads, form controls) left @k2b/ui v2,
       # which ran 855 to 961 s; weights are part maxima of the merge-queue runs
       # 46776494880, 46796717488, 46805146942 and 46810420938 of 2 December 2026.
-      # Their weights are the maxima of their file times. Fifteen shards need at
-      # most 14.63 min; fourteen need 15.78 min, above the 15-min target.
+      # Their weights are the maxima of their file times. Those measurements fit
+      # fifteen shards at 14.63 min; fourteen needed 15.78 min, above the 15-min target.
       # --max-minutes 20 fails above 2/3 of the job limit. The last third covers
       # setup and GitHub finalization, which counts against timeout-minutes and
       # took up to about 5 min during the Actions incident of 19 October 2026.
@@ -310,10 +319,65 @@ jobs:
           path: packages/ui/dist
       - run: bun run test --browser --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
       - if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         run: |
           "$GITHUB_WORKSPACE/.github/process-crashes.sh" report
-          docker logs playwright 2>&1 | tail -50
+          docker logs --tail 50 playwright 2>&1
           docker rm --force playwright
+
+  mail-bm25:
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.mail == 'true')
+    needs: [changes, setup, mirror]
+    runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    services:
+      valkey:
+        image: *valkey-image
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CLOUD_TEST_DATABASE_URL: postgres://cloud:cloud@127.0.0.1:5432/cloud_bm25_test
+      CLOUD_TEST_NATS_SERVERS: nats://127.0.0.1:4222
+      CLOUD_TEST_VALKEY_URL: redis://127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: ./.github/actions/install
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-dist
+          path: packages/ui/dist
+      - name: Start PostgreSQL with pg_textsearch and NATS JetStream
+        run: |
+          set -euo pipefail
+          docker build --build-arg INSTALL_LIMIT_SECONDS=120 --file .github/Dockerfile.mail-bm25 --tag cloud-mail-bm25 .github
+          docker run --detach --name ci-mail-bm25 --publish 127.0.0.1:5432:5432 \
+            --env POSTGRES_USER=cloud --env POSTGRES_PASSWORD=cloud --env POSTGRES_DB=cloud_bm25_test \
+            --tmpfs /var/lib/postgresql/data:rw,size=4g \
+            --health-cmd 'pg_isready -U cloud -d cloud_bm25_test' \
+            --health-interval 1s --health-timeout 5s --health-retries 30 cloud-mail-bm25
+          .github/pull-images.sh nats:2.14.3-alpine
+          docker create --name ci-mail-bm25-nats --publish 127.0.0.1:4222:4222 nats:2.14.3-alpine --config /etc/nats.conf
+          docker cp .github/nats-ci.conf ci-mail-bm25-nats:/etc/nats.conf
+          docker start ci-mail-bm25-nats
+          timeout 60s sh -c 'until docker exec ci-mail-bm25 pg_isready -U cloud -d cloud_bm25_test; do sleep 1; done'
+          # Fail before tests if the image or preload loses the extension.
+          docker exec ci-mail-bm25 psql -v ON_ERROR_STOP=1 -U cloud -d cloud_bm25_test \
+            -c 'CREATE EXTENSION pg_textsearch' -c "SELECT extversion FROM pg_extension WHERE extname = 'pg_textsearch'"
+      - name: Exercise Mail BM25 build, repair and startup serialization
+        run: bun run --cwd packages/mail test:integration src/migrate.integration.test.ts src/index-startup.integration.test.ts
+      - name: Print BM25 PostgreSQL logs and remove containers
+        if: always()
+        timeout-minutes: 1
+        continue-on-error: true
+        run: |
+          docker logs --tail 200 ci-mail-bm25 || true
+          docker rm --force --volumes ci-mail-bm25 ci-mail-bm25-nats || true
 
   integration:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
@@ -375,7 +439,7 @@ jobs:
           --health-cmd "valkey-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
       rsql:
-        image: &rsql-image ghcr.io/k2b-dev/rsql:1.3.0
+        image: &rsql-image ghcr.io/k2b-dev/rsql:1.4.0
         env:
           RSQL_LISTEN: 0.0.0.0:8080
           RSQL_API_TOKEN: cloud-code-test-token
@@ -413,7 +477,7 @@ jobs:
         run: |
           set -euo pipefail
           # The Files Filegate suites, the Notebooks shared-log suite and the Assistant artifact suite start their own containers from these images.
-          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.3.0 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
+          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.4.0 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
           docker run --detach --name ci-nats --publish 127.0.0.1:4222:4222 --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
           docker run --detach --name ci-stalwart --publish 127.0.0.1:8080:8080 --env STALWART_RECOVERY_ADMIN=admin:cloud_jmap_test stalwartlabs/stalwart:v1.0.0
           docker compose -f compose.test-s3.yml up -d --wait
@@ -478,7 +542,7 @@ jobs:
             sleep 1
           done
           echo "Stalwart JMAP session did not return 200 within 90 s (last HTTP status: $status)" >&2
-          docker logs ci-stalwart || true
+          docker logs --tail 200 ci-stalwart || true
           exit 1
       - run: bun run test --integration --exclude grids --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
       - name: Print Gotenberg container state on failure
@@ -489,6 +553,8 @@ jobs:
           docker inspect --format '{{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' ${{ job.services.gotenberg.id }}
       - name: Stop Postgres storage and host pressure sampler and print samples
         if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
@@ -500,15 +566,17 @@ jobs:
             df -k "$PGDATA"
           '
       - if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         env:
           JOB_STATUS: ${{ job.status }}
         run: |
           if [[ "$JOB_STATUS" != success ]]; then
-            docker logs ci-stalwart || true
-            docker logs ci-nats || true
+            docker logs --tail 200 ci-stalwart || true
+            docker logs --tail 200 ci-nats || true
           fi
           docker rm --force --volumes ci-stalwart || true
-          docker compose -f compose.test-s3.yml logs
+          docker compose -f compose.test-s3.yml logs --tail 200
           docker compose -f compose.test-s3.yml down --volumes
           docker rm --force ci-nats
 
@@ -533,6 +601,8 @@ jobs:
         env:
           RSQL_LISTEN: 0.0.0.0:8080
           RSQL_API_TOKEN: cloud-code-test-token
+          # Match Grids' RSQL_STATEMENT_MS; the server default cuts responses off after 15 s.
+          RSQL_WRITE_TIMEOUT_MS: 30000
         ports: ["8081:8080"]
         options: >-
           --health-cmd "wget -q -O - http://127.0.0.1:8080/healthz"
@@ -599,6 +669,8 @@ jobs:
         run: >-
           docker inspect --format '{{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' ${{ job.services.gotenberg.id }}
       - if: failure()
+        timeout-minutes: 1
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: grids-certification-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -606,9 +678,11 @@ jobs:
           if-no-files-found: ignore
       - name: Print the Postgres log and remove containers
         if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         run: |
           echo "::group::grids-postgres log"
-          docker logs grids-postgres 2>&1 || true
+          docker logs --tail 200 grids-postgres 2>&1 || true
           echo "::endgroup::"
           docker rm --force grids-postgres grids-nats
 
@@ -761,6 +835,8 @@ jobs:
             bun scripts/check-cloud-packed-consumer.ts
           fi
       - if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         run: docker rm --force packed-nats
 
   # HTML-like release notes can swallow another release section (#1298).
@@ -934,7 +1010,7 @@ jobs:
         run: |
           set -euo pipefail
           docker run --detach --name speedtest --publish 127.0.0.1:18080:8080 --env SPEEDTEST_PUBLIC_URL=http://127.0.0.1:18080 cloud-speedtest:ci
-          trap 'docker logs speedtest; docker rm -f speedtest' EXIT
+          trap 'docker logs --tail 200 speedtest; docker rm -f speedtest' EXIT
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:18080/health; then break; fi
             sleep 1
@@ -967,7 +1043,7 @@ jobs:
           docker run --detach --name valkey --network cloud-smoke valkey/valkey:8-alpine
           # The init server accepts Unix-socket connections before restarting; wait for TCP.
           timeout 60s bash -c 'until docker exec postgres pg_isready -h 127.0.0.1 -U ipa -d ipa; do sleep 1; done'
-          trap 'docker logs notes 2>&1 || true' ERR
+          trap 'docker logs --tail 200 notes 2>&1 || true' ERR
           docker exec postgres createdb -U ipa notes_test
           docker run --detach --name notes --network cloud-smoke \
             --env DATABASE_URL=postgresql://ipa:ipa@postgres:5432/notes_test \
@@ -1026,7 +1102,7 @@ jobs:
             fi
             sleep 2
           done
-          docker logs app-core; docker logs gateway
+          docker logs --tail 200 app-core; docker logs --tail 200 gateway
           exit 1
       - name: Verify bundled GeoIP databases through read-only Core
         env:
@@ -1044,6 +1120,8 @@ jobs:
           curl --silent --show-error --fail-with-body -H "authorization: Bearer $token" http://127.0.0.1:3000/api/admin/core/geoip \
             | jq -e '.databases | length == 2 and all(.[]; .source == "bundled" and .bundled == true and (.databaseType | type == "string"))'
       - if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         run: docker rm --force notes app-core gateway postgres nats valkey || true
 
   runner-attacks:
@@ -1125,6 +1203,8 @@ jobs:
           ! grep -qE '\(skip\)|[1-9][0-9]* skip' "$RUNNER_TEMP/runner-bridge.log"
       - name: Remove only C14 attack containers after cancellation
         if: always()
+        timeout-minutes: 1
+        continue-on-error: true
         run: |
           docker ps -aq --filter 'name=^/code-c14-' | xargs -r docker rm --force
 
@@ -1157,7 +1237,7 @@ jobs:
         run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   gate:
-    needs: [changes, mirror, setup, check, unit, webkit, integration, grids, stdlib, ui, docs, packed, release-body, bundles, images, runner-attacks]
+    needs: [changes, mirror, setup, check, unit, webkit, mail-bm25, integration, grids, stdlib, ui, docs, packed, release-body, bundles, images, runner-attacks]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -1167,7 +1247,7 @@ jobs:
           IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
           # The path-filtered jobs, whose `if:` reads the `changes` outputs.
           # Ready PRs and merge groups allow only these skips (`ci-gate` check).
-          MAY_SKIP: webkit grids stdlib ui docs packed release-body bundles images runner-attacks
+          MAY_SKIP: webkit mail-bm25 grids stdlib ui docs packed release-body bundles images runner-attacks
         run: |
           set -euo pipefail
           if [[ "$IS_DRAFT" == true ]]; then

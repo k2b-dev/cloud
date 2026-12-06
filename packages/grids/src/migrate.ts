@@ -4,6 +4,7 @@ import { installGridsAppEventSchema } from "./app-event-schema";
 import { defineDocumentDataSchema } from "./service/document-data-schema";
 import { defineRetentionSchema } from "./v2/retention-schema";
 import { defineV2Schema } from "./v2/schema-sql";
+import { defineSqlConsoleSchema } from "./v2/sql-schema";
 import { defineTransferSchema } from "./v2/transfer-schema";
 
 // Current Grids schema plus explicit, one-way upgrades from the preceding schema.
@@ -2238,6 +2239,7 @@ export const migrate = async (sql: SQL = defaultSql): Promise<void> => {
     await defineV2Schema(connection);
     await defineRetentionSchema(connection);
     await defineTransferSchema(connection);
+    await defineSqlConsoleSchema(connection);
     // One-way population of the current representation; reads never fall back
     // to the old read-time calculation path for missing materializations.
     const { refreshLocalCalculations } = await import("./service/local-calculation-storage");

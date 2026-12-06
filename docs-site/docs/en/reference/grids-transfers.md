@@ -5,7 +5,7 @@ section: Reference
 order: 545
 description: Export SQLite snapshots and resume checked imports through durable Grids v2 jobs.
 tags: [grids, sqlite, import, export]
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 # Grids v2 transfers
@@ -23,6 +23,33 @@ For delegated accounts, `accessSubject` owns the transfer and receives its
 base grant. Audit preserves the requesting `actor` identity separately.
 
 ## Export a base
+
+In a base's **Settings → General**, **Export** prepares a SQLite download.
+Attachments are already in that file; there is no separate ZIP download.
+Access rights stay with the installation. The settings show the base's total
+storage use and, separately, the size of its published attachments, counted
+once per content hash. Unfinished uploads are excluded from the attachment
+figure; attachment storage is already part of total storage use.
+
+The dialog checks progress every two seconds for up to the two-minute
+snapshot timeout. If preparation takes longer, choose **Check progress**.
+A failed attempt offers **Try again**. An interrupted request keeps the same
+intent, and closing the dialog stops progress requests without cancelling
+the export. Once ready,
+**Download** streams the file directly. Its name uses the base's lowercase
+slug and the export's UTC creation date, for example
+`werkstatt-2026-11-30.sqlite`. Retries keep that name. The dialog uses the
+job's filename as soon as preparation starts, and its size once ready.
+Reopening the dialog checks the job again. **Export again** prepares a fresh
+snapshot after edits. An expired file starts a new export; a refused download
+refreshes the job so you can recover. If the export exceeds your transfer
+budget, ask an administrator to check the storage limits before trying again.
+
+The adjacent save action can copy the file to a Cloud file provider; that
+action holds the file in browser memory.
+
+The size shown before preparation is the base's current storage use.
+
 
 Send `POST /api/grids/v2/transfers` with a fresh UUID `key`:
 
@@ -64,6 +91,38 @@ directory until all checks pass. The new base grants its requester Admin
 access. Imported history remains history; it does not replay old change
 events in the destination installation.
 
+Before publication, Grids also recreates the imported search indexes on the
+private RSQL copy with FTS storage protection enabled, then requires RSQL's
+storage cleanup to succeed. Direct text and searchable list fields keep their
+search results. Records, attachments, audit images and table identities are
+preserved. A refused cleanup leaves the import private and offers retry; it
+does not publish a partially installed base. Resuming publication checks the
+storage cleanup again.
+
+Each index and its three search triggers are recreated atomically in eight
+statements. Separate single-statement transactions refill consecutive primary-key
+ranges, including gaps. Each range stops after reaching the existing 1 MiB
+query budget of searchable text (including the row that crosses it), or 1,000
+records, the engine's page ceiling. Refills run inside SQLite without loading
+records into the application. An interrupted install retries from the retained
+input; it never publishes an incomplete index. The protected
+index rebuild and storage cleanup have a combined 120-second deadline within
+the existing 210-second installation deadline, which also covers namespace
+creation, streaming import, configuration and verification. Resumed publication
+gives cleanup a 120-second deadline too. All requests retain the import job's
+cancellation signal. This step adds index-writing work to import. It does not erase retained
+audit images or authorize retention destruction.
+
+On RSQL 1.3.0, five measured imports with one varied-text search table at
+94.31% of the default 1 GiB quota had p95/max rebuild-and-completion times of
+96.04 seconds and full installation times of 106.97 seconds. The longest
+transaction's p50/p95/max was 1.71/1.74/1.74 seconds. The 30-second limit is
+17.25 times the measured maximum, with 28.26 seconds unused. Reproduce this
+case with `packages/grids/scripts/measure-import-search.ts --single-table`.
+The rebuild is sized for the default 1 GiB quota; larger bases with dense
+search indexes can reach the timeout. The single-call timings above measure
+write transactions; boundary queries and namespace cleanup are outside that metric.
+
 Unreadable metadata and malformed schema JSON report `import`; they never
 create a destination base. A readable schema that fails Grids schema validation
 keeps the `schema` code.
@@ -75,6 +134,73 @@ transfers. Individual responses expose `status`, `stage`, `attempt`, `bytes`,
 `maxBytes`, `expectedBytes`, `nextPart`, `checks`, `error`, `baseId`,
 `createdAt` and `expiresAt`. `error` and check `code` values are stable
 machine codes; clients supply localized display text.
+
+New import results include these check details:
+
+- `readable.tables` counts the schema's user tables, including empty tables.
+  `readable.records` counts active records across those tables. These counts
+  exclude internal tables, audit entries and trash snapshots.
+- `search` reports `state: "running"`, `done` and `total` while protected search
+  indexes are rebuilt. These counters count records in tables with a search
+  index. A successful result has `state: "done"` and `done === total`, including
+  zero when no table has a search index.
+- A failed `sum-mismatch` check identifies `record` as `table/id`, `field` as
+  the stored sum field and `list` as its source list. The check compares the
+  stored sum with a fresh sum of the list values. It includes identifiers,
+  never the record's contents. No base is published on a mismatch.
+
+For example, `{ "code": "readable", "state": "done", "tables": 12,
+"records": 3400 }` lets a client say that 12 tables and 3,400 records were
+checked. A base with no user tables reports both counts as zero. Older results
+can have `records` without `tables`; omit the unknown count in that case.
+
+Intermediate search progress is published at most once per second and at most
+100 times per attempt, at integer percentage boundaries. The initial and final
+states are always recorded. Row counts come from the copy loop and existing
+search ranges; progress adds no database calls per record. Counters may be
+absent on retained results produced before this extension. Clients should show
+the check without a count in that case, rather than infer a zero.
+
+`error` is `null` or a value from `TransferErrorCodeSchema`, exported from
+`v2/transfer-contracts.ts`:
+
+| Codes | Meaning |
+| --- | --- |
+| `import`, `schema`, `foreign_triggers` | The file or its schema failed validation. |
+| `sum_mismatch` | A stored list sum differs from its list; see the failed check's identifiers. |
+| `upload_incomplete` | Uploaded chunks do not match the announced file. |
+| `too_large`, `import_too_large` | The source or rebuilt file exceeds its storage budget. |
+| `export`, `not_found`, `access_revoked` | The snapshot could not be exported, or its source is no longer available to the requester. |
+| `unavailable`, `rsql_unavailable`, `rsql_timeout` | A storage operation can be retried automatically. |
+| `fts_residue`, `fts_protection_unavailable` | Protected search installation or storage cleanup was refused. |
+| `rebuild_timeout`, `rebuild_killed`, `import_cleanup_pending` | Rebuilding or preparing the private import could not finish. |
+| `queue_unavailable`, `claim_lost`, `stalled`, `worker_stopped` | Dispatch or worker recovery could not finish. |
+| `artifact_missing`, `artifact_expired`, `source_deleted` | The transfer's retained bytes are missing or expired, or its source base was deleted. |
+| `transfer_failed` | An unexpected internal failure; diagnostics remain in server logs. |
+
+This extension adds check counters and `sum-mismatch`. A list-sum failure now
+uses `sum_mismatch` instead of `import`; incomplete uploaded chunks use
+`upload_incomplete` instead of `import`. Other recognized codes keep their
+spelling. Unknown historical errors are returned as `transfer_failed`;
+exception messages are never returned in `error`.
+
+Check codes identify the check; `state: "failed"` marks a refused check. The
+transfer's top-level `error` supplies its stable failure reason. Job failures
+such as storage outages or a stopped rebuild need not mean that the file
+failed validation: completed checks stay completed, and an interrupted rebuild
+removes unfinished checks rather than declare the file invalid.
+
+| Check code | Meaning |
+| --- | --- |
+| `is-base` | The file is being checked as a Grids base. |
+| `readable` | The user tables and active records were read; counts describe the checked file. |
+| `sums` | Stored list sums were compared with a fresh recount. |
+| `search` | Protected search indexes are being rebuilt, with `done` and `total`. |
+| `sum-mismatch` | A failed list-sum check; `error` is `sum_mismatch` and identifiers name the location. |
+| `foreign-triggers` | A failed executable-schema check; `error` is `foreign_triggers`. |
+
+Clients translate these codes and the error enum themselves. They must not
+parse diagnostic text or infer a new error code from a failed check's name.
 
 | Status | Next action |
 | --- | --- |
@@ -132,12 +258,18 @@ their announced input size; running exports reserve the source namespace quota.
 Ready exports reduce their reservation to their actual stored bytes in the
 same update that marks them ready. Each reservation has a minimum of 1 MiB
 to bound small artifacts too. Failed and cancelled files keep their reservation
-until expiry; successful imports release it immediately. Retrying an export
-reserves its full source quota again and returns 429 if the owner budget cannot
-cover it. Replaying a creation request key needs no RSQL request. A source quota larger
-than the entire two-base budget returns 413. Exceeding the remaining storage
-or open-slot budget returns 429 with
-`TRANSFER_BUSY`. Finish or retry existing work, or wait for file expiry.
+until expiry; successful imports release it immediately. A new import start can
+expire the oldest failed or cancelled transfers of the same principal early
+when their space is needed, only when that frees enough space; otherwise
+nothing expires. Retrying an export reserves its full source quota again and
+returns 429 if the owner budget cannot cover it. Starting an export does not
+expire retained files early. Replaying a creation request key needs no RSQL
+request. A source quota larger than the entire two-base budget returns 413.
+A new import returns 429 with `TRANSFER_BUSY` when both open slots are occupied
+or when its reservation still would not fit after reclaiming all of the
+principal's failed or cancelled transfers. For export starts and retries,
+exceeding the remaining storage or open-slot budget returns the same 429.
+Finish existing work, retry a failed or cancelled transfer, or wait for file expiry.
 
 ## Operate transfer jobs
 
@@ -155,8 +287,8 @@ one job. A durable dispatch slot selects the least recently served owner,
 then that owner's oldest job. One owner cannot queue all its jobs ahead of
 other owners.
 
-A lease lasts 240 seconds, derived from the longest stage: the 120-second
-import request plus three 30-second RSQL operations and a 30-second margin.
+A lease lasts 240 seconds, derived from the longest stage's 210-second
+installation deadline plus a 30-second RSQL-operation margin.
 An independent heartbeat renews Postgres and NATS every 80 seconds. SQLite
 validation/rebuilding has a 120-second subprocess deadline; installation has a
 210-second deadline. Three stale takeovers leave a visible `failed` result

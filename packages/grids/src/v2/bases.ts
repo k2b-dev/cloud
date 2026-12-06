@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { codeOwnerDeleted, codeOwnerTitleChanged, sql } from "@k2b/cloud";
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import {
   createAccess,
@@ -9,26 +9,20 @@ import {
   type Principal,
   userFromActor,
 } from "@k2b/cloud/server";
-import { audit, logger } from "@k2b/cloud/services";
+import { audit, backgroundWork, logger } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
-import { icons } from "@k2b/cloud/shared";
+import { get as settingsGet } from "@k2b/cloud/services/settings";
+import { icons, normalizeTimeZone } from "@k2b/cloud/shared";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { app } from "../config";
 import { GridsBase } from "../engine/base";
+import type { Table } from "../engine/model";
 import { titleSql } from "../engine/page";
-import {
-  continueAuditAfter,
-  currentBackup,
-  RESTORE_HEAD_SQL,
-  recordRestore,
-  retire,
-  schemaVersions,
-  unretire,
-} from "../engine/schema-change";
+import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVersions, unretire } from "../engine/schema-change";
 import { type BaseStore, GridsDbError } from "../engine/store";
-import { tableLifetimes } from "../engine/table-lifetimes";
 import type { DeletionStamp } from "../engine/trash";
+import { displayOf } from "../frontend/v2/views/view-model";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { serviceMessagesFor } from "../service/messages";
 import {
@@ -50,7 +44,8 @@ import {
   wakeChanges,
 } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
-import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { attemptObject, BASE_OBJECTS_MAX, baseUsage, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { baseTemplate, installTemplate, type TemplateId } from "./templates";
 import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
 import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
 
@@ -74,11 +69,19 @@ export type V2Base = {
 
 /** A table on the base home: how many records, how many new since `since`, when one last changed. */
 export type V2TableSummary = {
+  /** The table's identity, as its retention policy and holds name it; a table made again under its name gets a new one. */
+  id?: string;
   name: string;
   label: string;
   records: number;
   /** Records created at or after the `since` the caller asked about; absent without one. */
   createdSince?: number;
+  /** What one record is called, such as "Rechnung"; absent when the table names none. */
+  recordName?: string;
+  /** In a table that finalises: its records not finalised yet and when the oldest of them was made; absent when none. */
+  unfinalised?: { records: number; since: string };
+  /** How the table opens when its first view shows tiles or a calendar; absent for a table, as it opens most often. */
+  view?: "tiles" | "calendar";
   changedAt: string | null;
   changedBy: V2Person | null;
 };
@@ -95,6 +98,17 @@ export type V2Activity = {
 };
 
 const lit = (value: string) => `'${value.replace(/'/g, "''")}'`;
+
+/**
+ * How a table opens, as its page decides (frontend/v2/views/page.tsx): the kind of its first view; a calendar without
+ * a begin in the table's display opens as a table.
+ */
+const openingView = (t: Table, kind: unknown, display: unknown): Pick<V2TableSummary, "view"> => {
+  if (kind === "tiles") return { view: "tiles" };
+  if (kind !== "calendar") return {};
+  const stored = typeof display === "string" ? (JSON.parse(display) as unknown) : null;
+  return displayOf(t, stored).calendar.start ? { view: "calendar" } : {};
+};
 
 /** Entries of the base's activity on its home; the full history is the record's Verlauf (slice 7). */
 const ACTIVITY = 5;
@@ -169,6 +183,7 @@ export const baseStore = async (id: string, tx?: SQL) => {
   return host.open(row.object ?? id);
 };
 const log = logger("grids:v2-restore");
+const cleanupLog = logger("grids:v2-backup-cleanup");
 const creationLog = logger("grids:v2-create");
 const clock = () => new Date().toISOString();
 
@@ -313,14 +328,25 @@ async function baseHome(
   { since, activity }: { since?: string; activity?: false },
 ): Promise<Pick<V2Base, "schemaVersion" | "tables" | "groups" | "activity">> {
   const tables = base.schema.tables;
-  const created = (t: string) => (since === undefined ? "NULL" : `(SELECT count(*) FROM ${q(t)} WHERE created_at >= ?)`);
   const latest = (t: string, column: string) => `(SELECT ${column} FROM ${q(t)} ORDER BY updated_at DESC, id DESC LIMIT 1)`;
+  // One pass over each table counts its records, those made since `since` and, in a table that finalises, what waits
+  // there: its drafts and when the oldest of them was made.
+  const counts = (t: Table) => {
+    const created = since === undefined ? "NULL" : "count(*) FILTER (WHERE created_at >= ?)";
+    const drafts = t.rules.finalise
+      ? "count(*) FILTER (WHERE state = 'draft') AS drafts, min(created_at) FILTER (WHERE state = 'draft') AS draft_since"
+      : "NULL AS drafts, NULL AS draft_since";
+    return `(SELECT count(*) AS records, ${created} AS created, ${drafts} FROM ${q(t.name)}) AS n`;
+  };
+  // how the table opens: its first view's kind, and its display, which a calendar needs for its begin
+  const opens = (t: Table) =>
+    `(SELECT kind FROM grids_views WHERE table_name = ${lit(t.name)} ORDER BY id LIMIT 1) AS view_kind, (SELECT value FROM grids_meta WHERE key = ${lit(`display:${t.name}`)}) AS display, (SELECT id FROM grids_table_lifetimes WHERE name = ${lit(t.name)} AND last_audit_id IS NULL) AS table_id`;
   const rows = tables.length
     ? await base.store.query(
         tables
           .map(
             (t, i) =>
-              `SELECT ${i} AS i, (SELECT count(*) FROM ${q(t.name)}) AS records, ${created(t.name)} AS created, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by`,
+              `SELECT ${i} AS i, n.records, n.created, n.drafts, n.draft_since, ${latest(t.name, "updated_at")} AS changed, ${latest(t.name, "updated_by")} AS changed_by, ${opens(t)} FROM ${counts(t)}`,
           )
           .join(" UNION ALL "),
         // Stamps are UTC ISO strings (clock), so the bound is one too; an offset in `since` would compare wrongly as text.
@@ -350,10 +376,16 @@ async function baseHome(
       const row = byIndex.get(i);
       const by = typeof row?.changed_by === "string" ? row.changed_by : null;
       return {
+        ...(typeof row?.table_id === "string" ? { id: row.table_id } : {}),
         name: t.name,
         label: t.label,
         records: Number(row?.records ?? 0),
         ...(since === undefined ? {} : { createdSince: Number(row?.created ?? 0) }),
+        ...(t.record ? { recordName: t.record } : {}),
+        ...(Number(row?.drafts ?? 0) > 0 && typeof row?.draft_since === "string"
+          ? { unfinalised: { records: Number(row.drafts), since: row.draft_since } }
+          : {}),
+        ...openingView(t, row?.view_kind, row?.display),
         changedAt: (row?.changed as string | null | undefined) ?? null,
         changedBy: by ? named.get(by)! : null,
       };
@@ -372,40 +404,106 @@ async function baseHome(
 }
 
 /**
- * A new, empty base. The directory row and the creator's Manage grant commit first; then the namespace is created
- * and bootstrapped. If that fails, the row and its grant go again, so no base exists without its namespace.
+ * A new base. A template's directory reservation protects its private namespace from orphan collection;
+ * the Manage grant publishes it only after installation. No database lock spans template installation.
  */
-export const createBase = async (input: { name: string }, caller: BaseCaller): Promise<Result<V2Base>> => {
+export const createBase = async (
+  input: { name: string; template?: TemplateId; examples?: boolean },
+  caller: BaseCaller,
+  opts: { signal?: AbortSignal; clock?: () => string } = {},
+): Promise<Result<V2Base>> => {
   const name = cleanName(input.name);
   if (!name.ok) return name;
+  const template = input.template === undefined ? undefined : baseTemplate(input.template, caller.locale ?? "en");
+  if (input.template !== undefined && !template) return fail(err.badInput("Unknown base template."));
   const principal = creatorPrincipal(caller);
   if (!principal) return fail(err.forbidden("This credential cannot create bases."));
   // Creating writes a namespace and a lasting grant: a key whose scopes allow only reading creates nothing.
   if (!hasPermission(scopeCap(caller.actor), "write")) return fail(err.forbidden("Creating a base needs a credential that may write."));
-  const created = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
-    // The creator gets a lasting grant: their standing is locked and checked first, as for every other grant.
-    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
-      return fail(err.forbidden("This account cannot create bases."));
-    const [row] = await tx<{ id: string }[]>`
-      INSERT INTO grids.v2_bases (name, created_by) VALUES (${name.data}, ${userFromActor(caller.actor)?.id ?? null}) RETURNING id`;
+  const publish = async (id: string, tx: SQL): Promise<Result<{ id: string }>> => {
     const grant = await createAccess({ principal, permission: "admin" }, tx);
     if (!grant.ok) return grant;
-    await tx`INSERT INTO grids.v2_base_access (base_id, access_id) VALUES (${row!.id}::uuid, ${grant.data.id}::uuid)`;
+    await tx`INSERT INTO grids.v2_base_access (base_id, access_id) VALUES (${id}::uuid, ${grant.data.id}::uuid)`;
     await audit.record(
       {
         action: "grids.v2_base.create",
         outcome: "allowed",
         actor: { userId: userFromActor(caller.actor)?.id },
-        target: { type: "grids_v2_base", id: row!.id },
+        target: { type: "grids_v2_base", id },
       },
       tx,
     );
-    return ok({ id: row!.id });
+    return ok({ id });
+  };
+  const created = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
+    // The creator gets a lasting grant: their standing is locked and checked first, as for every other grant.
+    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
+      return fail(err.forbidden("This account cannot create bases."));
+    const [row] = await tx<{ id: string }[]>`
+      INSERT INTO grids.v2_bases (name, icon, color, created_by, initializing_at)
+      VALUES (${name.data}, ${template?.sign.icon ?? "database"}, ${template?.sign.color ?? "blue"}, ${userFromActor(caller.actor)?.id ?? null},
+        CASE WHEN ${template !== undefined} THEN now() END) RETURNING id`;
+    return template ? ok({ id: row!.id }) : publish(row!.id, tx);
   });
   if (!created.ok) return created;
+  let phase = "initialization";
   try {
-    await GridsBase.create(host, created.data.id, { version: 1, tables: [] }, clock);
+    // One 30 s installation deadline, also across all example writes; collection's existing grace is four times longer.
+    const deadline = AbortSignal.timeout(GRIDS_RSQL_BUDGETS.statementMs);
+    const installationHost = template
+      ? new PlatformHost(
+          async () => Number(await app.settings.get("grids.v2_base_bytes")),
+          opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline,
+        )
+      : host;
+    const creationClock = opts.clock ?? clock;
+    const now = creationClock();
+    const engine = await GridsBase.create(installationHost, created.data.id, template?.schema ?? { version: 1, tables: [] }, creationClock);
+    if (template) {
+      phase = "template_installation";
+      const weekDates =
+        input.examples === true &&
+        template.examples.some(({ values }) =>
+          Object.values(values).some((value) => value !== null && typeof value === "object" && "day" in value),
+        );
+      await installTemplate(
+        engine,
+        { id: actorIdOf(caller.actor) },
+        template,
+        input.examples === true,
+        weekDates
+          ? {
+              now,
+              timeZone: caller.timeZone ?? normalizeTimeZone(await settingsGet<string>("app.timezone"), "UTC"),
+            }
+          : undefined,
+      );
+      phase = "publication";
+      const published = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
+        if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
+          return fail(err.forbidden("This account cannot create bases."));
+        const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${created.data.id}::uuid AND deleted_at IS NULL
+          AND initializing_at > now() - ${IMPORT_GC_GRACE_MS} * interval '1 millisecond' FOR UPDATE`;
+        if (!row) return fail(err.unavailable("The base could not be created. Try again."));
+        const published = await publish(created.data.id, tx);
+        if (published.ok) await tx`UPDATE grids.v2_bases SET initializing_at = NULL WHERE id = ${created.data.id}::uuid`;
+        return published;
+      });
+      if (!published.ok) {
+        await removeDirectoryEntry(created.data.id);
+        await host.remove(created.data.id).catch(() => undefined);
+        return published;
+      }
+    }
   } catch (error) {
+    if (error instanceof GridsDbError && error.code !== "fts_protection_unavailable")
+      creationLog.warn("Base creation failed", {
+        baseId: created.data.id,
+        phase,
+        code: error.code,
+        // Storage codes survive the generic response; free-form messages can contain record or schema content.
+        cause: /^(rsql_timeout|rsql_unavailable|rsql_limit|database_busy|sql_timeout)(?::|$)/.exec(error.message)?.[1] ?? error.code,
+      });
     await removeDirectoryEntry(created.data.id);
     await host.remove(created.data.id).catch(() => undefined);
     if (error instanceof GridsDbError && error.code === "fts_protection_unavailable") {
@@ -441,6 +539,7 @@ export const updateBase = async (
       color = coalesce(${input.color ?? null}, color),
       updated_at = now()
       WHERE id = ${id}::uuid`;
+    if (name?.ok) await codeOwnerTitleChanged(tx, { type: "grids.v2_base", id }, name.data);
     await audit.record(
       {
         action: "grids.v2_base.update",
@@ -473,6 +572,7 @@ type TrashBaseRow = {
   deleted_by: string;
   deletion_id: string;
   purge_started_at: Date | null;
+  purge_started_by: string | null;
   object: string | null;
 };
 const trashBase = (row: TrashBaseRow, permission: Exclude<PermissionLevel, "none">): TrashBase => ({
@@ -631,15 +731,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
       const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.v2_bases WHERE id = ${id}::uuid FOR UPDATE`;
       if (!row) return ok();
       if (row.deletion_id !== input.deletionId || !row.purge_started_at) throw new GridsDbError("trash entry changed", "changed");
-      if (!(await host.purgePage(id, AbortSignal.timeout(CLEANUP_MS))))
-        return fail({
-          code: "PURGE_PENDING",
-          status: 409,
-          message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
-        });
-      await publishBaseTrash(tx, id, input.deletionId, "purge");
-      await removeDirectoryRows(id, caller, tx);
-      return ok();
+      return finishBasePurge(tx, row, caller);
     });
     placements.delete(id);
     wakeChanges();
@@ -664,8 +756,125 @@ export const openBase = async (id: string, caller: BaseCaller, need: PermissionL
   return openEngine(id);
 };
 
+/** The schema service owns the base lock from this admission check through the backup and change. */
+export async function checkBaseBackupCapacity(id: string, object: string, version: string): Promise<Result<void>> {
+  if (await host.hasBackupCapacity(id, object, version, AbortSignal.timeout(CLEANUP_MS))) return ok();
+  cleanupLog.warn("Destructive schema change refused: backup capacity exhausted", { baseId: id, maxObjects: BASE_OBJECTS_MAX });
+  return fail({
+    code: "BASE_BACKUP_CAPACITY",
+    status: 409,
+    message: "Kept base copies fill the backup budget. A Cloud administrator can review the kept copies and preservation holds.",
+  });
+}
+
+/** Live operator inventory of retained copies, including trashed bases; never blocks base writes for storage inspection. */
+export async function getBaseBackupUsage(id: string, caller: BaseCaller) {
+  if (caller.actor.kind !== "user" || caller.actor.sessionKind === "app" || !caller.actor.user.roles.includes("admin"))
+    return fail(err.forbidden("Inspecting backup storage needs a Cloud administrator."));
+  if (!UUID.test(id)) return fail(err.notFound("Base"));
+  try {
+    const [row] = await sql<{ object: string | null }[]>`SELECT object FROM grids.v2_bases WHERE id=${id}::uuid`;
+    if (!row) return fail(err.notFound("Base"));
+    const [holds] = await sql<{ active_holds: number }[]>`SELECT count(*)::integer AS active_holds
+        FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND released_at IS NULL`;
+    const usage = await host.backupUsage(id, row.object ?? id, AbortSignal.timeout(CLEANUP_MS));
+    return ok({ ...usage, activeHolds: holds!.active_holds, maxObjects: BASE_OBJECTS_MAX });
+  } catch (error) {
+    if (error instanceof GridsDbError) return fail(err.unavailable("Backup storage cannot be inspected right now. Try again."));
+    throw error;
+  }
+}
+
 /** How long a cleanup may hold its base: it runs at the end of a change's request, which waits for it. */
 const CLEANUP_MS = 5_000;
+
+/** Same minute budget as the existing orphan-maintenance tick, with one cleanup deadline per base. */
+export const PURGE_SWEEP_MS = 60_000;
+export const PURGE_SWEEP_BASES = PURGE_SWEEP_MS / CLEANUP_MS;
+/** Let an interactive purge finish within the existing storage statement budget before recovering it. */
+export const PURGE_SWEEP_GRACE_MS = GRIDS_RSQL_BUDGETS.statementMs;
+const purgeLog = logger("grids:v2-purge-sweep");
+
+/** The caller owns the directory lock for this entire page, including owner notification and grant removal. */
+async function finishBasePurge(tx: TransactionSQL, row: TrashBaseRow, caller?: BaseCaller): Promise<Result<void>> {
+  if (!(await host.purgePage(row.id, AbortSignal.timeout(CLEANUP_MS))))
+    return fail({
+      code: "PURGE_PENDING",
+      status: 409,
+      message: "Permanent deletion is in progress. Retry with the same deletion ID to finish it.",
+    });
+  await publishBaseTrash(tx, row.id, row.deletion_id, "purge");
+  await codeOwnerDeleted(tx, { type: "grids.v2_base", id: row.id });
+  await removeDirectoryRows(row.id, caller, tx);
+  if (!caller)
+    await audit.record(
+      {
+        action: "grids.v2_base.purge",
+        outcome: "allowed",
+        actor: {
+          uid: row.purge_started_by ?? undefined,
+          userId:
+            row.purge_started_by?.startsWith("account:") && UUID.test(row.purge_started_by.slice(8))
+              ? row.purge_started_by.slice(8)
+              : undefined,
+        },
+        target: { type: "grids_v2_base", id: row.id },
+        metadata: { deletionId: row.deletion_id, resumed: true },
+      },
+      tx,
+    );
+  return ok();
+}
+
+/** Resume only already-authorized intents. Competing replicas and manual retries share the same row lock. */
+export async function sweepPendingBasePurges(probes: { skipped?: (id: string) => void } = {}): Promise<void> {
+  const due = sql`deleted_at IS NOT NULL AND purge_started_at IS NOT NULL
+    AND coalesce(purge_retry_at, purge_started_at + ${PURGE_SWEEP_GRACE_MS} * interval '1 millisecond') <= now()`;
+  const candidates = await sql<{ id: string }[]>`SELECT id FROM grids.v2_bases WHERE ${due}
+    ORDER BY coalesce(purge_retry_at, purge_started_at), id LIMIT ${PURGE_SWEEP_BASES}`;
+  for (const { id } of candidates) {
+    if (backgroundWork.paused()) return;
+    try {
+      await sql.begin(async (tx) => {
+        const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.v2_bases WHERE id=${id}::uuid AND ${due} FOR UPDATE SKIP LOCKED`;
+        if (!row) {
+          probes.skipped?.(id);
+          return;
+        }
+        try {
+          // Keep the outer row lock even if SQL completion fails after external storage removal.
+          const result = await tx.savepoint(() => finishBasePurge(tx, row));
+          if (!result.ok)
+            await tx`UPDATE grids.v2_bases SET purge_failures=0, purge_retry_at=now() + ${PURGE_SWEEP_MS} * interval '1 millisecond'
+            WHERE id=${id}::uuid`;
+          placements.delete(id);
+        } catch (error) {
+          const [retry] = await tx<{ purge_failures: number; purge_retry_at: Date }[]>`UPDATE grids.v2_bases
+        SET purge_failures=purge_failures+1,
+          purge_retry_at=now() + least(3600000, ${PURGE_SWEEP_MS} * power(2, least(purge_failures, 6))) * interval '1 millisecond'
+        WHERE id=${id}::uuid AND purge_started_at IS NOT NULL RETURNING purge_failures, purge_retry_at`;
+          if (retry)
+            purgeLog.warn("Interrupted base purge failed; retry scheduled", {
+              baseId: id,
+              failures: retry.purge_failures,
+              retryAt: retry.purge_retry_at.toISOString(),
+              code: error instanceof GridsDbError ? error.code : "unavailable",
+              name: error instanceof Error ? error.name : typeof error,
+              message: error instanceof Error ? error.message : String(error),
+            });
+        }
+      });
+      wakeChanges();
+    } catch (error) {
+      purgeLog.warn("Interrupted base purge could not save retry state; the next pass retries", {
+        baseId: id,
+        code: error instanceof GridsDbError ? error.code : "unavailable",
+        name: error instanceof Error ? error.name : typeof error,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
 
 /**
  * After a change of a base, the copies it no longer needs go, best effort: a cleanup that fails never turns a
@@ -678,24 +887,77 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
   sql
     .begin(async (tx) => {
       const [row] = await tx<
-        { created_at: Date }[]
-      >`SELECT created_at FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
+        { created_at: Date; generation: number; object: string | null }[]
+      >`SELECT created_at, generation, object FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
       if (row) {
         const signal = AbortSignal.timeout(CLEANUP_MS);
+        // Check and remove the same bounded selection, using the locked placement throughout.
+        let selection: Promise<string[]> | undefined;
+        const selected = () =>
+          (selection ??= host.backupCleanupPlan(id, async () => ({ generation: row.generation, object: row.object ?? id }), {
+            signal,
+            paused,
+          }));
         const allowed = await checkPurge(
           {
             kind: "base",
             baseId: id,
             operation: "backup_cleanup",
-            contents: contentsWithin(id, row.created_at.toISOString(), signal),
+            contents: async (page = {}) => {
+              const limit = page.limit ?? PAGE;
+              if (!Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX || (page.after && !page.after.startsWith(id)))
+                throw new GridsDbError("invalid content inventory page", "table_identity");
+              const names = (await selected())
+                .slice()
+                .sort()
+                .filter((name) => !page.after || name > page.after);
+              const entries = [];
+              for (const name of names.slice(0, limit))
+                entries.push(await host.content(name, name === id ? row.created_at.toISOString() : null, signal));
+              return { entries, next: names.length > limit ? names[limit - 1]! : null };
+            },
           },
           tx,
           caller,
         );
-        if (allowed.ok) await host.cleanBackups(id, () => placementOf(id, true), { signal, paused });
+        if (!allowed.ok) {
+          const usage = await host.backupCounts(id, row.object ?? id, signal);
+          cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: allowed.error.code, ...usage });
+          return;
+        }
+        if (selection) {
+          for (const name of await selection) {
+            signal.throwIfAborted();
+            await host.remove(name, { backup: false, signal });
+          }
+        } else {
+          // Hold-free decisions do not inspect contents: retain incremental cleanup, including partial progress on failure.
+          await host.cleanBackups(id, async () => ({ generation: row.generation, object: row.object ?? id }), { signal, paused });
+        }
       }
     })
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      cleanupLog.warn("Backup cleanup deferred", { baseId: id, code: error instanceof GridsDbError ? error.code : "unavailable" });
+    });
+
+/**
+ * What a base holds in rsql and its own budget, as its namespace reports them, for a caller already checked; `limit` is
+ * `null` where rsql sets none. `null` while rsql cannot answer: the settings say so instead of failing.
+ */
+export const baseStorage = async (id: string): Promise<{ used: number; limit: number | null; files: number } | null> => {
+  try {
+    const store = await baseStore(id);
+    if (!store) return null;
+    const { used, quota } = await baseUsage(store.name);
+    // Published, hash-deduplicated headers only: never load file chunks or count an unfinished upload.
+    const [files] = await store.query("SELECT coalesce(sum(size), 0) AS bytes FROM grids_files");
+    return { used, limit: quota > 0 ? quota : null, files: Number(files!.bytes) };
+  } catch (error) {
+    if (!(error instanceof GridsDbError)) throw error;
+    log.warn("The base's storage could not be read", { baseId: id, code: error.code });
+    return null;
+  }
+};
 
 /** Already authorized. A lock holder passes its directory object to avoid a second pool connection or stale placement. */
 export const openEngine = async (id: string, lockedObject?: string): Promise<Result<GridsBase>> => {
@@ -787,23 +1049,6 @@ export const restoreBackup = async (
       if (base.schema.version !== input.version) return fail(err.conflict("The base changed in the meantime. Reload and try again."));
       const newest = (await schemaVersions(base, 200)).find((v) => v.backup);
       if (newest?.version !== input.before) return fail(err.conflict("There is no backup from before this version."));
-      // Retention owns these rows. Its Hold writers acquire this same base lock, so a legacy
-      // restore cannot silently give held tables new UUIDs between the check and publication.
-      const [held] = await tx<{ present: boolean }[]>`SELECT EXISTS (
-        SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid AND table_id IS NOT NULL AND released_at IS NULL
-      ) AS present`;
-      if (held?.present) {
-        const backup = await currentBackup(current);
-        const target = backup ? await host.open(backup) : undefined;
-        const [catalog] = target ? await target.query("SELECT value FROM grids_meta WHERE key = 'table_lifetimes'") : [];
-        // Check before opening/upgrading the target: backfill must never stand in for provenance.
-        if (catalog?.value !== "1" || !target || !(await tableLifetimes(target, { limit: 1 })).complete)
-          return fail({
-            code: "BACKUP_IDENTITY_UNKNOWN",
-            status: 409,
-            message: "This backup has no complete table-incarnation catalog. An active table hold prevents restoring it.",
-          });
-      }
       const version = input.version + 1;
       attempt = { from: { generation, object: row.object ?? id }, next: attemptObject(id, generation + 1, token) };
       await probes.started?.();
@@ -886,6 +1131,12 @@ let orphanAfter: string | undefined;
  * never one. Answers how many went.
  */
 export async function sweepOrphanObjects(limit = 20): Promise<number> {
+  // Only marked installations, never a published base that lost its grants. Also covers a stop before namespace creation.
+  await sql`WITH abandoned AS (SELECT id FROM grids.v2_bases
+      WHERE initializing_at < now() - ${IMPORT_GC_GRACE_MS} * interval '1 millisecond'
+      ORDER BY initializing_at, id LIMIT ${Math.min(Math.max(1, limit), ORPHAN_PAGE)} FOR UPDATE SKIP LOCKED)
+    DELETE FROM grids.v2_bases b USING abandoned WHERE b.id = abandoned.id AND b.initializing_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM grids.v2_base_access a WHERE a.base_id = b.id)`;
   const page = await connectRsql(GRIDS_RSQL_BUDGETS).objects(ID_STARTS[orphanStart]!, { after: orphanAfter, limit: ORPHAN_PAGE });
   if (page.length < ORPHAN_PAGE) {
     orphanStart = (orphanStart + 1) % ID_STARTS.length;

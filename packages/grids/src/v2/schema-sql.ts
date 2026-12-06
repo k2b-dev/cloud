@@ -43,8 +43,17 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
     deleted_by: "text",
     purge_started_at: "timestamp with time zone",
     purge_started_by: "text",
+    purge_failures: "integer DEFAULT 0 NOT NULL",
+    purge_retry_at: "timestamp with time zone",
+    initializing_at: "timestamp with time zone",
   });
   await createIndexes(sql, "grids.v2_bases", [{ name: "v2_bases_trash", definition: "(id) WHERE deleted_at IS NOT NULL" }]);
+  await createIndexes(sql, "grids.v2_bases", [
+    { name: "v2_bases_purge_retry", definition: "(purge_retry_at, purge_started_at, id) WHERE purge_started_at IS NOT NULL" },
+  ]);
+  await createIndexes(sql, "grids.v2_bases", [
+    { name: "v2_bases_initializing", definition: "(initializing_at, id) WHERE initializing_at IS NOT NULL" },
+  ]);
   // A committed record-purge intent survives either database failing after the other committed.
   await sql`CREATE TABLE IF NOT EXISTS grids.v2_record_purges (
     base_id uuid NOT NULL REFERENCES grids.v2_bases(id) ON DELETE CASCADE,
@@ -63,4 +72,25 @@ export const defineV2Schema = async (sql: SQL): Promise<void> => {
   ]);
   // Only a missing index takes the table lock, not every start.
   await createIndexes(sql, "grids.v2_base_access", [{ name: "idx_grids_v2_base_access_access", definition: "(access_id)" }]);
+  // File capabilities retain only metadata and receipts; bytes stay in the base, as with HTTP uploads.
+  await sql`CREATE TABLE IF NOT EXISTS grids.v2_file_uploads (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    base_id uuid NOT NULL REFERENCES grids.v2_bases(id) ON DELETE CASCADE,
+    operation_key text NOT NULL UNIQUE,
+    request_hash text NOT NULL,
+    actor_id text NOT NULL,
+    subject jsonb NOT NULL,
+    generation integer NOT NULL,
+    schema_version integer NOT NULL,
+    table_name text NOT NULL,
+    field_name text NOT NULL,
+    name text NOT NULL,
+    media_type text NOT NULL,
+    size_bytes bigint NOT NULL CHECK (size_bytes >= 0),
+    aborted boolean NOT NULL DEFAULT false,
+    file jsonb,
+    expires_at timestamptz NOT NULL,
+    CHECK (NOT aborted OR file IS NULL)
+  )`.simple();
+  await createIndexes(sql, "grids.v2_file_uploads", [{ name: "v2_file_uploads_expiry", definition: "(expires_at,id)" }]);
 };

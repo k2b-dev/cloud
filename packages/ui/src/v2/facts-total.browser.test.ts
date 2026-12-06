@@ -70,7 +70,7 @@ for (const width of [1440, 1024, 390])
   test(`${width} px: the amounts of a calculation end on one edge, and its sum stands strong under one line`, async () => {
     await withPage(width, async (page) => {
       const found = await calculations(page);
-      expect(found).toHaveLength(3);
+      expect(found).toHaveLength(4);
       for (const one of found) expect(one).toEqual({ ends: 1, last: true, lines: 2, broken: 0, weights: ["13px 600"], inside: true });
       const boxes = () =>
         page.evaluate(() =>
@@ -112,3 +112,87 @@ for (const width of [1440, 1024, 390])
       expect(under.length).toBeGreaterThan(0);
     });
   }, 20_000);
+
+/** The rows of the calculation with signs: where each sign and amount stand, how the sign looks and what it says. */
+const signs = (page: Page) =>
+  page.evaluate(() => {
+    const list = [...document.querySelectorAll<HTMLElement>(".k2-facts[data-total]")].find((each) => each.querySelector(".k2-fact-sign"))!;
+    return [...list.querySelectorAll<HTMLElement>(".k2-fact-pair:not([data-total])")].map((pair) => {
+      const dd = pair.querySelector("dd")!;
+      const sign = dd.querySelector<HTMLElement>(".k2-fact-sign");
+      const value = dd.querySelector<HTMLElement>(".k2-fact-value")!;
+      const range = document.createRange();
+      range.selectNodeContents(value);
+      const amount = range.getBoundingClientRect();
+      const glyph = sign?.querySelector("[aria-hidden]")?.getBoundingClientRect();
+      return {
+        label: pair.querySelector("dt")!.textContent,
+        seen: sign?.querySelector("[aria-hidden]")?.textContent ?? null,
+        heard: sign?.querySelector(".k2-hidden-text")?.textContent ?? null,
+        left: glyph ? Math.round(getComputedStyle(dd).direction === "rtl" ? glyph.right : glyph.left) : null,
+        // the column's start: the amount's cell after its padding, on the right where the page reads right to left
+        start:
+          getComputedStyle(dd).direction === "rtl"
+            ? Math.round(dd.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(dd).paddingRight))
+            : Math.round(dd.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(dd).paddingLeft)),
+        // at the start of the line: left of the amount, or right of it where the page reads right to left
+        before: glyph ? (getComputedStyle(dd).direction === "rtl" ? glyph.left >= amount.right : glyph.right <= amount.left) : null,
+        // on the amount's first line, also where a long amount wraps
+        line: glyph ? Math.round(Math.abs(glyph.bottom - range.getClientRects()[0]!.bottom)) : null,
+        quiet: sign ? getComputedStyle(sign).color === getComputedStyle(pair.querySelector("dt")!).color : null,
+        end: Math.round(amount.right),
+      };
+    });
+  });
+
+for (const width of [1440, 390])
+  test(`${width} px: the signs of a calculation stand quiet at the start of its amounts, under each other`, async () => {
+    await withPage(width, async (page) => {
+      const rows = await signs(page);
+      expect(rows.map((row) => [row.label, row.seen, row.heard])).toEqual([
+        ["Rechnungsbetrag", null, null],
+        ["Skonto 2 %", "−", "minus"],
+        ["Gutschrift", "−", "minus"],
+        ["Bankgebühr", "+", "plus"],
+      ]);
+      const signed = rows.filter((row) => row.seen !== null);
+      // every sign at the start of the amounts' column, before its amount and on its line, in the labels' quiet ink
+      for (const row of signed) expect(row).toEqual(expect.objectContaining({ left: row.start, before: true, line: 0, quiet: true }));
+      // the amounts, with a sign or without, still end on one edge
+      expect(new Set(rows.map((row) => row.end)).size).toBe(1);
+      // a row without a sign keeps its place: nothing stands at the start of its amount
+      expect(rows[0]?.left).toBeNull();
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+      const shots = process.env.CLOUD_FACTS_SIGN_SHOTS;
+      if (shots)
+        await page.locator(".k2-sec", { hasText: "Zahlung zuordnen" }).screenshot({ path: `${shots}/facts-total-sign-${width}.png` });
+    });
+  }, 20_000);
+
+test("a long signed amount that wraps on a narrow phone keeps its sign on its first line, and the signs follow right to left", async () => {
+  await withPage(320, async (page) => {
+    await page.evaluate(() => window.__k2TotalCredit?.("12.345.678.901,23 € aus der Rücklastschrift vom 14. Nov."));
+    await settled(page);
+    const rows = await signs(page);
+    const credit = rows.find((row) => row.label === "Gutschrift")!;
+    expect(credit).toEqual(expect.objectContaining({ seen: "−", left: credit.start, before: true, line: 0 }));
+    // it does wrap here, and nothing runs out of the page
+    expect(
+      await page.evaluate(() => {
+        const value = [...document.querySelectorAll(".k2-fact-value")].find((each) => each.textContent?.includes("Rücklastschrift"))!;
+        const range = document.createRange();
+        range.selectNodeContents(value);
+        return (
+          new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size > 1 &&
+          document.documentElement.scrollWidth <= innerWidth
+        );
+      }),
+    ).toBe(true);
+  });
+  await withPage(390, async (page) => {
+    await page.evaluate(() => document.documentElement.setAttribute("dir", "rtl"));
+    await settled(page);
+    for (const row of (await signs(page)).filter((each) => each.seen !== null))
+      expect(row).toEqual(expect.objectContaining({ left: row.start, before: true, line: 0, quiet: true }));
+  });
+}, 20_000);

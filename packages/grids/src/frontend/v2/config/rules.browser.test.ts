@@ -29,6 +29,13 @@ const pick = async (tab: Page, combobox: string, option: string) => {
   await tab.getByRole("combobox", { name: combobox, exact: true }).click();
   await tab.getByRole("option", { name: option, exact: true }).click();
 };
+const REQUIRES = "Pflicht beim Finalisieren";
+/** Turns one field of a multiple select on or off: its list stays open while one picks, so Escape closes it. */
+const toggle = async (tab: Page, combobox: string, option: string) => {
+  await pick(tab, combobox, option);
+  await tab.keyboard.press("Escape");
+  await tab.getByRole("listbox").waitFor({ state: "hidden" });
+};
 
 describe("Regeln", () => {
   test("a table's checks read as sentences; a new check runs against the stored records before it is added", async () => {
@@ -48,9 +55,12 @@ describe("Regeln", () => {
       // a check every invoice breaks: the dry run counts them and the check cannot be added
       // opening the editor moves nothing in the head: the button stays in its place, only no longer pressable
       const add = tab.getByRole("button", { name: "Regel", exact: true });
+      // the page's main action, as "+ Feld" is on the fields page (mockup cloud/grids-v2-gesamt v3)
+      expect(await add.getAttribute("data-variant")).toBe("primary");
       const heading = tab.getByRole("heading", { level: 1 });
       const before = [await heading.boundingBox(), await add.boundingBox()];
       await add.click();
+      await tab.getByRole("menuitem", { name: "Prüfregel" }).click();
       await tab.getByRole("group", { name: "Regel anlegen" }).waitFor();
       await settled(tab);
       expect([await heading.boundingBox(), await add.boundingBox()]).toEqual(before);
@@ -72,8 +82,27 @@ describe("Regeln", () => {
       await tab.getByRole("textbox", { name: "dann: Ein Wert" }).fill("?");
       await tab.getByRole("textbox", { name: "Meldung" }).fill("Eine Bestellnummer ist mehr als ein Fragezeichen.");
       await tab.getByText("Alle 214 Rechnungen erfüllen die Regel.").nth(1).waitFor();
+      // while the check saves (its answer held back here), the editor holds still: its controls and "Abbrechen" are
+      // disabled and no other rule opens; the answer then closes this editor
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route("**/tables/rechnungen/rules", async (route) => {
+        if (route.request().method() === "PUT") await held;
+        return route.fallback();
+      });
+      const editing = tab.getByRole("group", { name: "Regel anlegen" });
       await tab.getByRole("button", { name: "Regel anlegen" }).click();
+      await editing.locator("button:disabled", { hasText: "Abbrechen" }).waitFor();
+      expect(await editing.getByRole("textbox", { name: "Meldung" }).isDisabled()).toBe(true);
+      expect(await editing.getByRole("combobox", { name: "dann: Feld", exact: true }).isDisabled()).toBe(true);
+      expect(await editing.getByRole("button", { name: "Ohne Bedingung" }).isDisabled()).toBe(true);
+      expect(await add.isDisabled()).toBe(true);
+      release();
       await tab.getByText("Wenn Bestellnummer ist nicht leer, dann Bestellnummer ist nicht „?“", { exact: true }).waitFor();
+      await tab.unroute("**/tables/rechnungen/rules");
+      expect(await add.isDisabled()).toBe(false);
       const checks = own.engine.schema.tables.find((t) => t.name === "rechnungen")!.rules.checks!;
       expect(checks.at(-1)).toEqual({
         name: "regel_1",
@@ -116,21 +145,23 @@ describe("Regeln", () => {
       await tab.getByText("Eine Tabelle, deren Datensätze finalisiert werden, bleibt das.").waitFor();
       expect(await tab.getByRole("combobox", { name: "Nummer", exact: true }).isDisabled()).toBe(true);
       await tab.getByText("Der Nummernkreis finalisierter Datensätze bleibt derselbe.").waitFor();
+      // the number names its sequence with its format, as in the mockup
+      expect(await tab.getByRole("combobox", { name: "Nummer", exact: true }).textContent()).toContain("Nr. · Format RE-2026-#####");
 
+      // what is required is one line of words in the order of the fields, as in the mockup
+      const requires = tab.getByRole("combobox", { name: REQUIRES, exact: true });
+      expect(await requires.textContent()).toContain("USt, Brutto");
       // a field the finalised invoices lack: the dry run names them before anything is saved
       const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
-      const requires = tab.getByRole("combobox", { name: "Pflicht beim Finalisieren" });
-      // the row of the required fields (Storno names fields too)
-      const required = tab.locator(".gs-row", { hasText: "Pflicht beim Finalisieren" });
-      await requires.fill("Bestellnummer");
-      await requires.press("Enter");
+      await toggle(tab, REQUIRES, "Bestellnummer");
       await bar.getByRole("button", { name: "Speichern" }).click();
       await tab.getByText("211 Rechnungen erfüllen diese Einstellungen nicht.").waitFor();
       expect(own.engine.schema.tables.find((t) => t.name === "rechnungen")!.rules.finalise?.requires).toEqual(["ust", "brutto"]);
-      await required.getByRole("button", { name: "Bestellnummer entfernen" }).click();
+      await toggle(tab, REQUIRES, "Bestellnummer");
 
       // Brutto is no longer required to finalise
-      await required.getByRole("button", { name: "Brutto entfernen" }).click();
+      await toggle(tab, REQUIRES, "Brutto");
+      expect(await requires.textContent()).toContain("USt");
       await bar.waitFor();
       await settled(tab);
       await shoot(tab, "rules-finalise-light-1440");
@@ -147,7 +178,7 @@ describe("Regeln", () => {
           ? route.fulfill({ status: 409, json: { code: "SCHEMA_SCHEMA_ROWS", message: "records would break the new rules" } })
           : route.fallback(),
       );
-      await required.getByRole("button", { name: "USt entfernen" }).click();
+      await toggle(tab, REQUIRES, "USt");
       await bar.getByRole("button", { name: "Speichern" }).click();
       await tab.getByText("Gespeicherte Datensätze erfüllen diese Regeln nicht. Korrigiere sie zuerst.").waitFor();
       expect(await tab.getByText("inzwischen geändert", { exact: false }).filter({ visible: true }).count()).toBe(0);
@@ -172,8 +203,7 @@ describe("Regeln", () => {
         await answered;
         await route.fulfill({ status: run.status, json: run.json });
       });
-      const required = tab.locator(".gs-row", { hasText: "Pflicht beim Finalisieren" });
-      await required.getByRole("button", { name: "Brutto entfernen" }).click();
+      await toggle(tab, REQUIRES, "Brutto");
       const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
       await bar.getByRole("button", { name: "Speichern" }).click();
       // meanwhile the table's check is deleted and saved
@@ -197,6 +227,7 @@ describe("Regeln", () => {
     const { context, tab, errors } = await openV2(wide, RULES, (tab) => serveWerkstatt(tab, own.engine));
     try {
       await tab.getByRole("button", { name: "Regel", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Prüfregel" }).click();
       await tab.getByRole("textbox", { name: "Meldung" }).fill("Noch nicht fertig.");
       // here the tab's link loads the next page as a document: the browser asks first, and staying keeps the check
       // (inside Cloud a page swap asks with the dialog of protectUnsavedInput, which @k2b/ssr tests)
@@ -220,7 +251,7 @@ describe("Regeln", () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await openV2(phone, RULES, (tab) => serveWerkstatt(tab, own.engine));
     try {
-      await tab.getByText("Tabellen richtest du am Computer ein.").waitFor();
+      await tab.getByText("Tabellen richtest du am Computer ein").waitFor();
       await settled(tab);
       await shoot(tab, "rules-phone-light-390");
       expect(errors).toEqual([]);

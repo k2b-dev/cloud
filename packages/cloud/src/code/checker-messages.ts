@@ -14,6 +14,8 @@ export const codeCheckerMessages = i18n.define({
       import_elided: "The bundler and analysis disagree about loaded modules. Check the imports and try again.",
       time_limit: "The check reached its time limit. Simplify the types or ask an administrator to adjust the limit.",
       check_failed: ({ code }: { code: string }) => `Check failed (${code}).`,
+      bundle_limit: ({ bytes, limit, contributors }: { bytes: number; limit: number; contributors: string }) =>
+        `Bundle size is ${bytes} bytes; the limit is ${limit} bytes. Contributions in bytes (largest first): ${contributors}. Remove unused imports or split this Code into smaller projects.`,
       unresolved_call: "Use SDK handles and namespaces directly or as const bindings without type annotations.",
       unresolved_ref: ({ field }: { field: string }) => `Additional target ${field} cannot be identified.`,
       chat_text_fixed:
@@ -23,7 +25,7 @@ export const codeCheckerMessages = i18n.define({
       http_origin_invalid2: "http.fetch requires an exact HTTPS origin without wildcards or credentials.",
       removed_api: "This member is not part of the Code SDK.",
       reserved_sdk: "__codeSdk is reserved for the runner.",
-      import_forbidden: "Only @sdk and source files in this Code project may be imported.",
+      import_forbidden: "Only @sdk, @k2b/stdlib, @k2b/stdlib/finance and source files in this Code project may be imported.",
       db_temporary: "db and kv belong to persistent Code. code_run has no Code-owned database.",
       reserved_sdk2: "Do not re-export the SDK.",
       reserved_sdk3: "Import named SDK exports.",
@@ -75,6 +77,8 @@ export const codeCheckerMessages = i18n.define({
       import_elided: "Bundler und Analyse sind sich über die geladenen Module uneinig. Prüfe die Importe und versuche es erneut.",
       time_limit: "Prüfung hat die Zeitgrenze erreicht. Vereinfache die Typen oder erhöhe die Admin-Grenze.",
       check_failed: ({ code }) => `Prüfung fehlgeschlagen (${code}).`,
+      bundle_limit: ({ bytes, limit, contributors }) =>
+        `Das Bundle hat ${bytes} Byte; die Grenze ist ${limit} Byte. Anteile in Byte (größte zuerst): ${contributors}. Entferne ungenutzte Importe oder teile diesen Code in kleinere Projekte auf.`,
       unresolved_call: "Verwende SDK-Handles und Namensräume direkt oder als const ohne Typangabe.",
       unresolved_ref: ({ field }) => `Zusätzliches Ziel ${field} ist nicht erkennbar.`,
       chat_text_fixed:
@@ -84,7 +88,7 @@ export const codeCheckerMessages = i18n.define({
       http_origin_invalid2: "http.fetch benötigt einen genauen HTTPS-Ursprung ohne Platzhalter oder Zugangsdaten.",
       removed_api: "Dieses Mitglied gehört nicht zum Code SDK.",
       reserved_sdk: "__codeSdk ist für den Runner reserviert.",
-      import_forbidden: "Erlaubt sind nur @sdk und eigene Quelldateien im Code-Projekt.",
+      import_forbidden: "Erlaubt sind nur @sdk, @k2b/stdlib, @k2b/stdlib/finance und eigene Quelldateien im Code-Projekt.",
       db_temporary: "db gehört zu einem dauerhaften Code. code_run hat keinen Code, der eine Datenbank besitzt.",
       reserved_sdk2: "Das SDK darf nicht weiter exportiert werden.",
       reserved_sdk3: "Importiere benannte SDK-Exporte.",

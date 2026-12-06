@@ -377,7 +377,13 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
   // attribute every helper to its ordinary versioned capability and stream.
   const core = manifest.apps.find((app) => app.appId === "core");
   if (core && options.mode !== "code_run") {
-    for (const name of ["pdf", "sheet", "finance", "chart"]) {
+    for (const [name, group] of [
+      ["pdf", "pdf"],
+      ["sheet", "sheet"],
+      ["finance", "finance"],
+      ["chart", "chart"],
+      ["files", "text"],
+    ] as const) {
       const helpers = manifest.operations.filter(
         (op) =>
           op.appId === "core" &&
@@ -386,7 +392,7 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
           op.stream?.direction === "read" &&
           op.methodPath.length === 4 &&
           op.methodPath[0] === "file" &&
-          op.methodPath[1] === name &&
+          op.methodPath[1] === group &&
           op.methodPath[3] === "v1",
       );
       if (!helpers.length || manifest.apps.some((app) => app.exportName === name)) continue;

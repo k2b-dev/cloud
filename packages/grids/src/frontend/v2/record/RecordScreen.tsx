@@ -8,6 +8,7 @@ import {
   Button,
   Canvas,
   Check,
+  Chip,
   createDraft,
   DateTimeInput,
   Dialog,
@@ -37,6 +38,7 @@ import type { Base } from "../model";
 import { parseNumberInput } from "../number-input";
 import { GRIDS_ACCENT, v2Paths } from "../paths";
 import {
+  choiceColor,
   computed,
   dateText,
   fileName,
@@ -64,8 +66,12 @@ export type RecordScreenProps = {
   table: ViewTable;
   /** The record as the server read it; null for a new record. */
   record: Row | null;
+  /** A new record's first values that its address names, such as the column of a board it is made in (`?status=Offen`). */
+  start?: Values;
   /** Titles of the records its references point to, by field. */
   titles: Record<string, string>;
+  /** The field the table's display names its records by (`V2Display.title`): a reference heads it with that record's title. */
+  titleField?: string | null;
   people: Record<string, V2Person>;
   history: V2RecordChange[];
   changes: number;
@@ -176,7 +182,7 @@ export default function RecordScreen(props: RecordScreenProps) {
   const t = () => recordsMessages.resolve([locale()]).t;
   const v = () => v2Messages.resolve([locale()]).t;
   const [row, setRow] = createSignal<Row | null>(props.record);
-  const draft = createDraft<Values>(valuesOf(props.table, props.record));
+  const draft = createDraft<Values>({ ...valuesOf(props.table, props.record), ...(props.record ? {} : props.start) });
   /** What a person typed that is no value of its field yet, by field, or by `<list>:<row>:<column>` in a list. */
   const typed = (): Record<string, string> => (draft.value()[TYPED] as Record<string, string> | undefined) ?? {};
   /** Typed texts the person left: only those show their problem, so typing is not interrupted by it. */
@@ -223,7 +229,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     if (!stored) return draftTitle() ?? t().newRecordTitle({ record: props.table.recordName });
     // a finalised record's number leads its name (`numberOf`): the title is what names it beside the number
     const sequence = props.table.finalise?.sequence;
-    return recordTitle(props.table, sequence ? { ...stored, [sequence]: null } : stored, words().titles);
+    return recordTitle(props.table, sequence ? { ...stored, [sequence]: null } : stored, words().titles, props.titleField ?? null);
   };
   const field = (name: string) => props.table.fields.find((entry) => entry.name === name);
   const setTypedFor = (key: string, text: string | undefined) => {
@@ -521,7 +527,14 @@ export default function RecordScreen(props: RecordScreenProps) {
   const reread = () => {
     if (!draft.dirty()) void refreshCurrentPath();
   };
-  const save = async () => {
+  /**
+   * One write at a time: the bar and the phone's foot both save, and a second press while the first write runs waits
+   * for it instead of writing again (a new record would otherwise be created twice). What changed meanwhile stays in
+   * the draft for the next save.
+   */
+  let writing: ReturnType<typeof write> | undefined;
+  const save = () => (writing ??= write().finally(() => (writing = undefined)));
+  const write = async () => {
     const current = prepare();
     if (!current) return false;
     try {
@@ -616,6 +629,14 @@ export default function RecordScreen(props: RecordScreenProps) {
       refuse(refused(error));
     },
   });
+  /**
+   * The phone's foot saves as the bar does: a refusal stands in the head, a save that did not reach the base says so
+   * there too, and the draft keeps every change.
+   */
+  const saveNow = mutation.create<void, void>({
+    mutation: async () => void (await save()),
+    onError: () => setRefusal({ message: t().saveFailed }),
+  });
   /** A reversal is a new draft that cancels the finalised record; the page opens it. */
   const reverse = mutation.create<Row, void>({
     mutation: async () => {
@@ -634,8 +655,26 @@ export default function RecordScreen(props: RecordScreenProps) {
     const value = sequence ? row()?.[sequence] : undefined;
     return final() && typeof value === "string" ? value : undefined;
   };
-  /** The record's name in its head: a finalised record's number, then its title (mockup 5B "RE-2026-00215 · Mia Lindqvist"). */
-  const heading = () => (numberOf() ? `${numberOf()} · ${title()}` : title());
+  /** When the record was made or finalised, in its head: "heute 09:58" today, "am 30.11.2026, 10:00" another day. */
+  const madeAt = (iso: string) => {
+    const at = new Date(iso);
+    const day = (moment: Date) => moment.toLocaleDateString("en-CA", { timeZone: props.timeZone });
+    return day(at) === day(new Date())
+      ? t().todayAt({ time: at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", timeZone: props.timeZone }) })
+      : t().onDay({ at: dateText(iso, locale(), true, props.timeZone) });
+  };
+  /** The stored record's first date, as its field shows it: it follows the title of a record without a number. */
+  const dated = () => {
+    const stored = row();
+    const entry = stored ? props.table.fields.find((candidate) => candidate.type === "date" && stored[candidate.name]) : undefined;
+    return stored && entry?.type === "date" ? dateText(stored[entry.name], words().locale, entry.time, words().timeZone) : undefined;
+  };
+  /**
+   * The record's name in its head: a finalised record's number, then its title (mockup 5B "RE-2026-00215 · Mia
+   * Lindqvist"); a record without a number, its title and its first date (mockup cloud/grids-v2-gesamt v3, "Mia
+   * Lindqvist · 30.11.2026").
+   */
+  const heading = () => (numberOf() ? `${numberOf()} · ${title()}` : [title(), dated()].filter(Boolean).join(" · "));
 
   /** Moves the focus to a field: its input, or the first control of its value (a reference, people, a list). */
   const focusField = (name: string) =>
@@ -755,6 +794,16 @@ export default function RecordScreen(props: RecordScreenProps) {
             />
           </dd>
         </Match>
+        {/* a locked record shows a coloured choice as the table does, as a chip in its colour */}
+        <Match when={locked() && choiceColor(cell.field, value())}>
+          {(color) => (
+            <dd>
+              <Chip tag color={color()}>
+                {String(value())}
+              </Chip>
+            </dd>
+          )}
+        </Match>
         <Match when={cell.field.type === "select"}>
           <dd>
             <Select
@@ -853,7 +902,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             </Show>
           }
         >
-          <Button variant="ghost" icon="upload" busy={upload.loading()} onClick={() => void choose()}>
+          <Button variant="ghost" flush icon="upload" busy={upload.loading()} onClick={() => void choose()}>
             {fileName(value()) ? t().replaceFile : t().addFile}
           </Button>
         </Show>
@@ -903,11 +952,13 @@ export default function RecordScreen(props: RecordScreenProps) {
       />
     );
     return (
-      <dd data-gv-field={cell.field.name}>
+      <dd class="gv-refv" data-fixed={fixed() ? "" : undefined} data-gv-field={cell.field.name}>
         <Show when={current()}>
           {(name) => (
             <>
-              <Avatar name={name()} decorative />
+              <span class="gv-refv-face">
+                <Avatar name={name()} decorative />
+              </span>
               <span class="gv-ref">{name()}</span>
             </>
           )}
@@ -916,20 +967,30 @@ export default function RecordScreen(props: RecordScreenProps) {
           <Show
             when={current()}
             fallback={
-              <Popover variant="ghost" icon="plus" title={labelOf(cell.field)} open={open()} onOpenChange={setOpen} content={search()}>
+              <Popover
+                variant="ghost"
+                flush
+                icon="plus"
+                title={labelOf(cell.field)}
+                open={open()}
+                onOpenChange={setOpen}
+                content={search()}
+              >
                 {t().chooseReference({ field: labelOf(cell.field) })}
               </Popover>
             }
           >
-            <Popover
-              variant="ghost"
-              label={t().changeReference({ field: labelOf(cell.field) })}
-              icon="pencil"
-              title={labelOf(cell.field)}
-              open={open()}
-              onOpenChange={setOpen}
-              content={search()}
-            />
+            <span class="gv-refv-edit">
+              <Popover
+                variant="ghost"
+                label={t().changeReference({ field: labelOf(cell.field) })}
+                icon="pencil"
+                title={labelOf(cell.field)}
+                open={open()}
+                onOpenChange={setOpen}
+                content={search()}
+              />
+            </span>
           </Show>
         </Show>
         <Show when={fixed() && !current()}>
@@ -949,54 +1010,80 @@ export default function RecordScreen(props: RecordScreenProps) {
           ? [{ principal, display: { displayName: by(id), ...(person?.avatarHash ? { avatarHash: person.avatarHash } : {}) } }]
           : [];
       });
+    const [open, setOpen] = createSignal(false);
+    const ids = () => personIdsOf(draft.value()[cell.field.name]);
+    // the platform's picker adds and removes them, in a popover: the record reads as the mockup's, people with faces
+    const picker = () => (
+      <PrincipalPicker
+        label={labelOf(cell.field)}
+        target={{ type: "grids.v2_base", id: props.base.id }}
+        single={!cell.field.multiple}
+        value={picked()}
+        allowAuthenticated={false}
+        onChange={(next) => {
+          // the picker knows the names of what it picked: the page keeps them, so a new pick is named at once
+          setPickedPeople((current) => ({
+            ...current,
+            ...Object.fromEntries(
+              next.flatMap((entry) => {
+                const id = idOf(entry.principal);
+                return id
+                  ? [
+                      [
+                        id,
+                        {
+                          id,
+                          name: entry.display.displayName,
+                          kind: entry.principal.type === "group" ? "group" : entry.principal.type === "user" ? "user" : "service_account",
+                        },
+                      ],
+                    ]
+                  : [];
+              }),
+            ),
+          }));
+          const ids = next.flatMap((entry) => idOf(entry.principal) ?? []);
+          draft.set(cell.field.name, cell.field.multiple ? ids : (ids[0] ?? null));
+        }}
+      />
+    );
     return (
       <dd data-gv-field={cell.field.name}>
-        <Show
-          when={!locked()}
-          fallback={
-            <For each={personIdsOf(draft.value()[cell.field.name])} fallback={<span class="gv-muted">–</span>}>
-              {(id) => (
-                <span class="gv-pp" data-gone={named()[id] && named()[id]!.name !== id ? undefined : ""}>
-                  <Avatar name={by(id)} decorative />
-                  {by(id)}
-                </span>
-              )}
-            </For>
-          }
-        >
-          <PrincipalPicker
-            label={labelOf(cell.field)}
-            target={{ type: "grids.v2_base", id: props.base.id }}
-            single={!cell.field.multiple}
-            value={picked()}
-            allowAuthenticated={false}
-            onChange={(next) => {
-              // the picker knows the names of what it picked: the page keeps them, so a new pick is named at once
-              setPickedPeople((current) => ({
-                ...current,
-                ...Object.fromEntries(
-                  next.flatMap((entry) => {
-                    const id = idOf(entry.principal);
-                    return id
-                      ? [
-                          [
-                            id,
-                            {
-                              id,
-                              name: entry.display.displayName,
-                              kind:
-                                entry.principal.type === "group" ? "group" : entry.principal.type === "user" ? "user" : "service_account",
-                            },
-                          ],
-                        ]
-                      : [];
-                  }),
-                ),
-              }));
-              const ids = next.flatMap((entry) => idOf(entry.principal) ?? []);
-              draft.set(cell.field.name, cell.field.multiple ? ids : (ids[0] ?? null));
-            }}
-          />
+        <For each={ids()} fallback={locked() ? <span class="gv-muted">–</span> : undefined}>
+          {(id) => (
+            <span class="gv-pp" data-gone={named()[id] && named()[id]!.name !== id ? undefined : ""}>
+              <Avatar name={by(id)} decorative />
+              {by(id)}
+            </span>
+          )}
+        </For>
+        <Show when={!locked()}>
+          <Show
+            when={ids().length}
+            fallback={
+              <Popover
+                variant="ghost"
+                flush
+                icon="plus"
+                title={labelOf(cell.field)}
+                open={open()}
+                onOpenChange={setOpen}
+                content={picker()}
+              >
+                {t().chooseReference({ field: labelOf(cell.field) })}
+              </Popover>
+            }
+          >
+            <Popover
+              variant="ghost"
+              label={t().changeReference({ field: labelOf(cell.field) })}
+              icon="pencil"
+              title={labelOf(cell.field)}
+              open={open()}
+              onOpenChange={setOpen}
+              content={picker()}
+            />
+          </Show>
         </Show>
       </dd>
     );
@@ -1042,10 +1129,17 @@ export default function RecordScreen(props: RecordScreenProps) {
     );
   };
 
+  // the record's "…": in its head on a wide screen, beside the search of the shell's bar on the phone
+  const recordMenu = () => ({
+    label: t().recordActions,
+    items: [{ label: t().toTable({ table: props.table.name }), icon: "table", href: v2Paths.table(props.base.id, props.table.id) }],
+  });
+
   return (
     <GridsV2Frame
       base={props.base}
       current={props.table.id}
+      menu={recordMenu()}
       live={
         props.liveCursor === undefined || fresh()
           ? undefined
@@ -1070,13 +1164,13 @@ export default function RecordScreen(props: RecordScreenProps) {
               final() && row()?.finalised_at && named()[String(row()!.finalised_by)]
                 ? t().finalisedBy({
                     record: props.table.recordName,
-                    at: dateText(row()!.finalised_at, locale(), true, props.timeZone),
+                    at: madeAt(String(row()!.finalised_at)),
                     by: by(row()!.finalised_by),
                   })
                 : row()
                   ? t().createdBy({
                       record: props.table.recordName,
-                      at: dateText(row()!.created_at, locale(), true, props.timeZone),
+                      at: madeAt(String(row()!.created_at)),
                       by: by(row()!.created_by),
                     })
                   : props.table.name
@@ -1097,8 +1191,9 @@ export default function RecordScreen(props: RecordScreenProps) {
                   <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
                     {t().deleteRecord}
                   </Button>
+                  {/* the record's main action (mockup v3); on the phone it stands in the foot instead */}
                   <Show when={props.table.finalise}>
-                    <Button icon="lock" onClick={askFinalise}>
+                    <Button variant="primary" icon="lock" wideOnly onClick={askFinalise}>
                       {t().finalise}
                     </Button>
                   </Show>
@@ -1108,15 +1203,25 @@ export default function RecordScreen(props: RecordScreenProps) {
                     {t().reverse}
                   </Button>
                 </Show>
-                <Menu
-                  label={t().recordActions}
-                  items={[
-                    { label: t().toTable({ table: props.table.name }), icon: "table", href: v2Paths.table(props.base.id, props.table.id) },
-                  ]}
-                />
+                <Menu hosted label={recordMenu().label} items={recordMenu().items} />
               </>
             }
           />
+        }
+        // on the phone the save and the main action stand fixed at the window's bottom (mockup v3, 390)
+        footPhoneOnly
+        footFixed
+        foot={
+          <Show when={!locked()}>
+            <Button busy={saveNow.loading()} disabled={!draft.dirty()} onClick={() => void saveNow.mutate()}>
+              {t().save}
+            </Button>
+            <Show when={!fresh() && props.table.finalise}>
+              <Button variant="primary" icon="lock" onClick={askFinalise}>
+                {t().finalise}
+              </Button>
+            </Show>
+          </Show>
         }
       >
         <Canvas label={heading()}>

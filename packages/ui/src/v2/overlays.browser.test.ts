@@ -213,6 +213,35 @@ for (const width of [767, 768])
     );
   });
 
+/** `CLOUD_DIALOG_FOOT_SHOTS=<dir>` also saves a light picture of the dialog's foot at each width. */
+const footShots = process.env.CLOUD_DIALOG_FOOT_SHOTS;
+// The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking the
+// room the others leave, so the buttons fill the foot between its edges. From 768 px on they stand at the end in
+// their own width.
+for (const width of [390, 768])
+  test(`a dialog's foot in a window of ${width} px: ${width < 768 ? "48 px buttons, the main one takes the rest" : "its buttons at the end"}`, async () => {
+    await withPage(
+      async (page) => {
+        await openDialog(page);
+        const foot = page.locator('.k2-dialog > [data-slot="foot"] > .k2-bar');
+        const bar = await box(foot);
+        const other = await box(foot.getByRole("button", { name: "Weiter bearbeiten" }));
+        const main = await box(foot.getByRole("button", { name: "Verwerfen" }));
+        if (width < 768) {
+          expect([bar.height, other.height, main.height]).toEqual([64, 48, 48]);
+          expect(main.width).toBeGreaterThan(other.width);
+          expect(Math.abs(other.x - bar.x - (bar.x + bar.width - main.x - main.width))).toBeLessThanOrEqual(1);
+        } else {
+          expect([other.height, main.height]).toEqual([36, 36]);
+          expect(main.width).toBeLessThan(other.width);
+        }
+        expect(await problems(page, ".k2-dialog")).toEqual([]);
+        if (footShots) await page.screenshot({ path: `${footShots}/dialog-foot-light-${width}.png` });
+      },
+      { width, height: 844 },
+    );
+  });
+
 // A dialog that holds a list or a table, such as all chats of the assistant mockup, is 720 px wide; the phone's sheet
 // stays the whole width.
 for (const width of [1440, 768, 767])
@@ -266,7 +295,9 @@ for (const [width, height, expected] of [
         const status = page.locator('.k2-dialog > [data-slot="foot"] [role="status"]');
         expect(await status.innerText()).toBe("3 Dateien · 1,5 von 25 MB");
         const buttons = await box(page.locator('.k2-dialog > [data-slot="foot"] .k2-bar-end'));
-        expect((await box(status)).x + (await box(status)).width).toBeLessThanOrEqual(buttons.x);
+        // beside the buttons; on the phone's sheet on a line of its own above them
+        if (width >= 768) expect((await box(status)).x + (await box(status)).width).toBeLessThanOrEqual(buttons.x);
+        else expect((await box(status)).y + (await box(status)).height).toBeLessThanOrEqual(buttons.y);
         expect(await problems(page, ".k2-dialog")).toEqual([]);
         // `Seam after`: the preview's width is the column after the grip; the arrows move the grip the way they point
         if (width >= 768) {

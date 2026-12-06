@@ -441,6 +441,7 @@ const draftRevisionSchema = z.object({
 });
 const draftRecoveryRestoreSchema = draftRevisionSchema.extend({
   leaseToken: z.string().uuid().optional(),
+  asNew: z.boolean().optional(),
 });
 const attachmentUploadQuerySchema = draftRevisionSchema.extend({
   filename: z.string().trim().min(1).max(255),
@@ -3700,6 +3701,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
           ...internalParams(c, c.req.valid("param")),
           expectedRevision: (await internalInput(c, c.req.valid("json"))).expectedRevision,
           leaseToken: (await internalInput(c, c.req.valid("json"))).leaseToken,
+          asNew: c.req.valid("json").asNew,
         }),
       ),
   )

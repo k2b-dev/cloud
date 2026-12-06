@@ -7,7 +7,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-head-scrolls.client";
 
-// A head that scrolls away (`Pane headScrolls`, recipe record-scroll.tsx; mockup warenfluss/waren-app-grob v46): the
+// A head that scrolls away (`Pane headScrolls`, recipe record-scroll.tsx; a consuming app's mockup, v46): the
 // server draws the full head and its line unseen; scrolled until no more of the head is in sight than the line covers,
 // the line shows over the pane's top and the tabs stick under it. Nothing jumps, the state changes once each way, the
 // line is hidden from assistive technology and the Tab key, and the focus never lands behind it.

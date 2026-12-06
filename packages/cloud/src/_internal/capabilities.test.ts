@@ -1693,6 +1693,42 @@ describe("capability v1 compilation", () => {
     });
   });
 
+  test.each(["CODE_FILE_MEDIA_TYPE", "code_file_media_type"])(
+    "normalizes a thrown text file media-type refusal %s to HTTP 415",
+    async (code) => {
+      const failure = {
+        code,
+        message: "Use text/plain, text/csv, text/markdown, application/xml or application/json, optionally with charset=utf-8.",
+        status: 415,
+      } satisfies ServiceError;
+      const base = example();
+      const compiled = compileCapabilities("example", {
+        ...base,
+        queries: {
+          ...base.queries,
+          get: {
+            ...base.queries!.get!,
+            run: async () => {
+              throw failure;
+            },
+          },
+        },
+      });
+      const result = await invokeCompiledCapability({
+        compiled,
+        kind: "query",
+        localId: "get",
+        input: { id: "one" },
+        expectedSchemaHash: compiled.queries.get("get")!.manifest.schemaHash,
+        context,
+      });
+      expect(result).toEqual({ ok: false, error: failure });
+      const serialized = serializeCapabilityProviderResult(result);
+      expect(serialized.status).toBe(415);
+      expect(JSON.parse(serialized.body)).toEqual({ code, message: failure.message });
+    },
+  );
+
   // Independent of Cloud's allowlist: a dependency upgrade must also update this fixture and Cloud's public type.
   const stdlibErrorStatuses = [
     400, 401, 403, 404, 405, 406, 408, 409, 410, 412, 413, 415, 416, 421, 422, 429, 500, 501, 502, 503, 504,

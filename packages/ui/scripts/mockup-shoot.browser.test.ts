@@ -419,19 +419,22 @@ for (const [name, change, finding] of [
   }, 120_000);
 }
 
-const rowBox = readFileSync(join(kit, "../recipes/row-box.tsx"), "utf8").match(/const pattern = `([^`]*)`/)?.[1];
-const rowBoxScene = (style: string, box = "") => `<style>${rowBox}${style}</style>
-  <div class="zk" data-v2="RowBox" style="position:fixed;inset:100px 20px auto;grid-template-columns:1fr 80px 80px">
-    <div class="zk-row"><div class="zk-box" ${box}><div class="zk-c">Regal</div><div class="zk-c r" data-need>2</div><div class="zk-c r" data-invalid>14,50</div></div></div>
-    <div class="zk-row"><div class="zk-box"><div class="zk-c" data-src="ai">Bank</div><div class="zk-c r">1</div><div class="zk-c r">260,00</div></div></div>
-  </div>`;
+// a row box drawn with the part's own classes, as a mockup copies it from the rendered recipe
+const rowBoxScene = (style: string, box = "") => `<style>${style}</style>
+  <div class="k2-rowbox" data-v2="RowBox" style="position:fixed;inset:100px 20px auto"><div class="k2-rowbox-in">
+    <div class="k2-rowbox-grid" style="grid-template-columns:minmax(0,1fr) 80px 80px">
+      <div class="k2-rowbox-row"><div class="k2-rowbox-box" ${box}><div class="k2-rowbox-c">Regal</div><div class="k2-rowbox-c" data-align="end" data-state="missing">2</div><div class="k2-rowbox-c" data-align="end" data-state="error">14,50</div></div></div>
+      <div class="k2-rowbox-row"><div class="k2-rowbox-box"><div class="k2-rowbox-c" data-state="ai">Bank</div><div class="k2-rowbox-c" data-align="end">1</div><div class="k2-rowbox-c" data-align="end">260,00</div></div></div>
+    </div>
+  </div></div>`;
 
 test("shoot accepts the row box and warns where a state, a line or a corner is wrong", async () => {
-  expect(rowBox).toContain(".zk-box");
   expect(await shoot("rowbox", rowBoxScene(""))).not.toContain("row box:");
-  expect(await shoot("rowbox-state", rowBoxScene("", "data-invalid"))).toContain("row box: a state on the box or row");
-  expect(await shoot("rowbox-line", rowBoxScene(".zk-row { border-bottom: 1px solid red; }"))).toContain("row box: a line between rows");
-  expect(await shoot("rowbox-corner", rowBoxScene(".zk-box > .zk-c { border-radius: 0 !important; }"))).toContain(
+  expect(await shoot("rowbox-state", rowBoxScene("", 'data-state="error"'))).toContain("row box: a state on the box or row");
+  expect(await shoot("rowbox-line", rowBoxScene(".k2-rowbox-row { border-bottom: 1px solid red; }"))).toContain(
+    "row box: a line between rows",
+  );
+  expect(await shoot("rowbox-corner", rowBoxScene(".k2-rowbox-box > .k2-rowbox-c { border-radius: 0 !important; }"))).toContain(
     "row box: a corner cell without the box's inner radius of 7 px",
   );
 }, 120_000);

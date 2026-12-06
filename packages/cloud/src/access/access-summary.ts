@@ -71,5 +71,5 @@ export function createAccessSummary(props: AccessSummaryProps, locale: () => str
       ...(serviceAccounts().length > 0 ? [t().summaryServiceAccounts({ count: serviceAccounts().length })] : []),
     ].join(" · ");
   };
-  return { t, access, levelOf, members, line };
+  return { t, access, levelOf, strongest, members, line };
 }

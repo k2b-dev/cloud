@@ -112,6 +112,7 @@ import { admitRecordLauncher, invokeRecordLauncher } from "./service/workflow-la
 import { listLaunchersForBase } from "./service/workflow-launchers";
 import { getWorkflowRunByShortId } from "./service/workflow-runs";
 import { v2CapabilityQueries, v2CapabilityTypes, v2RecordActions, v2RecordQueries } from "./v2/capabilities";
+import { v2FileActions } from "./v2/file-capabilities";
 import { correctionDraftIntent } from "./workflows/contracts";
 
 export const DocumentCaptureDataSchema = z
@@ -1953,6 +1954,7 @@ const prepareViewCreate = async (input: z.infer<typeof ViewCreateInputSchema>, c
 
 export const gridsCapabilities = defineCapabilities({
   protocolVersion: 2,
+  code: { owners: ["v2_base"], ownerRead: "code.owner.read" },
   events: gridsEvents,
   presentation: gridsCapabilityPresentation,
   types: {
@@ -2101,6 +2103,7 @@ export const gridsCapabilities = defineCapabilities({
   },
   actions: {
     ...v2RecordActions,
+    ...v2FileActions,
     ...integrityCapabilities.actions,
     ...dailyCapabilities.actions,
     "view.create": {

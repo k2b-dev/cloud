@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { keyboardPlatformScript } from "@k2b/ui";
+import { popupPropertiesScript } from "@k2b/ui/v2";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { PWA_CANVAS_COLORS } from "../contracts/pwa";
@@ -71,7 +73,7 @@ const WEB_DOCUMENT = `<!DOCTYPE html>
     <link rel="stylesheet" href="/public/tabler-icons.css">
     <link rel="stylesheet" href="/public/head-probe/app.css">
     <link rel="stylesheet" href="/public/global.css">
-    <script>${themeBootstrapScript}</script>
+    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>
   </head>
   <body class="k2b-ui" data-k2b-app-workspace-controller="global">
     <script>addEventListener("input",e=>{e.isTrusted&&(globalThis.__k2bSsrTyped??=new WeakSet).add(e.target)},!0);addEventListener("compositionstart",e=>{globalThis.__k2bSsrComposing=e.target},!0);addEventListener("compositionend",()=>{globalThis.__k2bSsrComposing=null},!0)</script>body
@@ -93,6 +95,15 @@ describe("document head", () => {
   });
   test("keeps the fixed web head apart from the shared bootstrap", async () => {
     expect(stable(await (await server.request("/app/head-probe")).text())).toBe(WEB_DOCUMENT);
+  });
+
+  test("names the keyboard in the browser, before the first paint: the same document for every device", async () => {
+    for (const path of ["/app/head-probe", "/pwa/head-probe"]) {
+      const page = async (headers: Record<string, string> = {}) => (await server.request(path, { headers })).text();
+      const html = await page();
+      expect(head(html)).toContain(`<script>${keyboardPlatformScript}</script>`);
+      expect(await page({ "Sec-CH-UA-Platform": '"macOS"', "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" })).toBe(html);
+    }
   });
 
   test("gives app pages the manifest, the Home Screen title and the canvas as status bar colour", async () => {

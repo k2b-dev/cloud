@@ -75,6 +75,7 @@ const Panel = (incoming: PopoverPanelProps) => {
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
         data-wide-only={props.wideOnly ? "" : undefined}
+        data-flush={props.flush ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
       >

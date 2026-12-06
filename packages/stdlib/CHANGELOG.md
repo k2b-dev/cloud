@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.39.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.38.0...npm-stdlib-v0.39.0) (2026-12-05)
+
+
+### Features
+
+* **stdlib:** isComposingKey keeps Enter from submitting during an input method's composition ([#5536](https://github.com/k2b-dev/cloud/issues/5536)) ([f5a9981](https://github.com/k2b-dev/cloud/commit/f5a99812bd6339b90f76f127bd76741bfcf30f40))
+
 ## [0.38.0](https://github.com/k2b-dev/cloud/compare/npm-stdlib-v0.37.0...npm-stdlib-v0.38.0) (2026-12-04)
 
 

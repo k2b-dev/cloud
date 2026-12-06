@@ -32,6 +32,11 @@ test("off: every v2 base route answers 404 without touching access or data", asy
     ["POST", `/${id}/access`, { principal: { type: "authenticated" }, permission: "read" }],
     ["PATCH", `/${id}/access/${id}`, { permission: "read" }],
     ["DELETE", `/${id}/access/${id}`],
+    ["GET", `/${id}/retention/holds`],
+    ["POST", `/${id}/retention/holds`, {}],
+    ["DELETE", `/${id}/retention/holds/${id}`, {}],
+    ["GET", `/${id}/retention/records`],
+    ["POST", `/${id}/retention/destroy`, {}],
     ["POST", `/${id}/tables`, { version: 1, name: "Kunden" }],
     ["GET", `/${id}/tables/kunden`],
     ["PATCH", `/${id}/tables/kunden`, { version: 1, name: "Kundschaft" }],
@@ -51,6 +56,11 @@ test("off: every v2 base route answers 404 without touching access or data", asy
 test("on: the table routes exist and ask for a sign-in first", async () => {
   spies.push(spyOn(app.settings, "get").mockResolvedValue(true as never));
   const calls: [string, string, unknown?][] = [
+    ["GET", `/${id}/retention/holds`],
+    ["POST", `/${id}/retention/holds`, {}],
+    ["DELETE", `/${id}/retention/holds/${id}`, {}],
+    ["GET", `/${id}/retention/records`],
+    ["POST", `/${id}/retention/destroy`, {}],
     ["POST", `/${id}/tables`, { version: 1, name: "Kunden" }],
     ["GET", `/${id}/tables/kunden`],
     ["PATCH", `/${id}/tables/kunden`, { version: 1, name: "Kundschaft" }],

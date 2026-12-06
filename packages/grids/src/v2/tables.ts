@@ -2,17 +2,29 @@ import { sql } from "@k2b/cloud";
 import { hasPermission, lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
-import type { BaseSchema, Table, TableRules } from "../engine/model";
-import { applySchema, previewSchema, type SchemaPreview, type SchemaStep, schemaVersions } from "../engine/schema-change";
+import { type BaseSchema, scaleOf, type Table, type TableRules } from "../engine/model";
+import { listProducts } from "../engine/page";
+import {
+  applySchema,
+  assertSchemaPreview,
+  planSchemaChange,
+  previewSchema,
+  type SchemaPreview,
+  type SchemaStep,
+  schemaVersions,
+} from "../engine/schema-change";
 import { GridsDbError } from "../engine/store";
-import type { Field as UiField } from "../frontend/v2/model";
+import { activeTableIdentities } from "../engine/table-lifetimes";
+import type { FormulaExample, Field as UiField } from "../frontend/v2/model";
+import { scaledText } from "../frontend/v2/number-input";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission } from "./access";
-import { cleanBaseBackups, openBase, openEngine } from "./bases";
+import { checkBaseBackupCapacity, cleanBaseBackups, openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { actorIdOf, people, type V2Person } from "./people";
 import { baseBytes } from "./platform-store";
 import { fieldsOfTable, identifierOf, type MapIssue, withTableFields } from "./schema-map";
+import { checkPurge, type SchemaContentTarget } from "./trash-contracts";
 
 /** A table's settings for the configuration screens: its fields as the screens edit them, and its versions. */
 export type V2TableConfig = {
@@ -29,6 +41,8 @@ export type V2TableConfig = {
   rules: number;
   fields: UiField[];
   versions: V2SchemaVersion[];
+  /** Stored rows of every list column that multiplies two others, by `list/column`, as the field editor's example. */
+  examples: Record<string, FormulaExample>;
 };
 
 /** A version that changed this table, newest first. The screen words it in its own language. */
@@ -67,6 +81,7 @@ const refused = (error: unknown): Result<never> => {
     case "schema_rows":
     case "trash_schema":
     case "unique":
+    case "reference":
     case "schema_empty":
       return fail({ code: `SCHEMA_${error.code.toUpperCase()}`, message: error.message, status: 409 });
     case "restoring":
@@ -80,6 +95,31 @@ const refused = (error: unknown): Result<never> => {
 
 const tableOf = (base: GridsBase, id: string): Table | undefined => base.schema.tables.find((t) => t.name === id);
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
+
+/** Rows of a list's product the field editor works out as its example. */
+export const FORMULA_EXAMPLES = 2;
+
+/** The field editor's examples of the products in the table's lists, from their newest stored rows, by `list/column`. */
+async function formulaExamples(base: GridsBase, t: Table, fields: UiField[]): Promise<Record<string, FormulaExample>> {
+  const examples: Record<string, FormulaExample> = {};
+  for (const product of await listProducts(base, t.name, FORMULA_EXAMPLES)) {
+    const list = t.fields.find((f) => f.name === product.list);
+    const shown = fields.find((f) => f.id === product.list);
+    const column = shown?.type === "list" ? shown.columns.find((c) => c.id === product.column) : undefined;
+    if (list?.type !== "list" || column?.type !== "formula") continue;
+    const scale = (name: string) => {
+      const factor = list.fields.find((f) => f.name === name);
+      return factor ? scaleOf(factor) : 0;
+    };
+    const [a, b] = product.factors;
+    examples[`${product.list}/${product.column}`] = {
+      expression: column.expression,
+      factors: product.factors,
+      pairs: product.rows.map(([x, y]) => [scaledText(x, scale(a)), scaledText(y, scale(b))]),
+    };
+  }
+  return examples;
+}
 
 async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
   const [counts] = await base.store.query(
@@ -95,6 +135,7 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
   const labels = new Map(t.fields.map((f) => [f.name, f.label || f.name]));
   // Only the newest destructive change keeps a backup; older versions name a backup that was replaced.
   const newestBackup = all.find((v) => v.backup)?.version;
+  const fields = fieldsOfTable(base.schema, t.name);
   return {
     id: t.name,
     name: t.label,
@@ -103,8 +144,9 @@ async function config(base: GridsBase, t: Table): Promise<V2TableConfig> {
     records: Number(counts?.records ?? 0),
     finalised: t.rules.finalise ? Number(counts?.finalised ?? 0) : null,
     baseSize: await baseBytes(base.store.name),
-    rules: t.rules.checks?.length ?? 0,
-    fields: fieldsOfTable(base.schema, t.name),
+    rules: (t.rules.checks?.length ?? 0) + (t.rules.unique?.length ?? 0) + (t.rules.noOverlap?.length ?? 0),
+    fields,
+    examples: await formulaExamples(base, t, fields),
     versions: history.map((v) => ({
       version: v.version,
       at: v.at,
@@ -145,12 +187,16 @@ const withRules = (schema: BaseSchema, table: string, rules: TableRules): Result
     ? ok({ ...schema, tables: schema.tables.map((t) => (t.name === table ? { ...t, rules } : t)) })
     : fail(err.notFound("Table"));
 
-/** Preview against stored rows without writes; Manage is required just as for saving the schema. */
+/**
+ * Preview against stored rows without writes; Manage is required just as for saving the schema. `signal`: the request
+ * that asks; once it is gone (an editor that moved on to the next draft), no further scan runs.
+ */
 export const previewRules = async (
   baseId: string,
   table: string,
   input: RulesChange,
   caller: BaseCaller,
+  signal?: AbortSignal,
 ): Promise<Result<SchemaPreview>> => {
   const opened = await openBase(baseId, caller, "admin");
   if (!opened.ok) return opened;
@@ -158,8 +204,9 @@ export const previewRules = async (
   const next = withRules(opened.data.schema, table, input.rules);
   if (!next.ok) return next;
   try {
-    return ok(await previewSchema(opened.data, next.data));
+    return ok(await previewSchema(opened.data, next.data, signal));
   } catch (error) {
+    if (signal?.aborted) return fail(err.unavailable("The preview was cancelled."));
     return refused(error);
   }
 };
@@ -217,11 +264,41 @@ async function change(
       if (base.schema.version !== version) return refused(new GridsDbError("changed", "changed"));
       const schema = next(base.schema);
       if (!schema.ok) return schema;
+      const plan = planSchemaChange(base.schema, schema.data);
+      let preview: SchemaPreview | undefined;
+      if (plan.destructive) {
+        preview = await previewSchema(base, schema.data);
+        assertSchemaPreview(preview, opts);
+        const affected = new Map<string, string[] | null>();
+        for (const touch of plan.touches) {
+          if (!touch.field) affected.set(touch.table, null);
+          else if (tableOf(base, touch.table)?.fields.some((field) => field.name === touch.field)) {
+            if (affected.get(touch.table) === null) continue;
+            const fields = affected.get(touch.table) ?? [];
+            if (!fields.includes(touch.field)) fields.push(touch.field);
+            affected.set(touch.table, fields);
+          }
+        }
+        const identities = await activeTableIdentities(base.store, [...affected.keys()]);
+        const target: SchemaContentTarget = {
+          kind: "schema",
+          baseId,
+          version,
+          tables: [...affected].map(([table, fields]) => ({ table, tableId: identities.get(table)!, fields })),
+        };
+        const allowed = await checkPurge(target, tx, caller);
+        if (!allowed.ok) return allowed;
+        // Even a refused admission tries best-effort cleanup after releasing this lock, so a released Hold can recover.
+        attempted = true;
+        const capacity = await checkBaseBackupCapacity(baseId, base.store.name, `v${version + 1}`);
+        if (!capacity.ok) return capacity;
+      }
       attempted = true;
       await applySchema(base, engineActor(caller), schema.data, {
         expectVersion: version,
         backupName: `v${version + 1}`,
         clearFailing: opts.clearFailing,
+        preview,
       });
       // In the change's transaction, behind any access event before it: open screens read the new fields.
       await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(baseId), data: { type: "v2.schema.changed", version: base.schema.version } });
@@ -236,7 +313,7 @@ async function change(
   } catch (error) {
     return refused(error);
   } finally {
-    // Whatever came of it, every change (also one that removed nothing) leaves the base with one backup.
+    // Best-effort cleanup after a change or capacity refusal; held copies remain preserved.
     if (attempted) await cleanBaseBackups(baseId, undefined, caller);
   }
 }

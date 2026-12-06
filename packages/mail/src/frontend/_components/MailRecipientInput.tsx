@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { IconButton, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -425,7 +426,7 @@ export default function MailRecipientInput(props: {
                 onPaste={paste}
                 onKeyDown={(event) => {
                   // An IME composition owns its keys until it ends.
-                  if (event.isComposing || props.readOnly) return;
+                  if (isComposingKey(event) || props.readOnly) return;
                   if (handleSuggestionKey(event)) return;
                   if (shouldCommitMailRecipient(query(), event.key)) {
                     event.preventDefault();
@@ -471,7 +472,7 @@ export default function MailRecipientInput(props: {
             onPaste={paste}
             onKeyDown={(event) => {
               // An IME composition owns its keys until it ends.
-              if (event.isComposing || props.readOnly) return;
+              if (isComposingKey(event) || props.readOnly) return;
               if (handleSuggestionKey(event)) return;
               if (shouldCommitMailRecipient(query(), event.key)) {
                 event.preventDefault();

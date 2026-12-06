@@ -6,7 +6,7 @@ import type { AccessMember, NotebookPresenceParticipant } from "@k2b/cloud/contr
 import type { NamedBlockSummary } from "@k2b/editor/markdown";
 import { navigateTo } from "@k2b/ssr/nav";
 import { type DateContext, dates, fileIcons, type Paginated } from "@k2b/stdlib";
-import { clipboard, files } from "@k2b/stdlib/browser";
+import { clipboard, files, isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import {
   type DetailAccessEntry,
@@ -1290,7 +1290,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       }));
   /** The short list's field: Enter sends the comment; the whole list's composer takes longer ones with lines. */
   const sendFromField = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    if (event.key !== "Enter" || event.shiftKey || isComposingKey(event)) return;
     event.preventDefault();
     void comments.submitDraft();
   };

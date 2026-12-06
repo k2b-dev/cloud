@@ -4,7 +4,7 @@ import { type ToasterParts, type ToastKind, useToaster } from "./behavior/toast"
 import { Icon } from "./marks";
 import { type OverlayMessages, useOverlayMessages } from "./overlay-messages";
 import { hostKey, pageToaster } from "./toast-host";
-import { measureToasts } from "./tray-stack";
+import { liftAboveColumnBars, measureToasts } from "./tray-stack";
 
 export type ToastOptions = {
   /** Takes the deed back: the toast offers "Undo" and runs this when pressed. */
@@ -19,6 +19,13 @@ export type ToastOptions = {
    * toast. A toast has one button: `retry` comes first, then `undo`, then this.
    */
   action?: { label: string; onClick: () => unknown; href?: never } | { label: string; href: string; onClick?: never };
+  /**
+   * With `retry` or `undo`: stays until it is closed (its close button, Escape, a swipe) or its button is pressed,
+   * instead of five seconds, for a deed that carries input the person would otherwise lose, such as a text whose dialog
+   * has closed. Closing it runs nothing. Without one of them it is ignored. It still goes with the page's Workspace or
+   * the caller that owns it.
+   */
+  keep?: boolean;
 };
 
 /** Shows a toast; returns its id. */
@@ -67,11 +74,14 @@ const linkOf = (href: string | undefined) => (href === undefined ? undefined : {
 
 /** The toasts of one owner at the bottom in the middle, newest on top, at most three; nothing moves when one comes. */
 const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement) => void }) => {
-  const { Region, Toast, Title, Action } = props.parts;
+  const { Region, Toast, Title, Action, Close } = props.parts;
   let region: HTMLElement | undefined;
-  // its height is room the phone's tray leaves above itself (tray-stack.ts)
+  // its height is room the phone's tray leaves above itself; on a wide screen it rises above the bars at the bottom of
+  // a column (tray-stack.ts)
   onMount(() => {
-    if (region) onCleanup(measureToasts(region));
+    if (!region) return;
+    onCleanup(measureToasts(region));
+    onCleanup(liftAboveColumnBars(region));
   });
   return (
     <Region
@@ -111,6 +121,14 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
               </Show>
             )}
           </Show>
+          {/* a kept toast (`keep`) closes by pointer and touch too, not only by Escape or a swipe; closing runs nothing */}
+          <Show when={view().cancelLabel}>
+            {(label) => (
+              <Close id={view().id} class="k2-btn" data-variant="text" data-icon-only="" aria-label={label()} title={label()}>
+                <Icon name="x" />
+              </Close>
+            )}
+          </Show>
         </Toast>
       )}
     />
@@ -128,6 +146,8 @@ const showOf =
       id,
       title: message,
       type: options.status === "bad" ? "error" : options.status === "ok" ? "success" : "default",
+      // only a toast with Retry or Undo is kept: a report alone never stays on the page; a kept one has a close button
+      ...(options.keep && (retry || undo) ? { duration: Number.POSITIVE_INFINITY, cancel: { label: t().close } } : {}),
       action: retry
         ? { label: t().retry, onAction: retry }
         : undo
@@ -148,9 +168,9 @@ export const Toasts = () => {
 };
 
 /**
- * The toast of the page: one sentence at the bottom for five seconds; hovering or focusing it pauses the time, a swipe
- * or Escape closes it. `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of its own. A toast reports
- * a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
+ * The toast of the page: one sentence at the bottom for five seconds (`keep`: until closed); hovering or focusing it
+ * pauses the time, a swipe or Escape closes it (a kept one also has a close button). `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of
+ * its own. A toast reports a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
  * `Notice`).
  *
  * It shows in the region of the page's `Workspace`. Without one, the caller owns a toaster of its own, and its

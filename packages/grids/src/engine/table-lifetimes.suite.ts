@@ -5,7 +5,7 @@ import { anna, frozenClock } from "./engine.test-fixture";
 import type { Table } from "./model";
 import { applySchema, continueAuditAfter, RESTORE_HEAD_SQL, recordRestore } from "./schema-change";
 import type { Host } from "./store";
-import { activeTableIdentity, auditTableIdentity, beginTableLifetime, tableLifetimes } from "./table-lifetimes";
+import { activeTableIdentities, activeTableIdentity, auditTableIdentity, beginTableLifetime, tableLifetimes } from "./table-lifetimes";
 
 export function tableLifetimesSuite(host: Host) {
   describe(`table incarnations on ${host.kind}`, () => {
@@ -188,13 +188,30 @@ export function tableLifetimesSuite(host: Host) {
       try {
         await tableLifetimes(base.store, { limit: 1 });
         expect(queries).toHaveBeenCalledTimes(1);
-        await activeTableIdentity(base.store, "entry");
+        const identity = await activeTableIdentity(base.store, "entry");
         expect(queries).toHaveBeenCalledTimes(2);
         await auditTableIdentity(base.store, "entry", Number(audit!.id));
         expect(queries).toHaveBeenCalledTimes(3);
+        expect(await activeTableIdentities(base.store, ["entry"])).toEqual(new Map([["entry", identity]]));
+        expect(queries).toHaveBeenCalledTimes(4);
       } finally {
         queries.mockRestore();
       }
+    });
+
+    test("a schema scope refuses missing or invalid active incarnations", async () => {
+      const base = await fresh();
+      const first = await activeTableIdentity(base.store, "entry");
+      expect(await activeTableIdentities(base.store, [])).toEqual(new Map());
+      await expect(activeTableIdentities(base.store, ["entry", "missing"])).rejects.toMatchObject({ code: "table_identity" });
+      await expect(activeTableIdentities(base.store, ["entry' OR 1=1"])).rejects.toMatchObject({ code: "table_identity" });
+      await expect(activeTableIdentities(base.store, Array(1001).fill("entry"))).rejects.toMatchObject({ code: "table_identity" });
+      await change(base, []);
+      await expect(activeTableIdentities(base.store, ["entry"])).rejects.toMatchObject({ code: "table_identity" });
+      await change(base, [table]);
+      const current = await activeTableIdentity(base.store, "entry");
+      expect(current).not.toBe(first);
+      expect(await activeTableIdentities(base.store, ["entry"])).toEqual(new Map([["entry", current]]));
     });
 
     test("import refuses incomplete, overlapping or mismatched declared provenance", async () => {

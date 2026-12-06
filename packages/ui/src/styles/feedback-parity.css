@@ -1216,6 +1216,14 @@ html[data-k2b-mobile-shell]:not([data-k2b-mobile-shell-modal]) .k2b-ui [data-k2b
   --k2b-toast-rail-direction: column;
 }
 
+/* On a wide screen a toast lands clear of the control pressed just before it:
+   the script lifts the rail by `--k2b-toast-lift` (an inline `translate`). The
+   first toast lands there at once; a later one that changes the lift moves the
+   stack with its other moves, and with reduced motion at once. */
+.k2b-ui [data-k2b-toast-container] {
+  transition: translate var(--k2b-motion-stack) var(--k2b-ease-out);
+}
+
 /* Alt+T focuses the stack itself; it fans out and shows the ring around it. */
 .k2b-ui [data-k2b-toast-container]:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);

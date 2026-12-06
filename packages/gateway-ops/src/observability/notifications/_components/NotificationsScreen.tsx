@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -243,7 +244,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                 placeholder={t().search}
                 value={search()}
                 onKeyDown={(event) => {
-                  if (event.isComposing) return;
+                  if (isComposingKey(event)) return;
                   const input = event.currentTarget as HTMLInputElement;
                   if (event.key === "Enter") searchFor(input.value);
                   if (event.key === "Escape" && input.value) searchFor("");
@@ -420,7 +421,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
             head={
               <Bar
                 start={<Text type="lead">{opened()?.subject ?? t().legacyEmailEntries}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={legacyHref()} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={legacyHref()} />}
               />
             }
           >

@@ -22,7 +22,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, which?: "text" | "center") => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, which?: "text" | "center" | "note") => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
@@ -97,5 +97,52 @@ test("1440: a centred start for a wide screen only stands as one without it: in 
       expect(look[1]).toEqual(look[0]);
     },
     "center",
+  );
+});
+
+test("390: a note with a title says it above its sentence, in the middle, with its way out; 1440 shows the content", async () => {
+  await withPage(
+    390,
+    async (page) => {
+      const pane = page.getByRole("region", { name: "Felder" });
+      const title = pane.getByRole("heading", { name: "Tabellen richtest du am Computer ein" });
+      await title.waitFor();
+      await pane.getByText("Auf dem Telefon arbeitest du mit den Datensätzen.", { exact: false }).waitFor();
+      expect(await pane.getByRole("link", { name: "Zur Tabelle" }).getAttribute("href")).toBe("#tabelle");
+      await pane.getByText("Name, Firma, E-Mail").waitFor({ state: "hidden" });
+      const centred = await title.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const column = element.closest(".k2-pane")!.getBoundingClientRect();
+        return Math.abs(box.left - column.left - (column.right - box.right)) <= 1;
+      });
+      expect(centred).toBe(true);
+      // the screen's sign is the app's mark: a tinted square in the app's colour, not the neutral round sign
+      const sign = await pane.locator(".k2-sign").evaluate((element) => {
+        const neutral = document.createElement("span");
+        neutral.className = "k2-sign";
+        element.parentElement!.append(neutral);
+        const style = getComputedStyle(element);
+        const grey = getComputedStyle(neutral).backgroundColor;
+        neutral.remove();
+        const clear = /^rgba\(.*,\s*0\)$|^transparent$/.test(style.backgroundColor);
+        return {
+          radius: style.borderRadius,
+          tinted: !clear && style.backgroundColor !== grey,
+          size: element.getBoundingClientRect().width,
+        };
+      });
+      // this page sets no app colour: the sign takes the app tokens' blue rather than vanishing
+      expect(sign).toEqual({ radius: "10px", tinted: true, size: 40 });
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+    },
+    "note",
+  );
+  await withPage(
+    1440,
+    async (page) => {
+      await page.getByText("Name, Firma, E-Mail").waitFor();
+      await page.getByRole("heading", { name: "Tabellen richtest du am Computer ein" }).waitFor({ state: "hidden" });
+    },
+    "note",
   );
 });

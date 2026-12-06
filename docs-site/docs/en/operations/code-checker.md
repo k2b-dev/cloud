@@ -5,7 +5,7 @@ section: Operations
 order: 785
 description: Run the separate Code checker role with bounded compiler and bundle processes.
 tags: [code, checker, limits, operations]
-updated: 2026-10-31
+updated: 2026-12-04
 ---
 
 # Operate the Code checker
@@ -58,3 +58,16 @@ Cancellation and deadline expiry kill and await the current child. Output is
 drained with a byte limit, and temporary source/configuration files are removed
 in a `finally` block. A failed check returns a stable diagnostic and must be
 shown with a retry action by its CLI or UI caller.
+
+When a check reaches `checkMs`, its stderr contains a structured
+`code_check_time_limit` record. The runner reads checker stderr through a bounded
+pipe and writes at most 2 KiB to its server log, including a truncation marker
+when needed. Additional bytes are discarded while the pipe drains, so excess
+diagnostic output does not block the job. The record names the active write,
+child execution or response phase, the
+child PID when available, and milliseconds since the check started for each
+pipeline transition. It contains no source, request contents, paths or child
+output. The checker only parses and bundles user code; these phases do not
+describe importing or running that code. Use the phase and PID to investigate
+a stalled check before changing its budget. The returned diagnostic and user
+message are unchanged.

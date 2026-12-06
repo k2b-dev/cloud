@@ -1,6 +1,12 @@
 import type { Statement } from "./store";
 import { GridsDbError } from "./store";
 
+/**
+ * Views a table keeps: each is a tab in the table's head, and a head holds a bounded number. The bound holds in the
+ * insert itself, so views made at the same moment cannot pass it together.
+ */
+export const VIEWS_PER_TABLE = 50;
+
 export type OwnOperation =
   | { kind: "view.create"; table: string; name: string; viewKind: "table" | "tiles" | "calendar"; config: unknown }
   | { kind: "view.update"; table: string; id: number; name: string; config: unknown }
@@ -18,9 +24,10 @@ const json = (value: unknown) => {
 export function ownStatement(op: OwnOperation): Statement {
   switch (op.kind) {
     case "view.create":
+      // a table that keeps its bound of views already returns no row: the caller says the table is full
       return {
-        sql: "INSERT INTO grids_views (table_name, name, kind, config) VALUES (?, ?, ?, ?) RETURNING id, config",
-        params: [op.table, op.name, op.viewKind, json(op.config)],
+        sql: `INSERT INTO grids_views (table_name, name, kind, config) SELECT ?, ?, ?, ? WHERE (SELECT count(*) FROM grids_views WHERE table_name = ?) < ${VIEWS_PER_TABLE} RETURNING id, config`,
+        params: [op.table, op.name, op.viewKind, json(op.config), op.table],
         mode: "query",
       };
     case "view.update":

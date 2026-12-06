@@ -1,6 +1,7 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import { pwaDrafts } from "@k2b/cloud/browser/pwa-drafts";
 import type { DateContext } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, DateTimePicker, Dropdown, IconButton, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, on, onMount, Show } from "solid-js";
 import type { ItemTemplateDraft, SpaceItemAssignee, SpaceItemTemplate } from "@/contracts";
@@ -207,7 +208,7 @@ export default function Composer(props: ComposerProps) {
           lines={1}
           maxLength={200}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+            if (event.key === "Enter" && !event.shiftKey && !isComposingKey(event)) {
               event.preventDefault();
               submit();
             }

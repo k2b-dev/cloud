@@ -1,6 +1,7 @@
 import {
   createContext,
   createEffect,
+  createMemo,
   createSignal,
   createUniqueId,
   type JSX,
@@ -711,7 +712,11 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
   let viewportListenersAttached = false;
   let resizeObserver: ResizeObserver | undefined;
 
-  const isOpen = () => props.open ?? internalOpen();
+  // `open` and `disabled` are read in handlers and observers too: read once here, as an owner's memos, since a prop the
+  // owner writes as a condition makes a memo on every read outside one
+  const controlledOpen = createMemo(() => props.open);
+  const disabled = createMemo(() => Boolean(props.disabled));
+  const isOpen = () => controlledOpen() ?? internalOpen();
   const position = (): DropdownPosition =>
     typeof props.position === "function" ? props.position() : (props.position ?? (props.align === "end" ? "bottom-left" : "bottom-right"));
 
@@ -759,7 +764,7 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
     detachViewportListeners();
   };
   const open = (focus: "first" | "last" | false = "first") => {
-    if (props.disabled || !menuRef || menuRef.matches(":popover-open")) return;
+    if (disabled() || !menuRef || menuRef.matches(":popover-open")) return;
     triggerRing = ringOnReturn(originElement() ?? triggerRef);
     // A lazy menu's entries exist before it shows, so it places and focuses them as any other.
     setEntriesShown(true);
@@ -793,8 +798,8 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
     if (!menuSheetReady()) endSheet?.();
   };
   const requestOpen = (next: boolean, focus: "first" | "last" | false = "first") => {
-    if (props.disabled && next) return;
-    if (props.open !== undefined) {
+    if (disabled() && next) return;
+    if (controlledOpen() !== undefined) {
       props.onOpenChange?.(next);
       return;
     }
@@ -817,13 +822,18 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
       void openMenuSheet(
         {
           Items: DropdownItems,
-          items: props.items,
+          // Each surface constructs its slots inside its own render owner.
+          get items() {
+            return props.items;
+          },
           label: props.label ?? messages().dropdownMenu,
           locale: locale(),
           top: props.sheetTop,
           search: props.search,
           icons: props.icons,
-          note: props.note,
+          get note() {
+            return props.note;
+          },
           signal: current.signal,
         },
         (error) => {
@@ -884,7 +894,7 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
   };
 
   const context: DropdownContextValue = {
-    disabled: () => Boolean(props.disabled),
+    disabled,
     menuId,
     open: isOpen,
     registerTrigger: (element) => {
@@ -896,13 +906,13 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
   };
 
   createEffect(() => {
-    const controlled = props.open;
+    const controlled = controlledOpen();
     if (!mounted || controlled === undefined || !menuRef) return;
     if (controlled && !menuRef.matches(":popover-open")) open(keyFocus);
     if (!controlled && menuRef.matches(":popover-open")) close(false);
   });
   createEffect(() => {
-    if (!props.disabled) return;
+    if (!disabled()) return;
     cancelSheet();
     if (mounted) close(false);
   });
@@ -918,7 +928,7 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
   });
   onMount(() => {
     mounted = true;
-    if (props.open) open(false);
+    if (controlledOpen()) open(false);
     onCleanup(detachViewportListeners);
     const adopted = props.attach?.();
     if (!adopted) return;
@@ -971,7 +981,8 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
             if (nextOpen) setEntriesShown(true);
             if (nextOpen) attachViewportListeners();
             else detachViewportListeners();
-            if (!(announced && nextOpen) && (props.open === undefined || props.open !== nextOpen)) props.onOpenChange?.(nextOpen);
+            if (!(announced && nextOpen) && (controlledOpen() === undefined || controlledOpen() !== nextOpen))
+              props.onOpenChange?.(nextOpen);
             // A light dismiss hides the menu with focus inside it; an opener without a trigger takes it back.
             const focused = document.activeElement;
             const target = wasOpen && !nextOpen ? originElement() : undefined;
@@ -979,7 +990,7 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
               returnFocus(target, triggerRing);
             if (wasOpen && !nextOpen) setQuery("");
             if (wasOpen && !nextOpen) props.onClose?.();
-            if (!nextOpen && props.open === true) queueMicrotask(() => props.open === true && open(false));
+            if (!nextOpen && controlledOpen() === true) queueMicrotask(() => controlledOpen() === true && open(false));
           }}
         >
           <Show when={entriesShown()}>

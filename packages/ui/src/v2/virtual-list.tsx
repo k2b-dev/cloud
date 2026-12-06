@@ -1,8 +1,9 @@
-import { type Accessor, createMemo, createSignal, DEV, For, type JSX, Show, untrack } from "solid-js";
+import { type Accessor, createMemo, createSignal, DEV, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
+import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { Loading } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
@@ -128,6 +129,40 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   const [measuredHeight, setMeasuredHeight] = createSignal<number>();
   const height = () => measuredHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
+  const left = useRowFocusLeft();
+  // A row's focus goes to its neighbour in the data when the row leaves it, mounted first: the window keeps the focused
+  // row however far it scrolled, so the next mounted row may stand thousands of rows away.
+  onMount(() => {
+    const list = root;
+    if (!list) return;
+    const at = (index: number) => list.querySelector<HTMLElement>(`:scope > [data-virtual-index="${index}"]`);
+    onCleanup(
+      keepRowFocus(list, {
+        rows: () => list.querySelectorAll<HTMLElement>(":scope > .k2-virtual-item[data-virtual-key]"),
+        left,
+        data: {
+          mark: (row) => {
+            const index = places().index.get(`row:${row.dataset.virtualKey}`);
+            return index === undefined ? undefined : { order: entries(), index };
+          },
+          neighbour: ({ order, index }) => {
+            const now = places().index;
+            const find = (from: number, step: 1 | -1) => {
+              for (let place = from; place >= 0 && place < order.length; place += step) {
+                const entry = order[place]!;
+                const found = "row" in entry ? now.get(identity(entry)) : undefined;
+                if (found !== undefined) return found;
+              }
+            };
+            const next = find(index + 1, 1) ?? find(index - 1, -1);
+            if (next === undefined) return null;
+            windowed.scrollToIndex(next);
+            return at(next) ?? undefined;
+          },
+        },
+      }),
+    );
+  });
   const windowed = useVirtualRows({
     count: () => entries().length,
     key: (index) => {

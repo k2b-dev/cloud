@@ -1,4 +1,4 @@
-import { Bar, Button, List, Menu, type MenuEntry, Nav, Pane, Popover, Row, Section, Tabs, useToast, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, List, Menu, type MenuEntry, menuKeys, Nav, Pane, Popover, Row, Section, Tabs, useToast, Workspace } from "@k2b/ui/v2";
 import { createSignal, For } from "solid-js";
 
 // Menu, Popover and Toast of @k2b/ui/v2 on a list of orders in Grids: "Neu" opens a menu with a submenu of templates,
@@ -31,7 +31,7 @@ export default function MenusScreen() {
   };
   const rowMenu = (order: Order): MenuEntry[] => [
     { label: "Öffnen", icon: "external-link" },
-    { label: "Duplizieren", icon: "copy", meta: "⌘ D" },
+    { label: "Duplizieren", icon: "copy", keys: menuKeys("mod+d") },
     { label: "Verschieben nach", icon: "folder", items: [{ label: "Werkstatt" }, { label: "Lager" }, { label: "Archiv", disabled: true }] },
     { label: "Löschen", icon: "trash", danger: true, onClick: () => remove(order) },
   ];

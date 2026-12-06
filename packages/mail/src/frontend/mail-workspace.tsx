@@ -63,7 +63,7 @@ import type { MailComposeIntentProps } from "./_components/mail-compose-intent-s
 import { MAIL_COMPOSE_PARAMETERS } from "./_components/mail-compose-route";
 import { mailComposeDraftSeedInput } from "./_components/mail-compose-seed";
 import { openDraftWindow } from "./_components/mail-compose-windows";
-import { preloadMailComposer } from "./_components/mail-composer-preload";
+import { preloadMailComposer, preloadMailComposerWhenIdle } from "./_components/mail-composer-preload";
 import { mailConversationListMessages } from "./_components/mail-conversation-list-messages";
 import { type MailRespondIntent, type MailRespondRequest, openMailReplyWindow } from "./_components/mail-conversation-menu";
 import {
@@ -1217,16 +1217,9 @@ export function createMailboxController(props: MailboxControllerProps) {
     };
     window.addEventListener("pageshow", restored);
     onCleanup(() => window.removeEventListener("pageshow", restored));
-    // The composer is outside the first script; it loads while the mailbox is idle, so New message and Reply open with it.
-    if (!canWrite()) return;
-    if (typeof requestIdleCallback === "function") {
-      const idle = requestIdleCallback(preloadMailComposer, { timeout: 2000 });
-      onCleanup(() => cancelIdleCallback(idle));
-    } else {
-      // Without idle callbacks (WebKit), wait past hydration as the Cloud panel does, rather than load during it.
-      const idle = setTimeout(preloadMailComposer, 200);
-      onCleanup(() => clearTimeout(idle));
-    }
+    // The composer is outside the first script; it loads once the mailbox stands and is idle, so New message and Reply
+    // open with it without competing with the boot.
+    if (canWrite()) onCleanup(preloadMailComposerWhenIdle());
   });
   onCleanup(() => {
     composeRequest?.abort();
@@ -3382,6 +3375,7 @@ export function MailboxComposeWindows(props: MailboxWorkspaceProps & { controlle
             identities={mailbox.data.identities}
             dateConfig={props.dateConfig}
             canAdmin={mailbox.canAdmin()}
+            canCreateMessage={!mailbox.assignedOnly()}
             mailboxRecipientSuggestions={!mailbox.assignedOnly()}
             calendarIntegrationAvailable={props.calendarIntegrationAvailable}
             liveDictation={props.liveDictation ?? false}

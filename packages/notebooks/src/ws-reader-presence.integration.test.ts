@@ -170,21 +170,39 @@ if (process.env.NOTEBOOKS_READER_PRESENCE_CHILD !== "1") {
 
       // Fast switches replace the sole watched note; a locked note is still readable.
       await sql`UPDATE notebooks.notes SET locked_at = '2026-10-31T12:00:00Z' WHERE id = ${second.id}::uuid`;
-      watch(reader, second.shortId, alicePeer);
-      await waitFor(() => !writer.people(first.shortId).some((p) => p.userId === alice.id) && reader.people(second.shortId).length === 1);
-      const switchesFrom = reader.messages.length;
-      for (const noteId of [first.shortId, second.shortId, first.shortId]) watch(reader, noteId, alicePeer);
-      // Watches run in order; the first switch already shows Alice to Bob, so wait for the last one,
-      // whose own snapshot arrives only after the second note's lease was deleted.
-      await waitFor(() => {
-        const snapshots = reader.messages
-          .slice(switchesFrom)
-          .filter((m) => m.type === "notes.presence.snapshot")
-          .map((m) => m.payload.noteId);
-        return snapshots.join() === [first.shortId, second.shortId, first.shortId].join();
+      // Let the real NATS watcher announce the join before its own snapshot is sent.
+      const releaseSecondJoin = Promise.withResolvers<void>();
+      const joinPresence = notebooksService.presence.join;
+      let delaySecondJoin = true;
+      const joining = spyOn(notebooksService.presence, "join").mockImplementation(async (config) => {
+        await joinPresence(config);
+        if (config.noteId === second.id && delaySecondJoin) {
+          delaySecondJoin = false;
+          await releaseSecondJoin.promise;
+        }
       });
-      await waitFor(() => writer.people(first.shortId).some((p) => p.userId === alice.id));
-      expect((await notebooksService.presence.snapshot({ noteId: second.id })).participants).toEqual([]);
+      try {
+        watch(reader, second.shortId, alicePeer);
+        await waitFor(() => !writer.people(first.shortId).some((p) => p.userId === alice.id) && reader.people(second.shortId).length === 1);
+        const switchesFrom = reader.messages.length;
+        for (const noteId of [first.shortId, second.shortId, first.shortId]) watch(reader, noteId, alicePeer);
+        releaseSecondJoin.resolve();
+        // A presence.changed can satisfy the previous wait before that watch's snapshot arrives.
+        // Ignore that earlier reply, but require all three ordered watch replies so the first
+        // temporary return to `first` cannot pass before the final switch deletes `second`'s lease.
+        await waitFor(() => {
+          const snapshots = reader.messages
+            .slice(switchesFrom)
+            .filter((m) => m.type === "notes.presence.snapshot")
+            .map((m) => m.payload.noteId);
+          return snapshots.slice(-3).join() === [first.shortId, second.shortId, first.shortId].join();
+        });
+        await waitFor(() => writer.people(first.shortId).some((p) => p.userId === alice.id));
+        expect((await notebooksService.presence.snapshot({ noteId: second.id })).participants).toEqual([]);
+      } finally {
+        releaseSecondJoin.resolve();
+        joining.mockRestore();
+      }
       reader.socket.close();
       await waitFor(() => !writer.people(first.shortId).some((p) => p.userId === alice.id));
 

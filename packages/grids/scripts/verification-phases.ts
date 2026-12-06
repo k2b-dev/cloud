@@ -16,12 +16,15 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const grids = (...files: string[]) => files.map((file) => join(packageRoot, file));
   const outbox = grids("src/service/record-event-outbox.integration.test.ts");
   const machineAuthority = grids("src/api/workflow-machine-authority.integration.test.ts");
+  const viewsRoute = grids("src/frontend/v2/views/views-route.integration.test.ts");
+  const entryRoute = grids("src/frontend/v2/bases/entry-route.integration.test.ts");
   const workflowConcurrency = grids("src/service/workflow-concurrency.integration.test.ts");
   const sync = grids("src/service/record-events.integration.test.ts", "src/service/record-event-retry.integration.test.ts");
   const ownSync = grids(
     "src/service/evidence-exports.integration.test.ts",
     "src/service/workflow-schedule-cleanup.integration.test.ts",
     "src/v2/file-sweep.integration.test.ts",
+    "src/v2/file-capabilities.integration.test.ts",
   );
   const transfers = grids("src/v2/transfers.integration.test.ts");
   const bundleChecks = grids("src/frontend/_components/dialogs/AuditPolicyDialog.bundle.test.ts");
@@ -34,6 +37,8 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     ...outbox,
     ...workflowConcurrency,
     ...machineAuthority,
+    ...viewsRoute,
+    ...entryRoute,
     ...sync,
     ...ownSync,
     ...transfers,
@@ -50,6 +55,10 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     // The actual-token fixture starts Core identity and owns its process Sync.
     // Keep it out of the Grids-owned Sync preload used by standard suites.
     { name: "machine-authority", files: machineAuthority, flags: ["--timeout", "30000"] },
+    // The page route through a real session: it starts Core identity (authorization preload) and owns its process Sync.
+    { name: "views-route", files: viewsRoute, flags: ["--timeout", "30000"] },
+    // The same for the entry address: a database of its own and a real session, so a process of its own as well.
+    { name: "entry-route", files: entryRoute, flags: ["--timeout", "30000"] },
     {
       name: "workflow-concurrency",
       files: workflowConcurrency,

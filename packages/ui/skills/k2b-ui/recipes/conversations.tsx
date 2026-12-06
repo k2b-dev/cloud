@@ -2,7 +2,8 @@
 // button at its end, the search, the filters as entries, then the conversations as the app's own rows (`list`), which
 // scroll on their own above the foot. The open conversation is the detail beside it: two columns, no list pane and no
 // head bar of their own. On the phone the list with its search is the page (`phone: "page"`) and "Neuer Chat" floats.
-import { Avatar, Bar, Button, Canvas, Input, List, Nav, Notice, Pane, RecordHead, Row, Text, Workspace } from "@k2b/ui/v2";
+// `searched`: the list holds what matches the search, its hits marked (`Hit`).
+import { Avatar, Bar, Button, Canvas, Hit, Input, List, Nav, Notice, Pane, RecordHead, Row, Text, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 
 type Conversation = { id: string; name: string; line: string; time: string; unread?: number };
@@ -138,8 +139,17 @@ function ChatMessage(props: { text: string; time: string; own?: boolean }) {
   );
 }
 
-/** The screen with one conversation open, or none (then the phone shows the list as its page). */
-function Screen(props: { open?: string }) {
+// the hits of a search in words: each place that matches, whatever its case, stands in a `Hit`
+const marked = (text: string, word: string): JSX.Element => {
+  if (!word) return text;
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.split(new RegExp(`(${escaped})`, "i")).map((part, index) => (index % 2 === 1 ? <Hit>{part}</Hit> : part));
+};
+
+/** The screen with one conversation open, or none (then the phone shows the list as its page); `search` narrows it. */
+function Screen(props: { open?: string; search?: string }) {
+  const word = props.search ?? "";
+  const shown = conversations.filter((chat) => `${chat.name} ${chat.line}`.toLowerCase().includes(word.toLowerCase()));
   const [draft, setDraft] = createSignal("");
   const [replies, setReplies] = createSignal<string[]>([]);
   // In-memory demonstration only; an application commits through its own service and shows failed sends in place.
@@ -159,7 +169,7 @@ function Screen(props: { open?: string }) {
         <Nav
           title="Chat"
           icon="messages"
-          search={{ label: "Chats durchsuchen", value: "", onInput: () => undefined }}
+          search={{ label: "Chats durchsuchen", value: word, onInput: () => undefined }}
           primary={newChat}
           groups={[
             {
@@ -172,10 +182,10 @@ function Screen(props: { open?: string }) {
           ]}
           list={
             <List label="Chats">
-              {conversations.map((chat) => (
+              {shown.map((chat) => (
                 <Row
                   avatar={{ name: chat.name }}
-                  lines={[chat.name, chat.line]}
+                  lines={[marked(chat.name, word), marked(chat.line, word)]}
                   meta={chat.unread}
                   unread={chat.unread !== undefined}
                   time={chat.time}
@@ -228,4 +238,6 @@ export default function Conversations() {
 export const states = {
   // nothing open: on the phone the list with its search is the page, and "Neuer Chat" floats
   list: () => <Screen />,
+  // a search: the conversations that match, their hits marked in the name and the last line
+  searched: () => <Screen search="liefer" />,
 };

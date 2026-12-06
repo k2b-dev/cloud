@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   type Accessor,
   createContext,
@@ -557,7 +558,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   // Nothing set (no statement, no draft): the bar is the filter button in its pane's head and gives up its own row
   // there (Valentin 28.11.: "+ Filter" in the head until a filter is set); with the first statement it takes its row.
   const quiet = () => shown().length === 0;
-  useStatusToolbar(quiet);
+  useStatusToolbar(quiet, true);
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
@@ -1294,7 +1295,8 @@ const EditField = (props: {
         aria-invalid={props.invalid ? "true" : undefined}
         onChange={(event) => props.onCommit(event.currentTarget.value, event.currentTarget.validity.badInput)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.isComposing) props.onCommit(event.currentTarget.value, event.currentTarget.validity.badInput);
+          if (event.key === "Enter" && !isComposingKey(event))
+            props.onCommit(event.currentTarget.value, event.currentTarget.validity.badInput);
         }}
       />
       <Show when={props.unit}>
@@ -1736,6 +1738,8 @@ export type ListOrderProps<F extends Fields, S extends string, G extends string>
   state: ListQueryState<F, S, G>;
   /** Show the sort and grouping signs, including in a quiet FilterBar; by default the bar decides. */
   icons?: boolean;
+  /** `false`: the sort alone; the app offers the grouping in a control of its own, such as a board's columns. */
+  grouping?: boolean;
   /** Every change, already written to the address, as `FilterBar` does. */
   onChange: (state: ListQueryState<F, S, G>) => void;
 };
@@ -1782,7 +1786,7 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
           </Menu>
         )}
       </Show>
-      <Show when={groupSection(props.query, props.state, t(), change)}>
+      <Show when={props.grouping !== false && groupSection(props.query, props.state, t(), change)}>
         {(section) => (
           // on the phone the grouping leaves the line for "Ansicht" (v2.css)
           <GroupingMenu variant={variant()} icon={icon("stack-2")} label={t().group} items={[section()]}>
@@ -1989,7 +1993,7 @@ const SaveDialog = (props: {
           value={name()}
           onInput={setName}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.isComposing) {
+            if (event.key === "Enter" && !isComposingKey(event)) {
               event.preventDefault();
               void submit();
             }

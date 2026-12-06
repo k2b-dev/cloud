@@ -5,6 +5,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { PER_GROUP_MAX } from "../engine/page";
 import { CHANGES_PAGE_MAX, recordChanges } from "../v2/record-views";
 import {
   createRecord,
@@ -43,6 +44,27 @@ const PageQuerySchema = z
       .optional(),
     group: name.optional(),
     offset: z.number().int().min(0).max(100_000).optional(),
+    /** The page after this record of the page before (`cursorOf` in engine/page.ts); records written meanwhile move nothing. */
+    after: z
+      .object({
+        field: name,
+        direction: z.enum(["asc", "desc"]),
+        groupField: name.optional(),
+        sort: scalar,
+        group: scalar.optional(),
+        id: z.number().int().min(1),
+      })
+      .strict()
+      .optional(),
+    /** The page's own bound on a date field (a calendar's week), beside the filters: from (inclusive) until (exclusive). */
+    window: z
+      .object({ field: name, from: z.string().min(10).max(40), until: z.string().min(10).max(40) })
+      .strict()
+      .optional(),
+    /** With `group`: at most this many records of each group (a board's columns); with `after`, that one group goes on. */
+    perGroup: z.number().int().min(1).max(PER_GROUP_MAX).optional(),
+    /** With `group`: that one group only (a board's column from its start), beside the filters, not counted with them. */
+    inGroup: z.object({ key: scalar }).strict().optional(),
     limit: z.number().int().min(1).max(1000).optional(),
   })
   .strict();
@@ -94,6 +116,8 @@ const PageAnswer = z.object({
   rows: z.array(RecordSchema),
   total: z.number(),
   matching: z.number(),
+  /** Whether records follow after the page's last one: the next page continues `after` it. */
+  more: z.boolean(),
   groups: z.array(z.object({ key: z.unknown(), count: z.number(), sums: z.record(z.string(), z.number()) })),
   titles: z.record(z.string(), z.record(z.string(), z.string())),
   /** The number on the other side of a finalised reversal, by record id (see `Page.reversals`). */

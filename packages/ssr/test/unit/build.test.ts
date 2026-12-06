@@ -416,6 +416,46 @@ describe("buildIslands()", () => {
     }
   });
 
+  test("a production build takes a package's production code, whatever NODE_ENV the build runs with (#5633)", async () => {
+    const workspaceRoot = makeTempRoot();
+    // as @ui-sdk/core ships its development-only checks: a private import with a `development` condition
+    const lib = join(workspaceRoot, "node_modules", "dev-checks");
+    writeTempFile(
+      join(lib, "package.json"),
+      JSON.stringify({
+        name: "dev-checks",
+        type: "module",
+        exports: { ".": "./index.js" },
+        imports: { "#check": { development: "./check-dev.js", default: "./check.js" } },
+      }),
+    );
+    writeTempFile(join(lib, "index.js"), 'export { check } from "#check";');
+    writeTempFile(join(lib, "check-dev.js"), 'export const check = "development check __VARIANT__";');
+    writeTempFile(join(lib, "check.js"), 'export const check = "production check __VARIANT__";');
+    writeTempFile(join(workspaceRoot, "Checked.island.tsx"), 'import { check } from "dev-checks"; export default () => <b>{check}</b>;');
+    const bundle = (directory: string) =>
+      [...new Bun.Glob("*.js").scanSync(directory)].map((file) => readFileSync(join(directory, file), "utf8")).join("\n");
+    const options = { pattern: "**/*.{island,client}.tsx", cwd: workspaceRoot, componentRoots: [workspaceRoot], verbose: false };
+    // the test runner's NODE_ENV is "test": Bun then adds the development condition unless the build says otherwise
+    expect(process.env.NODE_ENV).not.toBe("production");
+
+    const prod = join(workspaceRoot, "prod");
+    await buildIslands({
+      ...options,
+      outdir: prod,
+      dev: false,
+      // a variant build rewrites the modules its discovery lists: the same production module as the bundle
+      variants: { names: ["en", "de"], transform: (source, _path, variant) => source.replaceAll("__VARIANT__", variant) },
+    });
+    expect(bundle(prod)).toContain("production check en");
+    expect(bundle(join(prod, "de"))).toContain("production check de");
+    expect(`${bundle(prod)}${bundle(join(prod, "de"))}`).not.toContain("development check");
+
+    const dev = join(workspaceRoot, "dev");
+    await buildIslands({ ...options, outdir: dev, dev: true });
+    expect(bundle(dev)).toContain("development check");
+  });
+
   test("an explicit empty selection scans nothing and missing roots fail clearly", async () => {
     const workspaceRoot = makeTempRoot();
     writeTempFile(join(workspaceRoot, "Invalid.island.tsx"), "invalid source");

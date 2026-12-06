@@ -1,4 +1,5 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { type JSX, Show } from "solid-js";
 import { SuggestionDiff } from "./CommentCard";
 import { CommentAction, CommentField, CommentTools } from "./comment-controls";
@@ -23,7 +24,7 @@ export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLEle
   };
   const ready = () => !!draft()?.body.trim() || changed();
   const keys = (event: KeyboardEvent) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !isComposingKey(event)) {
       event.preventDefault();
       void props.ui.saveDraft();
     }

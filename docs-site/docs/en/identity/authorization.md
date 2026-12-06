@@ -753,6 +753,42 @@ always keeps a manager. A failed call stops the
 save; changes already saved stay saved, and the dialog keeps exactly the open
 ones with **Try again**. Closing with open changes asks before discarding them.
 
+#### Start with proposed grants
+
+Pass optional `pendingEntries` to open the dialog with proposed grants already
+shown as unsaved changes. Each `PendingAccessEntry` contains `principal`,
+`permission`, optional `scope`, and server-supplied `display` metadata.
+Use it for a handful of server-supplied proposals; never build proposals from URL state.
+The type is exported from both `@k2b/cloud/access/ui` and
+`@k2b/cloud/access/v2`. For example, after the server resolves a resource's
+[Code account](/en/docs/identity/code-service-account-handles#resolve-a-resources-code-account):
+
+```ts
+import type { PendingAccessEntry } from "@k2b/cloud/access/v2";
+import type { CodeOwnerAccount } from "@k2b/cloud/contracts";
+
+export function proposeCodeEdit(account: CodeOwnerAccount | null): PendingAccessEntry[] {
+  return account?.status === "active"
+    ? [{ principal: account.principal, permission: "write", display: account.display }]
+    : [];
+}
+```
+
+Keep `initialEntries` or `loadEntries` for the **stored** grants. Proposals
+are seeded after the baseline loads, including a failed load's retry. Equal
+principals and scopes merge; adequate stored grants are never lowered, and
+other scopes stay unchanged. A weaker grant becomes a visible pending change;
+an explicit stored denial for that principal and scope blocks the proposal.
+Read-only dialogs ignore proposals, as do proposals
+outside `allowedLevels`; Code accounts still cannot receive Manage.
+
+No callback runs when the dialog opens. The person can edit or discard the
+proposal, and **Save** is the only write. A partial failure keeps exactly the
+unsaved changes for retry. Removing or discarding a proposal does not add it
+back while editing. All callbacks still require live server authorization.
+
+#### Dialog layout and behavior
+
 On a page built with `@k2b/ui/v2` (its layout has `ui: "v2"`), import
 `openAccessDialog` from `@k2b/cloud/access/v2` instead. It takes the same props,
 keeps the same draft, rules, questions, and saving order, and opens a v2
@@ -761,9 +797,15 @@ entry, so pages that are still v1 do not load v2. Pass v2 content as
 `extraSections`, such as `ResourceApiKeys` from the same entry: the same props
 as the v1 component, one row per key, a v2 dialog to create one (name, level,
 expiry), and its token shown once to copy. `AccessSummary` from the same entry
-shows the members as one stack of faces with "+n" and the same line as v1. In
-the v2 dialog and summary, people and agents show their avatar; groups, Code's
-accounts, API keys and the audiences show a mark in their kind's colour.
+shows the members as one stack of faces with "+n" and the same line as v1.
+`AccessList` from the same entry takes the same props and an optional `label`
+and lists the grants in full, one row each: the face, the name, what it is
+("Person", "Group", "Service account · code-werkstatt-7f3a") and its strongest
+level. Use it where a settings page shows who has access as a list: its rows
+stand flush with the column around them, with small faces (`List flush`). Like the
+summary, it leaves out API keys and denials. In the v2 dialog, summary and
+list, people and agents show their avatar; groups, Code's accounts, API keys
+and the audiences show a mark in their kind's colour.
 
 The v2 dialog lists access by kind: **People**, **Groups**, **Agents**,
 **Service accounts**, **API keys**, **General**, and inherited access. One add

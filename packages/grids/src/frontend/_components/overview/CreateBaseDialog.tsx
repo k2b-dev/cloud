@@ -1,4 +1,5 @@
 import { navigateTo } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Check, Dialog, Field, Input, Notice, Select, Text } from "@k2b/ui/v2";
@@ -106,7 +107,7 @@ export default function CreateBaseDialog(props: { start: string | null; template
     return createBase.mutate();
   };
   const submitOnEnter = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && !event.isComposing) {
+    if (event.key === "Enter" && !isComposingKey(event)) {
       event.preventDefault();
       void create();
     }

@@ -1447,6 +1447,11 @@ The proxy stays for the whole process, and the last `close()` binds the
 handle to the database directly again. A pool that a module creates while a
 meter is open keeps the proxy and still works after `close()`.
 
+The meter drains earlier asynchronous logger writes before opening a window
+or rebinding the pool. Logger writes started by the measured operation drain
+before the window closes and count toward its SQL cost. It does not filter
+logging statements or pause other background work.
+
 Warm the caches with one event before the measured window. Keep the window to
 the events under test, because timers that fire inside it count too. Settings
 and other cache-aside reads live in the Valkey that every integration file of a
@@ -1523,6 +1528,17 @@ certification, the WebKit browser tests, the documentation checks, and the image
 boot smoke, run when
 their inputs changed. The gate runs on the pull request and again in the merge
 queue, and its result is authoritative.
+
+The path-filtered `mail-bm25` job runs Mail's migration and startup-index
+integration suites again on PostgreSQL 17 with checksum-pinned `pg_textsearch`
+1.5.1 preloaded. It covers BM25 builds, concurrent-build exclusion, interrupted
+index repair, and the shared Mail startup lease. It runs for Mail and shared
+input changes, including its Dockerfile. The ordinary integration shards keep
+covering native search without the optional extension. Development Compose
+uses PostgreSQL 15 without it; production Compose leaves Postgres to the
+operator, so this job builds its own test image. Extension creation must
+succeed before tests start. When the package is available, the BM25 build test
+also requires integration setup to have enabled it in its private database.
 
 On a pull request, the unit, WebKit, and integration shards test only the
 affected workspaces: the changed ones, every workspace that depends on them
@@ -1891,6 +1907,14 @@ one-minute limit and cannot replace the original job failure. No conversion
 is repeated, restarted or given more time. The diagnostics gather evidence
 for #926; its exit-1 PDF/A failure remains unexplained.
 
+Cleanup and diagnostic steps conditioned on `always()` or `failure()` have
+their own one-minute timeout and `continue-on-error: true`. This bounds them
+independently of the job timeout and preserves a test failure. Container log
+commands print at most their last 200 lines (50 for Playwright). The
+`ci-cleanup-timeouts` check requires a positive step timeout on these
+conditions in every workflow, including compound conditions; a job timeout
+does not satisfy the check.
+
 An integration suite that starts its own container needs only Docker and its
 `CLOUD_TEST_*` targets, so it runs in the gate as well; the Files
 stable-reference suite starts a private Filegate this way, and the Assistant
@@ -1973,6 +1997,53 @@ The script takes a heavy slot itself. Add `--image-tag <tag>` to use published
 images instead of building them. `--replicas 1` is the negative control: every
 step reaches the only container of each app, and the final check fails because
 replica B is replica A.
+
+### Release versus main under load
+
+The nightly `gateway-load` job compares the latest Cloud release recorded in
+`.release-please-manifest.json` with the exact main commit selected by the
+workflow. It pulls immutable `vX.Y.Z` and `sha-<12>` gateway and Core images
+and records their resolved image identities in `.local/gateway-load-report.json`.
+Image pulls have five attempts with five- to twenty-second backoffs and a
+one-minute limit per attempt. An unavailable image then fails clearly; the
+job never substitutes an older main image.
+
+Five pairs run in alternating order against separate, disposable stacks.
+Each round sends 80 requests to Core's login page through the gateway with one
+Core replica, then 80 with two ready replicas. Replacing the old replica starts
+a 1,400-request phase, matching scale acceptance's 70-second observation window.
+Arrivals are 50 ms apart, with a two-second
+client deadline and at most 40 requests outstanding. The generator does not
+retry requests. An arrival that exceeds its concurrency budget counts as a
+failure. The report retains p50, p95, failed request counts and scheduling lag
+for every phase and round, including failed requests in latency measurements.
+
+Each phase derives its latency limit from the five release controls:
+`maximum + (maximum - minimum)`. Main's median round p50 and p95 must stay
+within those limits. The same formula defines the failed-request limit,
+compared with main's worst round. An error-free release therefore permits no new
+errors; an already failing release does not establish a zero-loss guarantee.
+The JSON artifact includes the controls, resulting limits, total and round
+durations, and comparison. A swap p95 limit at or above the client deadline is
+marked uninformative because timeouts dominate it. The artifact is retained
+also when the comparison fails. This is a fixed-profile regression test, not
+a capacity certification or a guarantee for every update.
+
+`scripts/gateway-load.test-fixture.ts` uses the database, NATS and Valkey gates
+from `scripts/fixtures/test-infra.ts`. Without all three `CLOUD_TEST_*` targets
+it skips; configured but unreachable targets fail. The measured stacks own
+fresh infrastructure so release and main do not share schemas, caches or
+broker state. No installation settings or credentials are used. The fixture
+is explicitly invoked by nightly and is outside ordinary test discovery:
+
+```bash
+bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
+```
+
+Run with the usual test-infrastructure variables and `GITHUB_SHA` set to the
+full main commit whose images have been published. The fixture cleans up its
+containers, volumes and networks on success, failure and normal interruption;
+private scratch is retained under `.local/` and excluded from the artifact.
 
 ### Where CI images come from
 
@@ -2097,6 +2168,12 @@ Accounts, Grids, Mail, and Chat images, boots them against fresh infrastructure,
 and runs the Grids, Mail, and Chat browser smokes against that stack. It runs
 independently of the Assistant browser suites, so a failure in one does not hide
 the other's result.
+
+Timing budgets run nightly, not in the pull request gate, which checks
+deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state
+with the minified islands in Chromium and WebKit. For now it only reports each
+median with the runner, the browser version, and the commit. Its budget comes from
+at least five of these nightly runs: their largest median times 1.1.
 
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact

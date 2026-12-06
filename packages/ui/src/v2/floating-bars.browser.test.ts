@@ -48,6 +48,23 @@ const open = async (width: number, theme: "light" | "dark", app: string, run: (p
   }
 };
 
+// App colours are CSS inputs, not fixture state. Keep a page per viewport/theme and settle
+// each colour change; rebuilding its context, CSS and island per colour hid this suite's cost.
+const openColours = async (
+  width: number,
+  theme: "light" | "dark",
+  colours: readonly string[],
+  run: (page: Page, app: string) => Promise<void>,
+) => {
+  await open(width, theme, colours[0]!, async (page) => {
+    for (const app of colours) {
+      await page.evaluate((colour) => document.body.style.setProperty("--k2-app", colour), app);
+      await settled(page);
+      await run(page, app);
+    }
+  });
+};
+
 // a blue, Mail's teal, Notebooks' yellow, the warm amber the maintainer named, a green, a violet, a red, a cyan, and
 // colours that once stood near the turn between white and black ink (#009900, #0079c9 and its neighbours); Grids' green,
 // Spaces' olive, a mustard, an ochre and a brown
@@ -88,93 +105,91 @@ const neutral = new Set(["#eab308", "#ca8a04", "#c9a227", "#cc7722", "#8b5e34", 
 for (const width of [1440, 390])
   for (const theme of ["light", "dark"] as const)
     test(`${width} ${theme}: the floating bars share one look, read in every app colour, and are concentric`, async () => {
-      for (const app of theme === "dark" ? apps.slice(0, 3) : apps)
-        await open(width, theme, app, async (page) => {
-          const found = await read(page);
-          // an app's toolbar twice: on the page and in a dialog, where its own buttons keep the bar's colours too
-          expect(found.map((one) => one.bar.split(" ")[0])).toEqual([
-            "k2-selbar",
-            "k2-unsaved",
-            "k2-floatbar",
-            "k2-floatbar",
-            "k2-actionbar",
-          ]);
-          // one look: the same surface, ink and shadow
-          expect(new Set(found.map((one) => one.look.join(" | "))).size).toBe(1);
-          for (const one of found) {
-            // concentric: the corner's room the same on the right and at the top, and the radius the button's plus it
-            expect({ app, bar: one.bar, top: Math.round(one.top) }).toEqual({ app, bar: one.bar, top: Math.round(one.right) });
-            expect({ app, bar: one.bar, radius: one.radius }).toEqual({
-              app,
-              bar: one.bar,
-              radius: one.cornerRadius + Math.round(one.right),
-            });
-            // words 4.5:1, symbols and keys 3:1, the filled action's words 4.5:1
-            expect({ app, bar: one.bar, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
-              app,
-              bar: one.bar,
-              words: true,
-              marks: true,
-              filled: true,
-            });
-          }
-        });
+      await openColours(width, theme, theme === "dark" ? apps.slice(0, 3) : apps, async (page, app) => {
+        const found = await read(page);
+        // an app's toolbar twice: on the page and in a dialog, where its own buttons keep the bar's colours too
+        expect(found.map((one) => one.bar.split(" ")[0])).toEqual([
+          "k2-selbar",
+          "k2-unsaved",
+          "k2-floatbar",
+          "k2-floatbar",
+          "k2-actionbar",
+        ]);
+        // one look: the same surface, ink and shadow
+        expect(new Set(found.map((one) => one.look.join(" | "))).size).toBe(1);
+        for (const one of found) {
+          // concentric: the corner's room the same on the right and at the top, and the radius the button's plus it
+          expect({ app, bar: one.bar, top: Math.round(one.top) }).toEqual({ app, bar: one.bar, top: Math.round(one.right) });
+          expect({ app, bar: one.bar, radius: one.radius }).toEqual({
+            app,
+            bar: one.bar,
+            radius: one.cornerRadius + Math.round(one.right),
+          });
+          // words 4.5:1, symbols and keys 3:1, the filled action's words 4.5:1
+          expect({ app, bar: one.bar, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
+            app,
+            bar: one.bar,
+            words: true,
+            marks: true,
+            filled: true,
+          });
+        }
+      });
     }, 60_000);
 
 test("1440 light: the bars' words, count, dot and text buttons are white on the app's colour darkened to 4.5:1, or on C for yellow, ochre and brown", async () => {
-  for (const app of apps)
-    await open(1440, "light", app, async (page) => {
-      const painted = await page.evaluate((app) => {
-        const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 1;
-        const context = canvas.getContext("2d", { willReadFrequently: true })!;
-        const rgb = (color: string) => {
-          context.clearRect(0, 0, 1, 1);
-          context.fillStyle = "#ffffff";
-          context.fillRect(0, 0, 1, 1);
-          context.fillStyle = color;
-          context.fillRect(0, 0, 1, 1);
-          return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
-        };
-        const luminance = (color: string) => {
-          const [r, g, b] = rgb(color).map((value) => {
-            const c = value / 255;
-            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-          });
-          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-        };
-        const bar = document.querySelector<HTMLElement>(".k2-scroll > .k2-unsaved")!;
-        const surface = getComputedStyle(bar).backgroundColor;
-        const probe = document.createElement("span");
-        probe.style.color = "var(--k2-n800)";
-        document.body.append(probe);
-        const n800 = getComputedStyle(probe).color;
-        probe.remove();
-        const filled = document.querySelector<HTMLElement>(
-          ".k2-selbar .k2-btn[data-variant='primary'], .k2-actionbar .k2-btn[data-variant='primary']",
-        )!;
-        const whites = [
-          getComputedStyle(bar.querySelector(".k2-unsaved-text")!).color,
-          getComputedStyle(bar.querySelector(".k2-dot")!).backgroundColor,
-          getComputedStyle(document.querySelector(".k2-selbar-count")!).color,
-          getComputedStyle(document.querySelector(".k2-selbar .k2-btn:not([data-variant='primary']) .k2-btn-label")!).color,
-          getComputedStyle(filled).backgroundColor,
-        ].map((color) => rgb(color).join(","));
-        return {
-          whites: [...new Set(whites)],
-          surface: rgb(surface).join(","),
-          n800: rgb(n800).join(","),
-          filledWords: rgb(getComputedStyle(filled).color).join(","),
-          white: Math.round((1.05 / (luminance(surface) + 0.05)) * 100) / 100,
-          // a colour white already reads on keeps its own tone
-          kept: luminance(app) <= 0.17 ? rgb(surface).every((value, index) => Math.abs(value - rgb(app)[index]!) <= 1) : null,
-        };
-      }, app);
-      expect({ app, whites: painted.whites }).toEqual({ app, whites: ["255,255,255"] });
-      expect({ app, white: painted.white >= 4.5, filled: painted.filledWords }).toEqual({ app, white: true, filled: painted.surface });
-      expect({ app, neutral: painted.surface === painted.n800 }).toEqual({ app, neutral: neutral.has(app) });
-      if (!neutral.has(app) && painted.kept !== null) expect({ app, kept: painted.kept }).toEqual({ app, kept: true });
-    });
+  await openColours(1440, "light", apps, async (page, app) => {
+    const painted = await page.evaluate((app) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const rgb = (color: string) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      };
+      const luminance = (color: string) => {
+        const [r, g, b] = rgb(color).map((value) => {
+          const c = value / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const bar = document.querySelector<HTMLElement>(".k2-scroll > .k2-unsaved")!;
+      const surface = getComputedStyle(bar).backgroundColor;
+      const probe = document.createElement("span");
+      probe.style.color = "var(--k2-n800)";
+      document.body.append(probe);
+      const n800 = getComputedStyle(probe).color;
+      probe.remove();
+      const filled = document.querySelector<HTMLElement>(
+        ".k2-selbar .k2-btn[data-variant='primary'], .k2-actionbar .k2-btn[data-variant='primary']",
+      )!;
+      const whites = [
+        getComputedStyle(bar.querySelector(".k2-unsaved-text")!).color,
+        getComputedStyle(bar.querySelector(".k2-dot")!).backgroundColor,
+        getComputedStyle(document.querySelector(".k2-selbar-count")!).color,
+        getComputedStyle(document.querySelector(".k2-selbar .k2-btn:not([data-variant='primary']) .k2-btn-label")!).color,
+        getComputedStyle(filled).backgroundColor,
+      ].map((color) => rgb(color).join(","));
+      return {
+        whites: [...new Set(whites)],
+        surface: rgb(surface).join(","),
+        n800: rgb(n800).join(","),
+        filledWords: rgb(getComputedStyle(filled).color).join(","),
+        white: Math.round((1.05 / (luminance(surface) + 0.05)) * 100) / 100,
+        // a colour white already reads on keeps its own tone
+        kept: luminance(app) <= 0.17 ? rgb(surface).every((value, index) => Math.abs(value - rgb(app)[index]!) <= 1) : null,
+      };
+    }, app);
+    expect({ app, whites: painted.whites }).toEqual({ app, whites: ["255,255,255"] });
+    expect({ app, white: painted.white >= 4.5, filled: painted.filledWords }).toEqual({ app, white: true, filled: painted.surface });
+    expect({ app, neutral: painted.surface === painted.n800 }).toEqual({ app, neutral: neutral.has(app) });
+    if (!neutral.has(app) && painted.kept !== null) expect({ app, kept: painted.kept }).toEqual({ app, kept: true });
+  });
 }, 60_000);
 
 for (const theme of ["light", "dark"] as const)
@@ -241,6 +256,57 @@ for (const theme of ["light", "dark"] as const)
         });
         expect({ app, theme, ...found }).toEqual({ app, theme, ink: true, height: 32 });
       });
+  }, 60_000);
+
+// The scope's boundary at any depth: a popover of a bar inside a popover of a bar is the popover's again, so its button
+// looks as one in a popover of the page does. And a control rule of the same weight later in the sheet (FilterBar's
+// "+", hovered) loses to the bar's, as the scope's proximity decides.
+for (const theme of ["light", "dark"] as const)
+  test(`1440 ${theme}: a popover two bars deep keeps the popover's colours, and a FilterBar "+" hovered on a bar takes the bar's`, async () => {
+    await open(1440, theme, "#0f766e", async (page) => {
+      await page.evaluate(() => {
+        const outer = document.querySelector<HTMLElement>('[aria-label="Werkzeuge"]')!;
+        outer.insertAdjacentHTML(
+          "afterbegin",
+          `<span class="k2-fbar-add"><button type="button" class="k2-btn" data-menu>Filter</button></span>
+           <div class="k2-pop" popover="manual" data-probe="one"><div class="k2-floatbar" role="toolbar" aria-label="Zweite">
+             <div class="k2-pop" popover="manual" data-probe="two"><button type="button" class="k2-btn">Tief</button></div>
+           </div></div>`,
+        );
+        document.body.insertAdjacentHTML(
+          "beforeend",
+          `<div class="k2-pop" popover="manual" data-probe="page"><button type="button" class="k2-btn">Seite</button></div>`,
+        );
+        for (const pop of document.querySelectorAll<HTMLElement>("[data-probe]")) pop.showPopover();
+      });
+      await settled(page);
+      const look = (name: string) =>
+        page.getByRole("button", { name, exact: true }).evaluate((button) => {
+          const style = getComputedStyle(button);
+          return [style.color, style.backgroundColor, style.borderColor, style.height];
+        });
+      expect({ theme, deep: await look("Tief") }).toEqual({ theme, deep: await look("Seite") });
+      const add = page.getByRole("button", { name: "Filter", exact: true });
+      await add.hover();
+      await settled(page);
+      const hovered = await add.evaluate((button) => {
+        const probe = document.createElement("span");
+        probe.style.backgroundColor = "var(--k2-bar-hover)";
+        button.closest(".k2-floatbar")!.append(probe);
+        const bar = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return { ground: getComputedStyle(button).backgroundColor === bar, words: getComputedStyle(button).color };
+      });
+      const ink = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--k2-bar-ink)";
+        document.querySelector('[aria-label="Werkzeuge"]')!.append(probe);
+        const value = getComputedStyle(probe).color;
+        probe.remove();
+        return value;
+      });
+      expect({ theme, ...hovered }).toEqual({ theme, ground: true, words: ink });
+    });
   }, 60_000);
 
 // The shipped sheet (island wrappers, scripts/v2-island-css.ts) and a browser without `@scope` (Firefox before 146):

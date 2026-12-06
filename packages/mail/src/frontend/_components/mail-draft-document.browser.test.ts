@@ -284,8 +284,7 @@ const reset = () => {
 const open = async (width = 1440) => {
   reset();
   const context = await browser.newContext({ viewport: { width, height: 900 } });
-  // Shared drafts bound an external edit's body diff by wall-clock time. Each document pins its clock to the fixtures'
-  // instant, so load on the runner cannot reject an edit. Tests that assert an edit stall every clock read meanwhile.
+  // Pin fixture dates and deadlines. Recovery also runs while clock reads stall the device.
   await context.addInitScript((frozen: number) => {
     let stall = false;
     Date.now = () => {

@@ -107,6 +107,47 @@ hash refuse publication. Pass that same marker's `uploadId` to publication.
 A newly assigned record hash must have been uploaded
 by that caller in the current session or already be readable to that caller.
 
+## Upload through a capability
+
+`v2.file.upload` targets `grids.v2_base`. Its input names `table`, `field`
+and `file: { name?, mediaType, size }`; send the bytes through the returned
+write stream. Code passes a run-bound FileRef for `file` and receives the
+completed receipt after transfer. This does not accept arbitrary sandbox bytes.
+See [Binary streams](/en/docs/platform/capabilities#binary-streams).
+
+The Action uses the shared silent policy and requires an idempotency key.
+Preparation returns `{ uploadId, file: null }`; completed writes and status
+return `{ uploadId, file: { ref, name, type, size } }`. The name defaults to
+`file` when absent and follows the HTTP upload's cleanup and media-type rules.
+The file is uploaded for that caller, table and field. Assign `file.ref` in a
+record write within the normal 24-hour claim window. Uploading does not assign
+a file to a record or change its revision.
+
+Write is checked during preparation, review and every stream verb, including
+after receiving and storing the body. `grids.max_file_size_mb` is checked at
+preparation, storage and receipt; lowering the setting can refuse an existing
+reservation with `FILE_TOO_LARGE`. The receiver stops at the smaller of the
+installation limit and the declared byte count; excess bytes cancel the body
+immediately. A shorter body is also refused. The transport uses a write stream;
+the receiver buffers the file before passing it to the existing storage service.
+The static manifest uses the platform's safe-integer transport ceiling; the
+installation's setting remains the effective upload limit.
+
+Receipts and reservations expire after 24 hours. Retry the same metadata with
+the same idempotency key after a lost preparation response; query stream status
+after a lost write response. Concurrent writes can store independently; their
+receipts serialize and return the committed result. Aborting a completed upload
+preserves its receipt. Completed retries and status calls do not renew the
+normal file claim. If it expires or is lost and a record write returns
+`FILE_UNCLAIMED`, upload the FileRef with a new idempotency key before retrying
+the record write; existing bytes deduplicate.
+Cancellation stops further receiving and storage steps; it does not remove
+a file already published. A schema change or generation switch before the receipt
+commits returns `FILE_UPLOAD_CHANGED`; prepare a new upload. Unused files left
+after a refusal follow the existing attachment cleanup lifecycle. A generation switch also
+invalidates earlier stream receipts. While v2 is disabled or a base is trashed,
+the capability finds no base.
+
 ## Finalisation and immutable data
 
 Published content and metadata cannot be replaced under the same hash.
@@ -138,6 +179,11 @@ longer passes current validation. Upload markers and unpublished blocks are not 
 New databases initialize in transactions of at most 100 statements, RSQL's
 limit. Their format and schema marker is written last; a partial bootstrap
 cannot open as a usable Grids base.
+Schema changes reserve five of those entries for context, migration and schema
+writes, leaving at most 95 generated statements. Retargeting a reference reserves
+two more for the transactional trash check, leaving 93. The complete transaction
+is checked against the limit before backup or writes; save a larger change in
+smaller parts.
 Older preview files install missing file tables and guards before opening. The
 upgrade tolerates another opener adding the same missing preview column;
 other storage failures remain errors and leave installation resumable. The

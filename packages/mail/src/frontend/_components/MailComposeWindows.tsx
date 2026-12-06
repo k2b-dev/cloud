@@ -50,6 +50,7 @@ export type MailComposeWindowsProps = {
   identities: SenderIdentity[];
   dateConfig: DateContext;
   canAdmin: boolean;
+  canCreateMessage?: boolean;
   mailboxRecipientSuggestions: boolean;
   calendarIntegrationAvailable: boolean;
   liveDictation: boolean;
@@ -286,6 +287,7 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
                 identities={props.identities}
                 dateConfig={props.dateConfig}
                 canAdmin={props.canAdmin}
+                canCreateMessage={props.canCreateMessage}
                 mailboxRecipientSuggestions={props.mailboxRecipientSuggestions}
                 calendarIntegrationAvailable={props.calendarIntegrationAvailable}
                 liveDictation={props.liveDictation}

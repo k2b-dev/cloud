@@ -240,7 +240,7 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
             head={
               <Bar
                 start={<Text type="lead">{props.open?.name ?? t().details}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={href()} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={href()} />}
               />
             }
           >

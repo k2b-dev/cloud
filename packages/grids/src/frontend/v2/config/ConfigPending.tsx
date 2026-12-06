@@ -7,13 +7,13 @@ import { basesMessages } from "../bases/messages";
 import { v2Messages } from "../messages";
 import type { Base, TableConfig } from "../model";
 import { type ConfigTab, v2Paths } from "../paths";
-import { recordsMessages } from "../records-messages";
 import ConfigHead from "./ConfigHead";
 import { apiFieldsStore } from "./fields-store";
+import { configOnPhone } from "./wide-note";
 
 /**
- * A tab of the configuration whose screen has not landed yet (Regeln in slice 7, Darstellung in slice
- * 8): the same head and tabs, and in place of the body one sentence. Only behind the `grids.v2_preview` switch.
+ * A tab of the configuration whose screen has not landed yet (Darstellung, slice 8): the same head and tabs, and in
+ * place of the body one sentence. Only behind the `grids.v2_preview` switch.
  */
 export default function ConfigPending(props: { base: Base; config: TableConfig; tab: ConfigTab; liveCursor?: string }) {
   const [base, setBase] = createSignal(props.base);
@@ -49,7 +49,7 @@ export default function ConfigPending(props: { base: Base; config: TableConfig; 
       }
     >
       {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
-      <Pane label={t().configTitle({ table: config().name })} wideOnly={recordsMessages.resolve([locale()]).t.configOnDesktop}>
+      <Pane label={t().configTitle({ table: config().name })} wideOnly={configOnPhone(locale(), base().id, config().id)}>
         <Canvas label={t().configTitle({ table: config().name })}>
           <div class="gv-cfg">
             <ConfigHead locale={locale()} base={base()} table={{ ...config(), fields: config().fields.length }} tab={props.tab} />

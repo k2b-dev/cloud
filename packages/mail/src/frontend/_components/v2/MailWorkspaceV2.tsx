@@ -1,6 +1,7 @@
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { announce, type DropdownItem, useLocale } from "@k2b/ui";
 import {
   type Action,
@@ -110,11 +111,23 @@ export default function MailWorkspaceV2(props: {
   const formatCount = (count: number) => count.toLocaleString(locale());
   const requestUrl = () => mailRouteUrl(c().requestPath());
   const [search, setSearch] = createSignal(c().data.query);
-  // The field shows the page's search: another mailbox, folder or view, Back and Forward bring their own text.
+  /** The address of the search the field sent last with Enter, while it is on its way. */
+  let sent: { route: string } | null = null;
+  const routeKey = (href: string) => {
+    const url = mailRouteUrl(href);
+    return `${url.pathname}${url.search}`;
+  };
+  // The field shows the page's search: each route the page takes (another mailbox, folder or view, Back and Forward)
+  // brings its own text, also one with the same search, and words typed but not sent go. Only the field's own search is
+  // no newer intent than the words typed while it was on its way: they stay, and the caret too.
   createComputed(
     on(
-      () => c().data.query,
-      (query) => setSearch(query),
+      () => [c().requestPath(), c().data.query] as const,
+      ([route, query]) => {
+        const own = sent !== null && routeKey(route) === sent.route;
+        sent = null;
+        if (!own) setSearch(query);
+      },
       { defer: true },
     ),
   );
@@ -237,10 +250,18 @@ export default function MailWorkspaceV2(props: {
   });
   // Enter in the head's search field searches the mailbox, as v1's search field does.
   const searchKey = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.isComposing) return;
+    if (event.key !== "Enter" || isComposingKey(event)) return;
     event.preventDefault();
     const query = search().trim();
-    void c().openWorkspaceHref(query ? buildMailSearchHref(requestUrl(), { q: query }) : buildMailListHref(requestUrl(), true));
+    const href = query ? buildMailSearchHref(requestUrl(), { q: query }) : buildMailListHref(requestUrl(), true);
+    const request = { route: routeKey(href) };
+    sent = request;
+    void c()
+      .openWorkspaceHref(href)
+      // failed, or the page already showed it: nothing of the field's is on its way anymore
+      .finally(() => {
+        if (sent === request) sent = null;
+      });
   };
 
   // ── Sidebar ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -288,10 +309,16 @@ export default function MailWorkspaceV2(props: {
           folderId: data.folderId,
           scheduled: data.scheduledMode,
         },
+        // The open mailbox's Code (administrators always, others once Core said they may see it).
+        code: mailCodeEntry({
+          mailboxAdmin: c().canAdmin() && !c().assignedOnly(),
+          attention: data.codeAttention ?? null,
+          active: false,
+        }),
       },
       mailboxes: props.shell.mailboxes,
       preferences: props.shell.preferences,
-      labels: { scheduled: c().sidebarText().scheduled, more: c().sidebarText().more },
+      labels: { scheduled: c().sidebarText().scheduled, more: c().sidebarText().more, automations: text().automations },
       openView,
       openMailbox: props.shell.openMailbox,
       rowMenu,
@@ -325,16 +352,10 @@ export default function MailWorkspaceV2(props: {
       items: navItems(),
     },
   ]);
-  // The open mailbox's Code (administrators always, others once Core said they may see it), then the hidden mailboxes.
+  // The hidden mailboxes.
   const navFoot = createMemo(() =>
     mailV2NavFoot({
       open: { id: c().data.mailbox.id, name: c().data.mailbox.name },
-      code: mailCodeEntry({
-        mailboxAdmin: c().canAdmin() && !c().assignedOnly(),
-        attention: c().data.codeAttention ?? null,
-        active: false,
-      }),
-      codeLabel: text().codeOf({ name: c().data.mailbox.name }),
       mailboxes: props.shell.mailboxes,
       preferences: props.shell.preferences,
       hiddenLabel: (count) => text().hidden({ count }),

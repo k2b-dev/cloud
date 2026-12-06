@@ -53,6 +53,16 @@ test("busy actions send their state, original name and spinner without native di
   expect(markup).not.toMatch(/ disabled(?:[ =>])/);
 });
 
+test("a bad notice is an alert unless it says it was there on load; other tones never are", () => {
+  const role = (props: Parameters<typeof Notice>[0]) => renderToString(() => createComponent(Notice, props)).match(/role="([a-z]+)"/)?.[1];
+  expect(role({ tone: "bad", children: "Die Waage antwortet nicht." })).toBe("alert");
+  expect(role({ tone: "bad", announce: true, children: "Die Waage antwortet nicht." })).toBe("alert");
+  // a problem already standing when the page loads reads as a note: no alert on every visit
+  expect(role({ tone: "bad", announce: false, children: "Der Beleg steht im Fehler." })).toBe("note");
+  expect(role({ tone: "warn", children: "Wartet auf Freigabe." })).toBe("note");
+  expect(role({ tone: "note", announce: true, children: "Interne Notiz." })).toBe("note");
+});
+
 test("number targets arrive once with readable names before JavaScript", () => {
   const markup = renderToString(() => [
     createComponent(Figures, {
@@ -91,7 +101,8 @@ test("numbers without targets retain bare values and empty targets retain their 
     ]).replace(/<!--.*?-->/g, "");
   const plain = render();
   expect(plain).not.toContain("k2-number-link");
-  expect(plain).toContain(">2</b>");
+  // a figure stands in its value's place (HeldValue), with no link around it
+  expect(plain).toContain('<span class="k2-held">2</span></b>');
   expect(plain).toContain(">3 unread</span>");
   expect(plain).toContain(">4</b>");
   expect(plain).toContain(">5 tables</span>");
@@ -979,6 +990,46 @@ test("a button with a person draws the avatar it was given in place of its symbo
   expect(markup).toContain(">MS<");
   // the person takes the symbol's place
   expect(markup).not.toContain("ti-user");
+});
+
+// `reason` changes a button only while it is disabled: a button without one sends the markup it sent before `reason`
+// came (copied from main 83c2d20cf1), and a disabled button with one keeps the focus and carries its words.
+test("a button without a reason sends the markup it sent before; a disabled one with a reason keeps the focus", async () => {
+  const { Button } = await import("./button");
+  const draw = (props: Parameters<typeof Button>[0]) =>
+    renderToString(() => createComponent(Button, props)).replace(/ data-hk="[^"]*"/g, "");
+  const words = '<span class="k2-btn-label">Buchen</span>';
+  expect(draw({ children: "Buchen" })).toBe(`<button type="button" class="k2-btn " data-k2-part="Button" >${words}</button>`);
+  expect(draw({ disabled: true, children: "Buchen" })).toBe(
+    `<button type="button" disabled class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  expect(draw({ disabled: true, href: "/x", children: "Öffnen" })).toBe(
+    '<a aria-disabled="true" class="k2-btn " data-k2-part="Button" ><span class="k2-btn-label">Öffnen</span></a>',
+  );
+  expect(draw({ title: "Hinweis", children: "Buchen" })).toBe(
+    `<button type="button" title="Hinweis" class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  // a reason on a button that can be pressed changes nothing
+  expect(draw({ reason: "Nur eine Admin-Person", children: "Buchen" })).toBe(draw({ children: "Buchen" }));
+  const why = draw({ disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });
+  expect(why).not.toMatch(/ disabled[ >]/);
+  for (const part of ['aria-disabled="true"', 'aria-description="Nur eine Admin-Person"', 'title="Nur eine Admin-Person"'])
+    expect(why).toContain(part);
+  // a disabled link with a reason is an anchor without an address that still takes the focus
+  const link = draw({ disabled: true, href: "/x", reason: "Nur eine Admin-Person", children: "Öffnen" });
+  for (const part of ['role="link"', 'tabindex="0"', 'aria-disabled="true"']) expect(link).toContain(part);
+  expect(link).not.toContain("href=");
+  // a submit button without a reason stays one; with its reason it is a plain button after an unseen disabled submit
+  // button of the same form, which takes Enter in a field (the first submit button) and sends nothing
+  expect(draw({ type: "submit", form: "zahlung", children: "Buchen" })).toBe(
+    `<button type="submit" form="zahlung" class="k2-btn " data-k2-part="Button" >${words}</button>`,
+  );
+  const submit = draw({ type: "submit", form: "zahlung", disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });
+  expect(submit).toMatch(
+    /^<button type="submit" form="zahlung" disabled hidden aria-hidden="true" tabindex="-1"><\/button><button type="button" form="zahlung" /,
+  );
+  expect(submit.match(/<button/g)).toHaveLength(2);
+  expect(submit).toContain('aria-disabled="true"');
 });
 
 // A card's deeds stand in `Tools` on the server's page already, so v2.css draws them small before the page wakes.

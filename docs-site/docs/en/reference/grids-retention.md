@@ -1,21 +1,22 @@
 ---
-title: Grids v2 retention groundwork
+title: Grids v2 retention
 navTitle: Grids retention
 section: Reference
 order: 549
-description: Understand the stored table policies and preservation holds before integrating destruction guards.
+description: Understand table retention policies, preservation holds and removal of drafts from trash.
 tags: [grids, retention, holds]
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
-# Grids v2 retention groundwork
+# Grids v2 retention
 
 Grids v2 stores table retention policies and preservation holds separately
-from a base's SQLite file. This is groundwork for the engine integration:
-there are no mounted retention HTTP routes, hold controls or destruction
-jobs yet. Stored holds alone do not enforce protection on the existing
-engine's delete, schema-change, backup-cleanup or restore paths. Enable those
-controls only after every affected path uses the shared guards.
+from a base's SQLite file. Shared services manage these policies and holds;
+HTTP routes expose table periods, holds, review of expired drafts and their
+explicit removal. The table's Rules tab has a Retention section for its trash
+period. Production guards protect destructive schema changes, backup restore
+and cleanup, permanent deletion of a trashed base, and removal of drafts from
+trash. Removal of a draft preserves its historical audit images.
 
 Policies and table holds use the engine's persistent table-incarnation UUID,
 scoped to their base. Names remain display and route keys. Removing a table
@@ -23,11 +24,50 @@ and creating another with the same name gives the new table a new UUID; it
 inherits no policy or hold history. Backup restore and verified import retain
 the incarnation catalog. A restore selects the policy for the restored UUID;
 an import into another base does not copy that base's policies or holds.
-Use a base-wide hold for historical contents of removed tables once
-enforcement is integrated. Unknown historical provenance never permits
-destruction; see [Table incarnations](grids-table-incarnations.md).
+Table holds retain their original scope after a table is removed. Unknown
+historical provenance never permits destruction; see
+[Table incarnations](grids-table-incarnations.md).
 
 ## Store one period per table
+
+Open the table's **Rules → Retention** section on a computer. **Trash** sets
+the minimum time deleted drafts stay in trash. **No period** keeps them there
+without an expiry. The selector saves each change; it shows **Saved** only
+after the server confirms it. If saving cannot be confirmed, **Reload period**
+reads the stored setting before another change is allowed. Read grants show
+the setting; changing it requires Manage on the base. On a phone, the page
+directs you back to the table and explains that configuration needs a computer.
+Audit history and finalised records remain preserved; this section sets no
+period for them.
+
+After a definite refusal (400, 403, 404, 409 or a 503 from Grids with code
+`UNAVAILABLE`), the request changed no policy and the selector returns to the
+last confirmed period. Choose **Reload period**
+before trying again. Reload also checks your current access: without Manage,
+the selector stays read-only. An unconfirmed save keeps the attempted choice
+visible until you reload the stored period. Gateway 503 responses, 502/504
+responses and unreadable 503 responses leave the save outcome unknown: the
+policy may already have been saved. Reload before changing it again.
+
+The additive HTTP routes under `/api/grids/v2/bases/:id/retention` are:
+
+| Route | Permission | Result |
+| --- | --- | --- |
+| `GET /tables/:table/policy` | Read | `{ tableId, schemaVersion, policy, editable }`; `policy` is null before the first policy, `editable` reports the caller's current Manage permission |
+| `PUT /tables/:table/policy` | Base Manage | The saved policy, or null when an absent policy is left cleared |
+
+PUT accepts `{ tableId, revision, minimumDays }`. Read the current UUID and
+revision first; use revision `0` before the first policy. Set `minimumDays`
+to an integer from 1 to 36,500, or `null` to clear the period. Invalid input
+returns 400, insufficient permission 403, a missing or invisible base/table
+404, a stale policy revision or replaced table 409, and unavailable storage
+or identity verification 503. Retention routes return 404 for a base in trash.
+The screen offers common periods and preserves any other existing period;
+the API accepts the entire day range.
+The read result is a display snapshot and may become stale; writes recheck
+the current table identity, policy revision and Manage permission. A read
+during a restore or schema change can briefly return 503 or 404; choose
+**Reload period** to read it again.
 
 A table has one minimum period of 1–36,500 days. There is no default. An
 absent policy or `minimumDays: null` means destruction must stay blocked.
@@ -44,18 +84,15 @@ incarnations retain their stored policy, but cannot receive a new policy
 until they are active again. An unavailable identity reader refuses the
 mutation with 503.
 
-A backup without a complete incarnation catalog cannot be restored while
-an active table hold exists (`BACKUP_IDENTITY_UNKNOWN`, 409). The check and
-restore hold the same base lock. A base in the trash currently returns 404
-from these retention services; placing or changing holds there awaits the
-guard integration.
+A backup cannot be restored while any preservation hold is active
+(`PURGE_HELD`, 409). The check and restore hold the same base lock.
+A base in the trash returns 404 from these retention services.
 
-The engine integration must apply this single period to draft records from
-their authoritative deletion time, historical audit images from the event
-that superseded them, and backups from creation. A backup can qualify only
-after every included table qualifies and no hold applies. Expiry only makes
-contents selectable; an administrator must confirm the concrete destruction
-selection. Audit IDs, times, actors, actions, tables and record IDs remain.
+For a draft record, the period starts at its authoritative deletion time.
+Expiry makes the draft eligible for removal from trash; a manager must still
+confirm the removal with its current revision. Removal preserves historical
+audit images and their metadata, including IDs, times, actors, actions,
+tables and record IDs. Expiry erases nothing automatically.
 
 ## Keep preservation history
 
@@ -80,26 +117,168 @@ locking the base for every change. Grants follow `accessSubject`; stamps
 and audit identify `actor`, including delegated service accounts. Credential
 scopes and resource binding still cap access.
 
-## Integrate through the services
+## Review and remove expired drafts through HTTP
+
+These routes are mounted below `/api/grids/v2/bases/:id/retention`. They
+require authentication and the Grids v2 preview switch. They call the same
+permission-aware services that SSR and CLI code can call directly.
+
+| Method and suffix | Permission and result |
+| --- | --- |
+| `GET /holds` | Read: list base and table holds, defaulting to active holds. |
+| `POST /holds` | Manage: create a hold with `{ id, scope, reason }`. |
+| `DELETE /holds/:holdId` | Manage: release it with the JSON body `{ reason }`. |
+| `GET /records` | Read: review expired draft records across the base. |
+| `GET /summary` | Read: the base's periods and active holds, with the review's `records` and `held` counts, as its settings show them. |
+| `POST /destroy` | Manage: remove a reviewed selection from trash. |
+
+Manage on the base permits setting and releasing holds; Cloud administrator
+status is not a separate requirement. Readers and writers cannot change holds
+or destroy drafts. A caller without Read gets 404. Credential scopes and
+resource binding still apply. A table hold's scope is
+`{ type: "table", table, tableId }`; a base hold uses `{ type: "base" }`.
+The client chooses the hold UUID. Creation and release preserve the repeatable
+behavior and reasons described above.
+
+Both lists accept `limit` (default 100, maximum 1,000) and the opaque `after`
+cursor returned as `next`. Hold queries also accept `status` (`active`,
+`released` or `all`) and `tableId`; that filter includes base-wide holds.
+An invalid cursor or limit returns 400. Hold pages retain the timestamp
+precision described below.
+
+Record pages sort by `(table name, record ID)` and filter expiry before the
+page limit. Only current table incarnations with an explicit enabled period
+are included. The period starts at deletion; a draft qualifies exactly at its
+expiry instant. Held drafts remain in the list with `held: true`. Each entry
+contains `table`, `tableId`, `recordId`, `revision`, `deletionId`, `deletedAt`,
+`eligibleAt` and `held`, plus `tableLabel` and `title`. The title is the
+draft's title field, cut to 100 characters so that a page of 1,000 stays within
+one query answer. Without one, it is the table's word for one record and the
+record ID, as in the trash. An entry contains no other stored values. Use the
+existing trash reader to inspect the draft. The response also contains the
+base's `generation`, `records` (the expired drafts of the whole review) and
+`held` (how many of those a hold keeps). The first page counts both in the same
+read and stops at 1,001, which means more than 1,000; the cursor carries the
+first page's counts to the pages after it. A cursor keeps the first page's time cutoff; a later page does
+not include drafts that expired after that cutoff. A generation change returns
+409 and requires starting the review again. Holds and policies remain live
+throughout a review, so a page is not a frozen authorization snapshot.
+
+Send `POST /destroy` a JSON body with that `generation` and `items`. Each item
+contains the reviewed `table`, `tableId`, `recordId`, `revision` and
+`deletionId`. The maximum selection is 20 items, matching the existing physical
+purge and backup-cleanup batch budget. Items run sequentially and commit
+independently. HTTP 200 returns an `entries` array containing each selected
+item and its `result`: either `{ ok: true }` or
+`{ ok: false, error: { code, message, status } }`. Inspect every result.
+
+Every removal rechecks Manage, generation, table incarnation, deletion identity
+and revision through the existing record purge service. The production guard
+then checks current holds and the table period under the base lock.
+`PURGE_HELD`, `RETENTION_POLICY_REQUIRED` and `RETENTION_PENDING` refuse an
+item with status 409. `RECORD_CHANGED` requires a fresh review;
+`PURGE_GUARD_UNAVAILABLE` refuses removal with 503. Replaying a completed item
+with the same identities succeeds without another audit entry. The existing
+`grids.v2_record.purge` audit and durable purge intent record the action before
+the SQLite removal. Historical audit images and backups remain preserved.
+
+No new item starts after request cancellation or the existing 30-second storage
+budget. A started item finishes through its bounded purge requests. Unstarted
+items return 503; retry the same selection to continue after any partial result.
+An unexpected item failure is logged and returns a 503 item result; later
+items also return 503 without starting, preserving the per-item HTTP response.
+Invalid selections return 400 before any item runs. Nothing is destroyed just
+because a period elapsed or a review page was read.
+
+There is no request route to review or destroy copies, and retention periods
+for copies have no contract yet. Automatic cleanup of copies without a hold
+keeps its behavior; a hold blocks cleanup of affected copies. Cloud
+administrators can continue to inspect copies through the backup-usage
+endpoint described below.
+
+## Authorization and guard checks
 
 The internal `v2/retention.ts` services own validation and authorization.
 Changes lock platform authority first, then `grids.v2_bases`, then their
-dependent rows. Future purge and content-destruction guards must use the
-same lock order and hold the base lock through their protected mutation.
-Failure to evaluate a guard must refuse destruction.
+dependent rows. Record-removal and schema Hold decisions use the caller's
+transaction and hold the base lock through the protected mutation.
+Failure to evaluate a guard refuses the operation.
 
-The internal record guard is implemented but is not bound at startup yet.
-When bound for integration tests, it checks active base and matching-table
-holds and the current policy in one Postgres statement under the base lock.
+Grids installs `retentionSchemaHoldGuard` through `installSchemaHoldGuard`
+when its runtime starts. Removing a table, field or list column, or converting
+stored values, checks active base and affected table Holds in one Postgres
+statement using the caller's transaction and base lock. A Hold returns
+`PURGE_HELD` (409); a missing or unavailable schema guard returns
+`PURGE_GUARD_UNAVAILABLE` (503). Refusal preserves data, schema and backups.
+Label changes and additions remain available. Table Holds use incarnation
+UUIDs, so a Hold on another table does not block the change.
+
+Changing a reference field's target also uses this guard: a retained numeric
+ID would otherwise identify a different record. The change keeps existing
+IDs and empty values, and replaces the foreign key in the same schema
+transaction. If an ID is absent from the new table, the whole change is
+refused with `SCHEMA_REFERENCE` (409); references are never cleared by
+`clearFailing`. Finalised reference values refuse retargeting too. Non-empty
+references in the source table’s trash block retargeting with `SCHEMA_TRASH_SCHEMA`
+(409) until those records are restored or removed. The preview reports their
+count, missing target IDs and duplicates in a new self-reference. Retargeting
+writes no record audit rows or events; history resolves old IDs against the new target.
+
+The runtime also installs `retentionBaseGuard` through `installPurgeGuard`.
+Permanent deletion of a trashed base takes `retentionBasePurgeGuard`: one
+statement reads whether the base has active Holds and any policy, and any active
+Hold refuses. Only when policies exist does it walk the content inventory of the
+base and its backups, reading the policies of each bounded page of incarnations
+by their UUIDs, since policies outlive their tables. Each listed incarnation with
+a policy must have passed its period since the base's deletion stamp, and a
+disabled period refuses. An incomplete or failing inventory refuses with
+`PURGE_GUARD_UNAVAILABLE` (503) before any purge intent. Backup operations take
+`retentionBackupHoldGuard`.
+Holds cover restore and backup cleanup under the same base lock and transaction
+as Hold changes. An active base or table Hold refuses restoring the whole base.
+Cleanup checks the exact bounded removal selection against held incarnation
+UUIDs, including historical tables. A base Hold or a matching table Hold
+preserves the selection. Unknown attribution preserves it while a table Hold
+exists. Cleanup conservatively preserves the whole selected batch if any
+selected copy is held. Unrelated copies in that batch wait too; cleanup
+does not skip past a held copy to later candidates. An unbound or unavailable
+guard refuses restore with `PURGE_GUARD_UNAVAILABLE` (503) and preserves backups.
+Hold-free cleanup keeps its existing behavior; retention deadlines for backups
+follow separately. Selective erasure of audit images is not supported:
+removing a record keeps its images, and only deleting a base permanently
+removes them, with the whole base. Record retention keeps its separate binding.
+
+Destructive schema changes also check backup capacity under that lock before
+creating a copy. The budget permits three full objects (active base, previous
+backup and new backup). `BASE_BACKUP_CAPACITY` (409) refuses further growth
+while cleanup is deferred; replacing the same failed version's copy consumes
+no additional slot. Existing excess copies remain preserved. Additions and
+label edits remain available. Capacity refusals attempt best-effort cleanup,
+so a later retry can proceed once space is available. The localized capacity
+message directs people to a Cloud administrator to review kept copies and Holds;
+the refusal can also occur without an active Hold.
+Deferred cleanup warnings report listing counts only, without byte inspections.
+The administrator report includes copy count and storage bytes with completeness
+flags; see [operating trash](../operations/grids-trash.md) for lower-bound semantics.
+Cloud administrators can read those values, active Hold count and the object
+budget at `GET /api/grids/admin/v2/bases/:baseId/backup-usage` without base grants.
+The service also enforces administrator authority; base Manage alone is refused.
+The report includes trashed bases, performs no locking and is a live inventory
+rather than a frozen snapshot. Completeness covers its bounded listing and size
+reads; concurrent changes can affect the result. Invalid IDs return 400.
+
+Grids installs `retentionPurgeGuard` through `installRecordPurgeGuard` at
+runtime startup, separately from the schema guard. It checks active base and
+matching-table holds and the current policy in one Postgres statement under
+the base lock.
 It uses the engine's deletion timestamp, with each day equal to 24 hours;
 removal becomes eligible exactly at the end of the period. A pending removal
 checks the policy again on retry, including an extension or disable.
 `PURGE_HELD` (409), `RETENTION_POLICY_REQUIRED` (409) and `RETENTION_PENDING`
 (409) refuse removal. Missing request authority or an unknown deletion time
-returns `PURGE_GUARD_UNAVAILABLE` (503). This record-only guard also refuses
-base and backup operations with 503 while their complete fences and external
-destruction state are unavailable. It never schedules removal or erases audit
-images, and does not establish protection on the remaining engine paths.
+returns `PURGE_GUARD_UNAVAILABLE` (503). The trash screen explains these
+refusals without offering a retry for an unchanged policy or hold. This guard
+never schedules removal or erases audit images.
 
 Domain state, audit and the `v2.retention.changed` live invalidation commit
 in one transaction. The invalidation carries no reasons or policy contents.
@@ -121,5 +300,9 @@ does not recreate protection held outside that file.
 
 If a retry is refused by the current policy or a hold (409), the service
 removes its pending intent under the base lock only after verifying that the
-same revision and deletion UUID still exist in the trash. Hold admission and
-restoration are then available again. Storage failures keep the intent for retry.
+same revision and deletion UUID still exist in the trash. A `grids.v2_record.purge`
+audit event with outcome `denied` records the refusal reason and deletion UUID
+in the same transaction. The original `allowed` event remains evidence of the
+earlier authorization. If the denial audit cannot be saved, intent cancellation
+rolls back. Hold admission and restoration are available again once cancellation
+commits. Storage failures keep the intent for retry.

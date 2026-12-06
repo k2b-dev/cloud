@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { connections, sql } from "@k2b/cloud";
 import { ServiceAccountSchema } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
@@ -9,7 +9,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import v2TrashApi from "../api/v2-trash";
 import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
@@ -20,7 +20,8 @@ import type { BaseCaller } from "./access";
 import { createBase, deleteBase, getTrashedBase, openEngine } from "./bases";
 import { PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getTrashedRecord, listTrashedRecords } from "./records";
-import { installPurgeGuard } from "./trash-contracts";
+import { installRetentionGuards } from "./retention-guard";
+import { installPurgeGuard, installRecordPurgeGuard, installSchemaHoldGuard } from "./trash-contracts";
 import { trashBasesPage, trashBasesScreenPage, trashRecordsPage } from "./trash-views";
 
 const routeTest = testFor("database", "valkey", "rsql");
@@ -55,6 +56,9 @@ describe("Grids v2 trash HTTP", () => {
     if (!testInfra.database || !testInfra.rsql || !testInfra.valkey) return;
     setSystemTime(new Date("2026-12-03T12:00:00Z"));
     database = await useMigratedDatabase("grids_v2_trash_routes");
+    await initializeTestPlatform("grids");
+    // Code-owner effects use the connection identity, independently of the process identity below.
+    expect(connections().appId).toBe("grids");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
     createAppEventTestHarness("grids", gridsCapabilities);
@@ -120,6 +124,24 @@ describe("Grids v2 trash HTTP", () => {
     expect(await refused.json()).toMatchObject({ code: "PURGE_GUARD_UNAVAILABLE" });
     expect((await request("write", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision })).status).toBe(200);
     expect((await request("admin", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision })).status).toBe(404);
+  });
+
+  routeTest("draft totals span pages, include an empty cursor page and follow restoration", async () => {
+    const item = await fixture();
+    const second = must(await createRecord(item.base, "entries", { title: "Second draft" }, caller));
+    must(await deleteRecord(item.base, "entries", String(second.record.id), { revision: 0 }, caller));
+    const first = await request("read", `${item.path}?limit=1`);
+    expect(first.status).toBe(200);
+    const page = await first.json();
+    expect(page).toMatchObject({ total: 2, totalCapped: false, entries: [expect.anything()] });
+    const next = await request("read", `${item.path}?limit=1&after=${encodeURIComponent(page.next)}`);
+    expect(await next.json()).toMatchObject({ total: 2, totalCapped: false });
+    expect((await request("write", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision })).status).toBe(200);
+    const empty = await request(
+      "read",
+      `${item.path}?after=${Buffer.from(JSON.stringify([`record:${item.base}:entries`, 999999])).toString("base64url")}`,
+    );
+    expect(await empty.json()).toMatchObject({ total: 1, totalCapped: false, entries: [], next: null });
   });
 
   routeTest("restore refusals carry the configured rule message separately from stable codes", async () => {
@@ -275,11 +297,17 @@ describe("Grids v2 trash HTTP", () => {
     must(await deleteBase(item.base, caller));
     expect((await request("admin", `${path}?deletionId=${deleted.deletion.deletionId}`, "DELETE")).status).toBe(409);
     const fresh = must(await getTrashedBase(item.base, caller));
-    installPurgeGuard(async () => ok());
-    const purged = await request("admin", `${path}?deletionId=${fresh.deletion.deletionId}`, "DELETE");
-    expect(purged.status).toBe(200);
-    expect((await request("read", path)).status).toBe(404);
-    installPurgeGuard();
+    // the guards the process binds at start: a base without holds or periods goes at once
+    installRetentionGuards();
+    try {
+      const purged = await request("admin", `${path}?deletionId=${fresh.deletion.deletionId}`, "DELETE");
+      expect(purged.status).toBe(200);
+      expect((await request("read", path)).status).toBe(404);
+    } finally {
+      installSchemaHoldGuard();
+      installPurgeGuard();
+      installRecordPurgeGuard();
+    }
   });
 
   routeTest("SSR trash data is one bounded authorized read with a fixed SQL budget", async () => {

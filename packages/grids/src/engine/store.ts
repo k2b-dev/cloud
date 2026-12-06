@@ -6,7 +6,17 @@ export type Statement = { sql: string; params?: (string | number | null)[]; mode
 export type Result = { changes?: number; lastInsertRowid?: number; data?: Record<string, unknown>[] };
 
 /** Stable schema identifiers; `row` is a one-based list position, `bytes` a required maintenance budget. */
-export type GridsErrorDetails = { rule?: string; field?: string; fields?: string[]; row?: number; bytes?: number };
+export type GridsErrorDetails = {
+  rule?: string;
+  field?: string;
+  fields?: string[];
+  row?: number;
+  bytes?: number;
+  record?: string;
+  list?: string;
+  records?: number;
+  tables?: number;
+};
 
 /** A refused write. `code` is stable: a Grids rule ("locked", "number_changed", …) or a constraint class. */
 export class GridsDbError extends Error {
@@ -26,7 +36,10 @@ export interface BaseStore {
   transaction(statements: Statement[]): Promise<Result[]>;
   query(sql: string, params?: Statement["params"]): Promise<Record<string, unknown>[]>;
   exportFile(): Promise<Uint8Array>;
-  /** A consistent copy of the base under a new name (backup before destructive steps). */
+  /**
+   * A consistent copy before destructive steps. The host tracks copies it creates and owns cleanup after any
+   * failed change, including refusal of a returned copy name that exceeds the preflight request reservation.
+   */
   duplicate(target: string): Promise<BaseStore>;
 }
 

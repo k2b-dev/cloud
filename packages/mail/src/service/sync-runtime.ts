@@ -43,12 +43,14 @@ import { resolveMailExecution } from "./execution";
 import { isAllMailFolder, isInboxFolder, isSentFolder, isTrashOrJunkFolder } from "./follow-up-scope";
 import {
   advanceHydrationProbe,
+  directHydrationPrefixQuery,
   HYDRATION_BATCH_SIZE,
   HYDRATION_PROBE_SIZE,
   type HydrationProbe,
   hydrationCandidatesQuery,
   hydrationPosition,
   hydrationProbeTurn,
+  imapHydrationCandidatesQuery,
 } from "./hydration-candidates";
 import {
   beginMailboxHydration,
@@ -3476,27 +3478,10 @@ export const jmapHydrationCandidatesQuery = (
     candidateIds?: string[];
   },
 ) => {
-  const columns = db`mc.id, mc.size_bytes, mc.hydration_attempt, mc.internal_date, mc.hydration_status`;
-  const statuses = [db`'envelope'`, db`'headers'`, db`'body'`, db`'failed'`];
   const pending = params.candidateIds
-    ? db`SELECT ${columns} FROM mail.message_contents mc
+    ? db`SELECT mc.id, mc.size_bytes, mc.hydration_attempt, mc.internal_date, mc.hydration_status FROM mail.message_contents mc
         WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.id = ANY(${toPgUuidArray(params.candidateIds)}::uuid[])`
-    : db`
-        SELECT prefix.* FROM (
-          ${statuses
-            .map(
-              (status) => db`(
-            SELECT ${columns} FROM mail.message_contents mc
-            WHERE mc.mailbox_id = ${params.mailboxId}::uuid
-              AND mc.hydration_status = ${status}
-              AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
-            ORDER BY mc.internal_date DESC, mc.id LIMIT ${HYDRATION_BATCH_SIZE}
-          )`,
-            )
-            .reduce((left, right) => db`${left} UNION ALL ${right}`)}
-        ) prefix
-        ORDER BY prefix.internal_date DESC, prefix.id LIMIT ${HYDRATION_BATCH_SIZE}
-      `;
+    : directHydrationPrefixQuery(db, params.mailboxId);
   return db<{ id: string; email_id: string; size_bytes: string | number }[]>`
     WITH pending AS MATERIALIZED (${pending}), candidates AS (
       SELECT id, size_bytes, hydration_attempt, internal_date FROM pending
@@ -3524,7 +3509,7 @@ export const jmapHydrationCandidatesQuery = (
       WHERE rmr.message_id = mc.id AND rmr.stale_at IS NULL AND rmr.remote_id IS NOT NULL
       ORDER BY rmr.remote_id LIMIT 1
     ) ref
-    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
+    ORDER BY (mc.id = ${params.targetId}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id
     LIMIT ${params.limit}
   `;
 };
@@ -3881,29 +3866,15 @@ export const hydrateMessageBatch = async (
             // A mailbox job's batch led by a fresh body takes only fresh ones, so a body that was
             // already tried is retried only by a batch that starts from it, after every fresh one.
             const takesRetries = "messageId" in ctx.input || message.hydration_attempt > 0;
-            const candidates = await sql<{ id: string; uid: string | number; uid_validity: string | number }[]>`
-        SELECT mc.id, rmr.uid, rmr.uid_validity
-        FROM mail.message_contents mc
-        JOIN mail.remote_message_refs rmr
-          ON rmr.message_id = mc.id
-         AND rmr.folder_id = ${message.folder_id}::uuid
-         AND rmr.stale_at IS NULL
-        JOIN mail.binding_folder_refs bfr
-          ON bfr.folder_id = rmr.folder_id
-         AND bfr.binding_id = ${execution.data.bindingId}::uuid
-         AND bfr.uid_validity = rmr.uid_validity
-        WHERE mc.mailbox_id = ${message.mailbox_id}::uuid
-          AND mc.hydration_status <> 'complete'
-          AND mc.hydration_attempt < 5
-          AND (
-            mc.hydration_status <> 'hydrating'
-            OR mc.hydration_claimed_at < now() - interval '15 minutes'
-          )
-          AND (mc.hydration_attempt = 0 OR ${takesRetries})
-          ${"messageId" in ctx.input ? sql`` : sql`AND mc.id = ANY(${toPgUuidArray(window.filter((row) => row.folder_id === message.folder_id).map((row) => row.id))}::uuid[])`}
-        ORDER BY (mc.id = ${message.id}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
-        LIMIT ${HYDRATION_BATCH_SIZE}
-      `;
+            const candidates = await imapHydrationCandidatesQuery(sql, {
+              mailboxId: message.mailbox_id,
+              folderId: message.folder_id,
+              bindingId: execution.data.bindingId,
+              targetId: message.id,
+              takesRetries,
+              candidateIds:
+                "mailboxId" in ctx.input ? window.filter((row) => row.folder_id === message.folder_id).map((row) => row.id) : undefined,
+            });
             if (candidates.length === 0) return { hydrated: false, settled: 0, stopped: false, missingFromUid: null, targetError: null };
 
             let hydrated = false;

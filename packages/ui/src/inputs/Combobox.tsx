@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import { optionDescription } from "../internal/option-description";
@@ -51,6 +52,8 @@ export function Combobox(props: ComboboxProps): JSX.Element {
   const messages = useUiMessages();
   const selectMessages = useSelectMessages();
   const meta = createFieldMeta(props.id);
+  // Input and focus handlers read the notice without constructing it outside this owner.
+  const status = createMemo(() => props.status);
   const listboxId = `${meta.controlId}-listbox`;
   const [localQuery, setLocalQuery] = createSignal("");
   const query = () => resolveMaybeAccessor(props.query) ?? localQuery();
@@ -72,7 +75,7 @@ export function Combobox(props: ComboboxProps): JSX.Element {
   );
   const popover = createChoicePopover(() => Boolean(props.disabled || props.readOnly));
   // A host notice or an error replaces the results; hidden results are never selectable.
-  const options = () => (props.status || loader.error() ? [] : loader.options());
+  const options = () => (status() || loader.error() ? [] : loader.options());
   const optionsById = createMemo(() => new Map(options().map((option) => [option.value, option])));
   const focusedOption = () => options()[focusedIndex()];
   const searchable = (value: string) => value.trim().length >= (props.minQueryLength ?? 0);
@@ -85,7 +88,7 @@ export function Combobox(props: ComboboxProps): JSX.Element {
   const open = (eager = true) => {
     if (props.disabled || props.readOnly || popover.open() || !searchable(query())) return;
     popover.show();
-    if (eager && !props.status) loader.load(query(), true);
+    if (eager && !status()) loader.load(query(), true);
     focus(-1);
   };
   const reset = () => {
@@ -131,7 +134,7 @@ export function Combobox(props: ComboboxProps): JSX.Element {
       event.preventDefault();
       if (!popover.open()) open();
       else focus(nextEnabledChoiceIndex(options(), focusedIndex(), event.key === "ArrowDown" ? 1 : -1));
-    } else if (event.key === "Enter" && popover.open()) {
+    } else if (event.key === "Enter" && popover.open() && !isComposingKey(event)) {
       // While the results are open, Enter belongs to them: it never submits an enclosing form, even with no option active.
       event.preventDefault();
       const option = options()[focusedIndex()];
@@ -192,7 +195,7 @@ export function Combobox(props: ComboboxProps): JSX.Element {
                 return;
               }
               open(false);
-              if (!props.status) loader.load(value);
+              if (!status()) loader.load(value);
             }}
             onKeyDown={onKeyDown}
           />
@@ -202,8 +205,8 @@ export function Combobox(props: ComboboxProps): JSX.Element {
         </div>
         <div ref={popover.setPopover} popover="manual" class="k2b-choice-popover">
           <div class="k2b-choice-options" role="listbox" id={listboxId}>
-            <Show when={props.status}>{(status) => <div class="k2b-choice-status">{status()}</div>}</Show>
-            <Show when={!props.status && loader.error()}>
+            <Show when={status()}>{(status) => <div class="k2b-choice-status">{status()}</div>}</Show>
+            <Show when={!status() && loader.error()}>
               {(message) => (
                 <div class="k2b-choice-status" data-tone="danger">
                   <span>{message()}</span>
@@ -218,7 +221,7 @@ export function Combobox(props: ComboboxProps): JSX.Element {
             <For
               each={options().map((option) => option.value)}
               fallback={
-                <Show when={!props.status && !loader.error()}>
+                <Show when={!status() && !loader.error()}>
                   <Show
                     when={loader.loading()}
                     fallback={

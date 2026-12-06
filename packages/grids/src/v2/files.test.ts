@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase } from "../engine/base";
 import { MemoryHost } from "../engine/memory-store";
 import type { BaseSchema } from "../engine/model";
@@ -36,6 +36,36 @@ const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: 
 };
 
 describe("Grids v2 files", () => {
+  test("cancelling between stored chunks stops the upload before its header is published", async () => {
+    const base = await open();
+    const controller = new AbortController();
+    const stage = base.stageFileChunk.bind(base);
+    const calls = spyOn(base, "stageFileChunk").mockImplementation(async (actor, input) => {
+      await stage(actor, input);
+      controller.abort();
+    });
+    try {
+      await expect(
+        storeFile(
+          base,
+          {
+            table: "belege",
+            field: "scan",
+            name: "cancelled",
+            type: "application/octet-stream",
+            bytes: bytesOf(FILE_CHUNK + 1),
+            maxBytes: LIMIT,
+            signal: controller.signal,
+          },
+          anna.id,
+        ),
+      ).rejects.toThrow();
+      expect(calls).toHaveBeenCalledTimes(1);
+      expect(await base.store.query("SELECT sha256 FROM grids_files")).toEqual([]);
+    } finally {
+      calls.mockRestore();
+    }
+  });
   test("a file of several blocks comes back byte for byte through its record", async () => {
     const base = await open();
     const bytes = bytesOf(FILE_CHUNK * 2 + 17);

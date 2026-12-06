@@ -29,7 +29,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, name: string | undefined, run: (page: Page) => Promise<void>, thread?: string) => {
+const withPage = async (width: number, name: string | undefined, run: (page: Page) => Promise<void>, thread?: string, keys?: string) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
@@ -41,6 +41,7 @@ const withPage = async (width: number, name: string | undefined, run: (page: Pag
     );
     if (name) await page.evaluate((value) => Object.assign(window, { __k2Name: value }), name);
     if (thread) await page.evaluate((value) => Object.assign(window, { __k2Thread: value }), thread);
+    if (keys) await page.evaluate((value) => Object.assign(window, { __k2SwitchKeys: value }), keys);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await page.evaluate(() => document.fonts.ready);
@@ -168,12 +169,32 @@ for (const [words, cut] of [
             ellipsis: "ellipsis",
             words,
           });
-          // its name has its whole words, and a cut one shows them on hover
+          // its name has its whole words, and a cut one shows that name on hover
           expect(await page.getByRole("button", { name: `${words} Neues in einem anderen Thread`, exact: true }).count()).toBe(1);
           await page.locator(".k2-record-switch > .k2-btn").hover();
-          expect(await page.locator(".k2-record-switch > .k2-btn").getAttribute("title")).toBe(cut ? words : null);
+          expect(await page.locator(".k2-record-switch > .k2-btn").getAttribute("title")).toBe(
+            cut ? `${words} Neues in einem anderen Thread` : null,
+          );
           expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
         },
         words,
       );
     });
+
+// The switcher's words cut, with its shortcut as keycaps (`Kbd`), which hold both keyboards: the hint on hover says its
+// words and its dot as its name does, without the keycaps of either keyboard.
+test("390 px: a cut switcher with keycaps shows its words on hover, without the keycaps", async () => {
+  const words = "Lieferung und Terminabstimmung mit dem Spediteur aus Hamburg";
+  await withPage(
+    390,
+    "Nora Weber, Tobias Brandt, Lena Hoffmann, Jonas Keller und 38 weitere",
+    async (page) => {
+      const switcher = page.locator(".k2-record-switch > .k2-btn");
+      expect(await switcher.locator(".k2-kbd").count()).toBe(1);
+      await switcher.hover();
+      expect(await switcher.getAttribute("title")).toBe(`${words} Neues in einem anderen Thread`);
+    },
+    words,
+    "mod+j",
+  );
+});

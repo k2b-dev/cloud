@@ -113,7 +113,19 @@ export const stop = async () => {
 
 const page = async (address: string) => {
   if (!setup) throw new Error("start() first");
-  const html = await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }]);
+  // a table's view names the table in the phone's head, as the server's page does (`headTitle="page"`)
+  const view = /\/(ersatzteile|termine|ausleihen|aufgaben|deals|buchungen)\/view-/.exec(address)?.[1];
+  const titles: Record<string, string> = {
+    ersatzteile: "Ersatzteile",
+    termine: "Termine",
+    ausleihen: "Ausleihen",
+    aufgaben: "Aufgaben",
+    deals: "Deals",
+    buchungen: "Buchungen",
+  };
+  const html = view
+    ? await setup.shell.page(address, [{ title: titles[view] ?? view }], "page")
+    : await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }]);
   return html
     .replace(/<link\b[^>]*rel="(?:stylesheet|preload)"[^>]*>/g, "")
     .replace(
@@ -140,8 +152,11 @@ const pinPageClock = (at: number) => {
   globalThis.Date = PinnedDate as DateConstructor;
 };
 
-/** Opens a screen of the harness (`/app/grids/v2/<screen>?…`) in a fresh light context of the view's size. */
-export const open = async (view: View, address: string) => {
+/**
+ * Opens a screen of the harness (`/app/grids/v2/<screen>?…`) in a fresh light context of the view's size; `prepare`
+ * routes what the screen reads besides the harness (a base the test serves) before the page loads.
+ */
+export const open = async (view: View, address: string, prepare?: (tab: Page) => Promise<unknown>) => {
   if (!setup) throw new Error("start() first");
   const { browser, harness, icons, plex } = setup;
   const context: BrowserContext = await browser.newContext({
@@ -170,6 +185,7 @@ export const open = async (view: View, address: string) => {
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
+  await prepare?.(tab);
   await tab.goto(`${origin}${address}`);
   await tab.evaluate(() => document.fonts.ready);
   await settled(tab);

@@ -469,7 +469,8 @@ tab bar follow its rail preferences.
 
 `focusMode` pages and links outside the current app route prefix load a
 document. So does a page whose kept shell would differ from a reload: another
-user, session kind, locale, theme preference, page theme, or build, other panel providers,
+user, session kind, locale, theme preference, page theme, or build, a page on the other
+`@k2b/ui` generation (`Layout ui="v2"` or not), other panel providers,
 navigation entries, legal or search links, or profile, a new announcement, or
 other shell state. Every swap fetch passes through the same server route policies as a
 reload.
@@ -505,7 +506,15 @@ and each app's swap tests check it in Chromium and WebKit:
   then. Each fallback is reported with its reason.
 - **History:** Back and Forward swap the arriving page and restore its scroll;
   a new page opens at the top or its hash. Focus moves to the first visible heading,
-  and the title is announced to screen readers.
+  and the title is announced to screen readers. If the person moved the focus
+  while the page loaded to a part the swap keeps (a field of the shell), it
+  stays there. A swap that a focused search
+  field started (Enter) keeps that field instead: the only field of the new
+  page with the same `type`, `name`, `aria-label` and `aria-labelledby` text takes the words typed
+  while the page loaded, the caret and the focus. Unnamed fields, fields whose `aria-labelledby` names a missing element, passwords and
+  fields with `autocomplete="off"` (also from their form) carry nothing, and only `swapPage()` carries a field,
+  never a link. The island hears an `input` event only for words typed while
+  the page loaded, so a search that trims its words does not start again.
 - **Head:** title and description follow the page. Language, theme, user,
   build and app are part of the shell signature, so a change of any of them
   loads the document, and with it the right `lang`, head and accent color.

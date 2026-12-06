@@ -1,5 +1,5 @@
 import { type DropdownAction, type DropdownItem, type DropdownSearch, Kbd } from "@k2b/ui";
-import type { MenuEntry, MenuItem, MenuSection } from "@k2b/ui/v2";
+import { type MenuEntry, type MenuItem, type MenuSection, menuKeys } from "@k2b/ui/v2";
 import { createComponent } from "solid-js";
 import { type ItemTemplateKind, MAX_ITEM_TEMPLATES_PER_KIND, type SpaceItemTemplate, type TemplateWeekday } from "@/contracts";
 import type { useSpaceMessages } from "../../messages";
@@ -187,8 +187,8 @@ export const createMenuModel = (options: {
 };
 
 /**
- * The same menu as v2 `Menu` entries: blank first (its key as hint), then the templates per kind with what they fill in,
- * then "Create template…". k2b-ui gap: a v2 menu has no search; with many templates the sections stay one long list.
+ * The same menu as v2 `Menu` entries: blank first (its key as keycaps, the key the page listens for), then the
+ * templates per kind with what they fill in, then "Create template…". k2b-ui gap: a v2 menu has no search; with many templates the sections stay one long list.
  * With `columns` and templates, the blank entries and "Create template…" stand in a section "New", and every section
  * has its sign, for a menu that lays them side by side (`createMenuColumns`).
  */
@@ -204,16 +204,16 @@ export const createMenuEntries = (options: {
   const { t, kind, choose } = options;
   const kinds: ItemTemplateKind[] = kind === "calendar" ? ["event", "task"] : [kind];
   const templatesOf = (of: ItemTemplateKind) => options.templates.filter((template) => template.kind === of);
-  const blank = (of: ItemType, label: string, key: string): MenuItem => ({
+  const blank = (of: ItemType, label: string, keys: string): MenuItem => ({
     label,
     icon: "plus",
-    meta: options.shortcuts ? key : undefined,
+    keys: options.shortcuts ? menuKeys(keys) : undefined,
     onClick: () => choose({ type: "blank", kind: of }),
   });
   const blanks =
     kind === "calendar"
-      ? [blank("event", t.createMenuBlankEvent, "N"), blank("task", t.createMenuBlankTaskWithDeadline, "⇧ N")]
-      : [blank(kind, kind === "event" ? t.createMenuBlankEvent : t.createMenuBlankTask, "N")];
+      ? [blank("event", t.createMenuBlankEvent, "n"), blank("task", t.createMenuBlankTaskWithDeadline, "shift+n")]
+      : [blank(kind, kind === "event" ? t.createMenuBlankEvent : t.createMenuBlankTask, "n")];
   const sections = kinds.flatMap((of): MenuSection[] =>
     templatesOf(of).length
       ? [

@@ -17,7 +17,8 @@ import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { prepareDraftSendBinding } from "../../test/fixtures/draft-send";
 import { useRegisteredMailTestApp } from "../../test/fixtures/registered-app.test-fixture";
 import { draftEditableContentInputSchema } from "../contracts";
-import { createDraftRevisionUpdate, readDraftDocument as readModel } from "../lib/draft-document";
+import { createDraftRevisionUpdate, DRAFT_BODY, readDraftDocument as readModel } from "../lib/draft-document";
+import { spliceDraftText } from "../lib/draft-document-client";
 import { type MailDraftDocumentMessage, mailDraftDocumentMessageSchema } from "../lib/draft-document-protocol";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess } from "../service/access";
@@ -833,6 +834,64 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
     expect(receipt?.state).toEqual(receipt?.sent_state);
     if (!receipt) throw new Error("Missing second send receipt");
     expect(decode(receipt.state).body).toBe("Editing after undo");
+  });
+
+  test("a stalled device and a peer can apply small external edits to the same draft without SQL", async () => {
+    const meter = await rebindWithoutLiveOutbox(() => meterSql());
+    const busy = new Y.Doc(),
+      peer = new Y.Doc();
+    try {
+      const target = await draft();
+      const base = await read();
+      Y.applyUpdate(busy, base.fresh.state);
+      Y.applyUpdate(peer, base.fresh.state);
+      const first = await connect();
+      await first.ready();
+      const second = await connect();
+      await second.ready();
+      const vector = Y.encodeStateVector(busy);
+      // A scheduler pause after the initial clock read must not consume diff work.
+      // Mock only synchronous device work; server deadlines keep their real clock.
+      const readClock = Date.now.bind(Date);
+      const start = readClock();
+      const clock = spyOn(Date, "now")
+        .mockReturnValueOnce(start)
+        .mockReturnValue(start + 1000);
+      try {
+        expect(() => spliceDraftText(busy.getText(DRAFT_BODY), "Dear original")).not.toThrow();
+      } finally {
+        clock.mockRestore();
+      }
+      spliceDraftText(peer.getText(DRAFT_BODY), "Original\nRegards, Peer");
+      const busyUpdate = Y.encodeStateAsUpdate(busy, vector);
+      const peerUpdate = Y.encodeStateAsUpdate(peer, vector);
+      const delivered = (update: Uint8Array) => (packet: MailDraftDocumentMessage) =>
+        packet.type === "syncPush" && !packet.payload.snapshot && packet.payload.updates.some((u) => u.payload === toBase64(update));
+      const statements = await meter.during(async () => {
+        publish(first, base, busyUpdate);
+        publish(second, base, peerUpdate);
+        await Promise.all([
+          first.wait(delivered(busyUpdate)),
+          second.wait(delivered(busyUpdate)),
+          first.wait(delivered(peerUpdate)),
+          second.wait(delivered(peerUpdate)),
+        ]);
+      });
+      expect(statements).toEqual([]);
+      Y.applyUpdate(busy, peerUpdate);
+      Y.applyUpdate(peer, busyUpdate);
+      expect(readModel(busy).body).toBe("Dear original\nRegards, Peer");
+      expect(readModel(peer)).toEqual(readModel(busy));
+      expect([...first.messages, ...second.messages].filter((packet) => packet.type === "error")).toEqual([]);
+      await flushDraftDocumentSnapshot(target.id);
+      expect(value(await getDraft(context, mailboxId, target.id)).body).toBe(readModel(busy).body);
+    } finally {
+      for (const socket of sockets) socket.close();
+      await stopMailDraftConnections();
+      busy.destroy();
+      peer.destroy();
+      await rebindWithoutLiveOutbox(() => meter.close());
+    }
   });
 
   test("SQL budget: real room edits, delivery to another socket and cursor updates each cost zero", async () => {

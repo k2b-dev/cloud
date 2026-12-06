@@ -213,7 +213,19 @@ suite("shared drafts default upgrade", () => {
       const selects = statements.filter((s) => s.startsWith("SELECT id FROM mail.mailboxes"));
       expect(selects).toHaveLength(101);
       expect(selects.every((s) => s.includes("ORDER BY id LIMIT $2 FOR UPDATE"))).toBe(true);
-      expect(statements).toHaveLength(908);
+      // 100 full transactions * 9 statements + one empty final turn * 8 = 908.
+      // The meter also drains this operation's existing completion log before
+      // closing the window; its one INSERT previously escaped the total.
+      const completionLogs = statements.filter((s) => s.startsWith("INSERT INTO logging.entries"));
+      expect({
+        total: statements.length,
+        migration: statements.length - completionLogs.length,
+        completionLogs: completionLogs.length,
+      }).toEqual({
+        total: 909,
+        migration: 908,
+        completionLogs: 1,
+      });
       expect(statements.filter((s) => s === "BEGIN")).toHaveLength(101);
       expect(statements.filter((s) => /mail\.drafts\b/.test(s))).toEqual([]);
       const [preserved] = await sql`SELECT count(*)::int AS count FROM mail.drafts

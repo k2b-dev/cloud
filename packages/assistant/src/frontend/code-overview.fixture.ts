@@ -1,7 +1,9 @@
 import type { AiOpenQuestion } from "@k2b/cloud/ai";
+import { CODE_OVERVIEW_MAX_PAGES } from "@k2b/cloud/contracts";
 import type { ApprovalPage, PendingApproval } from "@k2b/cloud/contracts/approvals";
 import type { CodeActivityReadModel } from "@k2b/cloud/contracts/code-read-model";
 import type { WaitingAutomation } from "../waiting-automations";
+import type { CodeListDay, CodeListStatsMap, ManagedCodePage } from "./code-list-v4";
 import type { CodeCardRun, CodeOverviewItem, CodeOverviewPage } from "./code-overview";
 
 /**
@@ -15,7 +17,7 @@ export const FIXTURE_TIME_ZONE = "Europe/Berlin";
 const DAY = { from: "2026-11-13T23:00:00.000Z", to: "2026-11-14T23:00:00.000Z" };
 
 /** `chat` and `chat-fehlt`: concept "Automationen als Code" v5, scene `a-apps`; `automation`: scene `a-wartet`. */
-export type AppsState = "normal" | "leer" | "laedt" | "fehler" | "lang" | "chat" | "chat-fehlt" | "schlimm";
+export type AppsState = "normal" | "leer" | "laedt" | "fehler" | "lang" | "chat" | "chat-fehlt" | "schlimm" | "ohne-orte" | "orte-fehlen";
 export type WaitingState = "normal" | "leer" | "laedt" | "fehler" | "lang" | "automation";
 
 const now = Date.parse(FIXTURE_NOW);
@@ -194,15 +196,144 @@ const BRIEFING = (missing: boolean): CodeOverviewItem => {
   };
 };
 
-/** Props for the Code list (`v2/AssistantAppsV2`) in one state; `initial` undefined renders "loading" until the browser read answers. */
-export const myAppsFixture = (state: AppsState): { initial: CodeOverviewPage | null | undefined } => {
+/** The 30 local days up to the fixture day, oldest first, as v4's `bars()` draws them: a rhythm, some failed days. */
+const days = (seed: number, rate: number, failed: number[] = [], stopAfter = 30, weekly = false): CodeListDay[] =>
+  Array.from({ length: 30 }, (_, index) => {
+    const day = new Date(Date.parse("2026-11-14T12:00:00.000Z") - (29 - index) * 86_400_000).toISOString().slice(0, 10);
+    if (index >= stopAfter) return { day, succeeded: 0, failed: 0 };
+    if (weekly) return { day, succeeded: (index + seed) % 7 === 0 ? 1 : 0, failed: 0 };
+    const runs = Math.max(1, Math.round(rate + Math.sin(index * 1.7 + seed) * rate * 0.45));
+    return failed.includes(index) ? { day, succeeded: runs - 1, failed: 1 } : { day, succeeded: runs, failed: 0 };
+  });
+
+/** Runs and failures for listed own Code: a failed last run is the newest failure of seven days, with Core's reason. */
+const statsFor = (items: readonly CodeOverviewItem[]): CodeListStatsMap =>
+  Object.fromEntries(
+    items.map((item, index) => {
+      const last = item.extras?.runs?.[0] ?? item.lastRun;
+      const failed = last && (last.state === "failed" || last.state === "cancelled") ? last : null;
+      return [
+        item.id,
+        {
+          days:
+            item.state === "draft"
+              ? days(0, 0, [], 0)
+              : days(index + 1, 2 + (index % 3), failed ? [18, 29] : [], item.state === "paused" ? 7 : 30),
+          failures: {
+            failed: failed ? 2 : 0,
+            latest: failed
+              ? { runId: uuid(33, index + 1), at: failed.createdAt, reason: item.extras?.failure ?? "Kein Zugriff auf Postfach Vertrieb" }
+              : null,
+          },
+        },
+      ];
+    }),
+  );
+
+/** Code of places the person manages (v4 `places`): two failed at the fixture day, one fine. */
+const PLACES: ManagedCodePage = {
+  items: [
+    {
+      id: "c_werk01",
+      title: "Code von Werkstatt",
+      place: "Grids · Base Werkstatt",
+      mark: { icon: "table", color: "#008f4c" },
+      href: "/app/grids/b_werk01/code",
+      state: "active",
+      pauseReason: null,
+      waitingVersion: 4,
+      pages: [
+        { title: "Bestellungen", href: "/code/c_werk01/orders" },
+        { title: "Archiv", href: "/code/c_werk01/archive" },
+      ],
+      pageCount: 2,
+      lastRunAt: local("10:24"),
+    },
+    {
+      id: "c_kont01",
+      title: "Code von Kontakt",
+      place: "Mail · Postfach Kontakt",
+      mark: { icon: "mail", color: "#0f766e" },
+      href: "/app/mail/mb_kont1/code",
+      state: "active",
+      pauseReason: null,
+      waitingVersion: null,
+      pages: [],
+      pageCount: 0,
+      lastRunAt: local("09:41"),
+    },
+    {
+      id: "c_mess01",
+      title: "Code von Messe Frühjahr",
+      place: "Spaces · Messe Frühjahr",
+      mark: { icon: "layout-kanban", color: "#c2410c" },
+      href: null,
+      state: "active",
+      pauseReason: null,
+      waitingVersion: null,
+      pages: [],
+      pageCount: 0,
+      lastRunAt: "2026-11-13T17:00:00.000Z",
+    },
+  ],
+  nextCursor: null,
+  partial: false,
+  stats: {
+    c_werk01: {
+      days: days(6, 9, [15, 26, 29]),
+      failures: { failed: 3, latest: { runId: uuid(31, 1), at: local("10:24"), reason: "Mail hat das Senden abgelehnt" } },
+    },
+    c_kont01: {
+      days: days(7, 12, [29]),
+      failures: { failed: 1, latest: { runId: uuid(32, 1), at: local("09:41"), reason: "Ordner „Reklamationen“ fehlt" } },
+    },
+    c_mess01: { days: days(8, 2), failures: { failed: 0, latest: null } },
+  },
+};
+
+type AppsFixture = { initial: CodeOverviewPage | null | undefined; managed?: ManagedCodePage | null; stats?: CodeListStatsMap };
+const withPlaces = (page: CodeOverviewPage, managed: ManagedCodePage | null = PLACES): AppsFixture => ({
+  initial: page,
+  managed,
+  stats: statsFor(page.items),
+});
+
+/**
+ * Props for the Code list (`v2/AssistantAppsV2`) in one state; `initial` undefined renders "loading" until the browser
+ * read answers. `ohne-orte`: the person manages no place; `orte-fehlen`: some places did not answer.
+ */
+export const myAppsFixture = (state: AppsState): AppsFixture => {
   if (state === "laedt") return { initial: undefined };
-  if (state === "fehler") return { initial: null };
-  if (state === "leer") return { initial: { items: [], nextCursor: null } };
+  if (state === "fehler") return { initial: null, managed: null };
+  if (state === "leer") return withPlaces({ items: [], nextCursor: null }, { items: [], nextCursor: null, partial: false, stats: {} });
   if (state === "chat" || state === "chat-fehlt")
-    return { initial: { items: [BRIEFING(state === "chat-fehlt"), ...CARDS()], nextCursor: null } };
-  if (state === "schlimm") return { initial: { items: WORST(), nextCursor: "c_worst7" } };
-  return { initial: { items: state === "lang" ? MANY() : CARDS(), nextCursor: null } };
+    return withPlaces({ items: [BRIEFING(state === "chat-fehlt"), ...CARDS()], nextCursor: null });
+  if (state === "schlimm")
+    return withPlaces(
+      { items: WORST(), nextCursor: "c_worst7" },
+      {
+        ...PLACES,
+        items: PLACES.items.map((row, index) =>
+          index
+            ? row
+            : {
+                ...row,
+                waitingVersion: 2147483647,
+                pageCount: 50,
+                pages: Array.from({ length: CODE_OVERVIEW_MAX_PAGES }, (_, i) => ({
+                  title:
+                    i === 0 ? "Benachrichtigungseinstellungen für internationale Bestellungen" : i === 1 ? "配送状況 📦" : `Archiv ${i}`,
+                  href: `/code/c_werk01/page-${i}`,
+                })),
+              },
+        ),
+      },
+    );
+  if (state === "ohne-orte")
+    return withPlaces({ items: CARDS(), nextCursor: null }, { items: [], nextCursor: null, partial: false, stats: {} });
+  if (state === "orte-fehlen")
+    return withPlaces({ items: CARDS(), nextCursor: null }, { ...PLACES, items: PLACES.items.slice(2), partial: true });
+  return withPlaces({ items: state === "lang" ? MANY() : CARDS(), nextCursor: null });
 };
 
 const approval = (who: string, number: number, minutesAgo: number): PendingApproval => ({

@@ -38,6 +38,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="table" height="440" default="Rows" />
 
+## Table with a row that unfolds
+
+<Example recipe="table-expand" height="560" default="Open" />
+
 ## Table people filter
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
@@ -45,6 +49,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 ## Folders as a tree
 
 <Example recipe="tree" height="560" />
+
+## A list the keyboard walks
+
+<Example recipe="list-keys" height="560" default="Chosen" />
 
 ## Conversations in the sidebar
 
@@ -62,9 +70,17 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="record-scroll" height="720" default="Delivery" />
 
+## A calculation whose rows carry their sign
+
+<Example recipe="facts-total-sign" height="440" />
+
 ## Form
 
 <Example recipe="form" height="640" default="Conflict" />
+
+## Form whose main action stands in the head
+
+<Example recipe="form-head-action" height="640" />
 
 ## Form beside a list
 
@@ -73,6 +89,14 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 ## Rows of several fields
 
 <Example recipe="row-box" height="480" default="Positions" />
+
+## A query to write
+
+<Example recipe="code-field" height="520" default="Query" />
+
+## A form in a dialog
+
+<Example recipe="dialog-form" height="560" default="Folder" />
 
 ## Settings with more than text
 

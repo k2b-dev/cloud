@@ -7,8 +7,9 @@ import { MANDATE_POLICY_MAX_IDENTIFIERS } from "../services/mandates/policy";
 import { DescendingCronWeekdayRangeError, normalizeCronSchedule } from "../shared/cron-schedule";
 import { CODE_BOUND_CHAT_ID } from "./bound-chat";
 import type { CodeCheckDiagnostic, CodeCheckRequest, CodePermission, CodeVersionManifest } from "./checker-contract";
-import { resolveLocal } from "./checker-imports";
+import { isCodePlatformImport, resolveLocal } from "./checker-imports";
 import { codeCheckerMessages } from "./checker-messages";
+import { CODE_STDLIB_ROOT, type CodeStdlib, resolveCodeStdlib } from "./checker-stdlib";
 import type { CodeSdkOperation } from "./types";
 
 export type CodeAnalysis = {
@@ -24,7 +25,7 @@ export type CodeAnalysis = {
 };
 const root = "/code/";
 /** Pure compiler analysis: user modules are virtual files. Only TypeScript's bundled standard libraries may be read from disk. */
-export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
+export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): CodeAnalysis {
   const t = codeCheckerMessages.resolve(request.locale ? [request.locale] : []).t;
   const options: ts.CompilerOptions = {
     strict: true,
@@ -41,6 +42,7 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
   const disk = ts.createCompilerHost(options);
   const files = new Map(Object.entries(request.files).map(([name, value]) => [root + name, value]));
   files.set(root + "sdk.d.ts", request.sdk.declarations);
+  for (const [name, source] of Object.entries(stdlib?.declarations ?? {})) files.set(CODE_STDLIB_ROOT + name, source);
   const libDir = posix.dirname(ts.getDefaultLibFilePath(options));
   const allowedLib = (name: string) => name.startsWith(`${libDir}/lib.`) && name.endsWith(".d.ts");
   const readFile = (name: string) => files.get(name) ?? (allowedLib(name) ? disk.readFile(name) : undefined);
@@ -55,8 +57,9 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
     },
     resolveModuleNames: (names, containing) =>
       names.map((name) => {
-        const resolved = name === "@sdk" ? root + "sdk.d.ts" : resolveLocal(name, containing.slice(root.length), request.files);
-        return resolved ? { resolvedFileName: name === "@sdk" ? resolved : root + resolved } : undefined;
+        const platform = name === "@sdk" ? root + "sdk.d.ts" : resolveCodeStdlib(name, containing, stdlib);
+        const local = resolveLocal(name, containing.slice(root.length), request.files);
+        return platform || local ? { resolvedFileName: platform ?? root + local } : undefined;
       }),
   };
   const program = ts.createProgram(
@@ -629,7 +632,7 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
       if (spec) {
         if (
           !ts.isStringLiteral(spec) ||
-          (spec.text !== "@sdk" && !resolveLocal(spec.text, node.getSourceFile().fileName.slice(root.length), request.files))
+          (!isCodePlatformImport(spec.text) && !resolveLocal(spec.text, node.getSourceFile().fileName.slice(root.length), request.files))
         ) {
           report(node, "code_import_forbidden", t.import_forbidden);
         }
@@ -693,7 +696,10 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
     if (ts.isImportTypeNode(node)) {
       const argument = node.argument;
       const specifier = ts.isLiteralTypeNode(argument) && ts.isStringLiteral(argument.literal) ? argument.literal.text : undefined;
-      if (!specifier || (specifier !== "@sdk" && !resolveLocal(specifier, node.getSourceFile().fileName.slice(root.length), request.files)))
+      if (
+        !specifier ||
+        (!isCodePlatformImport(specifier) && !resolveLocal(specifier, node.getSourceFile().fileName.slice(root.length), request.files))
+      )
         report(node, "code_import_forbidden", t.import_forbidden);
     }
     if (ts.isImportEqualsDeclaration(node)) report(node, "code_import_forbidden", t.import_forbidden2);

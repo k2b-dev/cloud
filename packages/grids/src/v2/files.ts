@@ -102,25 +102,38 @@ const tooLarge = (limit: number): ServiceError => ({
 export async function readUpload(
   body: ReadableStream<Uint8Array> | null,
   limit: number,
+  signal?: AbortSignal,
 ): Promise<Result<{ bytes: Uint8Array; sha256: string }>> {
+  signal?.throwIfAborted();
   const hash = createHash("sha256");
   const parts: Uint8Array[] = [];
   let size = 0;
   if (body) {
     const reader = body.getReader();
-    for (;;) {
-      // a body the sender broke off ends the upload as such, never as a server error
-      const next = await reader.read().catch(() => undefined);
-      if (!next) return fail({ code: "UPLOAD_ABORTED", message: "The upload was broken off.", status: 400 });
-      const { done, value } = next;
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) {
-        await reader.cancel();
-        return fail(tooLarge(limit));
+    const cancel = () => {
+      void reader.cancel().catch(() => undefined);
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      signal?.throwIfAborted();
+      for (;;) {
+        // a body the sender broke off ends the upload as such, never as a server error
+        const next = await reader.read().catch(() => undefined);
+        signal?.throwIfAborted();
+        if (!next) return fail({ code: "UPLOAD_ABORTED", message: "The upload was broken off.", status: 400 });
+        const { done, value } = next;
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) {
+          await reader.cancel();
+          return fail(tooLarge(limit));
+        }
+        hash.update(value);
+        parts.push(value);
       }
-      hash.update(value);
-      parts.push(value);
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+      reader.releaseLock();
     }
   }
   const bytes = new Uint8Array(size);
@@ -149,12 +162,24 @@ export async function uploadFile(
   const maxBytes = await maxFileBytes();
   const read = await readUpload(input.body, maxBytes);
   if (!read.ok) return read;
+  return storeUploadedFile(baseId, opened.data, { ...input, ...read.data, maxBytes }, caller, claims);
+}
+
+/** Already authorized and fully received: store the bytes, then grant the normal record-write claim. */
+export async function storeUploadedFile(
+  baseId: string,
+  base: GridsBase,
+  input: Parameters<typeof storeFile>[1],
+  caller: BaseCaller,
+  claims?: UploadClaims,
+): Promise<Result<V2File>> {
   const actor = actorIdOf(caller.actor);
-  const stored = await storeFile(opened.data, { ...input, ...read.data, maxBytes }, actor);
+  const stored = await storeFile(base, input, actor);
   if (!stored.ok) return stored;
+  input.signal?.throwIfAborted();
   // the claim that lets this person set this file in this table's field
   const granted = await (claims ?? valkeyClaims)
-    .grant(claimKey({ baseId, actor, table: input.table, field: input.field, sha256: read.data.sha256 }), CLAIM_SECONDS)
+    .grant(claimKey({ baseId, actor, table: input.table, field: input.field, sha256: stored.data.ref.split(":")[1]! }), CLAIM_SECONDS)
     .then(() => true)
     .catch(() => false);
   return granted ? stored : fail(err.unavailable("The file was stored but cannot be set right now. Try again."));
@@ -177,15 +202,18 @@ export async function storeFile(
     sha256?: string;
     /** The installation's limit, which the engine holds every block to. */
     maxBytes: number;
+    signal?: AbortSignal;
   },
   actor: string,
 ): Promise<Result<V2File>> {
+  input.signal?.throwIfAborted();
   if (!fileFieldOf(tableOf(base, input.table), input.field)) return fail(err.notFound("File field"));
   const name = cleanFileName(input.name);
   if (!name) return fail(nameless);
   const sha256 = input.sha256 ?? createHash("sha256").update(input.bytes).digest("hex");
   const type = TYPE.test(input.type) ? input.type.toLowerCase() : "application/octet-stream";
   const stored = async () => {
+    input.signal?.throwIfAborted();
     const header = await base.readFile(sha256);
     return header ? { ref: `file:${sha256}:${name}`, name, type: header.type, size: header.size } : undefined;
   };
@@ -203,11 +231,13 @@ export async function storeFile(
     // engine then refuses the publish (`file_changed`), and the upload starts again, a bounded number of times
     for (let attempt = 0; attempt < UPLOAD_ATTEMPTS; attempt++) {
       try {
-        for (let n = 0; n < chunks; n++)
+        for (let n = 0; n < chunks; n++) {
+          input.signal?.throwIfAborted();
           await base.stageFileChunk(
             { id: actor },
             { sha256, n, bytes: input.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK), maxBytes: input.maxBytes },
           );
+        }
       } catch (error) {
         if (!(error instanceof GridsDbError)) throw error;
         // another upload published the same bytes while these blocks were staged: the file is there, claimed for this one
@@ -221,17 +251,19 @@ export async function storeFile(
         return fail(conflict);
       }
       // the marker of the blocks this upload checks: read before they are read back, so a publish of other blocks fails
+      input.signal?.throwIfAborted();
       const marker = await base.readFileUpload(sha256);
       if (!marker) continue;
       // the blocks under the hash are its bytes: a block someone staged before under the same hash and number stays (a
       // stage of the same block does nothing), so the base's blocks are read back and hashed before the file is published
-      const staged = await stagedMatch(base, sha256, chunks);
+      const staged = await stagedMatch(base, sha256, chunks, input.signal);
       if (staged === "missing") continue;
       if (staged === "wrong") {
         await discard(base, actor, sha256, chunks);
         return fail(conflict);
       }
       try {
+        input.signal?.throwIfAborted();
         await base.publishFile({ id: actor }, { sha256, type, size: input.bytes.byteLength, chunks, uploadId: marker.uploadId });
       } catch (error) {
         if (!(error instanceof GridsDbError)) throw error;
@@ -253,9 +285,10 @@ export async function storeFile(
 }
 
 /** Whether the blocks staged under a hash are the bytes of that hash, read back one block per request. */
-async function stagedMatch(base: GridsBase, sha256: string, chunks: number): Promise<"match" | "missing" | "wrong"> {
+async function stagedMatch(base: GridsBase, sha256: string, chunks: number, signal?: AbortSignal): Promise<"match" | "missing" | "wrong"> {
   const hash = createHash("sha256");
   for (let n = 0; n < chunks; n++) {
+    signal?.throwIfAborted();
     const block = await base.readStagedFileChunk(sha256, n);
     // a cleanup took blocks away meanwhile: the upload stages them again
     if (!block) return "missing";

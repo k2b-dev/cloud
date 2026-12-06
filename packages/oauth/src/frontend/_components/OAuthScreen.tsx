@@ -1,5 +1,6 @@
 import { formatDate, groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -474,7 +475,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
                   {t().edit}
                 </Button>
               </Show>
-              <Button variant="ghost" icon="x" label={t().close} href={list()} />
+              <Button variant="ghost" icon="x" closes label={t().close} href={list()} />
             </>
           }
         />
@@ -851,7 +852,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
                   placeholder={t().searchClients}
                   value={props.search}
                   onKeyDown={(event) => {
-                    if (event.isComposing) return;
+                    if (isComposingKey(event)) return;
                     const input = event.currentTarget as HTMLInputElement;
                     if (event.key === "Enter") location.assign(href({ search: input.value.trim(), client: null }));
                     if (event.key === "Escape" && input.value) location.assign(href({ search: "", client: null }));

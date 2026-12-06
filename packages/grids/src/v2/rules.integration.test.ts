@@ -5,7 +5,7 @@ import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { clearIdentityKeyCachesForTest, createIdentityPublicRoutes } from "@k2b/cloud/services/identity";
 import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
-import type { Result } from "@k2b/stdlib";
+import { ok, type Result } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { generateSpecs } from "hono-openapi";
 import { z } from "zod";
@@ -23,7 +23,8 @@ import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { createRecord, getRecord, updateRecord } from "./records";
 import { fieldsOfTable } from "./schema-map";
-import { changeRules, previewRules, tableRules } from "./tables";
+import { changeRules, previewRules, tableConfig, tableRules } from "./tables";
+import { installSchemaHoldGuard } from "./trash-contracts";
 
 const rulesTest = testFor("database", "nats", "valkey", "rsql");
 const must = <T>(result: Result<T>): T => {
@@ -127,6 +128,77 @@ describe("Grids v2 table rules", () => {
     }
     return made.id;
   };
+  const bookingFields = async (id: string) => {
+    const engine = must(await openEngine(id));
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      {
+        ...engine.schema,
+        tables: [
+          { name: "resources", label: "Resources", fields: [], rules: {} },
+          {
+            ...entries,
+            fields: [
+              ...entries.fields,
+              { name: "resource", type: "reference", table: "resources" },
+              { name: "start", type: "date", time: true },
+              { name: "end", type: "date", time: true },
+            ],
+          },
+        ],
+      },
+      { expectVersion: 2, backupName: "booking_fields" },
+    );
+    return Number(must(await createRecord(id, "resources", {}, manager)).record.id);
+  };
+  const noOverlap: TableRules = {
+    noOverlap: [
+      {
+        name: "resource_time",
+        reference: "resource",
+        start: "start",
+        end: "end",
+        when: { op: "empty", ref: "title" },
+        message: "Choose a free interval with the end after its start.",
+      },
+    ],
+  };
+
+  rulesTest("combined rules retain their count, overlap message and existing record write budget", async () => {
+    const id = await base(),
+      resource = await bookingFields(id);
+    const values = { resource, amount: 1, start: "2026-12-01T10:00:00Z", end: "2026-12-01T12:00:00Z" };
+    const first = must(await createRecord(id, "entries", values, writer)).record;
+    const meter = await meterSql();
+    try {
+      const before = await meter.during(async () => {
+        must(await createRecord(id, "entries", { ...values, start: "2026-12-01T13:00:00Z", end: "2026-12-01T14:00:00Z" }, writer));
+      });
+      expect(before).toHaveLength(1);
+      const combined: TableRules = {
+        ...positive,
+        ...noOverlap,
+        unique: [{ name: "title_amount", fields: ["title", "amount"], message: "Distinct title and amount." }],
+      };
+      must(await changeRules(id, "entries", { version: 3, rules: combined }, manager));
+      expect(must(await tableConfig(id, "entries", manager)).rules).toBe(3);
+      const after = await meter.during(async () => {
+        must(await createRecord(id, "entries", { ...values, start: "2026-12-01T14:00:00Z", end: "2026-12-01T15:00:00Z" }, writer));
+      });
+      expect(after).toEqual(before);
+      const refused = await createRecord(id, "entries", values, writer);
+      expect(refused.ok ? refused : refused.error).toMatchObject({
+        code: "OVERLAP",
+        status: 400,
+        message: noOverlap.noOverlap![0]!.message,
+        details: { rule: "resource_time", fields: ["resource", "start", "end"] },
+      });
+      expect(must(await getRecord(id, "entries", String(first.id), reader)).record).toEqual(first);
+    } finally {
+      await meter.close();
+    }
+  });
 
   rulesTest("Read reveals rules, only Manage can preview or save, and missing targets stay hidden", async () => {
     const id = await base();
@@ -191,6 +263,53 @@ describe("Grids v2 table rules", () => {
       message: expect.stringMatching(/\S/),
       details: { rule: "positive", fields: ["amount"] },
     });
+  });
+
+  rulesTest("compound and conditional uniqueness return named refusals with the unchanged record write budget", async () => {
+    const id = await base();
+    const rules: TableRules = {
+      unique: [
+        {
+          name: "positive_title",
+          fields: ["title"],
+          when: { op: "gt", args: [{ ref: "amount" }, { const: "0" }] },
+          message: "Only one positive entry per title.",
+        },
+      ],
+    };
+    const meter = await meterSql();
+    try {
+      const before = await meter.during(async () => {
+        must(await createRecord(id, "entries", { amount: 1, title: "First" }, writer));
+      });
+      must(await changeRules(id, "entries", { version: 2, rules }, manager));
+      const after = await meter.during(async () => {
+        must(await createRecord(id, "entries", { amount: 1, title: "Second" }, writer));
+      });
+      expect(before).toHaveLength(1);
+      expect(after).toEqual(before);
+      expect(after).toHaveLength(1);
+      const result = await createRecord(id, "entries", { amount: 2, title: "First" }, writer);
+      expect(result.ok ? result : result.error).toMatchObject({
+        code: "UNIQUE",
+        status: 400,
+        message: "Only one positive entry per title.",
+        details: { rule: "positive_title", fields: ["title"] },
+      });
+      must(await createRecord(id, "entries", { amount: 0, title: "First" }, writer));
+      expect(
+        must(
+          await previewRules(
+            id,
+            "entries",
+            { version: 3, rules: { unique: [{ name: "title_amount", fields: ["title", "amount"], message: "Keep distinct pairs." }] } },
+            manager,
+          ),
+        ).duplicates,
+      ).toEqual([]);
+    } finally {
+      await meter.close();
+    }
   });
 
   rulesTest("preview reports failing IDs and a rejected save leaves schema, records and history unchanged", async () => {
@@ -341,6 +460,8 @@ describe("Grids v2 table rules", () => {
         async ({ userId, readHeaders, writeHeaders }) => {
           clearProcessApplicationId();
           bindProcessApplicationId("grids");
+          // The field-reduction request below has an effective retention guard.
+          installSchemaHoldGuard(async () => ok());
           try {
             must(await grantBaseAccess({ baseId: id, principal: { type: "user", userId }, permission: "admin", caller: manager }));
             const call = (method: string, suffix: string, body?: unknown, headers = readHeaders) =>
@@ -405,9 +526,80 @@ describe("Grids v2 table rules", () => {
             await engine.store.transaction([
               { sql: "UPDATE grids_meta SET value = ? WHERE key = 'schema'", params: [JSON.stringify(stored)] },
             ]);
+            installSchemaHoldGuard();
+            const unguarded = await fieldsRequest(fields.slice(0, -1), 3);
+            expect(unguarded.status).toBe(503);
+            expect(await unguarded.json()).toMatchObject({ code: "PURGE_GUARD_UNAVAILABLE" });
+            installSchemaHoldGuard(async () => ok());
             const shrunk = await fieldsRequest(fields.slice(0, -1), 3);
             expect(shrunk.status).toBe(200);
             expect(z.object({ fields: z.array(z.unknown()) }).parse(await shrunk.json()).fields).toHaveLength(STORED_TABLE_FIELDS_MAX - 1);
+            const uniqueBase = await base();
+            must(await grantBaseAccess({ baseId: uniqueBase, principal: { type: "user", userId }, permission: "admin", caller: manager }));
+            const uniqueCall = (method: string, suffix: string, body: unknown) =>
+              router.request(`/api/grids/v2/bases/${uniqueBase}/tables/entries/${suffix}`, {
+                method,
+                headers: {
+                  ...(suffix === "rules/preview" ? readHeaders : writeHeaders),
+                  "content-type": "application/json",
+                  "x-forwarded-for": uniqueCallerAddress(),
+                },
+                body: JSON.stringify(body),
+              });
+            const uniqueRules: TableRules = {
+              unique: [
+                {
+                  name: "title_amount",
+                  fields: ["title", "amount"],
+                  when: { op: "not", arg: { op: "empty", ref: "title" } },
+                  message: "This title and amount already exist.",
+                },
+              ],
+            };
+            expect((await uniqueCall("PUT", "rules", { version: 2, rules: uniqueRules })).status).toBe(200);
+            expect((await uniqueCall("POST", "records", { values: { title: "Invoice", amount: 12 } })).status).toBe(200);
+            const duplicate = await uniqueCall("POST", "records", { values: { title: "Invoice", amount: 12 } });
+            expect(duplicate.status).toBe(400);
+            expect(await duplicate.json()).toMatchObject({
+              code: "UNIQUE",
+              message: "This title and amount already exist.",
+              details: { rule: "title_amount", fields: ["title", "amount"] },
+            });
+            const duplicatePreview = await uniqueCall("POST", "rules/preview", { version: 3, rules: uniqueRules });
+            expect(duplicatePreview.status).toBe(200);
+            expect(await duplicatePreview.json()).toMatchObject({ duplicates: [] });
+            expect((await uniqueCall("POST", "records", { values: { title: "Other invoice", amount: 12 } })).status).toBe(200);
+            const refusedUnique = await uniqueCall("PUT", "rules", {
+              version: 3,
+              rules: { unique: [{ name: "amount", fields: ["amount"], message: "Distinct amounts." }] },
+            });
+            expect(refusedUnique.status).toBe(409);
+            expect(await refusedUnique.json()).toMatchObject({ code: "SCHEMA_UNIQUE" });
+            const bookingBase = await base(),
+              resource = await bookingFields(bookingBase);
+            must(await grantBaseAccess({ baseId: bookingBase, principal: { type: "user", userId }, permission: "admin", caller: manager }));
+            const bookingCall = (method: string, suffix: string, body: unknown) =>
+              router.request(`/api/grids/v2/bases/${bookingBase}/tables/entries/${suffix}`, {
+                method,
+                headers: {
+                  ...(suffix === "rules/preview" ? readHeaders : writeHeaders),
+                  "content-type": "application/json",
+                  "x-forwarded-for": uniqueCallerAddress(),
+                },
+                body: JSON.stringify(body),
+              });
+            expect((await bookingCall("PUT", "rules", { version: 3, rules: noOverlap })).status).toBe(200);
+            const values = { resource, start: "2026-12-01T10:00:00Z", end: "2026-12-01T12:00:00Z" };
+            expect((await bookingCall("POST", "records", { values })).status).toBe(200);
+            const overlap = await bookingCall("POST", "records", { values });
+            expect(overlap.status).toBe(400);
+            expect(await overlap.json()).toMatchObject({
+              code: "OVERLAP",
+              message: noOverlap.noOverlap![0]!.message,
+              details: { rule: "resource_time", fields: ["resource", "start", "end"] },
+            });
+            expect((await bookingCall("POST", "records", { values: { ...values, title: "Cancelled" } })).status).toBe(200);
+            expect((await bookingCall("POST", "rules/preview", { version: 4, rules: noOverlap })).status).toBe(200);
             await writeKey("grids.v2_preview", false);
             await invalidateSettingsCache(["grids.v2_preview"]);
             try {
@@ -419,6 +611,7 @@ describe("Grids v2 table rules", () => {
               await invalidateSettingsCache(["grids.v2_preview"]);
             }
           } finally {
+            installSchemaHoldGuard();
             clearProcessApplicationId();
             bindProcessApplicationId("core");
           }

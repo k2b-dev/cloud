@@ -55,8 +55,9 @@ build output at the project root, and hidden folders. Nested TypeScript
 source directories such as `lib/test/` remain source. The checker accepts
 `.ts` and `.tsx` source files.
 
-`sdk pull` refreshes the generated SDK and TypeScript configuration. Import
-only `@sdk` from Code. The binding check uses current server SDK metadata,
+`sdk pull` refreshes the generated SDK and TypeScript configuration. Code may
+import `@sdk`, its own source files, and the platform's
+[stdlib entries](/en/docs/platform/code-sdk#standard-library). The binding check uses current server SDK metadata,
 even when local generated files are stale.
 
 ## Read the operation list

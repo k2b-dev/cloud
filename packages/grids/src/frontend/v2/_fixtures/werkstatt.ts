@@ -97,6 +97,8 @@ const customerFields: Field[] = [
   { id: "strasse", name: "Straße", type: "text", maxLength: 200 },
   { id: "plz", name: "PLZ", type: "text", maxLength: 20 },
   { id: "ort", name: "Ort", type: "text", maxLength: 100 },
+  // a choice whose options carry no colour yet: the field editor gives them one
+  { id: "zahlungsart", name: "Zahlungsart", type: "select", options: ["Überweisung", "Karte", "Bar"] },
 ];
 
 /** The settings of the two tables the mockups configure, by table id. */
@@ -117,6 +119,17 @@ export const TABLE_CONFIGS: Record<string, TableConfig> = {
       { version: 6, by: PEOPLE.anna, words: ["Neues Feld ", "E-Rechnung", ""], at: "19.11." },
       { version: 5, by: PEOPLE.ben, words: ["Neue Regel ", "Leistung vor Rechnung", ""], at: "12.11." },
     ],
+    // the rows "Positionen › Netto" multiplies in its example
+    examples: {
+      "positionen/netto": {
+        expression: "Menge × Einzelpreis",
+        factors: ["menge", "einzelpreis"],
+        pairs: [
+          ["2.500", "84.0336"],
+          ["3.000", "0.3333"],
+        ],
+      },
+    },
   },
   kunden: {
     id: "kunden",
@@ -132,6 +145,50 @@ export const TABLE_CONFIGS: Record<string, TableConfig> = {
       { version: 4, by: PEOPLE.anna, words: ["Neues Feld ", "Telefon", ""], at: "12.11." },
       { version: 3, by: PEOPLE.ben, words: ["Neue Regel ", "E-Mail nur einmal", ""], at: "03.11." },
     ],
+    examples: {},
+  },
+  // a product whose factor is itself computed money: "Netto = Menge × Rabattpreis"
+  angebote: {
+    id: "angebote",
+    name: "Angebote",
+    recordName: "Angebot",
+    schemaVersion: 2,
+    changed: { at: "01.12.", by: PEOPLE.anna.name },
+    records: 12,
+    size: 96_000,
+    rules: 0,
+    fields: [
+      {
+        id: "posten",
+        name: "Posten",
+        type: "list",
+        maxItems: 50,
+        columns: [
+          { id: "menge", name: "Menge", type: "decimal", scale: 3 },
+          { id: "listenpreis", name: "Listenpreis", type: "money", currency: "EUR", scale: 2 },
+          {
+            id: "rabattpreis",
+            name: "Rabattpreis",
+            type: "formula",
+            expression: "Listenpreis × 0,9",
+            result: { type: "money", currency: "EUR", scale: 2 },
+            rounding: "half-up",
+          },
+          {
+            id: "netto",
+            name: "Netto",
+            type: "formula",
+            expression: "Menge × Rabattpreis",
+            result: { type: "money", currency: "EUR", scale: 2 },
+            rounding: "half-up",
+          },
+        ],
+      },
+    ],
+    versions: [],
+    examples: {
+      "posten/netto": { expression: "Menge × Rabattpreis", factors: ["menge", "rabattpreis"], pairs: [["2.000", "9.45"]] },
+    },
   },
 };
 
@@ -165,12 +222,4 @@ export const dryRunFixture = (tableId: string, before: Field, after: Field): Dry
     return { kind: "convert", convertible: 338, empty: 3, failing: 1, samples, failingWord: "zehn" };
   }
   return { kind: "convert", convertible: TABLE_CONFIGS[tableId]?.records ?? 0, empty: 0, failing: 0, samples: [], failingWord: "" };
-};
-
-/** Rows of a list the example of a formula column multiplies, by list field and column ("Positionen › Netto"). */
-export const FORMULA_EXAMPLES: Record<string, [string, string][]> = {
-  "positionen/netto": [
-    ["2.500", "84.0336"],
-    ["3.000", "0.3333"],
-  ],
 };

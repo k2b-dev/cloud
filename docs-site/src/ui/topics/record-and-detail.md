@@ -24,6 +24,10 @@ A record with a tall head, its facts and its problem: with `Pane headScrolls` th
 
 <Example recipe="record-scroll" height="640" default="Delivery" />
 
+### Page through a list
+
+A record opened from a list can page through it with `RecordHead pager`: "‹ 3 von 17 ›" stands before the deeds, "3 von 17" leads back to the list, and the two steps open the record before and after. The app gives the place (`index`, counted from 1), the `total` and the addresses (`list`, `prev`, `next`), each with an `onNavigate` where it opens records in place. On the first and the last record the missing step stays, disabled, and the place of "3" is as wide as the largest place, so nothing in the head moves from record to record. ← and → page as well: never in a field, a dialog, a menu, a listbox, on a tab or a `SegmentedControl`, or in another part that moves with arrows itself (a choice, a slider, a grid), never with a modifier, never on a held key and never while an input method composes, one press for one record. They page the nearest paged record around the focus (a record inside another, such as a position in a delivery, pages itself); with the focus on the page itself only a page's one pager takes them, so of two paged records side by side only the one a person works in moves. The line of a head that scrolled away carries the pager too. On the phone only the two symbols stand: in the head, or, where the head scrolls away, at the end of the way back before the deeds, which keeps room for them. Choose the state "Paged".
+
 ## Section or group?
 
 ### Section
@@ -69,9 +73,11 @@ Two to four key statements side by side, with the area's colour; one under the o
 
 `href` and `onNavigate` on `Figures` or a side figure link the number itself with a quiet “›”. A side figure with `status` keeps its state look and stays plain; `href` takes precedence over its separate `link`. Leave out `href` for a target already visible on this page, and link each target only once.
 
-The head of a page whose question is a number: how many server errors in the last 24 hours, how many accounts. One figure in the figure step (600 30px/34px) with its label and a quiet line under it, optionally its short history as bars beside it with what they count between their first and last time (`trend`: `label` "Serverfehler je Stunde", `from`, `to`; on the phone only the times), and up to three figures at the end with a line between them. A figure with a `status` takes the state's colour after its dot, and `link` adds a quiet way to what it counts ("prüfen ›"). The figures stand 24 px on each side of the line between them, their label 12/20 above their value 18/24, as the approved statements draw them. A figure marked `wide` leaves in a pane narrower than 1180 px, where the figures move to 16 px and the lines stay between the figures shown. In a pane narrower than 600 px (the phone, or a narrow column beside a sidebar) the others stand under the main figure in equal columns, and a unit that does not fit beside its value goes under it.
+The head of a page whose question is a number: how many server errors in the last 24 hours, how many accounts. One figure in the figure step (600 30px/34px) with its label and a quiet line under it, optionally its short history as bars beside it with what they count between their first and last time (`trend`: `label` "Serverfehler je Stunde", `from`, `to`; on the phone only the times), and up to three figures at the end with a line between them. A figure with a `status` takes the state's colour after its dot, and `link` adds a quiet way to what it counts ("prüfen ›"). The figures stand 24 px on each side of the line between them, their label 12/20 above their value 18/24, as the approved statements draw them. A figure marked `wide` leaves in a pane narrower than 1180 px, where the figures move to 16 px and the lines stay between the figures shown. In a pane narrower than 600 px (the phone, or a narrow column beside a sidebar) the others stand under the main figure in equal columns, and a unit that does not fit beside its value goes under it. A value too long for its column breaks between its words there, and a state's dot stays before its first word.
 
 `Figures.List` is the same figures on their own, for a statement that a screen ported from its mockup draws itself in a `Canvas` (its own main figure and words): place it at the end of the statement's row.
+
+While the figures are on their way, set `loading`, as on `Cells.Cell` and `Facts`: a quiet bar lies on each value and on the quiet line, and the labels stay. Setting or clearing `loading` moves nothing: what is there keeps its room unseen under the bars (values, units, a state's dot, the quiet link and the short history), and a number's target is out of reach meanwhile. A value not there yet (`""`) is a short bar of its line, and so is a quiet line not there yet (`meta=""`), which keeps its one line also after loading. Values that come or change are text like any other: a longer one may take more room. Assistive technology finds "Wird geladen…" at each value; a refresh that starts once the figures are shown, such as after a filter changed, is said once in the page's polite region ("Konten: Wird geladen…"), while figures that come loading with the page are not said. In forced colours the bars keep their shape in the system's grey. `Figures.List` takes the same `loading`.
 
 Use it only where the figure answers the question the page is for, once per screen, at its top. It is never decoration: a page without such a question starts with its `Section`s, and the key statements of a record are `Cells`.
 
@@ -79,7 +85,7 @@ Use it only where the figure answers the question the page is for, once per scre
 
 ### Section
 
-A titled part with a count, at most two text buttons, a summary and one link to all of it at the end.
+A titled part with a count, at most two text buttons, a summary and one link to all of it at the end. On the phone one button alone keeps its words beside the title. Where both do not fit, the button takes a line of its own under the title, which keeps its words, and words longer than that line end in "…". Two buttons keep only their leading symbol, and their words stay their names.
 
 <Props of="Section" />
 
@@ -99,13 +105,15 @@ One statement that stands out in a column, in a tone; free height and one line b
 
 Labels with their values; `copy` for what people paste elsewhere, `mono` for keys and IDs, `inline` for one line. The sections of one record give their `Facts` `fixedLabels`, so all values stand on one edge; `quote` shows a person's own words, such as a customer's wish.
 
-`total` closes a calculation, such as net, VAT and gross: the sum stands strong under a line, and the amounts end on one edge.
+`total` closes a calculation, such as net, VAT and gross: the sum stands strong under a line, and the amounts end on one edge. A row whose amount goes into the sum with a sign takes `sign: "+"` or `sign: "−"` (the minus sign, U+2212) and an amount without one: the sign stands quiet at the start of the amounts, under the signs of the other rows, and assistive technology reads "plus" or "minus". Rows without a sign keep their place.
+
+<Example recipe="facts-total-sign" height="440" />
 
 <Props of="Facts Fact" />
 
 ### Steps
 
-The way of a thing in a few steps: done, the one running now, and those still to come. A late or overdue step uses `state: "late"` with a required `reason`, such as “14 days overdue”. It shows an amber warning instead of a completion tick. The reason is visible text, also read by assistive technology. Only `now` marks the current step.
+The way of a thing in a few steps: done, the one running now, and those still to come. A late or overdue step uses `state: "late"` with a required `reason`, such as “14 days overdue”. It shows an amber warning instead of a completion tick. The reason is visible text, also read by assistive technology. Only `now` marks the current step. A step done in part, such as a part payment, takes `state: "partial"`: the done grey, half filled; say how much in `meta`. A way that stopped and goes no further, such as a cancelled or refused delivery, ends with `state: "ended"` and a required `reason` in words that says how and by whom, such as “Storniert von der Kundin am 2. Sep.”; leave out the steps it never reaches. With `href`, a step's `meta` is a link, such as the number of the settlement it made. A way that continues in another document is a `Steps` of its own with its own `label` below it, not a group inside one way. The steps of a run (a workflow) take `vertical`: they go down at every width with their time under their words, a `failed` step red with a cross and the ones `skipped` after it quiet. Each step's mark says its state to assistive technology (“Erledigt”, “Teilweise erledigt”, “Beendet”, “Fehlgeschlagen”), and in forced colours the half fill, the square and the running dot keep their shapes in the system's text colour. The state “Ways” of the deliveries example above shows them.
 
 <Props of="Steps Step" />
 

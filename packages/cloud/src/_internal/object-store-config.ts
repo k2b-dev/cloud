@@ -5,6 +5,7 @@ import { DEFAULT_STORAGE_BUCKET_ID, type StorageBucketCheckStep, type StorageBuc
 import { sql } from "../runtime/clients";
 import { decryptValue, getAppSecret } from "../services/settings/crypto";
 import { readStates } from "../services/settings/store";
+import { listStoragePackages } from "../services/storage-buckets/list";
 import { bucketTableUnavailable, type StorageBucketRow } from "../services/storage-buckets/rows";
 
 export const objectStoreSettingKeys = [
@@ -52,10 +53,33 @@ export class ObjectStoreConnectionError extends Error {
   constructor(
     message: string,
     public readonly step: StorageBucketCheckStep = "config",
+    public readonly code = "storage_request_failed",
+    public readonly safeMessage = "The object store request failed.",
   ) {
     super(message);
   }
 }
+
+/** Only fixed messages cross the persistence boundary; S3 messages can echo keys or signed URLs. */
+export const safeObjectStoreFailure = (error: unknown): { code: string; message: string; connection: boolean } => {
+  const code = typeof error === "object" && error !== null && "code" in error ? error.code : null;
+  const known: Record<string, [string, string, boolean]> = {
+    "403": ["403", "The object store denied access.", false],
+    "404": ["404", "The bucket does not exist.", false],
+    AccessDenied: ["403", "The object store denied access.", false],
+    InvalidAccessKeyId: ["403", "The object store rejected the access key.", false],
+    SignatureDoesNotMatch: ["403", "The object store rejected the request signature.", false],
+    NoSuchBucket: ["404", "The bucket does not exist.", false],
+    ECONNREFUSED: ["connection_refused", "The object store refused the connection.", true],
+    ConnectionRefused: ["connection_refused", "The object store refused the connection.", true],
+    ENOTFOUND: ["host_not_found", "The object store hostname could not be resolved.", true],
+    ETIMEDOUT: ["timeout", "The object store did not answer in time.", true],
+  };
+  const found = typeof code === "string" && Object.hasOwn(known, code) ? known[code] : undefined;
+  return found
+    ? { code: found[0], message: found[1], connection: found[2] }
+    : { code: "storage_request_failed", message: "The object store request failed.", connection: false };
+};
 const cached = new Map<StorageBucketId, { signature: string; client: S3Client }>();
 
 /** Identifies one effective configuration, keys included. Stays in memory; storage keys it first (`persistedSignature`). */
@@ -180,33 +204,46 @@ export const objectStoreBackend = async (id: StorageBucketId = DEFAULT_STORAGE_B
     };
     cached.set(id, backend);
   }
-  return { client: backend.client, limit: config.max_object_bytes, signature };
+  return { client: backend.client, limit: config.max_object_bytes, signature, config };
 };
 
 /** Test exactly this resolved client so concurrent edits cannot label a different configuration as tested. */
-export const testObjectStoreBackend = async (backend: Awaited<ReturnType<typeof objectStoreBackend>>): Promise<void> => {
+export const testObjectStoreBackend = async (
+  backend: Awaited<ReturnType<typeof objectStoreBackend>>,
+  signal?: AbortSignal,
+): Promise<void> => {
   const file = backend.client.file(`cloud-connection-test/${crypto.randomUUID()}`);
   const content = "Cloud storage connection test";
-  let step: StorageBucketCheckStep = "write";
+  let step: StorageBucketCheckStep = "list";
+  let attemptedWrite = false;
   try {
+    await listStoragePackages(backend.config, signal);
+    step = "write";
+    attemptedWrite = true;
     await file.write(content, { type: "text/plain" });
     step = "read";
     if ((await file.text()) !== content) throw new Error("Unexpected content");
     step = "delete";
     await file.delete();
     if (await file.exists()) throw new Error("Object still exists");
-  } catch {
+  } catch (error) {
+    const failure = safeObjectStoreFailure(error);
+    if (failure.connection) step = "connect";
     try {
-      await file.delete();
+      if (attemptedWrite) await file.delete();
     } catch {
       throw new ObjectStoreConnectionError(
         `Storage test failed at ${step}; cleanup failed. Remove cloud-connection-test/ objects after fixing the connection.`,
         step,
+        failure.code,
+        failure.message,
       );
     }
     throw new ObjectStoreConnectionError(
       `Storage test failed at ${step}. Check the saved configuration, service availability and bucket permissions, then retry.`,
       step,
+      failure.code,
+      failure.message,
     );
   }
 };

@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Button, DataTable, IconButton, LocaleProvider, NoticeCard, Placeholder, prompts, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import {
@@ -359,7 +360,7 @@ export function ObjectListInput(props: {
     }
   };
   const keyboard = (event: KeyboardEvent, index: number, column: ObjectListColumn) => {
-    if (event.defaultPrevented || event.isComposing || active() !== index) return;
+    if (event.defaultPrevented || isComposingKey(event) || active() !== index) return;
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     if (target.getAttribute("aria-expanded") === "true") return;

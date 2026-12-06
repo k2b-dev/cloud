@@ -1,4 +1,5 @@
 import type { AiConversation, AiEnrichmentRun, AiEnrichmentStatus } from "@k2b/cloud/ai";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { LocaleProvider, useLocale } from "@k2b/ui";
 import {
   Button,
@@ -241,7 +242,7 @@ function ChatSettings(props: { conversation: EditableChat; options: ChatSettings
           value={title()}
           maxLength={120}
           onInput={setTitle}
-          onKeyDown={(event) => event.key === "Enter" && !event.isComposing && void save()}
+          onKeyDown={(event) => event.key === "Enter" && !isComposingKey(event) && void save()}
         />
       </Field>
       <Field

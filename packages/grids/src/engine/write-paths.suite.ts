@@ -3,7 +3,7 @@ import { GridsBase } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
 import { tablePage } from "./page";
-import { applySchema } from "./schema-change";
+import { applySchema, retire } from "./schema-change";
 import { type BaseStore, GridsDbError, type Host } from "./store";
 
 const code = async (p: Promise<unknown>) =>
@@ -84,6 +84,59 @@ export function writePathsSuite(host: Host) {
       return { base, customer, invoice };
     };
     const raw = (base: GridsBase, sql: string, params: (string | number | null)[] = []) => code(base.tx(anna, [{ sql, params }]));
+
+    test("an unchanged update preserves revision, stamps and history, including computed and list values", async () => {
+      const { base, invoice } = await fresh();
+      const before = await base.get("invoice", invoice);
+      const history = await base.audit("invoice", invoice);
+      await base.update(ben, "invoice", invoice, { kind: "invoice", lines: structuredClone(sampleLines) }, { expectRevision: 0 });
+      await base.update(ben, "invoice", invoice, {});
+      expect(await base.get("invoice", invoice)).toEqual(before);
+      expect(await base.audit("invoice", invoice)).toEqual(history);
+      await base.finalise(anna, "invoice", invoice, issued);
+      expect(await code(base.update(ben, "invoice", invoice, {}))).toBe("locked");
+    });
+
+    test("an unchanged update still refuses an intervening write or deletion", async () => {
+      const { base, invoice } = await fresh();
+      const other = new GridsBase(base.store, invoicesSchema, frozenClock());
+      const changing = racingStore(base.store, () => other.update(ben, "invoice", invoice, { order_ref: "PO-9" }));
+      const view = new GridsBase(changing, invoicesSchema, frozenClock());
+      changing.arm();
+      expect(await code(view.update(anna, "invoice", invoice, { kind: "invoice" }))).toBe("changed");
+      const deleting = racingStore(base.store, () => other.delete(ben, "invoice", invoice));
+      const gone = new GridsBase(deleting, invoicesSchema, frozenClock());
+      deleting.arm();
+      expect(await code(gone.update(anna, "invoice", invoice, {}))).toBe("not_found");
+    });
+
+    test("an unchanged JSON update ignores object key order but preserves list order and changed values", async () => {
+      const { base, invoice } = await fresh();
+      const before = await base.get("invoice", invoice);
+      const history = await base.audit("invoice", invoice);
+      const reordered = sampleLines.map((line) => Object.fromEntries(Object.entries(line).reverse()));
+      await base.update(ben, "invoice", invoice, { lines: reordered });
+      expect(await base.get("invoice", invoice)).toEqual(before);
+      expect(await base.audit("invoice", invoice)).toEqual(history);
+      await base.update(ben, "invoice", invoice, { lines: reordered.toReversed() });
+      expect((await base.get("invoice", invoice))?.revision).toBe(1);
+      await base.update(ben, "invoice", invoice, { lines: sampleLines.map((line) => ({ ...line, description: "Changed" })) });
+      expect((await base.get("invoice", invoice))?.revision).toBe(2);
+    });
+
+    test("an unchanged update still refuses an obsolete schema or retired generation", async () => {
+      const { base, invoice } = await fresh();
+      const old = new GridsBase(base.store, base.schema, frozenClock());
+      await applySchema(
+        base,
+        anna,
+        { ...base.schema, tables: base.schema.tables.map((t) => ({ ...t, label: `${t.label} renamed` })) },
+        { expectVersion: base.schema.version, backupName: `wp${n++}` },
+      );
+      expect(await code(old.update(anna, "invoice", invoice, {}))).toBe("schema_changed");
+      await retire(base.store, "unchanged_update_retired");
+      expect(await code(base.update(anna, "invoice", invoice, {}))).toBe("restoring");
+    });
 
     test("SQL inserts cannot reuse an identity after deletion or table recreation", async () => {
       const base = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
@@ -364,12 +417,12 @@ export function writePathsSuite(host: Host) {
       expect(await code(base.insert(anna, "measure", { a: 4_000_000_000, b: 4_000_000_000 }))).toBe("check");
     });
 
-    test("a page of records is bounded and a broken search is a search error", async () => {
+    test("a page of records is bounded and an unclosed quote is searched as text", async () => {
       const { base, customer } = await fresh();
       for (let i = 0; i < 3; i++)
         await base.insert(anna, "invoice", { customer_id: customer, issue_date: "2026-11-30", kind: "invoice", lines: sampleLines });
       expect((await tablePage(base, "invoice", { limit: 2 })).rows.length).toBe(2);
-      expect(await code(tablePage(base, "invoice", { search: '"unclosed' }))).toBe("search");
+      expect((await tablePage(base, "invoice", { search: '"unclosed' })).rows).toEqual([]);
     });
 
     test("callers run DML on their tables only: no PRAGMA, no DDL, no Grids tables", async () => {

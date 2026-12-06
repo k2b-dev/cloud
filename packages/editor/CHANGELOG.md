@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.18.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.17.0...npm-editor-v0.18.0) (2026-12-05)
+
+
+### Features
+
+* **stdlib:** isComposingKey keeps Enter from submitting during an input method's composition ([#5536](https://github.com/k2b-dev/cloud/issues/5536)) ([f5a9981](https://github.com/k2b-dev/cloud/commit/f5a99812bd6339b90f76f127bd76741bfcf30f40))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.38.0 to 0.39.0
+    * @k2b/ui bumped from 0.68.0 to 0.69.0
+
 ## [0.17.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.16.0...npm-editor-v0.17.0) (2026-12-04)
 
 

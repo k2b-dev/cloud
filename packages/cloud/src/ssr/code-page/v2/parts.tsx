@@ -1,3 +1,4 @@
+import { dates } from "@k2b/stdlib";
 import { Button, type ShowToast } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import type { CodePageRun } from "../data";
@@ -21,6 +22,8 @@ export function Empty(props: {
   text: string | null;
   tone?: "bad";
   retry?: { label: string; onClick: () => void };
+  /** A way on from here, such as the versions while Files shows none. */
+  link?: { label: string; href: string; icon: string };
 }) {
   return (
     <div class="cp-empty" data-tone={props.tone}>
@@ -35,6 +38,13 @@ export function Empty(props: {
         {(retry) => (
           <Button icon="refresh" onClick={() => retry().onClick()}>
             {retry().label}
+          </Button>
+        )}
+      </Show>
+      <Show when={props.link}>
+        {(link) => (
+          <Button icon={link().icon} href={link().href}>
+            {link().label}
           </Button>
         )}
       </Show>
@@ -77,10 +87,21 @@ export const runDuration = (run: Pick<CodePageRun, "startedAt" | "endedAt">, loc
   return `${minutes} min ${Math.round((ms % 60_000) / 1000)} s`;
 };
 
+/**
+ * Whether a moment fell on the page's today or yesterday in its time zone: by calendar days, never by 24 hours, since
+ * the day of a clock change has 23 or 25 of them.
+ */
+export const relativeDay = (iso: string, now: string, timeZone: string): "today" | "yesterday" | null => {
+  const context = { timeZone };
+  const key = dates.formatDateKey(iso, context);
+  if (key === dates.formatDateKey(now, context)) return "today";
+  return key === dates.formatDateKey(dates.addDays(new Date(now), -1, context), context) ? "yesterday" : null;
+};
+
 /** "29.11. 8:00": a run's day and time, short, as every row writes it. */
 export const runWhen = (iso: string, text: CodeProjectText) => `${text.day(iso)} ${text.time(iso)}`;
 
-/** One run as a 32 px row: the same row in the list, in the overview's last runs and nowhere bigger. */
+/** One run as a 32 px row in the Runs list (the overview's last runs have rows of their own, `.cp-orr`). */
 export function RunRow(props: { run: CodePageRun; href: string; current?: boolean; text: CodeProjectText }) {
   const v = props.text.v;
   const word = () => runWord(props.run.state, v());
@@ -106,3 +127,14 @@ export function RunRow(props: { run: CodePageRun; href: string; current?: boolea
     </a>
   );
 }
+
+/**
+ * "heute 8:00", "gestern 8:00", "02.12. 8:00": a moment as the mockup writes the newest failure and each last run, by
+ * calendar day in the page's time zone.
+ */
+export const dayTime = (iso: string, dates: { now: string; timeZone?: string }, text: CodeProjectText) => {
+  const v = text.v();
+  const near = relativeDay(iso, dates.now, dates.timeZone ?? "UTC");
+  const day = near === "today" ? v.chartToday : near === "yesterday" ? v.yesterday : text.day(iso);
+  return `${day} ${text.time(iso)}`;
+};

@@ -79,7 +79,8 @@ describe("the v2 + menu", () => {
             ],
       );
       const first = entries[0] as MenuItem;
-      expect(first.meta).toBe("N");
+      // keycaps, drawn by the menu (space-screen.browser.test.ts reads them)
+      expect(typeof first.keys === "object" && typeof first.keys.Caps).toBe("function");
       first.onClick?.();
       const section = entries.find((entry): entry is MenuSection => entry !== "separator" && "title" in entry)!;
       expect(section.items[0]!.icon).toBe(kind === "task" ? "report" : "calendar-event");

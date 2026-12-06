@@ -1474,7 +1474,8 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
   const codeRole = CapabilityCodeManifestSchema.safeParse(sentCode);
   const code =
     codeRole.success &&
-    codeRole.data.owners.every((id) => types.some((type) => type.localId === id && type.reader && queryIds.has(type.reader)))
+    codeRole.data.owners.every((id) => types.some((type) => type.localId === id && type.reader && queryIds.has(type.reader))) &&
+    (!codeRole.data.ownerRead || queryIds.has(codeRole.data.ownerRead))
       ? codeRole.data
       : undefined;
   const provider = CapabilityFileProviderManifestSchema.safeParse(sentProvider);

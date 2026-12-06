@@ -15,8 +15,7 @@ export const mailComposerMessages = i18n.define({
       draftRecovered: "Draft recovered",
       unsavedChangesRestored: "Unsaved changes from this browser were restored.",
       draftCouldNotBeSaved: "Draft could not be saved",
-      draftRevisionConflict:
-        "This draft changed elsewhere. Your input is still here. Recover a saved copy or save a new draft to continue.",
+      draftRevisionConflict: "This draft changed elsewhere. Recover a saved copy or save a new draft to continue.",
       saveAsNewFailed: "Could not save as a new draft",
       copiedTitle: "Copied",
       unsavedTextCopied: "The unsaved text is on the clipboard.",
@@ -39,6 +38,8 @@ export const mailComposerMessages = i18n.define({
       restoreChanges: "Restore draft changes",
       localRecoveryCopyOption: ({ index, preview }: { index: number; preview: string }) => `This device ${index} · ${preview}`,
       recoveryCopy: "Recovery copy",
+      openRecoveryAsNew: "Open as a new draft",
+      closedRecoveryAvailable: "Saved device input is still available. Open it as a new draft to keep writing.",
       user: "user",
       serviceAccount: "agent or service account",
       restoreCopy: "Restore copy",
@@ -143,10 +144,10 @@ export const mailComposerMessages = i18n.define({
       draft: "Draft",
       previewLive: "As the mail arrives · follows your typing",
       previewStale: "Preview not current",
-      historyFailedKeepsDraft: "The conversation could not load. Your draft is not affected.",
+      historyFailedKeepsDraft: "The conversation could not load.",
       attachToReply: "Attach to reply",
       attachToReplyNamed: ({ name }: { name: string }) => `Attach ${name} to the reply`,
-      attachToReplyFailed: ({ name }: { name: string }) => `${name} could not be attached. The draft is unchanged.`,
+      attachToReplyFailed: ({ name }: { name: string }) => `${name} could not be attached.`,
       attachment: "Attachment",
       notesLoadFailed: "The internal notes could not load. The messages are complete.",
       unsavedNotIncluded: "Your unsaved draft content is still shown below and was not included.",
@@ -258,7 +259,7 @@ export const mailComposerMessages = i18n.define({
       collaboratorStatus: ({ name }: { name: string }) => `${name} is currently editing this draft.`,
       collaboratorLostDescription:
         "Another person took over editing. Your input stays here for copying or recovery. You can keep reading or take over again.",
-      collaboratorLostStatus: ({ name }: { name: string }) => `${name} took over editing. Your input stays here for recovery.`,
+      collaboratorLostStatus: ({ name }: { name: string }) => `${name} took over editing.`,
       takeOver: "Take over",
       draftOpenElsewhere: "Draft open elsewhere",
       unknownSessionDescription:
@@ -282,7 +283,7 @@ export const mailComposerMessages = i18n.define({
       draftPrepareFailed: "Draft could not be prepared",
       savingDraft: "Saving …",
       draftSaveFailed: "Draft could not be saved",
-      draftSaveFailedHint: "Your text stays here. Try again in a moment.",
+      draftSaveFailedHint: "Try again in a moment.",
       notAttachedTitle: "Not attached",
       replyDraftOccupiedLocal:
         "This conversation already has a reply draft. Your text remains on this device; open the existing draft to continue.",
@@ -309,7 +310,7 @@ export const mailComposerMessages = i18n.define({
       recipientNotSent: ({ text }: { text: string }) =>
         `"${text}" is not sent yet: choose a suggestion, complete the address, or remove it.`,
       deviceSessionEnded: "This browser session ended. Copy your input before leaving and sign in again.",
-      recipientRemovedRemotely: "This recipient was removed elsewhere. Your input is still here; check it before adding it again.",
+      recipientRemovedRemotely: "This recipient was removed elsewhere. Check it before adding it again.",
       editRecipient: ({ recipient }: { recipient: string }) => `Edit ${recipient}`,
       editRecipientHint: ({ recipient }: { recipient: string }) => `${recipient}: click or press Enter to edit`,
       removeRecipient: ({ recipient }: { recipient: string }) => `Remove ${recipient}`,
@@ -363,7 +364,7 @@ export const mailComposerMessages = i18n.define({
       unsavedChangesRestored: "Nicht gespeicherte Änderungen aus diesem Browser wurden wiederhergestellt.",
       draftCouldNotBeSaved: "Der Entwurf konnte nicht gespeichert werden",
       draftRevisionConflict:
-        "Dieser Entwurf wurde anderswo geändert. Deine Eingaben bleiben hier erhalten. Stelle eine gesicherte Kopie wieder her oder speichere einen neuen Entwurf.",
+        "Dieser Entwurf wurde anderswo geändert. Stelle eine gesicherte Kopie wieder her oder speichere einen neuen Entwurf.",
       saveAsNewFailed: "Der Inhalt konnte nicht als neuer Entwurf gespeichert werden",
       copiedTitle: "Kopiert",
       unsavedTextCopied: "Der nicht gespeicherte Text ist in der Zwischenablage.",
@@ -385,6 +386,8 @@ export const mailComposerMessages = i18n.define({
       restoreChanges: "Änderungen wiederherstellen",
       localRecoveryCopyOption: ({ index, preview }) => `Dieses Gerät ${index} · ${preview}`,
       recoveryCopy: "Wiederherstellungskopie",
+      openRecoveryAsNew: "Als neuen Entwurf öffnen",
+      closedRecoveryAvailable: "Gespeicherte Geräteeingaben sind noch vorhanden. Öffne sie als neuen Entwurf, um weiterzuschreiben.",
       user: "Benutzer",
       serviceAccount: "Agent oder Dienstkonto",
       restoreCopy: "Kopie wiederherstellen",
@@ -490,10 +493,10 @@ export const mailComposerMessages = i18n.define({
       draft: "Entwurf",
       previewLive: "So kommt die Mail an · folgt dem Tippen",
       previewStale: "Vorschau nicht aktuell",
-      historyFailedKeepsDraft: "Der Verlauf konnte nicht laden. Dein Entwurf ist davon nicht betroffen.",
+      historyFailedKeepsDraft: "Der Verlauf konnte nicht laden.",
       attachToReply: "In Antwort anhängen",
       attachToReplyNamed: ({ name }) => `${name} in Antwort anhängen`,
-      attachToReplyFailed: ({ name }) => `${name} konnte nicht angehängt werden. Der Entwurf bleibt unverändert.`,
+      attachToReplyFailed: ({ name }) => `${name} konnte nicht angehängt werden.`,
       attachment: "Anhang",
       notesLoadFailed: "Die internen Notizen konnten nicht laden. Die Nachrichten sind vollständig.",
       unsavedNotIncluded: "Der nicht gespeicherte Entwurf wird weiterhin unten angezeigt und war in diesem Vorgang nicht enthalten.",
@@ -608,7 +611,7 @@ export const mailComposerMessages = i18n.define({
       collaboratorStatus: ({ name }) => `${name} bearbeitet diesen Entwurf gerade.`,
       collaboratorLostDescription:
         "Eine andere Person hat die Bearbeitung übernommen. Deine Eingabe bleibt zum Kopieren oder Wiederherstellen erhalten. Du kannst weiterlesen oder die Bearbeitung wieder übernehmen.",
-      collaboratorLostStatus: ({ name }) => `${name} hat die Bearbeitung übernommen. Deine Eingabe bleibt zur Wiederherstellung erhalten.`,
+      collaboratorLostStatus: ({ name }) => `${name} hat die Bearbeitung übernommen.`,
       takeOver: "Bearbeitung übernehmen",
       draftOpenElsewhere: "Entwurf an anderer Stelle geöffnet",
       unknownSessionDescription:
@@ -632,7 +635,7 @@ export const mailComposerMessages = i18n.define({
       draftPrepareFailed: "Der Entwurf konnte nicht vorbereitet werden",
       savingDraft: "Speichert …",
       draftSaveFailed: "Der Entwurf konnte nicht gespeichert werden",
-      draftSaveFailedHint: "Dein Text bleibt hier. Versuch es gleich noch einmal.",
+      draftSaveFailedHint: "Versuch es gleich noch einmal.",
       notAttachedTitle: "Nicht angehängt",
       replyDraftOccupiedLocal:
         "Diese Unterhaltung hat bereits einen Antwortentwurf. Dein Text bleibt auf diesem Gerät; öffne den vorhandenen Entwurf zum Fortsetzen.",
@@ -659,8 +662,7 @@ export const mailComposerMessages = i18n.define({
       recipientNotSent: ({ text }) =>
         `„${text}“ wird noch nicht mitgesendet: Wähle einen Vorschlag, vervollständige die Adresse oder entferne sie.`,
       deviceSessionEnded: "Diese Sitzung ist beendet. Kopiere deine Eingabe vor dem Verlassen und melde dich erneut an.",
-      recipientRemovedRemotely:
-        "Dieser Empfänger wurde woanders entfernt. Deine Eingabe bleibt erhalten; prüfe sie, bevor du sie erneut hinzufügst.",
+      recipientRemovedRemotely: "Dieser Empfänger wurde woanders entfernt. Prüfe ihn, bevor du ihn erneut hinzufügst.",
       editRecipient: ({ recipient }) => `${recipient} bearbeiten`,
       editRecipientHint: ({ recipient }) => `${recipient} bearbeiten: klicken oder Eingabetaste drücken`,
       removeRecipient: ({ recipient }) => `${recipient} entfernen`,

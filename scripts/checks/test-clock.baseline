@@ -22,7 +22,6 @@ packages/grids/src/frontend/_components/table/GroupDetailPanel.behavior.test.tsx
 packages/grids/src/frontend/_components/workspace/WorkspaceMetadataRefresh.behavior.test.tsx | 2
 packages/grids/src/frontend/custom-app/RecordsTable.presentation.behavior.test.tsx | 1
 packages/grids/src/frontend/custom-app/WorkflowActionRecovery.behavior.test.tsx | 2
-packages/mail/src/frontend/MailWorkspace.list-actions.behavior.test.tsx | 1
 packages/mail/src/frontend/_components/MailConversationList.browser.test.ts | 2
 packages/mail/src/frontend/_components/MailDraftCollaborationDialog.browser-harness.tsx | 2
 packages/mail/src/frontend/_components/MailIdentitySettings.behavior.test.tsx | 2

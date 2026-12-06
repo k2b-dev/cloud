@@ -442,7 +442,8 @@
   color: var(--k2-text-2);
 }
 @container wht (min-width: 600.02px) {
-  .wht-t td {
+  /* the port's own rows: a spacer for the rows out of view (VirtualTableBody) stays its height alone */
+  .wht-row > td {
     height: 44px;
     padding: 0 12px;
     border-bottom: 1px solid var(--k2-line-subtle);
@@ -768,7 +769,7 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .wht-t tbody tr {
+  .wht-t .wht-row {
     display: grid;
     grid-template-columns: 32px minmax(0, 1fr) auto;
     grid-template-rows: 20px 20px;

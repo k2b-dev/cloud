@@ -15,8 +15,9 @@ test("push registration preserves opt-in, rebinding, disable, and failure behavi
       toJSON: () => ({ endpoint: "https://push.example.test/device", keys: { p256dh: "public", auth: "private" } }),
       unsubscribe: async () => { calls.push("unsubscribe"); subscription = null; return true; },
     };
+    let lookups = 0;
     const registration = { pushManager: {
-      getSubscription: async () => subscription,
+      getSubscription: async () => { lookups += 1; return subscription; },
       subscribe: async options => { calls.push("subscribe"); assert.equal(options.userVisibleOnly, true); subscription = saved; return saved; },
     }};
     Object.defineProperty(globalThis, "window", { configurable: true, value: {
@@ -62,8 +63,11 @@ test("push registration preserves opt-in, rebinding, disable, and failure behavi
     for (const permission of ["default", "denied"]) {
       Notification.permission = permission;
       assert.equal((await client.refreshExisting()).enabled, false);
+      assert.deepEqual(await client.state(), { supported: true, permission, enabled: false });
     }
     assert.deepEqual(calls, ["register", "register"]);
+    // Without permission no page asks the push service: nothing can be enabled, and Linux WebKit builds lose the page on it.
+    assert.equal(lookups, 0);
     calls.length = 0;
     Notification.permission = "granted";
     assert.equal((await client.refreshExisting()).enabled, false);

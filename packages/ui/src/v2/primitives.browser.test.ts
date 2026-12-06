@@ -548,15 +548,17 @@ describe("v2 primitives keep the numbers of the mockup", () => {
             heads,
             cells,
             cut: cut.scrollWidth > cut.clientWidth,
-            wrapLines: Math.round(wrap.getBoundingClientRect().height / 20),
+            // a column that wraps shows every word (table-wrap.browser.test.ts measures it word by word)
+            wrap: wrap.scrollHeight <= wrap.clientHeight + 1,
             chip: [chip.height > shown.height, clipsBelow ? chip.top >= shown.top && chip.bottom <= shown.bottom : true],
           };
         });
         expect(table.chip).toEqual([true, true]);
-        expect(table.heads.slice(0, -1)).toEqual([260, 180, 300, 140]);
-        expect(table.heads.at(-1)!).toBeGreaterThanOrEqual(120);
+        // the note wraps, so it takes the rest of the row (its 300 px are its least); the amount keeps its 120 px
+        expect([table.heads[0], table.heads[1], table.heads[3], table.heads[4]]).toEqual([260, 180, 140, 120]);
+        expect(table.heads[2]!).toBeGreaterThanOrEqual(300);
         expect(table.cut).toBe(true);
-        expect(table.wrapLines).toBe(3);
+        expect(table.wrap).toBe(true);
         expect(table.cells[1]).toBe(heights.row);
       } finally {
         await page.close();
@@ -1039,7 +1041,7 @@ describe("v2 heads that sort lead to an address", () => {
 
 describe("v2 section heads on the phone", () => {
   test(
-    "390: a section's actions keep only their symbols and keep their words as their names",
+    "390: a section's one action alone keeps its words beside the title, on the head's one line",
     async () => {
       const page = await open("structure", { width: 390 });
       try {
@@ -1047,10 +1049,77 @@ describe("v2 section heads on the phone", () => {
         expect(await action.isVisible()).toBe(true);
         const shape = await action.evaluate((button) => {
           const label = button.querySelector(".k2-btn-label")!.getBoundingClientRect();
-          return { label: label.width > 1 && label.height > 1, inHead: button.closest(".k2-sh") !== null };
+          const head = button.closest(".k2-sh")!;
+          const title = head.querySelector(":scope > :is(h2, h3)")!.getBoundingClientRect();
+          const deed = button.getBoundingClientRect();
+          const middle = (box: DOMRect) => box.top + box.height / 2;
+          return {
+            label: label.width > 1 && label.height > 1,
+            inHead: head !== null,
+            // the words fit: the head stays at its 52 px and the deed stands on the title's line
+            oneLine: head.getBoundingClientRect().height <= 52.5 && Math.abs(middle(deed) - middle(title)) <= 1,
+          };
         });
-        // the words are not in sight; the symbol stands alone
-        expect(shape).toEqual({ label: false, inHead: true });
+        expect(shape).toEqual({ label: true, inHead: true, oneLine: true });
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  // Words that do not fit beside the title never take its room: the deed takes a line of its own under the title and
+  // ends its words in "…" there, inside the pane. Short words stay on the title's line.
+  test(
+    "320: a lone deed whose words do not fit takes its own line under the whole title and stays inside the pane",
+    async () => {
+      const { Pane, Section } = await import("./index");
+      // longer than the line under the title in every engine and fallback font (WebKit sets 42 characters on 272 px)
+      const long = "Änderungen an der Konfiguration dieses Speichers übernehmen und sofort prüfen";
+      const html = renderToString(() =>
+        createComponent(Pane, {
+          label: "Bucket",
+          get children() {
+            return [
+              createComponent(Section, { title: "Verbindung", actions: [{ label: long, icon: "check" }] }),
+              createComponent(Section, { title: "Genutzt von", actions: [{ label: "Apps anzeigen", icon: "eye" }] }),
+            ];
+          },
+        }),
+      );
+      const page = await browser.newPage({ viewport: { width: 320, height: 700 } });
+      try {
+        await page.setContent(
+          `<!doctype html><html lang="de"><head><style>${css}</style><style>${testCss}</style></head>` +
+            `<body class="k2-ui"><div class="frame">${html}</div></body></html>`,
+        );
+        await settled(page);
+        const heads = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>(".k2-sh")].map((head) => {
+            const title = head.querySelector<HTMLElement>(":scope > :is(h2, h3)")!;
+            const button = head.querySelector<HTMLElement>(".k2-sh-end .k2-btn")!;
+            const label = button.querySelector<HTMLElement>(".k2-btn-label")!;
+            const pane = head.closest(".k2-pane")!.getBoundingClientRect();
+            const deed = button.getBoundingClientRect();
+            const words = title.getBoundingClientRect();
+            return {
+              title: title.textContent,
+              // the title keeps its words whole on one line
+              titleWhole: title.scrollWidth <= title.clientWidth + 0.5 && words.height <= 20.5,
+              ownLine: deed.top >= words.bottom - 0.5,
+              inside: deed.left >= pane.left - 0.5 && deed.right <= pane.right + 0.5,
+              cut: label.scrollWidth > label.clientWidth + 0.5,
+              ellipsis: getComputedStyle(label).textOverflow,
+              hint: button.getAttribute("title"),
+            };
+          }),
+        );
+        expect(heads).toEqual([
+          { title: "Verbindung", titleWhole: true, ownLine: true, inside: true, cut: true, ellipsis: "ellipsis", hint: long },
+          { title: "Genutzt von", titleWhole: true, ownLine: false, inside: true, cut: false, ellipsis: "ellipsis", hint: "Apps anzeigen" },
+        ]);
+        expect((await measureV2Layout(page, { root: ".k2-pane" })).problems).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       } finally {
         await page.close();
       }

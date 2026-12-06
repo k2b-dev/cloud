@@ -7,6 +7,7 @@ Test and verification tools read their infrastructure from the `CLOUD_TEST_*` va
 - `check-backend-coverage.ts` — enforces backend coverage thresholds on an lcov file; used by `test:coverage`: `bun packages/grids/scripts/check-backend-coverage.ts coverage/lcov.info`
 - `diagnostics.ts` — performance diagnostics on a disposable database: `bun packages/grids/scripts/diagnostics.ts --report-dir /tmp/grids-diagnostics`
 - `diagnostics-worker.ts`, `diagnostics-report.ts` — child process and report writer of `diagnostics.ts`; not run directly.
+- `measure-import-search.ts` — measures protected search rebuild/completion, the longest transaction and the full install near the default 1 GiB quota; `--single-table` concentrates varied text in one search index: `bun --no-env-file packages/grids/scripts/measure-import-search.ts --help`.
 - `load-test.ts` — k6 load profiles against a running dev server: `bun packages/grids/scripts/load-test.ts run smoke --help`
 - `load-test-support.ts`, `load-test.k6.js` — manifest schema and k6 scenario used by `load-test.ts`.
 - `soak-100k.ts` — seeds 100k records on the test database and checks aggregates: `bun packages/grids/scripts/soak-100k.ts --rows 100000`

@@ -110,6 +110,32 @@ export const suiteTimeNotice = (name: string, seconds: number, weight: number, m
   return `::warning title=Test suite above its weight::${name} took ${seconds.toFixed(1)} s, ${(seconds / weight).toFixed(2)}x ${source}; refresh it with \`bun scripts/test-weights.ts --run <id>\` or split it`;
 };
 
+/** A suite's observed time next to its planned weight. */
+export type SuitePace = { name: string; seconds: number; weight: number };
+
+const pace = ({ seconds, weight }: Pick<SuitePace, "seconds" | "weight">) => `${(seconds / weight).toFixed(2)}x`;
+
+/**
+ * How far a shard over its budget ran over its planned weights, so a slow runner reads apart from one heavy suite
+ * without the log (#5637): on a slow runner nearly every suite is several times its weight, so the median is too;
+ * a heavy suite leaves the median near 1x and stands out as the slowest.
+ */
+export const shardPaceNotice = (label: string, finished: readonly SuitePace[], running?: SuitePace): string => {
+  const parts: string[] = [];
+  if (finished.length) {
+    const seconds = finished.reduce((sum, suite) => sum + suite.seconds, 0);
+    const weight = finished.reduce((sum, suite) => sum + suite.weight, 0);
+    const sorted = finished.toSorted((a, b) => a.seconds / a.weight - b.seconds / b.weight);
+    const median = sorted[Math.ceil(sorted.length / 2) - 1]!;
+    const slowest = sorted.at(-1)!;
+    parts.push(
+      `${finished.length} finished suite(s) took ${pace({ seconds, weight })} their weights (${seconds.toFixed(0)} s for ${weight.toFixed(0)} s), median ${pace(median)}, slowest ${slowest.name} at ${pace(slowest)}`,
+    );
+  } else parts.push("no suite finished");
+  if (running) parts.push(`${running.name} had run ${running.seconds.toFixed(0)} s of its ${running.weight} s weight`);
+  return `::notice title=Test shard pace against its weights::${label}: ${parts.join("; ")}. A median far above 1x points at a slow runner; a median near 1x at the slowest suite.`;
+};
+
 /** A shard over its budget fails; one above the target stays green and asks for fresh weights before it fails. */
 export const shardTimeNotice = (label: string, minutes: number, maxMinutes: number | undefined, browser?: boolean): string | undefined => {
   if (maxMinutes === undefined) return undefined;
@@ -636,14 +662,23 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
       : options.browser
         ? committedWeights.browser
         : committedWeights.unit;
+    const paces: SuitePace[] = [];
     for (const suite of suites) {
       console.log(`\n=== ${suite.name} ===`);
       const started = performance.now();
-      const code = await runTestCommand(
-        suite,
-        suite.command[1] === "run" ? { ...env, BUN_OPTIONS: [env.BUN_OPTIONS, preload].filter(Boolean).join(" ") } : env,
-        remainingMs(),
-      );
+      const weight = suiteWeight(suite.name, table, unmeasuredRank(options.integration));
+      let code: number;
+      try {
+        code = await runTestCommand(
+          suite,
+          suite.command[1] === "run" ? { ...env, BUN_OPTIONS: [env.BUN_OPTIONS, preload].filter(Boolean).join(" ") } : env,
+          remainingMs(),
+        );
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("test run exceeded its time budget"))
+          console.error(shardPaceNotice(label, paces, { name: suite.name, seconds: (performance.now() - started) / 1000, weight }));
+        throw error;
+      }
       if (code !== 0) {
         failed.push(suite.name);
         // Read it at once: CI Postgres drops a statement of a lost client after client_connection_check_interval.
@@ -651,16 +686,10 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
       }
       const seconds = (performance.now() - started) / 1000;
       console.log(`=== ${suite.name}: ${seconds.toFixed(1)}s`);
+      paces.push({ name: suite.name, seconds, weight });
       // Include the estimate for new suites, and report before a later suite can exhaust the shard (#5014).
       const notice =
-        options.shard && code === 0
-          ? suiteTimeNotice(
-              suite.name,
-              seconds,
-              suiteWeight(suite.name, table, unmeasuredRank(options.integration)),
-              Object.hasOwn(table, suite.name),
-            )
-          : undefined;
+        options.shard && code === 0 ? suiteTimeNotice(suite.name, seconds, weight, Object.hasOwn(table, suite.name)) : undefined;
       if (notice) console.log(notice);
       // The planning test can only inspect stored weights. Name observed overruns before a later suite spends
       // the shard budget; runner variability must not turn a passing suite into a failure (#5147, #5148).
@@ -681,6 +710,7 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
     const overLimit = options.maxMinutes !== undefined && minutes > options.maxMinutes;
     const notice = shardTimeNotice(label, minutes, options.maxMinutes, options.browser);
     if (notice) console.log(notice);
+    if (overLimit) console.log(shardPaceNotice(label, paces));
     if (failed.length > 0) {
       console.error(`\nFailed test suites (${failed.length}): ${failed.join(", ")}`);
       process.exitCode = 1;

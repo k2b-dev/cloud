@@ -1,5 +1,6 @@
 import type { AccountCategory, AccountCategoryPolicy } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Avatar, Bar, Button, Canvas, Check, Chip, Dialog, Facts, Input, Notice, Pane, Prose, Row, Section, Workspace } from "@k2b/ui/v2";
@@ -141,7 +142,7 @@ export default function NewUserScreen(props: NewUserScreenProps) {
     void openPage(USERS_PATH);
   };
   const submitOnEnter = (event: KeyboardEvent) => {
-    if (event.key === "Enter" && !event.isComposing) void create();
+    if (event.key === "Enter" && !isComposingKey(event)) void create();
   };
   // each field's error, else its hint: the field is described by it, and marked invalid while it has an error
   const givenError = () => (missing()?.givenname ? t().firstNameRequired : lengthError("givenname"));

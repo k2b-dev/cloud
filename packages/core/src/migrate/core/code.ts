@@ -1,9 +1,22 @@
 import { sql } from "@k2b/cloud";
-import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { logger } from "@k2b/cloud/services";
+import { buildConcurrentIndexesInBackground, type ConcurrentIndex } from "@k2b/cloud/services/concurrent-index";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 import { migrateCodeRsqlNamespaces } from "@k2b/cloud/services/rsql-migration";
 import type { SQL } from "bun";
+import { CODE_PAGE_DERIVATION_VERSION } from "../../code/page-links";
 import { migrateCodeActivity } from "./code-activity";
 import { migrateUnusedCodeDatabases } from "./code-unused-databases";
+
+/**
+ * Each automation's newest result, one index step per automation whatever the history (`code.automation.list`). The
+ * list works without it; it is built next to live run writes, never inside the migration's transaction.
+ */
+export const CODE_RUN_LATEST_INDEX: ConcurrentIndex = {
+  name: "runs_entrypoint_latest",
+  table: "code.runs",
+  definition: "(code_id, entrypoint, created_at DESC) WHERE state NOT IN ('skipped', 'cancelled')",
+};
 
 /** Additive Core migration. Existing AI/Assistant and workflow data are untouched. */
 export const migrate = async (db: SQL = sql): Promise<void> => {
@@ -36,6 +49,9 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     // Administration › Code lists all Code by title, one page at a time.
     // One row per automation, so the first deploy builds it once; later starts find it in the catalog and take no lock.
     await createIndexes(tx, "code.codes", [{ name: "codes_title_order", definition: "(lower(title), id)" }]);
+    await createIndexes(tx, "code.codes", [
+      { name: "codes_managed_overview", definition: "(id) WHERE owner_kind='resource' AND state<>'deleting'" },
+    ]);
     await tx`CREATE TABLE IF NOT EXISTS code.databases (
       code_id TEXT PRIMARY KEY REFERENCES code.codes(id) ON DELETE CASCADE,
       namespace TEXT NOT NULL UNIQUE CHECK(namespace = 'code_' || code_id),
@@ -61,6 +77,17 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       UNIQUE (code_id,number), UNIQUE (id,code_id)
     )`.simple();
+  });
+  // Pool-level helpers own their bounded lock wait and retries, outside either schema transaction.
+  await addColumns(db, "code.versions", { checked_pages: "JSONB" });
+  await createIndexes(db, "code.versions", [
+    {
+      name: `versions_unchecked_pages_v${CODE_PAGE_DERIVATION_VERSION}`,
+      definition: `(id) WHERE (checked_pages->>'v') IS DISTINCT FROM '${CODE_PAGE_DERIVATION_VERSION}'`,
+    },
+  ]);
+  await db.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.code.migrate', 0))`;
     await tx`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'code.codes'::regclass AND conname = 'codes_active_version_fk') THEN
         ALTER TABLE code.codes ADD CONSTRAINT codes_active_version_fk FOREIGN KEY(active_version_id,id)
@@ -162,6 +189,9 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     END $$ LANGUAGE plpgsql`.simple();
     await tx`CREATE OR REPLACE FUNCTION code.guard_version_update() RETURNS TRIGGER AS $$
     BEGIN
+      -- Only missing/outdated derived metadata may change; executable evidence remains immutable.
+      IF OLD.checked_pages->>'v' IS DISTINCT FROM TG_ARGV[0] AND NEW.checked_pages->>'v'=TG_ARGV[0]
+        AND (to_jsonb(NEW) - 'checked_pages') = (to_jsonb(OLD) - 'checked_pages') THEN RETURN NEW; END IF;
       -- FK erasure of attribution is the sole allowed update; the executable snapshot never changes.
       IF NEW.created_by IS NULL AND (to_jsonb(NEW) - 'created_by') = (to_jsonb(OLD) - 'created_by') THEN RETURN NEW; END IF;
       RAISE EXCEPTION 'code versions are immutable' USING ERRCODE = '55000';
@@ -197,8 +227,11 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       END IF;
       RETURN OLD;
     END $$ LANGUAGE plpgsql`.simple();
+    await tx
+      .unsafe(`CREATE OR REPLACE TRIGGER immutable_version BEFORE UPDATE ON code.versions
+      FOR EACH ROW EXECUTE FUNCTION code.guard_version_update('${CODE_PAGE_DERIVATION_VERSION}')`)
+      .simple();
     await tx`
-        CREATE OR REPLACE TRIGGER immutable_version BEFORE UPDATE ON code.versions FOR EACH ROW EXECUTE FUNCTION code.guard_version_update();
         CREATE OR REPLACE TRIGGER immutable_identity BEFORE UPDATE ON code.codes FOR EACH ROW EXECUTE FUNCTION code.guard_identity();
         CREATE OR REPLACE TRIGGER valid_account BEFORE INSERT ON code.codes FOR EACH ROW EXECUTE FUNCTION code.guard_account();
         CREATE OR REPLACE TRIGGER deleted_code AFTER DELETE ON code.codes FOR EACH ROW EXECUTE FUNCTION code.cleanup_deleted_code();
@@ -244,3 +277,11 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await migrateCodeActivity(tx);
   });
 };
+
+/**
+ * Starts the `code.runs` background index builds. Core calls it after its last startup migration, never from
+ * `migrate`: later steps (code-scheduling, code-live, code-activity, and another `migrate`) change `code.runs` with
+ * table locks, and a build running beside them deadlocks (it waits for their transactions, they wait for its lock).
+ */
+export const buildCodeRunIndexesInBackground = (db: SQL = sql) =>
+  buildConcurrentIndexesInBackground([CODE_RUN_LATEST_INDEX], { db, log: logger("core:code"), purpose: "newest run per automation" });

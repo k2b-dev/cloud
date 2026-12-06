@@ -21,6 +21,7 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         },
         v2_base: {
           title: "Grids-Base (v2)",
+          codeAccount: { name: "Code einer Grids-Base", description: "Dienstkonto einer Grids-Base" },
           description: "Eine Grids-v2-Base mit ihren Tabellen, solange v2 neben dem alten Grids entsteht.",
         },
         view: {
@@ -29,6 +30,15 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        "code.owner.read": {
+          title: "Verwaltete Code-Orte lesen",
+          description: "Aktuelle Namen genau benannter Code-Orte mit Verwaltungsrecht lesen.",
+          input: {
+            owners: "Genau benannte Code-Orte dieser Anwendung; höchstens 50.",
+            "owners[].type": "Qualifizierter Ressourcentyp des Code-Orts.",
+            "owners[].id": "Stabile öffentliche ID des Code-Orts.",
+          },
+        },
         "base.containers": {
           title: "Diskussionsbereiche auflisten",
           description: "Lesbare Grids-Bases seitenweise auflisten.",
@@ -313,6 +323,19 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             revision:
               "Revision des Datensatzes, von der die Änderung ausgeht, aus v2.record.read; ein seitdem geänderter Datensatz wird abgelehnt.",
             values: "Feldwerte nach Feldnamen; nur die genannten Felder ändern sich. Die Regeln der Tabelle prüfen sie.",
+          },
+        },
+        "v2.file.upload": {
+          title: "Datei in eine Grids-v2-Base hochladen",
+          description:
+            "Eine FileRef für das Dateifeld einer Tabelle hochladen. Gibt eine Dateireferenz zum Anlegen, Ändern oder Finalisieren eines Datensatzes zurück; ändert selbst keinen Datensatz. Braucht Schreibrecht. Bei unterbrochener Antwort denselben Idempotenzschlüssel verwenden und den Stream-Status prüfen. Die Dateigröße der Installation gilt.",
+          input: {
+            table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            field: "Name des Dateifelds in dieser Tabelle.",
+            file: "Metadaten der hochzuladenden Datei; anschließend ihre Bytes über den vorbereiteten Stream senden.",
+            "file.name": "Dateiname einschließlich Dateiendung.",
+            "file.mediaType": "MIME-Typ der Datei.",
+            "file.size": "Exakte Dateigröße in Bytes; die Dateigrößengrenze der Installation gilt.",
           },
         },
         "v2.record.finalize": {

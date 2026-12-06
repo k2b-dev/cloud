@@ -6,6 +6,7 @@ import type { SecretSchema } from "../../code/secret-metadata";
 import type { CloudResourceRef } from "../../contracts/capabilities";
 import { CODE_BRIDGE_REFUSAL_KINDS, type CodeBridgeRefusalKind } from "../../contracts/code-call";
 import { CodeInternetOriginsSchema } from "../../contracts/code-internet";
+import type { CodeOwnerAccount } from "../../contracts/code-owner-account";
 import type { CodeActivityReadModel, CodeRunReadModel, CodeVersionReadModel } from "../../contracts/code-read-model";
 import { type CodePageLinks, CodePageLinksSchema } from "../../contracts/code-routes";
 import type { SecretPerson } from "../../shared/code-people";
@@ -58,6 +59,8 @@ const VersionSchema = z.object({
   number: z.number().int(),
   createdBy: z.string().nullable(),
   createdAt: z.string(),
+  /** The version's file paths; the page only counts them. */
+  files: z.array(z.string()).optional(),
 });
 const VersionReceiptSchema = z.object({
   version: VersionSchema,
@@ -154,6 +157,17 @@ export const RunDaysSchema = z.object({
   days: z.array(z.object({ day: z.string(), succeeded: z.number().int(), failed: z.number().int() })),
 });
 export type CodePageRunDay = z.infer<typeof RunDaysSchema>["days"][number];
+/** Core's `code.run.failures`: failed and cancelled runs in the window and the newest of them. */
+export const RunFailuresSchema = z.object({
+  failed: z.number().int(),
+  latestFailure: z.object({ runId: z.string(), at: z.string() }).nullable(),
+});
+/** Core's calls and failures per route over seven days: a bounded prefix of the routes, `truncated` when more exist. */
+export const RouteCountsSchema = z.object({
+  items: z.array(z.object({ entrypoint: z.string(), calls: z.number().int(), failed: z.number().int() })),
+  truncated: z.boolean(),
+});
+export type CodePageRouteCounts = z.infer<typeof RouteCountsSchema>;
 export const RunListSchema = z.object({
   items: z.array(RunSchema),
   nextCursor: z.string().nullable(),
@@ -168,6 +182,7 @@ const CallSchema = z.object({
   state: z.enum(["running", "succeeded", "failed", "uncertain"]),
   /** How the bridge classified a refusal while it still knew the target's status. */
   refusalKind: z.enum(CODE_BRIDGE_REFUSAL_KINDS).nullable().optional(),
+  startedAt: z.string(),
 });
 export const RunReadSchema = z.object({
   run: RunSchema,
@@ -241,9 +256,20 @@ export const AutomationListSchema = z.object({
       title: z.string().optional(),
       nextRunAt: z.string().nullable(),
       nextRunState: z.enum(["planned", "none", "unavailable"]).optional(),
+      lastRun: z
+        .object({
+          id: z.string(),
+          state: z.enum(["queued", "running", "succeeded", "failed"]),
+          createdAt: z.string(),
+          endedAt: z.string().nullable(),
+          reason: z.string().nullable(),
+        })
+        .nullable(),
     }),
   ),
 });
+/** Core's newest run of one automation that did something, with why it failed when it did. */
+export type CodePageLatestRun = NonNullable<z.infer<typeof AutomationListSchema>["items"][number]["lastRun"]>;
 /** Metadata only: Core has no operation that returns a secret's value. */
 export { SecretListSchema, SecretSetSchema } from "../../code/secret-metadata";
 
@@ -309,6 +335,8 @@ export type CodePageCall = {
   state: "running" | "succeeded" | "failed" | "uncertain";
   /** A short readable summary of the result or error, never the full payload. */
   summary: string | null;
+  /** When the call began; the run's detail writes it as the distance from the run's start ("+0,11 s"). */
+  startedAt: string;
 };
 export type CodePageRunDetail = {
   consoleOutput?: CodeOutputWindow | null;
@@ -339,6 +367,11 @@ export type CodePageAutomation = {
   /** Only the waiting version has it. */
   isNew: boolean;
   lastRun: CodePageRun | null;
+  /**
+   * Core's newest run of this automation, also when it is older than the runs the page loaded; "unavailable" when Core
+   * could not say. A new automation of the waiting version has none.
+   */
+  latestRun?: CodePageLatestRun | null | "unavailable";
   /** When the scheduler runs it next; absent when it does not or Core cannot say. */
   nextRunAt?: string | null;
   /** When it runs, in words from the version's read model, such as "every 15 minutes" or an event as a sentence. */
@@ -405,7 +438,11 @@ export type CodePageSecrets = {
   /** The newest saved version, which a new destination is submitted against. */
   latest: { id: string; number: number } | null;
 };
-export type CodePageTab = "overview" | "runs" | "secrets" | "versions" | "code";
+/**
+ * The tab in the address (`?tab=`). `routes` and `rights` belong to the v2 project view (`CodeProject`). `versions` and
+ * `secrets` stay addresses for existing links: the v2 view opens them on Files and Rights; the v1 page keeps their tabs.
+ */
+export type CodePageTab = "overview" | "runs" | "routes" | "code" | "rights" | "versions" | "secrets";
 /** Which runs the runs tab lists, from `?filter=`. */
 export type CodeRunFilter = "all" | "failed" | "skipped";
 /**
@@ -479,6 +516,8 @@ export type CodePageReady = {
   /** Which secret each internet address of the running version receives. */
   secretOrigins?: Record<string, string[]>;
   runFilter?: CodeRunFilter;
+  /** v2's runs tab lists only this automation's runs (`?automation=` with its entrypoint). */
+  runAutomation?: string;
   /** The page was opened on one run or one version; a phone then shows it instead of the list. */
   runSelected?: boolean;
   versionSelected?: boolean;
@@ -486,6 +525,30 @@ export type CodePageReady = {
   sourceTab?: CodeSourceTabInitial | null;
   /** Only on the runs tab: runs per local day for its chart, oldest first; null when Core could not count them. */
   runDays?: CodePageRunDay[] | null;
+  /**
+   * Only on the routes tab: calls and failures per route entrypoint over seven days; null when Core could not count
+   * them. A route missing from a truncated result has no count, never zero.
+   */
+  routeCounts?: CodePageRouteCounts | null;
+  /**
+   * Only on the overview and the routes tab: the route URLs this viewer may be given, one per route of the running
+   * version (pages also open through their `pageLink`), and the routes' base. Null when the page-link selection
+   * (`canDescribeCodePages`) gives this viewer no route URLs.
+   */
+  routeLinks?: { base: string; items: { entrypoint: string; href: string }[] } | null;
+  /** How many files the running version has; null without one or when its metadata could not be read. */
+  fileCount?: number | null;
+  /**
+   * Failed and cancelled runs of the last seven days and the newest of them, as Core's `code.run.failures` counts them;
+   * null when Core could not answer.
+   */
+  failures?: { count: number; latest: { id: string; createdAt: string } | null } | null;
+  /**
+   * Only on the rights tab of a resource's Code, for a person who manages its owner, when the newest finished run was
+   * refused at a target: the Code's account, ready as a proposed entry for that target's access dialog. Null when Core
+   * returned none or could not answer; then the tab offers the handle instead.
+   */
+  account?: CodeOwnerAccount | null;
 };
 /** `loading`: a host that fetches the page in the browser shows its placeholder in the shape of the page. */
 export type CodePageState = { kind: "none" } | { kind: "no-access" } | { kind: "error" } | { kind: "loading" } | CodePageReady;
@@ -506,6 +569,11 @@ export type CodePageData = {
   /** This page's path; tabs and selections add query parameters, and "Copy link" shares it. */
   href: string;
   tab: CodePageTab;
+  /**
+   * The `?tab=` value when it names no platform tab, such as an app's own tab of the v2 project view
+   * (`CodeProject` `tabs`); the platform tab is then the overview. Null without one.
+   */
+  hostTab?: string | null;
   canManageOwner: boolean;
   /** Activation needs an interactive browser session or a personal OAuth credential. */
   activation: { allowed: true } | { allowed: false; reason: "phone" | "credential" };

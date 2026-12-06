@@ -1,7 +1,22 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { toast, useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Chip, Dialog, Input, Loading, Menu, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Button,
+  Canvas,
+  Chip,
+  Dialog,
+  Input,
+  Loading,
+  Menu,
+  Notice,
+  Pane,
+  type RecordFact,
+  RecordHead,
+  Text,
+  useToast,
+} from "@k2b/ui/v2";
 import { type ComponentProps, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
 import type { ConversationComment } from "../../../service/collaboration";
@@ -11,6 +26,7 @@ import MailMessageBody from "../MailMessageBody";
 import { createMailMessageMenu } from "../MailSenderMessageActions";
 import { useMailCloudUrl } from "../mail-cloud-id";
 import { deriveReplyRecipients } from "../mail-compose-derivation";
+import { preloadMailComposer } from "../mail-composer-preload";
 import { isOutgoingMessage } from "../mail-conversation-history";
 import { type MailRespondIntent, mailConversationMenuItems } from "../mail-conversation-menu";
 import { createMailConversationNotes } from "../mail-conversation-notes";
@@ -25,7 +41,7 @@ import { mailReaderMessages } from "../mail-reader-messages";
 import { mailSecurityFindingPresentation } from "../mail-security-finding";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
 import { showsConversationSummary } from "../mail-summary-presentation";
-import { type ReaderFact, ReaderFoot, ReaderHead, ReaderMessage, ReaderNote } from "./MailboxPort";
+import { ReaderFoot, ReaderMessage, ReaderNote } from "./MailboxPort";
 import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
 import type { MailLinkItemDialogV2 as LinkDialog } from "./MailLinkItemDialogV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
@@ -311,7 +327,8 @@ export default function MailReaderV2(props: {
     const mailboxId = data().mailbox.id;
     const status = mailSenderIdentityStatusMessages.resolve([locale()]).t;
     const detail = senderUnavailableDetail(data().identities, locale());
-    if (!c().canAdmin()) return void showToast(`${status.cannotSend}. ${status.askAdmin}`, { status: "bad" });
+    // one sentence, as a v2 toast takes: a confirm question always has a second button, which here would answer nothing
+    if (!c().canAdmin()) return void showToast(status.cannotSendAskAdmin, { status: "bad" });
     const open = await Dialog.confirm({ title: status.cannotSend, description: detail, confirm: status.openSenderSettings });
     if (open && mailboxId === data().mailbox.id) void c().openSettings("delivery");
   };
@@ -373,7 +390,11 @@ export default function MailReaderV2(props: {
   };
   const tags = () => data().conversationLocalTags?.tags ?? item()?.localTags ?? [];
   const assignees = () => data().collaborationState?.assignees ?? [];
-  const readers = () => c().presence().participants;
+  // who else reads along: the server counts this person too, so they leave out themselves, as v1's head does
+  const readers = () =>
+    c()
+      .presence()
+      .participants.filter((reader) => reader.userId !== props.session.currentUserId);
   const workStatus = () => c().selectedWorkStatus();
   const menus = createMailV2ReaderMenus({
     controller: c,
@@ -381,6 +402,43 @@ export default function MailReaderV2(props: {
     reply: () => {
       const open = reply();
       return open?.shown() ? { respond: (intent) => open.respond(intent), canReplyAll: open.canReplyAll } : null;
+    },
+    footDeeds: footShown,
+    // the facts the phone's head drops (Zuständig, Verknüpft) open "…" there, as the deeds they are
+    phoneFacts: () => {
+      const first = assignees()[0];
+      const linked = menus.linked();
+      return [
+        ...(c().assignment() || first
+          ? [
+              {
+                title: props.text.factAssignee,
+                icon: "user-check",
+                items: [
+                  {
+                    label: first
+                      ? assignees().length > 1
+                        ? `${first.displayName} +${assignees().length - 1}`
+                        : first.displayName
+                      : props.text.assign,
+                    icon: first ? "user" : "user-plus",
+                    disabled: !c().assignment(),
+                    onClick: () => void c().assignOpenConversation(),
+                  },
+                ],
+              },
+            ]
+          : []),
+        ...(linked.length > 0
+          ? [
+              {
+                title: props.text.factLinked,
+                icon: "link",
+                items: linked.map((entry) => ({ label: entry.title, icon: entry.icon.replace(/^ti\s+ti-/, ""), href: entry.href })),
+              },
+            ]
+          : []),
+      ];
     },
   });
   // The dialogs' code loads once the reader stands and the browser is idle, so a press opens them at once. Until the
@@ -421,7 +479,7 @@ export default function MailReaderV2(props: {
     ].join(" · ");
   };
   // the head's facts, as the mockup's: where it stands, who has it, what is linked, its tags, who reads along
-  const facts = (): ReaderFact[] => {
+  const facts = (): RecordFact[] => {
     const status = workStatus();
     const linked = menus.linked();
     const open = item();
@@ -430,7 +488,7 @@ export default function MailReaderV2(props: {
         ? [
             {
               label: props.text.factState,
-              dot: status === "done" ? ("ok" as const) : ("warn" as const),
+              status: status === "done" ? ("ok" as const) : ("warn" as const),
               value: status === "done" ? props.text.done_ : c().sidebarText().waitingForReply,
             },
           ]
@@ -439,6 +497,8 @@ export default function MailReaderV2(props: {
         ? [
             {
               label: props.text.factAssignee,
+              // on the phone it waits in "…"; the head there holds where it stands and its tags
+              wideOnly: true,
               value: (
                 <Show
                   when={assignees()[0]}
@@ -467,7 +527,7 @@ export default function MailReaderV2(props: {
         ? [
             {
               label: props.text.factLinked,
-              wide: true,
+              wideOnly: true,
               value: (
                 // what other apps linked to the conversation: one item opens directly, several in a menu (v1's chip)
                 <Show
@@ -515,18 +575,20 @@ export default function MailReaderV2(props: {
             },
           ]
         : []),
-      ...(readers().length > 0
+      // in a shared mailbox who reads along always stands, "–" while nobody does: someone who starts or stops reading
+      // along changes its value, never the head's size, so the thread does not move
+      ...(c().sharedMailbox()
         ? [
             {
               label: props.text.factReading,
-              wide: true,
+              wideOnly: true,
               value: (
-                <>
+                <Show when={readers().length > 0} fallback="–">
                   <For each={readers().slice(0, 3)}>{(reader) => <Avatar name={reader.displayName} />}</For>
                   {readers()
                     .map((reader) => reader.displayName)
                     .join(", ")}
-                </>
+                </Show>
               ),
             },
           ]
@@ -537,49 +599,34 @@ export default function MailReaderV2(props: {
   return (
     <Pane
       detail
+      // the conversation's tall head scrolls away with the thread and leaves its line: the name, the facts that fit
+      // beside it, the same deeds (cloud-dev/mail-composer-v4 v2)
+      headScrolls
       label={props.text.messageText}
       back={{ label: data().listTitle, href: listHref(), onNavigate: (nav) => c().closeConversation(nav) }}
       head={
-        <Canvas label={data().selectedSubject || c().t().noSubject}>
-          <ReaderHead
-            title={data().selectedSubject || c().t().noSubject}
-            meta={meta()}
-            facts={facts()}
-            actions={
-              <>
-                <Show when={c().canWrite() && workStatus()}>
-                  <Button
-                    icon={workStatus() === "done" ? "arrow-back-up" : "check"}
-                    onClick={() => c().setOpenConversationCompletion(workStatus() === "done" ? "open" : "done")}
-                    disabled={c().completion.loading()}
-                  >
-                    {workStatus() === "done" ? props.text.reopen : props.text.done_}
-                  </Button>
-                </Show>
-                <Show when={c().canWrite()}>
-                  <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} />
-                  <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} />
-                </Show>
-                <Menu icon="clock" label={props.text.later} items={menus.later()} />
-                <Menu items={menus.more()} columns={3} />
-              </>
-            }
-            // the phone's one head row: Erledigt as its sign, and "…", which holds archive, delete and Later there
-            phoneActions={
-              <>
-                <Show when={c().canWrite() && workStatus()}>
-                  <Button
-                    variant="ghost"
-                    icon={workStatus() === "done" ? "arrow-back-up" : "check"}
-                    label={workStatus() === "done" ? props.text.reopen : props.text.done_}
-                    onClick={() => c().setOpenConversationCompletion(workStatus() === "done" ? "open" : "done")}
-                    disabled={c().completion.loading()}
-                  />
-                </Show>
-                <Menu items={menus.more()} columns={3} />
-              </>
-            }
-            close={
+        <RecordHead
+          name={data().selectedSubject || c().t().noSubject}
+          meta={meta()}
+          facts={facts()}
+          actions={
+            <>
+              <Show when={c().canWrite() && workStatus()}>
+                <Button
+                  icon={workStatus() === "done" ? "arrow-back-up" : "check"}
+                  onClick={() => c().setOpenConversationCompletion(workStatus() === "done" ? "open" : "done")}
+                  disabled={c().completion.loading()}
+                >
+                  {workStatus() === "done" ? props.text.reopen : props.text.done_}
+                </Button>
+              </Show>
+              <Show when={c().canWrite()}>
+                {/* the phone keeps Erledigt and "…" at its way back: Archive and Later stand in its foot, Delete in "…" */}
+                <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} wideOnly />
+                <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} wideOnly />
+              </Show>
+              <Menu icon="clock" label={props.text.later} items={menus.later()} wideOnly />
+              <Menu items={menus.more()} columns={3} />
               <Button
                 variant="ghost"
                 icon="x"
@@ -588,9 +635,9 @@ export default function MailReaderV2(props: {
                 onNavigate={(nav) => c().closeConversation(nav)}
                 closes
               />
-            }
-          />
-        </Canvas>
+            </>
+          }
+        />
       }
     >
       {/* the thread as the mockup draws it: the summary, the reply, then messages and notes, newest first */}
@@ -616,7 +663,15 @@ export default function MailReaderV2(props: {
           <Show when={reply()?.shown() ? reply() : null}>
             {(open) => (
               // on the phone the resting composer gives way to the foot's "Antworten"; the open reply stands here
-              <div ref={replyPlace} class={open().writing() ? "reply" : "reply resting"} role="group" aria-label={open().label()}>
+              // pointing at or focusing the resting composer loads the composer's code at once, before the idle time does
+              <div
+                ref={replyPlace}
+                class={open().writing() ? "reply" : "reply resting"}
+                role="group"
+                aria-label={open().label()}
+                onPointerEnter={preloadMailComposer}
+                onFocusIn={preloadMailComposer}
+              >
                 {/* Mail's own reply box keeps the place of the resting composer */}
                 <Show when={open().writing()} fallback={open().rest()}>
                   <div class="open">{open().box()}</div>

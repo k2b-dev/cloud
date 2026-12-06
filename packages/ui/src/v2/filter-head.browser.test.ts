@@ -228,7 +228,7 @@ test('at 390 px a list whose quiet bar is only "Filter" keeps its symbol in the 
 });
 
 for (const width of [1440, 1024, 390])
-  test(`at ${width} px the first filter brings the bar, under the head below 1200 px, and nothing in the head moves`, async () => {
+  test(`at ${width} px the first filter brings the bar in a row of its own under the head, and nothing in the head moves`, async () => {
     let before: Awaited<ReturnType<typeof look>> | undefined;
     await withPage("", width, async (page) => {
       before = await look(page);
@@ -249,9 +249,9 @@ for (const width of [1440, 1024, 390])
       ).toEqual([1, true]);
       expect([found.start!.left, found.start!.top]).toEqual([before!.start!.left, before!.start!.top]);
       expect(found.end).toEqual(before!.end);
-      // under 1200 px the bar takes its row under the head; from 1200 px it stays in the head's one row (look rule 30)
-      if (width < 1200) expect(found.list!.top).toBeGreaterThan(before!.list!.top);
-      else expect(found.list!.top).toBe(before!.list!.top);
+      // the set filters take their row under the head on every width (Valentin 28.11.): the list moves down once, by that
+      // row, and the head's start and end stay where they were
+      expect(found.list!.top).toBeGreaterThan(before!.list!.top);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
     });

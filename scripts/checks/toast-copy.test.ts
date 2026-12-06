@@ -84,6 +84,107 @@ test("a v2 toast's message is its title: one sentence passes, a second sentence 
   expect(checkToastCopySource(file, v1, catalogs).map(({ key }) => key.split(" | ")[1])).toEqual(["untitled"]);
 });
 
+test("v2's toast is known by where it comes from, not by its name: a useToast() binding or a ShowToast parameter", () => {
+  const kinds = (source: string) => checkToastCopySource(file, source, catalogs).map(({ key }) => key.split(" | ")[1]);
+  // a helper that takes the page's toast, under any name: a dynamic message is fine, a second sentence is a finding
+  const helper = (name: string, message: string) => `import type { ShowToast } from "@k2b/ui/v2";
+export const createRetryToasts = (${name}: ShowToast) => (text: string) => ${name}(${message}, { status: "bad" });`;
+  expect(kinds(helper("show", "text"))).toEqual([]);
+  expect(kinds(helper("toast", "text"))).toEqual([]);
+  expect(kinds(helper("show", `"Saved. The list could not be refreshed."`))).toEqual(["v2-sentences"]);
+  // a binding of useToast() under another name, also through an alias of the import
+  const bound = `import { useToast as usePageToast } from "@k2b/ui/v2";
+const Example = () => {
+  const notify = usePageToast();
+  notify("Password changed. You are signed out everywhere else.", { status: "ok" });
+};`;
+  expect(kinds(bound)).toEqual(["v2-sentences"]);
+  // a ShowToast of somewhere else is no v2 toast
+  expect(kinds(`import type { ShowToast } from "./toast";\nconst f = (show: ShowToast) => show("Saved. Twice.");`)).toEqual([]);
+  // the name counts where it is used: v1's imported toast stays v1 beside another function's ShowToast parameter of
+  // the same name, and that parameter is v2 inside its own function
+  const both = `import { toast } from "@k2b/ui";
+import type { ShowToast } from "@k2b/ui/v2";
+export const report = (toast: ShowToast) => toast("Saved. The list could not be refreshed.");
+export const legacy = () => toast("The pairing could not be cancelled. Choose Pair a device again.");`;
+  expect(kinds(both)).toEqual(["v2-sentences", "untitled"]);
+});
+
+test("a name that shadows v2's hook, type or toast is no v2 toast: parameters, destructuring, catch and loops", () => {
+  const kinds = (source: string) => checkToastCopySource(file, source, catalogs).map(({ key }) => key.split(" | ")[1]);
+  const two = `"The pairing could not be cancelled. Choose Pair a device again."`;
+  // a parameter named useToast is not v2's hook, so what it returns keeps the v1 rules
+  expect(
+    kinds(`import { useToast } from "@k2b/ui/v2";
+export const legacy = (useToast: () => (text: string) => void) => {
+  const toast = useToast();
+  toast(${two});
+};`),
+  ).toEqual(["untitled"]);
+  // a local type named ShowToast is not v2's
+  expect(
+    kinds(`import { useToast } from "@k2b/ui/v2";
+type ShowToast = (text: string) => void;
+export const legacy = (toast: ShowToast) => toast(${two});`),
+  ).toEqual(["untitled"]);
+  // a type is resolved among types: a value parameter named ShowToast does not hide v2's type from an annotation ...
+  expect(
+    kinds(`import type { ShowToast } from "@k2b/ui/v2";
+export function report(ShowToast: unknown, notify: ShowToast) {
+  notify(${two});
+}`),
+  ).toEqual(["v2-sentences"]);
+  // ... and a block's own type, interface or type parameter of that name hides it, but a variable does not
+  const typed = (inner: string) => `import type { ShowToast } from "@k2b/ui/v2";
+export const Example = (handlers: unknown[]) => {
+  if (handlers.length) {
+    ${inner}
+    const report = (toast: ShowToast) => toast(${two});
+  }
+};`;
+  expect(kinds(typed("type ShowToast = (text: string) => void;"))).toEqual(["untitled"]);
+  expect(kinds(typed("interface ShowToast { (text: string): void }"))).toEqual(["untitled"]);
+  expect(kinds(typed("const ShowToast = 1;"))).toEqual(["v2-sentences"]);
+  expect(
+    kinds(`import type { ShowToast } from "@k2b/ui/v2";
+export const report = <ShowToast extends (text: string) => void>(toast: ShowToast) => toast(${two});`),
+  ).toEqual(["untitled"]);
+  // a type-only import of useToast brings no hook
+  expect(
+    kinds(`import { type useToast } from "@k2b/ui/v2";
+declare const useToast: () => (text: string) => void;
+export const legacy = () => {
+  const toast = useToast();
+  toast(${two});
+};`),
+  ).toEqual(["untitled"]);
+  // destructured, caught and looped names shadow v2's toast of the outer scope
+  const shadowed = (inner: string) => `import { useToast } from "@k2b/ui/v2";
+export const Example = () => {
+  const toast = useToast();
+  ${inner}
+};`;
+  expect(kinds(shadowed(`const report = ({ toast }: { toast: (text: string) => void }) => toast(${two});`))).toEqual(["untitled"]);
+  expect(
+    kinds(shadowed(`if (handlers) { const { toast } = handlers; toast(${two}); } else { const [toast] = list; toast(${two}); }`)),
+  ).toEqual(["untitled", "untitled"]);
+  expect(kinds(shadowed(`try { run(); } catch (toast) { toast(${two}); }`))).toEqual(["untitled"]);
+  expect(kinds(shadowed(`for (const toast of handlers) toast(${two});`))).toEqual(["untitled"]);
+  // and outside those scopes the outer toast is v2 again
+  expect(kinds(shadowed(`for (const toast of handlers) toast("Saved"); toast(${two});`))).toEqual(["v2-sentences"]);
+});
+
+test("v2's own parts use v2's toast through ./toast", () => {
+  const own = `import { useToast } from "./toast";
+const Example = () => {
+  const toast = useToast();
+  toast("Umbenennen did not work.", { status: "bad" });
+};`;
+  expect(checkToastCopySource("packages/ui/src/v2/example.tsx", own, catalogs)).toEqual([]);
+  // elsewhere a local ./toast is no v2 toast
+  expect(checkToastCopySource(file, own, catalogs).map(({ key }) => key.split(" | ")[1])).toEqual(["untitled"]);
+});
+
 test("counts sentences by their ends, not by dots inside a sentence", () => {
   expect(sentences("Saved.")).toBe(1);
   expect(sentences("Version 1.2 is ready")).toBe(1);

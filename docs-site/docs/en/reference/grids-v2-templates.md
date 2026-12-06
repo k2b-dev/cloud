@@ -1,0 +1,175 @@
+---
+title: Grids v2 base templates
+navTitle: Grids base templates
+section: Reference
+order: 551
+description: Create a Grids v2 base from a typed template, with optional example records.
+tags: [grids, templates]
+updated: 2026-12-05
+---
+
+# Grids v2 base templates
+
+`POST /api/grids/v2/bases` creates either a blank base or a base from a
+template. The caller needs a credential that may write and becomes the new
+base's manager. A resource-bound key cannot create another base. The Grids v2
+preview switch applies to this route.
+
+```json
+{
+  "name": "Workshop invoices",
+  "template": "rechnungen",
+  "examples": true
+}
+```
+
+Omit `template` for a blank base. `examples` defaults to `false` and is ignored
+without a template. Unknown or unavailable templates return 400 before a base
+is created. The response is the ordinary base response, including its tables
+and the caller's permission.
+
+The base becomes visible when installation is complete. A failed installation
+returns 503 and removes its unpublished base. If the account may no longer
+create bases when installation is published, the call returns 403 and removes
+the base. Template changes apply to new bases; existing bases keep their
+configuration and records.
+
+Grids errors mapped to the generic 503 response emit one `grids:v2-create`
+warning for operators with the base ID, stable error code and cause, and
+the phase: `initialization` (namespace and schema), `template_installation`
+or `publication`. Known storage causes such as `rsql_timeout` remain visible;
+other failures use their Grids code. Free-form error messages, base names and
+record contents are excluded from this warning.
+
+## Invoice template
+
+The first template, `rechnungen`, provides Customers, Invoices and Payments.
+Labels and rule messages use the request locale, with English as the fallback;
+field and table identifiers remain stable. The base gets the receipt icon in
+blue. Managers can change its name, icon, colour, fields and rules as usual.
+
+An invoice has embedded line items with exact net calculations, VAT and gross
+amounts, a payment total, an outstanding amount, dates, attachments and an
+optional reference to the invoice it reverses. Finalization checks that gross
+equals net plus VAT, assigns a consecutive `RE-` number and locks the invoice.
+The due date cannot be before the invoice date. Corrections use the normal
+reversal action. VAT and gross amounts are entered explicitly; the template
+does not calculate VAT or generate PDF or electronic invoices.
+
+The template stores an All invoices table view and a Due dates calendar view,
+with the calendar date taken from the due-date field. No Code pages,
+automations, company details or additional access grants are installed.
+
+With `examples: true`, it adds three invented customers, four draft invoices
+and two payments. Their dates are fixed examples, not current deadlines.
+Example email addresses use `example.invalid`. Examples follow the same
+formula, reference, rule and audit paths as ordinary records; the creator is
+recorded as their actor. They can be edited or removed like other drafts.
+
+## Receipt capture template
+
+`belege` creates Receipts with a required attachment, date, supplier, receipt
+number, EUR gross amount, VAT lines, category and approver. A supplier and receipt
+number together must be unique. VAT lines add the entered net and VAT amounts;
+their sum must match the receipt's gross amount at finalization. Drafts may have
+incomplete VAT lines. VAT amounts are entered explicitly.
+Finalization requires an approver, assigns an internal `BE-` number and locks the
+receipt. The supplier's receipt number remains separate from that internal number.
+Anyone allowed to edit the receipt can name themselves as its approver.
+
+The saved views are receipt tiles and a receipt table. Tiles show image attachments
+as pictures; PDFs show a file icon. The base has an emerald paperclip sign.
+Optional examples contain three draft receipts with
+fixed December 2026 dates and one small illustrative PDF, stored in the base through
+ordinary file writes. The PDF is marked as an example and is not a real receipt.
+The template installs no camera or AI capture page, DATEV export, Code or automation.
+
+## Contacts and deals template
+
+`crm` creates Companies, Contacts, Deals and Activities. Contact email addresses
+are unique when supplied. Deals link to a company and optional contact and keep
+a phase, EUR value, probability in percent, weighted value and closing date.
+Probability must be between 0 and 100 percent, inclusive. The weighted value is
+the value multiplied by the probability divided by 100, rounded to cents.
+Activities may link to deals or contacts and have a date and time.
+
+The saved views are a deal board grouped by phase, an activity calendar and a
+deal table. The board sums weighted values per phase. The base has an orange
+users sign. Optional examples contain two companies, two contacts, three
+deals and two activities, using fixed December 2026 dates and invented addresses
+at `example.invalid`. No pipeline report, Code page or automation is installed.
+
+## Inventory template
+
+`inventar` creates Items, Movements and Loans. Items have a name, optional photo,
+category and location. Movements record an item, date, old and new locations,
+an optional person and a note. They record location changes; the item's current
+location is edited separately.
+
+A loan links an item with an optional person, required start and end dates,
+and a return date. The end cannot precede the start; a same-day loan is allowed.
+Only one loan with an empty return date may exist per item, regardless of its
+planned dates. Entering a return date releases the item for another open loan.
+
+The saved views are item tiles configured for photos, an item table and a loan
+calendar. Loan entries are named by their number; the item appears beneath it.
+The base gets an amber archive sign. Optional examples contain three
+items, two movements and three loans with fixed December 2026 dates, including
+one returned loan. Example photos and people are left empty. No borrower or
+counter Code page, automation or extra access grant is installed.
+
+## Project planning template
+
+`projekte` creates Projects, Tasks and Dependencies. Tasks reference a project
+and have a status, optional start and due dates, and an assignee. A supplied due
+date cannot precede the start date. Dependencies link a predecessor task to a
+successor task. A task cannot depend on itself; longer cycles are not checked.
+
+Tasks open as a board grouped by status, a calendar of due dates, or a table.
+Tasks with a due date appear in the calendar even without a start date.
+Moving a board card changes its status through ordinary record
+writes. The base has a violet folder sign. Optional examples contain one office
+move project, four tasks and three dependencies with fixed December 2026 dates.
+The template installs no Gantt page, Code or automation.
+
+## Appointment planning template
+
+`termine` creates Resources and Bookings. A resource has a name and optional
+description. A booking has a required resource, start and end with time, a
+purpose, a type and an optional person. Types are Meeting, Workshop, Maintenance
+and External, with their own option colors. The no-overlap rule requires the end
+to be after the start and rejects overlapping bookings for the same resource.
+A booking may begin at the preceding booking's end. Different resources can
+be booked at the same time.
+
+The saved views are a weekly booking calendar and a booking table. Calendar
+entries use the purpose as their title, show the resource beneath it, and take
+their color and legend from the type. The table includes the Type column and
+sorts bookings by start, earliest first.
+The base has a cyan calendar sign. Optional examples contain a meeting room,
+workroom, van and projector, with ten bookings from Monday to Friday of the
+creation week, between 08:00 and 17:00 in the creator's time zone (the application
+time zone when none is supplied). Each booking's day is resolved separately,
+including its daylight saving offset. This is the week the calendar opens,
+also when the base is created on a weekend. At most two examples run at once.
+Example people are empty. Installed dates do not move on later visits.
+The template installs no booking Code page, automation or extra access grant.
+
+## Declare and describe a template
+
+The application owns the typed TypeScript declarations in
+`packages/grids/src/v2/templates/`: schema, table display settings, saved views
+and optional examples. Example references name an earlier example key; the
+installer resolves the actual record ID. Optional `exampleFiles` declare named
+file bytes; an example's `{ file: key }` value attaches one to a file field.
+For timed dates, `{ day: 0, time: "09:00" }` means Monday at 09:00 in the
+creation week and time zone; the installer resolves it to a stored UTC instant.
+The installer stores these files only when examples are requested. A template
+installs without example records by default. Each template's acceptance suite
+exercises Memory and rsql, its rules, single-query table pages and export/import.
+
+`summaries.ts` exports `TemplateId`, `TemplateSummary` and
+`templateSummaries(locale)`. The browser-safe module offers only implemented
+templates and describes their localized tables, views, rules, available
+example counts and sign. It imports no engine, database or example rows.
+Server-side installation is exported separately by `index.ts`.

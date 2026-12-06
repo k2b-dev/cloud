@@ -8,6 +8,7 @@ import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
 import { recordTitle, viewTable } from "../record-values";
 import { recordsMessages } from "../records-messages";
+import { belowTable } from "../titles";
 import RecordScreen from "./RecordScreen.island";
 
 /** The address of a record that does not exist yet: the record page of a new record. */
@@ -34,14 +35,28 @@ export default ssr<AuthContext>(async (c) => {
   const titles = Object.fromEntries(
     Object.entries(view.data.titles).map(([field, title]) => [field, { [String(view.data.record?.[field] ?? "")]: title }]),
   );
-  const title = view.data.record ? recordTitle(table, view.data.record, titles) : t.newRecordTitle({ record: table.recordName });
+  // a new record takes a choice's option its address names, as a board's "+" in a column asks (`?status=Offen`)
+  const params = new URL(c.req.url).searchParams;
+  const start = Object.fromEntries(
+    view.data.record === null
+      ? view.data.table.fields.flatMap((field) => {
+          const value = params.get(field.name);
+          return field.type === "select" && value !== null && field.options.includes(value) ? [[field.name, value]] : [];
+        })
+      : [],
+  );
+  const title = view.data.record
+    ? recordTitle(table, view.data.record, titles, view.data.titleField)
+    : t.newRecordTitle({ record: table.recordName });
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={`${title} · ${table.name}`}>
+    <Layout c={c} fullWidth ui="v2" title={belowTable(base.id, table, `${title} · ${table.name}`)}>
       <RecordScreen
         base={base}
         table={table}
         record={view.data.record}
+        start={start}
         titles={view.data.titles}
+        titleField={view.data.titleField}
         people={view.data.people}
         history={view.data.history}
         changes={view.data.changes}

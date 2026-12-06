@@ -12,7 +12,7 @@ description: >
   search params, text formatting, fuzzy matching, syntax highlighting,
   exact decimals, scaled integers, formula arithmetic, QR codes, file icons, gradients, SVG avatars, browser file
   downloads, ZIP archives, file pickers, OPFS, image processing, cookies,
-  clipboard, notifications, browser kvStore, theme toggling, SolidJS
+  clipboard, IME-safe Enter keys, notifications, browser kvStore, theme toggling, SolidJS
   mutations, optimistic updates, owner-local and infinite queries, hotkeys, drag-and-drop, localStorage sync, click-outside,
   dropzones, accessibility helpers, or stdlib release/doc/skill updates.
 ---
@@ -78,7 +78,7 @@ file as the router and load detailed references only when the task needs them.
 | `@k2b/stdlib/finance` | Universal, optional peers, pure JS | DATEV CSV/XML and SEPA generation, camt.052 reading, and E-Invoices |
 | `@k2b/stdlib/finance/validate` | Universal with optional WASM peer | Optional SEPA/CAMT/E-Invoice/DATEV XML XSD validation; `createDatevXmlPackage` |
 | `@k2b/stdlib/qr` | Universal with optional `lean-qr` peer | QR payload generation or SVG rendering |
-| `@k2b/stdlib/browser` | Browser DOM APIs | Downloads, ZIP, file pickers, OPFS, image processing, cookies, clipboard, notifications, kvStore, theme |
+| `@k2b/stdlib/browser` | Browser DOM APIs | Downloads, ZIP, file pickers, OPFS, image processing, cookies, clipboard, IME-safe keys, notifications, kvStore, theme |
 | `@k2b/stdlib/bun` | Bun | `loadDatevXmlSchemas(dir)` for DATEV XML validation |
 | `@k2b/stdlib/solid` | SolidJS; reactive owner where noted | Mutations, optimistic overlays, owner-local queries, timers, hotkeys, drag-and-drop, localStore, detailPanel, clipboard, clickOutside, dropzone, a11y |
 
@@ -93,7 +93,7 @@ Load exactly the files needed for the task:
 | camt.052 account report reading | `references/camt.md` |
 | DATEV/SEPA header validation, serialization, exact amounts, independent conformance, Grids extraction | `references/finance.md` |
 | DATEV XML-Schnittstelle online (Belegtransfer ZIP): invoices, cash, document images, XSD check | `references/datev-xml.md` |
-| Browser API: files, images, cookies, clipboard, notifications, kvStore, theme | `references/browser.md` |
+| Browser API: files, images, cookies, clipboard, keyboard, notifications, kvStore, theme | `references/browser.md` |
 | SolidJS API: mutation, optimistic, query, timed, hotkeys, dnd, detailPanel, localStore, clipboard, clickOutside, dropzone, a11y | `references/solid.md` |
 | Crypto/security usage decisions, ULID caveats, symmetric/asymmetric/TOTP guidance | `references/core-crypto-guide.md` |
 | Cross-module core recipes | `references/core-patterns.md` |

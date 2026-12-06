@@ -16,8 +16,36 @@ const STATIC_BUDGET = 1280 * 1024;
 // on demand). Since 03.12.2026 each draws the chats as a `VirtualList` and loads only its own frame: on the same base,
 // where the one v2 island measured 1,644,789 bytes, the page measured 1,657,439 (+12,650) and the panel 1,654,101
 // (+9,312); the virtual list, its paging and its states make that. A small margin as above; each island stays within
-// it on its own.
-const V2_STATIC_BUDGET = 1632 * 1024;
+// it on its own. On 04.12.2026 (#5538, Bun 1.4.4) a list hands the focus of a removed row to its neighbour, in
+// `List` and `VirtualList`, which Chat draws: on the same main (30116f1730) the page measured 1,670,090 bytes and
+// 1,674,402 with it (+4,312), the panel 1,666,366 and 1,670,678 (+4,312). Per module, measured on main a71877fc34:
+// row-focus.js 3,453, virtual-list.js 635, content.js 225, and 71 for its words, which now live in row-focus.ts.
+// Since 04.12.2026 a record's head can page (`RecordHead pager`): Chat's heads are record heads, so the pager's steps
+// and words come along although Chat does not page. Its keys load only where a pager stands, which took the pager
+// module in this graph from 3,136 to 1,602 bytes; its markup, its words (514) and the head's room for it (424) stay,
+// about 2.5 KB. On main 3022dfbced with the pager the page measured 1,677,165 bytes and the panel 1,673,441, within
+// the budget above, which stays.
+// A table's rows share one menu (#5514), and a page layer follows the theme of its thing's scope while a popup is open:
+// measured 04.12.2026 on main d1d494ce43, the page 1,678,376 and the panel 1,674,652 bytes; with #5514 merged
+// 1,680,189 and 1,676,465 (+1,813 each). The budget takes that share and a tenth.
+// A `List` the keyboard walks (#5571: keys, levels with their arrow, a choice with DataTable's rules) comes along too:
+// measured 04.12.2026 (Bun 1.4.4) on main 0ffdae7796, the page 1,680,189 and the panel 1,676,465 bytes; with #5571
+// merged 1,685,707 and 1,681,983 (+5,518 each). The budget takes that share.
+// A page swap started from a search field keeps the field and its words (#5635; what it carries loads only then):
+// measured 04.12.2026 (Bun 1.4.4) on main f4d0682101, the page 1,685,902 and the panel 1,682,178 bytes; with #5635
+// 1,687,215 and 1,683,491 (+1,313 each). The budget takes that share.
+// A menu entry's keys are words or keycaps, and a bar's "…" names a folded button as assistive technology does
+// (#4220: the accessible name, its watched attributes, the keycaps' variants): measured 04.12.2026 (Bun 1.4.4) on main
+// 4d21cf4f16, the page 1,687,419 and the panel 1,683,695 bytes; with #4220 1,688,276 and 1,684,552 (+857 each). The
+// budget takes that share.
+// A hosted "…" (`Menu hosted`, #5638) opens from the shell's "…": every `Menu` brings its registry, its hand-over of the
+// focus and its open against the host's button; the page also brings the shell's side. Measured 04.12.2026 (Bun
+// 1.4.4) on main f4d0682101, the page 1,685,902 and the panel 1,682,178 bytes; with #5638 merged 1,687,465 (+1,563)
+// and 1,683,461 (+1,283). The budget takes the page's share.
+// A `List` the keyboard walks takes the focus itself and hands it to its row, without scrolling after a press outside
+// its rows: measured 05.12.2026 (Bun 1.4.4) on main 04ee2ab28c, the page 1,690,329 and the panel 1,686,325 bytes; with
+// the change 1,690,646 and 1,686,642 (+317 each). The budget takes that share.
+const V2_STATIC_BUDGET = 1640 * 1024 + Math.ceil(1_813 * 1.1) + 5_518 + 1_313 + 857 + 1_563 + 317;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {

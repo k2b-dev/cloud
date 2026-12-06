@@ -1,5 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { swapPage } from "@k2b/ssr/nav";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -149,7 +150,7 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
                   placeholder={t().searchMailboxesPlaceholder}
                   value={props.query}
                   onKeyDown={(event) => {
-                    if (event.isComposing) return;
+                    if (isComposingKey(event)) return;
                     const input = event.currentTarget as HTMLInputElement;
                     if (event.key === "Enter") search(input.value);
                     if (event.key === "Escape" && input.value) {

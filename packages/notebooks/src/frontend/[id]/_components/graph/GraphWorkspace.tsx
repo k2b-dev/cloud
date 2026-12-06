@@ -1,5 +1,6 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import type { NavigationController } from "@k2b/ui";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Canvas, Empty, Input, Menu, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
@@ -51,12 +52,8 @@ export default function GraphFrame(props: GraphFrameProps) {
       <Show
         when={props.graph}
         fallback={
-          <Workspace
-            sidebar={props.shell.sidebar}
-            head={
-              <Bar end={<Button icon="x" label={t().closeGraph} href={props.backHref ?? `/app/notebooks/${props.notebookId}`} keep />} />
-            }
-          >
+          // no head row of a close button alone: the empty state's own action leads back to the note
+          <Workspace sidebar={props.shell.sidebar}>
             <Pane label={t().graphTitle}>
               <Empty
                 icon="affiliate"
@@ -127,139 +124,142 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
       head={
         // ONE head row (rule: head as one block): the displays, or the list's count, at the start; search, filters, zoom,
         // As list and close at the end. No title: the sidebar's current entry names the page, and on the phone the
-        // displays say where you are.
-        <Bar
-          start={
-            <>
-              <Show when={g.hasLinks && !g.state().list}>
-                <Tabs
-                  label={t().graphDisplay}
-                  items={GRAPH_DISPLAY_REGISTRY.map((entry) => ({
-                    label: entry.label(t()),
-                    icon: entry.icon.replace(/^ti ti-/, ""),
-                    // k2b-ui gap: #4389 (Z2, Tabs `defaultOn`) – until it lands, no tab is current before the browser knows
-                    // the width; then Netz takes defaultOn "wide" and Umgebung "phone". The display is the same on both sides.
-                    current: g.display() === entry.id,
-                    onClick: () => g.update({ display: entry.id }),
-                  }))}
-                />
-              </Show>
-              {/* How many notes and links the notebook's graph holds, as the mockup puts it in the head; only where the
-                  displays keep their names beside it (app.css), so nothing moves when it goes. */}
-              <Show when={g.hasLinks && !g.state().list}>
-                <span data-notebook-graph-count="">
-                  <Text type="meta">{t().graphNoteCount({ notes: g.model.notes.length, links: g.model.edges.length })}</Text>
-                </span>
-              </Show>
-              {/* The list stands instead of the drawing: the head says how many notes it holds, and As list returns to
-                  the display. */}
-              <Show when={g.state().list && g.model.notes.length > 0}>
-                <Text type="meta">{listCount()}</Text>
-              </Show>
-            </>
-          }
-          end={
-            <>
-              <Show when={g.model.notes.length > 0}>
-                <Input
-                  type="search"
-                  icon="search"
-                  label={t().graphFindLabel}
-                  placeholder={t().graphFind}
-                  value={g.query()}
-                  onInput={(q) => g.update({ q })}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter") return;
-                    event.preventDefault();
-                    jump();
-                  }}
-                  end={
-                    <Show when={g.query().trim()}>
-                      <Text type="meta">{t().graphHits({ count: g.hits().length })}</Text>
-                    </Show>
-                  }
-                />
-              </Show>
-              {/* the list's order, also where its columns give way to rows (the phone) */}
-              <Show when={g.state().list && g.model.notes.length > 0}>
-                <Menu
-                  icon="arrows-sort"
-                  label={t().graphOrder}
-                  items={[
-                    {
-                      title: t().graphOrder,
-                      choice: g.state().sort ?? "tree",
-                      onChoose: (sort) => g.update({ sort: sort === "changed" || sort === "changed-asc" ? sort : null }),
-                      items: [
-                        { label: t().graphOrderTree, value: "tree" },
-                        { label: t().graphOrderNewest, value: "changed" },
-                        { label: t().graphOrderOldest, value: "changed-asc" },
-                      ],
-                    },
-                  ]}
-                />
-              </Show>
-              {/* Without links there is nothing to filter or zoom. */}
-              <Show when={g.hasLinks}>
-                {/* a symbol, so the phone keeps it in the head; the menu says which notes, depth and areas show */}
-                <Menu
-                  icon="filter"
-                  label={t().graphWhichNotes}
-                  items={[
-                    {
-                      title: t().graphWhichNotes,
-                      choice: g.state().links,
-                      onChoose: (links) => g.update({ links: linkOptions().find((option) => option.value === links)?.value ?? "all" }),
-                      items: linkOptions().map((option) => ({ label: option.label, icon: option.icon, value: option.value })),
-                    },
-                    // Umgebung's depth: one step or two around the centre
-                    ...(!g.state().list && g.display() === "neighborhood"
-                      ? [
-                          {
-                            title: t().graphDepth,
-                            choice: g.state().depth === 1 ? "1" : "2",
-                            onChoose: (depth: string) => g.update({ depth: depth === "1" ? 1 : 2 }),
-                            items: [
-                              { label: t().graphDepthOne, value: "1" },
-                              { label: t().graphDepthTwo, value: "2" },
-                            ],
-                          },
-                        ]
-                      : []),
-                    // k2b-ui gap: a menu entry takes no data colour, so an area shows no dot here; the graph keeps the colours.
-                    {
-                      title: t().graphAreas,
-                      items: g.model.areas
-                        .filter((area) => area.count > 0)
-                        .map((area) => ({
-                          label: g.areaName(area),
-                          meta: String(area.count),
-                          checked: !g.state().hide.includes(area.key),
-                          onClick: () => g.toggleArea(area.key),
-                        })),
-                    },
-                  ]}
-                />
-                {/* zoom has nothing to do in the list; on the phone the fingers zoom, so these give way there */}
-                <Show when={!g.state().list}>
-                  <Button icon="minus" label={t().zoomOut} disabled={!g.showsGraph()} onClick={() => g.controls()?.zoom(1 / 1.25)} />
-                  <Button icon="plus" label={t().zoomIn} disabled={!g.showsGraph()} onClick={() => g.controls()?.zoom(1.25)} />
-                  <Button icon="focus-centered" label={t().fitGraph} disabled={!g.showsGraph()} onClick={() => g.controls()?.fit()} />
+        // displays say where you are. A notebook without notes has none of them: no head row then, and the empty
+        // state's own way out closes the graph (no head row with a lone ×).
+        g.model.notes.length > 0 && (
+          <Bar
+            start={
+              <>
+                <Show when={g.hasLinks && !g.state().list}>
+                  <Tabs
+                    label={t().graphDisplay}
+                    items={GRAPH_DISPLAY_REGISTRY.map((entry) => ({
+                      label: entry.label(t()),
+                      icon: entry.icon.replace(/^ti ti-/, ""),
+                      // k2b-ui gap: #4389 (Z2, Tabs `defaultOn`) – until it lands, no tab is current before the browser knows
+                      // the width; then Netz takes defaultOn "wide" and Umgebung "phone". The display is the same on both sides.
+                      current: g.display() === entry.id,
+                      onClick: () => g.update({ display: entry.id }),
+                    }))}
+                  />
                 </Show>
-              </Show>
-              <Show when={g.model.notes.length > 0}>
-                <Button
-                  icon="list-details"
-                  label={t().graphAsList}
-                  pressed={g.state().list}
-                  keep
-                  onClick={() => g.update({ list: !g.state().list })}
-                />
-              </Show>
-              <Button icon="x" label={t().closeGraph} href={g.closeHref()} keep />
-            </>
-          }
-        />
+                {/* How many notes and links the notebook's graph holds, as the mockup puts it in the head; only where the
+                    displays keep their names beside it (app.css), so nothing moves when it goes. */}
+                <Show when={g.hasLinks && !g.state().list}>
+                  <span data-notebook-graph-count="">
+                    <Text type="meta">{t().graphNoteCount({ notes: g.model.notes.length, links: g.model.edges.length })}</Text>
+                  </span>
+                </Show>
+                {/* The list stands instead of the drawing: the head says how many notes it holds, and As list returns to
+                    the display. */}
+                <Show when={g.state().list && g.model.notes.length > 0}>
+                  <Text type="meta">{listCount()}</Text>
+                </Show>
+              </>
+            }
+            end={
+              <>
+                <Show when={g.model.notes.length > 0}>
+                  <Input
+                    type="search"
+                    icon="search"
+                    label={t().graphFindLabel}
+                    placeholder={t().graphFind}
+                    value={g.query()}
+                    onInput={(q) => g.update({ q })}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" || isComposingKey(event)) return;
+                      event.preventDefault();
+                      jump();
+                    }}
+                    end={
+                      <Show when={g.query().trim()}>
+                        <Text type="meta">{t().graphHits({ count: g.hits().length })}</Text>
+                      </Show>
+                    }
+                  />
+                </Show>
+                {/* the list's order, also where its columns give way to rows (the phone) */}
+                <Show when={g.state().list && g.model.notes.length > 0}>
+                  <Menu
+                    icon="arrows-sort"
+                    label={t().graphOrder}
+                    items={[
+                      {
+                        title: t().graphOrder,
+                        choice: g.state().sort ?? "tree",
+                        onChoose: (sort) => g.update({ sort: sort === "changed" || sort === "changed-asc" ? sort : null }),
+                        items: [
+                          { label: t().graphOrderTree, value: "tree" },
+                          { label: t().graphOrderNewest, value: "changed" },
+                          { label: t().graphOrderOldest, value: "changed-asc" },
+                        ],
+                      },
+                    ]}
+                  />
+                </Show>
+                {/* Without links there is nothing to filter or zoom. */}
+                <Show when={g.hasLinks}>
+                  {/* a symbol, so the phone keeps it in the head; the menu says which notes, depth and areas show */}
+                  <Menu
+                    icon="filter"
+                    label={t().graphWhichNotes}
+                    items={[
+                      {
+                        title: t().graphWhichNotes,
+                        choice: g.state().links,
+                        onChoose: (links) => g.update({ links: linkOptions().find((option) => option.value === links)?.value ?? "all" }),
+                        items: linkOptions().map((option) => ({ label: option.label, icon: option.icon, value: option.value })),
+                      },
+                      // Umgebung's depth: one step or two around the centre
+                      ...(!g.state().list && g.display() === "neighborhood"
+                        ? [
+                            {
+                              title: t().graphDepth,
+                              choice: g.state().depth === 1 ? "1" : "2",
+                              onChoose: (depth: string) => g.update({ depth: depth === "1" ? 1 : 2 }),
+                              items: [
+                                { label: t().graphDepthOne, value: "1" },
+                                { label: t().graphDepthTwo, value: "2" },
+                              ],
+                            },
+                          ]
+                        : []),
+                      // k2b-ui gap: a menu entry takes no data colour, so an area shows no dot here; the graph keeps the colours.
+                      {
+                        title: t().graphAreas,
+                        items: g.model.areas
+                          .filter((area) => area.count > 0)
+                          .map((area) => ({
+                            label: g.areaName(area),
+                            meta: String(area.count),
+                            checked: !g.state().hide.includes(area.key),
+                            onClick: () => g.toggleArea(area.key),
+                          })),
+                      },
+                    ]}
+                  />
+                  {/* zoom has nothing to do in the list; on the phone the fingers zoom, so these give way there */}
+                  <Show when={!g.state().list}>
+                    <Button icon="minus" label={t().zoomOut} disabled={!g.showsGraph()} onClick={() => g.controls()?.zoom(1 / 1.25)} />
+                    <Button icon="plus" label={t().zoomIn} disabled={!g.showsGraph()} onClick={() => g.controls()?.zoom(1.25)} />
+                    <Button icon="focus-centered" label={t().fitGraph} disabled={!g.showsGraph()} onClick={() => g.controls()?.fit()} />
+                  </Show>
+                </Show>
+                <Show when={g.model.notes.length > 0}>
+                  <Button
+                    icon="list-details"
+                    label={t().graphAsList}
+                    pressed={g.state().list}
+                    keep
+                    onClick={() => g.update({ list: !g.state().list })}
+                  />
+                </Show>
+                <Button icon="x" label={t().closeGraph} href={g.closeHref()} keep />
+              </>
+            }
+          />
+        )
       }
     >
       {/* k2b-ui gap: context column (DR, #4340) – from ~1680 px the open note's links, people and last change beside the
@@ -267,7 +267,7 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
       <Pane label={t().graphTitle}>
         <Switch>
           <Match when={g.model.notes.length === 0}>
-            <Empty icon="affiliate" text={t().graphNoNotes} />
+            <Empty icon="affiliate" text={t().graphNoNotes} action={{ label: t().closeGraph, icon: "x", href: g.closeHref() }} />
           </Match>
           {/* Without links the notes stand as one section: how many and that none is linked, and how to link one. The
               way back is the head's ×, once. k2b-ui gap: a section ends with its line also as the pane's last part

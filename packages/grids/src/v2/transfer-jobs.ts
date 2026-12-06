@@ -8,15 +8,15 @@ import { GridsBase, verify } from "../engine/base";
 import { unwrap } from "../engine/rsql-store";
 import { GridsDbError } from "../engine/store";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
-import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, type TransferCheck } from "./transfer-contracts";
+import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, type TransferCheck, transferErrorCode } from "./transfer-contracts";
 import { REBUILD_MS, rebuildTransferFile, TransferRebuildError } from "./transfer-rebuild";
 import { sweepTransferFiles, withTransferFiles } from "./transfer-scratch";
-import { loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
+import { expireTransfers, loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
 
 const log = logger("grids:v2-transfers");
-/** Create, stream import, configure and reopen/verify are bounded separately. */
-const INSTALL_MS = GRIDS_RSQL_BUDGETS.exportMs + 3 * GRIDS_RSQL_BUDGETS.statementMs;
-export const TRANSFER_CLAIM_MS = Math.max(REBUILD_MS, INSTALL_MS) + GRIDS_RSQL_BUDGETS.statementMs;
+/** Overall install: create, stream import, configure, protected search rebuild/completion and reopen/verify. */
+export const IMPORT_INSTALL_MS = GRIDS_RSQL_BUDGETS.exportMs + 3 * GRIDS_RSQL_BUDGETS.statementMs;
+export const TRANSFER_CLAIM_MS = Math.max(REBUILD_MS, IMPORT_INSTALL_MS) + GRIDS_RSQL_BUDGETS.statementMs;
 const CLAIM_MS = TRANSFER_CLAIM_MS;
 const delivery = { ackWaitMs: CLAIM_MS, maxAttempts: 3, maxInFlight: 1, backoffMs: [1000, 5000] };
 const transferJob = lazySync((sync) => sync.job<{ id: string; attempt: number }>({ id: "grids:v2-transfer", delivery }));
@@ -111,14 +111,26 @@ export async function runTransfer(id: string, attempt: number, context: Context,
       if (!released.length) return;
       throw error;
     }
-    const code = error instanceof GridsDbError || error instanceof RsqlTransportError ? error.code : "transfer_failed";
+    const cause = error instanceof GridsDbError || error instanceof RsqlTransportError ? error.code : undefined;
+    const code = transferErrorCode(cause);
     const retryable = ["unavailable", "rsql_unavailable", "rsql_timeout"].includes(code);
     const interruptedRebuild = ["rebuild_timeout", "rebuild_killed"].includes(code);
+    const details = error instanceof GridsDbError ? error.details : undefined;
+    const mismatch: TransferCheck[] | null =
+      code === "sum_mismatch" && details?.record && details.field && details.list
+        ? [
+            { code: "is-base", state: "done" },
+            { code: "readable", state: "done", tables: details.tables, records: details.records },
+            { code: "sums", state: "failed" },
+            { code: "sum-mismatch", state: "failed", record: details.record, field: details.field, list: details.list },
+          ]
+        : null;
     const failed = await sql`UPDATE grids.v2_transfers SET status=${retryable ? "queued" : "failed"},error=${code},updated_at=now(),
       dispatched_at=CASE WHEN ${retryable} THEN coalesce(dispatched_at,now()) ELSE NULL END,
       stage=CASE WHEN ${!retryable && row.stage === "publish"} THEN 'validate' ELSE stage END,
       candidate=CASE WHEN ${!retryable && row.stage === "publish"} THEN NULL ELSE candidate END,
-      checks=CASE WHEN ${retryable} THEN checks WHEN ${interruptedRebuild}
+      checks=CASE WHEN ${mismatch ? JSON.stringify(mismatch) : null}::text IS NOT NULL THEN ${mismatch ? JSON.stringify(mismatch) : null}::text::jsonb
+        WHEN ${retryable} THEN checks WHEN ${interruptedRebuild}
         THEN coalesce((SELECT jsonb_agg(c) FROM jsonb_array_elements(checks) c WHERE c->>'state'='done'),'[]'::jsonb)
         WHEN ${code}='foreign_triggers'
         THEN '[{"code":"foreign-triggers","state":"failed"}]'::jsonb
@@ -130,6 +142,7 @@ export async function runTransfer(id: string, attempt: number, context: Context,
     log.warn("Transfer failed; its visible result offers retry", {
       id,
       code,
+      cause,
       error: error instanceof Error ? error.message : String(error),
       ...(error instanceof TransferRebuildError ? error.diagnostics : {}),
     });
@@ -212,6 +225,7 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
   if (row.stage === "publish" && row.candidate) {
     await checkpoint("publish");
     await verify(await GridsBase.open(await host.open(row.candidate), () => row.created_at.toISOString()));
+    await host.finishErasure(row.candidate, AbortSignal.any([signal, AbortSignal.timeout(GRIDS_RSQL_BUDGETS.exportMs)]));
     await checkpoint();
     await publishImportedBase(row, token);
     return;
@@ -237,27 +251,47 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
         const [chunk] = await sql<
           { body: Uint8Array }[]
         >`SELECT body FROM grids.v2_transfer_chunks WHERE transfer_id=${row.id}::uuid AND side='input' AND part=${part}`;
-        if (!chunk || offset + chunk.body.byteLength > Number(row.expected_bytes)) throw new GridsDbError("Incomplete upload.", "import");
+        if (!chunk || offset + chunk.body.byteLength > Number(row.expected_bytes))
+          throw new GridsDbError("Incomplete upload.", "upload_incomplete");
         await file.writeFile(chunk.body);
         offset += chunk.body.byteLength;
       }
     } finally {
       await file.close();
     }
-    if (offset !== Number(row.expected_bytes)) throw new GridsDbError("Incomplete upload.", "import");
-    await rebuildTransferFile(input, output, Number(row.max_bytes), signal);
-    await checkpoint("install", [
+    if (offset !== Number(row.expected_bytes)) throw new GridsDbError("Incomplete upload.", "upload_incomplete");
+    const { tables, records, searchRecords } = await rebuildTransferFile(input, output, Number(row.max_bytes), signal);
+    const checks: TransferCheck[] = [
       { code: "is-base", state: "done" },
-      { code: "readable", state: "done" },
-      { code: "sums", state: "running" },
-    ]);
+      { code: "readable", state: "done", tables, records },
+      { code: "sums", state: "done" },
+      { code: "search", state: "running", done: 0, total: searchRecords },
+    ];
+    await checkpoint("install", checks);
     const candidate = `${row.target_base_id}:g0.${token}`;
     await sql`UPDATE grids.v2_transfers SET candidate=${candidate} WHERE id=${row.id}::uuid AND run_token=${token}::uuid AND status='running'`;
-    const installSignal = AbortSignal.any([signal, AbortSignal.timeout(INSTALL_MS)]);
+    const installSignal = AbortSignal.any([signal, AbortSignal.timeout(IMPORT_INSTALL_MS)]);
     const installHost = new PlatformHost(async () => Number(row.max_bytes), installSignal);
-    const imported = await GridsBase.open(await installHost.importFile(candidate, Bun.file(output).stream()), () =>
-      row.created_at.toISOString(),
+    let done = 0;
+    let lastStep = 0;
+    let lastAt = performance.now();
+    const imported = await GridsBase.open(
+      await installHost.importFile(candidate, Bun.file(output).stream(), async (count) => {
+        done += count;
+        if (done > searchRecords) throw new GridsDbError("Search progress exceeds its checked row count.", "import");
+        const step = searchRecords ? Math.floor((100 * done) / searchRecords) : 100;
+        // One visible integer percentage per second at most (and at most 100 per job), never one update per row.
+        // Counters come from existing SQLite batches; the subprocess's per-row copy never contacts Postgres.
+        if (step > lastStep && performance.now() - lastAt >= 1000 && done < searchRecords) {
+          checks[3] = { code: "search", state: "running", done, total: searchRecords };
+          await checkpoint("install", checks);
+          lastStep = step;
+          lastAt = performance.now();
+        }
+      }),
+      () => row.created_at.toISOString(),
     );
+    if (done !== searchRecords) throw new GridsDbError("Search progress does not match its checked row count.", "import");
     await verify(imported);
     // A file's old delivery cursor, restore lock and backup belong to its source installation. No historical event is replayed.
     await imported.store.transaction([
@@ -268,9 +302,9 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
     ]);
     const completed: TransferCheck[] = [
       { code: "is-base", state: "done" },
-      { code: "readable", state: "done" },
+      { code: "readable", state: "done", tables, records },
       { code: "sums", state: "done" },
-      { code: "search", state: "done" },
+      { code: "search", state: "done", done, total: searchRecords },
     ];
     await checkpoint("publish", completed);
     await publishImportedBase({ ...row, candidate }, token);
@@ -287,12 +321,7 @@ export async function reconcileTransfers(signal = new AbortController().signal, 
     signal.throwIfAborted();
     if (backgroundWork.paused()) return;
     // Both changes commit together: a failed cleanup remains eligible for the next recovery tick.
-    await sql.begin(async (tx) => {
-      const [changed] = await tx<{ id: string }[]>`UPDATE grids.v2_transfers
-        SET status='expired',error='artifact_expired',reserved_bytes=0,updated_at=now()
-        WHERE id=${row.id}::uuid AND status=${row.status} AND expires_at<=${now} RETURNING id`;
-      if (changed) await tx`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${changed.id}::uuid`;
-    });
+    await sql.begin((tx) => expireTransfers([row.id], [row.status], now, tx));
   }
   await sql`UPDATE grids.v2_transfers SET recoveries=recoveries+1,
     status=CASE WHEN recoveries+1>=${TRANSFER_MAX_RECOVERIES} THEN 'failed' ELSE 'queued' END,

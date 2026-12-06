@@ -8,7 +8,7 @@ What people read and look at: reading text, a key or code to copy, files and med
 
 ## A page to read
 
-A guide of Warenfluss: the title and the one deed "Bearbeiten" in the head, the text as Markdown in `Prose`, a device key to copy, the attachments as tiles and a plan of the yard in a `Canvas`. Switch the state: empty, loading and failed stand where the text would stand, and the head stays.
+A guide of a consuming app: the title and the one deed "Bearbeiten" in the head, the text as Markdown in `Prose`, a device key to copy, the attachments as tiles and a plan of the yard in a `Canvas`. Switch the state: empty, loading and failed stand where the text would stand, and the head stays.
 
 <Example recipe="content" height="560" default="Text" />
 
@@ -35,6 +35,18 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size. The fifth step, figure (600 30px/34px), belongs to `Figures` alone.
 
 <Props of="Text" />
+
+### Hit
+
+A search's hit inside words, such as the letters of a row's title that match what was searched: a quiet tint of the app's colour behind it. The words keep their ink, weight and place, so a list whose hits are marked stands exactly as the same list without them. The app knows where its hits are and puts each one in a `Hit`, as `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>, …]} />`. It is never emphasis or a state. The conversations example in [Screens](/en/ui/v2/screens) shows it in its state "Searched".
+
+<Props of="Hit" />
+
+### VisuallyHidden
+
+Words only for assistive technology: a screen reader reads them where they stand, the screen shows nothing and the layout stays. For words that complete a name the screen gives by place, such as "Belege offen" after a count, or a column head whose column shows no words of its own; never for an action or words a sighted person needs. A control names itself (`Button label`, `Check labelHidden`).
+
+<Props of="VisuallyHidden" />
 
 ### Prose
 

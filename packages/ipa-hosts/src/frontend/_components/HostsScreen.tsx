@@ -1,5 +1,6 @@
 import { formatRelative } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -770,7 +771,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                       placeholder={t().searchHosts}
                       value={props.search}
                       onKeyDown={(event) => {
-                        if (event.isComposing) return;
+                        if (isComposingKey(event)) return;
                         const input = event.currentTarget as HTMLInputElement;
                         if (event.key === "Enter") location.assign(href({ search: input.value.trim(), group: null, host: null }));
                         if (event.key === "Escape") {

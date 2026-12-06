@@ -3,16 +3,16 @@ import { hasPermission, lockAccessMutationAuthority, userFromActor } from "@k2b/
 import { audit, logger } from "@k2b/cloud/services";
 import { RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import { SQL } from "bun";
 import { z } from "zod";
 import { GridsBase } from "../engine/base";
 import { GridsDbError } from "../engine/store";
 import { activeTableIdentity } from "../engine/table-lifetimes";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission } from "./access";
-import { baseStore } from "./bases";
+import { baseStore, type V2Base } from "./bases";
 import { checkHoldAdmission } from "./hold-admission";
-import { actorIdOf } from "./people";
+import { actorIdOf, people } from "./people";
 import {
   type Hold,
   type HoldInput,
@@ -27,7 +27,9 @@ import {
   type RetentionPolicy,
   type RetentionPolicyInput,
   RetentionPolicyInputSchema,
+  type RetentionSummary,
   RetentionTableSchema,
+  type TableRetention,
 } from "./retention-contracts";
 
 type PolicyRow = {
@@ -153,11 +155,42 @@ export async function getRetentionPolicy(baseId: string, tableId: string, caller
   return ok(row ? policyView(row) : null);
 }
 
+/** Display read without a row lock; policy writes recheck the incarnation and revision under the base lock. */
+export async function readTableRetention(baseId: string, table: string, caller: BaseCaller): Promise<Result<TableRetention>> {
+  if (!Uuid.safeParse(baseId).success) return fail(err.notFound("Base"));
+  if (!RetentionTableSchema.safeParse(table).success) return fail(err.badInput("Invalid table name."));
+  const permission = await basePermission(baseId, caller);
+  if (permission === "none") return fail(err.notFound("Base"));
+  try {
+    const store = await baseStore(baseId);
+    if (!store) return fail(err.notFound("Base"));
+    const engine = await GridsBase.open(store, () => new Date().toISOString());
+    if (!engine.schema.tables.some((entry) => entry.name === table)) return fail(err.notFound("Table"));
+    const tableId = await activeTableIdentity(store, table);
+    const [row] = await sql<
+      PolicyRow[]
+    >`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid AND table_id=${tableId}::uuid`;
+    return ok({
+      tableId,
+      schemaVersion: engine.schema.version,
+      policy: row ? policyView(row) : null,
+      editable: hasPermission(permission, "admin"),
+    });
+  } catch (error) {
+    if (!(error instanceof GridsDbError) && !(error instanceof RsqlTransportError)) throw error;
+    if (error instanceof GridsDbError && error.code === "not_found") return fail(err.notFound("Base"));
+    log.warn("The table retention policy could not be read", { baseId, table, code: error.code });
+    return fail(err.unavailable("The table retention policy cannot be read right now."));
+  }
+}
+
 /** Policy and hold lists run two statements (authorization and page), including empty pages. */
 export async function listRetentionPolicies(
   baseId: string,
   input: RetentionPageInput,
   caller: BaseCaller,
+  /** Only the policies of these table identities, such as the base's current tables (`retentionSummary`). */
+  tableIds?: readonly string[],
 ): Promise<Result<RetentionPage<RetentionPolicy>>> {
   const parsed = RetentionPageInputSchema.safeParse(input);
   if (!parsed.success) return fail(err.badInput("Invalid retention page."));
@@ -167,8 +200,9 @@ export async function listRetentionPolicies(
   if (!after.ok) return after;
   if (after.data && after.data.kind !== "policy") return fail(err.badInput("Invalid retention cursor."));
   const key = after.data?.key ?? null;
+  const only = tableIds ? sql`AND table_id=ANY(${[...tableIds]}::uuid[])` : sql``;
   const rows = await sql<PolicyRow[]>`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid
-    AND (${key}::uuid IS NULL OR table_id>${key}::uuid) ORDER BY table_id LIMIT ${parsed.data.limit + 1}`;
+    AND (${key}::uuid IS NULL OR table_id>${key}::uuid) ${only} ORDER BY table_id LIMIT ${parsed.data.limit + 1}`;
   const entries = rows.slice(0, parsed.data.limit).map(policyView);
   return ok({
     entries,
@@ -235,7 +269,7 @@ export async function listHolds(baseId: string, input: HoldPageInput, caller: Ba
   });
 }
 
-/** Foundation only: no route mounts these mutations before engine guards enforce their protection. */
+/** The same permission-aware mutation serves HTTP, SSR and CLI callers. */
 export async function createHold(baseId: string, input: HoldInput, caller: BaseCaller): Promise<Result<Hold>> {
   const parsed = HoldInputSchema.safeParse(input);
   if (!parsed.success) return fail(err.badInput("Invalid preservation hold."));
@@ -290,4 +324,62 @@ export async function releaseHold(baseId: string, id: string, input: ReleaseHold
     );
     return ok(holdView(row));
   });
+}
+
+/** The holds a summary names; more stand behind `more`. */
+const SUMMARY_HOLDS = 5;
+/** Every table has at most one policy; a base holds at most this many tables (the API's page cap). */
+const SUMMARY_POLICIES = 1000;
+
+/**
+ * What a base keeps and what holds it, for its settings: the tables by their period, how many have none, and the holds
+ * in force with who set them. Five statements: the policies of the base's current tables and the holds (each with its
+ * authorization) and the names. A policy belongs to a table's identity, so a table made again under an old name has
+ * none until one is set. `null` when the caller may not read it or the read fails (Postgres, rsql); the page then says
+ * it cannot be read and stays.
+ */
+export async function retentionSummary(base: V2Base, caller: BaseCaller): Promise<RetentionSummary | null> {
+  try {
+    return await summarise(base, caller);
+  } catch (error) {
+    if (!(error instanceof SQL.PostgresError || error instanceof GridsDbError || error instanceof RsqlTransportError)) throw error;
+    log.warn("The retention summary could not be read", { baseId: base.id, name: error.name, message: error.message });
+    return null;
+  }
+}
+
+async function summarise(base: V2Base, caller: BaseCaller): Promise<RetentionSummary | null> {
+  const current = base.tables.flatMap((table) => (table.id ? [table.id] : []));
+  const [policies, holds] = await Promise.all([
+    listRetentionPolicies(base.id, { limit: SUMMARY_POLICIES }, caller, current),
+    listHolds(base.id, { status: "active", limit: SUMMARY_HOLDS }, caller),
+  ]);
+  if (!policies.ok || !holds.ok) return null;
+  const labelOf = new Map(base.tables.map((table) => [table.id, table.label]));
+  const daysOf = new Map(policies.data.entries.map((policy) => [policy.tableId, policy.minimumDays]));
+  // the tables of a period in the base's order
+  const byDays = new Map<number, string[]>();
+  for (const table of base.tables) {
+    const days = table.id ? daysOf.get(table.id) : undefined;
+    if (days) byDays.set(days, [...(byDays.get(days) ?? []), table.label]);
+  }
+  const kept = [...byDays.values()].reduce((sum, tables) => sum + tables.length, 0);
+  const names = await people(holds.data.entries.map((hold) => hold.createdBy));
+  return {
+    periods: [...byDays].sort(([a], [b]) => b - a).map(([days, tables]) => ({ days, tables })),
+    without: base.tables.length - kept,
+    holds: holds.data.entries.map((hold) => {
+      const by = names.get(hold.createdBy);
+      return {
+        id: hold.id,
+        reason: hold.reason,
+        // a table the base no longer has (or has again under its name) keeps its stored name
+        ...(hold.scope.type === "table" ? { table: labelOf.get(hold.scope.tableId) ?? hold.scope.table } : {}),
+        since: hold.createdAt,
+        // someone Cloud no longer knows is left out rather than shown as an id
+        by: by && by.name !== by.id ? by.name : "",
+      };
+    }),
+    more: holds.data.next !== null,
+  };
 }

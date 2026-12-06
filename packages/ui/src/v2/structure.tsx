@@ -1,7 +1,7 @@
-import { createSignal, For, type JSX, children as resolveChildren, Show, useContext } from "solid-js";
+import { createMemo, createSignal, For, type JSX, children as resolveChildren, Show, untrack, useContext } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useDisclosure } from "./behavior/files";
-import { Button } from "./button";
+import { ActionButton } from "./button";
 import { linkOr } from "./link";
 import { custom, Icon } from "./marks";
 import { noMemo } from "./no-memo";
@@ -9,25 +9,47 @@ import { safeProps } from "./safe-props";
 import { SectionLevel } from "./section-level";
 import type { Action, TwoActions } from "./types";
 
-const HeadActions = (props: { actions?: TwoActions }) => (
-  <For each={props.actions}>
-    {(action) => (
-      <Button
-        variant="text"
-        icon={action.icon}
-        // on the phone the head keeps only the symbol: the words stay the button's name and hint
-        title={action.icon ? action.label : undefined}
-        forward={action.forward}
-        href={action.href}
-        onNavigate={action.onNavigate}
-        onClick={() => action.onClick?.()}
-        disabled={action.disabled}
-      >
-        {action.label}
-      </Button>
-    )}
-  </For>
-);
+// An action of a head is the same `Action` as anywhere: `ActionButton` gives it its menu (`items`), its progress
+// (`busy`) and, with a symbol, its words as the hint. Each button keeps its action while the app rebuilds them (busy,
+// then done; new words), so it keeps its focus: an action is the same one as before when it is the same object, else
+// when it has the same words, else, while the head keeps its number of actions, when it stands in the same place. So
+// removing one of two "Bearbeiten" disposes the removed one's button, and new words keep the button; when the number
+// changes, an action that matches nothing gets a new button, so no button passes to another action.
+const HeadActions = (props: { actions?: TwoActions }) => {
+  let next = 0;
+  let slots: { key: number; action: Action }[] = [];
+  const keyed = createMemo(() => {
+    const actions = props.actions ?? [];
+    const free = [...slots];
+    const take = (found: (slot: { key: number; action: Action }) => boolean) => {
+      const at = free.findIndex(found);
+      return at < 0 ? undefined : free.splice(at, 1)[0]!.key;
+    };
+    const keys: (number | undefined)[] = actions.map((action) => take((slot) => slot.action === action));
+    actions.forEach((action, index) => {
+      keys[index] ??= take((slot) => slot.action.label === action.label);
+    });
+    const same = actions.length === slots.length;
+    actions.forEach((_, index) => {
+      const place = same ? slots[index] : undefined;
+      keys[index] ??= (place && take((slot) => slot === place)) ?? next++;
+    });
+    slots = actions.map((action, index) => ({ key: keys[index]!, action }));
+    return slots;
+  });
+  return (
+    <For each={keyed().map((slot) => slot.key)}>
+      {(key) => {
+        const action = createMemo<Action>(
+          (previous) => keyed().find((slot) => slot.key === key)?.action ?? previous,
+          untrack(() => keyed().find((slot) => slot.key === key)!.action),
+        );
+        // where the phone's head keeps only the symbol (beside another deed), the words stay the button's name and hint
+        return <ActionButton action={action()} variant="text" titled={!!action().icon} />;
+      }}
+    </For>
+  );
+};
 
 export type SectionProps = {
   /** The symbol of the section. With `color` it stands on a tinted tile, otherwise plain. */
@@ -48,7 +70,12 @@ export type SectionProps = {
    * the quiet ink; where the line has no room it is cut with "…" before the deeds, which keep their place.
    */
   meta?: string;
-  /** At most two text buttons in the head; on the phone they keep only their symbol. */
+  /**
+   * At most two text buttons in the head. On the phone one alone keeps its words: on the title's line while both fit,
+   * else on a line of its own under the title, which keeps its words, and words longer than that line end in "…". Two,
+   * or one beside a search or a fold, keep only their leading symbol. As any `Action`, one with `items`
+   * opens them as its menu and one `busy` shows its progress.
+   */
   actions?: TwoActions;
   /**
    * A search of the section's rows in its head: a `SectionSearch`, a magnifier at the start of the head's end whose
@@ -135,7 +162,8 @@ export const Section = (incoming: SectionProps) => {
           </span>
         </Show>
         <Show when={search() || props.actions?.length || fold}>
-          <span class="k2-sh-end">
+          {/* one deed alone keeps its words on the phone (v2.css): decided here, so the server draws what the phone shows */}
+          <span class="k2-sh-end" data-alone={!search() && !fold && props.actions?.length === 1 ? "" : undefined}>
             {search()}
             <HeadActions actions={props.actions} />
             {fold && (
@@ -188,7 +216,7 @@ const SectionMore = (props: { more?: Action }) => (
 );
 
 export type GroupProps = {
-  /** A Tabler icon before the title. */
+  /** A Tabler icon before the title; without it, the title starts on the text edge of the group. */
   icon?: string;
   /** The data colour of the group's area. */
   color?: string;
@@ -200,9 +228,12 @@ export type GroupProps = {
   meta?: JSX.Element;
   /** A state at the end of the head, such as `<Text weight="medium"><Icon name="gavel" /> Läuft</Text>` or an amount. */
   state?: JSX.Element;
-  /** More deeds of the group behind one "…" button. (The menu opens with the behaviour layer.) */
+  /** More deeds of the group behind one "…" button: its `items` open as its menu. */
   menu?: Action;
-  /** At most two text buttons at the end of the head; more deeds go into `menu`. */
+  /**
+   * At most two text buttons at the end of the head; more deeds go into `menu`. As any `Action`, one with `items` opens
+   * them as its menu and one `busy` shows its progress.
+   */
   actions?: TwoActions;
   /**
    * Starts as only the head with its result; the content is hidden, and the chevron at the end opens and closes it
@@ -226,8 +257,9 @@ export const Group = (props: GroupProps) => {
   const fold = useDisclosure(() => ({ defaultOpen: !props.folded, onOpenChange: setOpen }));
   return (
     <section class="k2-group" data-k2-part="Group" aria-label={props.title} data-folded={props.folded && !open() ? "" : undefined}>
-      <div class="k2-gh" data-meta={meta() !== undefined ? "" : undefined}>
-        <Show when={props.icon} fallback={<span />}>
+      {/* the sign's column and its gap stand only with a sign, a second line only with meta (v2.css) */}
+      <div class="k2-gh" data-icon={props.icon ? "" : undefined} data-meta={meta() !== undefined ? "" : undefined}>
+        <Show when={props.icon}>
           {(name) => (
             <Show when={props.color} fallback={<Icon name={name()} />}>
               <span class="k2-stile" style={custom({ "--k2-c": props.color })}>
@@ -249,17 +281,7 @@ export const Group = (props: GroupProps) => {
           <span class="k2-gh-end">
             {state()}
             <Show when={props.menu}>
-              {(menu) => (
-                <Button
-                  variant="ghost"
-                  icon={menu().icon ?? "dots"}
-                  label={menu().label}
-                  href={menu().href}
-                  onNavigate={menu().onNavigate}
-                  onClick={() => menu().onClick?.()}
-                  disabled={menu().disabled}
-                />
-              )}
+              {(menu) => <ActionButton action={{ ...menu(), icon: menu().icon ?? "dots" }} variant="ghost" iconOnly />}
             </Show>
             <HeadActions actions={props.actions} />
             <Show when={props.folded}>

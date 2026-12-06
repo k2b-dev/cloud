@@ -145,6 +145,28 @@ Spaces. A Spaces start used to lock every Spaces table on each start, so it
 waited behind a backup; it no longer does. The first Spaces start after the
 update changes nothing in its schema.
 
+## A background index build logs a deadlock
+
+Queries keep working while background indexes build, but can take longer
+until the index is valid. A PostgreSQL deadlock (`40P01`) or unavailable lock
+(`55P03`) gets at most two retries per index, after 2 and 4 seconds. The
+warning names the index and includes `retryInMs`; a successful build logs
+`Built the … index`.
+
+If the log says `transient retry budget exhausted`, or reports another SQL
+error, inspect the reported cause and resolve the conflicting migration or
+database error. The next attempt can build the index: a later retention sweep,
+a chained request, or the next service start for a startup-only build. Other
+SQL errors do not receive these transient retries. The two delays are a
+heuristic for short collisions; they do not cover the competing migration’s
+entire retry window of about 40 seconds.
+
+During maintenance, a retry waits for background work to resume and then
+rechecks its table lease before touching the index. If a tracked retention
+sweep is waiting there, its maintenance drain can reach the 30-second deadline;
+the pending work still counts as in flight until resume. Check the maintenance
+drain diagnostics before treating the service as quiet.
+
 ## Postgres requires pg_textsearch
 
 Core or Notebooks setup, an application that publishes Skills, Mail,

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-phone-head-actions.client";
 import { describeV2Page } from "./testing";
@@ -26,14 +26,17 @@ afterAll(async () => {
 });
 
 const withPage = async (
-  kind: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet" | "linked" | "folder",
+  kind: NonNullable<Window["__k2HeadKind"]>,
   width: number,
   run: (page: Page) => Promise<void>,
+  /** The browser's default font size in px (Chromium only), which moves where 48rem stands. */
+  font?: number,
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
+    if (font) await (await page.context().newCDPSession(page)).send("Page.setFontSizes", { fontSizes: { standard: font } });
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-k2-host-search><div id="root"></div></body></html>`,
     );
@@ -52,6 +55,35 @@ const withPage = async (
 
 const headHeight = (page: Page) =>
   page.evaluate(() => document.querySelector('[data-slot="head"] > .k2-bar')!.getBoundingClientRect().height);
+
+// The head's search leaves for the host's bar exactly where that bar shows: under 48rem, whatever the browser's font
+// size. With 12 px 48rem is 576 px, with 20 px it is 960 px; on each side of that edge one search shows, never none and
+// never two. Where it left, the bar's focus still reaches it and it opens. Only Chromium sets the font size.
+for (const { font, edge, widths } of [
+  { font: 12, edge: 576, widths: [560, 600, 700] },
+  { font: 20, edge: 960, widths: [800, 950, 970, 1000] },
+])
+  for (const width of widths)
+    test.skipIf(browserName === "webkit")(
+      `${width}px with a ${font} px font: the head's search stands where no host bar shows`,
+      async () => {
+        await withPage(
+          "list",
+          width,
+          async (page) => {
+            const field = page.locator('[data-slot="head"] [data-k2-part="Input"][data-search]');
+            const stands = () => field.evaluate((element) => element.getBoundingClientRect().width > 2);
+            expect(await stands()).toBe(width >= edge);
+            // the host's bar focuses the page's search: the field opens, also where it had left the head
+            await field.locator("input").focus();
+            await settled(page);
+            expect(await stands()).toBe(true);
+          },
+          font,
+        );
+      },
+      30_000,
+    );
 
 test("390: a chat's head with its menu keeps its height, and the menu opens and acts", async () => {
   await withPage("chat", 390, async (page) => {
@@ -229,6 +261,15 @@ test("390: an open detail is the page, the list's main action does not float ove
     // one way back: the bar above the detail; the head's close x (`closes`) leaves the head here
     expect(await page.locator('[data-k2-part="Back"]').isVisible()).toBe(true);
     expect(await page.getByRole("link", { name: "Schließen" }).isVisible()).toBe(false);
+  });
+}, 30_000);
+
+test("390: a pane for a wide screen only keeps its main action there, shows its note, and the check says nothing", async () => {
+  await withPage("wide", 390, async (page) => {
+    await page.getByText("Auf dem Telefon liest du nur.", { exact: true }).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Neue Regel" }).waitFor({ state: "hidden" });
+    expect(await page.locator(".k2-fab").count()).toBe(0);
+    expect(await describeV2Page(page)).not.toContain("the primary action is hidden at this width");
   });
 }, 30_000);
 

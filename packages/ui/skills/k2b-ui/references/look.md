@@ -238,8 +238,8 @@ The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
-`Table wrap` stops at three lines: name that gap when a port's names need
-more.
+`Table wrap` does this: it breaks between words, never cuts, and the row
+grows with the name.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
@@ -300,8 +300,8 @@ blank measured placeholders over its reserved layout.
 
 `Loading` supplies blank rows (`rows` or `groups`, `lines`) with the slots of
 the rows that will come (`lead`, `action`, `time`, `marks`, `end`);
-`Table loading` keeps its column head (`loading={{ rows, lines }}`) and its
-group heads, and `Facts loading` keeps its labels.
+`Table loading` keeps its column head (`loading={{ rows, lines }}`) and the
+place of its group heads as blank bars, and `Facts loading` keeps its labels.
 `Facts loading` and `Cells.Cell loading` hold existing values unseen, retaining
 wrapping; keep previous values supplied when a replacement needs placeholders.
 For a quiet refetch leave these `loading` props off.
@@ -376,6 +376,13 @@ The primitives draw two lines. Do not add your own.
   edge. When a table follows a head block or `StatusRow` directly, its
   column labels belong to that block: no line above them, one below.
   A phone list without column labels keeps the toolbar's closing line.
+- A toolbar or status row in a row of its own under a head (a `Pane status`
+  that is not a `StatusRow` or `FilterBar`, or a `Bar` first in the column)
+  draws no line: the head's line parts the head, the rows and column heads
+  after it draw theirs. Only a bar of tabs keeps the line under its tabs.
+  `describeV2` reports such a line.
+- A `Notice` that stands first under a pane's head meets the head: its tint is
+  the edge, and the head draws no line above it.
 - Air carries the same hierarchy, measured **text edge to text edge**:
   last row text bottom → head text top is at least **1.5 ×** the median
   row text bottom → next row text top; head text bottom → first row text
@@ -388,8 +395,9 @@ The primitives draw two lines. Do not add your own.
   gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
   (0.67 ×): both pass. The same padding does not give the same ratio.
 - Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
-  box (16 + 20 + 6 + 1 px). Table group heads keep their own measure
-  (36 px in the large table of Grids, 34 px in the app mockups). Place the text within that fixed box to meet
+  box (16 + 20 + 6 + 1 px). A small `Table` and its phone form draw their
+  group heads the same way; the large table (`select`, `sticky`) keeps its
+  tinted 36 px band and a virtual table its fixed 36 px head. Place the text within that fixed box to meet
   the ratios; taller rows may need more space before the box. Its title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.
@@ -522,7 +530,10 @@ wrap on the phone; the mark keeps its size and the joining line.
 20 × 20 px, round (`--k2-r-round`), with a 1.5 px n300 edge on the surface.
 A 1 px n300 line joins it to the next circle, at 9 px from the top,
 starting 20 px from the left. Done: n500 fill and edge, a white 12 px
-tick. Now: a 2 px blue edge and an 8 px blue centre.
+tick. Now: a 2 px blue edge and an 8 px blue centre. Partial: n500 edge,
+its left half n500, its right half the surface. Ended: a 2 px n600 edge
+and an 8 px n600 square (1 px corners), its reason in words under it.
+A meta with `href` is a link with the link underline.
 
 The label uses `--k2-t-row`, with 8 px top margin in addition to the gap;
 future labels are subtle, done and now use normal ink, now in 600.
