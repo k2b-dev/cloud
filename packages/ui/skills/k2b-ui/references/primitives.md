@@ -2082,8 +2082,13 @@ For a button whose only deed is its menu, use `Menu` with words or an
   blue) with an edge a step darker. Their words, count, dot, symbols and text
   buttons are white (5.17:1 on the blue); a hover and a line on the bar are
   reckoned from the blue. The filled action is inverted: white with the blue
-  as its words. The app's colour never reaches a bar. Each is concentric:
-  its radius is that of the button in its corner plus the room around it.
+  as its words. The app's colour never reaches a bar. The room from the
+  bar's edge to its controls' surface is the same above, below and at both
+  ends (at the start only where a control leads; a count or statement keeps
+  its text edge), and no group at an end adds room of its own toward the
+  outside. Each is concentric: its radius is that of the button in its
+  corner plus that room. `readFloatingBars` of `@k2b/ui/v2/testing` reads
+  both for an app's own bar.
   An app's own floating toolbar (an editor's formatting pill) takes the
   same look with the class `k2-floatbar`: surface, edge, shadow and the
   variables `--k2-bar-bg`, `--k2-bar-ink`, `--k2-bar-quiet` and

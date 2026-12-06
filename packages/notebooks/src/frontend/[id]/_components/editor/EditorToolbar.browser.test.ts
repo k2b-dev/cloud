@@ -255,7 +255,13 @@ const expectFloating = async (page: Page, app: string, theme: "light" | "dark") 
       plain: true,
       ...painted,
     });
-    expect({ app, theme, top: Math.round(one.top) }).toEqual({ app, theme, top: Math.round(one.right) });
+    // even room on every side where a control stands at the edge (rule of 06.12.)
+    const room = Math.round(one.right);
+    expect({ app, theme, room: [one.top, one.bottom, one.right, one.left ?? one.right].map(Math.round) }).toEqual({
+      app,
+      theme,
+      room: [room, room, room, room],
+    });
     expect({ app, theme, radius: one.radius }).toEqual({ app, theme, radius: one.cornerRadius + Math.round(one.right) });
     expect({ app, theme, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
       app,
