@@ -14,6 +14,7 @@ import {
 } from "@k2b/cloud/contracts/storage-buckets";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
+import { plexPreloads } from "../../../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { adminShellRuntime } from "../admin-v2.shell-fixture";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
@@ -385,10 +386,12 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
       }),
     );
     return c.html(
-      `<!doctype html><html lang="${locale}" class="${theme}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"><style>${css}</style></head><body class="k2b-ui${theme === "dark" ? " k2b-dark" : ""}">${body}<script type="application/json" id="screen-props">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script src="/fixture.js"></script></body></html>`,
+      `<!doctype html><html lang="${locale}" class="${theme}" data-theme="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${plex.links}<link rel="stylesheet" href="/public/fonts.css"><link rel="stylesheet" href="/public/tabler-icons.css"><style>${css}</style></head><body class="k2b-ui${theme === "dark" ? " k2b-dark" : ""}">${body}<script type="application/json" id="screen-props">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script src="/fixture.js"></script></body></html>`,
     );
   });
 
+  // the page preloads the Plex faces as a Cloud page does, and the first fonts.css waits for them (font-display: optional)
+  const plex = plexPreloads("/public/fonts/");
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: options.port ?? 0,
@@ -399,7 +402,11 @@ export async function storageAreaBrowserFixture(options: { port?: number } = {})
       if (url.pathname === "/fixture.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
       if (url.pathname.startsWith("/public/")) {
         const path = resolve(root, `.${url.pathname}`);
-        return path.startsWith(`${publicDir}/`) ? new Response(Bun.file(path)) : new Response(null, { status: 404 });
+        if (!path.startsWith(`${publicDir}/`)) return new Response(null, { status: 404 });
+        if (url.pathname === "/public/fonts.css") await plex.ready;
+        const response = new Response(Bun.file(path));
+        plex.served(url.pathname);
+        return response;
       }
       if (url.pathname.startsWith("/api/admin/core/storage")) return api(request, url.pathname.replace("/api/admin/core/storage", ""));
       if (url.pathname.startsWith("/api/")) return Response.json({ message: "Synthetic fixture: unavailable" }, { status: 503 });
