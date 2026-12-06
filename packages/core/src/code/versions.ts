@@ -574,8 +574,10 @@ function submissionReceipt(version: CodeVersion, row: SubmissionRow, context: Co
 /** Bounded version history with durable decision receipts, including the sole-admin label. */
 export async function listCodeVersions(input: z.infer<typeof codeVersionContracts.list.input>, context: CodeContext) {
   await readCode(input.codeId, context);
-  const rows = await sql<(SubmissionRow & { version: unknown; number: number })[]>`
-    SELECT v.number,s.*,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
+  // When each listed version last ran: its latest switch-on, until the next switch-on of the Code (always another
+  // version, as it is the version's latest). One pass over the Code's switch-ons, not one per listed version.
+  const rows = await sql<(SubmissionRow & { version: unknown; number: number; active_from: Date | null; active_until: Date | null })[]>`
+    SELECT v.number,s.*,ran.active_from,ran.active_until,EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=s.version_id) AS withdrawn,
       EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=s.version_id) AS revoked,r.status,(r.expires_at>statement_timestamp()) AS unexpired,d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at,
       jsonb_build_object('id',v.id,'codeId',v.code_id,'number',v.number,
         'files',ARRAY(SELECT path FROM jsonb_object_keys(v.source_files) path ORDER BY path COLLATE "C"),
@@ -583,13 +585,20 @@ export async function listCodeVersions(input: z.infer<typeof codeVersionContract
         'manifestAvailable',v.manifest IS NOT NULL,'createdBy',v.created_by,'createdAt',to_char(v.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS version
     FROM code.versions v JOIN code.version_submissions s ON s.version_id=v.id
       LEFT JOIN approvals.requests r ON r.id=s.approval_id LEFT JOIN code.version_decisions d ON d.version_id=v.id
+      LEFT JOIN (SELECT DISTINCT ON (on_.version_id) on_.version_id,on_.updated_at AS active_from,on_.next_at AS active_until
+        FROM (SELECT a.version_id,a.updated_at,lead(a.updated_at) OVER (ORDER BY a.updated_at,a.id) AS next_at
+          FROM code.activations a WHERE a.code_id=${input.codeId} AND a.state='active') on_
+        ORDER BY on_.version_id,on_.updated_at DESC) ran ON ran.version_id=v.id
     WHERE v.code_id=${input.codeId} AND (${input.before ?? null}::int IS NULL OR v.number<${input.before ?? null})
     ORDER BY v.number DESC LIMIT ${input.limit + 1}`;
   const items: CodeVersionSubmission[] = [];
   for (const row of rows.slice(0, input.limit)) {
     const version = CodeVersionSchema.parse(row.version);
     version.files.sort();
-    const item = submissionReceipt(version, row, context);
+    const item = {
+      ...submissionReceipt(version, row, context),
+      active: row.active_from ? { from: row.active_from.toISOString(), until: row.active_until?.toISOString() ?? null } : null,
+    };
     // Reserve the existing inline-content budget for the capability envelope and cursors.
     if (Buffer.byteLength(JSON.stringify([...items, item])) > CAPABILITY_MAX_RESULT_BYTES - CODE_INLINE_JSON_BYTES) {
       if (!items.length) throw new CodeDataError("BAD_INPUT", "Version metadata exceeds the response budget.");
