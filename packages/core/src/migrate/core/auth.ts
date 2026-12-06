@@ -8,6 +8,7 @@ import { migrateAppKeys } from "./app-keys";
 import { migrateAppMigration } from "./app-migration";
 import { migrateCodeAccountHandles } from "./code-account-handles";
 import { enrollDevelopmentAppKeys } from "./development-app-keys";
+import { migrateGroupLabels } from "./group-labels";
 import { repairEncodedMetadata } from "./jsonb-metadata";
 import { migratePosix } from "./posix";
 import { migrate as migrateServiceAccountGroupManagers } from "./service-account-group-managers";
@@ -395,8 +396,7 @@ export const migrate = async (): Promise<void> => {
     ON auth.groups(name)
   `.simple();
   console.log("  ✓ auth.groups table");
-  // Labels never replace the directory/POSIX name; old groups need no backfill.
-  await addColumns(sql, "auth.groups", { label: "TEXT" });
+  await migrateGroupLabels();
   await migratePosix();
 
   await sql`
