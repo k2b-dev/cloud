@@ -16,7 +16,10 @@ export const CodeReadModelRowSchema = z.strictObject({
   icon: text.optional(),
   state: z.enum(["succeeded", "replayed", "refused", "unknown"]).optional(),
 });
-const rightVersion = z.strictObject({ id: z.uuid(), number: z.number().int().positive(), at: z.iso.datetime() });
+// Introduction, removal and approval decisions share this fact once in the registry manifest.
+const rightVersion = z
+  .strictObject({ id: z.uuid(), number: z.number().int().positive(), at: z.iso.datetime() })
+  .meta({ id: "CodeRightVersion" });
 const rightDecision = z.strictObject({
   version: rightVersion,
   at: z.iso.datetime(),
