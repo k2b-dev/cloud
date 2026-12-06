@@ -90,14 +90,38 @@ suiteFor("database", "valkey")("account source writes", () => {
     clearProcessApplicationId();
     bindProcessApplicationId("freeipa", ["accounts:source"]);
     expect(await sync({ accounts: [] })).toMatchObject({ ok: true });
-    expect(await accountSource.status()).toEqual({ ok: true, data: { owned: true, generation } });
+    expect(await accountSource.status()).toMatchObject({ ok: true, data: { owned: true, generation } });
     await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
-    expect(await accountSource.status()).toEqual({ ok: true, data: { owned: false, generation } });
+    expect(await accountSource.status()).toMatchObject({ ok: true, data: { owned: false, generation } });
     expect(await sync({ accounts: [] })).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
     expect(await accountSource.reserveHandle({ kind: "account", handle: "x" })).toMatchObject({
       ok: false,
       error: { code: "account_source_not_owner" },
     });
+  });
+
+  test("overlapping readers: the one that asked later wins on Core's clock, so an older unlocked read never unlocks", async () => {
+    await sync({ observedAt: "2020-01-01T00:00:00Z", accounts: [person("e-ada", "ada")] });
+    const first = await accountSource.status();
+    const second = await accountSource.status();
+    if (!first.ok || !second.ok) throw new Error("status failed");
+    // Issued by the database, in the order of the calls, above the last applied generation.
+    expect(first.data.next.generation).toBeGreaterThan(first.data.generation);
+    expect(second.data.next.generation).toBeGreaterThan(first.data.next.generation);
+    expect(Date.parse(second.data.next.observedAt)).toBeGreaterThanOrEqual(Date.parse(first.data.next.observedAt));
+    const snapshot = (next: typeof first.data.next, locked: boolean) =>
+      accountSource.sync({
+        ...next,
+        final: true,
+        accounts: [person("e-ada", "ada", { locked })],
+        groups: [],
+        memberships: [],
+        knownNames: [],
+      });
+    // The later reader saw the lock and finishes first; the earlier reader's unlocked read arrives late.
+    expect(await snapshot(second.data.next, true)).toMatchObject({ ok: true });
+    expect(await snapshot(first.data.next, false)).toMatchObject({ ok: false, error: { code: "stale_generation" } });
+    expect((await account("e-ada"))?.status).toBe("locked");
   });
 
   test("a final snapshot writes accounts, flat groups and memberships, and older readers' compatibility rows", async () => {

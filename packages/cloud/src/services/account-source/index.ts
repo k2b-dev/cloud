@@ -145,15 +145,26 @@ const accountOf = async (tx: SQL, source: string, externalId: string) => {
  */
 export const accountSource = {
   /**
-   * Whether Core accepts this source's writes, and the generation of the last applied snapshot. A source reads its
-   * directory only while it owns the source; every write still checks ownership itself.
+   * Whether Core accepts this source's writes, the generation of the last applied snapshot, and the generation and
+   * observation time for the next one from Core's database clock. A source reads its directory only while it owns the
+   * source, and only after this call; every write still checks ownership itself.
    */
   status: (): Promise<Result<SourceStatus, AccountSourceError>> =>
     run(async () => {
       const source = sourceId();
-      const [row] = await sql<{ owned: boolean; generation: string }[]>`
-        SELECT app_owned AS owned, sync_generation::text AS generation FROM auth.sources WHERE id = ${source}`;
-      return { owned: row?.owned === true, generation: Number(row?.generation ?? 0) };
+      // One clock for every replica: microseconds of the database time, always above the last applied generation.
+      const [row] = await sql<{ owned: boolean; generation: string; next: string; observed_at: string }[]>`
+        WITH now AS (SELECT clock_timestamp() AS at)
+        SELECT s.app_owned AS owned, s.sync_generation::text AS generation,
+          GREATEST(s.sync_generation + 1, floor(extract(epoch FROM now.at) * 1000000)::bigint)::text AS next,
+          to_char(now.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed_at
+        FROM auth.sources s, now WHERE s.id = ${source}`;
+      if (!row) throw new SourceWriteRefused("account_source_not_owner", "This application does not own an account source in Core.", 403);
+      return {
+        owned: row.owned,
+        generation: Number(row.generation),
+        next: { generation: Number(row.next), observedAt: row.observed_at },
+      };
     }),
 
   /** Reserves a handle for this source before it creates the entry; `handle_taken` carries a free suggestion. */

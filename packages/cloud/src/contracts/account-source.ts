@@ -144,8 +144,12 @@ export type SourceSyncResult = {
   protectedAdmins: string[];
 };
 
-/** Whether Core accepts the source's writes now, and the generation of the last snapshot it applied. */
-export type SourceStatus = { owned: boolean; generation: number };
+/**
+ * Whether Core accepts the source's writes now, and the generation of the last snapshot it applied. `next` comes from
+ * Core's database clock: a snapshot read after this call sends `next.generation` and `next.observedAt`, so overlapping
+ * readers on any replica are ordered by when they asked Core, never by their own clocks.
+ */
+export type SourceStatus = { owned: boolean; generation: number; next: { generation: number; observedAt: string } };
 
 export type AccountSourceErrorCode =
   | "account_source_unavailable"

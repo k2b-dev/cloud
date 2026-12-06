@@ -22,13 +22,13 @@ export type AccountSyncOutcome =
 export type AccountSyncDeps = {
   source: Pick<typeof accountSource, "status" | "sync">;
   read: (signal?: AbortSignal) => Promise<SourceSnapshot>;
-  now: () => Date;
 };
 
 /**
  * One full sync of FreeIPA accounts into Core. It reads the directory only while this application owns the
  * account source; until the operator's switch, Core's own FreeIPA sync stays the only writer and this run skips.
- * The generation is the start time, so a run that started later always wins over an older one that ends late.
+ * Generation and observation time come from Core before the read, on one clock for every replica, so a run that asked
+ * later always wins over an older one that ends late, also when replica clocks disagree.
  */
 export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal): Promise<AccountSyncOutcome> => {
   const status = await deps.source.status();
@@ -38,14 +38,13 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
   }
   if (!status.data.owned) return { outcome: "skipped", reason: "not_owner" };
 
-  const observedAt = deps.now();
-  const generation = Math.max(status.data.generation + 1, observedAt.getTime());
+  const { generation, observedAt } = status.data.next;
   const { skipped, ...snapshot } = await deps.read(signal).catch((error: unknown) => {
     if (signal?.aborted || error instanceof SnapshotRefused) throw error;
     // FreeIPA unreachable or an incomplete list: routine, like the host sync.
     throw new AccountSyncRefused(`FreeIPA could not deliver a snapshot: ${error instanceof Error ? error.message : String(error)}`);
   });
-  const result = await deps.source.sync({ generation, observedAt: observedAt.toISOString(), final: true, ...snapshot });
+  const result = await deps.source.sync({ generation, observedAt, final: true, ...snapshot });
   if (!result.ok) {
     const { code, message } = result.error;
     if (code === "account_source_not_owner" || code === "stale_generation")
@@ -87,7 +86,7 @@ export const accountSyncRuntime = {
             appId: "freeipa",
             category: "job",
           },
-          () => syncAccounts({ source: accountSource, read: readSourceSnapshot, now: () => new Date() }, context.signal),
+          () => syncAccounts({ source: accountSource, read: readSourceSnapshot }, context.signal),
           { summarize: (result) => result },
         )
         .catch((error: unknown) => {

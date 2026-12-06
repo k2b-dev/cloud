@@ -91,16 +91,24 @@ reports the name, or when it is still unused one full snapshot cycle later.
 
 ## Check ownership
 
-`accountSource.status()` reports whether Core accepts your writes now and the
-`generation` of the last snapshot it applied. Read your directory only while
-you own the source; every write still checks ownership itself and returns
+`accountSource.status()` reports whether Core accepts your writes now, the
+`generation` of the last snapshot it applied, and `next`: the generation and
+observation time for your next snapshot, taken from Core's database clock.
+Read your directory only while you own the source, and only after this call.
+Every write still checks ownership itself and returns
 `account_source_not_owner` otherwise.
 
 ```ts
 const status = await accountSource.status();
 if (!status.ok || !status.data.owned) return; // not declared, or not yet the owner
-const generation = Math.max(status.data.generation + 1, Date.now());
+const { generation, observedAt } = status.data.next; // ask before you read
+const directory = await readDirectory();
 ```
+
+Take both values from `next`, not from your own clock. Replicas of your
+application can run overlapping syncs with clocks that disagree; with
+`next`, the run that asked Core later always wins, and an older read that
+ends late cannot undo a newer one, such as a lock.
 
 ## Send snapshots
 
@@ -108,8 +116,8 @@ const generation = Math.max(status.data.generation + 1, Date.now());
 
 ```ts
 await accountSource.sync({
-  generation: run.number, // increases with every snapshot
-  observedAt: run.startedAt, // when the source started reading
+  generation, // from status().next, asked before the read
+  observedAt, // from status().next
   final: true,
   accounts: [{ externalId, handle, profile: "user", givenName, familyName, displayName,
     email, expiresAt: null, locked: false, admin: false }],
