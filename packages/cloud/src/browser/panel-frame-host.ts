@@ -18,6 +18,8 @@ type FramePage = { href: string; provider: string; title: string };
 /** One owner's same-origin PanelLayout frame, readiness and synchronous leave protocol. */
 export function createPanelFrameHost(options: {
   container: HTMLElement;
+  initialFrame?: { element: HTMLIFrameElement; provider: string };
+  decorateFrame?: (frame: HTMLIFrameElement, provider: string) => void;
   locale: string;
   onStateChange: (state: FrameState) => void;
   onReady: () => void;
@@ -27,8 +29,8 @@ export function createPanelFrameHost(options: {
   canNavigate: () => boolean;
   onConsentAsk?: () => void;
 }) {
-  let frame = options.container.querySelector<HTMLIFrameElement>("[data-cloud-panel-frame]");
-  let provider = frame?.dataset.cloudPanelFrame;
+  let frame: HTMLIFrameElement | null = options.initialFrame?.element ?? null;
+  let provider = options.initialFrame?.provider;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   const [leaveBlocked, setLeaveBlocked] = createSignal(false);
@@ -53,15 +55,19 @@ export function createPanelFrameHost(options: {
       }),
     leaveHost,
   );
-  const transitionTo = (action: () => void) => {
-    if (disposed) return;
+  const canLeave = () => {
     const target = frame?.contentWindow;
-    if (target && !panelCanLeave(target)) {
+    return !disposed && (!target || panelCanLeave(target));
+  };
+  const transitionTo = (action: () => void) => {
+    if (disposed) return false;
+    if (!canLeave()) {
       setLeaveBlocked(true);
-      return;
+      return false;
     }
     setLeaveBlocked(false);
     action();
+    return true;
   };
   const clearTimer = () => {
     clearTimeout(timer);
@@ -79,6 +85,7 @@ export function createPanelFrameHost(options: {
     options.onReady();
   };
   const unload = () => {
+    if (disposed) return;
     clearTimer();
     frame?.remove();
     frame = null;
@@ -97,9 +104,8 @@ export function createPanelFrameHost(options: {
       return;
     }
     frame = document.createElement("iframe");
-    frame.className = "cloud-panel__frame";
     frame.title = page.title;
-    frame.dataset.cloudPanelFrame = page.provider;
+    options.decorateFrame?.(frame, page.provider);
     frame.src = url.href;
     loading();
     options.container.append(frame);
@@ -122,6 +128,7 @@ export function createPanelFrameHost(options: {
       return frame;
     },
     transitionTo,
+    canLeave,
     loading,
     mount,
     unload,
@@ -133,12 +140,12 @@ export function createPanelFrameHost(options: {
     },
     dispose: (options?: { keepFrame?: boolean }) => {
       if (disposed) return;
+      if (!options?.keepFrame) unload();
       disposed = true;
       window.removeEventListener("message", message);
       clearTimer();
       disposeLeave();
       leaveHost.remove();
-      if (!options?.keepFrame) unload();
     },
   };
 }

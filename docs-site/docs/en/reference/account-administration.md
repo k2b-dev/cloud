@@ -262,10 +262,23 @@ or names in Linux identity lookup.
 Local groups created through `POST /api/accounts/groups`,
 `cld accounts groups create` or `linuxIdentities.createGroup()` follow the same
 rule: `name` supplies the display text and the service derives the identifier.
+Local group creation, with or without POSIX, reports `invalid_name` (HTTP 400)
+for invalid names and `group_conflict` (HTTP 409) for normalized-name collisions.
 Creation has one name input; `label` is a read field, not a competing creation
 input. FreeIPA keeps its normalized directory name. Existing group identifiers
 are never renamed. Pickers show the identifier beside the label to distinguish
 existing groups and groups from different directory sources.
+
+CLI group arguments accept a group ID, an exact identifier or a unique exact
+label. Identifiers take precedence over labels. If several groups have the
+same label, the command lists candidate identifiers so you can select one.
+For example, after creating `Büro Leitung`, use
+`cld accounts groups get "Büro Leitung"` or `cld accounts groups get bro-leitung`.
+
+A person's direct and inherited group lists, and the first group shown in the
+people list, use labels for ordering, with identifiers breaking ties. Inherited
+membership explanations also show the direct groups' labels. A group without
+a label uses its identifier.
 
 ## Create and prepare POSIX groups
 

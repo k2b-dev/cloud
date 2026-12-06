@@ -1408,6 +1408,34 @@ test("a presented view records what it shows as its sign; another file keeps the
   }
 });
 
+test("present indexes real resources as results without turning their app route into a file", async () => {
+  const index = spyOn(aiConversations, "indexConversationSource").mockResolvedValue(undefined);
+  try {
+    for (const app of ["sketches", "proposals"]) {
+      await __aiExecutorTest.indexConversationToolSource({
+        conversationId: "conversation",
+        turnId: "turn",
+        callId: app,
+        name: "present",
+        isError: false,
+        args: { ref: { type: `${app}.item`, id: "one" }, title: "Untrusted hint" },
+        result: { resource: { type: `${app}.item`, id: "one", revision: "2", title: "Provider title", href: `/app/${app}/one` } },
+      });
+      expect(index.mock.calls.at(-1)?.[0].source).toMatchObject({
+        kind: "result",
+        key: `resource:${JSON.stringify([`${app}.item`, "one"])}`,
+        ref: { type: `${app}.item`, id: "one" },
+        title: "Provider title",
+      });
+      expect(index.mock.calls.at(-1)?.[0].source).not.toHaveProperty("path");
+      // The authorized reader supplies a fresh route when the result is opened again.
+      expect(index.mock.calls.at(-1)?.[0].source).not.toHaveProperty("href");
+    }
+  } finally {
+    index.mockRestore();
+  }
+});
+
 test("retired Studio opens never create executable app results", async () => {
   const index = spyOn(aiConversations, "indexConversationSource").mockResolvedValue(undefined);
   const call = {

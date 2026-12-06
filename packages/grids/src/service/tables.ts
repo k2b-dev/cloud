@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { toPgTextArray } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { publishGridsLifecycleEvent } from "../app-events";
 import { FieldColumnSpecSchema, RecordDisplayConfigSchema, TableAuditPolicySchema, TableMutationPolicySchema } from "../contracts";
@@ -59,6 +60,17 @@ const mapRow = (row: DbRow): Table => ({
   createdAt: (row.created_at as Date).toISOString(),
   updatedAt: (row.updated_at as Date).toISOString(),
 });
+
+/** Batch candidates for a bounded lookup; the caller must authorize their bases before returning any result. */
+export const listByShortIds = async (shortIds: string[]): Promise<Table[]> => {
+  if (!shortIds.length) return [];
+  const rows = await sql<DbRow[]>`
+    SELECT t.* FROM grids.tables t
+    JOIN grids.bases b ON b.id = t.base_id AND b.deleted_at IS NULL
+    WHERE t.short_id = ANY(${toPgTextArray(shortIds)}::text[]) AND t.deleted_at IS NULL
+  `;
+  return rows.map(mapRow);
+};
 
 /**
  * Lists active tables of a base. Pass `includeDeleted` to include

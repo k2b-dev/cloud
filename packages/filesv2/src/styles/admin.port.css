@@ -868,19 +868,15 @@ button.fa-open.fa-ttl {
   margin-top: 4px;
 }
 
-/* inside a dialog: the path to retype, the versions table */
+/* inside a dialog: the versions table. The dialog's primitives stand on its edge; the table's lines run from edge to
+   edge, its text and the trash sign stand on the same edge (the sign's 8 px inset in its 32 px button included). */
 .fa.fa-dlg {
   height: auto;
   overflow: visible;
-}
-.fa-dlg {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
   color: var(--k2-n800);
 }
-.fa-dlg .fa-t[data-loading] tbody tr td:first-child::after {
-  left: 0;
+.fa-dlg .fa-t :is(td, th):last-child {
+  padding-right: calc(var(--k2-edge) - (var(--k2-h-control) - 16px) / 2);
 }
 .fa-dlg .fa-t[data-loading] tbody tr td[data-end]::before {
   content: "";
@@ -891,27 +887,30 @@ button.fa-open.fa-ttl {
 }
 .fa-dlg .fa-t[data-loading] tbody tr td[data-end]::after {
   left: auto;
-  right: calc((var(--k2-h-control) - 16px) / 2);
+  right: var(--k2-edge);
   top: calc(50% - 8px);
   width: 16px;
   height: 16px;
 }
-.fa-pathbox {
-  background: var(--k2-n50);
-  border-radius: var(--k2-r-control);
-  padding: 8px 10px;
-  font-family: var(--k2-font-mono);
-  font-size: 12px;
-  color: var(--k2-n950);
-  overflow-wrap: anywhere;
-}
-.fa-dlg .fa-t td:first-child,
-.fa-dlg .fa-t th:first-child {
-  padding-left: 0;
-}
-.fa-dlg .fa-t td:last-child,
-.fa-dlg .fa-t th:last-child {
-  padding-right: 0;
+/* on the phone each version takes two lines in a 52 px row, as phone rows do: the date over its pin, the comment over
+   its author; so the four columns keep their alignment and the comment its room. A pending row has the same height. */
+@container fa (max-width: 640px) {
+  .fa-dlg .fa-t td {
+    height: 52px;
+  }
+  .fa-dlg .fa-t .fa-tag {
+    display: flex;
+    width: fit-content;
+    margin-top: 2px;
+  }
+  .fa-dlg .fa-t .fa-cell {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .fa-dlg .fa-t .fa-cell > .fa-small {
+    line-height: 16px;
+  }
 }
 
 /* ── narrower: the list keeps its room beside an open detail ── */

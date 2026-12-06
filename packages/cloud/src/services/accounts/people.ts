@@ -201,7 +201,7 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
         UNION ALL
         SELECT g.id, g.name, g.label FROM auth.service_account_groups sg JOIN auth.groups g ON g.id = sg.group_id
         WHERE o.kind = 'agent' AND sg.service_account_id = o.id
-      ) d ORDER BY d.name LIMIT 1
+      ) d ORDER BY COALESCE(NULLIF(d.label, ''), d.name), d.name LIMIT 1
     ) g ON TRUE
     ORDER BY o.rank, o.need_order, o.sort_name, o.id`;
   const page = rows.slice(0, PEOPLE_PAGE);
