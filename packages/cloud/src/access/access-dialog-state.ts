@@ -210,6 +210,7 @@ export function createAccessDialogState(
             {
               principal: row.principal,
               displayName: row.display.displayName || undefined,
+              groupLabel: row.display.groupLabel,
               serviceAccountKind: row.display.serviceAccountKind,
             },
             locale(),
@@ -339,6 +340,7 @@ export function createAccessDialogState(
             applied(current, change, {
               ...saved,
               displayName: saved.displayName ?? display.displayName,
+              groupLabel: saved.groupLabel ?? display.groupLabel,
               avatarHash: saved.avatarHash !== undefined ? saved.avatarHash : display.avatarHash,
               serviceAccountKind: saved.serviceAccountKind ?? display.serviceAccountKind,
               serviceAccountDescription: saved.serviceAccountDescription ?? display.serviceAccountDescription,
