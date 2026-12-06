@@ -49,6 +49,8 @@ export default ssr<AuthContext>(async (c) => {
         href: codeHref,
         // Mailbox administrators may create and switch on its Code; Core checks this again on every change.
         canManageOwner: mailbox.access.scope === "mailbox" && mailbox.access.permission === "admin",
+        // the shared v2 view: Runs reads pages of 50 and its filter by automation (`?automation=`)
+        ui: "v2",
       }),
       requestContactDirectory(c),
       // "Frühere Regeln" names its count on every tab: one bounded read of names and last runs

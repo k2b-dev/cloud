@@ -352,7 +352,30 @@ once, only for a person who manages the owner and only after a target refusal;
 without it, for a disabled account or for a type the application does not
 list, the right offers the next way on.
 
-The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?tab=routes`,
+Load the data for `CodeProject` with `ui: "v2"` in the options of
+`loadCodePage`. **Runs** then lists the runs by day in pages of 50, Core's
+largest page, and loads the next page as the end of the list comes near; only
+the rows in view are in the page, so a long history stays fast. Each run is one
+row with its time, automation, trigger and duration, and a failed run names
+its reason below. Core's sentence about a run is read only for the chosen run,
+so the page costs the same for any number of runs. **All** and **Failures**
+show their numbers once every run is loaded, and **+ Filter** narrows the list
+to one automation. A run that is still running says so in its duration's
+place. On a phone the list stands alone and a chosen run is its own screen.
+Its only way back is the host pane's: a host that shows `CodeProject` in a
+`Pane` passes `codeProjectPane(data, back, locale)` from
+`@k2b/cloud/ssr/code-project` as the pane's `back` and `detail`. It returns
+the host's own `back` everywhere else, and for a chosen run on the runs tab
+"‹ Runs" to the runs with their filters, as a detail page.
+
+```tsx
+const pane = () => codeProjectPane(data, { label: mailbox.name, href: `/app/mail/${mailbox.id}` }, locale());
+<Pane label={title} back={pane().back} detail={pane().detail} ownHead>
+  <CodeProject data={data} />
+</Pane>
+```
+
+The addresses are `?tab=runs&run=<id>`, `?filter=failed`, `?automation=<entrypoint>` (with `ui: "v2"`), `?tab=routes`,
 `?tab=code&file=<path>&compare=<id>` and `?tab=rights`. The older addresses
 keep working: `?tab=versions` (also with `&version=<id>`) marks **Files** and
 shows all versions under the files' switcher, which scroll as a page, and `?tab=secrets` (also with `&secret=<name>`) opens **Rights**

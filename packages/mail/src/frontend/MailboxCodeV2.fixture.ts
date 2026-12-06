@@ -1,5 +1,6 @@
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
 import { codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
+import { codeRunsFixture, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../contact-directory-settings";
 import type { MailFolderView } from "../service/messages";
 import type { RetiredRules } from "../service/retired-rules";
@@ -85,10 +86,22 @@ export const mailboxCodeV2Props = (options: {
   catchUp?: MailCodeCatchUpFixtureState;
   /** null: the person sees no list (assigned conversations only). */
   rules?: RetiredRules | null;
+  /** The runs tab's month of mockup v4 instead of `code`; `run` opens today's failed run as the address does (`?run=`), the phone's second screen. */
+  runs?: { variant: RunsFixtureVariant; run?: "failed"; filter?: "failed" };
 }) => ({
   mailbox: mailboxCodeV2Mailbox(options.locale),
   sidebar: mailboxCodeV2Sidebar,
-  code: mailboxCode(codePageFixture(options.code ?? "overview", options.locale, "Kontakt")),
+  code: mailboxCode(
+    options.runs
+      ? {
+          ...codeRunsFixture(options.runs.variant, {
+            ...(options.runs.run ? { run: options.runs.run, step: true } : {}),
+            ...(options.runs.filter ? { filter: options.runs.filter } : {}),
+          }),
+          href: "/app/mail/Mb4kd2/code",
+        }
+      : codePageFixture(options.code ?? "overview", options.locale, "Kontakt"),
+  ),
   currentUserEmail: "ada@example.org",
   contactDirectory: DEFAULT_MAIL_CONTACT_DIRECTORY,
   tab: options.tab,

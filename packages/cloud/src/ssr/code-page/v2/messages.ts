@@ -135,10 +135,6 @@ export const codeProjectMessages = i18n.define({
         `Runs per day of the last 30 days: ${total} runs, ${failed} of them failed. The list below shows every run.`,
       chartDay: ({ day, succeeded, failed }: { day: string; succeeded: number; failed: number }) =>
         `${day}: ${succeeded} succeeded, ${failed} failed`,
-      filterAll: "All",
-      filterFailed: "Only failures",
-      filterLabel: "Show runs",
-      runOf: ({ when }: When) => `Run of ${when}`,
       runDone: "Succeeded",
       runFailed: "Failed",
       runCancelled: "Cancelled",
@@ -304,10 +300,6 @@ export const codeProjectMessages = i18n.define({
         `Läufe je Tag der letzten 30 Tage: ${total} Läufe, davon ${failed} fehlgeschlagen. Die Liste darunter zeigt jeden Lauf.`,
       chartDay: ({ day, succeeded, failed }: { day: string; succeeded: number; failed: number }) =>
         `${day}: ${succeeded} erfolgreich, ${failed} fehlgeschlagen`,
-      filterAll: "Alle",
-      filterFailed: "Nur Fehler",
-      filterLabel: "Läufe zeigen",
-      runOf: ({ when }: When) => `Lauf vom ${when}`,
       runDone: "Erfolgreich",
       runFailed: "Fehlgeschlagen",
       runCancelled: "Abgebrochen",

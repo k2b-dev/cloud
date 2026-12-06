@@ -75,7 +75,7 @@ export function CodeProjectOverview(props: {
       reason: ended?.reason ?? null,
     };
   };
-  const when = (iso: string) => dayTime(iso, props.data.dates.now, props.text);
+  const when = (iso: string) => dayTime(iso, props.data.dates, props.text);
   const next = (automation: CodePageAutomation) =>
     automation.nextRunAt ? props.text.moment(automation.nextRunAt) : automation.kind === "event" ? v().nextEvent : v().nextNone;
   const automationName = (automation: CodePageAutomation) =>

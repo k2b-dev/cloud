@@ -942,6 +942,7 @@ test("a personal Code opens at its own address with the shared Code page; a malf
     owner: { codeId: "c_woche1" },
     href: "/app/assistant/code/c_woche1",
     canManageOwner: false,
+    ui: "v2",
   });
   const html = await response.text();
   // v2: the server draws the shared Code page itself (mockup code-ueberall v4, host Gustav), no loading surface first.
