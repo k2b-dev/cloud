@@ -2,7 +2,7 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { BaseCaller } from "./access";
 import { getBase, listBases, listTrashedBases, openEngine, type TrashBase, type V2Base, type V2BaseListItem } from "./bases";
 import { people, type V2Person } from "./people";
-import { listTrashedRecords, type TrashRecord } from "./records";
+import { listTrashedRecords, type TrashRecordsPage } from "./records";
 import type { TrashPage, TrashPageInput } from "./trash-contracts";
 
 export type TrashBasesPage = TrashPage<TrashBase> & { people: Record<string, V2Person> };
@@ -10,7 +10,7 @@ export type TrashRecordsView = {
   base: V2Base;
   bases: V2BaseListItem[];
   table?: { name: string; label: string; fields: { name: string; type: string }[] };
-  page: TrashPage<TrashRecord> | null;
+  page: TrashRecordsPage | null;
 };
 
 /** One authorized page and one batched actor lookup, never a lookup per trash entry. */
@@ -60,6 +60,6 @@ export async function trashRecordsPage(
     base: base.data,
     bases: bases.ok ? bases.data : [],
     table,
-    page: page ? (page.ok ? page.data : null) : { entries: [], next: null },
+    page: page ? (page.ok ? page.data : null) : { entries: [], next: null, total: 0, totalCapped: false },
   });
 }

@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { renderCloudShell } from "../../../../../tests/fixtures/cloud-shell";
+import { type Crumb, renderCloudShell } from "../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import { recordResizeObservers } from "../../../../ui/test/resize-observers";
 
@@ -117,8 +117,11 @@ export const stopV2Browser = async () => {
   await setup?.browser.close();
 };
 
-/** What the page itself gives the shell: its title, and whether the phone bar names it instead of the app. */
-export type ShellTitle = { title: string; headTitle?: "page" };
+/**
+ * What the page itself gives the shell: its title (or its title array, whose page above the phone bar names as its way
+ * up), and whether the phone bar names it instead of the app.
+ */
+export type ShellTitle = { title: string | Crumb[]; headTitle?: "page" };
 
 /** What the page marks for the shell while the server renders it: its menu "…" for the phone bar. */
 export type ShellMarks = { pageMenu?: boolean };
@@ -126,7 +129,7 @@ export type ShellMarks = { pageMenu?: boolean };
 const pageFor = async (address: string, own?: ShellTitle, marks?: ShellMarks) => {
   if (!setup) throw new Error("startV2Browser first");
   const html = own
-    ? await setup.shell.page(address, [{ title: own.title }], own.headTitle, marks)
+    ? await setup.shell.page(address, typeof own.title === "string" ? [{ title: own.title }] : own.title, own.headTitle, marks)
     : await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }], undefined, marks);
   return html
     .replace(/<link\b[^>]*rel="(?:stylesheet|preload)"[^>]*>/g, "")

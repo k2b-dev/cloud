@@ -502,6 +502,8 @@ export default function Layout(props: LayoutProps) {
                 authenticated={showRail}
                 pageSearch={props.ui === "v2"}
                 title={props.headTitle === "page" ? breadcrumbs.at(-1)?.title : (appLabel ?? breadcrumbs.at(-1)?.title)}
+                // a signed-in v2 page with a page above it: the phone bar names that page as its way up ("‹ Rechnungen")
+                up={props.ui === "v2" && showRail ? (pageTrail.ancestors.at(-1) ?? null) : undefined}
                 launchpad={!!(user || appLabel)}
                 breadcrumbs={user ? undefined : breadcrumbs}
                 loginHref={user ? undefined : createLoginRedirectUrl(c.req.raw.url)}

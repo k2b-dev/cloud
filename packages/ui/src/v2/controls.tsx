@@ -41,6 +41,7 @@ import { type DataColor, dataColorOf } from "./palette";
 import { useDataColorNames } from "./palette-names";
 import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
+import { SelectEntries, selectedWords, selectValues } from "./select-values";
 import { useSettingMessages } from "./setting-messages";
 import { textEdge } from "./tokens";
 import type { Action, Person } from "./types";
@@ -695,10 +696,6 @@ export type SelectOption = {
 export type SelectProps = {
   /** The options: words, or a value with its words. */
   options: readonly (string | SelectOption)[];
-  /** The chosen value. With `onChange` the caller holds it; without, the selection keeps the choice itself. */
-  value?: string;
-  /** Called with the value a person chose. */
-  onChange?: (value: string) => void;
   /** The words while nothing is chosen, such as "Kunde wählen". */
   placeholder?: string;
   /** The name the value is sent under in a form; the field's name by default. */
@@ -711,7 +708,27 @@ export type SelectProps = {
    * option that cannot be chosen takes `disabled` in its `SelectOption`.
    */
   disabled?: boolean;
-};
+} & (
+  | {
+      multiple?: false;
+      /** The chosen value. With `onChange` the caller holds it; without, the selection keeps the choice itself. */
+      value?: string;
+      /** Called with the value a person chose. */
+      onChange?: (value: string) => void;
+    }
+  | {
+      /**
+       * Several options may be chosen, for a set too long for a `Choice`: the field stays one line and shows the chosen
+       * words in the order of the options, joined by commas, cut at its end; the list stays open while a person picks
+       * and has a check at each chosen option. A form gets one entry per chosen value.
+       */
+      multiple: true;
+      /** The chosen values. With `onChange` the caller holds them; without, the selection keeps them itself. */
+      value?: readonly string[];
+      /** Called with all chosen values after each change. */
+      onChange?: (values: string[]) => void;
+    }
+);
 
 /** The behaviour of every Select, loaded once: when the page is idle, or when someone opens one first. */
 let selectLive: Promise<typeof import("./select-live")> | undefined;
@@ -742,10 +759,7 @@ export const Select = (incoming: SelectProps) => {
   const failure = createUniqueId();
   let trigger: HTMLButtonElement | undefined;
   field?.named(() => trigger?.focus());
-  const label = () => {
-    const chosen = props.options.find((option) => (typeof option === "string" ? option : option.value) === props.value);
-    return chosen === undefined ? undefined : typeof chosen === "string" ? chosen : chosen.label;
-  };
+  const label = () => selectedWords(props, selectValues(props));
   const placeholder = () => (label() === undefined ? "" : undefined);
   const [Live, setLive] = createSignal<typeof import("./select-live").SelectLive>();
   const [pending, setPending] = createSignal(false);
@@ -754,7 +768,7 @@ export const Select = (incoming: SelectProps) => {
   let input: HTMLInputElement | undefined;
   // the value it began with is the input's default too, which a form's reset puts back
   createRenderEffect(() => {
-    const value = props.value ?? "";
+    const value = props.multiple ? "" : (props.value ?? "");
     if (input) input.defaultValue = value;
   });
   onMount(() => whenIdle(() => void loadSelectLive().catch(() => undefined)));
@@ -842,7 +856,11 @@ export const Select = (incoming: SelectProps) => {
             <span class="k2-input-value" data-placeholder={placeholder()}>
               <span data-slot="select-value" data-placeholder={placeholder()}>
                 <Show when={label()} fallback={props.placeholder ?? ""}>
-                  {(text) => <Ends text={text()} />}
+                  {(text) => (
+                    <Show when={props.multiple} fallback={<Ends text={text()} />}>
+                      {text()}
+                    </Show>
+                  )}
                 </Show>
               </span>
             </span>
@@ -855,14 +873,19 @@ export const Select = (incoming: SelectProps) => {
           </Show>
           {/* the form input core puts beside its trigger: sent under the name, required, and reset with the form to
               the value it began with; a form that finds it empty and required focuses it, and it hands that on */}
+          <Show when={props.multiple}>
+            <SelectEntries name={props.name ?? field?.name} values={selectValues(props)} disabled={props.disabled} />
+          </Show>
           <input
             data-slot="select-form-input"
-            name={props.name ?? field?.name}
+            name={props.multiple ? undefined : (props.name ?? field?.name)}
             ref={(element) => {
               input = element;
-              element.defaultValue = props.value ?? "";
+              // with several values the entries carry the form's data; this input only holds whether any is chosen, so
+              // a reset keeps the choice the label and the entries still show
+              element.defaultValue = props.multiple ? selectValues(props).join(",") : (props.value ?? "");
             }}
-            value={props.value ?? ""}
+            value={props.multiple ? selectValues(props).join(",") : (props.value ?? "")}
             required={field?.required}
             disabled={props.disabled}
             aria-hidden="true"

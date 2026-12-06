@@ -3,7 +3,7 @@ import {
   type CodePageLinks,
   type CodePageViewer,
   canDescribeCodePages,
-  codeOwnPath,
+  codeRouteHref,
   matchCodeRoute,
 } from "@k2b/cloud/contracts";
 
@@ -38,13 +38,13 @@ export function describeCodePages(
       entries.find((entry) => entry.kind === "route" && entry.route && matchCodeRoute(entry.route, "GET", route.path)) === candidate
     );
   });
-  const home = eligible.find(({ route }) => route!.path === "/") ?? eligible[0];
-  const pages = (home ? [home, ...eligible.filter((entry) => entry !== home)] : []).map(({ entrypoint, title, route }) => ({
-    entrypoint,
-    title: title ?? null,
-    path: route!.path,
-    isRoot: route!.path === "/",
-    href: codeOwnPath(codeId, route!.path),
-  }));
+  // The checked path is relative to the Code (`/code/import` is a page of that name). A page whose URL cannot be built
+  // is left out; it never takes the read down.
+  const linked = eligible.flatMap(({ entrypoint, title, route }) => {
+    const href = codeRouteHref(codeId, route!.path);
+    return href ? [{ entrypoint, title: title ?? null, path: route!.path, isRoot: route!.path === "/", href }] : [];
+  });
+  const home = linked.find((page) => page.isRoot) ?? linked[0];
+  const pages = home ? [home, ...linked.filter((page) => page !== home)] : [];
   return { versionId: version.id, homeUrl: pages[0]?.href ?? null, pages };
 }

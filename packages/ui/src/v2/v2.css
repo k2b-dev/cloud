@@ -4230,6 +4230,8 @@
    together (set by the table), so it scrolls sideways instead of squeezing a column */
 .k2-ui .k2-table[data-rest] {
   --k2-table-least: 0px;
+  /* without columns that drop, the narrow pane's least is the same (set by the table otherwise) */
+  --k2-table-least-narrow: var(--k2-table-least);
   width: 100%;
   min-width: max(100%, var(--k2-table-least));
 }
@@ -13646,6 +13648,11 @@
   .k2-ui .k2-table [data-drop],
   .k2-ui .k2-cgrip {
     display: none;
+  }
+  /* the columns that drop leave with their widths (their `<col>` too), so the cells after them keep theirs and the
+     table's least is the width of the columns that stay */
+  .k2-ui .k2-table[data-rest] {
+    min-width: max(100%, var(--k2-table-least-narrow));
   }
   .k2-ui .k2-cells {
     grid-auto-flow: row;

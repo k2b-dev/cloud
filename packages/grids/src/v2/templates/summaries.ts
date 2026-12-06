@@ -4,10 +4,18 @@ import { receiptSummary } from "./belege-texts";
 import { crmSummary } from "./crm-texts";
 import { inventorySummary } from "./inventar-texts";
 import { projectSummary } from "./projekte-texts";
+import { appointmentSummary } from "./termine-texts";
 
 export type TemplateId = "rechnungen" | "inventar" | "belege" | "termine" | "projekte" | "crm";
 /** Available in both the picker and the create-base transport contract. */
-export const AVAILABLE_TEMPLATE_IDS = ["rechnungen", "projekte", "belege", "inventar", "crm"] as const satisfies readonly TemplateId[];
+export const AVAILABLE_TEMPLATE_IDS = [
+  "rechnungen",
+  "projekte",
+  "belege",
+  "inventar",
+  "crm",
+  "termine",
+] as const satisfies readonly TemplateId[];
 export type TemplateSummary = {
   id: TemplateId;
   title: string;
@@ -113,6 +121,7 @@ export function templateSummaries(locale: string): TemplateSummary[] {
     crm: crmSummary(locale),
     inventar: inventorySummary(locale),
     projekte: projectSummary(locale),
+    termine: appointmentSummary(locale),
     rechnungen: {
       id: "rechnungen",
       title: t.invoices,

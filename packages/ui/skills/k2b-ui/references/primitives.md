@@ -802,7 +802,7 @@ returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
 with `select`; text top-aligned, the checkbox centred), `align: "end"` for
 numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
 never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (a text column
-breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
+breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone with its width; the other columns keep theirs), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
@@ -1301,7 +1301,10 @@ screens. Compact buttons keep 28 px.
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
   shown, while it cannot be changed). The page carries its trigger and
   form input; the list's code loads when someone first reaches for it,
-  and their first press or key is carried out then.
+  and their first press or key is carried out then. With `multiple`,
+  `value` and `onChange` hold a list: the field is one line of the chosen
+  words in the options' order, the list stays open while someone picks,
+  and a form gets one entry per value.
 - `Combobox`: a free text with suggestions while typing (a maker, a
   brand): `value` (the text), `onChange(text, item?)` (on typing, on a
   chosen suggestion with its item, `""` on "Leeren"), `load` (the
@@ -1951,7 +1954,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   Nesting keeps a native auto popover's draft open; staying inside the native modal keeps the overlay interactive.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
-  `variant`, `disabled`; children are the words). Without words it is the
+  `variant`, `disabled`; children are the words). `switches` marks a menu
+  that switches between peers, such as the base in a sidebar: it ends in ⇕
+  instead of the chevron. Without words it is the
   quiet "…" (`dots`) named by `label` ("Weitere Aktionen" by default); in a
   head it stays on the phone. With words, the words are its name and
   `label` is not used; `name` says what they name before them ("Textstil"
