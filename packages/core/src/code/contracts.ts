@@ -5,6 +5,7 @@ import {
   CODE_LIST_MAX_ITEMS,
   CodeOutputWindowSchema,
   CodePageLinksSchema,
+  CodeSourceFilesSchema,
 } from "@k2b/cloud/contracts";
 import { CodeRunEntriesInputSchema, CodeRunEntriesSchema } from "@k2b/cloud/contracts/code-runs";
 import { z } from "zod";
@@ -51,20 +52,7 @@ export type CodeOwner = z.infer<typeof CodeOwnerSchema>;
 export const CodePermissionSchema = z.enum(["editor", "reader"]);
 export type CodePermission = z.infer<typeof CodePermissionSchema>;
 /** Source paths are relative POSIX paths; content and bundle are exact UTF-8 text. */
-export const CodeSourceFilesSchema = z.record(
-  z
-    .string()
-    .min(1)
-    .max(512)
-    .refine(
-      (path) =>
-        !path.startsWith("/") &&
-        !/[\\\u0000-\u001f\u007f]/.test(path) &&
-        path.split("/").every((part) => part !== "" && part !== "." && part !== ".."),
-      "Expected a relative source path",
-    ),
-  z.string(),
-);
+export { CodeSourceFilesSchema };
 export type CodeSourceFiles = z.infer<typeof CodeSourceFilesSchema>;
 /** Immutable checked-version manifest slot. C8/C16 own its eventual schema, not the SDK generation manifest. */
 export const CodeVersionManifestSchema = z.record(z.string(), z.json());

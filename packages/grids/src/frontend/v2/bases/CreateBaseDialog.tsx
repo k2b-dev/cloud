@@ -109,7 +109,7 @@ export default function CreateBaseDialog(props: {
         offered ? { template: offered, examples: examples() } : undefined,
         { signal: late.signal },
       );
-      location.assign(v2Paths.base(base.id));
+      location.assign(template()?.code ? v2Paths.automations(base.id) : v2Paths.base(base.id));
     } catch (failure) {
       if (late.signal.aborted) return look({ name: name().trim(), since });
       setFailed(failure instanceof Error ? failure.message : t().createFailed);
@@ -134,7 +134,7 @@ export default function CreateBaseDialog(props: {
       while (true) {
         const page = await basesApi.list(words, after);
         const made = page.find((base) => base.name === asked.name && Date.parse(base.updatedAt) >= asked.since - BASE_CREATE_MS);
-        if (made) return location.assign(v2Paths.base(made.id));
+        if (made) return location.assign(template()?.code ? v2Paths.automations(made.id) : v2Paths.base(made.id));
         if (page.length < 1000) break;
         after = page.at(-1)?.id;
       }

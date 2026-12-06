@@ -11,6 +11,7 @@ import type { Rule } from "./rule";
  * See /en/docs/platform/capabilities#name-the-resource-an-operation-acts-on.
  */
 const reviewedInputIds: Record<string, readonly string[]> = {
+  "core.code.owner.project.install": ["owner.id"], // Shared owner contract names a foreign provider's resource; Core authorizes its live reader.
   "core.code.policy.update": ["definition.rules[].groupId"], // Installation policy content, not a group mutation.
   "gateway-ops.app-status.forget": ["appId"], // Shared app-status role addresses another application.
   "spaces.calendar-invitation.response.commit": ["mailboxId", "messageId", "draftId"], // Foreign Mail correlation; linked event is resolved and authorized.

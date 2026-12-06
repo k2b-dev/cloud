@@ -17,6 +17,29 @@ third-party application get the same page. It never names an application, and
 it never asks another application anything: foreign targets come from the
 registry, by type and ID.
 
+## Install prepared source for an owner
+
+Applications that declare `code.owners` can supply prepared source through the
+platform's `core.code.owner.project.install` Action. Import
+`codeOwnerProjectInstall` and `CodeProjectSourceSchema` from
+`@k2b/cloud/contracts`, then call it with the person's credentials through
+`invokeCapabilityWithDataSchema` from `@k2b/cloud/capabilities/server`.
+Its input is `{ owner: { type, id }, title, entry, files }`; `files` maps relative
+paths to source strings. Its result is `{ codeId, versionId }`.
+
+Publish the owner and its manager grant first. Core requires a Cloud member who
+currently manages that owner, initializes its Code through the ordinary authoring
+contract and checks and submits the immutable first version. Normal source limits,
+app policies and version approval rules apply. This Action is unavailable to Code
+and unattended callers. It creates no target grants, approves no version and
+activates nothing. Mount this shared page so the person can complete those steps.
+
+Repeating the same source returns its existing receipt. Different saved source
+returns a conflict and preserves the existing project. A failed check can leave
+an initialized project without a version; the application must retain its source
+and offer a visible retry. A source-only archive must bind `owner` again and must
+never carry accounts, grants, approvals or activation into a new installation.
+
 ## What people see
 
 The page shows what the Code does, in words. It shows no source except in the
@@ -261,6 +284,11 @@ history of every version. Files and Rights appear only for
 people who may change the Code. Put it in
 a `Canvas` that fills its pane; on **Runs** and **Files** the head stays and the
 list, the chosen run, the tree and the file scroll in themselves.
+
+The host's `footer` appears inside the overview or empty-state content, after
+the shared page's information. Use it for an owner-specific recovery action,
+such as retrying a prepared-source installation. A v2 `Notice` there uses
+`inset` so it stays within the content column below the head.
 
 ```tsx
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";

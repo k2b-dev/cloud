@@ -12,6 +12,19 @@ import { templatesSuite } from "./templates.suite";
 
 templatesSuite(new MemoryHost());
 
+test("an invoice draft can omit line items and later restore its complete items", async () => {
+  const template = baseTemplate("rechnungen", "de")!;
+  const base = await GridsBase.create(new MemoryHost(), "invoice-draft", template.schema, frozenClock());
+  const actor = { id: "account:template-creator" };
+  await installTemplate(base, actor, template, true);
+  const complete = await base.get("rechnungen", 1);
+  if (!complete) throw new Error("Missing invoice example");
+  await base.update(actor, "rechnungen", 1, { positionen: null });
+  expect(await base.get("rechnungen", 1)).toMatchObject({ state: "draft", positionen: [] });
+  await base.update(actor, "rechnungen", 1, { positionen: complete.positionen });
+  expect(await base.get("rechnungen", 1)).toMatchObject({ positionen: complete.positionen });
+});
+
 for (const fixture of [
   {
     timeZone: "Europe/Berlin",
