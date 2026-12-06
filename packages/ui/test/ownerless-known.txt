@@ -2,5 +2,4 @@ packages/assistant/src/frontend/AssistantChatSidebar.browser.test.ts
 packages/assistant/src/frontend/code-version-card.browser.test.ts
 packages/assistant/src/frontend/composer-insert.browser.test.ts
 packages/assistant/src/frontend/v2/AssistantV2.browser.test.ts
-packages/contacts/src/frontend/_components/ContactAddressGeo.browser.test.ts
 packages/tools/src/frontend/tools-v2.browser.test.ts
