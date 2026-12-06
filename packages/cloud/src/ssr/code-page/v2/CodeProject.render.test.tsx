@@ -51,6 +51,13 @@ const words = (markup: string) => renderedText(markup, " ").replace(/\s+/g, " ")
 const openTab = (markup: string) => tabs(markup).find((tab) => tab.open)?.label;
 
 describe("CodeProject head", () => {
+  test("the host footer stays inside both the empty state and the overview", () => {
+    for (const data of [codePageFixture("empty"), ready()]) {
+      const markup = html({ data, footer: "Owner recovery action" });
+      expect(words(markup)).toContain("Owner recovery action");
+      expect(markup.indexOf("Owner recovery action")).toBeGreaterThan(markup.indexOf("</header>"));
+    }
+  });
   test("shows the five platform tabs in order, Routes always with its number", () => {
     const data = ready();
     const routes = data.state.kind === "ready" ? (data.state.automations ?? []).filter((a) => a.kind === "route" && !a.isNew).length : 0;
@@ -94,6 +101,24 @@ describe("CodeProject head", () => {
       expect(markup).toContain('href="/app/mail/Mb4kd2/code?tab=versions"');
       expect(words(markup)).toContain("Alle Versionen");
     }
+  });
+
+  test("a version chosen in the switcher renders on the server with its own files, its comparison off, the waiting one still to switch on", () => {
+    // Version 3 (`?version=`) while 4 runs and 5 waits: the first render names it in the switcher, lists its files and
+    // shows its code, as the browser does after waking.
+    const markup = html({ data: codePageFixture("code-version") });
+    const bar = markup.slice(markup.indexOf('class="cp-fbar"'), markup.indexOf("data-code-source-region"));
+    expect(words(bar)).toContain("Version 3");
+    expect(words(bar)).not.toContain("aktiv");
+    expect(bar).toContain('aria-label="Mit der aktiven Version vergleichen" aria-pressed="false"');
+    const tree = markup.slice(markup.indexOf('<nav class="cp-tree"'), markup.indexOf('<div class="cp-fileview"'));
+    expect(words(tree).trim()).toBe("code.ts");
+    // the line version 4 dropped
+    expect(words(markup)).toContain("vorlage(mail)");
+    // The happy path of the waiting version stays: the head still switches it on.
+    expect(words(markup.slice(markup.indexOf('class="cp-head'), markup.indexOf('class="cp-repo"')))).toContain(
+      "Version 5 ist fertig, aber noch aus. Einschalten …",
+    );
   });
 
   test("routes whose manifest cannot be read say so with Try again, and the tab shows no number", () => {
@@ -261,6 +286,21 @@ describe("the app's words before the owner has Code (mockup v4 emptyPage)", () =
     const shell = Bun.spawnSync(["sh", "-c", line.replace(/^cld code init/, "printf '%s\\n'")]);
     expect(shell.exitCode).toBe(0);
     expect(shell.stdout.toString().split("\n").slice(0, -1)).toEqual(["--title", title, "--owner-type", ref.type, "--owner-id", ref.id]);
+  });
+
+  test("an app's short reference is displayed and passed as one literal shell argument", () => {
+    const ref = { type: "demo.item", id: "item_1" };
+    expect(codeInitCommand("Example", ref, "grids/werkstatt")).toBe("cld code init grids/werkstatt");
+    for (const reference of ["grids/werkstatt", "mail/Customer service", "demo/O'Brien $(printf injected) `printf unsafe` & Co"]) {
+      const line = codeInitCommand("Example", ref, reference);
+      const shell = Bun.spawnSync(["sh", "-c", line.replace(/^cld code init/, "printf '%s\\n'")]);
+      expect(shell.exitCode).toBe(0);
+      expect(shell.stdout.toString().split("\n").slice(0, -1)).toEqual([reference]);
+    }
+    const markup = html({ data: codePageFixture("empty"), empty: { ...empty, ownerReference: "mail/customer-service" } });
+    expect(words(markup)).toContain("cld code init mail/customer-service");
+    expect(markup).toContain('<span class="cp-cli-word">mail/customer-service</span>');
+    expect(markup).not.toContain("--owner-type");
   });
 });
 

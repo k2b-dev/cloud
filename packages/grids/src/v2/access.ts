@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { AccessEntry } from "@k2b/cloud/contracts";
+import { CODE_LIST_MAX_ITEMS } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
   buildAccessPrincipalCondition,
@@ -21,6 +22,7 @@ import {
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { z } from "zod";
 import { app } from "../config";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { permissionFromCredentialScopes } from "../service/permission-resolver";
@@ -71,6 +73,28 @@ export const managedV2Bases = async (ids: string[], caller: BaseCaller) => {
     WHERE b.id=ANY(${sql.array(allowed, "uuid")}) AND b.deleted_at IS NULL AND EXISTS (
       SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
       WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)}) ORDER BY b.id`;
+};
+
+/** Exact ID or case-insensitive name, restricted to live management before bounding the result. */
+export const lookupManagedV2Bases = async (reference: string, caller: BaseCaller) => {
+  if (scopeCap(caller.actor) !== "admin") return [];
+  const boundId =
+    caller.actor.kind === "service_account" && caller.actor.serviceAccount.kind === "resource_bound"
+      ? caller.actor.serviceAccount.resourceId
+      : null;
+  if (boundId && boundElsewhere(caller.actor, boundId)) return [];
+  const managed = sql`b.deleted_at IS NULL
+      AND (${boundId}::text IS NULL OR b.id::text=${boundId}) AND EXISTS (
+        SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
+        WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)})`;
+  if (z.uuid().safeParse(reference).success) {
+    const exact = await sql<{ id: string; name: string }[]>`SELECT b.id,b.name FROM grids.v2_bases b
+      WHERE b.id=${reference}::uuid AND ${managed}`;
+    if (exact.length) return exact;
+  }
+  return sql<{ id: string; name: string }[]>`SELECT b.id,b.name FROM grids.v2_bases b
+    WHERE lower(b.name)=lower(${reference}) AND ${managed}
+    ORDER BY b.id LIMIT ${CODE_LIST_MAX_ITEMS + 1}`;
 };
 
 /** `basePermission` for several callers at once (the viewers of a live subscription), in one statement. */

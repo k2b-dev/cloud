@@ -7,8 +7,8 @@ import { pdfFixture } from "../../test/pdf-fixture";
 import { readFloatingBars } from "../v2/testing";
 
 // The Lightbox's floating controls on a v2 page (`k2-floatbar` under `.k2-ui`): its actions top right with the filled
-// "Open", its zoom and pages, and its paging arrows wear the one look of the floating bars, solid in the app's colour
-// (dark: the light grey), readable and concentric; the name and the film strip stay glass. On a v1 page all of it keeps
+// "Open", its zoom and pages, and its paging arrows wear the one look of the floating bars, solid in the page's primary
+// blue (light and dark), readable and concentric; the name and the film strip stay glass. On a v1 page all of it keeps
 // its glass. The shipped build runs as an ES module with its chunks, as in an app (lightbox.browser.test.ts).
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8") + readFileSync(resolve(ui, "dist/v2.css"), "utf8");
@@ -180,6 +180,8 @@ for (const width of [1440, 390])
           // radius, that room and its 1 px edge. A PDF's zoom ends with its page ("Seite 1 von 4"), words and no
           // control, so there the actions show it.
           if (file === "pdf" && pill.bar.includes("k2b-lightbox__tools")) continue;
+          // even room on every side where a control stands at the edge (rule of 06.12.)
+          for (const side of [pill.bottom, pill.left ?? pill.right]) expect(Math.abs(side - pill.right)).toBeLessThanOrEqual(0.5);
           expect(Math.abs(pill.top - pill.right)).toBeLessThanOrEqual(0.5);
           expect(Math.abs(pill.radius - (pill.cornerRadius + pill.right + 1))).toBeLessThanOrEqual(0.5);
         }
@@ -200,7 +202,7 @@ for (const width of [1440, 390])
       });
     });
 
-test("1440 px, dark: the floating controls stand in the light grey, the filled action in the page's primary, readable", async () => {
+test("1440 px, dark: the floating controls stand in the primary blue, the filled action inverted, readable", async () => {
   await withLightbox({ file: "dark-photo", width: 1440, dark: true }, async (page) => {
     const pills = await readPills(page);
     expect(pills.length).toBe(2);
@@ -210,6 +212,22 @@ test("1440 px, dark: the floating controls stand in the light grey, the filled a
       expect(pill.marks).toBeGreaterThanOrEqual(3);
     }
     expect(pills.find((pill) => pill.bar.includes("k2b-lightbox__actions"))!.filled).toBeGreaterThanOrEqual(4.5);
+    // the surface is the page's primary, and the filled "Öffnen" is inverted: white, with the primary as its words
+    const painted = await page.evaluate(() => {
+      const actions = document.querySelector<HTMLElement>(".k2b-lightbox__actions")!;
+      const filled = actions.querySelector<HTMLElement>(".k2b-button[data-variant='primary']")!;
+      const probe = document.createElement("span");
+      probe.style.backgroundColor = "var(--k2-primary)";
+      actions.append(probe);
+      const primary = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return {
+        surface: getComputedStyle(actions).backgroundColor === primary,
+        filled: getComputedStyle(filled).backgroundColor,
+        words: getComputedStyle(filled).color === primary,
+      };
+    });
+    expect(painted).toEqual({ surface: true, filled: "rgb(255, 255, 255)", words: true });
   });
 });
 
