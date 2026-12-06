@@ -279,7 +279,7 @@ describe("measureV2Layout", () => {
       const dialog = `<dialog open aria-label="Rename"><a class="k2-btn" data-variant="ghost" data-icon-only aria-label="Close dialog" href="#">${ex}</a></dialog>`;
       const page = await open(detail("head", close(true) + dialog), { width: 390 });
       try {
-        expect(await page.getByRole("link", { name: "Close dialog" }).isVisible()).toBe(true);
+        await page.getByRole("link", { name: "Close dialog" }).waitFor({ state: "visible" });
         expect((await measureV2Layout(page)).back).toEqual([]);
       } finally {
         await page.close();
