@@ -519,6 +519,7 @@ test("a throttled timer never keeps Undo past the deadline: Undo reads the clock
   sentPanel(undoWindow(20_000), async (page, state) => {
     await state.getByText("The message goes out in 20 s.", { exact: true }).waitFor();
     // A hidden tab's timers stay behind: the system time moves past the deadline, no timer fires.
+    // playwright clock: the fake timers are the subject; the time jumps while no timer fires
     await page.clock.setSystemTime(Date.parse(now) + 25_000);
     const undo = state.getByRole("button", { name: "Undo", exact: true });
     expect(await undo.count()).toBe(1);
@@ -530,6 +531,7 @@ test("a throttled timer never keeps Undo past the deadline: Undo reads the clock
 test("a panel shown again reads the clock at once, before any late timer", () =>
   sentPanel(undoWindow(20_000), async (page, state) => {
     await state.getByText("The message goes out in 20 s.", { exact: true }).waitFor();
+    // playwright clock: the fake timers are the subject; the time jumps while no timer fires
     await page.clock.setSystemTime(Date.parse(now) + 25_000);
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await state.getByText("The message is on its way.", { exact: true }).waitFor();

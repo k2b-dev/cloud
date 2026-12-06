@@ -233,6 +233,9 @@ const app = {
 let draft = initial();
 let stored = tabs();
 const sends: Array<Record<string, unknown>> = [];
+// Mail's server clock: the fixture's time, moving on as the test runs (the panel counts Undo from it)
+const started = performance.now();
+const serverNow = () => Date.parse(FIXTURE_NOW) + Math.round(performance.now() - started);
 const unanswered: string[] = [];
 let server: ReturnType<typeof Bun.serve>;
 let browser: Browser;
@@ -357,7 +360,7 @@ beforeAll(async () => {
         );
       // Mail's own API, as in MailDraftPanel.browser.test.ts.
       if (path === "/fixture-draft") return Response.json(draft);
-      if (path === "/fixture-delivery") return Response.json({ delivery: null, now: Date.now() });
+      if (path === "/fixture-delivery") return Response.json({ delivery: null, now: serverNow() });
       if (path === "/api/capabilities/v1/catalog") return Response.json({ protocolVersion: 2, apps: [app], page: { hasMore: false } });
       if (path === "/api/capabilities/v1/queries/mail/draft.read")
         return Response.json({
@@ -392,7 +395,7 @@ beforeAll(async () => {
         if (path.endsWith("/commands")) {
           sends.push((await request.json()) as Record<string, unknown>);
           return Response.json({
-            result: { outboxSubmissionId: "Sub001", conversationId: "Con001", undoUntil: new Date(Date.now() + 20_000).toISOString() },
+            result: { outboxSubmissionId: "Sub001", conversationId: "Con001", undoUntil: new Date(serverNow() + 20_000).toISOString() },
           });
         }
         if (path.endsWith("/scheduled-sends/Sub001/cancel")) return Response.json({ draftId: draft.id });

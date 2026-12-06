@@ -297,6 +297,7 @@ window.mountComposer = (options) => {
           {...props}
           editable={!options.delivery}
           delivery={options.delivery ?? null}
+          // real clock: without a given server time the server and this browser agree, as the option says
           now={options.now ?? Date.now()}
           contactDirectory={{ suggest: null, resolve: null, read: null, listWritableBooks: null, create: null }}
         />
