@@ -181,7 +181,7 @@ export const milan = opened(
   "Milan Horvat",
   {
     groups: [standing("lager", null, { manages: true }), standing("werkstatt", null, { manages: true })],
-    inherited: [{ id: id(850), name: "alle-im-haus", via: ["werkstatt", "lager"] }],
+    inherited: [{ id: id(850), name: "alle-im-haus", via: [{ name: "werkstatt" }, { name: "lager" }] }],
     passkeys: { count: 2, lastUsedAt: day(0) },
   },
   {
@@ -214,7 +214,7 @@ export const worstPerson = opened(
     mail: "extrem-langer-name-ohne-leerzeichen@eine-sehr-lange-domain.example",
     handle: longName,
     groups: [standing(longName, "Eine sehr lange Beschreibung dessen, wofür diese Gruppe da ist, mit allem, was dazu gehört")],
-    inherited: [{ id: id(851), name: longName, via: [longName, "x", "y"] }],
+    inherited: [{ id: id(851), name: longName, via: [{ name: longName }, { name: "x" }, { name: "y" }] }],
     passkeys: { count: 12, lastUsedAt: day(-964) },
   },
   { confirming: null, phones: [device(longName, "2020-01-01T09:00:00.000Z", -964)], keys: { items: [key(longName)], total: 1_234 } },

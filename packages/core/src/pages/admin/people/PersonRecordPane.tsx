@@ -284,6 +284,20 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
   const t = () => peopleMessages.resolve([locale()]).t;
   const count = () => props.record.groups.length + props.record.inherited.length;
   const me = () => ({ type: props.record.kind === "agent" ? ("service_account" as const) : ("user" as const), id: props.record.id });
+  const viaNames = (via: PersonRecord["inherited"][number]["via"]) => {
+    const shown = via.map((group) => ({ name: group.name, label: groupDisplayName(group, locale()) }));
+    const collator = new Intl.Collator(locale(), { sensitivity: "variant" });
+    const ordered = [...shown].sort((a, b) => collator.compare(a.label, b.label));
+    const repeated = new Set<string>();
+    for (const [index, group] of ordered.entries()) {
+      const previous = ordered[index - 1];
+      if (previous && collator.compare(previous.label, group.label) === 0) {
+        repeated.add(previous.label);
+        repeated.add(group.label);
+      }
+    }
+    return shown.map((group) => (repeated.has(group.label) ? `${group.label} (${group.name})` : group.label)).join(", ");
+  };
   return (
     <Sec
       title={t().groups}
@@ -334,7 +348,7 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
                 lead={<GroupSign name={group.name} />}
                 name={groupDisplayName(group, locale())}
                 href={groupsHref("", group.id)}
-                meta={t().through({ groups: group.via.join(", ") })}
+                meta={t().through({ groups: viaNames(group.via) })}
               />
             )}
           </For>

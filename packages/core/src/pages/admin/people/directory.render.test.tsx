@@ -27,7 +27,7 @@ afterAll(() => {
   setSystemTime();
 });
 
-const get = async (path: string, as: User = user, record: PersonRecord | null = null) => {
+const get = async (path: string, as: User = user, record: PersonRecord | null = null, locale = "de") => {
   const list = spyOn(accountsAppService.people, "list").mockResolvedValue({ ok: true, data: peoplePageOf([...needing, ...others], 312) });
   const directory = spyOn(accountsAppService.group, "directory").mockResolvedValue({ ok: true, data: groupsPageOf(groups) });
   const spies = [
@@ -54,7 +54,7 @@ const get = async (path: string, as: User = user, record: PersonRecord | null = 
     app.get("/admin/people", ...peoplePage);
     app.get("/admin/people/:id", ...peoplePage);
     app.get("/admin/groups", ...groupsPage);
-    const response = await app.request(path, { headers: { "Accept-Language": "de" } });
+    const response = await app.request(path, { headers: { "Accept-Language": locale } });
     const html = await response.text();
     return {
       status: response.status,
@@ -103,13 +103,37 @@ test("Personen: inherited group hints preserve exact labels and identifiers in t
       {
         id: "0193f2a4-71c8-7000-9000-000000000850",
         name: "all-teams",
-        via: ["aaa Team (stock-team)", "aaa Team (store-team)", "kleines Büro"],
+        via: [
+          { name: "stock-team", label: "aaa Team" },
+          { name: "store-team", label: "aaa Team" },
+          { name: "office", label: "kleines Büro" },
+        ],
       },
     ],
   } satisfies PersonRecord;
   const { status, text } = await get(`/admin/people/${record.id}`, user, record);
   expect(status).toBe(200);
   expect(text).toContain("aaa Team (stock-team), aaa Team (store-team), kleines Büro");
+});
+
+test.each([
+  { locale: "de", via: "Buchhaltung (buchhaltung), Buchhaltung (accounting-east)", single: "Only-Accounting über Buchhaltung" },
+  { locale: "en", via: "through buchhaltung, Buchhaltung", single: "only-accounting through buchhaltung" },
+])("Personen: $locale legacy names collide only after display formatting", async (scenario) => {
+  const accounting = { name: "buchhaltung", label: null };
+  const other = { name: "accounting-east", label: "Buchhaltung" };
+  const record = {
+    ...milan.record!,
+    groups: [{ id: "0193f2a4-71c8-7000-9000-000000000852", ...accounting, description: null, source: "core", manages: false }],
+    inherited: [
+      { id: "0193f2a4-71c8-7000-9000-000000000850", name: "all-teams", via: [accounting, other] },
+      { id: "0193f2a4-71c8-7000-9000-000000000851", name: "only-accounting", via: [accounting] },
+    ],
+  } satisfies PersonRecord;
+  const { status, text } = await get(`/admin/people/${record.id}`, user, record, scenario.locale);
+  expect(status).toBe(200);
+  expect(text).toContain(scenario.via);
+  expect(text).toContain(scenario.single);
 });
 
 test("Gruppen: administrators first, then both sources; FreeIPA's nesting and managers stay with FreeIPA", async () => {

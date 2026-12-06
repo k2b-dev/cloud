@@ -277,11 +277,13 @@ For example, after creating `Büro Leitung`, use
 
 A person's direct and inherited group lists, and the first group shown in the
 people list, use labels for ordering, with identifiers breaking ties. Inherited
-membership explanations also show the direct groups' labels. If two direct
-groups in the same explanation share a label, each includes its identifier
-in parentheses, such as `Office (office-east)` and `Office (office-west)`.
-These `via` strings are ready for display; preserve their spelling and identifiers.
-A group without a label uses its identifier.
+membership explanations also show the direct groups' display names. If two direct
+groups in the same explanation have the same displayed name, each includes its
+identifier in parentheses, such as `Office (office-east)` and `Office (office-west)`.
+The person record's `via` entries retain `{ name, label }`. Format each with
+`groupDisplayName()` in the reader's locale before comparing displayed names
+with a locale-aware comparison and adding identifier hints. This preserves
+explicit labels and the locale's formatting of legacy groups without labels.
 
 ## Create and prepare POSIX groups
 

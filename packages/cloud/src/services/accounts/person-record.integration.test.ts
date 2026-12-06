@@ -75,11 +75,23 @@ suite("one person of Administration › Sign-in (integration)", () => {
             id: house,
             name: `house-${tag}`,
             label: "kleines Büro",
-            via: [`aaa Team (stock-${tag})`, `aaa Team (store-${tag})`, "kleines Büro"],
+            via: [
+              { name: `stock-${tag}`, label: "aaa Team" },
+              { name: `store-${tag}`, label: "aaa Team" },
+              { name: `shop-${tag}`, label: "kleines Büro" },
+            ],
           },
-          // A repeated label elsewhere in the record needs no hint when this list has only one such group.
-          { id: storeOnly, name: `store-only-${tag}`, via: ["aaa Team"] },
-          { id: all, name: `all-${tag}`, label: "zzz Team", via: [`aaa Team (stock-${tag})`, `aaa Team (store-${tag})`, "kleines Büro"] },
+          { id: storeOnly, name: `store-only-${tag}`, via: [{ name: `store-${tag}`, label: "aaa Team" }] },
+          {
+            id: all,
+            name: `all-${tag}`,
+            label: "zzz Team",
+            via: [
+              { name: `stock-${tag}`, label: "aaa Team" },
+              { name: `store-${tag}`, label: "aaa Team" },
+              { name: `shop-${tag}`, label: "kleines Büro" },
+            ],
+          },
         ],
       });
       const report = await read(agent!.id);
@@ -89,8 +101,8 @@ suite("one person of Administration › Sign-in (integration)", () => {
         passkeys: { count: 0, lastUsedAt: null },
         groups: [{ id: shop }],
         inherited: [
-          { id: house, via: ["kleines Büro"] },
-          { id: all, via: ["kleines Büro"] },
+          { id: house, via: [{ name: `shop-${tag}`, label: "kleines Büro" }] },
+          { id: all, via: [{ name: `shop-${tag}`, label: "kleines Büro" }] },
         ],
       });
       // a person's own keys are no account of the list, and nobody else reads a record
