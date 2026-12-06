@@ -3,6 +3,7 @@ import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { navigateTo } from "@k2b/ssr/nav";
 import { dates, fileIcons } from "@k2b/stdlib";
 import { clipboard, isComposingKey } from "@k2b/stdlib/browser";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -110,32 +111,44 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
   };
 
   /** Asks first, and names how many notes still show the file; the list drops the row once the server deleted it. */
-  const remove = async (attachment: Attachment) => {
-    const usage = await apiClient[":id"].attachments[":attId"].usage.$get({ param: { id: notebookId(), attId: attachment.id } });
-    if (!usage.ok) return void toast(t().attachmentUsageFailed, { status: "bad" });
-    const { count } = await usage.json();
-    const agreed = await confirm({
-      title: t().deleteAttachment,
-      description:
-        count > 0
-          ? t().deleteReferencedAttachmentConfirm({ filename: attachment.filename, count })
-          : t().deleteAttachmentConfirm({ filename: attachment.filename }),
-      confirm: t().delete,
-    });
-    if (!agreed) return;
-    const deleted = await apiClient[":id"].attachments[":attId"].$delete({ param: { id: notebookId(), attId: attachment.id } });
-    if (!deleted.ok) {
-      const body = (await deleted.json().catch(() => null)) as { message?: string } | null;
-      // one sentence: the outcome and, when the server gives one, its reason
-      return void toast(body?.message ? t().deleteAttachmentFailedBecause({ reason: body.message }) : t().deleteAttachmentFailed, {
-        status: "bad",
+  const remove = mutation.create({
+    onBefore: async (attachment: Attachment, { cancel, signal }) => {
+      const usage = await apiClient[":id"].attachments[":attId"].usage.$get(
+        { param: { id: notebookId(), attId: attachment.id } },
+        { init: { signal } },
+      );
+      if (!usage.ok) throw new Error(t().attachmentUsageFailed);
+      const { count } = await usage.json();
+      const agreed = await confirm({
+        title: t().deleteAttachment,
+        description:
+          count > 0
+            ? t().deleteReferencedAttachmentConfirm({ filename: attachment.filename, count })
+            : t().deleteAttachmentConfirm({ filename: attachment.filename }),
+        confirm: t().delete,
       });
-    }
-    setItems((current) => current.filter((entry) => entry.id !== attachment.id));
-    setFigures((current) => withoutAttachment(current, attachment, props.now, props.ctx.dateConfig.timeZone ?? "UTC"));
-    // the sidebar's attachments badge reads the notebook's count again
-    void sidebar.refreshSnapshot();
-  };
+      if (!agreed) return cancel();
+    },
+    mutation: async (attachment: Attachment, { abortSignal }) => {
+      const deleted = await apiClient[":id"].attachments[":attId"].$delete(
+        { param: { id: notebookId(), attId: attachment.id } },
+        { init: { signal: abortSignal } },
+      );
+      if (!deleted.ok) {
+        const body = (await deleted.json().catch(() => null)) as { message?: string } | null;
+        // one sentence: the outcome and, when the server gives one, its reason
+        throw new Error(body?.message ? t().deleteAttachmentFailedBecause({ reason: body.message }) : t().deleteAttachmentFailed);
+      }
+      return attachment;
+    },
+    onSuccess: (attachment) => {
+      setItems((current) => current.filter((entry) => entry.id !== attachment.id));
+      setFigures((current) => withoutAttachment(current, attachment, props.now, props.ctx.dateConfig.timeZone ?? "UTC"));
+      // the sidebar's attachments badge reads the notebook's count again
+      void sidebar.refreshSnapshot();
+    },
+    onError: (error) => toast(error.message, { status: "bad" }),
+  });
 
   const menu = (attachment: Attachment): MenuEntry[] => {
     const url = buildAttachmentContentUrl(notebookId(), attachment.id);
@@ -148,7 +161,13 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
           void saveFiles([{ name: attachment.filename, content: url, mediaType: attachment.mimeType, size: attachment.sizeBytes }]),
       },
       { label: t().copyAttachmentMarkdown, icon: "copy", onClick: () => copy(attachment) },
-      { label: t().deleteAttachment, icon: "trash", danger: true, onClick: () => remove(attachment) },
+      {
+        label: t().deleteAttachment,
+        icon: "trash",
+        danger: true,
+        disabled: remove.status() === "pending" || remove.loading(),
+        onClick: () => void remove.mutate(attachment),
+      },
     ];
   };
 
@@ -190,6 +209,7 @@ export default function AttachmentsScreen(props: AttachmentsScreenProps) {
             <>
               {/* one quiet line, no chart (notebooks-v2-mockup): what a search found, or all attachments and their size */}
               <StatusRow
+                loading={remove.status() === "pending" || remove.loading()}
                 lead={
                   props.search
                     ? t().attachmentCount({ count: props.total })
