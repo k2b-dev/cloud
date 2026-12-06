@@ -105,6 +105,15 @@ for (const width of [1440, 390])
     } finally {
       await sharesPage.close();
     }
+    // a notice first under the head meets it: the head draws no line above its tint
+    const noticePage = await browser.newPage({ viewport: { width, height: 900 } });
+    noticePage.setDefaultTimeout(3000);
+    try {
+      await open(noticePage, "#notice");
+      expect((await lines(noticePage)).head).toBe("0px");
+    } finally {
+      await noticePage.close();
+    }
     const tabsPage = await browser.newPage({ viewport: { width, height: 900 } });
     tabsPage.setDefaultTimeout(3000);
     try {
