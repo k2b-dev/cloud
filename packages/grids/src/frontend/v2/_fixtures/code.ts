@@ -31,19 +31,59 @@ const werkstattTarget = {
 type CodePageReady = Extract<CodePageData["state"], { kind: "ready" }>;
 
 /** The newest run was refused when it changed a record of Werkstatt: the account has no Edit on its own base. */
-const refusedAtWerkstatt = (state: CodePageReady): CodePageReady => ({
-  ...state,
-  targets: [{ target: werkstattTarget, operations: ["grids.v2.records.list", "grids.v2.record.update"], newOperations: [] }],
-  operationLabels: {
-    "grids.v2.records.list": { title: "Datensätze lesen", app: "Grids", kind: "query" },
-    "grids.v2.record.update": { title: "Datensatz ändern", app: "Grids", kind: "action" },
-  },
-  refusal:
-    state.refusal?.kind === "target_refused"
-      ? { ...state.refusal, call: { capability: "grids.v2.record.update", title: "Datensatz ändern", target: werkstattTarget } }
-      : state.refusal,
-  account: WERKSTATT_CODE_ACCOUNT,
-});
+const refusedAtWerkstatt = (state: CodePageReady): CodePageReady => {
+  const words = state.words;
+  const current = words?.current;
+  return {
+    ...state,
+    targets: [{ target: werkstattTarget, operations: ["grids.v2.records.list", "grids.v2.record.update"], newOperations: [] }],
+    operationLabels: {
+      "grids.v2.records.list": { title: "Datensätze lesen", app: "Grids", kind: "query" },
+      "grids.v2.record.update": { title: "Datensatz ändern", app: "Grids", kind: "action" },
+    },
+    // The canonical projection must name the same declarations as the refused call and the page's target.
+    words:
+      words && current
+        ? {
+            ...words,
+            current: {
+              ...current,
+              mayDo: {
+                items: [{ text: "Datensätze lesen und ändern · Base Werkstatt", app: "Grids", icon: "tabler:table" }],
+                more: 0,
+                moreText: null,
+                rights: {
+                  items: [
+                    { operation: "grids.v2.records.list", title: "Datensätze lesen", kind: "query" as const },
+                    { operation: "grids.v2.record.update", title: "Datensatz ändern", kind: "action" as const },
+                  ].map((right) => ({
+                    ...right,
+                    target: werkstattTarget.ref,
+                    targetLabel: "Grids · Werkstatt",
+                    introduced: {
+                      id: current.versionId,
+                      number: current.number,
+                      at: current.submittedAt,
+                    },
+                    granted: null,
+                    revoked: null,
+                    removedIn: null,
+                    policy: "automatic" as const,
+                  })),
+                  more: 0,
+                  moreText: null,
+                },
+              },
+            },
+          }
+        : words,
+    refusal:
+      state.refusal?.kind === "target_refused"
+        ? { ...state.refusal, call: { capability: "grids.v2.record.update", title: "Datensatz ändern", target: werkstattTarget } }
+        : state.refusal,
+    account: WERKSTATT_CODE_ACCOUNT,
+  };
+};
 
 /** The words of Werkstatt's two scheduled automations, by the platform fixture's entrypoints (their cron stays). */
 const WERKSTATT_SCHEDULES: Record<string, string> = {

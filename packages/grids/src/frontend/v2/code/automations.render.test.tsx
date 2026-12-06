@@ -70,7 +70,11 @@ describe("Grids v2 › Automationen on the server", () => {
     // the head names the Code's account and the refused base (the shared page's sentence)
     expect(at()).toContain("„Code von Werkstatt“ hat keinen Zugriff auf Werkstatt.");
     const rights = at("rights");
+    expect(rights).toContain("Datensätze lesen");
     expect(rights).toContain("Datensatz ändern");
+    expect(rights).toContain("zuerst in Version 4");
+    expect(rights).not.toContain("Unterhaltungen lesen");
+    expect(rights).not.toContain('class="cloud-code__refusal"');
     // Grids opens the access dialog of its bases, so the refused right offers the grant instead of the handle
     expect(rights).toContain("Zugriff geben");
     expect(rights).not.toContain("Kennung kopieren");
