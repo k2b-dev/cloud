@@ -104,7 +104,7 @@ test("every section keeps the v2 rules at every width, the worst case included, 
     }
 }, 240_000);
 
-test("the list's title row is read whole at every width: the count leads uncut, the figures beside it give way whole", async () => {
+test("the list's title row is read whole with a usual count: the count leads uncut, the figures beside it give way whole", async () => {
   for (const state of ["", "&state=worst", "&state=huge"])
     for (const width of [1440, 1024, 390]) {
       // k2b-ui gap: in a row below 600 px the figures keep 40 % of the start even where they give way whole, so a count
@@ -142,6 +142,26 @@ test("the list's title row is read whole at every width: the count leads uncut, 
   };
   expect(await beside(1440)).toEqual(["1 offene Meldung", "7 Besitzer"]);
   expect(await beside(390)).toEqual(["1 offene Meldung"]);
+  // one baseline in the row: "+ Filter" stands on the count's (a zero-size mark after the first words of each)
+  for (const width of [1440, 1024]) {
+    await goto("sec=code", { width, height: 900 });
+    const lines = await page.evaluate(() =>
+      ['main [data-k2-part="StatusRow"] .k2-status-lead', "main .k2-fbar-add .k2-btn"].map((selector) => {
+        const walker = document.createTreeWalker(document.querySelector(selector)!, NodeFilter.SHOW_TEXT);
+        let at = walker.nextNode();
+        while (at && !at.textContent?.trim()) at = walker.nextNode();
+        const wrap = document.createElement("span");
+        const mark = document.createElement("span");
+        mark.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+        at!.parentNode!.replaceChild(wrap, at!);
+        wrap.append(at!, mark);
+        const y = mark.getBoundingClientRect().bottom;
+        wrap.replaceWith(at!);
+        return y;
+      }),
+    );
+    expect({ width, off: Math.abs(lines[0]! - lines[1]!) <= 1, lines }).toEqual({ width, off: true, lines });
+  }
 });
 
 test("the sections stand nested under Code in the admin bar,with the waiting approvals counted and the open one current", async () => {

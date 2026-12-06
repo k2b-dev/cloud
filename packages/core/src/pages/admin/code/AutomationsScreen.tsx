@@ -206,6 +206,7 @@ function Database(props: {
 export default function AutomationsScreen(props: AutomationsScreenProps) {
   const t = useCodeText();
   const locale = useLocale();
+  const number = (n: number) => new Intl.NumberFormat(locale()).format(n);
   const query = props.query;
   const appList = () =>
     [
@@ -502,14 +503,15 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
             icons={{ status: "circle-dot", app: "apps" }}
             results={codes ? t().codeCount({ n: codes.total }) : undefined}
           />
-          {/* k2b-ui gap: Hero figure (#4360). The list's count leads and is never cut. The open reports (first: they ask
-              for action) and the owners are figures beside it; each stands whole or gives way whole where the row is
-              narrow (maintainer, 05.12.) */}
+          {/* k2b-ui gap: Hero figure (#4360). The list's count leads; a count of usual size is never cut. The open reports
+              (first: they ask for action) and the owners are figures beside it; each stands whole or gives way whole where
+              the row is narrow (maintainer, 05.12.). k2b-ui gap: below 600 px the figures keep 40 % of the start, so a count
+              of five digits and more beside them is still cut on the phone. */}
           <StatusRow
             lead={codes ? (codes.total ? t().codeCount({ n: codes.total }) : t().noneYet) : t().sectionLabel({ s: "code" })}
             facts={[
-              ...(summary?.reports ? [{ value: summary.reports, after: t().openReports({ n: summary.reports }) }] : []),
-              ...(codes?.total ? [{ value: codes.owners, after: t().ownersWord({ n: codes.owners }) }] : []),
+              ...(summary?.reports ? [{ value: number(summary.reports), after: t().openReports({ n: summary.reports }) }] : []),
+              ...(codes?.total ? [{ value: number(codes.owners), after: t().ownersWord({ n: codes.owners }) }] : []),
             ]}
           />
         </>

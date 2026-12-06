@@ -1340,8 +1340,10 @@
 }
 /* Quiet, it is the row's last deed: no frame of its own, in the row's middle, 8 px after the status row's filters. Its
    count is the status row's lead already, so it does not say it twice. (The padding wins over a drawer's room at the
-   start of a first line, which belongs to the status row in front of it.) */
+   start of a first line, which belongs to the status row in front of it.) Its one line never wraps: the empty tail
+   would take a second line and lift "+ Filter" off the row's middle. */
 .k2-ui [data-slot="status"][data-pair="quiet"] > .k2-fbar {
+  flex-wrap: nowrap;
   align-items: center;
   align-self: stretch;
   min-height: 0;
@@ -1352,6 +1354,11 @@
 }
 .k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair="quiet"] > .k2-fbar {
   padding-inline-end: var(--k2-edge) !important;
+}
+/* one baseline in the row: centred, the lead's 18 px words stand 2 px lower than the 12 px of "+ Filter", so its line
+   sits 2 px below the middle (under a head the status row's own padding does the same) */
+.k2-ui .k2-pane > .k2-slot[data-slot="status"][data-pair="quiet"] > .k2-fbar > .k2-fbar-flow {
+  margin-top: 4px;
 }
 .k2-ui [data-slot="status"][data-pair="quiet"] > .k2-bar[data-status-row] {
   padding-inline-end: 8px;
