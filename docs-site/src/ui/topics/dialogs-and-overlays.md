@@ -22,6 +22,20 @@ Everything above the page keeps these rules:
 - **Dismissible.** A press outside and a swipe down on the sheet close a dialog. With `dismissible={false}` they do not, so nothing is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still close it. `Dialog.confirm` never closes on a press outside.
 - **No stacking surprises.** One dialog at a time, with its own one primary. Toasts stand above any dialog, at the bottom in the middle, at most three, the newest on top, and nothing on the page moves when one comes. They stand 16 px above the window's bottom. At every width they never stand on what stands at the bottom of a column (a pane's `foot`, a `SelectionBar` with entries chosen, an `UnsavedBar`): when such a bar under them reaches into their place, they rise to 8 px above it, and above the next one that reaches them there, as it is drawn, also in a narrow column, with several toasts, and while the page scrolls. A bar in a column beside them leaves them where they are. Toasts never leave the window: where the lifted toasts would not stand whole in it, 16 px below its top, they stay 16 px above its bottom and stand over the bar. The app sets no offset for this.
 
+## Inside a dialog
+
+The dialog draws its own room, so a screen never adds padding or margins to its content:
+
+- **Off the head.** The content starts 8 px below the head, so its first part, such as a tinted notice, never touches the head's line. That line spans the dialog from edge to edge and shows while the content scrolls.
+- **The same room below.** Under its last part the content keeps the room of its sides: 20 px, 16 px on the phone.
+- **The title is the largest word.** No words in the content stand larger than the title. Section heads, the title of an `Empty`, a `lead` text and a figure take the title's size there.
+
+Write a dialog with as few words as it needs:
+
+- **No head that repeats the reason.** A head, band or notice that only says why the dialog is open, such as "Für 214 Posten fehlt die Erlaubnis zum Entsorgen", goes. The title and the button that opened it say that already.
+- **A state is a sentence.** "Darf ab 16.03.2027 entsorgt werden." is a state. A list of fields with bare values, such as "Erlaubnis: keine" and "Entsorgen: geht", is not.
+- **Say it once.** What a button already shows is not written again above it.
+
 ## Dialog or a page of its own?
 
 ### Dialog
@@ -91,6 +105,7 @@ A dialog with steps (a wizard) is not there either; write `// k2b-ui gap: dialog
 ### Don't
 
 - Open a dialog from a dialog; put the next step in the same one.
+- Add padding, margins or a larger font to a dialog's content; the dialog sets its room and sizes.
 - Use a toast for a problem at a place; that is a `Notice` or `Failed` there.
 - Confirm a dialog with `Workspace primary` or with a button on the page behind it.
 - Return a Promise from a menu entry that opens `Dialog.confirm`; the menu would stay open and busy while it asks.

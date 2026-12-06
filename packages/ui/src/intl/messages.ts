@@ -102,6 +102,7 @@ const uiMessages = i18n.define({
       sidebar: "Sidebar",
       showSidebar: "Show sidebar",
       nothingSelected: "Nothing selected",
+      nothingToDo: "Nothing to do",
       yes: "Yes",
     },
     de: {
@@ -201,6 +202,7 @@ const uiMessages = i18n.define({
       sidebar: "Seitenleiste",
       showSidebar: "Seitenleiste zeigen",
       nothingSelected: "Nichts ausgewählt",
+      nothingToDo: "Nichts zu tun",
       yes: "Ja",
     },
   },
