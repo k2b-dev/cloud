@@ -182,10 +182,12 @@ export default function CodePageFrame(props: {
         asking = true;
         try {
           const external = new URL(target.url);
+          const questionText = t().openExternal({ host: external.host });
+          const attribution = from();
           const agreed = await prompts.confirm(
             <>
-              <p>{t().openExternal({ host: external.host })}</p>
-              <p class="text-secondary">{from()}</p>
+              <p>{questionText}</p>
+              <p class="text-secondary">{attribution}</p>
             </>,
             { title: t().openExternalTitle, confirmText: t().open },
           );
@@ -276,10 +278,12 @@ export default function CodePageFrame(props: {
       if (asking || !questionRate()) return answer(false);
       asking = true;
       try {
+        const questionText = message.text;
+        const attribution = from();
         const agreed = await prompts.confirm(
           <>
-            <p>{message.text}</p>
-            <p class="text-secondary">{from()}</p>
+            <p>{questionText}</p>
+            <p class="text-secondary">{attribution}</p>
           </>,
           { title: t().pageAsksTitle, confirmText: t().ok },
         );
