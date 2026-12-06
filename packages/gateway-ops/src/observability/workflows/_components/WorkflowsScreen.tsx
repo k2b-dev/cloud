@@ -396,7 +396,7 @@ function RunPane(props: { detail: RunDetailView }) {
           end={
             <>
               <RunActions {...props.detail.actions} />
-              <Button variant="ghost" icon="x" label={t().close} href={props.detail.closeHref} />
+              <Button variant="ghost" icon="x" closes label={t().close} href={props.detail.closeHref} />
             </>
           }
         />

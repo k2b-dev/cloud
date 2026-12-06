@@ -290,7 +290,7 @@ const BucketView = (props: {
                   {t().remove}
                 </Button>
               </Show>
-              <Button variant="ghost" icon="x" label={t().close} href={STORAGE_AREA_HREF} />
+              <Button variant="ghost" icon="x" closes label={t().close} href={STORAGE_AREA_HREF} />
             </>
           }
         />
@@ -735,7 +735,9 @@ export default function StorageScreen(props: StorageScreenProps) {
       detail
       label={title}
       back={{ label: t().area, href: STORAGE_AREA_HREF }}
-      head={<Bar start={<Text type="body">{title}</Text>} end={<Button variant="ghost" icon="x" label={t().close} href={close} />} />}
+      head={
+        <Bar start={<Text type="body">{title}</Text>} end={<Button variant="ghost" icon="x" closes label={t().close} href={close} />} />
+      }
     >
       {body}
     </Pane>

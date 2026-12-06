@@ -40,6 +40,8 @@
  * - **out:** a control stays inside every bar and pane around it (`frames`); one that sticks out (the actions of a
  *   head squeezed by a long subject) is a finding. A scroller or a layer of its own (a menu, a popover, a dialog)
  *   between them ends the search.
+ * - **back:** a detail on the phone that is a page with its way back (`Pane detail back`) has one way back: no close ×
+ *   stands in its head beside it. Mark that × `Button closes`, and it gives way there.
  * - **heads:** panes (`.k2-pane`) that stand side by side from the same top draw their first line, under the head or
  *   under the status row of a pane without a head, at the same height (K1). A head that grew for a title of two lines
  *   is left out.
@@ -115,6 +117,8 @@ export type V2Layout = {
   out: string[];
   /** Panes side by side whose first lines (under the head, or the status row) do not meet across the seam. */
   heads: string[];
+  /** A detail on the phone with its way back and a close × in its head too: two ways back (mark the × `closes`). */
+  back: string[];
   /** Boxes a transform moves by a fraction of a device pixel, so their lines and words smear over two pixels. */
   pixel: string[];
   type: string[];
@@ -150,6 +154,7 @@ type DomResult = {
   cut: string[];
   out: string[];
   heads: string[];
+  back: string[];
   pixel: string[];
   type: string[];
   grip: string[];
@@ -168,6 +173,7 @@ function measureInPage(options: InPage): DomResult {
     cut: [],
     out: [],
     heads: [],
+    back: [],
     pixel: [],
     type: [],
     grip: [],
@@ -1056,9 +1062,24 @@ function measureInPage(options: InPage): DomResult {
         );
       }
 
+    // 4b. One way back: on the phone a detail with its way back (shown in place or in the shell's bar) is a page, and
+    // a close × in its head beside that way back is a second one; `Button closes` lets it give way there.
+    const back: string[] = [];
+    const phone = matchMedia("not all and (min-width: 768px)").matches;
+    if (phone)
+      for (const pane of panes) {
+        if (!pane.matches('[data-detail]:not([data-phone="sheet"])') || !pane.querySelector(":scope > .k2-pane-back")) continue;
+        const closes = Array.from(
+          pane.querySelectorAll(':scope > [data-slot="head"] .k2-btn, :scope > .k2-scroll > [data-slot="head"] .k2-btn'),
+        ).filter((button) => visible(button) && button.querySelector(':scope > .k2-icon[data-name="x"]:first-child'));
+        for (const button of closes)
+          back.push(
+            `${paneName(pane)} shows its way back and a close × "${button.getAttribute("aria-label") ?? labelOf(button)}" in its head: two ways back on the phone; mark the × \`Button closes\``,
+          );
+      }
+
     // 5. Type roles: every run of text that a person sees.
     const type = new Map<string, number>();
-    const phone = matchMedia("not all and (min-width: 768px)").matches;
     let texts = 0;
     // A text in an element without a box of its own (`display: contents`, such as a held value) is laid out in the
     // nearest box around it: that box tells whether it is there, its own element whether it is hidden.
@@ -1142,6 +1163,7 @@ function measureInPage(options: InPage): DomResult {
       cut,
       out: sticksOut,
       heads,
+      back,
       pixel,
       type: [...type].map(([key, count]) => `text outside the type roles: ${key}${count > 1 ? ` (${count}×)` : ""}`),
       grip,
@@ -1305,6 +1327,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
       ...dom.cut,
       ...dom.out,
       ...dom.heads,
+      ...dom.back,
       ...dom.pixel,
       ...dom.type,
       ...grip,
@@ -1317,6 +1340,7 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
       cut: dom.cut,
       out: dom.out,
       heads: dom.heads,
+      back: dom.back,
       pixel: dom.pixel,
       type: dom.type,
       grip,

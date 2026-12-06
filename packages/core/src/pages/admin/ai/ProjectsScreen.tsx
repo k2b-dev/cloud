@@ -192,7 +192,7 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
                 disabled={deleting()}
                 items={[{ label: s().deleteProject, icon: "trash", danger: true, onClick: () => void remove(project) }]}
               />
-              <Button variant="ghost" icon="x" label={t().closeDetail} href={listHref()} />
+              <Button variant="ghost" icon="x" closes label={t().closeDetail} href={listHref()} />
             </>
           }
         />

@@ -361,6 +361,13 @@ test("on a phone the list leads to the bucket and its form's actions follow its 
   try {
     await loadsBucket(page, archive, () => row(page, "Archiv").click());
     await detail(page).getByRole("heading", { name: "Verbindung" }).waitFor();
+    // one way back: "‹ Speicher" stands for the head's ×, which gives way on the phone
+    expect(await page.getByRole("link", { name: "Speicher", exact: true }).filter({ visible: true }).count()).toBe(1);
+    expect(await detail(page).getByRole("link", { name: "Schließen", exact: true }).filter({ visible: true }).count()).toBe(0);
+    // "Genutzt von" keeps its one deed's words: they fit beside the title
+    const show = detail(page).getByRole("button", { name: "Apps anzeigen", exact: true });
+    expect(await show.locator(".k2-btn-label").evaluate((label) => label.getBoundingClientRect().width > 1)).toBe(true);
+    expect(await show.innerText()).toBe("Apps anzeigen");
     await page.goto(`${fixture.url}?bucket=${archive}&edit=1`);
     await page.waitForFunction(() => document.body?.dataset.ready === "true");
     const save = headAction(page, "save");

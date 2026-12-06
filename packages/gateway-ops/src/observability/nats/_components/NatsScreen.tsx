@@ -287,7 +287,7 @@ function StreamPane(props: { stream: NonNullable<NatsScreenProps["stream"]> }) {
       head={
         <Bar
           start={<Text type="lead">{props.stream.name}</Text>}
-          end={<Button variant="ghost" icon="x" label={t().close} href={props.stream.closeHref} />}
+          end={<Button variant="ghost" icon="x" closes label={t().close} href={props.stream.closeHref} />}
         />
       }
     >

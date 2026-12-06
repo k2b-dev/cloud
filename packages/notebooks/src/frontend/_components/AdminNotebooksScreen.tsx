@@ -368,7 +368,7 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                           },
                         ]}
                       />
-                      <Button variant="ghost" icon="x" label={t().close} href={listHref()} />
+                      <Button variant="ghost" icon="x" closes label={t().close} href={listHref()} />
                     </span>
                   </div>
                   <div class="nb-ad-pbody">

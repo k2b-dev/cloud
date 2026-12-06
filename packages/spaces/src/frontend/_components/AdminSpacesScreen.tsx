@@ -326,7 +326,7 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
                     </div>
                     <span class="sp-ad-pacts">
                       <Menu label={t().actionsFor({ name: detail().name })} items={deeds(detail())} />
-                      <Button variant="ghost" icon="x" label={t().close} href={listHref()} />
+                      <Button variant="ghost" icon="x" closes label={t().close} href={listHref()} />
                     </span>
                   </div>
                   <div class="sp-ad-pbody">

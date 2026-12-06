@@ -308,7 +308,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
           detail
           label={t().sectionLabel({ s: "code" })}
           back={back}
-          head={<Bar end={<Button variant="ghost" icon="x" label={t().close} href={listHref} />} />}
+          head={<Bar end={<Button variant="ghost" icon="x" closes label={t().close} href={listHref} />} />}
         >
           <Show when={props.code === "missing"} fallback={<LoadFailed />}>
             <Missing text={t().codeMissing} back={{ sec: "code" }} />
@@ -349,7 +349,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
                     </Button>
                   )}
                 </Show>
-                <Button variant="ghost" icon="x" label={t().close} href={listHref} />
+                <Button variant="ghost" icon="x" closes label={t().close} href={listHref} />
               </>
             }
           />

@@ -394,7 +394,7 @@ export default function SyncScreen(props: SyncScreenProps) {
                           </>
                         )}
                       </Show>
-                      <Button variant="ghost" icon="x" label={o().close} href={entry().closeHref} />
+                      <Button variant="ghost" icon="x" closes label={o().close} href={entry().closeHref} />
                     </>
                   }
                 />

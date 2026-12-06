@@ -13579,9 +13579,10 @@
     padding: 4px 0 0;
     flex-wrap: wrap;
   }
-  /* a head action with a leading symbol keeps only the symbol; its words stay its title and name (not `display: none`,
-     which took them). One without a leading symbol keeps its words, also with a trailing chevron (forward, menu) */
-  .k2-ui .k2-pane:not([data-side]) .k2-sh .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
+  /* beside another deed (or a search, a fold), a head action with a leading symbol keeps only the symbol; its words
+     stay its title and name (not `display: none`, which took them). One deed alone keeps its words: they fit beside
+     the title, which wraps. One without a leading symbol keeps its words, also with a trailing chevron (forward, menu) */
+  .k2-ui .k2-pane:not([data-side]) .k2-sh > .k2-sh-end:not([data-alone]) .k2-btn:has(> .k2-icon:first-child) > .k2-btn-label {
     position: absolute;
     width: 1px;
     height: 1px;

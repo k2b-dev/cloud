@@ -708,6 +708,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                       <Button
                         variant="ghost"
                         icon="x"
+                        closes
                         label={t().close}
                         href={closed()}
                         onNavigate={inPlace({ run: null, feedback: null })}
@@ -750,6 +751,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                       <Button
                         variant="ghost"
                         icon="x"
+                        closes
                         label={t().close}
                         href={closed()}
                         onNavigate={inPlace({ run: null, feedback: null })}

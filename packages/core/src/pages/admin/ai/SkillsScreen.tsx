@@ -243,7 +243,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
                   { label: s().deleteSkill, icon: "trash", danger: true, onClick: () => void remove(skill) },
                 ]}
               />
-              <Button variant="ghost" icon="x" label={t().closeDetail} href={listHref()} />
+              <Button variant="ghost" icon="x" closes label={t().closeDetail} href={listHref()} />
             </>
           }
         />

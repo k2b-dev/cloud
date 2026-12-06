@@ -1041,7 +1041,7 @@ describe("v2 heads that sort lead to an address", () => {
 
 describe("v2 section heads on the phone", () => {
   test(
-    "390: a section's actions keep only their symbols and keep their words as their names",
+    "390: a section's one action alone keeps its words beside the title, on the head's one line",
     async () => {
       const page = await open("structure", { width: 390 });
       try {
@@ -1049,10 +1049,18 @@ describe("v2 section heads on the phone", () => {
         expect(await action.isVisible()).toBe(true);
         const shape = await action.evaluate((button) => {
           const label = button.querySelector(".k2-btn-label")!.getBoundingClientRect();
-          return { label: label.width > 1 && label.height > 1, inHead: button.closest(".k2-sh") !== null };
+          const head = button.closest(".k2-sh")!;
+          const title = head.querySelector(":scope > :is(h2, h3)")!.getBoundingClientRect();
+          const deed = button.getBoundingClientRect();
+          const middle = (box: DOMRect) => box.top + box.height / 2;
+          return {
+            label: label.width > 1 && label.height > 1,
+            inHead: head !== null,
+            // the words fit: the head stays at its 52 px and the deed stands on the title's line
+            oneLine: head.getBoundingClientRect().height <= 52.5 && Math.abs(middle(deed) - middle(title)) <= 1,
+          };
         });
-        // the words are not in sight; the symbol stands alone
-        expect(shape).toEqual({ label: false, inHead: true });
+        expect(shape).toEqual({ label: true, inHead: true, oneLine: true });
       } finally {
         await page.close();
       }

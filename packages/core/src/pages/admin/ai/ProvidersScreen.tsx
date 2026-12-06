@@ -296,7 +296,7 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
                 <Button icon="pencil" href={aiAreaHref({ sec: "providers", p: detail.entry.id, pane: "conn" })}>
                   {t().editConn}
                 </Button>
-                <Button variant="ghost" icon="x" label={t().close} href={providersHref} />
+                <Button variant="ghost" icon="x" closes label={t().close} href={providersHref} />
               </>
             }
           />

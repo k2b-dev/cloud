@@ -363,7 +363,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                           {t().historyLink}
                         </Button>
                       </Show>
-                      <Button variant="ghost" icon="x" label={t().close} href={closed()} />
+                      <Button variant="ghost" icon="x" closes label={t().close} href={closed()} />
                     </>
                   }
                 />

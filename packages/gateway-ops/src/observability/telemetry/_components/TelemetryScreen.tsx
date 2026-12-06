@@ -205,7 +205,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
               head={
                 <Bar
                   start={<Text type="lead">{route().name}</Text>}
-                  end={<Button variant="ghost" icon="x" label={t().closeRouteDetail} href={route().closeHref} />}
+                  end={<Button variant="ghost" icon="x" closes label={t().closeRouteDetail} href={route().closeHref} />}
                 />
               }
             >

@@ -421,7 +421,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
             head={
               <Bar
                 start={<Text type="lead">{opened()?.subject ?? t().legacyEmailEntries}</Text>}
-                end={<Button variant="ghost" icon="x" label={t().close} href={legacyHref()} />}
+                end={<Button variant="ghost" icon="x" closes label={t().close} href={legacyHref()} />}
               />
             }
           >
