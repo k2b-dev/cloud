@@ -1,7 +1,7 @@
 import { Composer, type ComposerField } from "@k2b/editor/composer";
 import { Button, Menu, type MenuEntry, phoneQuery, Text } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
-import type { MailComposeFrameParts } from "../mail-compose-frame";
+import type { MailComposeFrameParts, MailComposeFrameSend } from "../mail-compose-frame";
 import type { MailReplyFrameChoice } from "../mail-reply-frame";
 import type { MailV2Text } from "./mail-v2-messages";
 
@@ -161,15 +161,7 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
         <>
           {parts().status}
           <Show when={parts().send.inBar()}>
-            <Button
-              variant="primary"
-              icon="send"
-              disabled={parts().send.disabled()}
-              title={parts().send.blocked() ?? undefined}
-              onClick={() => parts().send.run()}
-            >
-              {parts().send.label()}
-            </Button>
+            <MailComposeSendV2 send={parts().send} />
           </Show>
         </>
       }
@@ -178,5 +170,21 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
       {parts().body}
       {parts().hint}
     </Composer>
+  );
+}
+
+/** Send as the mockup draws it, in the frame's bar or where the host holds it (a phone sheet's head, by the keyboard). */
+export function MailComposeSendV2(props: { send: MailComposeFrameSend }) {
+  return (
+    <Button
+      variant="primary"
+      icon="send"
+      busy={props.send.busy()}
+      disabled={props.send.disabled()}
+      title={props.send.blocked() ?? undefined}
+      onClick={() => props.send.run()}
+    >
+      {props.send.label()}
+    </Button>
   );
 }

@@ -282,46 +282,45 @@ for (const width of [1440, 390])
         expect(fill.contrast).toBeGreaterThanOrEqual(4.5);
         expect(await frame.locator("#cloud-panel, #cloud-canvas").count()).toBe(0);
         expect(await frame.locator("body").textContent()).toContain("proof.txt");
-        // The inline composer normally borrows its phone inset from the Mail reader. A standalone
-        // provider frame has no reader: measure the actual content, not just its wrapper's padding.
+        // The draft stands in the compose mockup's frame ("Neue Nachricht"), as a new message's window draws it: rows
+        // From, To, Cc, Bcc and Subject on one label column, the text, and the bar on the panel's bottom edge. The panel's
+        // text edge is 16 px at every width; the composer takes it from the panel.
         await frame.getByRole("textbox", { name: "Message body", exact: true }).waitFor();
-        const edges = await frame.locator(".mail-inline-draft").evaluate((composer) => {
-          const selectors = [
-            ".mail-inline-draft-head",
-            ".mail-inline-draft-meta .mail-inline-draft-field-label",
-            ".mail-inline-draft-rows .mail-inline-draft-field-label",
-            '[role="textbox"][aria-label="Message body"]',
-            '.mail-compose-content [role="listitem"]',
-            ".mail-inline-draft-tools",
-          ];
+        const framed = await frame.locator(".mail-inline-draft").evaluate((composer) => {
+          const rows = [...composer.querySelectorAll(".k2-composer-field")];
+          const foot = composer.querySelector(".k2-composer-foot")!;
+          const visible = (element: Element) => element.getClientRects().length > 0;
+          const tools = [...foot.querySelectorAll(".k2-composer-tools button")].filter(visible);
+          const send = [...foot.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Send")!;
           return {
-            to: composer.querySelector(".mail-inline-draft-head .mail-inline-draft-field-label")!.getBoundingClientRect().left,
-            left: selectors.flatMap((selector) =>
-              Array.from(composer.querySelectorAll(selector), (element) => element.getBoundingClientRect().left),
-            ),
-            right: Array.from(
-              composer.querySelectorAll(".mail-inline-draft-rows .mail-recipient-control"),
-              (element) => window.innerWidth - element.getBoundingClientRect().right,
-            ),
+            labels: rows.map((row) => row.querySelector(".k2-composer-field-label")!.textContent),
+            left: [
+              ...rows.map((row) => row.querySelector(".k2-composer-field-label")!),
+              composer.querySelector('[role="textbox"][aria-label="Message body"]')!,
+              ...composer.querySelectorAll('.mail-compose-content [role="listitem"]'),
+            ].map((element) => element.getBoundingClientRect().left),
+            footBottom: window.innerHeight - foot.getBoundingClientRect().bottom,
+            sendRight: window.innerWidth - send.getBoundingClientRect().right,
+            toolsBeforeStatus:
+              foot.querySelector(".mail-compose-window-status")!.getBoundingClientRect().left -
+              Math.max(...tools.map((button) => button.getBoundingClientRect().right)),
+            sideways: document.documentElement.scrollWidth - window.innerWidth,
           };
         });
-        expect(edges.left).toHaveLength(7);
-        expect(edges.right).toHaveLength(2);
-        for (const edge of [...edges.left, ...edges.right]) expect(edge).toBeCloseTo(16, 0);
-        // On wide screens To follows the intent in the same row; phones put it on its own row.
-        if (width === 390) expect(edges.to).toBeCloseTo(16, 0);
+        expect(framed.labels).toEqual(["From", "To", "Cc", "Bcc", "Subject"]);
+        // the five labels, the text and the attachment on the 16 px edge
+        expect(framed.left).toHaveLength(7);
+        for (const edge of framed.left) expect(edge).toBeCloseTo(16, 0);
+        expect(Math.abs(framed.footBottom)).toBeLessThan(1);
+        expect(framed.sendRight).toBeGreaterThanOrEqual(0);
+        expect(framed.toolsBeforeStatus).toBeGreaterThanOrEqual(0);
+        expect(framed.sideways).toBe(0);
         // The phone heading for the conversation history below a reply has no entries under a standalone draft.
         expect(await frame.locator(".mail-inline-draft").evaluate((composer) => getComputedStyle(composer, "::after").content)).toBe(
           "none",
         );
-        const toolbarGap = await frame.locator(".mail-inline-draft-foot").evaluate((footer) => {
-          const buttons = Array.from(footer.querySelectorAll(".mail-inline-draft-tools button")).filter(
-            (button) => button.getClientRects().length > 0,
-          );
-          const toolsRight = Math.max(...buttons.map((button) => button.getBoundingClientRect().right));
-          return footer.querySelector(".mail-inline-draft-status")!.getBoundingClientRect().left - toolsRight;
-        });
-        expect(toolbarGap).toBeGreaterThanOrEqual(0);
+        // Gustav's suggestion says so above the text, as in a window
+        expect(await frame.locator("[data-mail-reply-suggestion]").count()).toBe(1);
         if (process.env.ASSISTANT_SCREENSHOT_DIR)
           await page.screenshot({ animations: "disabled", path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-light-${width}.png` });
         const saved = page.waitForResponse(

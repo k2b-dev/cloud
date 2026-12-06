@@ -952,9 +952,24 @@ describe("Mail on the v2", () => {
           ),
           saveWhole: status.scrollWidth <= status.clientWidth + 0.5,
           footSend: [...foot.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Senden"),
+          // Send in the head is the frame's own v2 Send, as in the bar on a wide screen: one button, no v1 split
+          headSend: [...window.querySelectorAll<HTMLElement>("header .k2b-floating-window__actions button")]
+            .filter((button) => button.textContent?.trim() === "Senden")
+            .map((button) => ({
+              part: button.dataset.k2Part,
+              variant: button.dataset.variant,
+              background: getComputedStyle(button).backgroundColor,
+              inside: Math.round(button.getBoundingClientRect().right) <= right,
+            })),
+          headSplit: window.querySelectorAll("header .k2b-split-button").length,
           sideways: document.documentElement.scrollWidth - innerWidth,
         };
       });
+      expect(measured.headSend).toHaveLength(1);
+      expect(measured.headSend[0]).toMatchObject({ part: "Button", variant: "primary", inside: true });
+      // the v2 primary's ground, not a transparent or v1 one
+      expect(measured.headSend[0]!.background).not.toBe("rgba(0, 0, 0, 0)");
+      expect(measured.headSplit).toBe(0);
       expect(measured.from).toContain("Absender auswählen");
       expect(measured.placeholderInk).toBe("rgba(0, 0, 0, 0)");
       expect(measured.footInside).toBe(true);
