@@ -54,21 +54,41 @@ const defaults: UnixDeps = { source: accountSource, read: readUnixIdentity };
  * uses: the drives open only while this application owns the accounts, the account may act now, and the identity
  * comes from the snapshot Core applied last. Core applies a snapshot before this application stores its Linux facts,
  * so between the two, or when storing fails, the drives stay closed instead of granting the groups of an older
- * snapshot. Before the switch nothing here doubles what Files serves. One read in Core and one here, no write.
+ * snapshot. Core is asked again after the identity is read: only when it stood at the identity's generation before
+ * and after, so also while the identity was read, does the identity count. Before the switch nothing here doubles what
+ * Files serves. Two reads in Core and one here, no write.
  */
 export type IdentityAnswer = { ok: true; data: UnixIdentity } | { ok: false; error: DrivesClosed };
 const closed = (error: DrivesClosed): IdentityAnswer => ({ ok: false, error });
 
+type Binding = Awaited<ReturnType<UnixDeps["source"]["externalIdOf"]>>;
+
+/** Core's answer for the person, or why it keeps the drives closed. */
+const gate = (bound: Binding): { ok: true; externalId: string; generation: number } | { ok: false; error: DrivesClosed } => {
+  if (!bound.ok) return { ok: false, error: "unavailable" };
+  if (!bound.data.owned) return { ok: false, error: "not_owner" };
+  if (!bound.data.externalId) return { ok: false, error: "not_freeipa" };
+  if (!bound.data.usable || bound.data.profile !== "user") return { ok: false, error: "not_usable" };
+  return { ok: true, externalId: bound.data.externalId, generation: bound.data.generation };
+};
+
 export const unixIdentityOf = async (account: string, deps: UnixDeps = defaults): Promise<IdentityAnswer> => {
-  const bound = await deps.source.externalIdOf({ account });
-  if (!bound.ok) return closed("unavailable");
-  if (!bound.data.owned) return closed("not_owner");
-  if (!bound.data.externalId) return closed("not_freeipa");
-  if (!bound.data.usable || bound.data.profile !== "user") return closed("not_usable");
-  const row = await deps.read(bound.data.externalId);
+  const before = gate(await deps.source.externalIdOf({ account }));
+  if (!before.ok) return closed(before.error);
+  const row = await deps.read(before.externalId);
+  const after = gate(await deps.source.externalIdOf({ account }));
+  if (!after.ok) return closed(after.error);
   const uid = positive(row?.uid_number);
   const gid = positive(row?.gid_number);
-  if (!row || row.generation === null || Number(row.generation) !== bound.data.generation || uid === null || gid === null)
+  const generation = row?.generation === null || row?.generation === undefined ? null : Number(row.generation);
+  if (
+    !row ||
+    after.externalId !== before.externalId ||
+    generation !== before.generation ||
+    generation !== after.generation ||
+    uid === null ||
+    gid === null
+  )
     return closed("no_identity");
   const groups = row.gids.map(positive).filter((value): value is number => value !== null);
   return { ok: true, data: { uid, gids: new Set([gid, ...groups]) } };

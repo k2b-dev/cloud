@@ -73,6 +73,23 @@ test("an identity of another snapshot than the one Core applied last opens nothi
   });
 });
 
+test("Core counts as it stood while the identity was read: a snapshot applied meanwhile, or a lock, opens nothing", async () => {
+  // Core stands at 7 while the application still holds 6; Core applies 8 and the late store of 7 lands before the read
+  const moved = (next: Bound) => {
+    const run = deps(ada, stored("1000", "1000", ["2000"], "7"));
+    run.externalIdOf.mockResolvedValueOnce({ ok: true, data: ada }).mockResolvedValueOnce({ ok: true, data: next });
+    return run;
+  };
+  expect(await unixIdentityOf(ADA, moved({ ...ada, generation: 8 }).deps)).toEqual({ ok: false, error: "no_identity" });
+  expect(await unixIdentityOf(ADA, moved({ ...ada, generation: 8, usable: false }).deps)).toEqual({ ok: false, error: "not_usable" });
+  expect(await unixIdentityOf(ADA, moved({ ...ada, owned: false }).deps)).toEqual({ ok: false, error: "not_owner" });
+  // the account was bound to another entry meanwhile
+  expect(await unixIdentityOf(ADA, moved({ ...ada, externalId: "u-other" }).deps)).toEqual({ ok: false, error: "no_identity" });
+  const steady = moved(ada);
+  expect(await unixIdentityOf(ADA, steady.deps)).toMatchObject({ ok: true });
+  expect(steady.externalIdOf).toHaveBeenCalledTimes(2);
+});
+
 test("POSIX ACLs decide as Files decides: owner, named user under the mask, any matching group, then other", () => {
   const ada = { uid: 1000, gids: new Set([1000, 2000]) };
   const acl = (...entries: AclEntry[]) => ({ entries });

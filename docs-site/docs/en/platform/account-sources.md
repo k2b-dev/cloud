@@ -303,7 +303,9 @@ It also answers:
 - `generation`: the last snapshot Core applied. Core applies a snapshot
   before your application stores its own facts from the same directory read.
   Use your facts only while they come from this generation, so a failed or
-  pending store never grants what an older snapshot granted.
+  pending store never grants what an older snapshot granted. Ask again after
+  you read your facts, and use them only when both answers name their
+  generation: Core may apply a newer snapshot while you read.
 
 It only reads, so it fits every request; `status()` reserves a generation and
 belongs before a directory read.
