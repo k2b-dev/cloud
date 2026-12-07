@@ -74,6 +74,17 @@ approval is required. Times default to the creator's or the Cloud's zone, and da
 ambiguities are rejected. Existing bookings are edited in Grids. No public
 booking page or background automation is included.
 
+## Read a pipeline report
+
+The v2 CRM template installs an inactive **Pipeline report** Code page. The
+manager chooses its group, grants the Code account Read access to the base,
+approves and activates it explicitly. Visitors also need Read access to the
+base. Each request reads at most 50 deals with a phase filter and paging; the
+matching count covers all matching deals, while monetary totals and phase
+summaries cover only the current page, including won and lost deals. Weighted
+values use recorded probabilities, not a forecast. The page changes no records
+and sends nothing. Edit deals and activities in Grids.
+
 ## Read stored document files
 
 For download links, use the downloadUrl returned by document.list/read/create verbatim; each artifacts[] entry carries its own downloadUrl. Every format (PDF, CSV, JSON, XML, renderer artifacts) uses the same links. They require the user's current Cloud session and are not a public share. Studio/code tools needing file bytes use document.content.read plus cloud.capabilities.streams.read; do not fetch invented paths.
