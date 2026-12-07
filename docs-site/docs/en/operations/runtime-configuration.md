@@ -209,6 +209,31 @@ or configure any intentionally separate native pool independently. See
 [Platform start and connections](/en/docs/build/platform-start) for the API and
 [Configuration reference](/en/docs/operations/configuration) for the registry.
 
+## SQL connection waits
+
+Set `CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS` before starting an application process
+to bound each HTTP request's wait for a connection in its shared or owned SQL
+pools. The default is 5000 milliseconds. Values must be integers from 1 to
+2147483647; zero cannot disable the bound. Restart the process after changing
+the value. Keep the budget below the request idle timeout so Cloud can answer
+before the connection closes.
+
+When a pool stays full, API requests return HTTP 503 with stable code
+`database_pool_busy`; browser document requests show the minimal 503 page.
+Cloud removes the waiter before answering, so it cannot execute later when a
+connection becomes free. There is no `Retry-After` header because the time
+until a connection becomes available is unknown. A failed request may already
+have completed earlier writes; reconcile or use the operation's idempotency
+contract before retrying it.
+
+No database migration is required. Roll out updated application builds to
+apply this behavior; older builds retain their previous wait behavior. Pool
+size, background worker retry policies, and active statement or transaction
+limits stay independent. Long-lived HTTP streams receive a separate budget
+for each acquisition, and disconnect cancels only waiting work. See
+[Platform start and connections](/en/docs/build/platform-start#wait-for-a-database-connection)
+for the application contract, including failures after streaming headers.
+
 ## Bootstrap application connections from Core
 
 Applications can authenticate at startup with `CLOUD_APP_KEY` or

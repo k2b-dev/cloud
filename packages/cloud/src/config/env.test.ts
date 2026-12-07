@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { env } from "./env";
 
+test("request acquisition timeout is finite, positive and fits the timer range", () => {
+  const spec = env.$specs.CLOUD_DATABASE_ACQUIRE_TIMEOUT_MS;
+  expect(spec.default).toBe(5_000);
+  for (const value of ["1", "5000", "2147483647"]) expect(spec.schema.parse(value)).toBe(Number(value));
+  for (const value of ["0", "-1", "1.5", "NaN", "Infinity", "2147483648"]) expect(spec.schema.safeParse(value).success).toBe(false);
+});
+
 test("SQL pool maximum keeps Bun's default and accepts only positive signed 32-bit integers", () => {
   const spec = env.$specs.CLOUD_DATABASE_POOL_MAX;
   expect(spec.default).toBe(10);

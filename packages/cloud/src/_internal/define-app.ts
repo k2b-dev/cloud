@@ -88,6 +88,7 @@ import "../events/app-access";
 import { createNestedCapabilityQuery } from "../capabilities/nested";
 import { PWA_ASSET_MANIFEST_PATH } from "../contracts/pwa-assets";
 import { connections } from "../runtime/connections";
+import { renderRequestPoolBusy, withRequestSql } from "../runtime/request-sql";
 import { DEPENDENCY_STARTUP_BUDGET_MS } from "../runtime/startup-budget";
 import { matchedRouteTemplate, routeTemplate } from "../server/middleware/route-template";
 import { runtime as runtimeMiddleware } from "../server/middleware/runtime";
@@ -1021,6 +1022,10 @@ export const defineApp = <
       // A process serves one immutable production build; hash its final public output once, lazily.
       let pwaAssets: ReturnType<typeof readPwaStaticAssets> | undefined;
       const server = new Hono<AuthContext>()
+        .use("*", (c, next) => {
+          renderRequestPoolBusy(() => ssr.error(c, 503, { layout: "minimal" }));
+          return next();
+        })
         .use("*", sessionOriginGuard(opts.sessionlessRoutes))
         // A GET reads the AI configuration once, however many of its parts ask (`readAiConfigOnce`).
         .use("*", aiConfigRequestScope)
@@ -1420,7 +1425,8 @@ export const defineApp = <
         port,
         development: isDevelopment,
         idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
-        fetch: (request, bunServer) => http.fetch(request, bunServer, (request) => server.fetch(request, bunServer)),
+        fetch: (request, bunServer) =>
+          http.fetch(request, bunServer, (request) => withRequestSql(request, () => server.fetch(request, bunServer))),
       };
     } catch (error) {
       await stopStartedResources();

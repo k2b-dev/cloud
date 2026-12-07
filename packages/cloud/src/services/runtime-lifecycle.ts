@@ -1,4 +1,5 @@
 import type { Worker } from "@k2b/sync";
+import { withoutRequestSql } from "../runtime/request-sql";
 import {
   isQuiesceTimeout,
   processQuiesce,
@@ -116,7 +117,7 @@ export const createRuntimeTaskTracker = ({ controller = processQuiesce }: { cont
     },
     run: <T>(operation: () => Promise<T>): Promise<T> | null => {
       if (!accepting || controller.quiesced) return null;
-      const task = Promise.resolve().then(operation);
+      const task = withoutRequestSql(() => Promise.resolve().then(operation));
       tasks.add(task);
       const remove = () => tasks.delete(task);
       task.then(remove, remove);
