@@ -34,6 +34,7 @@ export const CodeRouteSchema = z
 export type CodeRoute = z.infer<typeof CodeRouteSchema>;
 /** Unambiguous first match; HEAD uses GET. Static segments match raw; parameters decode one segment at a time. */
 export function matchCodeRoute(route: CodeRoute, method: string, path: string): Record<string, string> | null {
+  if (!path.startsWith("/")) return null;
   if (route.method !== "ALL" && route.method !== (method === "HEAD" ? "GET" : method)) return null;
   const segments = path === "/" ? [] : path.replace(/\/$/, "").slice(1).split("/");
   const pattern = route.path === "/" ? [] : route.path.replace(/\/$/, "").slice(1).split("/");

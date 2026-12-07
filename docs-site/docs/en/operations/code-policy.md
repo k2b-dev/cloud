@@ -18,10 +18,19 @@ receiving `null`; see [Serve routes](/en/docs/platform/code-sdk#serve-routes).
 
 Hosted Code paths use exact static route spellings and normalized parameter
 spellings before dispatch, including for existing versions. Newly checked
-versions expose a segment-decoded `c.req.path`; earlier SDKs retain URL encoding
-for parameter data. Route parameter values and query strings are unchanged.
+versions expose a segment-decoded `c.req.path`; earlier SDKs see parameter
+segments in the canonical spelling produced by `encodeURIComponent` after one
+decode. Characters such as `@`, `:`, `+` and `&` become percent-encoded; escaped
+apostrophes and parentheses become literal, and percent-encoding hex digits
+become uppercase. Route parameter values and query strings are unchanged.
 Deploy Core and the runner together; existing versions need no resubmission
 for the hosting normalization.
+
+Before checking a new version, remove manual `decodeURIComponent` calls on
+`c.req.path` segments: the SDK already decodes them once. Decoding them again
+changes literal percent-encoded data, and a literal `%` can throw and fail the
+request. `c.req.param(name)` remains decoded once; `c.req.raw` retains a
+URL-encoded pathname.
 
 Core adds the policy tables to the existing `code` schema at startup. Include
 them in the same backup as Code versions and identity data. An existing policy

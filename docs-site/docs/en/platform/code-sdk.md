@@ -1454,9 +1454,11 @@ before it whose prefix covers the whole route, counts. A check in a helper or
 callback function is not recognized, and middleware in another module counts
 only while no module uses a top-level `await`.
 
-Start with middleware for a private path prefix. Returning a Response stops
-before the handler; `return next()` continues. This check also covers later
-POST, PUT, DELETE and ALL routes under the prefix:
+When several private handlers share a rule, scope it with `app.use("/private", …)`
+before their registrations. Declared middleware prefixes share the routing
+contract; avoid hand-written `c.req.path` checks that exempt public paths.
+Returning a Response stops before the handler; `return next()` continues.
+This check also covers later POST, PUT, DELETE and ALL routes under the prefix:
 
 ```ts
 import { app } from "@sdk";

@@ -229,7 +229,8 @@ export function createCodeHostingRoutes(
           return c.json({ code: "code_request_method" }, 405);
         if (Buffer.byteLength(c.req.url) > CODE_REQUEST_LIMITS.urlBytes)
           return isCodePageNavigation(c) ? await unavailablePage(c, 413) : c.json({ code: "code_request_size_limit" }, 413);
-        const path = new URL(c.req.url).pathname.slice(`/code/${codeId}`.length) || "/";
+        // Hono decodes codeId; remove its raw URL segment without relying on the decoded length.
+        const path = new URL(c.req.url).pathname.replace(/^\/code\/[^/]+/, "") || "/";
         const admission = await admitCodePage(c, {
           codeId,
           path,

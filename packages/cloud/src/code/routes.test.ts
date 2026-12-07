@@ -120,6 +120,8 @@ test("literal segments may name files, never the dot segments", () => {
 });
 test("static route segments match exactly while parameter data is decoded once", () => {
   const route = { method: "GET" as const, path: "/returns/:id", public: false };
+  expect(matchCodeRoute(route, "GET", "xreturns/one")).toBeNull();
+  expect(matchCodeRoute({ ...route, path: "/" }, "GET", "")).toBeNull();
   expect(matchCodeRoute(route, "GET", "/%72eturns/one")).toBeNull();
   // Exact matching also applies if the declaration grammar later admits reserved characters.
   expect(matchCodeRoute({ ...route, path: "/@returns/:id" }, "GET", "/%40returns/one")).toBeNull();

@@ -359,6 +359,9 @@ test("hosting keeps route paths consistent for current and earlier SDK request h
       { public: true },
     );
     sdk.app.get("/:page", (c: CodeContext) => c.json({ path: c.req.path }), { public: true });
+    sdk.app.get("/", (c: CodeContext) => c.json({ path: c.req.path }), { public: true });
+    sdk.app.use("/x", (c: CodeContext) => c.json({ path: c.req.path, error: "forbidden" }, 403));
+    sdk.app.get("/x/:page", (c: CodeContext) => c.json({ path: c.req.path }), { public: true });
     const page = hosting(true, false, async (input) =>
       CodeRouteResponseSchema.parse(await sdk.__codeSdk.run(input.entrypoint, input.request)),
     );
@@ -372,8 +375,26 @@ test("hosting keeps route paths consistent for current and earlier SDK request h
     expect(guarded.status).toBe(403);
     expect(await guarded.json()).toEqual({ path: "/returns", error: "forbidden" });
     expect(page.calls[0]?.request).toMatchObject({ path: "/returns", params: { page: "returns" }, query: "?keep=%2f+%25" });
+    for (const id of [codeId, codeId.replace("_", "%5f")]) {
+      for (const path of ["/returns", "/%72eturns", "/%72eturns/", "/x/returns"]) {
+        const response = await page.router.request(`/code/${id}${path}`);
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual({
+          path: path === "/x/returns" ? path : path.endsWith("/") ? "/returns/" : "/returns",
+          error: "forbidden",
+        });
+        expect(page.calls.at(-1)?.codeId).toBe(codeId);
+      }
+      const literal = await page.router.request(`/code/${id}/%2572eturns?keep=%2f+%25`);
+      expect(literal.status).toBe(200);
+      expect(await literal.json()).toEqual({ path: earlier ? "/%2572eturns" : "/%72eturns" });
+      expect(page.calls.at(-1)?.request).toMatchObject({ params: { page: "%72eturns" }, query: "?keep=%2f+%25" });
+      const home = await page.router.request(`/code/${id}/`);
+      expect(home.status).toBe(200);
+      expect(await home.json()).toEqual({ path: "/" });
+    }
     // With no dynamic fallback, the encoded static segment is refused before dispatch to either SDK.
-    page.manifest.entrypoints = page.manifest.entrypoints.filter((entry) => entry.route?.path !== "/:page");
+    page.manifest.entrypoints = page.manifest.entrypoints.filter((entry) => entry.route?.path !== "/:page" && entry.route?.path !== "/");
     const calls = page.calls.length;
     expect((await page.router.request(`/code/${codeId}/%72eturns`)).status).toBe(404);
     expect(page.calls).toHaveLength(calls);
