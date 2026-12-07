@@ -1284,7 +1284,9 @@ order for `post`, `put`, `delete` and `all`) so the handler stays last.
 
 An optional `title` names a page in the Code page list and its owner's
 navigation for member GET pages only (including `app.all` routes that serve
-GET). POST, public and parameterised routes are never listed.
+GET). POST, public and parameterised routes are never listed. A route's title
+also names its runs. Give viewing routes page names and routes that change data
+action names, such as `app.post(path, { title: "Record return" }, handler)`.
 It must be constant plain text of 1–200 characters after trimming,
 without markup, control, formatting or line-separator characters, just like a
 schedule title. Choose the title in the Code's language. Without a title, the

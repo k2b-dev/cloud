@@ -129,8 +129,8 @@ test.each([
     result.manifest.entrypoints.filter((entry) => entry.kind === "route").map(({ entrypoint, title }) => ({ entrypoint, title })),
   ).toEqual([
     { entrypoint: "route:GET:/", title: locale === "de" ? "Rechnungen vorbereiten" : "Prepare invoices" },
-    { entrypoint: "route:GET:/invoices/:record", title: locale === "de" ? "Rechnung vorbereiten" : "Prepare invoice" },
-    { entrypoint: "route:POST:/invoices/:record", title: undefined },
+    { entrypoint: "route:GET:/invoices/:record", title: locale === "de" ? "Rechnung" : "Invoice" },
+    { entrypoint: "route:POST:/invoices/:record", title: locale === "de" ? "Rechnung vorbereiten" : "Prepare invoice" },
   ]);
   expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
   expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);

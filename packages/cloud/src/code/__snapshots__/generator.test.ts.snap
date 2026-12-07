@@ -627,6 +627,7 @@ export type KnownCodeErrorCode =
   | "code_sdk_invalid_input"
   | "code_sdk_invalid_middleware"
   | "code_sdk_invalid_route"
+  | "code_sdk_invalid_route_title"
   | "code_sdk_invalid_schedule"
   | "code_sdk_invalid_schedule_name"
   | "code_sdk_invalid_schedule_title"

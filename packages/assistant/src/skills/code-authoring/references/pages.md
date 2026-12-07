@@ -83,8 +83,10 @@ Give each page a short name in the Code's language with
 `app.get(path, { title: "My loans" }, handler)`. Declare constant plain text
 of 1–200 characters. This name appears in the Code page list and the owner's
 navigation for member GET pages only (including `app.all` routes that serve
-GET). POST, public and parameterised routes are never listed. The HTML
-`<title>` still names the opened page's header and browser tab.
+GET). POST, public and parameterised routes are never listed. A route's title
+also names its runs: give a viewing route a page name and a route that changes
+data an action name, such as `app.post(path, { title: "Record return" }, handler)`.
+The HTML `<title>` still names the opened page's header and browser tab.
 
 - **Members' route** (no `public`): inside the Cloud layout, in the app card
   of the member's workspace, with the icon bar and their apps. Without a
