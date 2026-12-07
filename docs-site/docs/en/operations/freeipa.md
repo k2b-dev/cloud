@@ -400,12 +400,15 @@ FreeIPA entry with the person's username and acts only when Core binds that
 entry to the signed-in account. Delegated and service credentials get
 `not_freeipa`. Adding or removing an SSH key needs a browser sign-in from
 the last ten minutes (`reauthenticate`); an account holds at most 100 keys of
-at most 8 KiB each. A password change checks the current password with
-FreeIPA, writes the new one with the person's own FreeIPA session, so
-FreeIPA's password policy applies, and ends every other sign-in of the
-account. Extending sets the expiry to the end of the day, in UTC,
+at most 8 KiB each in UTF-8. A password change works only on the web, not in
+the Cloud app on a phone. It checks the current password with FreeIPA, writes
+the new one with the person's own FreeIPA session, so FreeIPA's password
+policy applies, and ends every other sign-in of the account. Changes of one
+account run one after the other; a change while another one runs gets
+`busy`. Extending sets the expiry to the end of the day, in UTC,
 `user.account.ipa_expires_days` from today, and never shortens a later
-expiry. Administrators turn it off with `freeipa.self_extend` (on by
+expiry. Core takes the new expiry at once; when it already holds a newer
+observation, the next sync brings it. Administrators turn it off with `freeipa.self_extend` (on by
 default).
 
 Each applied account sync also stores the Linux identity of every FreeIPA

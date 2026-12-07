@@ -2,6 +2,7 @@ import { freeipa } from "@k2b/cloud/server/services";
 import { accountSource, audit, type FreeIpaConfig, getFreeIpaConfig, logger, settings } from "@k2b/cloud/services";
 import { groupsOf, scopeOf } from "../accounts/sign-in";
 import { sourceAccountOf } from "../accounts/snapshot";
+import { withLock } from "../requests/lock";
 
 const log = logger("freeipa:me");
 
@@ -54,7 +55,8 @@ export type MeErrorCode =
   | "too_many_keys"
   | "extend_off"
   | "never_expires"
-  | "not_eligible";
+  | "not_eligible"
+  | "busy";
 
 const STATUS: Record<MeErrorCode, number> = {
   not_owner: 404,
@@ -70,6 +72,7 @@ const STATUS: Record<MeErrorCode, number> = {
   extend_off: 409,
   never_expires: 409,
   not_eligible: 409,
+  busy: 409,
 };
 
 export type MeError = { code: MeErrorCode; message: string; status: number };
@@ -80,9 +83,12 @@ const fail = <T>(code: MeErrorCode): MeResult<T> => ({ ok: false, error: { code,
 
 /**
  * One user_mod carries the whole key list, so the number of keys and the size of each bound a request: 100 keys of at
- * most 8 KiB (an RSA key of 16,384 bits is under 3 KiB) stay below one MiB.
+ * most 8 KiB in UTF-8 (an RSA key of 16,384 bits is under 3 KiB), and one MiB for the whole list, also with keys an
+ * administrator added in FreeIPA.
  */
-export const SSH_KEY_LIMITS = { keys: 100, length: 8192 } as const;
+export const SSH_KEY_LIMITS = { keys: 100, length: 8192, total: 1_048_576 } as const;
+
+const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 
 /** The key types FreeIPA accepts, with their base64 body and an optional comment. */
 export const SSH_KEY_PATTERN =
@@ -99,6 +105,11 @@ export type MeDeps = {
   call: (config: FreeIpaConfig, method: string, args: string[], options: Record<string, unknown>, ipaSession?: string) => Promise<Answer>;
   login: (config: FreeIpaConfig, handle: string, password: string) => ReturnType<typeof freeipa.session.login>;
   source: Pick<typeof accountSource, "status" | "accountOf" | "upsert">;
+  /**
+   * Runs one change of the person's account while no other change of it runs in this application, or answers `busy`:
+   * each change reads the entry inside, so two changes never write what the other one read before.
+   */
+  lock: <T>(person: Person, busy: T, work: () => Promise<T>) => Promise<T>;
   /** Whether people may extend their FreeIPA account themselves (F4). */
   selfExtend: () => Promise<boolean>;
   /** Days a FreeIPA account runs from an extension, from Core's account settings; null or 0 for no expiry. */
@@ -127,19 +138,31 @@ export const meDeps: MeDeps = {
     }),
   login: (config, handle, password) => freeipa.session.login({ url: config.url, username: handle, password }),
   source: accountSource,
+  lock: (person, busy, work) => withLock(`freeipa.me:${person.id.toLowerCase()}`, busy, () => work()),
   selfExtend: async () => (await settings.get<boolean>("freeipa.self_extend")) !== false,
   expiryDays: () => settings.get<number | null>("user.account.ipa_expires_days"),
   now: () => new Date(),
 };
 
-type Bound = { config: FreeIpaConfig; entry: Entry; observedAt: string };
+type Bound = { config: FreeIpaConfig; entry: Entry; externalId: string };
 
 const str = (value: unknown) => freeipa.util.str(value);
 const strings = (value: unknown): string[] =>
   (Array.isArray(value) ? value : value === undefined || value === null ? [] : [value]).filter((v): v is string => typeof v === "string");
 
-/** An answer that changed nothing is no failure: FreeIPA refuses a write of the values it already holds. */
-const unchanged = (answer: Answer) => answer.error?.kind === "rpc" && answer.error.name === "EmptyModlist";
+/** The entry FreeIPA holds under this username now: null when there is none, undefined when FreeIPA gave no answer. */
+const readEntry = async (deps: MeDeps, config: FreeIpaConfig, uid: string): Promise<Entry | null | undefined> => {
+  let answer: Answer;
+  try {
+    answer = await deps.call(config, "user_show", [uid], { all: true });
+  } catch (error) {
+    log.warn("FreeIPA entry lookup failed", { error: error instanceof Error ? error.message : String(error) });
+    return undefined;
+  }
+  if (answer.error?.kind === "rpc" && answer.error.name === "NotFound") return null;
+  const entry = (answer.result as { result?: unknown } | null)?.result;
+  return answer.error || !entry || typeof entry !== "object" ? undefined : (entry as Entry);
+};
 
 /**
  * The person's FreeIPA entry, while this application owns the source: read by the person's username and accepted only
@@ -153,22 +176,15 @@ const bind = async (deps: MeDeps, person: Person): Promise<MeResult<Bound>> => {
   if (!status.data.owned || !status.data.next) return fail("not_owner");
   const config = await deps.config();
   if (!config) return fail("unavailable");
-  let answer: Answer;
-  try {
-    answer = await deps.call(config, "user_show", [person.uid], { all: true });
-  } catch (error) {
-    log.warn("FreeIPA entry lookup failed", { error: error instanceof Error ? error.message : String(error) });
-    return fail("unavailable");
-  }
-  if (answer.error?.kind === "rpc" && answer.error.name === "NotFound") return fail("not_freeipa");
-  const entry = (answer.result as { result?: unknown } | null)?.result;
-  if (answer.error || !entry || typeof entry !== "object") return fail("unavailable");
-  const externalId = str((entry as Entry).ipauniqueid);
+  const entry = await readEntry(deps, config, person.uid);
+  if (entry === null) return fail("not_freeipa");
+  if (!entry) return fail("unavailable");
+  const externalId = str(entry.ipauniqueid);
   if (!externalId) return fail("not_freeipa");
   const owner = await deps.source.accountOf({ externalId });
   if (!owner.ok) return fail("unavailable");
   if (owner.data.account !== person.id) return fail("not_freeipa");
-  return ok({ config, entry: entry as Entry, observedAt: status.data.next.observedAt });
+  return ok({ config, entry, externalId });
 };
 
 const sshKeysOf = (entry: Entry): SshKey[] => {
@@ -214,14 +230,19 @@ const recorded = <T>(action: string, person: Person, result: MeResult<T>, metada
     result,
   });
 
-/** A write with the service connection and the account's state after it; FreeIPA's refusal of a value is `invalid`. */
-const write = async (
+/**
+ * A write with the service connection; FreeIPA's refusal of a value is `invalid`. FreeIPA writes by username, so the
+ * answer's unique ID shows whether the write reached the bound entry: an administrator may have renamed it and given
+ * its name to another entry since it was read. Such a write fails and is logged, and `undo` names what takes it back.
+ */
+const modify = async (
   deps: MeDeps,
   bound: Bound,
   person: Person,
   options: Record<string, unknown>,
   invalid: MeErrorCode,
-): Promise<MeResult<OwnAccount>> => {
+  undo?: (reached: Entry) => Record<string, unknown>,
+): Promise<MeResult<Entry>> => {
   let answer: Answer;
   try {
     answer = await deps.call(bound.config, "user_mod", [person.uid], { ...options, all: true });
@@ -229,15 +250,37 @@ const write = async (
     log.warn("FreeIPA write failed", { error: error instanceof Error ? error.message : String(error) });
     return fail("unavailable");
   }
-  if (unchanged(answer)) return ok(await accountOf(deps, bound.entry));
   if (answer.error?.kind === "rpc" && answer.error.name === "ValidationError") return fail(invalid);
-  const entry = (answer.result as { result?: unknown } | null)?.result;
-  if (answer.error || !entry || typeof entry !== "object") {
-    if (answer.error) log.warn("FreeIPA write failed", { code: answer.error.code, name: answer.error.name });
+  if (answer.error) {
+    log.warn("FreeIPA write failed", { code: answer.error.code, name: answer.error.name });
     return fail("unavailable");
   }
-  return ok(await accountOf(deps, entry as Entry));
+  const entry = (answer.result as { result?: unknown } | null)?.result;
+  // the client answers a write of the values FreeIPA already holds without an entry: nothing changed
+  if (entry === null || entry === undefined) return ok(bound.entry);
+  if (typeof entry !== "object") return fail("unavailable");
+  const reached = entry as Entry;
+  if (str(reached.ipauniqueid) !== bound.externalId) {
+    log.error("A change of an own account reached another FreeIPA entry of the same username", { account: person.id });
+    if (undo) {
+      const undone = await deps.call(bound.config, "user_mod", [person.uid], undo(reached)).catch(() => null);
+      if (!undone || undone.error) log.error("Taking the change back from the other FreeIPA entry failed", { account: person.id });
+    }
+    return fail("unavailable");
+  }
+  return ok(reached);
 };
+
+/** The person's account after a write. */
+const written = async (deps: MeDeps, result: MeResult<Entry>): Promise<MeResult<OwnAccount>> =>
+  result.ok ? ok(await accountOf(deps, result.data)) : result;
+
+/** One change of the person's account: under the account's lock, with the entry read inside it. */
+const change = <T>(deps: MeDeps, person: Person, work: (bound: Bound) => Promise<MeResult<T>>): Promise<MeResult<T>> =>
+  deps.lock(person, fail<T>("busy"), async () => {
+    const bound = await bind(deps, person);
+    return bound.ok ? work(bound.data) : { ok: false, error: bound.error };
+  });
 
 /** The person's own FreeIPA account. */
 export const ownAccount = async (deps: MeDeps, person: Person): Promise<MeResult<OwnAccount>> => {
@@ -246,117 +289,129 @@ export const ownAccount = async (deps: MeDeps, person: Person): Promise<MeResult
 };
 
 /** Phone and address; an empty value removes it from the entry. */
-export const updateContact = async (deps: MeDeps, person: Person, contact: Contact): Promise<MeResult<OwnAccount>> => {
-  const bound = await bind(deps, person);
-  if (!bound.ok) return bound;
-  const result = await write(
-    deps,
-    bound.data,
-    person,
-    {
+export const updateContact = (deps: MeDeps, person: Person, contact: Contact): Promise<MeResult<OwnAccount>> =>
+  change(deps, person, async (bound) => {
+    const options = {
       telephonenumber: contact.phone,
       street: contact.address.street,
       postalcode: contact.address.postalCode,
       l: contact.address.city,
       st: contact.address.state,
-    },
-    "contact_invalid",
-  );
-  return recorded("contact", person, result);
-};
+    };
+    return recorded("contact", person, await written(deps, await modify(deps, bound, person, options, "contact_invalid")));
+  });
 
-const writeKeys = async (deps: MeDeps, bound: Bound, person: Person, keys: string[]) =>
-  write(deps, bound, person, { ipasshpubkey: keys.length > 0 ? keys : "" }, "key_invalid");
+const keysOf = (entry: Entry) => sshKeysOf(entry).map((existing) => existing.key);
+const keyList = (keys: string[]) => ({ ipasshpubkey: keys.length > 0 ? keys : "" });
 
 /** Adds one SSH public key; a key the account already has is `key_exists`. */
 export const addSshKey = async (deps: MeDeps, person: Person, key: string): Promise<MeResult<OwnAccount>> => {
-  const trimmed = key.trim().replace(/\s+/g, " ");
-  if (trimmed.length > SSH_KEY_LIMITS.length || !SSH_KEY_PATTERN.test(trimmed)) return fail("key_invalid");
-  const bound = await bind(deps, person);
-  if (!bound.ok) return bound;
-  const keys = sshKeysOf(bound.data.entry).map((existing) => existing.key);
-  if (keys.some((existing) => keyBody(existing) === keyBody(trimmed))) return fail("key_exists");
-  if (keys.length >= SSH_KEY_LIMITS.keys) return fail("too_many_keys");
-  return recorded("ssh_key.add", person, await writeKeys(deps, bound.data, person, [...keys, trimmed]), {
-    key: keyBody(trimmed).slice(0, 80),
+  const added = key.trim().replace(/\s+/g, " ");
+  if (bytes(added) > SSH_KEY_LIMITS.length || !SSH_KEY_PATTERN.test(added)) return fail("key_invalid");
+  return change(deps, person, async (bound) => {
+    const keys = keysOf(bound.entry);
+    if (keys.some((existing) => keyBody(existing) === keyBody(added))) return fail("key_exists");
+    const next = [...keys, added];
+    if (next.length > SSH_KEY_LIMITS.keys || bytes(next.join("")) > SSH_KEY_LIMITS.total) return fail("too_many_keys");
+    // a key that reached another entry leaves it again
+    const undo = (reached: Entry) => keyList(keysOf(reached).filter((existing) => keyBody(existing) !== keyBody(added)));
+    const result = await modify(deps, bound, person, keyList(next), "key_invalid", undo);
+    return recorded("ssh_key.add", person, await written(deps, result), { key: keyBody(added).slice(0, 80) });
   });
 };
 
 /** Removes the key with this type and body; one the account does not have leaves the account as it is. */
-export const removeSshKey = async (deps: MeDeps, person: Person, key: string): Promise<MeResult<OwnAccount>> => {
-  const bound = await bind(deps, person);
-  if (!bound.ok) return bound;
-  const keys = sshKeysOf(bound.data.entry).map((existing) => existing.key);
-  const kept = keys.filter((existing) => keyBody(existing) !== keyBody(key));
-  if (kept.length === keys.length) return ok(await accountOf(deps, bound.data.entry));
-  return recorded("ssh_key.remove", person, await writeKeys(deps, bound.data, person, kept), { key: keyBody(key).slice(0, 80) });
-};
+export const removeSshKey = (deps: MeDeps, person: Person, key: string): Promise<MeResult<OwnAccount>> =>
+  change(deps, person, async (bound) => {
+    const keys = keysOf(bound.entry);
+    const kept = keys.filter((existing) => keyBody(existing) !== keyBody(key));
+    if (kept.length === keys.length) return ok(await accountOf(deps, bound.entry));
+    const result = await modify(deps, bound, person, keyList(kept), "key_invalid");
+    return recorded("ssh_key.remove", person, await written(deps, result), { key: keyBody(key).slice(0, 80) });
+  });
 
 /**
  * Changes the password with the person's own FreeIPA session, so FreeIPA's password policy and history apply as to
  * the person. The caller ends the person's other sign-ins afterwards.
  */
-export const changePassword = async (
+export const changePassword = (
   deps: MeDeps,
   person: Person,
   input: { currentPassword: string; newPassword: string },
-): Promise<MeResult<null>> => {
-  const bound = await bind(deps, person);
-  if (!bound.ok) return bound;
-  const result = await (async (): Promise<MeResult<null>> => {
-    let login: Awaited<ReturnType<MeDeps["login"]>>;
-    try {
-      login = await deps.login(bound.data.config, person.uid, input.currentPassword);
-    } catch (error) {
-      log.warn("FreeIPA password check failed", { error: error instanceof Error ? error.message : String(error) });
+): Promise<MeResult<null>> =>
+  change(deps, person, async (bound) => {
+    const result = await (async (): Promise<MeResult<null>> => {
+      let login: Awaited<ReturnType<MeDeps["login"]>>;
+      try {
+        login = await deps.login(bound.config, person.uid, input.currentPassword);
+      } catch (error) {
+        log.warn("FreeIPA password check failed", { error: error instanceof Error ? error.message : String(error) });
+        return fail("unavailable");
+      }
+      if (login.status === "failed") return fail("wrong_password");
+      if (login.status === "password_expired") return fail("password_expired");
+      let answer: Answer;
+      try {
+        answer = await deps.call(bound.config, "user_mod", [person.uid], { userpassword: input.newPassword }, login.session);
+      } catch (error) {
+        log.warn("FreeIPA password change failed", { error: error instanceof Error ? error.message : String(error) });
+        return fail("unavailable");
+      }
+      if (!answer.error) return ok(null);
+      // FreeIPA's answer to the person's own write is its password policy (length, classes, history, minimum life), as
+      // in Core's change; a missing entry or missing rights is no answer about the password
+      if (answer.error.kind === "rpc" && answer.error.code !== 4001 && answer.error.code !== 4301) return fail("password_rejected");
+      log.warn("FreeIPA password change failed", { code: answer.error.code, name: answer.error.name });
       return fail("unavailable");
-    }
-    if (login.status === "failed") return fail("wrong_password");
-    if (login.status === "password_expired") return fail("password_expired");
-    let answer: Answer;
-    try {
-      answer = await deps.call(bound.data.config, "user_mod", [person.uid], { userpassword: input.newPassword }, login.session);
-    } catch (error) {
-      log.warn("FreeIPA password change failed", { error: error instanceof Error ? error.message : String(error) });
-      return fail("unavailable");
-    }
-    if (!answer.error) return ok(null);
-    // FreeIPA's answer to the person's own write is its password policy (length, classes, history, minimum life), as in
-    // Core's change; a missing entry or missing rights is no answer about the password
-    if (answer.error.kind === "rpc" && answer.error.code !== 4001 && answer.error.code !== 4301) return fail("password_rejected");
-    log.warn("FreeIPA password change failed", { code: answer.error.code, name: answer.error.name });
-    return fail("unavailable");
-  })();
-  return recorded("password.change", person, result);
+    })();
+    return recorded("password.change", person, result);
+  });
+
+/**
+ * Core's copy of the extended account. A sync that read the entry before the write carries an earlier observation time
+ * than one reserved after it, so the entry read now wins; `pending` leaves it to the next sync and says why in the log.
+ */
+const refreshCore = async (deps: MeDeps, bound: Bound, person: Person): Promise<"applied" | "pending"> => {
+  const pending = (reason: string) => {
+    log.warn("Core keeps the earlier expiry of an extended account until the next sync", { account: person.id, reason });
+    return "pending" as const;
+  };
+  const status = await deps.source.status();
+  if (!status.ok || !status.data.owned || !status.data.next) return pending("not_owner");
+  const entry = await readEntry(deps, bound.config, person.uid);
+  if (!entry || str(entry.ipauniqueid) !== bound.externalId) return pending("entry");
+  const account = sourceAccountOf(entry, groupsOf(entry), scopeOf(bound.config));
+  if (typeof account === "string") return pending(account);
+  const stored = await deps.source.upsert({ observedAt: status.data.next.observedAt, account });
+  if (!stored.ok) return pending(stored.error.code);
+  if (stored.data.conflicts.length > 0) return pending(stored.data.conflicts[0]!.code);
+  if (stored.data.accounts.created + stored.data.accounts.updated === 0) return pending("newer_observation");
+  return "applied";
 };
 
 /**
  * Extends the account by Core's FreeIPA account term from today, to the end of that day in UTC, when extending is on
  * and the account expires; an expiry already later stays. The account in Core follows at once.
  */
-export const extendAccount = async (deps: MeDeps, person: Person): Promise<MeResult<OwnAccount>> => {
-  const bound = await bind(deps, person);
-  if (!bound.ok) return bound;
-  const result = await (async (): Promise<MeResult<OwnAccount>> => {
-    if (!(await deps.selfExtend())) return fail("extend_off");
-    const { config, entry, observedAt } = bound.data;
-    const account = sourceAccountOf(entry, groupsOf(entry), scopeOf(config));
-    if (account === "out_of_scope" || account === "skipped" || account.locked) return fail("not_eligible");
-    const now = deps.now();
-    if (account.expiresAt === null) return fail("never_expires");
-    if (Date.parse(account.expiresAt) <= now.getTime()) return fail("not_eligible");
-    const days = await deps.expiryDays();
-    if (!days || days <= 0) return fail("never_expires");
-    const until = new Date(now.getTime() + days * 86_400_000);
-    until.setUTCHours(23, 59, 59, 0);
-    if (Date.parse(account.expiresAt) >= until.getTime()) return ok(await accountOf(deps, entry));
-    const written = await write(deps, bound.data, person, { krbprincipalexpiration: freeipa.util.toGeneralizedTime(until) }, "unavailable");
-    if (!written.ok) return written;
-    // Core's expiry reminders and checks read the account in Core; a failed refresh waits for the next sync
-    const stored = await deps.source.upsert({ observedAt, account: { ...account, expiresAt: until.toISOString() } });
-    if (!stored.ok || stored.data.conflicts.length > 0)
-      log.warn("Core did not store the extended account", { code: stored.ok ? stored.data.conflicts[0]?.code : stored.error.code });
-    return written;
-  })();
-  return recorded("extend", person, result);
-};
+export const extendAccount = (deps: MeDeps, person: Person): Promise<MeResult<OwnAccount>> =>
+  change(deps, person, async (bound) => {
+    let core: "applied" | "pending" | null = null;
+    const result = await (async (): Promise<MeResult<OwnAccount>> => {
+      if (!(await deps.selfExtend())) return fail("extend_off");
+      const account = sourceAccountOf(bound.entry, groupsOf(bound.entry), scopeOf(bound.config));
+      if (account === "out_of_scope" || account === "skipped" || account.locked) return fail("not_eligible");
+      const now = deps.now();
+      if (account.expiresAt === null) return fail("never_expires");
+      if (Date.parse(account.expiresAt) <= now.getTime()) return fail("not_eligible");
+      const days = await deps.expiryDays();
+      if (!days || days <= 0) return fail("never_expires");
+      const until = new Date(now.getTime() + days * 86_400_000);
+      until.setUTCHours(23, 59, 59, 0);
+      if (Date.parse(account.expiresAt) >= until.getTime()) return ok(await accountOf(deps, bound.entry));
+      const extended = await modify(deps, bound, person, { krbprincipalexpiration: freeipa.util.toGeneralizedTime(until) }, "unavailable");
+      if (!extended.ok) return extended;
+      core = await refreshCore(deps, bound, person);
+      return ok(await accountOf(deps, extended.data));
+    })();
+    return recorded("extend", person, result, core ? { core } : undefined);
+  });

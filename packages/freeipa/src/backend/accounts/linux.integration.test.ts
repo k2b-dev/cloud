@@ -26,11 +26,15 @@ suiteFor("database")("Linux identities", () => {
   });
 
   test("a sync replaces the identities; a run that ends after a newer one keeps nothing", async () => {
-    await storeLinuxIdentities(10, [identity("ada"), identity("old", { preserved: true, shell: null })]);
+    // IDs above the signed 32-bit range, as an ID range up to 2^32 - 1 gives them, come back as numbers
+    await storeLinuxIdentities(10, [
+      identity("ada", { uidNumber: 4_294_967_295, gidNumber: 3_000_000_000 }),
+      identity("old", { preserved: true, shell: null, gidNumber: null }),
+    ]);
     const first = await listLinuxIdentities();
-    expect(first.identities.map((row) => [row.handle, row.preserved, row.shell])).toEqual([
-      ["ada", false, "/bin/bash"],
-      ["old", true, null],
+    expect(first.identities.map((row) => [row.handle, row.preserved, row.shell, row.uidNumber, row.gidNumber])).toEqual([
+      ["ada", false, "/bin/bash", 4_294_967_295, 3_000_000_000],
+      ["old", true, null, 1_284_400_003, null],
     ]);
     expect(first.storedAt).not.toBeNull();
 

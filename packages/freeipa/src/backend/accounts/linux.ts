@@ -39,8 +39,9 @@ export type LinuxIdentityPage = { identities: LinuxIdentity[]; next: string | nu
 type Row = {
   external_id: string;
   handle: string;
-  uid_number: number | null;
-  gid_number: number | null;
+  // BIGINT, as text: Linux IDs reach 2^32 - 1
+  uid_number: string | null;
+  gid_number: string | null;
   home: string | null;
   shell: string | null;
   preserved: boolean;
@@ -58,8 +59,8 @@ export const listLinuxIdentities = async (after?: string): Promise<LinuxIdentity
     identities: page.map((row) => ({
       externalId: row.external_id,
       handle: row.handle,
-      uidNumber: row.uid_number,
-      gidNumber: row.gid_number,
+      uidNumber: row.uid_number === null ? null : Number(row.uid_number),
+      gidNumber: row.gid_number === null ? null : Number(row.gid_number),
       home: row.home,
       shell: row.shell,
       preserved: row.preserved,

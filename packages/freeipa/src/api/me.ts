@@ -50,7 +50,7 @@ const errors = {
   401: jsonResponse(ErrorSchema, "Sign in first"),
   403: jsonResponse(ErrorSchema, "Confirm it is you with a recent browser sign-in (`reauthenticate`), or not with this credential"),
   404: jsonResponse(ErrorSchema, "No FreeIPA account of this application belongs to the signed-in account"),
-  409: jsonResponse(ErrorSchema, "The account cannot change this way"),
+  409: jsonResponse(ErrorSchema, "The account cannot change this way, or another change of it runs (`busy`)"),
   503: jsonResponse(ErrorSchema, "FreeIPA or Core is unavailable"),
 };
 
@@ -157,9 +157,11 @@ const app = new Hono<AuthContext>()
       tags: ["Own account"],
       summary: "Change the password",
       description:
-        "Needs the current password; FreeIPA's password policy applies. Every other sign-in ends; this browser stays signed in. `signInAgain` is true when it could not be kept.",
+        "Needs the current password and Cloud on the web; FreeIPA's password policy applies. Every other sign-in ends; this browser stays signed in. `signInAgain` is true when it could not be kept.",
       responses: { 200: jsonResponse(z.object({ signInAgain: z.boolean() }), "Changed"), ...errors },
     }),
+    // a new password outlives the phone, as in Core: only on the web
+    auth.rejectAppSession,
     v("json", PasswordSchema),
     async (c) => {
       const person = personOf(c);

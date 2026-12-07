@@ -106,8 +106,8 @@ export const migrate = async (): Promise<void> => {
     CREATE TABLE IF NOT EXISTS freeipa.linux_identities (
       external_id TEXT PRIMARY KEY,
       handle TEXT NOT NULL,
-      uid_number INTEGER,
-      gid_number INTEGER,
+      uid_number BIGINT,
+      gid_number BIGINT,
       home TEXT,
       shell TEXT,
       preserved BOOLEAN NOT NULL
