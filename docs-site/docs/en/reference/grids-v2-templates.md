@@ -229,9 +229,11 @@ visitors also need Read access to the base. The page shows the whole selected
 project; it does not share owner data with visitors who cannot read the base.
 
 Choose a project to see its tasks on a common time axis, their status, assignee
-and dependency sentences, also shown at the dependent task. The daily grid lightly
-shades weekends and marks today in the visitor’s time zone when it is in range.
-On a phone it shows fewer labels. Status words remain visible alongside muted,
+and dependency sentences, also shown at the dependent task. The grid uses days,
+weeks or months according to the actual track width.
+Only day mode shades weekends; today stays marked in every mode, in the
+visitor’s time zone when it is in range. On a phone it shows fewer labels.
+Status words remain visible alongside muted,
 primary or outline bars. Each project, task and dependency list reads at most
 50 rows per page and has paging. The axis covers the dated tasks on the current
 page; tasks without both dates remain listed. Dependencies refer to successors
