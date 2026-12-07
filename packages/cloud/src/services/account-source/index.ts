@@ -245,12 +245,13 @@ const takeOver = async (tx: TransactionSQL, source: string, change: Extract<Sour
   const [named] = await tx<{ account_id: string; issued_by: string | null }[]>`
     SELECT account_id, issued_by FROM auth.source_change_tickets WHERE id = ${change.ticket}::uuid AND source = ${source}`;
   if (!named) throw unknown();
-  // Every account this change may write is locked once, before the ticket: the account, the accounts of the source
-  // that the snapshot matches, and the confirming administrator, who stays as checked below until commit.
-  const matched = await tx<{ id: string }[]>`SELECT id FROM auth.users WHERE source = ${source}
+  // A takeover changes one account. The accounts of the source that the entry names are locked with it, once and before
+  // the ticket, so the check below sees them as they stay; the confirming administrator is locked for the authority
+  // check only.
+  const entryAccounts = () => tx<{ id: string }[]>`SELECT id FROM auth.users WHERE source = ${source}
     AND (external_id = ${change.account.externalId} OR (external_id IS NULL AND uid = ${change.account.handle}))`;
   const locked: Record<string, "share" | "update"> = named.issued_by ? { [named.issued_by]: "share" } : {};
-  for (const { id } of [...matched, { id: named.account_id }]) locked[id] = "update";
+  for (const { id } of [...(await entryAccounts()), { id: named.account_id }]) locked[id] = "update";
   await lockAccounts(tx, locked);
   const [ticket] = await tx<{ account_id: string; auth_epoch: string; issued_by: string | null; request: string | null }[]>`
     DELETE FROM auth.source_change_tickets WHERE id = ${change.ticket}::uuid AND source = ${source}
@@ -272,8 +273,8 @@ const takeOver = async (tx: TransactionSQL, source: string, change: Extract<Sour
   }
   if (account.uid !== change.account.handle)
     throw new SourceWriteRefused("account_conflict", "The directory entry must use the account's own username.", 409);
-  // The account is the only one the entry may match; another account of the source keeps it and the change conflicts.
-  if (matched.some(({ id }) => id !== account.id))
+  // Read again under the locks: an account the entry names now, also one bound after the first read, keeps the entry.
+  if ((await entryAccounts()).some(({ id }) => id !== account.id))
     throw new SourceWriteRefused("account_conflict", "The directory entry belongs to another account of the source.", 409);
   // The source change clears the external ID, status and administrator fields; the snapshot then binds the entry. The
   // new email comes along, so only an address another account of the source uses conflicts.
@@ -294,11 +295,13 @@ const takeOver = async (tx: TransactionSQL, source: string, change: Extract<Sour
     accounts: [change.account],
     groups: [],
     memberships: change.groups ? [...new Set(change.groups)].map((group) => ({ group, account: change.account.externalId })) : null,
-    // An account that started to match after the locks is not taken: its unique name or ID makes the change conflict.
-    lockedAccounts: Object.keys(locked),
+    // Only this account: an account bound to the entry later makes the unique external ID conflict.
+    onlyAccount: account.id,
   });
   const conflict = applied.result.conflicts[0];
   if (conflict) throw new SourceWriteRefused("account_conflict", `Core could not take over the account: ${conflict.code}.`, 409);
+  if (applied.result.accounts.updated !== 1)
+    throw new SourceWriteRefused("account_conflict", "Core could not bind the account to the directory entry.", 409);
   await session.revokeAllForUserInTransaction(tx, account.id);
   await audit.record(
     {

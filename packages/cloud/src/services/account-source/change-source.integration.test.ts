@@ -490,4 +490,31 @@ suiteFor("database")("account source changes", () => {
       data: { accountId: ada },
     });
   });
+  test("an entry bound to the confirming administrator while the takeover waits for its lock conflicts; the ticket stays", async () => {
+    administrator = await sourceAdministrator();
+    await sql.begin(async (tx) => {
+      await tx`SELECT set_config('cloud.account_source', 'freeipa', true)`;
+      await tx`UPDATE auth.users SET external_id = NULL WHERE id = ${administrator}::uuid`;
+    });
+    const ada = await coreAccount("ada");
+    const ticket = await ticketFor(ada);
+    // A newer observation of the source binds the administrator to the entry; it commits while the takeover waits.
+    const held = await holding(async (tx) => {
+      await tx`SELECT set_config('cloud.account_source', 'freeipa', true)`;
+      await tx`UPDATE auth.users SET external_id = 'e-ada', source_observed_at = '2031-01-01T00:00:00Z'
+        WHERE id = ${administrator}::uuid`;
+    });
+    const first: { done?: unknown } = {};
+    const moving = takeover(ticket, person("e-ada", "ada", { email: null })).then((result) => (first.done = result));
+    try {
+      expect(await nextWaiter([], held.pid, first)).toMatchObject({ held_by: true });
+    } finally {
+      held.release();
+      await held.done.catch(() => undefined);
+      await Promise.allSettled([moving]);
+    }
+    expect(await moving).toMatchObject({ ok: false, error: { code: "account_conflict" } });
+    expect(await state(ada)).toMatchObject({ source: "core", external_id: null });
+    expect(await sql`SELECT 1 FROM auth.source_change_tickets WHERE id = ${ticket}::uuid`).toHaveLength(1);
+  });
 });
