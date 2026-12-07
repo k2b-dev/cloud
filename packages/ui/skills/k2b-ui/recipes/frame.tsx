@@ -44,7 +44,6 @@ export default function WorkshopOrders(props: Props) {
       // a detail of at least 440 px opens beside the list; the frame keeps its room, so the sidebar does not jump between
       // column and drawer (on a 1024 px tablet it is a drawer)
       detail={440}
-      detailEmpty={{ icon: "tool", text: "Kein Auftrag ausgewählt" }}
       sidebarLabel="Breite der Seitenleiste"
       sidebar={
         <Nav

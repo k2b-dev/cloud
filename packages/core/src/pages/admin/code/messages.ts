@@ -228,7 +228,6 @@ export const codeAdminMessages = i18n.define({
       groupLead:
         "Personal Code follows the group of its person. A subgroup wins over its parent group; between peer groups the stricter rule wins. “Never” always applies.",
       noGroupsSub: "Add a group to give it stricter or looser rules than the default.",
-      chooseGroup: "Choose a group to see its rules.",
       // Effective
       searchPerson: "Search person",
       choosePerson: "Search a person to see which value applies to their Code and why.",
@@ -246,7 +245,6 @@ export const codeAdminMessages = i18n.define({
       emptyCodeSub: "As soon as someone submits an automation, it shows here. Admins see all of it, except secret values.",
       emptyFilter: "No Code matches these filters",
       resetFilters: "Reset filters",
-      chooseCode: "Choose a Code to see its versions, runs and pending cleanup.",
       status: "Status",
       app: "App",
       personal: "Personal",
@@ -579,7 +577,6 @@ export const codeAdminMessages = i18n.define({
       groupLead:
         "Persönlicher Code folgt der Gruppe seiner Person. Eine Untergruppe geht vor ihrer Obergruppe; bei gleichrangigen Gruppen gilt die strengere Regel. „Nie“ gilt immer.",
       noGroupsSub: "Füge eine Gruppe hinzu, um ihr strengere oder lockerere Regeln als der Standard zu geben.",
-      chooseGroup: "Wähle eine Gruppe, um ihre Regeln zu sehen.",
       searchPerson: "Person suchen",
       choosePerson: "Suche eine Person, um zu sehen, welcher Wert für ihren Code gilt und warum.",
       effectiveLead:
@@ -594,7 +591,6 @@ export const codeAdminMessages = i18n.define({
       emptyCodeSub: "Sobald jemand eine Automation einreicht, steht sie hier. Admins sehen allen Code, außer Secret-Werten.",
       emptyFilter: "Kein Code passt zu diesen Filtern",
       resetFilters: "Filter zurücksetzen",
-      chooseCode: "Wähle einen Code. Du siehst Versionen, Läufe und wartendes Aufräumen.",
       status: "Status",
       app: "App",
       personal: "Persönlich",

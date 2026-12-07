@@ -267,13 +267,11 @@ describe("describeV2", () => {
   test("Gustav's own deed is its own role beside the page's primary action", () => {
     const primary = (label: string) => `<button class="k2-btn" data-k2-part="Button" data-variant="primary">${label}</button>`;
     const ai = (label: string) => `<span class="k2-ui" data-k2b-primary="ai">${primary(label)}</span>`;
-    // the head's "Freigabe ansehen" beside the plum "Mit Gustav bearbeiten": no finding
-    expect(outline(primary("Freigabe ansehen") + ai("Mit Gustav bearbeiten"))).not.toContain("primary buttons");
+    // the head's "Freigabe ansehen" beside the plum "Bearbeiten": no finding
+    expect(outline(primary("Freigabe ansehen") + ai("Bearbeiten"))).not.toContain("primary buttons");
     // two of the same role still are two
-    expect(outline(primary("Eins") + primary("Zwei") + ai("Mit Gustav bearbeiten"))).toContain('- 2 primary buttons ("Eins", "Zwei")');
-    expect(outline(ai("Mit Gustav bearbeiten") + ai("Mit Gustav klären"))).toContain(
-      '- 2 primary buttons ("Mit Gustav bearbeiten", "Mit Gustav klären")',
-    );
+    expect(outline(primary("Eins") + primary("Zwei") + ai("Bearbeiten"))).toContain('- 2 primary buttons ("Eins", "Zwei")');
+    expect(outline(ai("Bearbeiten") + ai("Untersuchen"))).toContain('- 2 primary buttons ("Bearbeiten", "Untersuchen")');
     // a page that is AI as a whole has one primary action, as every page
     const window = new Window();
     windows.push(window);

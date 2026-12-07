@@ -98,7 +98,8 @@ export const Empty = (props: EmptyProps) => (
   </div>
 );
 
-// `Failed` has a module of its own (see failed.tsx); it stays one of the three states here.
+// `Done` and `Failed` have modules of their own (see done.tsx, failed.tsx): each loads only with its island.
+export { Done, type DoneProps } from "./done";
 export { Failed, type FailedProps } from "./failed";
 
 export type LoadingProps = {
