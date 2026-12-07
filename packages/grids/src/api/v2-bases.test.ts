@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { app } from "../config";
 import * as bases from "../v2/bases";
 import * as templateCode from "../v2/templates/code";
+import { AVAILABLE_TEMPLATE_IDS } from "../v2/templates/summaries";
 import v2BasesApi from "./v2-bases";
 
 // While the admin switch `grids.v2_preview` is off, every v2 base route answers 404 before any access check,
@@ -161,29 +162,50 @@ test.each(["deadline", "request"])("Code installation keeps the created base whe
   expect(install).toHaveBeenCalledTimes(1);
 });
 
-test.each(["crm", "projekte", "termine", "belege", "rechnungen"])(
-  "%s skips Code work without source or remaining request budget",
-  async (template) => {
-    authenticate();
-    let now = 0;
-    const create = spyOn(bases, "createBase").mockImplementation(async () => {
-      now = template === "crm" ? 1000 : 55_000;
-      return ok(created);
-    });
-    const install = spyOn(templateCode, "installTemplateCode").mockResolvedValue(true);
-    spies.push(
-      create,
-      install,
-      spyOn(performance, "now").mockImplementation(() => now),
-      spyOn(app.settings, "get").mockResolvedValue(true as never),
-    );
-    const response = await signedIn.request("/bases", {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie: "session_token=fixture" },
-      body: JSON.stringify({ name: "Invoices", template }),
-    });
-    expect(response.status).toBe(200);
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(install).not.toHaveBeenCalled();
-  },
-);
+test.each([...AVAILABLE_TEMPLATE_IDS])("%s skips Code installation without remaining request budget", async (template) => {
+  authenticate();
+  let now = 0;
+  const create = spyOn(bases, "createBase").mockImplementation(async () => {
+    now = 55_000;
+    return ok(created);
+  });
+  const install = spyOn(templateCode, "installTemplateCode").mockResolvedValue(true);
+  spies.push(
+    create,
+    install,
+    spyOn(performance, "now").mockImplementation(() => now),
+    spyOn(app.settings, "get").mockResolvedValue(true as never),
+  );
+  const response = await signedIn.request("/bases", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: "session_token=fixture" },
+    body: JSON.stringify({ name: "Invoices", template }),
+  });
+  expect(response.status).toBe(200);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(install).not.toHaveBeenCalled();
+});
+
+test("a base without a template skips Code installation even with request budget remaining", async () => {
+  authenticate();
+  let now = 0;
+  const create = spyOn(bases, "createBase").mockImplementation(async () => {
+    now = 1000;
+    return ok(created);
+  });
+  const install = spyOn(templateCode, "installTemplateCode").mockResolvedValue(true);
+  spies.push(
+    create,
+    install,
+    spyOn(performance, "now").mockImplementation(() => now),
+    spyOn(app.settings, "get").mockResolvedValue(true as never),
+  );
+  const response = await signedIn.request("/bases", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: "session_token=fixture" },
+    body: JSON.stringify({ name: "Invoices" }),
+  });
+  expect(response.status).toBe(200);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(install).not.toHaveBeenCalled();
+});
