@@ -44,6 +44,9 @@ export type LinuxIdentity = {
   preserved: boolean;
 };
 
+/** A FreeIPA group with its Linux group ID, by the group's external ID. */
+export type UnixGroup = { externalId: string; gidNumber: number };
+
 export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memberships"> & {
   knownNames: string[];
   idRanges: SourceIdRange[];
@@ -59,6 +62,11 @@ export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memb
   expired: DirectoryUsers;
   /** Every directory user's Linux identity; the application keeps them, Core never receives them. */
   linux: LinuxIdentity[];
+  /**
+   * The Linux group IDs of the groups Core receives. With `memberships` (also through nesting) they give a person's
+   * group IDs on the network drives, as Core's FreeIPA groups give them today; excluded groups count for nobody.
+   */
+  unixGroups: UnixGroup[];
 };
 
 /** Directory users by external ID, and by username for an account Core never bound to an entry. */
@@ -170,10 +178,19 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
   });
   if (groups.length > ACCOUNT_SOURCE_LIMITS.groups) tooLarge("groups", groups.length);
   const groupIds = new Map(groups.map((group) => [group.handle, group.externalId]));
+  // A group ID of 0 is root's: it never grants anything on a drive.
+  const unixGroups = lists.groups.flatMap((raw) => {
+    const externalId = groupIds.get(freeipa.util.str(raw.cn));
+    const gidNumber = freeipa.util.num(raw.gidnumber);
+    return externalId && gidNumber !== null && Number.isSafeInteger(gidNumber) && gidNumber > 0 ? [{ externalId, gidNumber }] : [];
+  });
 
   // Groups that contain each group, directly or through nesting; a cycle ends at the first repeat. Bounded by the
-  // number of groups squared, and the group count is bounded above.
+  // number of groups squared, and the group count is bounded above. Scope and the admin claim see every group; the
+  // memberships Core receives see no excluded group, so an excluded group also bridges nothing, as in Core's own
+  // FreeIPA sync.
   const parents = new Map<string, string[]>();
+  const bridged = new Map<string, string[]>();
   const directGroups = new Map<string, string[]>();
   const add = (map: Map<string, string[]>, key: string, value: string) => {
     const values = map.get(key);
@@ -182,24 +199,31 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
   };
   for (const raw of lists.groups) {
     const cn = freeipa.util.str(raw.cn);
-    for (const child of list(raw.member_group)) add(parents, child, cn);
+    for (const child of list(raw.member_group)) {
+      add(parents, child, cn);
+      if (!excluded.has(cn) && !excluded.has(child)) add(bridged, child, cn);
+    }
     for (const uid of list(raw.member_user)) add(directGroups, uid, cn);
   }
-  const closures = new Map<string, Set<string>>();
-  const closure = (cn: string): Set<string> => {
-    const known = closures.get(cn);
-    if (known) return known;
-    const seen = new Set<string>([cn]);
-    const queue = [cn];
-    while (queue.length)
-      for (const parent of parents.get(queue.shift() ?? "") ?? [])
-        if (!seen.has(parent)) {
-          seen.add(parent);
-          queue.push(parent);
-        }
-    closures.set(cn, seen);
-    return seen;
+  const closureOver = (edges: Map<string, string[]>) => {
+    const closures = new Map<string, Set<string>>();
+    return (cn: string): Set<string> => {
+      const known = closures.get(cn);
+      if (known) return known;
+      const seen = new Set<string>([cn]);
+      const queue = [cn];
+      while (queue.length)
+        for (const parent of edges.get(queue.shift() ?? "") ?? [])
+          if (!seen.has(parent)) {
+            seen.add(parent);
+            queue.push(parent);
+          }
+      closures.set(cn, seen);
+      return seen;
+    };
   };
+  const closure = closureOver(parents);
+  const reach = closureOver(bridged);
 
   // One account at a time, so only in-scope results accumulate, and each bound refuses as soon as it is exceeded.
   const accounts: SourceSnapshot["accounts"] = [];
@@ -232,7 +256,8 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
     }
     accounts.push(account);
     if (accounts.length > ACCOUNT_SOURCE_LIMITS.accounts) tooLarge("accounts", `more than ${ACCOUNT_SOURCE_LIMITS.accounts}`);
-    for (const cn of memberOf) {
+    const granted = (directGroups.get(uid) ?? []).filter((cn) => !excluded.has(cn)).flatMap((cn) => [...reach(cn)]);
+    for (const cn of new Set(granted)) {
       const group = groupIds.get(cn);
       if (!group) continue;
       memberships.push({ group, account: account.externalId });
@@ -249,7 +274,7 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
     ...lists.users.map((raw) => linuxOf(raw, false)),
     ...lists.preservedUsers.filter((raw) => entryId(raw) && freeipa.util.str(raw.uid)).map((raw) => linuxOf(raw, true)),
   ];
-  return { accounts, groups, memberships, knownNames, idRanges, skipped, held, expired, linux };
+  return { accounts, groups, memberships, knownNames, idRanges, skipped, held, expired, linux, unixGroups };
 };
 
 type Call = (method: string, options: Record<string, unknown>, maxResponseBytes: number) => ReturnType<typeof freeipa.client.call>;

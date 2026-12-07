@@ -206,6 +206,7 @@ const publicPaths: Record<string, string[]> = {
     "/share/freeipa/request/confirm",
     "/api/freeipa/me",
     "/api/freeipa/me/ssh-keys",
+    "/app/freeipa/me",
   ],
   "gateway-ops": [
     "/metrics",
@@ -341,6 +342,7 @@ const protectedPaths: Record<string, string[]> = {
     "/admin/freeipa",
     "/admin/freeipa/requests",
     "/share/freeipa/request/extra",
+    "/app/freeipa/me/extra",
   ],
   "gateway-ops": [
     "/api/gateway/health",

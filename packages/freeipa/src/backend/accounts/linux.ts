@@ -1,24 +1,39 @@
 import { sql } from "@k2b/cloud";
-import type { LinuxIdentity } from "./snapshot";
+import type { LinuxIdentity, SourceSnapshot, UnixGroup } from "./snapshot";
 
-/** Rows per insert: seven values each, well below Postgres' 65,535 parameters of one statement. */
+/** Rows per insert: at most seven values each, well below Postgres' 65,535 parameters of one statement. */
 const ROWS_PER_INSERT = 1_000;
+
+/** What one applied sync stores for Linux: every user's identity, the groups' IDs and who is in which group. */
+export type LinuxFacts = {
+  identities: LinuxIdentity[];
+  groups: UnixGroup[];
+  memberships: SourceSnapshot["memberships"];
+};
+
+/** `rows` in statements of at most `ROWS_PER_INSERT` rows each. */
+const inChunks = async <T>(rows: T[], write: (chunk: T[]) => Promise<unknown>) => {
+  for (let start = 0; start < rows.length; start += ROWS_PER_INSERT) await write(rows.slice(start, start + ROWS_PER_INSERT));
+};
 
 /** Identities per page of the administrators' list. */
 export const LINUX_PAGE_SIZE = 100;
 
 /**
- * Replaces the Linux identities with those of the snapshot of `generation`, after Core applied it. Runs one after
- * another; a run that ends after a newer one keeps nothing, so an older directory never replaces a newer one.
+ * Replaces the Linux facts with those of the snapshot of `generation`, after Core applied it, in one transaction, so
+ * identities, group IDs and memberships always come from the same directory read. Runs one after another; a run that
+ * ends after a newer one keeps nothing, so an older directory never replaces a newer one.
  */
-export const storeLinuxIdentities = async (generation: number, identities: LinuxIdentity[]): Promise<void> => {
+export const storeLinuxIdentities = async (generation: number, linux: LinuxFacts): Promise<void> => {
   await sql.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtext('freeipa.linux_identities'))`;
     const [stored] = await tx<{ generation: string }[]>`SELECT generation::text FROM freeipa.linux_identity_state`;
     if (stored && BigInt(stored.generation) > BigInt(generation)) return;
     await tx`DELETE FROM freeipa.linux_identities`;
-    for (let start = 0; start < identities.length; start += ROWS_PER_INSERT) {
-      const rows = identities.slice(start, start + ROWS_PER_INSERT).map((identity) => ({
+    await tx`DELETE FROM freeipa.unix_memberships`;
+    await tx`DELETE FROM freeipa.unix_groups`;
+    await inChunks(
+      linux.identities.map((identity) => ({
         external_id: identity.externalId,
         handle: identity.handle,
         uid_number: identity.uidNumber,
@@ -26,9 +41,20 @@ export const storeLinuxIdentities = async (generation: number, identities: Linux
         home: identity.home,
         shell: identity.shell,
         preserved: identity.preserved,
-      }));
-      await tx`INSERT INTO freeipa.linux_identities ${tx(rows)}`;
-    }
+      })),
+      (rows) => tx`INSERT INTO freeipa.linux_identities ${tx(rows)}`,
+    );
+    await inChunks(
+      linux.groups.map((group) => ({ external_id: group.externalId, gid_number: group.gidNumber })),
+      (rows) => tx`INSERT INTO freeipa.unix_groups ${tx(rows)}`,
+    );
+    const grouped = new Set(linux.groups.map((group) => group.externalId));
+    await inChunks(
+      linux.memberships
+        .filter((membership) => grouped.has(membership.group))
+        .map((membership) => ({ account_external_id: membership.account, group_external_id: membership.group })),
+      (rows) => tx`INSERT INTO freeipa.unix_memberships ${tx(rows)}`,
+    );
     await tx`INSERT INTO freeipa.linux_identity_state (id, generation, stored_at) VALUES (true, ${generation}, now())
       ON CONFLICT (id) DO UPDATE SET generation = EXCLUDED.generation, stored_at = EXCLUDED.stored_at`;
   });
