@@ -264,7 +264,10 @@ describe("the app's words before the owner has Code (mockup v4 emptyPage)", () =
     expect(own).toContain("Mit Code bekommt das Postfach eigene Regeln.");
     expect(own).toContain("„Sortiere Rechnungen“");
     expect(own).toContain("„Antworte auf Anfragen“");
-    expect(own).toContain("Mit Gustav anlegen");
+    // the plum deed shows its verb alone; assistive technology hears whose deed it is
+    expect(own).toMatch(/\bAnlegen\b/);
+    expect(own).not.toContain("Mit Gustav anlegen");
+    expect(html({ data: codePageFixture("empty"), empty })).toContain('aria-label="Anlegen mit Gustav"');
     // The sentence shows the whole command; its copy button copies it (the Grids browser test reads the copy).
     expect(own).toMatch(
       /Lieber selbst schreiben\? cld code init --title '[^']+' --owner-type 'mail\.mailbox' --owner-id 'Mb4kd2' legt einen Ordner mit Beispiel an\./,
@@ -275,7 +278,7 @@ describe("the app's words before the owner has Code (mockup v4 emptyPage)", () =
     expect(other).toContain("Mit Code bekommt das Postfach eigene Regeln.");
     expect(other).not.toContain("Sortiere Rechnungen");
     expect(other).not.toContain("cld code init");
-    expect(other).not.toContain("Mit Gustav anlegen");
+    expect(html({ data: { ...codePageFixture("empty"), canManageOwner: false }, empty })).not.toContain("Anlegen mit Gustav");
   });
 
   test("the copied cld command passes title, type and ID to a POSIX shell as plain words", () => {

@@ -221,7 +221,7 @@ export default function AppsScreen(props: {
     app.appId === CORE_APP_ID ? t().systemMail : !app.registered ? t().notRegistered : app.declared ? t().requested : t().notRequested;
   return (
     // a detail column only while an app is open: no empty half (identity rule 5)
-    <AdminWorkspace nav={props.nav} detail={opened() ? 460 : undefined} detailEmpty={{ icon: "apps", text: t().noAppOpen }}>
+    <AdminWorkspace nav={props.nav} detail={opened() ? 460 : undefined}>
       <Pane.Split>
         <Pane
           label={t().apps}

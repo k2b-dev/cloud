@@ -1634,7 +1634,7 @@ describe("Assistant on v2", () => {
         const { context, page, errors, unanswered } = await open(view, "/app/assistant/panel?code=1", { state, now: APPS_NOW });
         try {
           const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
-          await pane.getByRole("button", { name: "Mit Gustav anlegen" }).waitFor();
+          await pane.getByRole("button", { name: "Anlegen", exact: true }).waitFor();
           await settled(page);
           await shoot(page, `${view.name}-code-${state}`);
           expect(await layoutProblems(page)).toEqual([]);
@@ -1862,7 +1862,7 @@ describe("Assistant on v2", () => {
     test(`${view.name}: Code lists the person's Code projects with state, last run and pages, each opening its project`, async () => {
       const { context, page, errors, unanswered, created } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW });
       try {
-        // Ported from mockup code-ueberall v4 `gustavList`: the count and "Mit Gustav anlegen" in one bar, then one table.
+        // Ported from mockup code-ueberall v4 `gustavList`: the count and "Anlegen" in one bar, then one table.
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
         await pane.locator('a[href^="/app/assistant/code/c_"]:visible').first().waitFor();
         await settled(page);
@@ -1901,7 +1901,7 @@ describe("Assistant on v2", () => {
           );
         }
         if (view === phone) {
-          // On the phone the shell's bar holds the one search; "Mit Gustav anlegen" is the list's one main action.
+          // On the phone the shell's bar holds the one search; "Anlegen" is the list's one main action.
           expect(await page.locator(".k2-fab:visible").count()).toBe(0);
           expect(await visibleSearchControls(page)).toHaveLength(1);
           // The phone keeps the first cell: no runs of 30 days, state and last run under the name.
@@ -1919,9 +1919,9 @@ describe("Assistant on v2", () => {
           await pane.locator(".cp-why:visible", { hasText: "Mail hat das Senden abgelehnt" }).waitFor();
         }
         expect(await layoutProblems(page)).toEqual([]);
-        // HEAD RULE: no head row; "Mit Gustav anlegen" stands in the list's own bar, in Gustav's plum.
+        // HEAD RULE: no head row; "Anlegen" stands in the list's own bar, in Gustav's plum.
         expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
-        const create = pane.getByRole("button", { name: "Mit Gustav anlegen" });
+        const create = pane.getByRole("button", { name: "Anlegen", exact: true });
         await settled(page);
         expect(await create.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgb(142, 27, 111)");
         await create.click();
@@ -2407,6 +2407,40 @@ describe("Assistant on v2", () => {
       }
     }, 60_000);
 
+  for (const view of [phone, wide])
+    test(`${view.name}: an automation's trigger stands on one line beside its name, cut with its full words when too long`, async () => {
+      // A Code with ten automations whose triggers are long sentences ("Wenn im Space Logistik eine Aufgabe fällig wird").
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/code/c_woche1?state=long", { open: false });
+      try {
+        const table = page.locator("table.cp-ta");
+        await table.waitFor();
+        await settled(page);
+        const automations = await table.evaluate((node) => ({
+          columns: [...node.querySelectorAll("thead th")].map((head) => Math.round(head.getBoundingClientRect().width)),
+          triggers: [...node.querySelectorAll<HTMLElement>("tbody td.cp-trig")]
+            .filter((cell) => cell.getClientRects().length > 0)
+            .map((cell) => {
+              const range = document.createRange();
+              range.selectNodeContents(cell);
+              const tops = [...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top));
+              return { text: cell.textContent?.trim(), lines: new Set(tops).size, title: cell.title || null };
+            }),
+        }));
+        await shoot(page, `${view.name}-code-automations`);
+        if (view.width >= 1440) {
+          // One line each, the full words as the cut text's title; the name keeps the widest column.
+          expect(automations.triggers.length).toBeGreaterThan(0);
+          for (const trigger of automations.triggers) expect(trigger).toEqual({ text: trigger.text, lines: 1, title: trigger.text });
+          expect(automations.columns[0]).toBe(Math.max(...automations.columns));
+        } else expect(automations.triggers).toEqual([]);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   for (const view of [phone, narrow, wide, large])
     for (const tab of ["overview", "runs", "code", "versions", "routes"] as const)
       test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
@@ -2439,7 +2473,7 @@ describe("Assistant on v2", () => {
               { overview: "Übersicht", runs: "Läufe", code: "Dateien", versions: "Dateien", routes: "Routen" }[tab],
             );
             // Gustav's deed is plum in every app.
-            const edit = head.getByRole("button", { name: "Mit Gustav bearbeiten" });
+            const edit = head.getByRole("button", { name: "Bearbeiten mit Gustav", exact: true });
             if (view !== phone) expect(await edit.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgb(142, 27, 111)");
           }
           if (tab === "overview") {
@@ -2605,7 +2639,7 @@ describe("Assistant on v2", () => {
                 .or(pane.getByRole("button", { name }))
                 .first()
                 .evaluate((node) => getComputedStyle(node).backgroundColor);
-            expect(await fill("Freigabe ansehen")).not.toBe(await fill("Mit Gustav bearbeiten"));
+            expect(await fill("Freigabe ansehen")).not.toBe(await fill("Bearbeiten mit Gustav"));
           }
           if (state === "waiting")
             expect(await pane.locator(".cp-deeds > *").allTextContents()).toEqual(["Version 5 einschalten", "Änderungen ansehen"]);
@@ -2646,7 +2680,7 @@ describe("Assistant on v2", () => {
           // its main button is the Code page's blue primary, not Gustav's plum deed
           const fill = (node: Element) => getComputedStyle(node).backgroundColor;
           expect(await dialog.locator('[data-variant="primary"]').evaluate(fill)).not.toBe(
-            await pane.getByRole("button", { name: "Mit Gustav bearbeiten" }).first().evaluate(fill),
+            await pane.getByRole("button", { name: "Bearbeiten mit Gustav", exact: true }).first().evaluate(fill),
           );
           await page.keyboard.press("Escape");
           await dialog.waitFor({ state: "detached" });

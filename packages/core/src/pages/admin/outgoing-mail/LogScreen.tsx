@@ -234,7 +234,6 @@ export default function LogScreen(props: LogScreenProps) {
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={record() ? 420 : undefined}
-      detailEmpty={{ icon: "mail", text: t().noMessageOpen }}
     >
       <Pane.Split>
         <Pane

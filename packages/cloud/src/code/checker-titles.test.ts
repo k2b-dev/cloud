@@ -5,6 +5,79 @@ import { CodeVersionManifestSchema } from "./checker-contract";
 import { generateCodeSdk } from "./generator";
 
 const sdk = generateCodeSdk([], { mode: "personal" });
+const route = (options: string, handlerLast = true) =>
+  analyzeCode({
+    sdk,
+    entry: "code.ts",
+    aiOperations: [],
+    files: {
+      "code.ts": `import { app, html } from "@sdk";
+const name = "Rückgabe an der Theke" as const;
+app.get("/returns", ${handlerLast ? `${options}, () => html\`<p>Ready</p>\`` : `() => html\`<p>Ready</p>\`, ${options}`});`,
+    },
+  });
+
+test("route titles use the bounded display contract in both overloads without changing routing or policy", () => {
+  for (const handlerLast of [true, false]) {
+    for (const [options, title] of [
+      ['{ title: "  Rückgabe an der Theke  " }', "Rückgabe an der Theke"],
+      ["{ title: name }", "Rückgabe an der Theke"],
+      ['{ title: "' + "x".repeat(200) + '" }', "x".repeat(200)],
+      ["{}", undefined],
+      ["{ title: undefined }", undefined],
+    ] as const) {
+      const result = route(options, handlerLast);
+      expect(result.diagnostics).toEqual([]);
+      expect(result.entrypoints).toEqual([
+        {
+          kind: "route",
+          entrypoint: "route:GET:/returns",
+          cron: null,
+          route: { method: "GET", path: "/returns", public: false, page: true },
+          file: "code.ts",
+          line: 3,
+          ...(title === undefined ? {} : { title }),
+        },
+      ]);
+      expect(result.permissions).toEqual([]);
+    }
+  }
+});
+
+test("route titles reject dynamic, blank, oversized, markup and formatting text", () => {
+  for (const title of [
+    "String(Date.now())",
+    '"   "',
+    JSON.stringify("x".repeat(201)),
+    '"<b>Returns</b>"',
+    '"one\\ntwo"',
+    '"one\\u202etwo"',
+    '"one\\u2028two"',
+    "null",
+    "42",
+  ]) {
+    expect(route(`{ title: ${title} }`).diagnostics).toContainEqual(expect.objectContaining({ code: "code_static_title" }));
+  }
+});
+
+test("runtime route descriptors retain trimmed titles and reject the same invalid display text", async () => {
+  const runtime = await import(`data:text/javascript;base64,${Buffer.from(`${sdk.runtime}\n// route titles`).toString("base64")}`);
+  runtime.app.get("/returns", { title: "  Rückgabe an der Theke  " }, () => new Response());
+  runtime.app.get("/", () => new Response());
+  expect(runtime.__codeSdk.entries()).toEqual([
+    {
+      kind: "route",
+      entrypoint: "route:GET:/returns",
+      route: { method: "GET", path: "/returns", public: false },
+      cron: null,
+      title: "Rückgabe an der Theke",
+    },
+    { kind: "route", entrypoint: "route:GET:/", route: { method: "GET", path: "/", public: false }, cron: null },
+  ]);
+  for (const title of ["", " ", "x".repeat(201), "<b>Returns</b>", "one\ntwo", "one\u202etwo", "one\u2028two", null, 42])
+    expect(() => runtime.app.get("/invalid", () => new Response(), { title })).toThrow("code_static_title");
+});
+
 const analyze = (options: string, files: Record<string, string> = {}) =>
   analyzeCode({
     sdk,

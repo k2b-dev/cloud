@@ -61,52 +61,52 @@ const tags: CloudSearchTag[] = [
     aliases: ["tasks", "kanban"],
   },
 ];
-const [value, setValue] = createSignal(params.get("text") ?? "Ja, nimm die Preise aus ");
-const [mentions, setMentions] = createSignal<readonly ChatMention[]>([]);
-const attachmentCount = params.has("full") ? 16 : 0;
-const running = params.has("running");
-const models = [{ id: "standard", label: "Für die meisten Aufgaben" }];
-const insert = createMemo(() =>
-  assistantInsertCommands({
-    copy,
-    locale,
-    tags,
-    partCount: () => attachmentCount + mentions().length,
-    excludeRefs: () => [],
-    fileSelectionDisabled: running,
-  }),
-);
-const catalog = createCloudComposerCatalog();
-if (params.has("commands")) {
-  const shell = document.createElement("script");
-  shell.id = "cloud-shell-data";
-  shell.textContent = JSON.stringify({
-    apps: ["spaces", "notebooks", "contacts", "mail", "assistant"].map((id) => ({ id })),
-    appId: "assistant",
-  });
-  document.body.append(shell);
-}
-const appCommands = createMemo(() =>
-  cloudCommandMenu({
-    locale,
-    commands: catalog.commands(),
-    state: catalog.state(),
-    section: "apps",
-    before: async () => {},
-    returnTo: () => "/app/assistant?conversation=chat01",
-  }),
-);
-const failed = () => Promise.reject(new Error("Not part of this page"));
-const withRecent = params.has("recent");
-const recent = createAssistantRecentResources();
-if (withRecent) recent.ensure(locale);
-const sessionLoader = createAssistantCommandSession();
-const partCount = () => attachmentCount + mentions().length;
-const draftRefs = () => assistantDraftRefs([], mentions());
-Object.assign(window, { harness: { value, mentions, recentLoaded: () => recent.items() !== undefined } });
+const Fixture = () => {
+  const [value, setValue] = createSignal(params.get("text") ?? "Ja, nimm die Preise aus ");
+  const [mentions, setMentions] = createSignal<readonly ChatMention[]>([]);
+  const attachmentCount = params.has("full") ? 16 : 0;
+  const running = params.has("running");
+  const models = [{ id: "standard", label: "Für die meisten Aufgaben" }];
+  const insert = createMemo(() =>
+    assistantInsertCommands({
+      copy,
+      locale,
+      tags,
+      partCount: () => attachmentCount + mentions().length,
+      excludeRefs: () => [],
+      fileSelectionDisabled: running,
+    }),
+  );
+  const catalog = createCloudComposerCatalog();
+  if (params.has("commands")) {
+    const shell = document.createElement("script");
+    shell.id = "cloud-shell-data";
+    shell.textContent = JSON.stringify({
+      apps: ["spaces", "notebooks", "contacts", "mail", "assistant"].map((id) => ({ id })),
+      appId: "assistant",
+    });
+    document.body.append(shell);
+  }
+  const appCommands = createMemo(() =>
+    cloudCommandMenu({
+      locale,
+      commands: catalog.commands(),
+      state: catalog.state(),
+      section: "apps",
+      before: async () => {},
+      returnTo: () => "/app/assistant?conversation=chat01",
+    }),
+  );
+  const failed = () => Promise.reject(new Error("Not part of this page"));
+  const withRecent = params.has("recent");
+  const recent = createAssistantRecentResources();
+  if (withRecent) recent.ensure(locale);
+  const sessionLoader = createAssistantCommandSession();
+  const partCount = () => attachmentCount + mentions().length;
+  const draftRefs = () => assistantDraftRefs([], mentions());
+  Object.assign(window, { harness: { value, mentions, recentLoaded: () => recent.items() !== undefined } });
 
-render(
-  () => (
+  return (
     <LocaleProvider locale={locale}>
       <div style={{ "max-width": "44rem", margin: "0 auto", "padding-top": "calc(100dvh - 9rem)" }}>
         <Chat.Composer
@@ -169,6 +169,6 @@ render(
         />
       </div>
     </LocaleProvider>
-  ),
-  document.getElementById("root")!,
-);
+  );
+};
+render(() => <Fixture />, document.getElementById("root")!);

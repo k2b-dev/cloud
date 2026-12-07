@@ -183,7 +183,7 @@ export function CodeProjectOverview(props: {
                   <th scope="col" class="cp-w">
                     {v().automationColumn}
                   </th>
-                  <th scope="col" class="cp-hp">
+                  <th scope="col" class="cp-hp cp-trig">
                     {v().triggerColumn}
                   </th>
                   <th scope="col">{v().lastColumn}</th>
@@ -212,7 +212,10 @@ export function CodeProjectOverview(props: {
                           <span class="cp-nm">{automationName(automation)}</span>
                           <Show when={why()}>{(text) => <div class="cp-sub">{text()}</div>}</Show>
                         </td>
-                        <td class="cp-hp">{timing(automation, props.text)}</td>
+                        {/* one line; cut with its full words as the title */}
+                        <td class="cp-hp cp-trig" title={timing(automation, props.text)}>
+                          {timing(automation, props.text)}
+                        </td>
                         <td>
                           <Show
                             when={ran()}
