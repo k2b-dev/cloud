@@ -141,8 +141,24 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   );
   const start = starts[0] ?? null;
   const end = bar.querySelector<HTMLElement>(parts.end);
-  if (!end) return { folded: [], host: undefined };
   const style = getComputedStyle(bar);
+  // A pane's toolbar that the head's bar holds in its own row (`Pane`'s head block, wide or beside a head of actions
+  // only) shares the room with the end: it counts at the width v2.css gives it while measured. A toolbar with filters
+  // (wide) counts whole, so the end's buttons fold before it gives way; a quiet one (the head's row) counts at its least,
+  // its filter button's symbol, so it gives way first. Below the head's row it takes none of it.
+  const toolbar = bar.querySelector<HTMLElement>(':scope > [data-slot="status"] > :is(.k2-fbar, .k2-bar)');
+  const toolbarBox = toolbar?.getBoundingClientRect();
+  const rowBox = (end ?? start)?.getBoundingClientRect();
+  const inRow = toolbarBox !== undefined && rowBox !== undefined && toolbarBox.top < rowBox.bottom && toolbarBox.bottom > rowBox.top;
+  const control = Number.parseFloat(style.getPropertyValue("--k2-h-control")) || 0;
+  // A selection in the head's row counts at its least, as the quiet toolbar does, and keeps it as its column's least:
+  // its count and the room of its "…" and its way out (two small controls and their gaps), so the end's buttons fold
+  // and the start gives way only where that does not fit, and it compacts first (#5898); also in a head without an end,
+  // where nothing else folds. While measured it stands at its edge alone (v2.css): its own width is its container's,
+  // which measures as if empty, and its count overflows it.
+  const lead = inRow && toolbar?.matches("[data-selecting]") ? toolbar.querySelector(":scope > .k2-bar-start") : null;
+  const held = lead && toolbarBox ? toolbarBox.width + lead.getBoundingClientRect().width + 2 * control : undefined;
+  if (!end) return { folded: [], host: undefined, least: held };
   // A bar that wraps (a line of things in a narrow column) has the room of its lines; a record's head (`RecordHead`)
   // keeps its own way: its name gives way beside its actions, and on the phone it wraps.
   if (style.flexWrap !== "nowrap" || start?.querySelector(".k2-record-name")) return { folded: [], host: undefined };
@@ -164,21 +180,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     const pulled = Math.min(0, Number.parseFloat(own.marginLeft) || 0) + Math.min(0, Number.parseFloat(own.marginRight) || 0);
     return control.getBoundingClientRect().width + pulled;
   });
-  // A pane's toolbar that the head's bar holds in its own row (`Pane`'s head block, wide or beside a head of actions
-  // only) shares the room with the end: it counts at the width v2.css gives it while measured. A toolbar with filters
-  // (wide) counts whole, so the end's buttons fold before it gives way; a quiet one (the head's row) counts at its least,
-  // its filter button's symbol, so it gives way first. Below the head's row it takes none of it.
-  const toolbar = bar.querySelector<HTMLElement>(':scope > [data-slot="status"] > :is(.k2-fbar, .k2-bar)');
-  const toolbarBox = toolbar?.getBoundingClientRect();
   const endBox = end.getBoundingClientRect();
-  const inRow = toolbarBox !== undefined && toolbarBox.top < endBox.bottom && toolbarBox.bottom > endBox.top;
-  const control = Number.parseFloat(style.getPropertyValue("--k2-h-control")) || 0;
-  // A selection in the head's row counts at its least, as the quiet toolbar does, and keeps it as its column's least:
-  // its count and the room of its "…" and its way out (two small controls and their gaps), so the end's buttons fold
-  // and the start gives way only where that does not fit, and it compacts first (#5898). While measured it stands at
-  // its edge alone (v2.css): its own width is its container's, which measures as if empty, and its count overflows it.
-  const lead = inRow && toolbar?.matches("[data-selecting]") ? toolbar.querySelector(":scope > .k2-bar-start") : null;
-  const held = lead && toolbarBox ? toolbarBox.width + lead.getBoundingClientRect().width + 2 * control : undefined;
   // A quiet toolbar in the head's row gives way in steps (coordinator 29.11., W3 #4671): its words and the order and the
   // grouping go first (into its menu "Ansicht", by layout), then it keeps its least while the end's buttons and the
   // other tabs give way: the filter's symbol, the count and "Ansicht". Then the count goes, then "Ansicht" into the

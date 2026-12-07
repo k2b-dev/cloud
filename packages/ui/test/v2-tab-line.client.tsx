@@ -40,7 +40,8 @@ import { defineListQuery, field } from "../src/v2/list-query";
 //   chip, figures, keys, a box that selects all, a filter with words), which joins the head's row from 1080 px; the
 //   second with its lead as a link;
 // - `statusRow`: no head, a quiet FilterBar with a count at its end: the list's status row (52 px);
-// - `split`: `live` beside the room a workspace keeps for its detail: a wide window, a pane narrower than 768 px.
+// - `split`: `live` beside the room a workspace keeps for its detail: a wide window, a pane narrower than 768 px;
+//   `splitBare` the same head without an end (its tabs and the toolbar only).
 export type Case =
   | "head"
   | "tabsHead"
@@ -53,7 +54,8 @@ export type Case =
   | "stated"
   | "statedLink"
   | "statusRow"
-  | "split";
+  | "split"
+  | "splitBare";
 
 /** What the `live` case switches. */
 export type LiveState = { selecting: boolean; filtered: boolean; loading: boolean; count: number };
@@ -119,7 +121,7 @@ const views = (count = 214) => (
   />
 );
 
-const Live = (props: { selecting?: boolean }) => {
+const Live = (props: { selecting?: boolean; bare?: boolean }) => {
   const [live, setLive] = createSignal<LiveState>({ selecting: props.selecting === true, filtered: false, loading: false, count: 9 });
   window.__k2TabLineSet = (next) => setLive((now) => ({ ...now, ...next }));
   return (
@@ -129,15 +131,17 @@ const Live = (props: { selecting?: boolean }) => {
         <Bar
           start={views(live().count)}
           end={
-            <>
-              <Button variant="ghost" icon="share">
-                Teilen
-              </Button>
-              <Button variant="ghost" icon="settings" label="Einstellen" />
-              <Button variant="primary" icon="plus">
-                Posten
-              </Button>
-            </>
+            props.bare ? undefined : (
+              <>
+                <Button variant="ghost" icon="share">
+                  Teilen
+                </Button>
+                <Button variant="ghost" icon="settings" label="Einstellen" />
+                <Button variant="primary" icon="plus">
+                  Posten
+                </Button>
+              </>
+            )
           }
         />
       }
@@ -319,6 +323,11 @@ const cases: Record<Case, () => unknown> = {
       <Live />
     </Pane.Split>
   ),
+  splitBare: () => (
+    <Pane.Split>
+      <Live bare />
+    </Pane.Split>
+  ),
 };
 
 const root = document.getElementById("root");
@@ -326,7 +335,9 @@ if (!root) throw new Error("tab-line: #root is missing");
 render(
   () => (
     <LocaleProvider locale="de">
-      <Workspace detail={window.__k2TabLine === "split" ? true : undefined}>{cases[window.__k2TabLine ?? "head"]() as never}</Workspace>
+      <Workspace detail={window.__k2TabLine?.startsWith("split") ? true : undefined}>
+        {cases[window.__k2TabLine ?? "head"]() as never}
+      </Workspace>
     </LocaleProvider>
   ),
   root,

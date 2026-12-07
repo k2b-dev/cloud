@@ -1385,8 +1385,10 @@ export const Bar = (props: BarProps) => {
   // the end is made inside the fold's context, so a menu "…" in it can offer itself to take the folded buttons
   const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{props.end}</BarFold.Provider>);
   const hasEnd = createMemo(() => end() !== undefined);
+  // a head without an end folds nothing, but its fold still writes the least of a selection in its row (bar-fold.ts)
+  const folds = createMemo(() => hasEnd() || toolbar() !== undefined);
   createEffect(() => {
-    if (!bar || !hasEnd()) return;
+    if (!bar || !folds()) return;
     const own = t().moreActions;
     const fold = watchFold(bar, (entries, menu) => {
       setFolded(entries);
