@@ -23,6 +23,7 @@ import {
   SourceUpsertInputSchema,
 } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
+import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../../server/request-timeout";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { listUsableAdmins, lockAdminsShared, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
 import { normalizeAccountEmail } from "../accounts/email-write";
@@ -87,11 +88,32 @@ const unique = (values: string[], what: string) => {
   if (new Set(values).size !== values.length) throw new SourceWriteRefused("invalid_input", `Duplicate ${what}`, 400);
 };
 
+/**
+ * The longest one call waits for a lock that another write of the source, Core's own directory sync or an operator's
+ * switch holds: as long as the request that makes the call can live. A call that waited longer could no longer answer
+ * that request, and would hold its caller's own locks past the caller's deadline. Every transaction of a call sets it.
+ */
+export const SOURCE_LOCK_WAIT_MS = REQUEST_IDLE_TIMEOUT_SECONDS * 1000;
+
+const begin = <T>(work: (tx: TransactionSQL) => Promise<T>): Promise<T> =>
+  sql.begin(async (tx) => {
+    await tx`SELECT set_config('lock_timeout', ${`${SOURCE_LOCK_WAIT_MS}ms`}, true)`;
+    return work(tx);
+  });
+
+const lockWaitEnded = (error: unknown) => error instanceof Error && "errno" in error && error.errno === "55P03";
+
 const run = async <T>(work: () => Promise<T>): Promise<Result<T, AccountSourceError>> => {
   try {
     return ok(await work());
   } catch (error) {
     if (error instanceof SourceWriteRefused) return fail({ code: error.code, message: error.message, status: error.status });
+    if (lockWaitEnded(error))
+      return fail({
+        code: "account_source_unavailable",
+        message: "Core is busy with another write of this source; try again.",
+        status: 503,
+      });
     if (error instanceof HandleTaken)
       return fail({
         code: "handle_taken",
@@ -126,7 +148,7 @@ const handleTaken = async (tx: SQL, params: { kind: "account" | "group"; handle:
 
 /** Reports, when given, apply after the account commit, as in Core's own directory sync. */
 const finishAdmins = async (source: string, reports: SourceAdminReport[] | null, before: UsableAdmin[]): Promise<string[]> =>
-  sql.begin(async (tx) => {
+  begin(async (tx) => {
     // Administrator decisions are Core's, not source data: no source lock, so Core's administrator lock comes first.
     const kept = reports ? (await applySourceAdmins(tx, source, reports)).protected : [];
     const after = await listUsableAdmins(tx);
@@ -214,7 +236,7 @@ export const accountSourceTickets = {
     source: string;
   }): Promise<Result<{ ticket: string }, AccountSourceError>> =>
     run(() =>
-      sql.begin(async (tx) => {
+      begin(async (tx) => {
         // The administrator's authority and sign-in, and the account's epoch, hold until the ticket is stored.
         await lockAdminsShared(tx);
         await lockAccounts(tx, { [params.signIn.userId]: "share", [params.account]: "share" });
@@ -455,7 +477,8 @@ export const accountSource = {
       // The time is also above every observation stored on the source's accounts, such as a lock Core wrote with its
       // clock, so the next snapshot can always change them. Owned means a reservation was made: the update reads
       // app_owned on the latest row, also after a switch.
-      const [row] = await sql<{ owned: boolean; generation: string; next: string | null; observed_at: string | null }[]>`
+      const [row] = await begin(
+        (tx) => tx<{ owned: boolean; generation: string; next: string | null; observed_at: string | null }[]>`
         WITH reserved AS (
           UPDATE auth.sources SET reserved_generation = GREATEST(reserved_generation, sync_generation) + 1,
             reserved_observed_at = GREATEST(reserved_observed_at + interval '1 microsecond', clock_timestamp(),
@@ -465,7 +488,8 @@ export const accountSource = {
           RETURNING reserved_generation, reserved_observed_at)
         SELECT r.reserved_generation IS NOT NULL AS owned, s.sync_generation::text AS generation, r.reserved_generation::text AS next,
           to_char(r.reserved_observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed_at
-        FROM auth.sources s LEFT JOIN reserved r ON true WHERE s.id = ${source}`;
+        FROM auth.sources s LEFT JOIN reserved r ON true WHERE s.id = ${source}`,
+      );
       if (!row) throw new SourceWriteRefused("account_source_not_owner", "This application does not own an account source in Core.", 403);
       return {
         owned: row.owned,
@@ -483,7 +507,7 @@ export const accountSource = {
       const source = sourceId();
       const { after } = parse(SourceRemovedQuerySchema, input);
       const limit = ACCOUNT_SOURCE_LIMITS.accounts;
-      const rows = await sql.begin(async (tx) => {
+      const rows = await begin(async (tx) => {
         await ownSource(tx, source);
         return tx<SourceRemovedAccount[]>`SELECT id AS account, external_id AS "externalId", uid AS handle, profile FROM auth.users
           WHERE source = ${source} AND status = 'removed' AND (${after ?? null}::uuid IS NULL OR id > ${after ?? null}::uuid)
@@ -506,7 +530,7 @@ export const accountSource = {
       const before = await listUsableAdmins(sql);
       // Settings read on the shared pool, never while this transaction holds a connection.
       const accountExpires = settlement.action === "return" ? await resolveDefaultLocalAccountExpiry(settlement.profile) : null;
-      await sql.begin((tx) => settleRemoved(tx, source, settlement, accountExpires));
+      await begin((tx) => settleRemoved(tx, source, settlement, accountExpires));
       await finishAdmins(source, null, before);
       return { settled: true as const };
     }),
@@ -516,7 +540,7 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const request = parse(ReserveHandleInputSchema, input);
-      return sql.begin(async (tx) => {
+      return begin(async (tx) => {
         await ownSource(tx, source);
         if (request.account) {
           // Locked before the handle lock: the reservation's foreign key check would otherwise wait for it afterwards.
@@ -587,7 +611,7 @@ export const accountSource = {
       );
       const limits = snapshot.final ? await destructionLimits(source) : undefined;
       const before = await listUsableAdmins(sql);
-      const applied = await sql.begin(async (tx) => {
+      const applied = await begin(async (tx) => {
         await ownSource(tx, source);
         const [advanced] = await tx`UPDATE auth.sources SET sync_generation = ${snapshot.generation}
           WHERE id = ${source} AND sync_generation < ${snapshot.generation} RETURNING id`;
@@ -633,7 +657,7 @@ export const accountSource = {
       const source = sourceId();
       const change = parse(SourceUpsertInputSchema, input);
       const before = await listUsableAdmins(sql);
-      const applied = await sql.begin(async (tx) => {
+      const applied = await begin(async (tx) => {
         await ownSource(tx, source);
         return applySourceSnapshot(tx, {
           source,
@@ -659,11 +683,11 @@ export const accountSource = {
       const before = await listUsableAdmins(sql);
       if (change.direction === "return") {
         const accountExpires = await resolveDefaultLocalAccountExpiry(change.profile);
-        const accountId = await sql.begin((tx) => giveBack(tx, source, change, accountExpires));
+        const accountId = await begin((tx) => giveBack(tx, source, change, accountExpires));
         await finishAdmins(source, null, before);
         return { accountId };
       }
-      const taken = await sql.begin((tx) => takeOver(tx, source, change));
+      const taken = await begin((tx) => takeOver(tx, source, change));
       await finishAdmins(source, taken.adminReports, before);
       return { accountId: taken.accountId };
     }),
@@ -676,7 +700,7 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const { request } = parse(SourceRequestTicketInputSchema, input);
-      return sql.begin(async (tx) => {
+      return begin(async (tx) => {
         // The sign-in's epoch holds until the ticket is stored: a sign-out everywhere waits or comes first.
         await lockAccounts(tx, { [signIn.userId]: "share" });
         await requireRecentWebSession(tx, signIn, LASTING_ACCESS_SIGN_IN_SECONDS, rejectSignIn);
@@ -700,7 +724,7 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const { ticket } = parse(SourceTicketRefSchema, input);
-      await sql`DELETE FROM auth.source_change_tickets WHERE id = ${ticket}::uuid AND source = ${source}`;
+      await begin((tx) => tx`DELETE FROM auth.source_change_tickets WHERE id = ${ticket}::uuid AND source = ${source}`);
       return { dropped: true as const };
     }),
 
@@ -709,7 +733,7 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const { externalId } = parse(SourceAccountRefSchema, input);
-      await sql.begin(async (tx) => {
+      await begin(async (tx) => {
         await ownSource(tx, source);
         const account = await accountOf(tx, source, externalId);
         await session.revokeAllForUserInTransaction(tx, account.id);
@@ -723,7 +747,7 @@ export const accountSource = {
       const source = sourceId();
       const request: SourceRemoveInput = parse(SourceRemoveInputSchema, input);
       const before = await listUsableAdmins(sql);
-      await sql.begin(async (tx) => {
+      await begin(async (tx) => {
         await ownSource(tx, source);
         const account = await accountOf(tx, source, request.externalId);
         await session.revokeAllForUserInTransaction(tx, account.id);

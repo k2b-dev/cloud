@@ -10,7 +10,7 @@ import { lockAdmins } from "../accounts/admin-guard";
 import { setAccountAdmin } from "../accounts/admins";
 import { updateProfile } from "../ipa/users";
 import * as settings from "../settings";
-import { accountSource } from ".";
+import { accountSource, SOURCE_LOCK_WAIT_MS } from ".";
 
 suiteFor("database", "valkey")("account source writes", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -351,6 +351,33 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await account("e-ada")).toMatchObject({ display_name: "From source" });
     expect(await memberships()).toEqual([]);
   });
+
+  test("a call waits for another write's lock only as long as a request lives, then answers that Core is busy", async () => {
+    const held = latch();
+    const release = latch();
+    // another writer of the source, such as Core's own directory sync, keeps the source row locked
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM auth.sources WHERE id = 'freeipa' FOR UPDATE`;
+      held.open();
+      await release.done;
+    });
+    await held.done;
+    const started = performance.now();
+    try {
+      expect(await accountSource.status()).toEqual({
+        ok: false,
+        error: { code: "account_source_unavailable", message: "Core is busy with another write of this source; try again.", status: 503 },
+      });
+      const waited = performance.now() - started;
+      expect(waited).toBeGreaterThanOrEqual(SOURCE_LOCK_WAIT_MS - 50);
+      expect(waited).toBeLessThan(SOURCE_LOCK_WAIT_MS + 5_000);
+    } finally {
+      release.open();
+      await holder;
+    }
+    // once the other write ends, the call goes through
+    expect(await accountSource.status()).toMatchObject({ ok: true, data: { owned: true } });
+  }, 30_000);
 
   test("handle writes, reservations and known names serialize: no side misses the other's uncommitted name", async () => {
     const inserted = latch();
