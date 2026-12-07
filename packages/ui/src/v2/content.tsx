@@ -2178,10 +2178,44 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         : "detail" in item
           ? (detailHeights().desktop ?? 3 * rowHeight())
           : rowHeight();
+  // Drawn heights of rows and group heads, by item (an item stays the same object while its key stays): a row whose
+  // cells wrap (a narrow table) stands taller than its estimate, and the window places it by what it drew, so rows that
+  // leave the window above the view move nothing in it (#5962). A new width measures again.
+  let drawn = new WeakMap<TableItem<T>, number>();
+  let drawnWidth: number | undefined;
+  const [drawnVersion, setDrawnVersion] = createSignal(0);
+  const measureDrawn = () => {
+    const root = desktopRoot();
+    if (!root || !virtualized()) return;
+    const width = root.getBoundingClientRect().width;
+    let changed = false;
+    if (width !== drawnWidth) {
+      changed = drawnWidth !== undefined;
+      drawn = new WeakMap();
+      drawnWidth = width;
+    }
+    const all = items();
+    for (const row of root.querySelectorAll<HTMLElement>(":scope > tr[data-virtual-index]:not([data-loading])")) {
+      const item = all[Number(row.dataset.virtualIndex)];
+      if (!item || !("row" in item || "group" in item)) continue;
+      const height = row.getBoundingClientRect().height;
+      // a row out of the page's layout (hidden) says nothing about its height
+      if (!height || Math.abs((drawn.get(item) ?? 0) - height) < 0.5) continue;
+      drawn.set(item, height);
+      changed = true;
+    }
+    if (changed) setDrawnVersion((value) => value + 1);
+  };
+  /** Where the window places an item: by its drawn height, else by its estimate. */
+  const placedHeight = (item: TableItem<T>) => {
+    drawnVersion();
+    return drawn.get(item) ?? itemHeight(item);
+  };
   const windowed = useVirtualRows({
     count: () => items().length,
     key: (index) => items()[index],
-    height: (index) => itemHeight(items()[index]!),
+    height: (index) => placedHeight(items()[index]!),
+    measure: measureDrawn,
     endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(rowHeight(), paging.failed()) : 0),
     root: desktopRoot,
     enabled: virtualized,
@@ -2211,11 +2245,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const out: { more: MoreRow; start: number; height: number }[] = [];
     for (const item of items()) {
       if ("more" in item) out.push({ more: item.more, start, height: itemHeight(item) });
-      start += itemHeight(item);
+      start += placedHeight(item);
     }
     return out;
   });
   const visibleItems = createMemo(() => windowed.indices().map((index) => items()[index]!));
+  // rows that came into the window are measured once they stand
+  createEffect(() => {
+    windowed.indices();
+    untrack(measureDrawn);
+  });
   const phoneItems = createMemo(() =>
     items().filter(
       (item) =>
