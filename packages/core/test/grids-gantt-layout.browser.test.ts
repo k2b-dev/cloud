@@ -10,6 +10,12 @@ import { codeKitTokens } from "../scripts/code-kit-assets";
 
 const FIXTURE_NOW = "2026-12-09T12:00:00Z";
 const origin = "https://gantt-layout.test";
+const monthRanges: Record<string, { start: string; end: string }> = {
+  "short-last-month": { start: "2026-07-01", end: "2027-01-02" },
+  "short-first-month": { start: "2026-07-30", end: "2027-02-28" },
+  "skipped-january": { start: "2026-08-01", end: "2027-04-30" },
+  "sixty-years": { start: "2026-01-01", end: "2085-12-31" },
+};
 const pages = new Map<string, string>();
 let browser: Browser;
 let css: string;
@@ -55,94 +61,126 @@ beforeAll(async () => {
         expect(query.limit).toBe(50);
         expect(query.offset).toBe(0);
         if (mode === "failure") throw new Error("Private fixture detail");
+        const monthRange = monthRanges[mode];
         const rows =
           mode === "empty"
             ? []
             : query.table === "projekte"
               ? [{ id: 1, name: "Büroumzug mit gemeinsamer Planung und sehr langem Projektnamen" }]
               : query.table === "aufgaben"
-                ? mode === "weeks" || mode === "months"
+                ? monthRange
                   ? [
                       {
                         id: 1,
                         name: "Planung abstimmen",
                         status: locale === "de" ? "Erledigt" : "Done",
-                        start: mode === "weeks" ? "2026-12-01" : "2026-07-01",
-                        faellig: mode === "weeks" ? "2026-12-05" : "2026-07-31",
+                        start: monthRange.start,
+                        faellig: monthRange.start,
                       },
                       {
                         id: 2,
                         name: "Umsetzung",
                         status: locale === "de" ? "In Arbeit" : "In progress",
-                        start: mode === "weeks" ? "2026-12-06" : "2026-08-01",
-                        faellig: mode === "weeks" ? "2026-12-15" : "2027-02-28",
+                        start: monthRange.start,
+                        faellig: monthRange.end,
                       },
                       {
                         id: 3,
                         name: "Abnahme",
                         status: locale === "de" ? "Geplant" : "Planned",
-                        start: mode === "weeks" ? "2026-12-16" : "2027-03-01",
-                        faellig: mode === "weeks" ? "2026-12-21" : "2027-03-31",
+                        start: monthRange.end,
+                        faellig: monthRange.end,
                       },
                     ]
-                  : mode === "long"
+                  : mode === "weeks" || mode === "months"
                     ? [
                         {
                           id: 1,
-                          name: "Five years",
-                          status: locale === "de" ? "In Arbeit" : "In progress",
-                          start: "2026-01-01",
-                          faellig: "2030-12-31",
+                          name: "Planung abstimmen",
+                          status: locale === "de" ? "Erledigt" : "Done",
+                          start: mode === "weeks" ? "2026-12-01" : "2026-07-01",
+                          faellig: mode === "weeks" ? "2026-12-05" : "2026-07-31",
                         },
                         {
                           id: 2,
-                          name: "One day at the right edge",
+                          name: "Umsetzung",
+                          status: locale === "de" ? "In Arbeit" : "In progress",
+                          start: mode === "weeks" ? "2026-12-06" : "2026-08-01",
+                          faellig: mode === "weeks" ? "2026-12-15" : "2027-02-28",
+                        },
+                        {
+                          id: 3,
+                          name: "Abnahme",
                           status: locale === "de" ? "Geplant" : "Planned",
-                          start: "2030-12-31",
-                          faellig: "2030-12-31",
+                          start: mode === "weeks" ? "2026-12-16" : "2027-03-01",
+                          faellig: mode === "weeks" ? "2026-12-21" : "2027-03-31",
                         },
                       ]
-                    : mode === "invalid"
-                      ? [{ id: 1, name: "Reversed task", status: "Geplant", start: "2026-12-15", faellig: "2026-12-11" }]
-                      : [
+                    : mode === "long"
+                      ? [
                           {
                             id: 1,
-                            name: "Ausstattung und Transport für den gemeinsamen Büroumzug vorbereiten",
+                            name: "Five years",
                             status: locale === "de" ? "In Arbeit" : "In progress",
-                            start: "2026-12-07",
-                            faellig: "2026-12-08",
-                            zustaendig: "account:example",
+                            start: "2026-01-01",
+                            faellig: "2030-12-31",
                           },
                           {
                             id: 2,
-                            name: "SchreibtischLieferungMitAußergewöhnlichLangemNamenOhneLeerzeichen",
-                            status: locale === "de" ? "Erledigt" : "Done",
-                            start: "2026-12-10",
-                            faellig: "2026-12-14",
-                          },
-                          {
-                            id: 3,
-                            name: "Noch ohne Termine",
-                            status: "Geplant",
-                            start: null,
-                            faellig: null,
-                            zustaendig: "account:deleted",
-                          },
-                          {
-                            id: 4,
-                            name: "Abschluss",
+                            name: "One day at the right edge",
                             status: locale === "de" ? "Geplant" : "Planned",
-                            start: "2026-12-14",
-                            faellig: "2026-12-14",
+                            start: "2030-12-31",
+                            faellig: "2030-12-31",
                           },
                         ]
+                      : mode === "invalid"
+                        ? [{ id: 1, name: "Reversed task", status: "Geplant", start: "2026-12-15", faellig: "2026-12-11" }]
+                        : [
+                            {
+                              id: 1,
+                              name: "Ausstattung und Transport für den gemeinsamen Büroumzug vorbereiten",
+                              status: locale === "de" ? "In Arbeit" : "In progress",
+                              start: "2026-12-07",
+                              faellig: "2026-12-08",
+                              zustaendig: "account:example",
+                            },
+                            {
+                              id: 2,
+                              name: "SchreibtischLieferungMitAußergewöhnlichLangemNamenOhneLeerzeichen",
+                              status: locale === "de" ? "Erledigt" : "Done",
+                              start: "2026-12-10",
+                              faellig: "2026-12-14",
+                            },
+                            {
+                              id: 3,
+                              name: "Noch ohne Termine",
+                              status: "Geplant",
+                              start: null,
+                              faellig: null,
+                              zustaendig: "account:deleted",
+                            },
+                            {
+                              id: 4,
+                              name: "Abschluss",
+                              status: locale === "de" ? "Geplant" : "Planned",
+                              start: "2026-12-14",
+                              faellig: "2026-12-14",
+                            },
+                          ]
                 : [{ id: 1, vorgaenger: 1, nachfolger: 2 }];
         if (query.table === "aufgaben") expect(query.filters).toEqual([{ field: "projekt", in: [1] }]);
         if (query.table === "abhaengigkeiten")
           expect(query.filters).toEqual([
             {
               field: "nachfolger",
-              in: mode === "long" ? [1, 2] : mode === "invalid" ? [1] : mode === "weeks" || mode === "months" ? [1, 2, 3] : [1, 2, 3, 4],
+              in:
+                mode === "long"
+                  ? [1, 2]
+                  : mode === "invalid"
+                    ? [1]
+                    : mode === "weeks" || mode === "months" || monthRanges[mode]
+                      ? [1, 2, 3]
+                      : [1, 2, 3, 4],
             },
           ]);
         return {
@@ -180,7 +218,7 @@ beforeAll(async () => {
     expect(calls).toBe(0);
     expect(await runtime.__codeSdk.run("route:GET:/", request(["layout"], "?offset=-1"))).toMatchObject({ kind: "json", status: 400 });
     expect(calls).toBe(0);
-    for (mode of ["ready", "empty", "failure", "long", "invalid", "weeks", "months"]) {
+    for (mode of ["ready", "empty", "failure", "long", "invalid", "weeks", "months", ...Object.keys(monthRanges)]) {
       const result = z
         .object({ kind: z.literal("html"), body: z.string(), status: z.number() })
         .parse(await runtime.__codeSdk.run("route:GET:/", request()));
@@ -201,7 +239,7 @@ beforeAll(async () => {
         expect(result.body).toContain("dependencies=50");
       }
       pages.set(`${locale}:${mode}`, result.body);
-      if (process.env.CODE_TEMPLATE_ARTIFACTS && (mode === "weeks" || mode === "months")) {
+      if (process.env.CODE_TEMPLATE_ARTIFACTS && (mode === "weeks" || mode === "months" || monthRanges[mode])) {
         await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, `${locale}-${mode}.html`), result.body);
       }
     }
@@ -218,7 +256,7 @@ afterAll(async () => browser?.close());
 for (const locale of ["de", "en"])
   for (const width of [390, 1440])
     for (const theme of ["light", "dark"] as const)
-      for (const mode of ["ready", "empty", "failure", "long", "invalid", "weeks", "months"])
+      for (const mode of ["ready", "empty", "failure", "long", "invalid", "weeks", "months", ...Object.keys(monthRanges)])
         test(`Gantt ${mode} keeps its content and bars in the frame (${locale}, ${width}, ${theme})`, async () => {
           const context = await browser.newContext({
             viewport: { width, height: 900 },
@@ -269,7 +307,7 @@ for (const locale of ["de", "en"])
               ),
             ).toEqual([]);
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-            if (["ready", "long", "weeks", "months"].includes(mode)) {
+            if (["ready", "long", "weeks", "months"].includes(mode) || monthRanges[mode]) {
               expect(
                 await page.locator(".gantt-bar").evaluateAll((elements) =>
                   elements.every((element) => {
@@ -296,7 +334,8 @@ for (const locale of ["de", "en"])
                 (locale === "de" ? "nach: " : "after: ") + "Ausstattung $& vorbereiten",
               );
               const grid = page.locator(".gantt-axis > .gantt-grid:visible");
-              const expected = mode === "long" || mode === "months" ? "month" : mode === "weeks" && width === 390 ? "week" : "day";
+              const expected =
+                mode === "long" || mode === "months" || monthRanges[mode] ? "month" : mode === "weeks" && width === 390 ? "week" : "day";
               expect(await grid.count()).toBe(1);
               expect(await grid.getAttribute("data-scale")).toBe(expected);
               expect(await grid.evaluate((el) => getComputedStyle(el).backgroundImage)).not.toBe("none");
@@ -323,10 +362,50 @@ for (const locale of ["de", "en"])
                       const percent = Number(element.style.left.match(/([\d.]+)%/)?.[1]);
                       const inset = label.left - track.left - (track.width * percent) / 100;
                       const expectedInset = parseFloat(getComputedStyle(document.documentElement).fontSize) / 4;
-                      return Math.abs(inset - expectedInset) < 0.1 && label.right <= track.right + 1;
+                      return (
+                        Math.abs(inset - expectedInset) < 0.1 &&
+                        label.right <= track.right + 1 &&
+                        label.width <= (element.textContent?.length ?? 0) * 8
+                      );
                     }),
                   ),
                 ).toBe(true);
+              }
+              if (expected === "month") {
+                // Four gradient stops per calendar boundary: two line-coloured and two transparent.
+                const range =
+                  monthRanges[mode] ??
+                  (mode === "months" ? { start: "2026-07-01", end: "2027-03-31" } : { start: "2026-01-01", end: "2030-12-31" });
+                const start = range.start.split("-").map(Number),
+                  end = range.end.split("-").map(Number);
+                const monthCount = (end[0]! - start[0]!) * 12 + end[1]! - start[1]! + 1;
+                const boundaries = Math.ceil(monthCount / Math.max(1, Math.ceil(monthCount / 60)));
+                const monthGrid = await page
+                  .locator("section.section")
+                  .first()
+                  .evaluate((element) => (element instanceof HTMLElement ? element.style.getPropertyValue("--gantt-month-grid") : ""));
+                expect(monthGrid.match(/var\(--k2-line\)/g)).toHaveLength(2 * boundaries);
+                expect(monthGrid.match(/(?:var\(--k2-line\)|transparent) (?:calc\()?\d/g)).toHaveLength(4 * boundaries);
+              }
+              if (mode === "short-last-month") {
+                expect(await page.locator('.gantt-ticks[data-scale="month"] > .gantt-tick:visible').allTextContents()).not.toContain(
+                  locale === "de" ? "Jan. 2027" : "Jan 2027",
+                );
+              }
+              if (mode === "short-first-month" && width === 1440) {
+                const labels = await page.locator('.gantt-ticks[data-scale="month"] > .gantt-tick:visible').allTextContents();
+                expect(labels[0]).toBe(locale === "de" ? "Aug. 2026" : "Aug 2026");
+                expect(labels).not.toContain(locale === "de" ? "Juli 2026" : "Jul 2026");
+              }
+              if (mode === "skipped-january") {
+                expect(await page.locator('.gantt-ticks[data-scale="month"] > .gantt-tick:visible').allTextContents()).toContain(
+                  locale === "de" ? "Feb. 2027" : "Feb 2027",
+                );
+              }
+              if (mode === "sixty-years") {
+                const labels = await page.locator('.gantt-ticks[data-scale="month"] > .gantt-tick:visible').allTextContents();
+                expect(labels.length).toBeGreaterThan(1);
+                expect(labels.every((label) => /20\d{2}/.test(label))).toBe(true);
               }
               if (mode === "months") {
                 expect(await page.locator('.gantt-ticks[data-scale="month"] > .gantt-tick:visible').allTextContents()).toEqual(

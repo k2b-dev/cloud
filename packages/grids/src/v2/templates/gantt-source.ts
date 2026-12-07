@@ -128,10 +128,6 @@ app.get("/", { title: ${JSON.stringify(resolved.t.title)} }, async c => {
   const tickFormat = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", timeZone: "UTC" });
   const weekFormat = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
   const monthFormat = new Intl.DateTimeFormat(locale, { month: "short", year: "numeric", timeZone: "UTC" });
-  function monthLabel(value: number, first: boolean) {
-    const date = new Date(value);
-    return first || date.getUTCMonth() === 0 ? monthFormat.format(date) : monthFormat.formatToParts(date).find(part => part.type === "month")?.value ?? "";
-  }
   // Container queries measure each actual track: 24px per day or 48px per week
   // leaves the grid readable. The coarser mode needs no page scripts or extra approval.
   const dayWidth = days * 24, weekWidth = days / 7 * 48;
@@ -157,6 +153,44 @@ app.get("/", { title: ${JSON.stringify(resolved.t.title)} }, async c => {
     return Math.max(first,date.getTime());
   });
   const monthTicks = ticks(months.length,8,3);
+  const monthLabels = new Map<string,{ id: number; at: number; text: string }>();
+  let monthLabelCss = "";
+  const monthSelector = ".gantt-ticks[data-scale=month] .gantt-tick";
+  // Onest meta is 12px: reserve 8px per character plus inset/gap. The browser
+  // guard checks that this budget contains the rendered labels in both locales.
+  const labelBudget = (text: string) => Array.from(text).length * 8 + 8;
+  for (const mode of ["wide","phone"] as const) {
+    const candidates = monthTicks.filter(tick => tick[mode]);
+    const slots = candidates.map((tick,index) => {
+      const date = new Date(months[tick.index]);
+      const next = candidates[index+1];
+      const full = monthFormat.format(date);
+      const short = monthFormat.formatToParts(date).find(part => part.type === "month")?.value ?? "";
+      return { index: tick.index, year: date.getUTCFullYear(), full, short,
+        space: ((next ? months[next.index] : first+span)-months[tick.index])/span };
+    });
+    // Each threshold changes whether a complete label fits before the next
+    // candidate or the end. Hidden first/last partial months keep their grid line.
+    const thresholds = [...new Set([0,...slots.flatMap(slot => [labelBudget(slot.full)/slot.space,labelBudget(slot.short)/slot.space])])].sort((a,b) => a-b);
+    for (const width of thresholds) {
+      let previousYear: number | undefined;
+      const selectors: string[] = [];
+      for (const slot of slots) {
+        const text = previousYear === slot.year ? slot.short : slot.full;
+        if (width*slot.space + 0.000001 < labelBudget(text)) continue;
+        previousYear = slot.year;
+        const key = slot.index + ":" + text;
+        let label = monthLabels.get(key);
+        if (!label) {
+          label = { id: monthLabels.size, at: (months[slot.index]-first)*100/span, text };
+          monthLabels.set(key,label);
+        }
+        selectors.push(".gantt-ticks[data-scale=month] .gantt-month-" + label.id);
+      }
+      monthLabelCss += "@container gantt (" + (mode === "wide" ? "min" : "max") + "-width:42rem) and (min-width:" + width + "px){" + monthSelector + "{display:none}" + (selectors.length ? selectors.join(",") + "{display:block}" : "") + "}";
+    }
+  }
+
   function labelAt(at: number, first: boolean, edge = 3) {
     return first ? at + "%" : "clamp(" + edge + "rem," + at + "%,calc(100% - " + edge + "rem))";
   }
@@ -181,6 +215,7 @@ app.get("/", { title: ${JSON.stringify(resolved.t.title)} }, async c => {
 .gantt-axis{height:2.75rem;margin:1rem 0 0 19.5rem;border-bottom:var(--k2-hairline)}.gantt-tick{position:absolute;top:.75rem;transform:translateX(-50%);font:var(--k2-t-meta);white-space:nowrap;color:var(--k2-muted)}.gantt-tick[data-wide=false]{display:none}
 .gantt-tick:first-child,.gantt-ticks[data-scale=week]>.gantt-tick,.gantt-ticks[data-scale=month]>.gantt-tick{transform:none}
 @container gantt (max-width:42rem){.gantt-tick{display:none}.gantt-tick[data-phone=true]{display:block}}
+.gantt-ticks[data-scale=month] .gantt-tick{display:none}\${monthLabelCss}
 .gantt-calendar[data-today=true]::after{content:"";position:absolute;top:0;bottom:0;left:var(--gantt-today);width:1px;background:var(--k2-blue-ink);pointer-events:none}
 .gantt-today{color:var(--k2-blue-ink)}.gantt-today::before{content:"";display:inline-block;height:.8em;border-left:2px solid var(--k2-blue-ink);margin-right:.5rem}
 .gantt-dependencies{padding-left:1.25rem}.gantt-dependencies li{margin:.5rem 0;overflow-wrap:anywhere}
@@ -188,7 +223,7 @@ app.get("/", { title: ${JSON.stringify(resolved.t.title)} }, async c => {
 </style><title>\${t.title}</title><main class="page"><h1>\${t.title}</h1><p>\${t.intro}</p>
   \${projects.rows.length ? html\`<form class="gantt-picker row" method="get" action="/"><input type="hidden" name="projects" value="\${projectOffset}"><label class="field"><span>\${t.project}</span><select name="project">\${projects.rows.map(row => html\`<option value="\${String(row.id)}" \${row.id === project?.id ? "selected" : ""}>\${String(row.name)}</option>\`)}</select></label><button class="btn">\${t.show}</button></form>\` : html\`<p class="notice">\${t.noProjects}</p>\`}
   <nav class="row" aria-label="\${t.projects}">\${projectOffset > 0 ? html\`<a class="btn" href="/?projects=\${Math.max(0,projectOffset-50)}">\${t.previous}</a>\` : ""}\${projectOffset+50 < projects.matching && projectOffset+50 <= 100000 ? html\`<a class="btn" href="/?projects=\${projectOffset+50}">\${t.next}</a>\` : ""}</nav>
-  \${project ? html\`<section class="section" style="--gantt-month-grid:\${monthGrid};--gantt-monday:\${monday*100/days}%;--gantt-day:\${100/days}%;--gantt-week-start:\${(weekend-5)*100/days}%;--gantt-weekend:\${weekend*100/days}%;--gantt-week-end:\${(weekend+2)*100/days}%;--gantt-today:\${today === null ? 0 : (today-first)*100/span}%"><h2>\${String(project.name)}</h2>\${dated.length ? html\`<p class="muted">\${format.formatRange(new Date(first),new Date(last))}. \${t.range}</p>\${showToday ? html\`<p class="gantt-today">\${t.today}</p>\` : ""}<div class="gantt-axis gantt-calendar" data-today="\${showToday}" aria-hidden="true"><div class="gantt-grid" data-scale="day"></div><div class="gantt-grid" data-scale="week"></div><div class="gantt-grid" data-scale="month"></div><div class="gantt-ticks" data-scale="day">\${dayTicks.map(tick => html\`<span class="gantt-tick" data-wide="\${String(tick.wide)}" data-phone="\${String(tick.phone)}" style="left:\${labelAt((tick.index+.5)*100/days,tick.index === 0,2)}">\${tickFormat.format(new Date(first+tick.index*86400000))}</span>\`)}</div><div class="gantt-ticks" data-scale="week">\${weekTicks.map(tick => html\`<span class="gantt-tick" data-wide="\${String(tick.wide)}" data-phone="\${String(tick.phone)}" style="left:calc(\${(monday+tick.index*7)*100/days}% + .25rem)">\${weekFormat.format(new Date(first+(monday+tick.index*7)*86400000))}</span>\`)}</div><div class="gantt-ticks" data-scale="month">\${monthTicks.map(tick => html\`<span class="gantt-tick" data-wide="\${String(tick.wide)}" data-phone="\${String(tick.phone)}" style="left:calc(\${(months[tick.index]-first)*100/span}% + .25rem)">\${monthLabel(months[tick.index],tick.index === 0)}</span>\`)}</div></div>\` : ""}
+  \${project ? html\`<section class="section" style="--gantt-month-grid:\${monthGrid};--gantt-monday:\${monday*100/days}%;--gantt-day:\${100/days}%;--gantt-week-start:\${(weekend-5)*100/days}%;--gantt-weekend:\${weekend*100/days}%;--gantt-week-end:\${(weekend+2)*100/days}%;--gantt-today:\${today === null ? 0 : (today-first)*100/span}%"><h2>\${String(project.name)}</h2>\${dated.length ? html\`<p class="muted">\${format.formatRange(new Date(first),new Date(last))}. \${t.range}</p>\${showToday ? html\`<p class="gantt-today">\${t.today}</p>\` : ""}<div class="gantt-axis gantt-calendar" data-today="\${showToday}" aria-hidden="true"><div class="gantt-grid" data-scale="day"></div><div class="gantt-grid" data-scale="week"></div><div class="gantt-grid" data-scale="month"></div><div class="gantt-ticks" data-scale="day">\${dayTicks.map(tick => html\`<span class="gantt-tick" data-wide="\${String(tick.wide)}" data-phone="\${String(tick.phone)}" style="left:\${labelAt((tick.index+.5)*100/days,tick.index === 0,2)}">\${tickFormat.format(new Date(first+tick.index*86400000))}</span>\`)}</div><div class="gantt-ticks" data-scale="week">\${weekTicks.map(tick => html\`<span class="gantt-tick" data-wide="\${String(tick.wide)}" data-phone="\${String(tick.phone)}" style="left:calc(\${(monday+tick.index*7)*100/days}% + .25rem)">\${weekFormat.format(new Date(first+(monday+tick.index*7)*86400000))}</span>\`)}</div><div class="gantt-ticks" data-scale="month">\${[...monthLabels.values()].sort((a,b) => a.at-b.at).map(label => html\`<span class="gantt-tick gantt-month-\${label.id}" style="left:calc(\${label.at}% + .25rem)">\${label.text}</span>\`)}</div></div>\` : ""}
   \${tasks.rows.length ? html\`<ol class="gantt-list" aria-label="\${t.tasks}">\${tasks.rows.map(row => {
     const start = day(row.start), end = day(row.faellig);
     const personId = typeof row.zustaendig === "string" ? row.zustaendig : "";
