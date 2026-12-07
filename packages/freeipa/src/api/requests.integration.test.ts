@@ -43,6 +43,7 @@ suiteFor(
       ["GET", "/requests"],
       ["POST", `/requests/${crypto.randomUUID()}/approve`],
       ["POST", `/requests/${crypto.randomUUID()}/deny`],
+      ["PUT", "/admin/settings/freeipa.account_requests"],
     ] as const)
       expect((await call(method, path, method === "GET" ? undefined : {})).status, `${method} ${path}`).toBe(401);
   });

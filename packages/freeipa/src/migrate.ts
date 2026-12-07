@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { createIndexes } from "@k2b/cloud/services/migration-ddl";
 
 export const migrate = async (): Promise<void> => {
   await sql`CREATE SCHEMA IF NOT EXISTS freeipa`.simple();
@@ -81,16 +82,18 @@ export const migrate = async (): Promise<void> => {
     )
   `.simple();
   // One open request per email and per account; a later one waits until it is settled.
-  await sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_freeipa_account_requests_open_email ON freeipa.account_requests (email)
-    WHERE status IN ('unconfirmed', 'pending', 'approving', 'open')
-  `.simple();
-  await sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_freeipa_account_requests_open_account ON freeipa.account_requests (account)
-    WHERE account IS NOT NULL AND status IN ('unconfirmed', 'pending', 'approving', 'open')
-  `.simple();
-  await sql`
-    CREATE INDEX IF NOT EXISTS idx_freeipa_account_requests_status ON freeipa.account_requests (status, created_at, id)
-  `.simple();
+  await createIndexes(sql, "freeipa.account_requests", [
+    {
+      name: "uq_freeipa_account_requests_open_email",
+      definition: "(email) WHERE status IN ('unconfirmed', 'pending', 'approving', 'open')",
+      unique: true,
+    },
+    {
+      name: "uq_freeipa_account_requests_open_account",
+      definition: "(account) WHERE account IS NOT NULL AND status IN ('unconfirmed', 'pending', 'approving', 'open')",
+      unique: true,
+    },
+    { name: "idx_freeipa_account_requests_status", definition: "(status, created_at, id)" },
+  ]);
   console.log("  ✓ freeipa.account_requests table");
 };
