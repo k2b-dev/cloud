@@ -49,16 +49,16 @@ beforeAll(async () => {
                       id: 1,
                       name: "Büroeinrichtung <script> & PlanungMitSehrLangemNamenOhneLeerzeichen",
                       firma: 1,
-                      phase: locale === "de" ? "Angebot" : "Proposal",
+                      phase: mode === "renamed" ? "Verhandlung" : locale === "de" ? "Angebot" : "Proposal",
                       wert: mode === "large" ? 9007199254740991 : mode === "negative" ? -1 : 10001,
                       gewichteter_wert: 5001,
                       abschluss: "2027-01-11",
                     },
                     ...(mode === "large" ? [{ id: 2, name: "Second", phase: "Neu", wert: 9007199254740991, gewichteter_wert: 0 }] : []),
                   ],
-            matching: mode === "empty" ? 0 : 51,
+            matching: mode === "empty" ? 0 : mode === "complete" ? 1 : mode === "counts" ? 1500 : 51,
             total: 60,
-            titles: { firma: { "1": "BeispielfirmaMitSehrLangemNamenOhneLeerzeichen" } },
+            titles: { firma: mode === "renamed" ? {} : { "1": "BeispielfirmaMitSehrLangemNamenOhneLeerzeichen" } },
             people: {},
           },
         };
@@ -100,7 +100,8 @@ beforeAll(async () => {
       },
     });
     expect(filtered.status).toBe(200);
-    for (mode of ["ready", "empty", "failure", "large", "negative"]) {
+    if (filtered.kind === "html") pages.set(`${locale}-filtered`, filtered.body);
+    for (mode of ["ready", "empty", "failure", "large", "negative", "renamed", "counts", "complete"]) {
       const result = await run();
       expect(result.status).toBe(mode === "failure" ? 500 : 200);
       if (result.kind !== "html") throw new Error("Expected CRM HTML");
@@ -113,9 +114,19 @@ beforeAll(async () => {
       if (mode === "negative") expect(result.body).toContain(locale === "de" ? "-0,01" : "-€0.01");
       if (mode === "ready") {
         expect(result.body).toContain(locale === "de" ? "100,01" : "100.01");
-        expect(result.body).toContain(locale === "de" ? "1 von 51 passenden Deals" : "1 of 51 matching deals");
+        expect(result.body).toContain(locale === "de" ? "1 von 51 Deals" : "1 of 51 deals");
         expect(result.body).toContain("offset=50");
         expect(result.body).toContain("&lt;script&gt;");
+      }
+      if (mode === "renamed") {
+        expect(result.body).toContain("Verhandlung");
+        expect(result.body).toContain("—");
+        expect(result.body).not.toContain(">Firma<");
+      }
+      if (mode === "counts") expect(result.body).toContain(locale === "de" ? "1 von 1.500 Deals" : "1 of 1,500 deals");
+      if (mode === "complete") {
+        expect(result.body).toContain("1 Deal</p>");
+        expect(result.body).not.toContain(locale === "de" ? "1 von" : "1 of");
       }
       pages.set(`${locale}-${mode}`, result.body);
     }
@@ -132,7 +143,7 @@ afterAll(async () => browser?.close());
 for (const locale of ["de", "en"])
   for (const width of [390, 1440])
     for (const theme of ["light", "dark"] as const)
-      for (const state of ["ready", "empty", "failure"])
+      for (const state of ["ready", "filtered", "renamed", "empty", "failure"])
         test(`pipeline ${state} fits (${locale}, ${width}, ${theme})`, async () => {
           const context = await browser.newContext({ viewport: { width, height: 900 }, locale: locale === "de" ? "de-DE" : "en-US" });
           try {
@@ -161,7 +172,7 @@ for (const locale of ["de", "en"])
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
             expect(
               await page
-                .locator("main, section, form, label, select, button, .pipeline-metric, .pipeline-phase, .pipeline-deal")
+                .locator("main, section, form, label, select, button, table, th, td, .pipeline-metric, .pipeline-phase, .pipeline-deal")
                 .evaluateAll((elements) =>
                   elements.flatMap((element) => {
                     if (!element.getClientRects().length) return [];
@@ -173,6 +184,41 @@ for (const locale of ["de", "en"])
                 ),
             ).toEqual([]);
             expect(await page.getByRole("alert").count()).toBe(state === "failure" ? 1 : 0);
+            if (state === "ready" || state === "filtered" || state === "renamed") {
+              expect(await page.locator(".notice").count()).toBe(0);
+              expect(await page.locator(".pipeline-metric").count()).toBe(2);
+              expect(
+                await page
+                  .locator(".pipeline-metric")
+                  .evaluateAll((elements) =>
+                    elements.every((el) => getComputedStyle(el).borderTopWidth === "0px" && getComputedStyle(el).borderLeftWidth === "0px"),
+                  ),
+              ).toBe(true);
+              expect(await page.locator(".pipeline-phase-table tbody tr").count()).toBe(state === "renamed" ? 6 : 5);
+              if (state === "renamed") {
+                const phase = page.locator(".pipeline-phase-table tbody tr").filter({ hasText: "Verhandlung" });
+                expect(await phase.count()).toBe(1);
+                expect(await phase.locator("td").nth(2).textContent()).toContain(locale === "de" ? "100,01" : "100.01");
+              }
+              expect(
+                await page
+                  .locator(".pipeline-phase-bar")
+                  .evaluateAll((elements) =>
+                    elements.every(
+                      (el) =>
+                        el.getBoundingClientRect().height <= 3 &&
+                        el.getBoundingClientRect().width <= el.parentElement!.getBoundingClientRect().width + 1,
+                    ),
+                  ),
+              ).toBe(true);
+              expect(await page.locator(".pipeline-count").count()).toBe(1);
+              expect(
+                await page
+                  .locator(".pipeline-deals td.number")
+                  .first()
+                  .evaluate((el) => getComputedStyle(el).textAlign),
+              ).toBe(width === 390 ? "left" : "right");
+            }
           } finally {
             await context.close();
           }

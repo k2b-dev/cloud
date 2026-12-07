@@ -11,16 +11,13 @@ const messages = i18n.define({
       phase: "Phase",
       show: "Show deals",
       deal: "Deal",
-      company: "Company",
       value: "Value",
       weighted: "Weighted value",
+      weightedShort: "Wtd. value",
       closing: "Closing date",
       undated: "No date recorded",
-      page: "This page",
-      count: "Deals on this page",
-      totals:
-        "Values and phase summaries cover only the deals on this page, including won and lost deals. Weighted value uses each deal’s recorded probability; it is not a forecast.",
-      results: "Showing {shown} of {matching} matching deals ({total} in the base).",
+      page: "Values on this page",
+      results: "{shown} of {matching} deals",
       phases: "Phases on this page",
       deals: "Deals",
       previous: "Previous",
@@ -33,7 +30,7 @@ const messages = i18n.define({
       failed: "The report could not be loaded. Try again.",
       back: "Open report",
       readme:
-        "Shows deals by phase, with values and weighted values on the current page, for the configured group of base readers.\n\nConfigure the page’s group, grant the Code account Read access to the base, approve and activate explicitly. The group list starts empty. Visitors also need Read access to the base: the report shows the shared pipeline, not just their own deals.\n\nThe page reads at most 50 deals per request, sorted by closing date, with a phase filter and paging. Counts beside the list cover all matching deals; monetary totals and phase summaries cover only the current page, including won and lost deals. Weighted values use the probabilities stored in Grids, not a forecast. The page changes no records and sends nothing. Edit deals and activities in Grids. Archive imports neither activate Code nor grant access.",
+        "Shows deals by phase, with values and weighted values on the current page, for the configured group of base readers.\n\nConfigure the page’s group, grant the Code account Read access to the base, approve and activate explicitly. The group list starts empty. Visitors also need Read access to the base: the report shows the shared pipeline, not just their own deals.\n\nThe page reads at most 50 deals per request, sorted by closing date, with a phase filter and paging. Counts beside the list cover all matching deals; monetary totals and phase summaries cover only the current page, including won and lost deals. Weighted values use the probabilities stored in Grids, not a forecast. The page changes no records and sends nothing. Edit deals and activities in Grids. The filter’s phase list is saved at installation: after renaming phases in Grids, update that list in the Code source; the summary also includes other phase names found on the current page. Bar lengths use absolute phase values. Archive imports neither activate Code nor grant access.",
     },
     de: {
       title: "Pipeline-Bericht",
@@ -42,16 +39,13 @@ const messages = i18n.define({
       phase: "Phase",
       show: "Deals anzeigen",
       deal: "Deal",
-      company: "Firma",
       value: "Wert",
       weighted: "Gewichteter Wert",
+      weightedShort: "Gew. Wert",
       closing: "Abschlussdatum",
       undated: "Noch kein Datum eingetragen",
-      page: "Diese Seite",
-      count: "Deals auf dieser Seite",
-      totals:
-        "Werte und Phasensummen umfassen nur die Deals auf dieser Seite, einschließlich gewonnener und verlorener Deals. Der gewichtete Wert nutzt die eingetragene Wahrscheinlichkeit und ist keine Prognose.",
-      results: "{shown} von {matching} passenden Deals ({total} in der Base).",
+      page: "Werte auf dieser Seite",
+      results: "{shown} von {matching} Deals",
       phases: "Phasen auf dieser Seite",
       deals: "Deals",
       previous: "Zurück",
@@ -64,7 +58,7 @@ const messages = i18n.define({
       failed: "Der Bericht konnte nicht geladen werden. Versuche es erneut.",
       back: "Bericht öffnen",
       readme:
-        "Zeigt Deals nach Phase mit Werten und gewichteten Werten der aktuellen Seite für die eingerichtete Gruppe mit Leserecht auf die Base.\n\nRichte die Seitengruppe ein, gib dem Code-Konto Leserecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Die Gruppenliste ist zunächst leer. Besuchende brauchen ebenfalls Leserecht auf die Base: Der Bericht zeigt die gemeinsame Pipeline und nicht nur eigene Deals.\n\nDie Seite liest höchstens 50 Deals je Aufruf, nach Abschlussdatum sortiert, mit Phasenfilter und Blättern. Die Trefferzahl umfasst alle passenden Deals; Geldwerte und Phasensummen umfassen nur die aktuelle Seite, einschließlich gewonnener und verlorener Deals. Gewichtete Werte nutzen die in Grids hinterlegten Wahrscheinlichkeiten und sind keine Prognose. Die Seite verändert keine Datensätze und versendet nichts. Deals und Aktivitäten bearbeitest du in Grids. Ein Archivimport aktiviert keinen Code und vergibt keine Rechte.",
+        "Zeigt Deals nach Phase mit Werten und gewichteten Werten der aktuellen Seite für die eingerichtete Gruppe mit Leserecht auf die Base.\n\nRichte die Seitengruppe ein, gib dem Code-Konto Leserecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Die Gruppenliste ist zunächst leer. Besuchende brauchen ebenfalls Leserecht auf die Base: Der Bericht zeigt die gemeinsame Pipeline und nicht nur eigene Deals.\n\nDie Seite liest höchstens 50 Deals je Aufruf, nach Abschlussdatum sortiert, mit Phasenfilter und Blättern. Die Trefferzahl umfasst alle passenden Deals; Geldwerte und Phasensummen umfassen nur die aktuelle Seite, einschließlich gewonnener und verlorener Deals. Gewichtete Werte nutzen die in Grids hinterlegten Wahrscheinlichkeiten und sind keine Prognose. Die Seite verändert keine Datensätze und versendet nichts. Deals und Aktivitäten bearbeitest du in Grids. Die Phasenliste des Filters wird bei der Installation gespeichert: Passe sie nach dem Umbenennen von Phasen in Grids im Code an; die Übersicht enthält auch weitere Phasennamen der aktuellen Seite. Balkenlängen nutzen die absoluten Phasenwerte. Ein Archivimport aktiviert keinen Code und vergibt keine Rechte.",
     },
   },
 });
@@ -88,6 +82,7 @@ app.use(async (c, next) => {
     return c.html(html\`<title>\${t.failure}</title><main class="page narrow"><h1>\${t.failure}</h1><p class="notice" data-tone="bad" role="alert">\${status === 500 ? t.failed : t.denied}</p><a class="btn" href="/">\${t.back}</a></main>\`, status);
   }
 });
+const count = new Intl.NumberFormat(locale);
 const currency = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" });
 // Integer cents remain exact even when a page sum exceeds Number's safe range.
 function cents(value: unknown): bigint {
@@ -115,17 +110,26 @@ app.get("/", { title: ${JSON.stringify(resolved.t.title)} }, async c => {
   const { data: deals } = await owner.v2.records.list({ table: "deals", filters: phase ? [{ field: "phase", in: [phase] }] : [], sort: { field: "abschluss", direction: "asc" }, limit: 50, offset });
   const sum = (rows: typeof deals.rows, field: string) => rows.reduce((total,row) => total + cents(row[field]),0n);
   const link = (at: number) => "/?" + new URLSearchParams({ phase, offset: String(at) });
-  const results = t.results.replace(/\\{(shown|matching|total)\\}/g, (_match,key) => String(key === "shown" ? deals.rows.length : key === "matching" ? deals.matching : deals.total));
+  const results = offset > 0 || deals.rows.length < deals.matching
+    ? t.results.replace(/\\{(shown|matching)\\}/g, (_match,key) => count.format(key === "shown" ? deals.rows.length : deals.matching))
+    : count.format(deals.rows.length) + " " + (deals.rows.length === 1 ? t.deal : t.deals);
+  const presentPhases = [...new Set([...phases, ...deals.rows.flatMap(row => typeof row.phase === "string" ? [row.phase] : [])])];
+  const groups = presentPhases.map(name => { const rows = deals.rows.filter(row => row.phase === name); return { name, count: rows.length, value: sum(rows,"wert"), weighted: sum(rows,"gewichteter_wert") }; });
+  const magnitude = (value: bigint) => value < 0n ? -value : value;
+  const largest = groups.reduce((max,group) => magnitude(group.value) > max ? magnitude(group.value) : max,0n);
   return html\`<style>
 .pipeline-filter{max-width:30rem}.pipeline-filter select{min-width:0;width:100%}.pipeline-filter .field{min-width:0}
-.pipeline-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:1.5rem 0}.pipeline-metric{border:var(--k2-hairline);border-radius:var(--k2-r-control);padding:1rem;min-width:0}.pipeline-metric dt{color:var(--k2-muted)}.pipeline-metric dd{margin:.5rem 0 0;font:var(--k2-t-lead);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.pipeline-phases{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.75rem;list-style:none;padding:0}.pipeline-phase{border:var(--k2-hairline);border-radius:var(--k2-r-control);padding:1rem;min-width:0;overflow-wrap:anywhere}.pipeline-phase p{margin:.5rem 0 0}.pipeline-phase .muted{font:var(--k2-t-meta)}
-.pipeline-deals{padding:0;list-style:none}.pipeline-deal{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:1rem;padding:1rem 0;border-bottom:var(--k2-hairline);align-items:start}.pipeline-deal>*{min-width:0;overflow-wrap:anywhere}.pipeline-deal p{margin:.35rem 0 0}.pipeline-values{margin:0}.pipeline-values dt{font:var(--k2-t-meta);color:var(--k2-muted)}.pipeline-values dd{margin:.35rem 0 .75rem;font-variant-numeric:tabular-nums}.pipeline-closing{margin:0}
-@media(max-width:40rem){.pipeline-metrics{grid-template-columns:minmax(0,1fr);gap:.5rem}.pipeline-metric{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}.pipeline-metric dd{margin:0}.pipeline-phases{grid-template-columns:repeat(2,minmax(0,1fr))}.pipeline-deal{grid-template-columns:minmax(0,1fr);gap:.75rem}.pipeline-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}.pipeline-values dd{margin-bottom:0}.pipeline-filter{flex-direction:column;align-items:stretch}}
+.pipeline-count{margin:.75rem 0 0;color:var(--k2-muted)}
+.pipeline-metrics{display:flex;flex-wrap:wrap;gap:1rem 4rem;margin:1rem 0}.pipeline-metric{min-width:0}.pipeline-metric dt{color:var(--k2-muted)}.pipeline-metric dd{margin:.5rem 0 0;font:var(--k2-t-figure);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.pipeline-table{width:100%;border-collapse:collapse;table-layout:fixed;font:var(--k2-t-row)}.pipeline-table th,.pipeline-table td{text-align:left;padding:.65rem .5rem;border-bottom:var(--k2-hairline);overflow-wrap:anywhere;vertical-align:baseline}.pipeline-table th{color:var(--k2-muted);font-weight:400}.pipeline-table :is(th,td):first-child{padding-left:0}.pipeline-table :is(th,td):last-child{padding-right:0}.pipeline-table .number{text-align:right;font-variant-numeric:tabular-nums}
+.pipeline-phase-table th:first-child{width:30%}.pipeline-phase-table th:nth-child(2){width:12%}.pipeline-phase-track{display:block;height:3px;margin-top:.5rem;background:var(--k2-line)}.pipeline-phase-bar{display:block;height:100%;background:var(--k2-blue)}.pipeline-phase-bar[data-negative=true]{background:var(--k2-muted)}
+.pipeline-deals th:first-child{width:32%}.pipeline-deals th:nth-child(2){width:15%}.pipeline-deals th:last-child{width:16%}.pipeline-company{display:block;color:var(--k2-muted)}.pipeline-mobile-label{display:none}
+@media(max-width:40rem){.pipeline-metrics{gap:1rem 2rem}.pipeline-metric dd{font:var(--k2-t-lead)}.pipeline-phase-table th:first-child{width:27%}.pipeline-phase-table th:nth-child(2){width:12%}.pipeline-phase-table th,.pipeline-phase-table td{padding:.65rem .25rem}.pipeline-deals thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}.pipeline-deals tbody{display:block}.pipeline-deal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem 1rem;padding:1rem 0;border-bottom:var(--k2-hairline);align-items:baseline}.pipeline-deals td{border:0;padding:0;min-width:0}.pipeline-deals .number{text-align:left}.pipeline-deal-name{grid-column:1/-1}.pipeline-deal-phase{grid-column:1;grid-row:2}.pipeline-closing{grid-column:2;grid-row:2}.pipeline-value{grid-column:1;grid-row:3}.pipeline-weighted{grid-column:2;grid-row:3}.pipeline-mobile-label{display:block;color:var(--k2-muted);margin-top:.5rem}.pipeline-filter{flex-direction:column;align-items:stretch}}
 </style><title>\${t.title}</title><main class="page"><h1>\${t.title}</h1><p>\${t.intro}</p>
 <form class="row pipeline-filter" method="get" action="/"><label class="field"><span>\${t.phase}</span><select name="phase"><option value="">\${t.all}</option>\${phases.map(name => html\`<option value="\${name}" \${phase === name ? "selected" : ""}>\${name}</option>\`)}</select></label><button class="btn">\${t.show}</button></form>
-<section class="section" aria-label="\${t.page}"><h2>\${t.page}</h2><p class="muted">\${results}</p><dl class="pipeline-metrics"><div class="pipeline-metric"><dt>\${t.count}</dt><dd>\${deals.rows.length}</dd></div><div class="pipeline-metric"><dt>\${t.value}</dt><dd>\${money(sum(deals.rows,"wert"))}</dd></div><div class="pipeline-metric"><dt>\${t.weighted}</dt><dd>\${money(sum(deals.rows,"gewichteter_wert"))}</dd></div></dl><p class="notice">\${t.totals}</p></section>
-\${deals.rows.length ? html\`<section class="section"><h2>\${t.phases}</h2><ul class="pipeline-phases">\${phases.map(name => { const rows = deals.rows.filter(row => row.phase === name); return html\`<li class="pipeline-phase"><strong>\${name}</strong><p>\${rows.length} \${rows.length === 1 ? t.deal : t.deals}</p><p>\${money(sum(rows,"wert"))}</p><p class="muted">\${t.weighted}: \${money(sum(rows,"gewichteter_wert"))}</p></li>\`; })}</ul></section><section class="section"><h2>\${t.deals}</h2><ul class="pipeline-deals">\${deals.rows.map(row => html\`<li class="pipeline-deal"><div><strong>\${String(row.name ?? "")}</strong><p>\${deals.titles.firma?.[String(row.firma)] ?? t.company}</p><p class="muted">\${String(row.phase ?? "")}</p></div><dl class="pipeline-values"><div><dt>\${t.value}</dt><dd>\${money(cents(row.wert))}</dd></div><div><dt>\${t.weighted}</dt><dd>\${money(cents(row.gewichteter_wert))}</dd></div></dl><div class="pipeline-closing"><span class="muted">\${t.closing}</span><p>\${closing(row.abschluss)}</p></div></li>\`)}</ul></section>\` : html\`<p class="notice">\${t.empty}</p>\`}
+<p class="pipeline-count">\${results}</p>
+<section class="section" aria-label="\${t.page}"><h2>\${t.page}</h2><dl class="pipeline-metrics"><div class="pipeline-metric"><dt>\${t.value}</dt><dd>\${money(sum(deals.rows,"wert"))}</dd></div><div class="pipeline-metric"><dt>\${t.weighted}</dt><dd>\${money(sum(deals.rows,"gewichteter_wert"))}</dd></div></dl></section>
+\${deals.rows.length ? html\`<section class="section"><h2>\${t.phases}</h2><table class="pipeline-table pipeline-phase-table"><thead><tr><th scope="col">\${t.phase}</th><th scope="col" class="number">\${t.deals}</th><th scope="col" class="number">\${t.value}</th><th scope="col" class="number">\${t.weightedShort}</th></tr></thead><tbody>\${groups.map(group => html\`<tr class="pipeline-phase"><td>\${group.name}<span class="pipeline-phase-track" aria-hidden="true"><span class="pipeline-phase-bar" data-negative="\${String(group.value < 0n)}" style="width:\${largest === 0n ? 0 : Number(magnitude(group.value) * 10000n / largest) / 100}%"></span></span></td><td class="number">\${count.format(group.count)}</td><td class="number">\${money(group.value)}</td><td class="number">\${money(group.weighted)}</td></tr>\`)}</tbody></table></section><section class="section"><h2>\${t.deals}</h2><table class="pipeline-table pipeline-deals"><thead><tr><th scope="col">\${t.deal}</th><th scope="col">\${t.phase}</th><th scope="col" class="number">\${t.value}</th><th scope="col" class="number">\${t.weightedShort}</th><th scope="col">\${t.closing}</th></tr></thead><tbody>\${deals.rows.map(row => html\`<tr class="pipeline-deal"><td class="pipeline-deal-name"><strong>\${String(row.name ?? "")}</strong><span class="pipeline-company">\${deals.titles.firma?.[String(row.firma)] ?? "—"}</span></td><td class="pipeline-deal-phase">\${String(row.phase ?? "")}</td><td class="number pipeline-value"><span class="pipeline-mobile-label">\${t.value}</span>\${money(cents(row.wert))}</td><td class="number pipeline-weighted"><span class="pipeline-mobile-label">\${t.weightedShort}</span>\${money(cents(row.gewichteter_wert))}</td><td class="pipeline-closing">\${closing(row.abschluss)}</td></tr>\`)}</tbody></table></section>\` : html\`<p class="muted">\${t.empty}</p>\`}
 <nav class="row" aria-label="\${t.paging}">\${offset > 0 ? html\`<a class="btn" href="\${link(Math.max(0,offset-50))}">\${t.previous}</a>\` : ""}\${offset+50 < deals.matching && offset+50 <= 100000 ? html\`<a class="btn" href="\${link(offset+50)}">\${t.next}</a>\` : ""}</nav></main>\`;
 });
 export default app;

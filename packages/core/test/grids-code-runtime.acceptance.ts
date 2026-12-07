@@ -1634,6 +1634,8 @@ suiteFor(
             if (process.env.CODE_TEMPLATE_ARTIFACTS && !examples && initial.kind === "html")
               await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "crm-empty.html"), initial.body);
             const ready = initial;
+            const selected = await invoke("?" + new URLSearchParams({ phase: examples ? "Angebot" : "Proposal" }));
+            expect(selected).toMatchObject({ kind: "html", status: 200 });
             expect((await invoke("?offset=-1")).status).toBe(400);
             expect((await invoke("?offset=100001")).status).toBe(400);
             expect((await invoke("?phase=invalid")).status).toBe(400);
@@ -1642,6 +1644,7 @@ suiteFor(
             expect((await hostedTemplatePage(installed.codeId, user.id)).status).toBe(200);
             if (process.env.CODE_TEMPLATE_ARTIFACTS && examples && ready.kind === "html") {
               await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "crm.html"), ready.body);
+              if (selected.kind === "html") await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "crm-filtered.html"), selected.body);
               const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
               pageApp.get("/page", async (c) => {
                 c.set("actor", { kind: "user", user });
@@ -1672,16 +1675,17 @@ suiteFor(
             const filtered = await invoke("?" + new URLSearchParams({ phase: phaseName }));
             expect(filtered).toMatchObject({ kind: "html", status: 200 });
             if (filtered.kind === "html") {
-              expect(filtered.body).toContain(examples ? "50 von 52 passenden Deals" : "50 of 51 matching deals");
+              expect(filtered.body).toContain(examples ? "50 von 52 Deals" : "50 of 51 deals");
               expect(filtered.body).toContain("offset=50");
               expect(filtered.body).toContain(examples ? "9.700,49" : "5,000.50");
+              expect(filtered.body).toContain(examples ? "4.850,49" : "2,500.50");
               expect(filtered.body).not.toContain(examples ? "Werkstattausstattung" : "Workshop equipment");
-              expect(filtered.body).toContain(examples ? "Diese Seite" : "This page");
+              expect(filtered.body).toContain(examples ? "Werte auf dieser Seite" : "Values on this page");
             }
             const last = await invoke("?" + new URLSearchParams({ phase: phaseName, offset: "50" }));
             expect(last).toMatchObject({ kind: "html", status: 200 });
             if (last.kind === "html") {
-              expect(last.body).toContain(examples ? "2 von 52 passenden Deals" : "1 of 51 matching deals");
+              expect(last.body).toContain(examples ? "2 von 52 Deals" : "1 of 51 deals");
               expect(last.body).not.toContain("offset=100");
               expect(last.body).toContain(examples ? "200,02" : "100.01");
             }
