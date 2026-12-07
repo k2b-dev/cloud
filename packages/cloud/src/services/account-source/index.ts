@@ -10,10 +10,16 @@ import {
   ReserveHandleInputSchema,
   type SourceAccountBinding,
   SourceAccountRefSchema,
+  SourceAdminGuardInputSchema,
+  type SourceAdminGuardResult,
   type SourceChangeInput,
   SourceChangeInputSchema,
   SourceCoreAccountRefSchema,
   SourceEmailQuerySchema,
+  type SourceGroupAccess,
+  SourceGroupRefSchema,
+  SourceGroupRemoveInputSchema,
+  SourceGroupUpsertInputSchema,
   type SourceRemovedAccount,
   SourceRemovedQuerySchema,
   type SourceRemoveInput,
@@ -42,7 +48,7 @@ import { lateMarkerSql } from "../ipa/account-observation";
 import { logger } from "../logging";
 import { session } from "../session";
 import { LASTING_ACCESS_SIGN_IN_SECONDS, requireRecentWebSession } from "../session/recent";
-import { applySourceSnapshot, SourceWriteRefused, uniqueConflict } from "./apply";
+import { applySourceSnapshot, lockSourceGroups, SourceWriteRefused, uniqueConflict } from "./apply";
 
 const log = logger("accounts:source");
 
@@ -780,6 +786,98 @@ export const accountSource = {
       });
       const protectedAdmins = await finishAdmins(source, applied.adminReports, before);
       return { ...applied.result, protectedAdmins };
+    }),
+
+  /** One group created or changed in the source; its memberships stay as they are. */
+  upsertGroup: (input: unknown): Promise<Result<SourceSyncResult, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const change = parse(SourceGroupUpsertInputSchema, input);
+      const applied = await begin(async (tx) => {
+        await ownSource(tx, source);
+        return applySourceSnapshot(tx, {
+          source,
+          observedAt: change.observedAt,
+          final: false,
+          accounts: [],
+          groups: [change.group],
+          memberships: null,
+        });
+      });
+      return { ...applied.result, protectedAdmins: [] };
+    }),
+
+  /**
+   * One group removed in the source, with its memberships and access grants. `removed` is false when Core has no such
+   * group or wrote it from a later observation; a later observation keeps the group.
+   */
+  removeGroup: (input: unknown): Promise<Result<{ removed: boolean }, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const { externalId, observedAt } = parse(SourceGroupRemoveInputSchema, input);
+      return begin(async (tx) => {
+        await ownSource(tx, source);
+        // A snapshot that would create the group either commits first, so the row is found, or reads the tombstone.
+        await lockSourceGroups(tx, source);
+        // Older writers may hold a second row of the external ID for a moment, for example during a rename.
+        const rows = await tx<{ id: string; name: string; newer: boolean }[]>`SELECT id, name,
+            source_observed_at > ${observedAt}::timestamptz AS newer
+          FROM auth.groups WHERE source = ${source} AND external_id = ${externalId} ORDER BY id FOR UPDATE`;
+        if (rows.some((row) => row.newer)) return { removed: false };
+        await tx`INSERT INTO auth.source_group_tombstones (source, external_id, observed_at)
+          VALUES (${source}, ${externalId}, ${observedAt}::timestamptz)
+          ON CONFLICT (source, external_id) DO UPDATE SET observed_at = GREATEST(auth.source_group_tombstones.observed_at, EXCLUDED.observed_at)`;
+        if (!rows.length) return { removed: false };
+        if (source === "freeipa")
+          // Older readers resolve FreeIPA groups by name.
+          await tx`DELETE FROM auth.ipa_user_effective_groups WHERE group_name = ANY(${tx.array(
+            rows.map((row) => row.name),
+            "text",
+          )}) AND user_id IN (SELECT id FROM auth.users WHERE source = ${source})`;
+        await tx`DELETE FROM auth.groups WHERE id = ANY(${tx.array(
+          rows.map((row) => row.id),
+          "uuid",
+        )})`;
+        return { removed: true };
+      });
+    }),
+
+  /** What a group of this source opens in Cloud, for example to name it before the group is removed; null when Core has no such group. */
+  groupAccess: (input: unknown): Promise<Result<SourceGroupAccess | null, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const { externalId } = parse(SourceGroupRefSchema, input);
+      const [row] = await begin(
+        (tx) => tx<{ grants: number; apps: SourceGroupAccess["apps"] }[]>`
+          SELECT (SELECT count(*)::int FROM auth.access a WHERE a.group_id = g.id) AS grants,
+            COALESCE((SELECT json_agg(json_build_object('id', o.app_id, 'manages', o.manages) ORDER BY NOT o.manages, o.app_id)
+              FROM (SELECT j.app_id, BOOL_OR(a.permission = 'admin') AS manages
+                FROM auth.access a JOIN auth.app_access j ON j.access_id = a.id WHERE a.group_id = g.id GROUP BY j.app_id) o
+            ), '[]'::json) AS apps
+          FROM auth.groups g WHERE g.source = ${source} AND g.external_id = ${externalId}`,
+      );
+      if (!row) return null;
+      return { grants: row.grants, apps: typeof row.apps === "string" ? JSON.parse(row.apps) : row.apps };
+    }),
+
+  /**
+   * Whether a change that takes memberships, or the scope they give, from these accounts of the source must wait:
+   * `remove_admin_first` names the ones that are usable Cloud administrators. Core does not hold the answer.
+   */
+  adminGuard: (input: unknown): Promise<Result<SourceAdminGuardResult, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const { externalIds } = parse(SourceAdminGuardInputSchema, input);
+      const accounts = await begin(async (tx) => {
+        await lockAdminsShared(tx);
+        const admins = (await listUsableAdmins(tx)).filter((admin) => admin.source === source).map((admin) => admin.id);
+        if (!admins.length || !externalIds.length) return [];
+        return tx<{ externalId: string; handle: string; displayName: string | null }[]>`
+          SELECT external_id AS "externalId", uid AS handle, display_name AS "displayName" FROM auth.users
+          WHERE source = ${source} AND id = ANY(${tx.array(admins, "uuid")}) AND external_id = ANY(${tx.array(externalIds, "text")})
+          ORDER BY uid, external_id`;
+      });
+      return accounts.length ? { outcome: "remove_admin_first" as const, accounts } : { outcome: "allowed" as const };
     }),
 
   /**

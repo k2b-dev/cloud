@@ -59,6 +59,7 @@ import type { createAiNotificationService } from "./ai-notifications";
 import { appApprovalRuntime } from "./app-approval-runtime";
 import { rememberApps } from "./known-apps";
 import { migrateAccountAdmins } from "./migrate/core/account-admins";
+import { migrateAccountSourceGroups } from "./migrate/core/account-source-groups";
 import { migrateAccountSourceReservations } from "./migrate/core/account-source-reservations";
 import { migrateAccountSourceTickets } from "./migrate/core/account-source-tickets";
 import { migrateAccountSourceWrites } from "./migrate/core/account-source-writes";
@@ -194,6 +195,7 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "account-source-writes", run: migrateAccountSourceWrites },
     { name: "account-source-reservations", run: migrateAccountSourceReservations },
     { name: "account-source-tickets", run: migrateAccountSourceTickets },
+    { name: "account-source-groups", run: migrateAccountSourceGroups },
     { name: "storage-buckets", run: migrateStorageBuckets },
     { name: "app-domains", run: migrateAppDomains },
     { name: "outgoing-mail", run: migrateOutgoingMail },

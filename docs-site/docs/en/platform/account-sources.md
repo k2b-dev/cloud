@@ -188,6 +188,52 @@ page must not tell whether an account exists.
 everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
 `purge: true` Core deletes the account and records it as deleted.
 
+## Change one group
+
+Use `accountSource.upsertGroup()` after a group was created or changed in
+your source, and `accountSource.removeGroup()` after it was removed there.
+Memberships stay with the accounts: send them with `upsert()`.
+
+```ts
+// before you create the group in your source
+await accountSource.reserveHandle({ kind: "group", handle: "staff" });
+await accountSource.upsertGroup({ observedAt, group: { externalId, handle: "staff", label: null, description: null } });
+
+// before you remove it: what the group opens in Cloud, to name in the confirmation
+const access = await accountSource.groupAccess({ externalId }); // { grants, apps: [{ id, manages }] } or null
+await accountSource.removeGroup({ observedAt, externalId }); // { removed: true }
+```
+
+- **Order.** Each group keeps the `observedAt` it was last written with. A
+  snapshot or single write observed earlier changes nothing, so a full
+  snapshot read before your change does not undo it.
+- **Removal** deletes the group with its memberships and access grants.
+  An earlier observation does not create the group again. Core creates a
+  group only from an observation after the last final snapshot. `removed` is `false` when Core has no such group,
+  or wrote it from a later observation.
+- **Final snapshots** delete only groups written before their observation; a
+  group your source created after the read stays.
+
+## Check administrators before a change
+
+A change in your source can take memberships, or the scope they give, from
+accounts. Before you make it, ask Core whether any of them is a usable Cloud
+administrator:
+
+```ts
+const guard = await accountSource.adminGuard({ externalIds: affected });
+if (!guard.ok) {
+  // refuse: Core could not answer, for example 503 account_source_unavailable
+} else if (guard.data.outcome === "remove_admin_first") {
+  // refuse: guard.data.accounts names them ({ externalId, handle, displayName })
+}
+```
+
+Refuse the change when the answer is `remove_admin_first`, also when the
+administrator has another path, when Core gives no answer, and when you cannot
+tell which accounts the change affects. The answer holds only for the moment Core gave it: ask again
+right before the change. It takes at most 2,000 external IDs.
+
 ## Settle accounts that left
 
 An account that a final snapshot omits, or that `remove` ended, stays
