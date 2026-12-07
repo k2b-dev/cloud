@@ -134,9 +134,8 @@ const begin = async <T>(work: (tx: TransactionSQL) => Promise<T>): Promise<T> =>
       work(tx),
     );
   } catch (error) {
-    // Waiting for a connection ends with the budget as a timeout.
-    if (typeof error === "object" && error !== null && "name" in error && error.name === "TimeoutError" && performance.now() >= deadline)
-      throw new CallBudgetEnded();
+    // Waiting for a connection ends with the transaction's budget (the call's, rounded down) as a timeout.
+    if (error instanceof DOMException && error.name === "TimeoutError") throw new CallBudgetEnded();
     throw error;
   }
 };

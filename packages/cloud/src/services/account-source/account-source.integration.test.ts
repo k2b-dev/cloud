@@ -485,6 +485,27 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await sql`SELECT 1 FROM auth.handle_reservations WHERE handle = 'ada'`).toHaveLength(0);
   }, 30_000);
 
+  test("with every connection of the pool taken, a call answers that Core is busy within its budget", async () => {
+    const held: Awaited<ReturnType<typeof sql.reserve>>[] = [];
+    try {
+      // take connections until the pool has none left
+      for (let attempt = 0; attempt < 500; attempt += 1) {
+        const connection = await sql.reserve({ signal: AbortSignal.timeout(300) }).catch(() => null);
+        if (!connection) break;
+        held.push(connection);
+      }
+      expect(held.length).toBeGreaterThan(0);
+      // the wait for a connection ends with the budget, rounded down, close to the call's deadline: never a failure
+      for (let call = 0; call < 3; call += 1) {
+        const started = performance.now();
+        expect(await accountSource.status()).toEqual(busy);
+        expect(performance.now() - started).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+      }
+    } finally {
+      for (const connection of held) connection.release();
+    }
+  }, 60_000);
+
   test("the call answers by its deadline also while it waits outside a transaction", async () => {
     // a settings read that hangs, for example on a cold cache behind a busy pool
     const slow = spyOn(switching, "resolveDefaultLocalAccountExpiry").mockImplementation(
