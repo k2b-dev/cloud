@@ -115,6 +115,7 @@ for (const open of labels)
         range.selectNodeContents(root);
         root.append(range.createContextualFragment(html));
       }, server.html);
+      // settled: the server's page before it is alive is the subject: what its script folded before the first paint
       const sent = await heads(page);
       await page.evaluate((widths) => {
         window.__k2Widths = widths;
