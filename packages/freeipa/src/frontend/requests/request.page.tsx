@@ -31,8 +31,15 @@ const recentlySignedIn = async <E extends AuthContext>(c: Context<E>) => {
   }
 };
 
-/** The login page, which returns to this page once the sign-in is renewed. */
-const reauthenticate = <E extends AuthContext>(c: Context<E>) => createLoginRedirectUrl(new URL(REQUEST_PATH, c.req.url).toString());
+/**
+ * The login page, which returns to this page once the sign-in is renewed: `reauthenticate=1` asks for the credentials
+ * again, where a signed-in visitor would else go straight back.
+ */
+const reauthenticate = <E extends AuthContext>(c: Context<E>) => {
+  const back = new URL(REQUEST_PATH, c.req.url);
+  back.searchParams.set("reauthenticate", "1");
+  return createLoginRedirectUrl(back.toString());
+};
 
 /** What the page shows first: closed, the form, the person's waiting request, or the way to renew the sign-in. */
 const viewOf = async <E extends AuthContext>(c: Context<E>): Promise<RequestView> => {

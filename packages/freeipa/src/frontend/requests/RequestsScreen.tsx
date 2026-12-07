@@ -44,8 +44,12 @@ const HANDLE_REFUSALS = ["handle_required", "handle_taken", "entry_exists"];
 
 const nameOf = (request: AccountRequest) => request.displayName || `${request.givenName} ${request.familyName}`;
 
-/** A refusal in the administrator's words; an unknown code is the generic one. */
-const refusalText = (t: RequestMessages, refusal: Refusal) => {
+/**
+ * A refusal in the administrator's words; an unknown code is the generic one. A request of a Cloud account carries the
+ * account's username, which the administrator cannot change, so a refusal about it says what is left to do.
+ */
+const refusalText = (t: RequestMessages, refusal: Refusal, account = false) => {
+  if (account && HANDLE_REFUSALS.includes(refusal.code)) return t.accountHandleTaken;
   if (refusal.code === "handle_taken" && refusal.suggestion) return t.handleSuggestion({ suggestion: refusal.suggestion });
   const known = t[refusal.code as keyof RequestMessages];
   return typeof known === "string" ? known : t.unavailable;
@@ -60,9 +64,9 @@ const usernameFrom = (email: string) =>
     .slice(0, 32);
 
 /** The server's refusal of a response that is not ok. */
-const refusalOf = async (t: RequestMessages, response: { json(): Promise<unknown> }) => {
+const refusalOf = async (t: RequestMessages, response: { json(): Promise<unknown> }, account = false) => {
   const refusal = ((await response.json().catch(() => null)) as Refusal | null) ?? { code: "unavailable" };
-  return new Refused(refusal, refusalText(t, refusal));
+  return new Refused(refusal, refusalText(t, refusal, account));
 };
 
 /**
@@ -84,9 +88,9 @@ function ReviewDialog(props: { t: RequestMessages; request: AccountRequest; clos
         .$post({ param: { id: props.request.id }, json: handle ? { handle } : {} }, { init: { signal: abortSignal } })
         .catch(unreachable(abortSignal));
       if (response.ok) return (await response.json()).handle;
-      const refused = await refusalOf(props.t, response);
+      const refused = await refusalOf(props.t, response, props.request.account !== null);
       // a taken name comes with a free one, ready to approve again
-      if (refused.refusal.suggestion) setHandle(refused.refusal.suggestion);
+      if (!props.request.account && refused.refusal.suggestion) setHandle(refused.refusal.suggestion);
       throw refused;
     },
   });
@@ -103,7 +107,9 @@ function ReviewDialog(props: { t: RequestMessages; request: AccountRequest; clos
     denial.abort();
   });
   const busy = () => approval.loading() || denial.loading();
-  const aboutHandle = (error: Error | null) => error instanceof Refused && HANDLE_REFUSALS.includes(error.refusal.code);
+  // only a request without a Cloud account has a username field; an account's refusal stands in the notice
+  const aboutHandle = (error: Error | null) =>
+    !props.request.account && error instanceof Refused && HANDLE_REFUSALS.includes(error.refusal.code);
   const handleError = () => {
     if (handleMissing()) return props.t.handle_required;
     const error = approval.error();
@@ -126,7 +132,7 @@ function ReviewDialog(props: { t: RequestMessages; request: AccountRequest; clos
     { label: props.t.email, value: props.request.email, copy: props.request.email },
     ...(props.request.phone ? [{ label: props.t.phone, value: props.request.phone }] : []),
     { label: props.t.cloudAccount, value: props.request.account ? (props.request.handle ?? "") : props.t.noAccount },
-    ...(props.request.comment ? [{ label: props.t.comment, value: props.request.comment, quote: true }] : []),
+    ...(props.request.comment ? [{ label: props.t.purpose, value: props.request.comment, quote: true }] : []),
   ];
   return (
     <Dialog
@@ -165,7 +171,7 @@ function ReviewDialog(props: { t: RequestMessages; request: AccountRequest; clos
           <Show when={!declining() && props.request.failure}>
             {(failure) => (
               <Notice tone="warn" icon="alert-triangle">
-                {refusalText(props.t, { code: failure() })}
+                {refusalText(props.t, { code: failure() }, props.request.account !== null)}
               </Notice>
             )}
           </Show>
@@ -225,6 +231,16 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
     getNextCursor: (page) => page.next,
   });
   onCleanup(pages.abort);
+  // a failed read is tried again the way it was made: the whole list again, or the next page
+  const [lastRead, setLastRead] = createSignal<"refresh" | "more">("more");
+  const refresh = () => {
+    setLastRead("refresh");
+    void pages.refresh();
+  };
+  const more = () => {
+    setLastRead("more");
+    void pages.loadMore();
+  };
   // a decided request leaves the list at once; the next read confirms it
   const [decided, setDecided] = createSignal<ReadonlySet<string>>(new Set());
   const rows = () =>
@@ -251,7 +267,7 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
             <Failed
               text={t().loadFailed}
               onRetry={() => {
-                if (retried()) void pages.refresh();
+                if (retried()) refresh();
                 else setRetried(true);
               }}
             />
@@ -264,13 +280,19 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
             loading={pages.loading()}
             open={(row) => ({ onOpen: () => setOpen(row) })}
             empty={{ icon: "user-plus", text: t().empty }}
-            // on the phone a request that does not simply wait says its state where the email stands
+            // on the phone the email is always the second line; a state other than waiting stands before it
             phone={(row) => ({
               mark: mark(row),
               time: date(row.createdAt),
               lines: [
                 nameOf(row),
-                row.status === "pending" && !row.failure ? row.email : <Text tone={stateOf(row).tone}>{stateOf(row).text}</Text>,
+                row.status === "pending" && !row.failure ? (
+                  row.email
+                ) : (
+                  <>
+                    <Text tone={stateOf(row).tone}>{stateOf(row).text}</Text> · {row.email}
+                  </>
+                ),
               ],
             })}
             columns={[
@@ -298,7 +320,11 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
           />
           <Show when={pages.error()}>
             {(error) => (
-              <Notice tone="bad" icon="alert-circle" primary={{ label: t().retry, onClick: () => void pages.loadMore() }}>
+              <Notice
+                tone="bad"
+                icon="alert-circle"
+                primary={{ label: t().retry, onClick: () => (lastRead() === "refresh" ? refresh() : more()) }}
+              >
                 {error().message}
               </Notice>
             )}
@@ -306,7 +332,7 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
           <Show when={pages.hasMore() && !pages.error()}>
             <Bar
               end={
-                <Button icon="chevrons-down" busy={pages.loadingMore()} onClick={() => void pages.loadMore()}>
+                <Button icon="chevrons-down" busy={pages.loadingMore()} onClick={more}>
                   {t().loadMore}
                 </Button>
               }
@@ -324,7 +350,7 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
               if (!message) return;
               setDecided(new Set([...decided(), request.id]));
               toast(message, { status: "ok" });
-              void pages.refresh();
+              refresh();
             }}
           />
         )}

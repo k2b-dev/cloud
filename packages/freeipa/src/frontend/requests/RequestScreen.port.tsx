@@ -140,6 +140,8 @@ export default function RequestScreen(props: { view: RequestView }) {
         throw new Error(t().withdrawFailed);
       });
       if (!response.ok) throw new Error(t().withdrawFailed);
+      // a request an administrator already works on stays
+      if (!(await response.json()).withdrawn) throw new Error(t().withdrawRefused);
     },
   });
   onCleanup(withdrawal.abort);
@@ -150,18 +152,8 @@ export default function RequestScreen(props: { view: RequestView }) {
       confirm: t().withdraw,
       cancel: t().cancel,
     });
-    if (!agreed || (await withdrawal.mutate()) !== "success") return;
-    // the form again, with the names the person gave
-    setTried(false);
-    setAccepted(false);
-    setView({
-      kind: "form",
-      signedIn: true,
-      givenName: givenName(),
-      familyName: familyName(),
-      displayName: displayName(),
-      reauthenticateHref: null,
-    });
+    // the page again: the server draws the form with the account's names, or asks to confirm the sign-in first
+    if (agreed && (await withdrawal.mutate()) === "success") location.reload();
   };
 
   const date = (iso: string) => new Intl.DateTimeFormat(locale(), { dateStyle: "long" }).format(new Date(iso));

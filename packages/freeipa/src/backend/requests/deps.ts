@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { accountSource, notifications, settings } from "@k2b/cloud/services";
+import { createAuthLoginUrl } from "@k2b/cloud/shared";
 import { app } from "../../config";
 import { cloudUrl } from "../../notifications";
 import { requestDirectory } from "./directory";
@@ -41,7 +42,8 @@ export const requestDeps: RequestDeps = {
       return accepted(
         await notifications.send(app.notifications.requestSignIn, {
           recipient: { email },
-          data: { link: `${await cloudUrl()}/share/freeipa/request` },
+          // the sign-in returns to the request page with a fresh sign-in, which a request of a signed-in person needs
+          data: { link: createAuthLoginUrl(await cloudUrl(), { redirectTo: "/share/freeipa/request?reauthenticate=1" }) },
           idempotencyKey: `request-sign-in:${crypto.randomUUID()}`,
           locale,
         }),

@@ -69,12 +69,17 @@ export const loadShellAssets = async (sheets: Record<string, string>): Promise<S
  * `extra` puts a test's own script into the real page, such as a harness that renders the app's screen from invented
  * data into its island, so a dialog opens inside the shell's frame: `html` goes before `</body>`, and `files` answer
  * their paths (a script, or what an API returns for any method; a key `"GET /path"` answers only that method and comes
- * first, such as a list read again after a create). The page then waits for `body[data-ready]`.
+ * first, such as a list read again after a create; `status` answers a refusal). The page then waits for `body[data-ready]`.
  */
 export const openShellPage = async (
   browser: Browser,
   assets: ShellAssets,
-  page: { path: string; html: string; width: number; extra?: { html: string; files: Record<string, { type: string; body: string }> } },
+  page: {
+    path: string;
+    html: string;
+    width: number;
+    extra?: { html: string; files: Record<string, { type: string; body: string; status?: number }> };
+  },
 ): Promise<{ context: BrowserContext; tab: Page; errors: string[] }> => {
   const phone = page.width < 600;
   const context = await browser.newContext({
@@ -92,7 +97,7 @@ export const openShellPage = async (
     if (url.pathname === new URL(page.path, SHELL_ORIGIN).pathname)
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
     const file = page.extra?.files[`${route.request().method()} ${url.pathname}`] ?? page.extra?.files[url.pathname];
-    if (file) return route.fulfill({ contentType: file.type, body: file.body });
+    if (file) return route.fulfill({ status: file.status, contentType: file.type, body: file.body });
     if (await assets.serve(route, url)) return;
     if (route.request().resourceType() === "script") return route.fulfill({ contentType: "text/javascript", body: "" });
     return route.fulfill({ status: 404, body: "" });

@@ -246,6 +246,10 @@ describe("account requests in the Cloud shell", () => {
         const { context, tab, errors } = await openShellPage(browser, assets, { path: visit.path, html, width });
         try {
           await check(tab, name, width, rootSelector);
+          // on the phone every request keeps its email, also one whose state stands before it
+          if (name === "liste" && width === 390)
+            for (const request of waiting)
+              expect(await tab.getByText(request.email, { exact: false }).filter({ visible: true }).count()).toBe(1);
           // a long name that opens the request ends in "…" inside its column, like a link's (#ui: the button cuts itself)
           if (name === "liste")
             expect(
@@ -274,6 +278,14 @@ describe("account requests in the Cloud shell", () => {
       ["pruefen", "/admin/freeipa/requests", list, "RequestsScreen.island.tsx", { nav, initial: { requests: waiting, next: null } }],
       ["ablehnen", "/admin/freeipa/requests", list, "RequestsScreen.island.tsx", { nav, initial: { requests: waiting, next: null } }],
       ["angehalten", "/admin/freeipa/requests", list, "RequestsScreen.island.tsx", { nav, initial: { requests: waiting, next: null } }],
+      ["konto-vergeben", "/admin/freeipa/requests", list, "RequestsScreen.island.tsx", { nav, initial: { requests: waiting, next: null } }],
+      [
+        "zurueckziehen-abgelehnt",
+        "/share/freeipa/request",
+        form,
+        "RequestScreen.port.island.tsx",
+        { view: { kind: "waiting", createdAt: "2026-12-01T09:00:00.000Z" }, accent: "#7e22ce" },
+      ],
       [
         "antrag-fehler",
         "/share/freeipa/request",
@@ -306,6 +318,13 @@ describe("account requests in the Cloud shell", () => {
             files: {
               "/__shell-harness.js": { type: "text/javascript; charset=utf-8", body: harness },
               "POST /api/freeipa/requests/public": { type: "application/json", body: JSON.stringify({ requested: true }) },
+              // a Cloud account's username is taken in FreeIPA; an administrator already works on the waiting request
+              "POST /api/freeipa/requests/00000000-0000-4000-8000-000000000002/approve": {
+                type: "application/json",
+                status: 409,
+                body: JSON.stringify({ code: "handle_taken", suggestion: "jana2" }),
+              },
+              "DELETE /api/freeipa/requests/mine": { type: "application/json", body: JSON.stringify({ withdrawn: false }) },
             },
           },
         });
@@ -318,6 +337,17 @@ describe("account requests in the Cloud shell", () => {
               .click();
             await tab.getByRole("dialog").waitFor();
             if (name === "ablehnen") await tab.getByRole("dialog").getByRole("button", { name: "Ablehnen" }).click();
+          } else if (name === "konto-vergeben") {
+            await tab.getByRole("button", { name: "Jana Becker" }).filter({ visible: true }).first().click();
+            await tab.getByRole("dialog").getByRole("button", { name: "Genehmigen" }).click();
+            // no username field for an account: the refusal stands in the notice
+            await tab.getByText("Ein FreeIPA-Benutzer hat schon den Benutzernamen dieser Person.", { exact: false }).waitFor();
+            expect(await tab.getByRole("dialog").getByRole("textbox").count()).toBe(0);
+          } else if (name === "zurueckziehen-abgelehnt") {
+            await tab.getByRole("button", { name: "Antrag zurückziehen" }).click();
+            await tab.getByRole("alertdialog").getByRole("button", { name: "Antrag zurückziehen" }).click();
+            await tab.getByText("Er lässt sich nicht mehr zurückziehen.", { exact: false }).waitFor();
+            expect(await tab.getByText("Dein Antrag wartet").count()).toBe(1);
           } else if (name === "antrag-fehler") {
             await tab.getByRole("button", { name: "Antrag senden" }).click();
           } else {

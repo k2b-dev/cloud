@@ -152,6 +152,12 @@ test("the request page: closed, the form for everyone, and in its place what a s
 
     expect(read(await (await appFor(ipa).request("/share/freeipa/request", de)).text())).toContain("Du hast schon ein FreeIPA-Konto");
 
+    // an old sign-in: the login asks for the credentials again, instead of sending a signed-in person straight back
+    const stale = await (await appFor(local).request("/share/freeipa/request", de)).text();
+    expect(read(stale)).toContain("Bestätige, dass du es bist");
+    const login = new URL(stale.match(/href="(\/auth\/login\?[^"]+)"/)?.[1]?.replace(/&amp;/g, "&") ?? "", "https://cloud.example.test");
+    expect(new URL(login.searchParams.get("redirectTo") ?? "", "https://cloud.example.test").searchParams.get("reauthenticate")).toBe("1");
+
     waiting.mockResolvedValue(request({ account: "11111111-1111-4111-8111-111111111111" }));
     const own = read(await (await appFor(local).request("/share/freeipa/request", de)).text());
     expect(own).toContain("Dein Antrag wartet");
