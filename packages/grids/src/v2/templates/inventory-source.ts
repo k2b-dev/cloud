@@ -174,7 +174,7 @@ app.get("/returns", { title: ${JSON.stringify(resolved.t.desk)} }, async c => {
   if (offset === null) return c.json({ error: t.invalidPage }, 400);
   const { data } = await owner.v2.records.list({ table: "ausleihen", filters: [{ field: "zurueck_am", in: [null] }], limit: 50, offset });
   const error = errorText(c.req.query("error"));
-  return html\`<title>\${t.desk}</title><main class="page"><h1>\${t.desk}</h1><p>\${t.deskIntro}</p>
+  return html\`<style>@media(min-width:40rem){form.row>.field{flex:0 1 14rem}}</style><title>\${t.desk}</title><main class="page"><h1>\${t.desk}</h1><p>\${t.deskIntro}</p>
     \${error ? html\`<p class="notice" data-tone="bad" role="alert">\${error}</p>\` : c.req.query("saved") ? html\`<p class="notice" data-tone="ok">\${t.returnSaved}</p>\` : ""}
     \${data.rows.length ? data.rows.map(row => html\`<section class="section"><h2>\${data.titles.gegenstand?.[String(row.gegenstand)] ?? "—"}</h2>
       <p>\${t.loanSentence.replace("{person}", () => data.people[String(row.person)]?.name ?? t.unknownPerson).replace("{period}", period(row.von, row.bis))}</p>
