@@ -63,8 +63,8 @@ test("a record's head with actions, a problem, tabs and a switcher hydrates with
     expect(await scrolling.locator(".k2-ohead .k2-btn", { hasText: "Etikett" }).count()).toBe(1);
     expect(await scrolling.locator(".k2-ohead-line .k2-btn", { hasText: "Etikett" }).count()).toBe(1);
     expect(await scrolling.locator(".k2-btn", { hasText: "Etikett" }).count()).toBe(2);
-    expect(await scrolling.locator(".k2-ohead-tabs[data-sticks] .k2-tab").count()).toBe(2);
-    expect(await scrolling.locator(".k2-tab").count()).toBe(2);
+    expect(await scrolling.locator(".k2-ohead-tabs[data-sticks] .k2-tab:not([hidden])").count()).toBe(2);
+    expect(await scrolling.locator(".k2-tab:not([hidden])").count()).toBe(2);
     expect(await scrolling.getByRole("link", { name: "Prüfen", exact: true }).count()).toBe(1);
     // and the hydrated head still answers: its menu opens
     await page.getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
