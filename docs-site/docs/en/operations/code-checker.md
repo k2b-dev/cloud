@@ -38,7 +38,7 @@ Core and checker from the same platform build when adopting these contracts.
 
 ## HTML error responses and run counts
 
-Deploy Core and the checker from the same platform build before checking Code
+Deploy Core, the checker and the runner from the same platform build before checking Code
 that uses `c.html(page, status)`. Existing pages still default to status 200.
 The host preserves the page's HTTP status for full pages and frame requests.
 
