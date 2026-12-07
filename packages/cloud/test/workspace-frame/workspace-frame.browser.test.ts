@@ -97,7 +97,9 @@ const markup = (tab: Tab) =>
       /^(data-hk|id|for|aria-controls|aria-labelledby|aria-describedby|data-k2-ws|aria-valuemax|aria-valuenow|aria-valuetext)$/;
     const walk = (node: Node): string => {
       if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
-      if (!(node instanceof HTMLElement) || node.localName === "style" || node.dataset.k2WsLive !== undefined) return "";
+      // a script shows nothing: the server's go before the page loads (see `open`), and the browser's render keeps an
+      // empty one where a Workspace sends its call to the head's fold
+      if (!(node instanceof HTMLElement) || /^(style|script)$/.test(node.localName) || node.dataset.k2WsLive !== undefined) return "";
       const attributes = [...node.attributes]
         // a symbol of the rail names itself in a hint once the page is live, in place of the browser's own
         .filter(({ name }) => !unseen.test(name) && !(/^(title|data-slot)$/.test(name) && node.matches(".k2-ws-side :is(.k2-btn, .k2-ni)")))

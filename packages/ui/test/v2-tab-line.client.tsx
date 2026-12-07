@@ -41,7 +41,7 @@ import { defineListQuery, field } from "../src/v2/list-query";
 //   second with its lead as a link;
 // - `statusRow`: no head, a quiet FilterBar with a count at its end: the list's status row (52 px);
 // - `split`: `live` beside the room a workspace keeps for its detail: a wide window, a pane narrower than 768 px;
-//   `splitBare` the same head without an end (its tabs and the toolbar only).
+//   `splitBare` the same head without an end (its tabs and the toolbar only); `splitQuick` with a quick filter (a `Chip`).
 export type Case =
   | "head"
   | "tabsHead"
@@ -55,7 +55,8 @@ export type Case =
   | "statedLink"
   | "statusRow"
   | "split"
-  | "splitBare";
+  | "splitBare"
+  | "splitQuick";
 
 /** What the `live` case switches. */
 export type LiveState = { selecting: boolean; filtered: boolean; loading: boolean; count: number };
@@ -91,8 +92,20 @@ const query = defineListQuery({
   sort: { options: { name: { label: "Name" } }, default: { field: "name", direction: "asc" } },
 });
 
-const Filters = (props: { set: boolean }) => (
-  <FilterBar query={query} state={query.parse(props.set ? "place=b&state=free" : "").state} onChange={() => {}} results="214 Posten" />
+const Filters = (props: { set: boolean; quick?: boolean }) => (
+  <FilterBar
+    query={query}
+    state={query.parse(props.set ? "place=b&state=free" : "").state}
+    onChange={() => {}}
+    results="214 Posten"
+    quick={
+      props.quick ? (
+        <Chip status="bad" pressed={false} onClick={() => {}}>
+          3 fehlen
+        </Chip>
+      ) : undefined
+    }
+  />
 );
 
 const rows = Array.from({ length: 6 }, (_, index) => ({ key: `p-${index}`, name: `Posten ${index + 1}`, place: "Regal R1" }));
@@ -121,7 +134,7 @@ const views = (count = 214) => (
   />
 );
 
-const Live = (props: { selecting?: boolean; bare?: boolean }) => {
+const Live = (props: { selecting?: boolean; bare?: boolean; quick?: boolean }) => {
   const [live, setLive] = createSignal<LiveState>({ selecting: props.selecting === true, filtered: false, loading: false, count: 9 });
   window.__k2TabLineSet = (next) => setLive((now) => ({ ...now, ...next }));
   return (
@@ -157,7 +170,7 @@ const Live = (props: { selecting?: boolean; bare?: boolean }) => {
             }}
           />
         ) : (
-          <Filters set={live().filtered} />
+          <Filters set={live().filtered} quick={props.quick} />
         )
       }
     >
@@ -326,6 +339,11 @@ const cases: Record<Case, () => unknown> = {
   splitBare: () => (
     <Pane.Split>
       <Live bare />
+    </Pane.Split>
+  ),
+  splitQuick: () => (
+    <Pane.Split>
+      <Live quick />
     </Pane.Split>
   ),
 };

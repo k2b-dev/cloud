@@ -168,7 +168,7 @@ describe("a pane's head and its status row are one block", () => {
           if (width > 390) {
             // one row, and nothing folds beside the twin
             expect(Math.abs(gap)).toBeLessThan(4);
-            expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold').count()).toBe(0);
+            expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold:not([hidden])').count()).toBe(0);
           } else expect(gap).toBeGreaterThan(30);
         });
       });
@@ -214,7 +214,7 @@ describe("the head's bar stays one box with the toolbar in it", () => {
       await withPage(width, "path", true, async (page) => {
         for (const name of ["Teilen", "Laden"])
           expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-end').getByRole("button", { name }).isVisible()).toBe(true);
-        expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold').count()).toBe(0);
+        expect(await page.locator('.k2-pane > [data-slot="head"] .k2-bar-fold:not([hidden])').count()).toBe(0);
         // the start takes its room in the block's grid: the path shows its places, not "…"
         expect(await page.locator(path).getAttribute("data-fold")).toBe("0");
         expect(await page.locator(path).getByRole("link", { name: "Alle Ablagen" }).isVisible()).toBe(true);

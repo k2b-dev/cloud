@@ -102,9 +102,12 @@ const clearance = (page: Page) =>
     return Math.round(foot.getBoundingClientRect().top - Math.max(...parts.map((part) => part.getBoundingClientRect().bottom)));
   });
 
-test("the server's page has no script", async () => {
+test("the server's page runs no script: a workspace's one line calls the head's fold, which this page has not", async () => {
   await open(390, "two", async (page) => {
-    expect(await page.locator("script").count()).toBe(0);
+    // each workspace sends the line that calls `k2Fold` (`foldScript`, in a page's head); without it the line does nothing
+    const scripts = await page.locator("script").evaluateAll((all) => all.map((script) => script.textContent));
+    expect(new Set(scripts)).toEqual(new Set(["self.k2Fold&&k2Fold(document.currentScript.parentElement)"]));
+    expect(await page.evaluate(() => "k2Fold" in self)).toBe(false);
     expect(await page.locator("[data-k2-ws-live]").count()).toBe(0);
   });
 });

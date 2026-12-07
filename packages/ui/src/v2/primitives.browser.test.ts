@@ -678,7 +678,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
               top: box.top + Number.parseFloat(style.paddingTop),
               bottom: box.bottom - Number.parseFloat(style.paddingBottom),
             };
-            const things = [...bar.querySelectorAll(".k2-inline > *, .k2-bar-end > *")];
+            const things = [...bar.querySelectorAll(".k2-inline > :not([hidden]), .k2-bar-end > :not([hidden])")];
             const cut = things
               .filter((thing) => {
                 const r = thing.getBoundingClientRect();

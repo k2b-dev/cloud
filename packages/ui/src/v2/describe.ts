@@ -127,6 +127,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
           : [...node.childNodes].map(walk).join("");
     return walk(element);
   };
+  /** Sent with the page but no part of it yet (`hidden`): the bar's own "…" and the tabs' "Mehr" while nothing folds. */
+  const absent = (element: Element) => element.closest("[hidden]") !== null;
   /** Stands directly in the flow of a column, not in a head, a bar or a row. */
   const inFlow = (element: Element) => {
     const parent = parentOf(element);
@@ -188,10 +190,12 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       return `${quote(element.textContent, 50)}${type && type !== "row" ? ` ${type}` : ""}${tone ? ` ${tone}` : ""}`;
     }
     if (name === "Tabs") {
-      const tabs = [...element.querySelectorAll(".k2-tab")].map((tab) => {
-        const count = tab.querySelector(".k2-tab-count")?.textContent;
-        return `${mainText(tab)}${count ? ` (${count})` : ""}${tab.getAttribute("aria-current") ? " ✓" : ""}`;
-      });
+      const tabs = [...element.querySelectorAll(".k2-tab")]
+        .filter((tab) => !absent(tab))
+        .map((tab) => {
+          const count = tab.querySelector(".k2-tab-count")?.textContent;
+          return `${mainText(tab)}${count ? ` (${count})` : ""}${tab.getAttribute("aria-current") ? " ✓" : ""}`;
+        });
       return `Tabs ${quote(element.getAttribute("aria-label"))}: ${tabs.join(", ")}`;
     }
     if (name === "RecordHead") {
@@ -285,6 +289,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     const found: string[] = [];
     const walk = (node: Element) => {
       for (const child of node.children) {
+        if (absent(child)) continue;
         if (child.hasAttribute("data-k2-part")) {
           if (isLine(child) || hidden(child)) continue;
           const text = word(child);
@@ -584,6 +589,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     // Without layout the phone form is only named in the table's line.
     if (element.classList.contains("k2-table-phone") && (!options.layout || hidden(element))) return;
     if (options.layout && part(element) === "Table" && hidden(element)) return;
+    if (absent(element)) return;
     checkChildren(element);
     let next = depth;
     if (element.hasAttribute("data-k2-part") && isLine(element)) {
