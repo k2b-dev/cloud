@@ -124,6 +124,9 @@ export const ReserveHandleInputSchema = z
   });
 export type ReserveHandleInput = z.infer<typeof ReserveHandleInputSchema>;
 
+/** An email to check against every Cloud account before a source creates one for a person without an account. */
+export const SourceEmailQuerySchema = z.object({ email: z.email().max(254) }).strict();
+
 export const SourceAccountRefSchema = z.object({ externalId }).strict();
 
 /**

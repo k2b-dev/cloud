@@ -197,6 +197,8 @@ const publicPaths: Record<string, string[]> = {
     "/api/filesv2/wopi/files/file",
     "/api/filesv2/wopi/files/file/contents",
   ],
+  // Anyone asks for an account and confirms the email; a signed-in person without entry access has an own request.
+  freeipa: ["/api/freeipa/requests/public", "/api/freeipa/requests/confirm", "/api/freeipa/requests/mine"],
   "gateway-ops": [
     "/metrics",
     "/api/notifications",
@@ -319,6 +321,14 @@ const protectedPaths: Record<string, string[]> = {
     "/api/filesv2/wopi/other",
     "/share/filesv2/transfer",
     "/share/filesv2/transfer/ticket/extra",
+  ],
+  freeipa: [
+    "/api/freeipa/requests",
+    "/api/freeipa/requests/00000000-0000-4000-8000-000000000001/approve",
+    "/api/freeipa/requests/public/extra",
+    "/api/freeipa/requests/mine/extra",
+    "/api/freeipa/admin/settings/freeipa.account_requests",
+    "/admin/freeipa",
   ],
   "gateway-ops": [
     "/api/gateway/health",

@@ -63,12 +63,12 @@ const defaultDeps: SignInDeps = {
 };
 
 /** Every group of the entry, direct and through nesting, as FreeIPA resolves it. */
-const groupsOf = (entry: Entry): Set<string> => {
+export const groupsOf = (entry: Entry): Set<string> => {
   const names = (value: unknown) => (Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : []);
   return new Set([...names(entry.memberof_group), ...names(entry.memberofindirect_group)]);
 };
 
-const scopeOf = (config: FreeIpaConfig): SnapshotScope => ({
+export const scopeOf = (config: FreeIpaConfig): SnapshotScope => ({
   baseGroups: config.groupsBaseSync,
   realmGroups: config.groupsBaseIpaRealm,
   excludedGroups: config.groupsExcluded,

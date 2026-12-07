@@ -1,4 +1,5 @@
 import { type AuthContext, auth, jsonResponse, rateLimit, respond, v } from "@k2b/cloud/server";
+import { settingsService } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
@@ -83,11 +84,14 @@ const HostgroupMemberParamSchema = FqdnParamSchema.extend({
 
 // Mounted at `/api/freeipa`. Sub-routes:
 //   /api/freeipa/widget/*  — dashboard widget endpoints (own auth)
+//   /api/freeipa/requests/* — account requests (public, signed-in, and administrator routes, each with its own check)
 //   /api/freeipa/...       — admin api (auth.requireRole("admin"))
+import requestRoutes from "./requests";
 import widgetRoutes from "./widgets";
 
 const app = new Hono<AuthContext>()
   .route("/widget", widgetRoutes)
+  .route("/requests", requestRoutes)
   .use(rateLimit())
   .use(auth.requireRole("admin"))
   .get(
@@ -343,6 +347,39 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const [cron, timezone] = await Promise.all([ipaHostsService.sync.getCron(), ipaHostsService.sync.getTimezone()]);
       return respond(c, ok({ cron, timezone }));
+    },
+  )
+  .put(
+    "/admin/settings/:key",
+    describeRoute({
+      tags: ["FreeIPA Admin"],
+      summary: "Update a FreeIPA setting",
+      responses: {
+        200: { description: "Setting updated" },
+        400: jsonResponse(ErrorResponseSchema, "Invalid setting or value"),
+        403: jsonResponse(ErrorResponseSchema, "Cloud admin required"),
+      },
+    }),
+    v("json", z.object({ value: z.unknown(), replaceUnreadable: z.boolean().optional() })),
+    async (c) => {
+      const key = c.req.param("key") ?? "";
+      // This application's own settings only; Core's FreeIPA connection settings stay with Core.
+      if (key !== "freeipa.account_requests") return respond(c, fail(err.badInput("Unknown FreeIPA setting")));
+      const actor = requireUserBackedApiActor(c);
+      if (!actor.ok) return respond(c, actor);
+      return respond(
+        c,
+        await settingsService.entry.update({
+          key,
+          ...c.req.valid("json"),
+          audit: {
+            action: "settings.update",
+            outcome: "allowed",
+            actor: { userId: actor.data.userId },
+            target: { type: "setting", id: key },
+          },
+        }),
+      );
     },
   )
   .put(

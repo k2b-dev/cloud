@@ -1,4 +1,5 @@
 import { appAccess, defineApp } from "@k2b/cloud";
+import { NOTIFICATIONS } from "./notifications";
 
 /**
  * The colour of the host mirror: the shell around and its own figures carry it. The same colour as `appearance.accent` below, which stays a literal: the
@@ -11,8 +12,33 @@ export const app = defineApp({
   // Writes the FreeIPA account source; Core accepts it only once the operator made this application the owner.
   platformPermissions: ["accounts:source"],
   access: appAccess.roles(["admin"], {
-    publicRoutes: ["/api/freeipa/openapi.json"],
+    // Account requests are open to everyone, with and without an account; the routes check who may do what.
+    publicRoutes: [
+      "/api/freeipa/openapi.json",
+      "/api/freeipa/requests/public",
+      "/api/freeipa/requests/confirm",
+      "/api/freeipa/requests/mine",
+    ],
   }),
+  notifications: NOTIFICATIONS,
+  settings: {
+    "freeipa.account_requests": {
+      kind: "boolean",
+      default: false,
+      label: "Accept account requests",
+      description:
+        "People ask for a FreeIPA account, with or without a Cloud account; administrators approve each request. Takes effect once this application manages the FreeIPA accounts.",
+      presentation: {
+        translations: {
+          de: {
+            label: "Kontoanträge annehmen",
+            description:
+              "Personen beantragen ein FreeIPA-Konto, mit oder ohne Cloud-Konto; die Administration genehmigt jeden Antrag. Wirkt, sobald diese Anwendung die FreeIPA-Konten verwaltet.",
+          },
+        },
+      },
+    },
+  },
   cli: { freeipa: { module: "src/cli.ts", references: "src/cli-references" } },
   name: "FreeIPA",
   icon: "ti ti-server",

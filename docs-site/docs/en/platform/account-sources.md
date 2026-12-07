@@ -176,6 +176,14 @@ account's complete list of group external IDs.
 await accountSource.upsert({ observedAt, account, groups: ["g-staff"] });
 ```
 
+Before you create an account for a person without one, for example from a
+public request, check the email with
+`accountSource.emailTaken({ email })`. It answers `{ taken: true }` when
+any Cloud account, of any source, uses the email. An email proves no
+identity, so never link such a request to that account: ask the person to
+sign in and request with it instead. Keep the answer on the server; a public
+page must not tell whether an account exists.
+
 `accountSource.endSessions({ externalId })` signs the account out
 everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
 `purge: true` Core deletes the account and records it as deleted.
@@ -275,6 +283,12 @@ Core checks the ticket, the account's sign-in epoch, its username, and the
 confirming administrator again in the transaction of the change. A
 conflict, such as an email another account of your source uses, refuses
 the whole change; the ticket stays usable until it ends.
+
+If your application cannot tell whether a takeover committed, for example
+because its process stopped during the call, the ticket may already be used.
+`accountSource.accountOf({ externalId })` then answers which Core account
+holds your entry, or `null`. Compare it with the account you moved. It never
+creates an account, unlike an `upsert` of the same entry.
 
 **Return an account to Core** without a ticket, for example when it expired
 or left your sync scope. An account that a full snapshot left out settles
