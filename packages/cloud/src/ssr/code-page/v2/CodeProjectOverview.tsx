@@ -6,7 +6,7 @@ import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageLatestR
 import { opensPage, pagesReachable, routeTitle, timing } from "../launch";
 import { personal, sentence, withQuery } from "../page-kit";
 import type { CodeProjectText } from "./CodeProject";
-import { codeRoutes } from "./CodeProjectRoutes";
+import { codeRoutes, routeAccessText } from "./CodeProjectRoutes";
 import { copyText, dayTime, runDuration, runStateWord, runTone, runWord, triggerWord } from "./parts";
 
 /** The chooser loads only when the owner opens it, as on the v1 page. */
@@ -155,7 +155,7 @@ export function CodeProjectOverview(props: {
                       <td class="cp-hp">
                         <span class="cp-path">{page.route!.path}</span>
                       </td>
-                      <td class="cp-hp">{page.route!.public ? v().forPublic : v().forMembers}</td>
+                      <td class="cp-hp">{routeAccessText(page, props.text)}</td>
                       <td class="cp-end">
                         <Show when={pagesReachable(props.state)}>
                           <a class="cp-rowact" href={page.pageLink!.href}>
