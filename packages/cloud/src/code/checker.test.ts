@@ -148,7 +148,14 @@ test.each(["en", "de"])("the shipped inventory template checks with separate pag
     { ...host, worker: join(directory, "image/check-worker.js") },
   );
   if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
-  expect(result.manifest.entrypoints.filter((entry) => entry.kind === "route")).toHaveLength(4);
+  expect(
+    result.manifest.entrypoints.filter((entry) => entry.kind === "route").map(({ entrypoint, title }) => ({ entrypoint, title })),
+  ).toEqual([
+    { entrypoint: "route:GET:/", title: locale === "de" ? "Meine Ausleihen" : "My loans" },
+    { entrypoint: "route:POST:/borrow", title: undefined },
+    { entrypoint: "route:GET:/returns", title: locale === "de" ? "Rückgabe an der Theke" : "Return desk" },
+    { entrypoint: "route:POST:/returns/:record", title: undefined },
+  ]);
   expect([...new Set(result.permissions.map((permission) => permission.operation))].sort()).toEqual(
     ["grids.v2.record.create", "grids.v2.record.read", "grids.v2.record.update", "grids.v2.records.list"].sort(),
   );

@@ -123,7 +123,7 @@ function page(raw: string | undefined) {
 function errorText(code: string | undefined) {
   return code === "unique" ? t.unavailable : code === "record_changed" ? t.changed : code === "INVALID" || code === "check" ? t.invalid : code ? t.failed : "";
 }
-app.get("/", async c => {
+app.get("/", { title: ${JSON.stringify(resolved.t.mine)} }, async c => {
   const offset = page(c.req.query("offset"));
   const itemsOffset = page(c.req.query("items"));
   if (offset === null || itemsOffset === null) return c.json({ error: t.invalidPage }, 400);
@@ -166,7 +166,7 @@ app.post("/borrow", async c => {
     back.set("error", error.code); return c.redirect("/?" + back);
   }
 });
-app.get("/returns", async c => {
+app.get("/returns", { title: ${JSON.stringify(resolved.t.desk)} }, async c => {
   const offset = page(c.req.query("offset"));
   if (offset === null) return c.json({ error: t.invalidPage }, 400);
   const { data } = await owner.v2.records.list({ table: "ausleihen", filters: [{ field: "zurueck_am", in: [null] }], limit: 50, offset });

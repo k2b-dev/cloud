@@ -899,6 +899,7 @@ suiteFor(
                 state: {
                   kind: "ready",
                   code: { state: "active" },
+                  pages: { pages: [{ title: "Meine Ausleihen" }, { title: "Rückgabe an der Theke" }] },
                   words: { current: { description: { state: "visible", modelLabel: "aus README.md · nicht von Cloud geprüft" } } },
                 },
               });
