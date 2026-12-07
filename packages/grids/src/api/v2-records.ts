@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { PER_GROUP_MAX } from "../engine/page";
+import { RecordFilterSchema } from "../v2/record-filter";
 import { CHANGES_PAGE_MAX, recordChanges } from "../v2/record-views";
 import {
   createRecord,
@@ -23,20 +24,9 @@ import { v } from "./validator";
 
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
 const scalar = z.union([z.string().max(10_000), z.number(), z.boolean(), z.null()]);
-const FilterSchema = z.union([
-  z.object({ field: name, in: z.array(scalar).min(1).max(200) }).strict(),
-  z.object({ field: name, contains: z.string().min(1).max(200) }).strict(),
-  z
-    .object({
-      field: name,
-      min: z.union([z.number(), z.string().max(40)]).optional(),
-      max: z.union([z.number(), z.string().max(40)]).optional(),
-    })
-    .strict(),
-]);
 const PageQuerySchema = z
   .object({
-    filters: z.array(FilterSchema).max(20).optional(),
+    filters: z.array(RecordFilterSchema).max(20).optional(),
     search: z.string().min(1).max(200).optional(),
     sort: z
       .object({ field: name, direction: z.enum(["asc", "desc"]) })

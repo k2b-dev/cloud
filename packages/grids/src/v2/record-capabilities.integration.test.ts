@@ -182,6 +182,42 @@ describe("Grids v2 record capabilities", () => {
     }
   });
 
+  capabilityTest("inventory record filters apply before counts and paging and include reference titles", async () => {
+    const base = await createBase({ name: "Inventar", template: "inventar", examples: true }, { ...caller(anna), locale: "de" });
+    if (!base.ok) throw new Error(base.error.message);
+    created.push(base.data.id);
+    const context = contextOf(anna, base.data.id);
+    for (const [id, person] of [
+      ["1", anna],
+      ["2", ben],
+      ["3", anna],
+    ] as const) {
+      const saved = await update.run(
+        update.input.parse({ table: "ausleihen", record: id, revision: 0, values: { person: "account:" + person.id } }),
+        context,
+      );
+      if (!saved.ok) throw new Error(saved.error.message);
+    }
+    const result = await list.run(
+      list.input.parse({ table: "ausleihen", filters: [{ field: "person", in: ["account:" + anna.id] }], limit: 1, offset: 1 }),
+      context,
+    );
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.data.data).toMatchObject({
+      matching: 2,
+      total: 3,
+      rows: [{ id: 1, person: "account:" + anna.id }],
+      titles: { gegenstand: { "1": "Beispielprojektor" } },
+    });
+    expect(result.data.data.rows).toHaveLength(1);
+    const open = await list.run(list.input.parse({ table: "ausleihen", filters: [{ field: "zurueck_am", in: [null] }] }), context);
+    expect(open.ok && open.data.data.matching).toBe(2);
+    expect(
+      list.input.safeParse({ table: "ausleihen", filters: Array.from({ length: 21 }, () => ({ field: "person", in: [null] })) }).success,
+    ).toBe(false);
+    expect(list.input.safeParse({ table: "ausleihen", filters: [{ field: "person", in: [] }] }).success).toBe(false);
+  });
+
   capabilityTest("create, read, list, change at a revision, finalise at the expected number; each for whom it may", async () => {
     const base = await createBase({ name: "Rechnungen" }, caller(anna));
     if (!base.ok) throw new Error(base.error.message);

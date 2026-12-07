@@ -19,6 +19,7 @@ import {
 import { generatedFileQueries } from "../../../core/src/code/files/capabilities";
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
+import { inventoryReadme, inventorySource } from "../../../grids/src/v2/templates/inventory-source";
 import { invoiceReadme, invoiceSource } from "../../../grids/src/v2/templates/invoice-source";
 import { mailCapabilities } from "../../../mail/src/capabilities";
 import { buildCodeStdlib, codeStdlibDeclarationNames } from "../../scripts/code-check-stdlib";
@@ -137,6 +138,35 @@ test.each([
 });
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
+
+test.each(["en", "de"])("the shipped inventory template checks with separate page audiences (%s)", async (locale) => {
+  expect(inventoryReadme(locale)).not.toMatch(/borrowerGroupIds|deskGroupIds/);
+  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
+  const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
+    mode: "resource",
+    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+  });
+  const source = inventorySource(locale)
+    .replace("const borrowerGroupIds: string[] = [];", 'const borrowerGroupIds: string[] = ["borrowers"];')
+    .replace("const deskGroupIds: string[] = [];", 'const deskGroupIds: string[] = ["return-desk"];');
+  const result = await checkCode(
+    { ...base, entry: "code.ts", files: { "code.ts": source, "README.md": inventoryReadme(locale) }, sdk, locale },
+    { ...host, worker: join(directory, "image/check-worker.js") },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(
+    result.manifest.entrypoints.filter((entry) => entry.kind === "route").map(({ entrypoint, title }) => ({ entrypoint, title })),
+  ).toEqual([
+    { entrypoint: "route:GET:/", title: locale === "de" ? "Meine Ausleihen" : "My loans" },
+    { entrypoint: "route:POST:/borrow", title: locale === "de" ? "Gegenstand ausleihen" : "Borrow an item" },
+    { entrypoint: "route:GET:/returns", title: locale === "de" ? "Rückgabe an der Theke" : "Return desk" },
+    { entrypoint: "route:POST:/returns/:record", title: locale === "de" ? "Rückgabe erfassen" : "Record return" },
+  ]);
+  expect([...new Set(result.permissions.map((permission) => permission.operation))].sort()).toEqual(
+    ["grids.v2.record.create", "grids.v2.record.read", "grids.v2.record.update", "grids.v2.records.list"].sort(),
+  );
+});
 
 const textFileSdk = () =>
   generateCodeSdk(
