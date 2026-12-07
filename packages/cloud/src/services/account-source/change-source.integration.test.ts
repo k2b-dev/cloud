@@ -1,8 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import type { SQL } from "bun";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
 import type { SourceAccount } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
+import { lockAdmins } from "../accounts/admin-guard";
 import * as settings from "../settings";
 import { accountSource, accountSourceTickets } from ".";
 
@@ -68,6 +70,45 @@ suiteFor("database")("account source changes", () => {
       await tx`SELECT set_config('cloud.account_source', 'freeipa', true)`;
       await tx`INSERT INTO auth.groups (cn, name, source, external_id) VALUES (${handle}, ${handle}, 'freeipa', ${externalId})`;
     });
+
+  /** Waits until `count` other connections of this database wait for a lock. */
+  const waitingForLock = async (count = 1) => {
+    for (let attempt = 0; attempt < 400; attempt++) {
+      const [row] = await sql<{ waiting: number }[]>`SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      if ((row?.waiting ?? 0) >= count) return;
+      await Bun.sleep(25);
+    }
+    throw new Error(`expected ${count} connection(s) to wait for the held change`);
+  };
+  /**
+   * Holds `change` uncommitted, starts `operation`, and commits the change only once `waiters` connections wait for it.
+   * An operation that does not wait fails the test: it would have read past the change.
+   */
+  const racedBy = async <T>(change: (tx: SQL) => Promise<unknown>, operation: () => Promise<T>, waiters = 1): Promise<T> => {
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = () => {};
+    const holding = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+    const committed = sql.begin(async (tx) => {
+      await change(tx);
+      held();
+      await gate;
+    });
+    await Promise.race([holding, committed]);
+    const result = operation();
+    try {
+      await waitingForLock(waiters);
+    } finally {
+      release();
+      await committed;
+    }
+    return result;
+  };
 
   beforeAll(async () => {
     database = await useMigratedDatabase("account_source_change");
@@ -209,5 +250,52 @@ suiteFor("database")("account source changes", () => {
       await accountSource.changeSource({ direction: "return", externalId: "e-ada", profile: "guest", reason: "administrator" }),
     ).toMatchObject({ ok: false, error: { code: "account_source_not_owner" } });
     expect(await state(ada)).toMatchObject({ source: "core" });
+  });
+
+  test("issuing waits for a sign-out everywhere that is under way, and then refuses", async () => {
+    const ada = await coreAccount("ada");
+    const signIn = await createTestBrowserSignIn(ada);
+    const signOut = (account: string) => (tx: SQL) => tx`UPDATE auth.users SET auth_epoch = auth_epoch + 1 WHERE id = ${account}::uuid`;
+    expect(await racedBy(signOut(ada), () => accountSource.ticketForRequest(signIn, { request: "r-1" }))).toMatchObject({
+      ok: false,
+      error: { code: "reauthenticate" },
+    });
+
+    const admin = await createTestBrowserSignIn(administrator);
+    expect(
+      await racedBy(signOut(administrator), () =>
+        accountSourceTickets.issueForAdministrator({ signIn: admin, account: ada, source: "freeipa" }),
+      ),
+    ).toMatchObject({ ok: false, error: { code: "reauthenticate" } });
+    expect(await sql`SELECT 1 FROM auth.source_change_tickets`).toHaveLength(0);
+  });
+
+  test("a takeover waits for an administrator change that is under way, and the withdrawn administrator's ticket ends", async () => {
+    const ada = await coreAccount("ada");
+    const ticket = await ticketFor(ada);
+    const withdraw = async (tx: SQL) => {
+      await lockAdmins(tx);
+      await tx`UPDATE auth.users SET admin = false WHERE id = ${administrator}::uuid`;
+    };
+    expect(await racedBy(withdraw, () => takeover(ticket, person("e-ada", "ada")))).toMatchObject({
+      ok: false,
+      error: { code: "ticket_invalid" },
+    });
+    expect(await state(ada)).toMatchObject({ source: "core", external_id: null });
+  });
+
+  test("two takeovers with one ticket at the same time: one moves the account, the other is refused", async () => {
+    const ada = await coreAccount("ada");
+    const ticket = await ticketFor(ada);
+    const holdTicket = (tx: SQL) => tx`SELECT 1 FROM auth.source_change_tickets WHERE id = ${ticket}::uuid FOR UPDATE`;
+    const results = await racedBy(
+      holdTicket,
+      () => Promise.all([takeover(ticket, person("e-ada", "ada")), takeover(ticket, person("e-ada", "ada"))]),
+      2,
+    );
+    expect(results.filter((result) => result.ok)).toEqual([{ ok: true, data: { accountId: ada } }]);
+    expect(results.filter((result) => !result.ok)).toMatchObject([{ ok: false, error: { code: "ticket_invalid" } }]);
+    expect(await sql`SELECT 1 FROM audit.events WHERE action = 'accounts.source.changed'`).toHaveLength(1);
+    expect(await state(ada)).toMatchObject({ source: "freeipa", external_id: "e-ada" });
   });
 });

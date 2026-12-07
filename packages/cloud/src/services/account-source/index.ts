@@ -19,7 +19,7 @@ import {
 } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
-import { listUsableAdmins, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
+import { listUsableAdmins, lockAdminsShared, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
 import { adminSql, emergencyIdentitySql, ordinaryAccountIdentity } from "../accounts/identity";
 import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
 import { resolveDefaultLocalAccountExpiry } from "../accounts/switching";
@@ -156,6 +156,16 @@ const rejectSignIn = (code: "REAUTHENTICATE" | "FORBIDDEN"): never => {
 /** A web session of the person: the session family `sid` of the account `userId`. */
 export type SourceTicketSignIn = { userId: string; sid: string };
 
+/**
+ * Locks accounts in ID order until commit, so a sign-out everywhere, a lock or an administrator change of one of them
+ * waits for this transaction or comes first. Callers take Core's administrator lock before it.
+ */
+const lockAccounts = async (tx: SQL, ids: string[], mode: "share" | "update") => {
+  const accounts = tx.array([...new Set(ids)].sort(), "uuid");
+  if (mode === "share") await tx`SELECT id FROM auth.users WHERE id = ANY(${accounts}) ORDER BY id FOR SHARE`;
+  else await tx`SELECT id FROM auth.users WHERE id = ANY(${accounts}) ORDER BY id FOR NO KEY UPDATE`;
+};
+
 /** One open ticket per account and source: a newer one replaces it. Only a Core account that is no administrator moves. */
 const issueTicket = async (tx: SQL, ticket: { account: string; source: string; issuedBy: string | null; request: string | null }) => {
   const [account] = await tx<{ source: string; auth_epoch: string; admin: boolean }[]>`
@@ -189,6 +199,9 @@ export const accountSourceTickets = {
   }): Promise<Result<{ ticket: string }, AccountSourceError>> =>
     run(() =>
       sql.begin(async (tx) => {
+        // The administrator's authority and sign-in, and the account's epoch, hold until the ticket is stored.
+        await lockAdminsShared(tx);
+        await lockAccounts(tx, [params.signIn.userId, params.account], "share");
         await requireRecentWebSession(tx, params.signIn, LASTING_ACCESS_SIGN_IN_SECONDS, rejectSignIn);
         const [administrator] = await tx`SELECT 1 FROM auth.users u WHERE id = ${params.signIn.userId}::uuid AND ${adminSql("u")}`;
         if (!administrator) throw new SourceWriteRefused("ticket_invalid", "Only an administrator confirms this change.", 403);
@@ -215,15 +228,19 @@ export const accountSourceTickets = {
 
 /** Takes over a Core account: the ticket is used once, in the transaction of the change, after every binding is checked again. */
 const takeOver = async (tx: TransactionSQL, source: string, change: Extract<SourceChangeInput, { direction: "takeover" }>) => {
+  // Core's administrator lock first: no administrator change commits while this change relies on one.
+  await lockAdminsShared(tx);
   await ownSource(tx, source);
   const [ticket] = await tx<{ account_id: string; auth_epoch: string; issued_by: string | null; request: string | null }[]>`
     DELETE FROM auth.source_change_tickets WHERE id = ${change.ticket}::uuid AND source = ${source}
       AND (expires_at IS NULL OR expires_at > now())
     RETURNING account_id, auth_epoch::text, issued_by, request`;
   if (!ticket) throw new SourceWriteRefused("ticket_invalid", "The ticket is unknown, used, or expired.", 403);
+  // The account and the confirming administrator stay as checked below until commit.
+  await lockAccounts(tx, ticket.issued_by ? [ticket.account_id, ticket.issued_by] : [ticket.account_id], "update");
   const [account] = await tx<{ id: string; uid: string; source: string; auth_epoch: string; admin: boolean }[]>`
     SELECT id, uid, source, auth_epoch::text, ${adminSql("u")} OR ${emergencyIdentitySql("u")} AS admin
-    FROM auth.users u WHERE id = ${ticket.account_id}::uuid FOR NO KEY UPDATE`;
+    FROM auth.users u WHERE id = ${ticket.account_id}::uuid`;
   // Signing out everywhere, a lock or a new password changes the epoch and ends the ticket.
   if (!account || account.source !== "core" || account.auth_epoch !== ticket.auth_epoch)
     throw new SourceWriteRefused("ticket_invalid", "The account changed since the ticket was issued.", 403);
@@ -478,6 +495,8 @@ export const accountSource = {
       const source = sourceId();
       const { request } = parse(SourceRequestTicketInputSchema, input);
       return sql.begin(async (tx) => {
+        // The sign-in's epoch holds until the ticket is stored: a sign-out everywhere waits or comes first.
+        await lockAccounts(tx, [signIn.userId], "share");
         await requireRecentWebSession(tx, signIn, LASTING_ACCESS_SIGN_IN_SECONDS, rejectSignIn);
         const ticket = await issueTicket(tx, { account: signIn.userId, source, issuedBy: null, request });
         await audit.record(
