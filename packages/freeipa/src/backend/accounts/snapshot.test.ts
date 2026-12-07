@@ -260,6 +260,28 @@ test("entries the contract cannot carry are skipped and named, a cycle ends, and
   ).toThrow("one snapshot carries at most 2000");
 });
 
+test("more group relations than the application keeps refuse the snapshot before any is resolved", () => {
+  // 40,001 relations in all, also of people out of scope and of managers: one above the bound
+  const names = Array.from({ length: 10_000 }, (_, i) => `p${i}`);
+  const crowded = { ...group("staff", { users: names }), membermanager_user: names };
+  const busy = { ...group("devs", { users: names }), membermanager_user: [...names, "ada"] };
+  expect(() => buildSourceSnapshot(lists({ groups: [crowded, busy] }), scope, now)).toThrow("keeps at most 40000");
+  expect(() => buildSourceSnapshot(lists({ groups: [crowded, group("devs", { users: names })] }), scope, now)).not.toThrow();
+});
+
+test("a group or user named twice refuses the snapshot, so no entry stands in for another", () => {
+  const admins = { ...group("admins"), membermanager_user: ["ada"] };
+  // an excluded entry without its unique ID that shares a name with another
+  const nameless = { cn: ["admins"], membermanager_user: ["eve"] };
+  for (const extra of [
+    { groups: [nameless, admins] },
+    { groups: [admins, { ...group("other"), ipauniqueid: ["g-admins"] }] },
+    { users: [user("ada"), user("ada", { ipauniqueid: ["u-other"] })] },
+    { users: [user("ada"), user("eve", { ipauniqueid: ["u-ada"] })] },
+  ])
+    expect(() => buildSourceSnapshot(lists(extra), scope, now)).toThrow(SnapshotRefused);
+});
+
 test("an oversized directory is refused as soon as a bound is exceeded, before the rest is read or resolved", async () => {
   const many = Array.from({ length: 4_001 }, (_, i) => user(`p${i}`));
   expect(() => buildSourceSnapshot(lists({ users: many }), scope, now)).toThrow("one snapshot carries at most 4000");

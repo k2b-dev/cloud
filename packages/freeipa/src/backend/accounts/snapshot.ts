@@ -116,7 +116,14 @@ export const directoryBounds = (excludedGroups: number) => ({
   names: ACCOUNT_SOURCE_LIMITS.knownNames,
   groups: Math.min(ACCOUNT_SOURCE_LIMITS.groups + excludedGroups, ACCOUNT_SOURCE_LIMITS.knownNames),
   idRanges: ACCOUNT_SOURCE_LIMITS.idRanges,
+  /**
+   * Direct member and manager relations of all groups together, as the application stores them: the member lists of a
+   * directory at the contract's bounds stay within its memberships, and the manager lists get as many again.
+   */
+  relations: 2 * ACCOUNT_SOURCE_LIMITS.memberships,
 });
+
+const RELATIONS = ["member_user", "member_group", "membermanager_user", "membermanager_group"] as const;
 
 /**
  * Memory budget of one directory answer. Entry limits alone do not bound an answer: one group's member list can name
@@ -178,6 +185,24 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
   if (nameCount > bounds.names) tooLarge("knownNames", `at least ${nameCount}`);
   if (lists.groups.length > bounds.groups) tooLarge("groups", lists.groups.length);
   if (lists.idRanges.length > bounds.idRanges) tooLarge("idRanges", lists.idRanges.length);
+  const relations = lists.groups.reduce((sum, raw) => sum + RELATIONS.reduce((count, key) => count + list(raw[key]).length, 0), 0);
+  if (relations > bounds.relations)
+    throw new SnapshotRefused(`FreeIPA has ${relations} group relations; the application keeps at most ${bounds.relations}.`);
+  // Relations name groups and users: a name or ID twice would let one entry stand in for another.
+  const twice = (values: string[]) => {
+    const seen = new Set<string>();
+    for (const value of values) {
+      if (value && seen.has(value)) return value;
+      seen.add(value);
+    }
+    return undefined;
+  };
+  const repeated =
+    twice(lists.groups.map((raw) => freeipa.util.str(raw.cn))) ??
+    twice(lists.groups.map(entryId)) ??
+    twice(lists.users.map((raw) => freeipa.util.str(raw.uid))) ??
+    twice(lists.users.map(entryId));
+  if (repeated) throw new SnapshotRefused(`FreeIPA returned the entry ${repeated.slice(0, 64)} twice.`);
 
   const names = [
     ...[...lists.users, ...lists.preservedUsers].map((raw) => freeipa.util.str(raw.uid)),
@@ -306,21 +331,15 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
     ...lists.preservedUsers.filter((raw) => entryId(raw) && freeipa.util.str(raw.uid)).map((raw) => linuxOf(raw, true)),
   ];
   // Every group and its direct relations, also of excluded groups and accounts out of scope: the application decides
-  // members and managers from them. Their number is bounded by the directory answers' size limit.
+  // members and managers from them, within `bounds.relations`. Names and IDs are unique, checked above.
   const userIds = new Map(lists.users.map((raw) => [freeipa.util.str(raw.uid), entryId(raw)]));
-  const directoryIds = new Map<string, string>();
-  for (const raw of lists.groups) {
-    // An excluded group without its unique ID cannot be told apart from another; it has no facts here.
-    const cn = freeipa.util.str(raw.cn);
-    if (entryId(raw) && !directoryIds.has(cn)) directoryIds.set(cn, entryId(raw));
-  }
+  // An excluded group without its unique ID cannot be told apart from another; it has no facts here.
+  const directoryIds = new Map(lists.groups.filter(entryId).map((raw) => [freeipa.util.str(raw.cn), entryId(raw)]));
   const directory: GroupFacts = { groups: [], memberUsers: [], memberGroups: [], managerUsers: [], managerGroups: [] };
-  const seen = new Set<string>();
   for (const raw of lists.groups) {
     const handle = freeipa.util.str(raw.cn);
-    const group = directoryIds.get(handle);
-    if (!group || seen.has(group)) continue;
-    seen.add(group);
+    const group = entryId(raw);
+    if (!group) continue;
     directory.groups.push({
       externalId: group,
       handle,

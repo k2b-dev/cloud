@@ -95,6 +95,8 @@ export const storeSyncFacts = async (generation: number, facts: SyncFacts): Prom
     );
     await tx`INSERT INTO freeipa.linux_identity_state (id, generation, stored_at) VALUES (true, ${generation}, now())
       ON CONFLICT (id) DO UPDATE SET generation = EXCLUDED.generation, stored_at = EXCLUDED.stored_at`;
+    await tx`INSERT INTO freeipa.directory_state (id, generation) VALUES (true, ${generation})
+      ON CONFLICT (id) DO UPDATE SET generation = EXCLUDED.generation`;
   });
 };
 

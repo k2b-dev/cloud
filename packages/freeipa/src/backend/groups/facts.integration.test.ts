@@ -56,11 +56,27 @@ suiteFor("database")("FreeIPA group facts", () => {
   beforeEach(async () => {
     await sql`DELETE FROM freeipa.directory_groups`;
     await sql`DELETE FROM freeipa.linux_identity_state`;
+    await sql`DELETE FROM freeipa.directory_state`;
   });
 
   test("without a stored sync there is no generation and nobody is a member or manager", async () => {
     expect(await groupMembers("g-staff")).toEqual({ generation: null, data: [] });
     expect(await isGroupManager("u-ivy", "g-staff")).toEqual({ generation: null, data: false });
+    // after an update, Linux facts an earlier version stored give the group facts no generation
+    await sql`INSERT INTO freeipa.linux_identity_state (id, generation, stored_at) VALUES (true, 39, now())`;
+    expect(await managedGroups("u-ivy")).toEqual({ generation: null, data: [] });
+  });
+
+  test("nobody manages an excluded group, as Core never receives it", async () => {
+    await store(42, {
+      ...directory,
+      managerUsers: [...directory.managerUsers, { group: "g-admins", member: "u-ivy" }],
+      managerGroups: [...directory.managerGroups, { group: "g-admins", member: "g-leads" }],
+    });
+    expect(await groupManagers("g-admins")).toEqual({ generation: 42, data: [] });
+    expect((await isGroupManager("u-ivy", "g-admins")).data).toBe(false);
+    expect((await managedGroups("u-ivy")).data).toEqual(["g-devs", "g-staff"]);
+    expect((await managedGroups("u-gus")).data).toEqual(["g-staff"]);
   });
 
   test("members come through nesting and end at a cycle; an excluded group passes on none of its members", async () => {

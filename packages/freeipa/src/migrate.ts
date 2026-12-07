@@ -141,7 +141,14 @@ export const migrate = async (): Promise<void> => {
   console.log("  ✓ freeipa.linux_identities table");
 
   // Every FreeIPA group with its direct members and managers, from the same sync as the Linux identities and under its
-  // generation. Excluded groups are kept and marked; nesting is resolved when read.
+  // generation. Excluded groups are kept and marked; nesting is resolved when read. `directory_state` holds the
+  // generation of the sync that stored them, so facts no sync stored yet have no generation.
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.directory_state (
+      id BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+      generation BIGINT NOT NULL
+    )
+  `.simple();
   await sql`
     CREATE TABLE IF NOT EXISTS freeipa.directory_groups (
       external_id TEXT PRIMARY KEY,
