@@ -242,6 +242,12 @@ export function createCodeHostingRoutes(
         if (admission instanceof Response)
           return isCodePageNavigation(c) && admission.status >= 400 ? await unavailablePage(c, admission.status) : admission;
         const { version, selected, isPublic } = admission;
+        // Normalize parameter spellings before dispatch, including to immutable versions with older SDKs.
+        // Re-encode per segment so parameter data cannot become URL separators, a query or a fragment.
+        const requestPath = path
+          .split("/")
+          .map((segment) => encodeURIComponent(decodeURIComponent(segment)))
+          .join("/");
         // Where this route's pages stand. A public route stands in the visitor frame for every viewer: the page knows
         // no viewer there either. Every frame answer names it, so the host opens a page of another frame as a whole page.
         const frame = selected.route.layout === "plain" ? "plain" : selected.route.public ? "reception" : "workspace";
@@ -293,7 +299,7 @@ export function createCodeHostingRoutes(
             request: CodeRouteRequestSchema.parse({
               codeId,
               method: c.req.method,
-              path,
+              path: requestPath,
               query: new URL(c.req.url).search,
               contentType: contentType,
               body,

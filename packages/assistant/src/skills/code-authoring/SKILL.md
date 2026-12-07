@@ -60,7 +60,10 @@ in your reply.
    Import named types such as `Mail_Message_ReadData` from `@sdk` for helpers.
    Call routes as `app.get(path, options, handler)` with the handler last;
    `app.get(path, handler, options)` remains a compatibility overload.
-   Use `c.req.path` and `c.req.method` for routing. Name event callbacks `event`
+   `c.req.path` is Code-relative and decoded once per segment, as for middleware;
+   `c.req.raw` retains a URL-encoded pathname. Check access in each protected
+   handler before SDK calls; prefer this to path-prefix exceptions.
+   Name event callbacks `event`
    and read `event.data`, keeping the envelope and payload distinct.
    If the checker says an operation exists under another path, use that path;
    do not move operations or guess aliases.

@@ -38,6 +38,7 @@ export type CodeUser = {
 /** Request helpers for hosted routes. */
 export type CodeRequest = {
   raw: Request;
+  /** Code-relative path decoded once per segment, as used to select middleware. */
   readonly path: string;
   readonly method: string;
   param(name: string): string;

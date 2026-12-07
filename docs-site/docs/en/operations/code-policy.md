@@ -16,6 +16,13 @@ their ID and groups. Deploy Core and the Code runner from the same Cloud
 version so request validation and generated SDKs agree. Public routes keep
 receiving `null`; see [Serve routes](/en/docs/platform/code-sdk#serve-routes).
 
+Hosted Code paths use exact static route spellings and normalized parameter
+spellings before dispatch, including for existing versions. Newly checked
+versions expose a segment-decoded `c.req.path`; earlier SDKs retain URL encoding
+for parameter data. Route parameter values and query strings are unchanged.
+Deploy Core and the runner together; existing versions need no resubmission
+for the hosting normalization.
+
 Core adds the policy tables to the existing `code` schema at startup. Include
 them in the same backup as Code versions and identity data. An existing policy
 is preserved on restart; an empty installation starts with the Admin preset.
