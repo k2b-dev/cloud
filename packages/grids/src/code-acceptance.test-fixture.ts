@@ -34,6 +34,7 @@ async function templateScenario(userId: string, examples: boolean, template: "re
     actor: { kind: "user" as const, user },
     accessSubject: { type: "user" as const, userId },
     locale: examples ? "de" : "en",
+    ...(template === "termine" ? { timeZone: "Europe/Berlin" } : {}),
   };
   const table = template === "belege" ? "belege" : "rechnungen";
   const recordId = template === "belege" && examples ? "3" : "1";
@@ -53,7 +54,11 @@ async function templateScenario(userId: string, examples: boolean, template: "re
           : examples
             ? "Rechnungen"
             : "Invoices";
-  const made = await createBase({ name, template, examples }, caller);
+  const made = await createBase(
+    { name, template, examples },
+    caller,
+    template === "termine" ? { clock: () => "2026-12-07T10:00:00Z" } : {},
+  );
   if (!made.ok) throw new Error(made.error.message);
   const baseId = made.data.id;
   const engine = await openBase(baseId, caller, "admin");
@@ -104,6 +109,13 @@ async function templateScenario(userId: string, examples: boolean, template: "re
     baseId,
     source,
     name,
+    async canRead(visitorId: string) {
+      const visitor = await accounts.users.get({ id: visitorId });
+      if (!visitor) throw new Error("Missing template visitor");
+      return (
+        await openBase(baseId, { actor: { kind: "user", user: visitor }, accessSubject: { type: "user", userId: visitorId } }, "read")
+      ).ok;
+    },
     async install(cookie: string) {
       const router = new Hono<AuthContext>();
       router.post("/", async (c) => {

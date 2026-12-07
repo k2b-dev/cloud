@@ -11,8 +11,12 @@ updated: 2026-12-07
 # Booking template Code
 
 New appointment bases save an inactive, owner-bound Code project with a personal
-booking page. The manager sets its audience and time zone, grants the Code
-account Edit access to the base, approves and activates it. Creation and archive
+booking page. The page explicitly shares Code-read data with its configured
+group, without granting visitors base access, and requires administrator approval.
+It lists only the visitor's own bookings. The manager sets its group, grants the Code
+account Edit access to the base, obtains approval and activates it. Its time zone
+defaults to the creator's or the Cloud's zone, matching the example data; the
+manager can change the IANA zone in the source. Creation and archive
 import grant no access and activate no Code. Existing bases keep their stored
 source; this change performs no migration.
 

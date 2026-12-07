@@ -68,7 +68,9 @@ The manager configures its audience and IANA time zone, grants the Code account
 Edit access, approves and activates it. The audience starts empty. The page
 lists and creates only the signed-in person's bookings, with at most 50 rows
 per list and paging. Grids rejects overlapping periods for the same resource;
-adjacent periods are allowed. Times default to UTC, and daylight saving
+adjacent periods are allowed. The page shares Code-read data only with its
+configured group, without requiring visitor access to the base; administrator
+approval is required. Times default to the creator's or the Cloud's zone, and daylight saving
 ambiguities are rejected. Existing bookings are edited in Grids. No public
 booking page or background automation is included.
 

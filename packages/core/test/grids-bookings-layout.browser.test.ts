@@ -18,17 +18,19 @@ let fonts: string;
 const fontPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 const runtimes: Awaited<ReturnType<typeof runtimeFor>>[] = [];
 let generated: ReturnType<typeof generateCodeSdk>;
-let bookingSource: (locale: string) => string;
+let runtimeSequence = 0;
+let bookingSource: (locale: string, timeZone: string) => string;
 async function runtimeFor(locale: string, enabled = true, zone = "UTC") {
   const calls: unknown[] = [];
   let failure: number | undefined;
-  const sdkUrl = moduleUrl(`${generated.runtime}\n// bookings ${locale} ${enabled} ${zone}`);
+  let failureCode = "fixture_unavailable";
+  const sdkUrl = moduleUrl(`${generated.runtime}\n// bookings ${locale} ${enabled} ${zone} ${++runtimeSequence}`);
   const runtime: { __codeSdk: { bind(bridge: CodeSdkBridge): void; run(entrypoint: string, input: CodeRouteRequest): Promise<unknown> } } =
     await import(sdkUrl);
   runtime.__codeSdk.bind({
     async call(operation, input) {
       calls.push(input);
-      if (failure) throw { code: "fixture_unavailable", status: failure, message: "Internal fixture failure" };
+      if (failure) throw { code: failureCode, status: failure, message: "Internal fixture failure" };
       const { call } = z.object({ call: z.object({ input: z.object({ table: z.string() }).passthrough() }) }).parse(input);
       if (operation.endsWith("create")) return { data: { record: { id: 2 } } };
       return {
@@ -53,10 +55,9 @@ async function runtimeFor(locale: string, enabled = true, zone = "UTC") {
       };
     },
   });
-  const source = bookingSource(locale)
+  const source = bookingSource(locale, zone)
     .replace('from "@sdk"', `from ${JSON.stringify(sdkUrl)}`)
     .replace('from "@k2b/stdlib"', `from ${JSON.stringify(import.meta.resolve("@k2b/stdlib"))}`)
-    .replace('const bookingTimeZone = "UTC";', `const bookingTimeZone = ${JSON.stringify(zone)};`)
     .replace(
       "const allowedGroupIds: string[] = [];",
       enabled ? 'const allowedGroupIds: string[] = ["bookers"];' : "const allowedGroupIds: string[] = [];",
@@ -65,8 +66,9 @@ async function runtimeFor(locale: string, enabled = true, zone = "UTC") {
   return {
     locale,
     calls,
-    setFailure: (status?: number) => {
+    setFailure: (status?: number, code = "fixture_unavailable") => {
       failure = status;
+      failureCode = code;
     },
     async run(method: "GET" | "POST" = "GET", body = "", query = "", user: CodeRouteRequest["user"] = visitor) {
       return CodeRouteResponseSchema.parse(
@@ -88,7 +90,9 @@ beforeAll(async () => {
   const fixture: unknown = await import(new URL("../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
   const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
   const source: unknown = await import(new URL("../../grids/src/v2/templates/booking-source.ts", import.meta.url).href);
-  bookingSource = z.object({ bookingSource: z.function({ input: [z.string()], output: z.string() }) }).parse(source).bookingSource;
+  bookingSource = z
+    .object({ bookingSource: z.function({ input: [z.string(), z.string()], output: z.string() }) })
+    .parse(source).bookingSource;
   generated = generateCodeSdk([provider.manifest], {
     mode: "resource",
     owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
@@ -126,9 +130,19 @@ test("booking reads are bounded, personal and paged before data is returned", as
     const page = await runtime.run("GET", "", "offset=50&resources=50");
     expect(runtime.calls).toHaveLength(2);
     expect(runtime.calls[0]).toMatchObject({
-      call: { input: { table: "buchungen", limit: 50, offset: 50, filters: [{ field: "person", in: ["account:example"] }] } },
+      call: {
+        input: {
+          table: "buchungen",
+          limit: 50,
+          offset: 50,
+          filters: [{ field: "person", in: ["account:example"] }],
+          sort: { field: "beginn", direction: "asc" },
+        },
+      },
     });
-    expect(runtime.calls[1]).toMatchObject({ call: { input: { table: "ressourcen", limit: 50, offset: 50 } } });
+    expect(runtime.calls[1]).toMatchObject({
+      call: { input: { table: "ressourcen", limit: 50, offset: 50, sort: { field: "name", direction: "asc" } } },
+    });
     expect(page.kind).toBe("html");
     if (page.kind === "html") {
       expect(page.body).toContain("offset=0");
@@ -198,6 +212,33 @@ test("booking failures retain refusals and expose a localized recovery with stat
     }
   }
 });
+test("booking forms bound echoed input and recover from a stale resource", async () => {
+  const runtime = await runtimeFor("de");
+  const form = new URLSearchParams({
+    resource: "1",
+    purpose: "Planning",
+    kind: "Besprechung",
+    start: "2027-01-11T09:00",
+    end: "2027-01-11T10:00",
+    key: "11111111-2222-4333-8444-555555555555",
+  });
+  runtime.setFailure(400, "reference");
+  expect(await runtime.run("POST", form.toString())).toMatchObject({
+    kind: "redirect",
+    location: expect.stringContaining("error=INVALID"),
+  });
+  runtime.setFailure();
+  for (const field of ["resource", "purpose", "start", "end", "kind", "key"]) form.set(field, "x".repeat(8000));
+  const result = await runtime.run("POST", form.toString());
+  expect(result.kind).toBe("redirect");
+  if (result.kind === "redirect") {
+    expect(result.location.length).toBeLessThan(400);
+    const restored = new URL(result.location, "https://example.test").searchParams;
+    expect(restored.get("purpose")).toHaveLength(200);
+    expect(restored.get("start")).toHaveLength(16);
+    expect(restored.get("key")).toMatch(/^[0-9a-f-]{36}$/);
+  }
+});
 for (const locale of ["de", "en"])
   for (const width of [390, 1440])
     test(`bookings fit without clipping (${locale}, ${width})`, async () => {
@@ -231,6 +272,11 @@ for (const locale of ["de", "en"])
           ),
         ).toEqual([]);
         expect(await page.getByRole("navigation").count()).toBe(2);
+        if (width === 1440) {
+          const resource = await page.locator("select[name=resource]").boundingBox();
+          const start = await page.locator("input[name=start]").boundingBox();
+          expect(start?.x).toBe(resource?.x);
+        }
         expect(await page.getByRole("link", { name: locale === "de" ? "Weiter" : "Next" }).count()).toBe(2);
       } finally {
         await context.close();

@@ -236,12 +236,17 @@ Grids checks overlaps when saving, including concurrent requests. An identical
 submission can be replayed without creating another booking. The page shows
 validation and overlap errors beside the form and keeps its input.
 
-Before enabling it, the manager configures the page's audience and IANA time
-zone in its source, grants the Code account **Edit** access to the base, approves
-and activates the version. The audience starts empty. Times default to UTC,
-and the page names its configured zone for both input and display. Ambiguous
+The page shares Code-read data only with its configured group, showing each
+person's own bookings without requiring access to the base. This uses the
+explicit owner-data audience and requires administrator approval. Before
+enabling it, the manager configures the group in its source, grants the Code
+account **Edit** access to the base, obtains approval and activates the version.
+The audience starts empty. Times default to the creator's or the Cloud's zone;
+the manager can change the IANA zone in the source. The page names its configured
+zone for both input and display. Ambiguous
 or nonexistent daylight saving times are refused. Each resource or personal
-booking list reads at most 50 rows, with paging. Other bookings are managed in
+booking list reads at most 50 rows, with paging. Bookings sort by start and
+resources by name. Other bookings are managed in
 Grids; this page offers no edit, cancellation, anonymous access or background
 automation. Source export/import and installation retry use the same contract
 as the invoice template. Import creates no active Code or grant.

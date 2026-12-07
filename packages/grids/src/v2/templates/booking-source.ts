@@ -35,7 +35,7 @@ const messages = i18n.define({
       back: "Back to bookings",
       invalidPage: "Invalid page",
       readme:
-        "Books resources for signed-in people and lists only their own bookings. Configure the page audience and time zone, grant the Code account Edit access to the base, approve and activate explicitly. The audience starts empty and admits nobody. The page uses UTC until the manager chooses another IANA time zone; ambiguous or nonexistent daylight saving times are refused. Grids checks the end is after the start and prevents overlapping bookings for the same resource, including concurrent submissions. Each list reads at most 50 rows per page. The handler assigns the signed-in person; visitors cannot book for somebody else. Existing bookings are managed in Grids. There is no public booking page or background automation.",
+        "Books resources for signed-in people and lists only their own bookings. The page shares data read by Code with the configured group, without giving visitors access to the base; administrator approval is required. Configure the page audience, grant the Code account Edit access to the base, approve and activate explicitly. The audience starts empty and admits nobody. Times default to the creator's or the Cloud's zone, named on the page; the manager can change the IANA time zone in the source. Ambiguous or nonexistent daylight saving times are refused. Grids checks the end is after the start and prevents overlapping bookings for the same resource, including concurrent submissions. Each list reads at most 50 rows per page. The handler assigns the signed-in person; visitors cannot book for somebody else. Existing bookings are managed in Grids. There is no public booking page or background automation.",
     },
     de: {
       title: "Meine Buchungen",
@@ -68,13 +68,13 @@ const messages = i18n.define({
       back: "Zurück zu den Buchungen",
       invalidPage: "Ungültige Seite",
       readme:
-        "Bucht Ressourcen für angemeldete Personen und zeigt nur deren eigene Buchungen. Richte die Seitengruppe und Zeitzone ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Die Gruppenliste ist zunächst leer und lässt niemanden zu. Bis die Verwaltung eine andere IANA-Zeitzone wählt, nutzt die Seite UTC; doppelte oder fehlende Uhrzeiten bei der Zeitumstellung werden abgelehnt. Grids prüft, dass das Ende nach dem Beginn liegt, und verhindert überschneidende Buchungen derselben Ressource, auch bei gleichzeitigen Anfragen. Jede Liste liest höchstens 50 Zeilen pro Seite. Die Seite trägt die angemeldete Person ein; niemand kann für andere Personen buchen. Bestehende Buchungen werden in Grids verwaltet. Es gibt keine öffentliche Buchungsseite und keine Hintergrundautomation.",
+        "Bucht Ressourcen für angemeldete Personen und zeigt nur deren eigene Buchungen. Die Seite zeigt von Code gelesene Daten nur der eingerichteten Gruppe, ohne ihr Zugriff auf die Base zu geben; dafür ist die Bestätigung durch einen Administrator nötig. Richte die Seitengruppe ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Die Gruppenliste ist zunächst leer und lässt niemanden zu. Zeiten nutzen zunächst die Zeitzone der erstellenden Person oder der Cloud, die auf der Seite steht; die Verwaltung kann die IANA-Zeitzone im Code ändern. Doppelte oder fehlende Uhrzeiten bei der Zeitumstellung werden abgelehnt. Grids prüft, dass das Ende nach dem Beginn liegt, und verhindert überschneidende Buchungen derselben Ressource, auch bei gleichzeitigen Anfragen. Jede Liste liest höchstens 50 Zeilen pro Seite. Die Seite trägt die angemeldete Person ein; niemand kann für andere Personen buchen. Bestehende Buchungen werden in Grids verwaltet. Es gibt keine öffentliche Buchungsseite und keine Hintergrundautomation.",
     },
   },
 });
 
 /** Ordinary owner-bound Code: no activation, grant or audience is implicit. */
-export function bookingSource(locale: string): string {
+export function bookingSource(locale: string, timeZone: string): string {
   const resolved = messages.resolve([locale]);
   const labels = appointmentTexts(locale);
   return `import { app, owner, html, CodeError } from "@sdk";
@@ -84,7 +84,7 @@ const locale = ${JSON.stringify(resolved.locale)};
 const types = ${JSON.stringify([labels.meeting, labels.workshop, labels.maintenance, labels.external])};
 // Set the page audience and IANA time zone before approving and enabling the page.
 const allowedGroupIds: string[] = [];
-const bookingTimeZone = "UTC";
+const bookingTimeZone = ${JSON.stringify(timeZone)};
 app.use(async (c, next) => {
   try { return await next(); }
   catch (error) {
@@ -106,16 +106,16 @@ function period(start: unknown, end: unknown) {
   const a = new Date(String(start)), b = new Date(String(end));
   return Number.isFinite(a.getTime()) && Number.isFinite(b.getTime()) ? format.formatRange(a, b) : "—";
 }
-app.get("/", { title: ${JSON.stringify(resolved.t.title)} }, async c => {
+app.get("/", { title: ${JSON.stringify(resolved.t.title)}, audience: "owner-data" }, async c => {
   if (!c.user?.groupIds.some(id => allowedGroupIds.includes(id))) return c.json({ error: t.denied }, 403);
   const offset = page(c.req.query("offset")), resourcesOffset = page(c.req.query("resources"));
   if (offset === null || resourcesOffset === null) return c.json({ error: t.invalidPage }, 400);
-  const { data: bookings } = await owner.v2.records.list({ table: "buchungen", filters: [{ field: "person", in: ["account:" + c.user.id] }], limit: 50, offset });
-  const { data: resources } = await owner.v2.records.list({ table: "ressourcen", limit: 50, offset: resourcesOffset });
+  const { data: bookings } = await owner.v2.records.list({ table: "buchungen", filters: [{ field: "person", in: ["account:" + c.user.id] }], sort: { field: "beginn", direction: "asc" }, limit: 50, offset });
+  const { data: resources } = await owner.v2.records.list({ table: "ressourcen", sort: { field: "name", direction: "asc" }, limit: 50, offset: resourcesOffset });
   const key = c.req.query("key") ?? crypto.randomUUID();
   const error = c.req.query("error");
   const notice = error === "INVALID" || error === "check" ? t.invalid : error === "overlap" ? t.conflict : error ? t.failed : "";
-  return html\`<style>.booking-table{table-layout:fixed}.booking-table td,.booking-table th{white-space:normal;overflow-wrap:anywhere;vertical-align:top}.booking-fact{display:block;margin-top:4px}@media(min-width:40rem){.booking-dates>.field{flex:0 1 17rem}}</style><title>\${t.title}</title><main class="page"><h1>\${t.title}</h1><p>\${t.intro}</p><p class="muted">\${t.zone.replace("{zone}", bookingTimeZone)}</p>
+  return html\`<style>.booking-table{table-layout:fixed}.booking-table td,.booking-table th{white-space:normal;overflow-wrap:anywhere;vertical-align:top}.booking-fact{display:block;margin-top:4px}.booking-dates{align-self:stretch}@media(min-width:40rem){.booking-dates>.field{flex:0 1 17rem}}</style><title>\${t.title}</title><main class="page"><h1>\${t.title}</h1><p>\${t.intro}</p><p class="muted">\${t.zone.replace("{zone}", bookingTimeZone)}</p>
     \${notice ? html\`<p class="notice" data-tone="bad" role="alert">\${notice}</p>\` : c.req.query("saved") ? html\`<p class="notice" data-tone="ok">\${t.saved}</p>\` : ""}
     <section class="section"><h2>\${t.create}</h2><p class="muted">\${t.commitment}</p>
     \${resources.rows.length ? html\`<form method="post" action="/book"><input type="hidden" name="key" value="\${key}"><input type="hidden" name="resources" value="\${resourcesOffset}">
@@ -135,7 +135,7 @@ app.post("/book", { title: ${JSON.stringify(resolved.t.create)} }, async c => {
   const form = await c.req.formData();
   const resource = String(form.get("resource") ?? ""), purpose = String(form.get("purpose") ?? "").trim();
   const start = String(form.get("start") ?? ""), end = String(form.get("end") ?? ""), kind = String(form.get("kind") ?? ""), key = String(form.get("key") ?? "");
-  const back = new URLSearchParams({ resource, purpose, start, end, kind, key, resources: String(page(String(form.get("resources") ?? "0")) ?? 0) });
+  const back = new URLSearchParams({ resource: resource.slice(0,16), purpose: purpose.slice(0,200), start: start.slice(0,16), end: end.slice(0,16), kind: types.includes(kind) ? kind : "", key: /^[0-9a-f-]{36}$/.test(key) ? key : crypto.randomUUID(), resources: String(page(String(form.get("resources") ?? "0")) ?? 0) });
   const a = instant(start), b = instant(end);
   if (!/^[1-9][0-9]{0,15}$/.test(resource) || !Number.isSafeInteger(Number(resource)) || !purpose || purpose.length > 200 || !types.includes(kind) || !a || !b || b <= a || !/^[0-9a-f-]{36}$/.test(key)) {
     back.set("error", "INVALID"); return c.redirect("/?" + back);
@@ -146,8 +146,8 @@ app.post("/book", { title: ${JSON.stringify(resolved.t.create)} }, async c => {
   } catch (error) {
     if (!(error instanceof CodeError)) throw error;
     if (error.status === 403 || error.status === 404) return c.json({ error: t.denied }, error.status);
-    if (error.code !== "overlap" && error.code !== "check") throw error;
-    back.set("error", error.code); return c.redirect("/?" + back);
+    if (error.code !== "overlap" && error.code !== "check" && error.code !== "reference") throw error;
+    back.set("error", error.code === "reference" ? "INVALID" : error.code); return c.redirect("/?" + back);
   }
 });
 export default app;

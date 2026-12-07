@@ -60,6 +60,7 @@ import { findCode } from "../src/code/store";
 import { decideCodeVersion, setCodePaused, startCodeVersionApprovals } from "../src/code/versions";
 import { app as coreApp } from "../src/config";
 import { publishProvider } from "./code-file-runtime.test-fixture";
+import { hostedTemplatePage } from "./code-template-page.test-fixture";
 
 // Explicit opt-in probe: this needs Docker and the installed production AppArmor profile.
 // It is not part of the infrastructure-only Core integration suite.
@@ -70,7 +71,6 @@ if (Bun.argv.includes("--help")) {
   process.exit(0);
 }
 const root = resolve(import.meta.dir, "../../..");
-const image = "cloud-runner:grids-code-runtime-acceptance";
 const issuer = "https://cloud.example";
 registerSettings(toLegacySettingDefs(CODE_SETTINGS));
 
@@ -134,6 +134,7 @@ const GridsFixtureSchema = z.object({
         resource: z.string(),
         baseId: z.uuid(),
         name: z.string(),
+        canRead: z.function({ input: [z.uuid()], output: z.promise(z.boolean()) }),
         source: CodeProjectSourceSchema,
         install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
         bookings: z.function({ input: [], output: z.promise(z.array(Row)) }),
@@ -192,6 +193,8 @@ suiteFor(
   test.each(["invoice", "inventory", "receipts", "bookings"] as const)("runs %s Code", runTemplate, 240_000);
 
   async function runTemplate(templateKind: "invoice" | "inventory" | "receipts" | "bookings") {
+    // Parallel worktrees may build different contracts on the shared test daemon.
+    const image = "cloud-runner:grids-code-runtime-acceptance-" + crypto.randomUUID();
     let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
     let connection: Awaited<ReturnType<typeof connectTestNats>> | undefined;
     let sync: ReturnType<typeof createSync> | undefined;
@@ -250,6 +253,7 @@ suiteFor(
       createAppEventTestHarness("core", aiCapabilities);
       await setSetting("app.url", issuer);
       await setSetting("app.timezone", "UTC");
+      if (templateKind === "bookings") await setSetting("core.code.concurrency_per_code", 2);
       await sql.begin(migrateRsqlSchema);
       const rsqlUrl = new URL(requireInfraUrl("rsql"));
       await setSetting("rsql.url", rsqlUrl.toString());
@@ -1284,6 +1288,9 @@ suiteFor(
           phase = `booking template examples=${examples}`;
           const [other] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
             VALUES(${"booking-other-" + examples},'local','user','Another booker') RETURNING id`;
+          const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,provider,name)
+            VALUES(${"booking-group-" + examples},'local',${"Bookers " + examples}) RETURNING id`;
+          await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${other!.id}::uuid,${group!.id}::uuid)`;
           const template = await grids.createBookingTemplateScenario(user.id, other!.id, examples);
           try {
             const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
@@ -1316,7 +1323,7 @@ suiteFor(
               ...template.source.files,
               "code.ts": template.source.files["code.ts"]!.replace(
                 "const allowedGroupIds: string[] = [];",
-                'const allowedGroupIds: string[] = ["bookers"];',
+                `const allowedGroupIds: string[] = ["bookers", ${JSON.stringify(group!.id)}];`,
               ),
             };
             const saved = await codeAuthoringServices.submit(
@@ -1336,13 +1343,21 @@ suiteFor(
             expect(manifest.entrypoints.filter((entry) => entry.kind === "route").map((entry) => entry.title)).toEqual(
               examples ? ["Meine Buchungen", "Ressource buchen"] : ["My bookings", "Book a resource"],
             );
-            const invoke = async (method: "GET" | "POST", body = "", groupIds = ["bookers"], query = "", visitor = user.id) => {
+            const invoke = async (
+              method: "GET" | "POST",
+              body = "",
+              groupIds = ["bookers"],
+              query = "",
+              visitor = user.id,
+              wait = true,
+            ) => {
               phase = `bookings examples=${examples}: ${method}`;
-              await until(
-                "booking request settled",
-                async () =>
-                  (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
-              );
+              if (wait)
+                await until(
+                  "booking request settled",
+                  async () =>
+                    (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
+                );
               const path = method === "GET" ? "/" : "/book";
               const entry = manifest.entrypoints.find((entry) => entry.route && matchCodeRoute(entry.route, method, path));
               if (!entry?.route) throw new Error("Missing booking route");
@@ -1366,6 +1381,12 @@ suiteFor(
             expect(await invoke("GET", "", [])).toMatchObject({ kind: "json", status: 403 });
             expect([403, 404]).toContain((await invoke("GET")).status);
             const grant = await template.grant(code.serviceAccountId);
+            expect(await template.canRead(other!.id)).toBe(false);
+            const hosted = await hostedTemplatePage(installed.codeId, other!.id);
+            expect(hosted.status).toBe(200);
+            const hostedBody = await hosted.text();
+            expect(hostedBody).toContain("Private other booking");
+            expect(hostedBody).not.toContain("Own planning");
             const failure = await unavailable(() => invoke("GET"));
             expect(failure).toMatchObject({ kind: "html", status: 500 });
             if (failure.kind === "html") {
@@ -1391,6 +1412,12 @@ suiteFor(
               person: "account:" + other!.id,
             });
             const invalidForm = new URLSearchParams(form);
+            const staleResource = new URLSearchParams(form);
+            staleResource.set("resource", "999999");
+            expect(await invoke("POST", staleResource.toString())).toMatchObject({
+              kind: "redirect",
+              location: expect.stringContaining("error=INVALID"),
+            });
             invalidForm.set("end", "2027-02-01T08:00");
             expect(JSON.stringify(await invoke("POST", invalidForm.toString()))).toContain("error=INVALID");
             expect(await template.bookings()).toEqual(original);
@@ -1423,6 +1450,25 @@ suiteFor(
             adjacent.set("end", "2027-02-01T11:00");
             expect(await invoke("POST", adjacent.toString())).toMatchObject({ kind: "redirect" });
             expect(await template.bookings()).toHaveLength(booked.length + 1);
+            const race = new URLSearchParams(form);
+            race.set("start", "2027-02-02T09:00");
+            race.set("end", "2027-02-02T10:00");
+            const raceOther = new URLSearchParams(race);
+            race.set("key", "11111111-2222-4333-8444-666666666666");
+            raceOther.set("key", "11111111-2222-4333-8444-777777777777");
+            const beforeRace = await template.bookings();
+            await until(
+              "booking runs settled before concurrent submissions",
+              async () =>
+                (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
+            );
+            const raced = await Promise.all([
+              invoke("POST", race.toString(), ["bookers"], "", user.id, false),
+              invoke("POST", raceOther.toString(), ["bookers"], "", other!.id, false),
+            ]);
+            expect(raced.filter((result) => result.kind === "redirect" && result.location === "/?saved=1")).toHaveLength(1);
+            expect(raced.filter((result) => result.kind === "redirect" && result.location.includes("error=overlap"))).toHaveLength(1);
+            expect(await template.bookings()).toHaveLength(beforeRace.length + 1);
             const ready = await invoke("GET", "", ["bookers"], "saved=1");
             if (process.env.CODE_TEMPLATE_ARTIFACTS && examples) {
               for (const [name, result] of [
@@ -1477,7 +1523,9 @@ suiteFor(
       console.error(`Native runner acceptance failed during ${phase}`, error);
       try {
         if (database)
-          console.error(JSON.stringify(await sql`SELECT entrypoint,state,generation,output FROM code.runs ORDER BY created_at`));
+          console.error(
+            JSON.stringify(await sql`SELECT entrypoint,state,generation,outcome,console_output,output FROM code.runs ORDER BY created_at`),
+          );
         if (database)
           console.error(JSON.stringify(await sql`SELECT kind,state,result->'result'->'diagnostics' AS diagnostics FROM code.jobs`));
         if (database)
@@ -1499,6 +1547,7 @@ suiteFor(
         async () => {
           if (container) await docker("rm", container);
         },
+        () => docker("image", "rm", image),
         async () => {
           if (jobsStarted) await codeJobOutbox.stop();
         },
