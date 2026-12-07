@@ -8,6 +8,8 @@ export const ACCENT = "#7e22ce";
 
 export const app = defineApp({
   id: "freeipa",
+  // Writes the FreeIPA account source; Core accepts it only once the operator made this application the owner.
+  platformPermissions: ["accounts:source"],
   access: appAccess.roles(["admin"], {
     publicRoutes: ["/api/freeipa/openapi.json"],
   }),

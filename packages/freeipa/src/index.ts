@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import apiRoutes from "./api";
 import { ipaSyncWidgetHandler } from "./api/widgets";
 import { ipaHosts } from "./backend";
+import { freeipaCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
 import adminPageRoutes from "./frontend";
 import { migrate } from "./migrate";
@@ -23,6 +24,7 @@ router.on("GET", ["/admin/ipa-hosts", "/admin/ipa-hosts/*"], (c) => {
 
 export default await app.start({
   fetch: router.fetch,
+  capabilities: freeipaCapabilities,
   openapi: apiRoutes,
   widgets: { sync: ipaSyncWidgetHandler },
   lifecycle: {
