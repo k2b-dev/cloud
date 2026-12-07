@@ -153,6 +153,7 @@ for (const table of ["virtual", "grid"] as const) {
         return page.evaluate(() => document.activeElement?.closest(".k2-ohead-facts, .k2-ohead-tabs")?.className ?? "elsewhere");
       };
       expect(await next()).toBe("k2-ohead-facts");
+      await settled(page);
       const range = (await place(page)).line - 60;
       await scrollTo(page, range);
       expect(await next()).toBe("k2-ohead-tabs");
