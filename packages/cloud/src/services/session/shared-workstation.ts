@@ -5,7 +5,8 @@ import { env } from "../../config/env";
 import { sql } from "../../runtime/clients";
 import { readCookie } from "../../server/request-cookies";
 import { LOGIN_MEMORY_COOKIES } from "../../shared/login-method";
-import { coreSettings } from "../settings/api";
+import * as settings from "../settings";
+import { readKey, readKeyState } from "../settings/store";
 
 /**
  * A browser marked as a shared workstation, such as a PC at a counter. The mark belongs to the browser, not to a
@@ -53,7 +54,11 @@ export const sharedWorkstationIdleSeconds = async (source?: SQL | { cacheMissDb:
   // started under the old policy must not overwrite the newly scheduled deadline.
   if (source && !("cacheMissDb" in source))
     await source`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`settings.change:${SHARED_WORKSTATION_IDLE_SETTING}`}, 0))`;
-  const minutes = await coreSettings.get<number>(SHARED_WORKSTATION_IDLE_SETTING, source);
+  const minutes = !source
+    ? await settings.get<number>(SHARED_WORKSTATION_IDLE_SETTING)
+    : "cacheMissDb" in source
+      ? await readKey(SHARED_WORKSTATION_IDLE_SETTING, source.cacheMissDb)
+      : (await readKeyState(SHARED_WORKSTATION_IDLE_SETTING, source)).value;
   if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes < 1)
     throw new Error(`${SHARED_WORKSTATION_IDLE_SETTING} must be a positive number`);
   return Math.floor(minutes * 60);
