@@ -643,6 +643,33 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect((await sql`SELECT is_admin FROM auth.users WHERE uid = 'ada'`)[0]).toEqual({ is_admin: true });
   });
 
+  test("a call whose budget ends at Core's administrator step changed nothing, so the source can send it again", async () => {
+    await sql`UPDATE auth.sources SET may_set_admin = true WHERE id = 'freeipa'`;
+    await sync({ accounts: [person("e-ada", "ada", { admin: true })] });
+    const held = latch();
+    const release = latch();
+    // another administrator change keeps Core's administrator lock past the call's budget
+    const holder = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      held.open();
+      await release.done;
+    });
+    const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
+    await held.done;
+    const change = { observedAt: at(20), account: person("e-ada", "ada", { displayName: "Ada L", admin: false }), groups: [] };
+    try {
+      expect(await accountSource.upsert(change)).toEqual(busy);
+      expect(await account("e-ada")).toMatchObject({ display_name: "ada Example" });
+    } finally {
+      clearTimeout(watchdog);
+      release.open();
+      await holder;
+    }
+    expect(await accountSource.upsert(change)).toMatchObject({ ok: true, data: { accounts: { updated: 1 } } });
+    expect(await account("e-ada")).toMatchObject({ display_name: "Ada L" });
+    expect((await sql`SELECT is_admin FROM auth.users WHERE uid = 'ada'`)[0]).toEqual({ is_admin: false });
+  }, 30_000);
+
   test("a Core write that holds the account passes the fence while an owner change, also of an older release, holds the source row", async () => {
     await sync({ accounts: [person("e-ada", "ada")] });
     const ada = await account("e-ada");

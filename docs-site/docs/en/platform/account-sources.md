@@ -157,10 +157,13 @@ Each call accepts at most 2,000 accounts, 1,000 groups, 20,000 memberships,
 4,000 known names, and 32 ID ranges. A final snapshot must fit these bounds,
 so they also limit the size of a source.
 
-A call that fails after the account commit, while it applies administrator
-claims, returns `account_source_unavailable`. The accounts are already
-stored, so the same snapshot again returns `stale_generation`; send the
-next snapshot with a higher `generation` instead.
+A full snapshot applies administrator claims after the account commit. A
+snapshot that fails there returns `account_source_unavailable`. The
+accounts are already stored, so the same snapshot again returns
+`stale_generation`; send the next snapshot with a higher `generation`
+instead. The other calls write accounts and administrator claims in one
+transaction: when one of them returns `account_source_unavailable`, Core
+changed nothing, and you can send the same call again.
 
 Entries Core cannot apply come back in `conflicts` with a code such as
 `handle_taken` or `email_taken`; the rest of the snapshot still applies.
