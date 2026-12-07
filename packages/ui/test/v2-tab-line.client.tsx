@@ -39,7 +39,8 @@ import { defineListQuery, field } from "../src/v2/list-query";
 // - `stated` and `statedLink`: views above a StatusRow with every kind of words it takes (the lead, a state's sign, a
 //   chip, figures, keys, a box that selects all, a filter with words), which joins the head's row from 1080 px; the
 //   second with its lead as a link;
-// - `statusRow`: no head, a quiet FilterBar with a count at its end: the list's status row (52 px).
+// - `statusRow`: no head, a quiet FilterBar with a count at its end: the list's status row (52 px);
+// - `split`: `live` beside the room a workspace keeps for its detail: a wide window, a pane narrower than 768 px.
 export type Case =
   | "head"
   | "tabsHead"
@@ -51,7 +52,8 @@ export type Case =
   | "selecting"
   | "stated"
   | "statedLink"
-  | "statusRow";
+  | "statusRow"
+  | "split";
 
 /** What the `live` case switches. */
 export type LiveState = { selecting: boolean; filtered: boolean; loading: boolean; count: number };
@@ -312,6 +314,11 @@ const cases: Record<Case, () => unknown> = {
       <Rows />
     </Pane>
   ),
+  split: () => (
+    <Pane.Split>
+      <Live />
+    </Pane.Split>
+  ),
 };
 
 const root = document.getElementById("root");
@@ -319,7 +326,7 @@ if (!root) throw new Error("tab-line: #root is missing");
 render(
   () => (
     <LocaleProvider locale="de">
-      <Workspace>{cases[window.__k2TabLine ?? "head"]() as never}</Workspace>
+      <Workspace detail={window.__k2TabLine === "split" ? true : undefined}>{cases[window.__k2TabLine ?? "head"]() as never}</Workspace>
     </LocaleProvider>
   ),
   root,

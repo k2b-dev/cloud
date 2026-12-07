@@ -173,6 +173,12 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   const endBox = end.getBoundingClientRect();
   const inRow = toolbarBox !== undefined && toolbarBox.top < endBox.bottom && toolbarBox.bottom > endBox.top;
   const control = Number.parseFloat(style.getPropertyValue("--k2-h-control")) || 0;
+  // A selection in the head's row counts at its least, as the quiet toolbar does, and keeps it as its column's least:
+  // its count and the room of its "…" and its way out (two small controls and their gaps), so the end's buttons fold
+  // and the start gives way only where that does not fit, and it compacts first (#5898). While measured it stands at
+  // its edge alone (v2.css): its own width is its container's, which measures as if empty, and its count overflows it.
+  const lead = inRow && toolbar?.matches("[data-selecting]") ? toolbar.querySelector(":scope > .k2-bar-start") : null;
+  const held = lead && toolbarBox ? toolbarBox.width + lead.getBoundingClientRect().width + 2 * control : undefined;
   // A quiet toolbar in the head's row gives way in steps (coordinator 29.11., W3 #4671): its words and the order and the
   // grouping go first (into its menu "Ansicht", by layout), then it keeps its least while the end's buttons and the
   // other tabs give way: the filter's symbol, the count and "Ansicht". Then the count goes, then "Ansicht" into the
@@ -193,7 +199,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     view: control + (view ? 4 + control + 4 : 0),
     symbol: control,
   };
-  const beside = quiet ? steps.count + gap : inRow && toolbarBox ? toolbarBox.width + gap : 0;
+  const beside = quiet ? steps.count + gap : inRow && toolbarBox ? (held ?? toolbarBox.width) + gap : 0;
   // the gap before each part: its own line's (the chips of an `Inline` stand at that line's gap), the end's between
   // parts of different lines
   const gaps = controls.map((control, index) => {
@@ -313,12 +319,12 @@ const measure = (entry: Watched, tabsMore: number): Found => {
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   const steppedDown = quiet !== undefined && keep !== steps.count;
-  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : undefined };
+  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held };
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
   const listed = folded.some(folds);
-  return { folded, host: listed ? host : undefined, away: listed && host !== undefined && host === away, least: quiet ? keep : undefined };
+  return { folded, host: listed ? host : undefined, away: listed && host !== undefined && host === away, least: quiet ? keep : held };
 };
 
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
