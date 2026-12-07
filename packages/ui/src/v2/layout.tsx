@@ -30,6 +30,7 @@ import { ActionButton, ButtonPart, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { prepaintScript } from "./fold-prepaint";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
@@ -572,6 +573,10 @@ export const Workspace = (incoming: WorkspaceProps) => {
       <Show when={sidebar()}>
         <style>{drawerRule()}</style>
       </Show>
+      {/* Before the browser first paints, every head of the workspace folds as the live page will (fold-prepaint.ts):
+          the browser runs the server's script once, where it stands, after every rule of the workspace (a rule after it
+          would change the room it measures). Made again in the browser it is empty, and a script made so never runs. */}
+      <script innerHTML={isServer ? prepaintScript() : ""} />
       <Show when={props.primary}>
         {(action) => (
           <Show
@@ -1388,6 +1393,18 @@ export const Bar = (props: BarProps) => {
   // a head without an end is measured as one with an empty end: the least of the toolbar in its row (quiet or a
   // selection) and the quiet toolbar's steps, its last ones into a "…" of its own (bar-fold.ts)
   const folds = createMemo(() => hasEnd() || toolbar() !== undefined);
+  // the end and its own "…", sent hidden; the page's script may have shown them before the first paint (fold-prepaint.ts)
+  let ends: HTMLDivElement | undefined;
+  let own: HTMLSpanElement | undefined;
+  // Where the page hydrates, Solid keeps what it found: the page's script folded the bar before the first paint. Its
+  // marks go back to the state's start (nothing folded, the "…" hidden), and the first fold (the effect below, in the
+  // same task) shows the bar as the script did, so nothing moves.
+  onMount(() => {
+    for (const part of bar?.querySelectorAll("[data-k2-folded]") ?? [])
+      if (part.closest('[data-k2-part="Bar"]') === bar) part.removeAttribute("data-k2-folded");
+    own?.setAttribute("hidden", "");
+    if (!hasEnd()) ends?.setAttribute("hidden", "");
+  });
   createEffect(() => {
     if (!bar || !folds()) return;
     const own = t().moreActions;
@@ -1424,9 +1441,9 @@ export const Bar = (props: BarProps) => {
           and the bar's own "…" come with the server's page, hidden while nothing folds, so the page's script shows
           them before the first paint where the bar folds (fold-prepaint.ts). */}
       <Show when={folds()}>
-        <div class="k2-bar-end" hidden={!hasEnd() && folded().length === 0}>
+        <div ref={ends} class="k2-bar-end" hidden={!hasEnd() && folded().length === 0}>
           {end()}
-          <span class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+          <span ref={own} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
             <BarFold.Provider value={undefined}>
               <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
             </BarFold.Provider>

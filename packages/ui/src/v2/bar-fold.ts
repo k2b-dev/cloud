@@ -227,6 +227,19 @@ const states = [
   "data-overlay",
 ];
 
+/**
+ * Folds the watched bar around `part` at once, as the page's script does before the first paint once the bar's tabs
+ * have taken their room (fold-prepaint.ts): the bar's least counts its "Mehr" as it now stands. Returns whether a bar
+ * folded.
+ */
+export const refold = (part: Element): boolean => {
+  const entry = byElement.get(part.closest('[data-k2-part="Bar"]') ?? part);
+  if (!entry) return false;
+  due.delete(entry);
+  fold([entry]);
+  return true;
+};
+
 export type Fold = {
   /** Stops watching and gives every folded button back. */
   stop: () => void;

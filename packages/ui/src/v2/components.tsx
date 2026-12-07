@@ -22,7 +22,7 @@ import {
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { type Fold, InBarStart, watchFold } from "./bar-fold";
+import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
@@ -604,8 +604,8 @@ export const Tabs = (props: TabsProps) => {
   const withMenu = createMemo(() => props.items.filter((tab) => tab.menu));
   // How many plain tabs have room, from the start, each whole (the first one too, so none is ever cut); the rest wrap
   // below the line of the tabs, where nothing shows. The open tab stays: where it would hide, it takes its place right
-  // after the tabs before it that still leave it room (`kept`). Measured in the browser; the server sends every tab,
-  // and the stylesheet already hides what wraps.
+  // after the tabs before it that still leave it room (`kept`). Measured by `measureTabs` (fold-measure.ts), before the
+  // first paint by the page's script and here once the page is alive; the stylesheet hides what wraps.
   const [fit, setFit] = createSignal(Number.POSITIVE_INFINITY);
   const [kept, setKept] = createSignal(-1);
   let row: HTMLDivElement | undefined;
@@ -628,6 +628,26 @@ export const Tabs = (props: TabsProps) => {
   };
   onMount(() => {
     if (!row) return;
+    // The page's script showed the tabs before the first paint (fold-prepaint.ts). Where the page hydrates, Solid keeps
+    // what it found and writes only what changes, so the marks go back to the state's start (every tab, "Mehr" hidden
+    // with no count, the views' own menu tab with its own) before the first measure, in the same task: nothing shows in
+    // between. A count is written in the text node Solid holds.
+    const write = (element: Element | null | undefined, words: string) => {
+      const only = element?.childNodes.length === 1 ? element.firstChild : null;
+      if (only instanceof Text) only.data = words;
+      else if (element) element.textContent = words;
+    };
+    for (const tab of row.children) {
+      tab.removeAttribute("data-overflow");
+      tab.removeAttribute("data-kept");
+    }
+    const menuTab = nav?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
+    menuTab?.setAttribute("hidden", "");
+    menuTab?.removeAttribute("aria-current");
+    write(menuTab?.querySelector(".k2-tab-count"), countIn("+0", locale()));
+    const last = withMenu().at(-1);
+    const own = [...(nav?.querySelectorAll(":scope > .k2-tab[data-menu]:not([data-k2-more]) .k2-tab-count[data-k2-base]") ?? [])].at(-1);
+    if (last?.count !== undefined) write(own, countIn(last.count, locale()));
     // the one measuring of a row of tabs, the same as before the first paint (fold-measure.ts), until it settles
     const measure = () => row && settleTabs(row, measureTabs, ({ fit, kept }) => place(fit, kept));
     // What the measurement changes (the count of the menu tab, "+8" to "+12") can change the room of the tabs again.
@@ -641,7 +661,13 @@ export const Tabs = (props: TabsProps) => {
         measure();
       });
     };
-    measure();
+    // First once the bar around it has folded its end (its effect runs before this one, in the same task), as the
+    // page's script does: the tabs take the room the bar leaves, the bar folds again with "Mehr" as it then stands,
+    // and the tabs take what that leaves. The browser paints only the last.
+    queueMicrotask(() => {
+      measure();
+      if (row && refold(row)) measure();
+    });
     const sizes = new ResizeObserver(later);
     sizes.observe(row);
     const watchAll = () => {

@@ -30,6 +30,8 @@ export type FoldParts = {
 /** What one bar folds, the "…" that takes it, and the least of a toolbar in its row (`--k2-quiet-least`). */
 export type BarFound = {
   folded: HTMLElement[];
+  /** Whether the folded parts hold one the "…" lists (a button, or an action's menu), not people or a trend alone. */
+  listed?: boolean;
   host: HTMLElement | undefined;
   /** The "…" that takes the folded buttons has left the head (`Menu hosted`): the host's "…" opens it. */
   away?: boolean;
@@ -307,7 +309,13 @@ export function measureBar(row: HTMLElement, parts: FoldParts, bar: boolean, mor
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
   const listed = folded.some(folds);
-  return { folded, host: listed ? host : undefined, away: listed && host !== undefined && host === away, least: quiet ? keep : held };
+  return {
+    folded,
+    listed,
+    host: listed ? host : undefined,
+    away: listed && host !== undefined && host === away,
+    least: quiet ? keep : held,
+  };
 }
 
 /** How many tabs of a row stand, from the first on (`fit`, Infinity for all), and the open tab that stays (`kept`). */

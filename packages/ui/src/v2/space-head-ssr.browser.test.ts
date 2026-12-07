@@ -120,18 +120,6 @@ const look = (page: Page, which: string) =>
     };
   }, which);
 
-/** Whether the live head folded: buttons of its end into "…", or tabs into "Mehr". */
-const folded = (page: Page, which: string) =>
-  page.evaluate(
-    (which) =>
-      document.querySelectorAll(`[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"] > [data-slot="head"] [data-k2-folded]`)
-        .length > 0 ||
-      [
-        ...document.querySelectorAll(`[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"] > [data-slot="head"] .k2-tab`),
-      ].some((tab) => tab.textContent?.startsWith("Mehr") && (tab as HTMLElement).checkVisibility()),
-    which,
-  );
-
 // "item400": W3's measure, a list pane of 400 px beside the open item at 1024 px (the box narrowed by what the list
 // has over 400 px with the item beside it at that width)
 const cases = [
@@ -271,11 +259,11 @@ for (const { width, which, extra, pane } of cases)
         // filter came in after the first paint at 1024, 1440 and 1920 beside an item and in the list at 1024).
         const quietOf = (shown: string[]) => shown.filter((name) => quietParts.includes(name));
         expect(quietOf(sent!.shown)).toEqual(quietOf(live.shown));
-        // Where nothing folds, the whole head is the live one. Where it folds, the server still shows its tabs, its
-        // buttons and the count as they stand unfolded until the page is alive: that is bar-fold's measure, on main
-        // too, and #4697 folds them before the first paint. The head's block and height are the server's everywhere.
-        expect([sent!.block, sent!.height]).toEqual([live.block, live.height]);
-        if (!(await folded(page, which))) expect(sent).toEqual(live);
+        // The whole head is the live one on the server's page, also where it folds: its tabs and "Mehr", the count,
+        // the people, its buttons and "…", its block and height (#4697: the page's script folds it before the first
+        // paint with the live measure; before, the server showed every tab, the people and the count unfolded, and the
+        // head jumped when the page came alive).
+        expect({ which, width, sent }).toEqual({ which, width, sent: live });
       },
       extra,
     );
