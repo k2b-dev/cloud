@@ -39,6 +39,31 @@ const lists = (extra: Partial<DirectoryLists> = {}): DirectoryLists => ({
   ...extra,
 });
 
+test("every directory user, in scope or not and also a preserved one, keeps its Linux identity for the application", () => {
+  const snapshot = buildSourceSnapshot(
+    lists({
+      users: [
+        user("ada", { uidnumber: ["1284400012"], gidnumber: ["1284400012"], homedirectory: ["/home/ada"], loginshell: ["/bin/zsh"] }),
+      ],
+      preservedUsers: [user("old", { uidnumber: ["1284400099"] }), { uid: ["nameless"] }],
+    }),
+    scope,
+    now,
+  );
+  expect(snapshot.linux).toEqual([
+    {
+      externalId: "u-ada",
+      handle: "ada",
+      uidNumber: 1_284_400_012,
+      gidNumber: 1_284_400_012,
+      home: "/home/ada",
+      shell: "/bin/zsh",
+      preserved: false,
+    },
+    { externalId: "u-old", handle: "old", uidNumber: 1_284_400_099, gidNumber: null, home: null, shell: null, preserved: true },
+  ]);
+});
+
 test("a snapshot carries in-scope accounts with effective flat memberships, and every name the directory knows", () => {
   const snapshot = buildSourceSnapshot(lists(), { ...scope, baseGroups: ["staff", "everyone"] }, now);
   expect(snapshot.accounts).toEqual([
@@ -78,7 +103,7 @@ test("a snapshot carries in-scope accounts with effective flat memberships, and 
   expect(snapshot.held).toEqual({ externalIds: ["u-bob"], handles: ["bob"] });
   expect(snapshot.expired).toEqual({ externalIds: [], handles: [] });
   const input = { generation: 1, observedAt: "2030-01-01T00:00:00Z", final: true, ...snapshot };
-  const { skipped: _skipped, held: _held, expired: _expired, ...contract } = input;
+  const { skipped: _skipped, held: _held, expired: _expired, linux: _linux, ...contract } = input;
   expect(SourceSyncInputSchema.safeParse(contract).success).toBe(true);
 });
 

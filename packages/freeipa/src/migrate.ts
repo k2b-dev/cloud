@@ -99,4 +99,29 @@ export const migrate = async (): Promise<void> => {
     { name: "idx_freeipa_account_requests_status", definition: "(status, created_at, id)" },
   ]);
   console.log("  ✓ freeipa.account_requests table");
+
+  // Linux identities of every FreeIPA user, also of preserved ones, as the last applied account sync read them;
+  // `linux_identity_state` holds that sync's generation, so an older run never replaces a newer one.
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.linux_identities (
+      external_id TEXT PRIMARY KEY,
+      handle TEXT NOT NULL,
+      uid_number BIGINT,
+      gid_number BIGINT,
+      home TEXT,
+      shell TEXT,
+      preserved BOOLEAN NOT NULL
+    )
+  `.simple();
+  await createIndexes(sql, "freeipa.linux_identities", [
+    { name: "idx_freeipa_linux_identities_handle", definition: "(handle, external_id)" },
+  ]);
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.linux_identity_state (
+      id BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+      generation BIGINT NOT NULL,
+      stored_at TIMESTAMPTZ NOT NULL
+    )
+  `.simple();
+  console.log("  ✓ freeipa.linux_identities table");
 };

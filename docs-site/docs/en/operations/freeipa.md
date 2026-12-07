@@ -391,6 +391,31 @@ or open one with a password from an earlier mail; check the user in
 FreeIPA when an approval reported `directory_unavailable`. Approvals and
 confirmations wait while `freeipa.account_requests` is off.
 
+### Own accounts and Linux identities in the FreeIPA application
+
+Once it owns the source, the FreeIPA application lets a person manage their
+own FreeIPA account through `/api/freeipa/me`: phone and address, SSH public
+keys, the password, and extending the account. It reads and writes the
+FreeIPA entry with the person's username and acts only when Core binds that
+entry to the signed-in account. Delegated and service credentials get
+`not_freeipa`. Adding or removing an SSH key needs a browser sign-in from
+the last ten minutes (`reauthenticate`); an account holds at most 100 keys of
+at most 8 KiB each in UTF-8. A password change works only on the web, not in
+the Cloud app on a phone. It checks the current password with FreeIPA, writes
+the new one with the person's own FreeIPA session, so FreeIPA's password
+policy applies, and ends every other sign-in of the account. Changes of one
+account run one after the other; a change while another one runs gets
+`busy`. Extending sets the expiry to the end of the day, in UTC,
+`user.account.ipa_expires_days` from today, and never shortens a later
+expiry. Core takes the new expiry at once; when it already holds a newer
+observation, the next sync brings it. Administrators turn it off with `freeipa.self_extend` (on by
+default).
+
+Each applied account sync also stores the Linux identity of every FreeIPA
+user, preserved users included: UID and GID number, home directory, and login
+shell. Administrators read them through `/api/freeipa/linux-identities`, 100
+per page by username. Core never receives them from the application.
+
 ## Failure and recovery behavior
 
 Use **Test connection** for saved connection settings and **Operations** for
