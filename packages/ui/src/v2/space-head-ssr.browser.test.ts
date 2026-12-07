@@ -127,7 +127,10 @@ const cases = [
   { width: 1024, which: "item", extra: '.case[data-case="item"] { width: 802px; }', pane: 400 },
   { width: 1440, which: "list", extra: "" },
   { width: 1440, which: "item", extra: "" },
+  { width: 1920, which: "item", extra: "" },
 ];
+/** The quiet toolbar's parts that the server's page shows as the live one: the filter and the quick filter. */
+const quietParts = ["Filter", "2 überfällig"];
 for (const { width, which, extra, pane } of cases)
   test(`${width} px, ${which}${pane ? ` in ${pane} px` : ""}: the open tab and the primary stay and nothing lies over the edge, on the server's page and live`, async () => {
     let sent: Awaited<ReturnType<typeof look>> | undefined;
@@ -157,20 +160,20 @@ for (const { width, which, extra, pane } of cases)
         // nothing lies over anything, no control is cut (W3: "Ansicht" over the count at 1440 beside an item)
         expect((await measureV2Layout(page, { root: `[data-case="${which}"]` })).problems).toEqual([]);
         // The order of giving way (coordinator 29.11.): "+ Filter" to its symbol; the order and the grouping into
-        // "Ansicht"; the head's buttons and people into "…"; the other tabs into "Mehr"; then the count, then the quick
-        // filter; the filter's symbol into "…" last, only where the open tab or the primary would fall otherwise. So the
-        // count stays
-        // wherever a tab still gives way, and "Ansicht" (the order and the grouping) stays in reach beside the filter.
-        // the quick filter stands first and leaves last, after the count and "Ansicht" (at 1440 beside an item, a pane of
-        // 594 px, it left the line before, wrapped out of sight and inert). Where even then it has no room (1024 beside
-        // an item: the open tab, "Mehr", the filter's symbol and the end fill the row), the head's "…" offers it.
+        // "Ansicht"; the head's buttons and people into "…"; the other tabs into "Mehr"; then the count; then "Ansicht"
+        // or the quick filter into "…"; the filter's symbol last, only where the open tab or the primary would fall
+        // otherwise. So the count stays wherever a tab still gives way, and "Ansicht" stays in reach beside the filter.
+        // The quick filter stands first and leaves last (at 1440 beside an item, a pane of 594 px, it once wrapped out
+        // of sight and inert). In a pane of 480 to 560 px (1024 beside an item: the open tab, "Mehr", the filter's
+        // symbol and the end fill the row) the head's "…" offers it (#5921).
         const quick = live.shown.includes("2 überfällig");
         expect({ quick, shown: live.shown }).toMatchObject({ quick: !(width === 1024 && which === "item" && !pane) });
         if (!quick) {
           await page.locator(`[data-case="${which}"] [aria-label="Space-Menü"]`).click();
-          await page.getByRole("menuitem", { name: "2 überfällig" }).waitFor({ state: "visible" });
+          await page.getByRole("menuitemcheckbox", { name: "2 überfällig" }).waitFor({ state: "visible" });
           await page.keyboard.press("Escape");
         }
+        await settled(page);
         // a quick filter that is pressed is a button, and draws no frame of the browser's (it drew 2 px outset)
         expect(
           await page.evaluate(
@@ -235,15 +238,128 @@ for (const { width, which, extra, pane } of cases)
           expect({ middles, apart: spread <= 1 }).toMatchObject({ apart: true });
         } else {
           expect(view).toBe(true);
-          // the count gives way only once every other tab has (1024 beside an item: "Tabelle, Mehr+3, Filter")
+          // the count gives way only once every other tab has (1440 beside an item: "Tabelle, Mehr+3, Filter")
           if (!count) expect(live.tabs).toEqual(["Tabelle", "Mehr+3"]);
           if (width === 1440 && which === "list") expect(count).toBe(true);
         }
-        // Where nothing folds, the server's head is the live one. Where the head folds, the server still shows it
-        // unfolded until the page is alive: that is bar-fold's, on main too, and #4697 folds it before the first paint.
-        // the head's block and height are the server's on every width: the toolbar stands where it will stand
+        // The filter and the quick filter on the server's page are the live ones on every width (#5921: the quick
+        // filter came in after the first paint at 1024, 1440 and 1920 beside an item and in the list at 1024).
+        const quietOf = (shown: string[]) => shown.filter((name) => quietParts.includes(name));
+        expect(quietOf(sent!.shown)).toEqual(quietOf(live.shown));
+        // Where nothing folds, the whole head is the live one. Where it folds, the server still shows its tabs, its
+        // buttons and the count as they stand unfolded until the page is alive: that is bar-fold's measure, on main
+        // too, and #4697 folds them before the first paint. The head's block and height are the server's everywhere.
         expect([sent!.block, sent!.height]).toEqual([live.block, live.height]);
         if (!(await folded(page, which))) expect(sent).toEqual(live);
+      },
+      extra,
+    );
+  });
+
+/** Opens the head's "…" of a case by keyboard and moves to the entry of the quick filter. */
+const toQuickEntry = async (page: Page, which: string) => {
+  await page.locator(`[data-case="${which}"] [aria-label="Space-Menü"]`).focus();
+  await page.keyboard.press("Enter");
+  const entry = page.getByRole("menu").locator('.k2-mi:has-text("2 überfällig")');
+  await entry.waitFor({ state: "visible" });
+  for (let step = 0; step < 8 && !(await entry.evaluate((own) => own === document.activeElement)); step++)
+    await page.keyboard.press("ArrowDown");
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes("2 überfällig") === true);
+  return entry;
+};
+const quickState = (page: Page, which: string) =>
+  page.evaluate((which) => {
+    const chip = document.querySelector(`[data-case="${which}"] .k2-fbar-quick .k2-chip`)!;
+    return { pressed: chip.getAttribute("aria-pressed"), current: chip.getAttribute("aria-current") };
+  }, which);
+
+// The quick filter that the head's "…" offers (1024 beside an item, a pane of 511 px) keeps its state there (RV5921):
+// pressed by keyboard in the "…", the chip is on, and the entry, opened again, is ticked; pressed again, both are off.
+test("1024 px beside an item: the quick filter in the head's '…' is pressed by keyboard and the '…' shows its state", () =>
+  withPage(1024, true, async (page) => {
+    expect(await quickState(page, "item")).toEqual({ pressed: "false", current: null });
+    for (const on of [true, false]) {
+      const entry = await toQuickEntry(page, "item");
+      expect(await entry.getAttribute("role")).toBe("menuitemcheckbox");
+      expect(await entry.getAttribute("aria-checked")).toBe(String(!on));
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(
+        ([which, on]) =>
+          document.querySelector(`[data-case="${which}"] .k2-fbar-quick .k2-chip`)?.getAttribute("aria-pressed") === String(on),
+        ["item", on] as const,
+      );
+      await page.keyboard.press("Escape");
+      await settled(page);
+      const again = await toQuickEntry(page, "item");
+      expect(await again.getAttribute("aria-checked")).toBe(String(on));
+      await page.keyboard.press("Escape");
+      await settled(page);
+    }
+  }));
+
+// A quick filter that is a link keeps its state in the "…" (RV5921): the chip that is on is the current link
+// (`aria-current`), and its entry the page's entry, still a link that goes where the chip goes.
+for (const which of ["link-on", "link-off"] as const)
+  test(`1024 px beside an item, a quick filter that is a link (${which === "link-on" ? "on" : "off"}): its entry in the '…' says so and leads where it leads`, () =>
+    withPage(1024, true, async (page) => {
+      const on = which === "link-on";
+      expect(await quickState(page, which)).toEqual({ pressed: null, current: on ? "true" : null });
+      const entry = await toQuickEntry(page, which);
+      expect([await entry.getAttribute("role"), await entry.getAttribute("href"), await entry.getAttribute("aria-current")]).toEqual([
+        "menuitem",
+        "#overdue",
+        on ? "page" : null,
+      ]);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => location.hash === "#overdue");
+      await settled(page);
+    }));
+
+// Under 480 px of pane (449 and 479.5) the quick filter stands in the status row, on the server's page as live; pressed
+// by keyboard it is on, and nothing in the row moves.
+for (const [pane, box] of [
+  [449, 901],
+  [479.5, 962],
+] as const)
+  test(`1024 px beside an item, a pane of ${pane} px: the quick filter in the status row is the server's and is pressed by keyboard in place`, async () => {
+    const extra = `.case[data-case="item"] { width: ${box}px; }`;
+    let sent: Awaited<ReturnType<typeof look>> | undefined;
+    await withPage(
+      1024,
+      false,
+      async (page) => {
+        sent = await look(page, "item");
+      },
+      extra,
+    );
+    await withPage(
+      1024,
+      true,
+      async (page) => {
+        const live = await look(page, "item");
+        const exact = await page.evaluate(
+          () => document.querySelector(`[data-case="item"] [data-k2-part="Pane"][aria-label="Aufgaben"]`)!.getBoundingClientRect().width,
+        );
+        expect(exact).toBe(pane);
+        expect(live.shown.filter((name) => quietParts.includes(name))).toEqual(sent!.shown.filter((name) => quietParts.includes(name)));
+        expect(live.shown).toContain("2 überfällig");
+        const chip = page.locator('[data-case="item"] .k2-fbar-quick .k2-chip');
+        const where = () =>
+          page.evaluate(() =>
+            [...document.querySelectorAll('[data-case="item"] .k2-fbar-tail > *')].map((part) => {
+              const own = part.getBoundingClientRect();
+              return [Math.round(own.left), Math.round(own.top), Math.round(own.width)];
+            }),
+          );
+        const before = await where();
+        await chip.focus();
+        await page.keyboard.press("Space");
+        await page.waitForFunction(
+          () => document.querySelector('[data-case="item"] .k2-fbar-quick .k2-chip')?.getAttribute("aria-pressed") === "true",
+        );
+        await settled(page);
+        expect(await where()).toEqual(before);
+        expect(await chip.evaluate((own) => own === document.activeElement)).toBe(true);
       },
       extra,
     );

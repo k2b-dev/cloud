@@ -98,6 +98,7 @@ const laidOut = (element: Element): HTMLElement[] =>
 
 const entryOf = (control: HTMLElement): MenuItem => {
   const pressed = control.getAttribute("aria-pressed");
+  const current = control.getAttribute("aria-current");
   // the symbol before the words, not the chevron of `forward` or `menu` after them
   const lead = control.firstElementChild?.matches(".k2-icon") ? control.firstElementChild.getAttribute("data-name") : null;
   // a disabled link is an anchor without an address (`Button`): it stays a link entry, which then leads nowhere
@@ -109,13 +110,16 @@ const entryOf = (control: HTMLElement): MenuItem => {
     keys: control.querySelector(".k2-kbd") ? { Caps: () => control.querySelector(".k2-kbd")?.cloneNode(true) } : undefined,
     icon: lead ?? undefined,
     disabled: control.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]') || undefined,
-    checked: pressed === null ? undefined : pressed === "true",
+    checked: pressed === null || href !== null ? undefined : pressed === "true",
   };
   // an action with further choices is a submenu with them
   const items = submenus.get(control)?.();
   if (items) return { label: entry.label, icon: entry.icon, disabled: entry.disabled, items };
-  // a link stays a link: a click with Ctrl or the middle button opens its page beside, a plain one goes as it goes
-  return href !== null ? { ...entry, href, onNavigate: () => control.click() } : { ...entry, onClick: () => control.click() };
+  // A link stays a link: a click with Ctrl or the middle button opens its page beside, a plain one goes as it goes.
+  // One that is on (a pressed `Chip` with `href` is `aria-current`) is the entry of the page that is open: a tick
+  // would take its address.
+  const page = (current !== null && current !== "false") || pressed === "true" || undefined;
+  return href !== null ? { ...entry, href, page, onNavigate: () => control.click() } : { ...entry, onClick: () => control.click() };
 };
 
 /** What one bar folds, the "…" that takes it, and the least of a quiet toolbar in its row (`--k2-quiet-least`). */
@@ -196,9 +200,10 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   const endBox = end?.getBoundingClientRect();
   // A quiet toolbar in the head's row gives way in steps (coordinator 29.11., W3 #4671): its words and the order and the
   // grouping go first (into its menu "Ansicht", by layout), then it keeps its least while the end's buttons and the
-  // other tabs give way: the filter's symbol, the quick filter, the count and "Ansicht". Then the count goes, then
-  // "Ansicht" or the quick filter into the "…" (whichever keeps the other in the line), then the other, and last the
-  // filter's symbol, only so the open tab and the primary stay.
+  // other tabs give way: the filter's symbol, the quick filter, the count and "Ansicht" (room a selection then takes
+  // without moving anything, #5898). Then the count goes, then "Ansicht" or the quick filter into the "…" (whichever
+  // keeps the other in the line), then the other, and last the filter's symbol, only so the open tab and the primary
+  // stay. In a pane of 480 to 560 px v2.css takes the quick filter out of the line, and the "…" offers it (#5921).
   const quiet = inRow && toolbar?.matches(".k2-fbar[data-quiet]") ? toolbar : undefined;
   const filter = quiet
     ? [...quiet.querySelectorAll<HTMLElement>(":scope > .k2-btn, .k2-fbar-add .k2-btn")].find(
@@ -209,7 +214,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   const shown = (part: HTMLElement | null | undefined) =>
     part && part.getClientRects().length > 0 ? part.getBoundingClientRect().width + 4 : 0;
   const countWidth = shown(quiet?.querySelector<HTMLElement>(".k2-fbar-results"));
-  // the quick filter stands first in the end and leaves last (v2.css): no menu holds it
+  // the quick filter stands first in the end and leaves last (v2.css); where it leaves the line, the "…" offers it
   const quick = quiet?.querySelector<HTMLElement>(".k2-fbar-tail > .k2-fbar-quick");
   const quickWidth = shown(quick);
   const quickChip = quick?.querySelector<HTMLElement>(":scope > .k2-chip") ?? undefined;
@@ -324,6 +329,8 @@ const measure = (entry: Watched, tabsMore: number): Found => {
       folded.unshift(part);
       if (!listed && moreWidth) used += moreWidth + endGap;
     };
+    // a quick filter that v2.css takes out of the line (a pane under 560 px) is an entry of the "…" from the start
+    if (quickChip && !quickWidth && folds(quickChip)) listOne(quickChip);
     if (atLeast() > room) give(quickWidth ? steps.quick : steps.view);
     // The quick filter stays where "Ansicht" going into the "…" leaves it room (its deeds stay one menu away); where
     // even that is too little, it goes into the "…" itself where it is pressable (a `Chip` with `onClick` or `href`;
@@ -361,7 +368,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
       const index = controls.indexOf(part);
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
-  const steppedDown = quiet !== undefined && keep !== steps.count;
+  const steppedDown = quiet !== undefined && (keep !== steps.count || (quickChip !== undefined && folded.includes(quickChip)));
   if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held };
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
@@ -429,12 +436,13 @@ const fold = (bars: Iterable<Watched>) => {
     const entries = listed.map(entryOf);
     const shown = JSON.stringify([
       host ? 1 : 0,
-      entries.map(({ label, icon, disabled, checked, href }, at) => [
+      entries.map(({ label, icon, disabled, checked, href, page }, at) => [
         label,
         icon,
         disabled,
         checked,
         href,
+        page,
         listed[at]!.querySelector(".k2-kbd")?.textContent,
       ]),
     ]);

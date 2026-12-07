@@ -30,8 +30,12 @@ const query = defineListQuery({
   group: { day: { label: "Tag" } },
 });
 
-const Filters = () => {
+/** The quick filter: a chip that toggles (`toggle`), or a link that is on or off, as a filter set by its address. */
+type Quick = "toggle" | "link-on" | "link-off";
+
+const Filters = (props: { quick: Quick }) => {
   const [state, setState] = createSignal<ListQueryStateOf<typeof query>>(query.parse("").state);
+  const [overdue, setOverdue] = createSignal(false);
   return (
     <FilterBar
       query={query}
@@ -39,9 +43,15 @@ const Filters = () => {
       onChange={setState}
       results="41 offen"
       quick={
-        <Chip status="bad" onClick={() => {}}>
-          2 überfällig
-        </Chip>
+        props.quick === "toggle" ? (
+          <Chip status="bad" pressed={overdue()} onClick={() => setOverdue(!overdue())}>
+            2 überfällig
+          </Chip>
+        ) : (
+          <Chip status="bad" href="#overdue" pressed={props.quick === "link-on"}>
+            2 überfällig
+          </Chip>
+        )
       }
       end={<ListOrder query={query} state={state()} onChange={setState} />}
     />
@@ -74,13 +84,13 @@ const Head = () => (
   />
 );
 
-const Case = (props: { item: boolean }) => (
+const Case = (props: { item: boolean; quick?: Quick }) => (
   <Workspace
     detail={props.item ? true : undefined}
     sidebar={<Nav title="Spaces" icon="layout-kanban" groups={[{ items: [{ label: "Werkstatt", icon: "tool", current: true }] }]} />}
   >
     <Pane.Split>
-      <Pane label="Aufgaben" head={<Head />} status={<Filters />}>
+      <Pane label="Aufgaben" head={<Head />} status={<Filters quick={props.quick ?? "toggle"} />}>
         <List label="Aufgaben">
           <Row icon="circle" lines={["Hof fegen", "Fällig Montag"]} href="#a" current={props.item} />
           <Row icon="circle" lines={["Lieferung prüfen", "Fällig Freitag"]} href="#b" />
@@ -103,6 +113,13 @@ export function Fixture() {
       </div>
       <div class="case" data-case="item">
         <Case item />
+      </div>
+      {/* the quick filter as a link, on and off, beside an item (at 1024 px an entry of the head's "…") */}
+      <div class="case" data-case="link-on">
+        <Case item quick="link-on" />
+      </div>
+      <div class="case" data-case="link-off">
+        <Case item quick="link-off" />
       </div>
     </LocaleProvider>
   );
