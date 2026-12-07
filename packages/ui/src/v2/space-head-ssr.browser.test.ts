@@ -88,6 +88,20 @@ const look = (page: Page, which: string) =>
       height: Math.round(box.height),
       tabs: [...bar.querySelectorAll<HTMLElement>(".k2-tab")].filter(inSight).map(name),
       current: [...bar.querySelectorAll<HTMLElement>('.k2-tab[aria-current="page"], .k2-tab[aria-selected="true"]')].some(inSight),
+      // the open tab whole: its words and its line (the tab's bottom edge) inside every box that clips it, and its
+      // words on its one line, not wrapped out of it
+      open: [...bar.querySelectorAll<HTMLElement>('.k2-tab[aria-current="page"]')].some((tab) => {
+        const own = tab.getBoundingClientRect();
+        if (!inSight(tab) || tab.scrollWidth > tab.clientWidth + 0.5) return false;
+        for (let around = tab.parentElement; around && around !== document.body; around = around.parentElement) {
+          const clip = getComputedStyle(around);
+          if (clip.overflowX === "visible" && clip.overflowY === "visible") continue;
+          const edge = around.getBoundingClientRect();
+          if (own.left < edge.left - 0.5 || own.right > edge.right + 0.5 || own.top < edge.top - 0.5 || own.bottom > edge.bottom + 1.5)
+            return false;
+        }
+        return true;
+      }),
       shown: controls.map(name),
       // a control whose box reaches over the content edges of its row by more than half a pixel: the head's row, or the
       // status row under the head's line where the toolbar stands in a pane under 480 px (#5898)
@@ -148,8 +162,14 @@ for (const { width, which, extra, pane } of cases)
       async (page) => {
         const live = await look(page, which);
         if (pane) expect(live.pane).toBe(pane);
-        for (const head of [sent!, live]) {
+        for (const [side, head] of [
+          ["server", sent!],
+          ["live", live],
+        ] as const) {
           expect(head.over).toEqual([]);
+          // the open tab and its line are whole on the first paint and live, on every width (the server's page once
+          // showed "Liste" alone beside an item, the open "Tabelle" cut, and then jumped to "Tabelle · Mehr +3")
+          expect({ side, open: head.open, tabs: head.tabs }).toMatchObject({ side, open: true });
           // on the phone the floating button stands for the primary (`floats`)
           if (width >= 768) expect(head.shown.some((name) => name.includes("Neue Aufgabe"))).toBe(true);
         }
