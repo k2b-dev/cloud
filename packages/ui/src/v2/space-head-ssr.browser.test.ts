@@ -78,7 +78,9 @@ const look = (page: Page, which: string) =>
       return top !== null && (element === top || element.contains(top));
     };
     const name = (element: HTMLElement) => (element.getAttribute("aria-label") || element.textContent || "").trim();
-    const controls = [...bar.querySelectorAll<HTMLElement>(".k2-tab, .k2-btn, .k2-input, .k2-avs, .k2-fbar-results")].filter(inSight);
+    const controls = [...bar.querySelectorAll<HTMLElement>(".k2-tab, .k2-btn, .k2-chip, .k2-input, .k2-avs, .k2-fbar-results")].filter(
+      inSight,
+    );
     return {
       pane: Math.round(pane.getBoundingClientRect().width),
       // the head's block: its toolbar in the head's row (`line`) or in a row of its own
@@ -155,27 +157,39 @@ for (const { width, which, extra, pane } of cases)
         // nothing lies over anything, no control is cut (W3: "Ansicht" over the count at 1440 beside an item)
         expect((await measureV2Layout(page, { root: `[data-case="${which}"]` })).problems).toEqual([]);
         // The order of giving way (coordinator 29.11.): "+ Filter" to its symbol; the order and the grouping into
-        // "Ansicht"; the head's buttons and people into "…"; the other tabs into "Mehr"; then the count; the filter's
-        // symbol into "…" last, only where the open tab or the primary would fall otherwise. So the count stays
+        // "Ansicht"; the head's buttons and people into "…"; the other tabs into "Mehr"; then the count, then the quick
+        // filter; the filter's symbol into "…" last, only where the open tab or the primary would fall otherwise. So the
+        // count stays
         // wherever a tab still gives way, and "Ansicht" (the order and the grouping) stays in reach beside the filter.
+        // the quick filter stands first and leaves last: no menu holds it, so the count gives way before it (at 1440
+        // beside an item, a pane of 594 px, it left the line before, wrapped out of sight and inert)
+        expect({ quick: live.shown.includes("2 überfällig"), shown: live.shown }).toMatchObject({ quick: true });
+        // a quick filter that is pressed is a button, and draws no frame of the browser's (it drew 2 px outset)
+        expect(
+          await page.evaluate(
+            (which) => getComputedStyle(document.querySelector(`[data-case="${which}"] .k2-fbar-quick .k2-chip`)!).borderTopStyle,
+            which,
+          ),
+        ).toBe("none");
         const count = live.shown.includes("41 offen");
         const view = live.shown.includes("Ansicht") || live.shown.includes("Fällig ↑");
         if (pane === 400) {
           // a pane under 480 px of a wide window: the quiet bar is a status row under the head's line, as on the phone,
           // where a selection takes its place (#5898); the head keeps its row (K1 beside the item), count and order show
           expect([count, view, live.block, live.height]).toEqual([true, true, "line", 49]);
-          // as in the phone's own line: the count starts on the pane's edge, where the rows' symbols start, and the
-          // filter stands at the row's end (one edge for the pane, not the filter's symbol before the count)
+          // as in the phone's own line: the row's first part (the quick filter) starts on the pane's edge, where the
+          // rows' symbols start, and the filter stands at the row's end (one edge for the pane, not the filter's
+          // symbol before the row's words)
           const edges = await page.evaluate((which) => {
             const pane = document.querySelector<HTMLElement>(`[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"]`)!;
             const left = (selector: string) => pane.querySelector(selector)!.getBoundingClientRect().left;
             return {
-              count: Math.round(left(".k2-fbar-results")),
+              first: Math.round(left(".k2-fbar-quick")),
               symbol: Math.round(left(".k2-row-lead")),
               filter: left(".k2-fbar-add") > pane.querySelector(".k2-fbar-results")!.getBoundingClientRect().right,
             };
           }, which);
-          expect({ ...edges, onEdge: Math.abs(edges.count - edges.symbol) <= 1 }).toMatchObject({ onEdge: true, filter: true });
+          expect({ ...edges, onEdge: Math.abs(edges.first - edges.symbol) <= 1 }).toMatchObject({ onEdge: true, filter: true });
         } else if (width === 390) {
           // the phone: the quiet bar takes its own line under the tabs, "Filter · 41 offen · Fällig ↑ · …" (mockup)
           expect([count, live.shown.includes("Fällig ↑"), live.block, live.height > 80]).toEqual([true, true, "line", true]);

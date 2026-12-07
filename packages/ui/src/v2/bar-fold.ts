@@ -196,8 +196,8 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   const endBox = end?.getBoundingClientRect();
   // A quiet toolbar in the head's row gives way in steps (coordinator 29.11., W3 #4671): its words and the order and the
   // grouping go first (into its menu "Ansicht", by layout), then it keeps its least while the end's buttons and the
-  // other tabs give way: the filter's symbol, the count and "Ansicht". Then the count goes, then "Ansicht" into the
-  // "…", and last the filter's symbol, only so the open tab and the primary stay.
+  // other tabs give way: the filter's symbol, the quick filter, the count and "Ansicht". Then the count goes, then the
+  // quick filter, then "Ansicht" into the "…", and last the filter's symbol, only so the open tab and the primary stay.
   const quiet = inRow && toolbar?.matches(".k2-fbar[data-quiet]") ? toolbar : undefined;
   const filter = quiet
     ? [...quiet.querySelectorAll<HTMLElement>(":scope > .k2-btn, .k2-fbar-add .k2-btn")].find(
@@ -205,12 +205,16 @@ const measure = (entry: Watched, tabsMore: number): Found => {
       )
     : undefined;
   const view = quiet?.querySelector<HTMLElement>(".k2-fbar-more .k2-btn") ?? undefined;
-  const count = quiet?.querySelector<HTMLElement>(".k2-fbar-results");
-  const countWidth = count && count.getClientRects().length > 0 ? count.getBoundingClientRect().width + 4 : 0;
-  // the quiet bar's least at each step (v2.css: the filter's symbol, a gap of 4, the end with its count and the room
-  // that "Ansicht" waits in)
+  const shown = (part: HTMLElement | null | undefined) =>
+    part && part.getClientRects().length > 0 ? part.getBoundingClientRect().width + 4 : 0;
+  const countWidth = shown(quiet?.querySelector<HTMLElement>(".k2-fbar-results"));
+  // the quick filter stands first in the end and leaves last (v2.css): no menu holds it
+  const quickWidth = shown(quiet?.querySelector<HTMLElement>(".k2-fbar-tail > .k2-fbar-quick"));
+  // the quiet bar's least at each step (v2.css: the filter's symbol, a gap of 4, the end with its quick filter and its
+  // count, and the room that "Ansicht" waits in)
   const steps = {
-    count: control + 4 + countWidth + (view ? control + 4 : 0),
+    count: control + 4 + quickWidth + countWidth + (view ? control + 4 : 0),
+    quick: control + 4 + quickWidth + (view ? control + 4 : 0),
     view: control + (view ? 4 + control + 4 : 0),
     symbol: control,
   };
@@ -301,7 +305,8 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     if (entry && !folded.slice(1).some((other) => folds(other)) && moreWidth) used += moreWidth + endGap;
   }
   // The quiet toolbar's later steps, measured against the start's least (its open tab and "Mehr"): while the other tabs
-  // can still give way it keeps the count; then the count goes, then "Ansicht" and last the filter's symbol go into
+  // can still give way it keeps the quick filter and the count; then the count goes, then the quick filter, then
+  // "Ansicht" and last the filter's symbol go into
   // the "…" (each with its entries one level further in). v2.css takes the toolbar's column away once its symbol went.
   let keep = quiet ? steps.count : 0;
   if (quiet) {
@@ -315,6 +320,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
       folded.unshift(part);
       if (!listed && moreWidth) used += moreWidth + endGap;
     };
+    if (atLeast() > room && quickWidth) give(steps.quick);
     if (atLeast() > room) give(steps.view);
     if (atLeast() > room && view && folds(view)) {
       give(steps.symbol);
