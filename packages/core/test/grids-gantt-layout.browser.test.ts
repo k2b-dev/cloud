@@ -61,54 +61,90 @@ beforeAll(async () => {
             : query.table === "projekte"
               ? [{ id: 1, name: "Büroumzug mit gemeinsamer Planung und sehr langem Projektnamen" }]
               : query.table === "aufgaben"
-                ? mode === "long"
+                ? mode === "weeks" || mode === "months"
                   ? [
                       {
                         id: 1,
-                        name: "Five years",
-                        status: locale === "de" ? "In Arbeit" : "In progress",
-                        start: "2026-01-01",
-                        faellig: "2030-12-31",
+                        name: "Planung abstimmen",
+                        status: locale === "de" ? "Erledigt" : "Done",
+                        start: mode === "weeks" ? "2026-12-01" : "2026-07-01",
+                        faellig: mode === "weeks" ? "2026-12-05" : "2026-07-31",
                       },
                       {
                         id: 2,
-                        name: "One day at the right edge",
+                        name: "Umsetzung",
+                        status: locale === "de" ? "In Arbeit" : "In progress",
+                        start: mode === "weeks" ? "2026-12-06" : "2026-08-01",
+                        faellig: mode === "weeks" ? "2026-12-15" : "2027-02-28",
+                      },
+                      {
+                        id: 3,
+                        name: "Abnahme",
                         status: locale === "de" ? "Geplant" : "Planned",
-                        start: "2030-12-31",
-                        faellig: "2030-12-31",
+                        start: mode === "weeks" ? "2026-12-16" : "2027-03-01",
+                        faellig: mode === "weeks" ? "2026-12-21" : "2027-03-31",
                       },
                     ]
-                  : mode === "invalid"
-                    ? [{ id: 1, name: "Reversed task", status: "Geplant", start: "2026-12-15", faellig: "2026-12-11" }]
-                    : [
+                  : mode === "long"
+                    ? [
                         {
                           id: 1,
-                          name: "Ausstattung und Transport für den gemeinsamen Büroumzug vorbereiten",
+                          name: "Five years",
                           status: locale === "de" ? "In Arbeit" : "In progress",
-                          start: "2026-12-07",
-                          faellig: "2026-12-08",
-                          zustaendig: "account:example",
+                          start: "2026-01-01",
+                          faellig: "2030-12-31",
                         },
                         {
                           id: 2,
-                          name: "SchreibtischLieferungMitAußergewöhnlichLangemNamenOhneLeerzeichen",
-                          status: locale === "de" ? "Erledigt" : "Done",
-                          start: "2026-12-10",
-                          faellig: "2026-12-14",
-                        },
-                        { id: 3, name: "Noch ohne Termine", status: "Geplant", start: null, faellig: null, zustaendig: "account:deleted" },
-                        {
-                          id: 4,
-                          name: "Abschluss",
+                          name: "One day at the right edge",
                           status: locale === "de" ? "Geplant" : "Planned",
-                          start: "2026-12-14",
-                          faellig: "2026-12-14",
+                          start: "2030-12-31",
+                          faellig: "2030-12-31",
                         },
                       ]
+                    : mode === "invalid"
+                      ? [{ id: 1, name: "Reversed task", status: "Geplant", start: "2026-12-15", faellig: "2026-12-11" }]
+                      : [
+                          {
+                            id: 1,
+                            name: "Ausstattung und Transport für den gemeinsamen Büroumzug vorbereiten",
+                            status: locale === "de" ? "In Arbeit" : "In progress",
+                            start: "2026-12-07",
+                            faellig: "2026-12-08",
+                            zustaendig: "account:example",
+                          },
+                          {
+                            id: 2,
+                            name: "SchreibtischLieferungMitAußergewöhnlichLangemNamenOhneLeerzeichen",
+                            status: locale === "de" ? "Erledigt" : "Done",
+                            start: "2026-12-10",
+                            faellig: "2026-12-14",
+                          },
+                          {
+                            id: 3,
+                            name: "Noch ohne Termine",
+                            status: "Geplant",
+                            start: null,
+                            faellig: null,
+                            zustaendig: "account:deleted",
+                          },
+                          {
+                            id: 4,
+                            name: "Abschluss",
+                            status: locale === "de" ? "Geplant" : "Planned",
+                            start: "2026-12-14",
+                            faellig: "2026-12-14",
+                          },
+                        ]
                 : [{ id: 1, vorgaenger: 1, nachfolger: 2 }];
         if (query.table === "aufgaben") expect(query.filters).toEqual([{ field: "projekt", in: [1] }]);
         if (query.table === "abhaengigkeiten")
-          expect(query.filters).toEqual([{ field: "nachfolger", in: mode === "long" ? [1, 2] : mode === "invalid" ? [1] : [1, 2, 3, 4] }]);
+          expect(query.filters).toEqual([
+            {
+              field: "nachfolger",
+              in: mode === "long" ? [1, 2] : mode === "invalid" ? [1] : mode === "weeks" || mode === "months" ? [1, 2, 3] : [1, 2, 3, 4],
+            },
+          ]);
         return {
           data: {
             rows,
@@ -144,7 +180,7 @@ beforeAll(async () => {
     expect(calls).toBe(0);
     expect(await runtime.__codeSdk.run("route:GET:/", request(["layout"], "?offset=-1"))).toMatchObject({ kind: "json", status: 400 });
     expect(calls).toBe(0);
-    for (mode of ["ready", "empty", "failure", "long", "invalid"]) {
+    for (mode of ["ready", "empty", "failure", "long", "invalid", "weeks", "months"]) {
       const result = z
         .object({ kind: z.literal("html"), body: z.string(), status: z.number() })
         .parse(await runtime.__codeSdk.run("route:GET:/", request()));
@@ -165,6 +201,9 @@ beforeAll(async () => {
         expect(result.body).toContain("dependencies=50");
       }
       pages.set(`${locale}:${mode}`, result.body);
+      if (process.env.CODE_TEMPLATE_ARTIFACTS && (mode === "weeks" || mode === "months")) {
+        await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, `${locale}-${mode}.html`), result.body);
+      }
     }
   }
   const uiPackage = fileURLToPath(import.meta.resolve("@k2b/ui/package.json"));
@@ -179,7 +218,7 @@ afterAll(async () => browser?.close());
 for (const locale of ["de", "en"])
   for (const width of [390, 1440])
     for (const theme of ["light", "dark"] as const)
-      for (const mode of ["ready", "empty", "failure", "long", "invalid"])
+      for (const mode of ["ready", "empty", "failure", "long", "invalid", "weeks", "months"])
         test(`Gantt ${mode} keeps its content and bars in the frame (${locale}, ${width}, ${theme})`, async () => {
           const context = await browser.newContext({
             viewport: { width, height: 900 },
@@ -230,7 +269,7 @@ for (const locale of ["de", "en"])
               ),
             ).toEqual([]);
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-            if (mode === "ready" || mode === "long") {
+            if (["ready", "long", "weeks", "months"].includes(mode)) {
               expect(
                 await page.locator(".gantt-bar").evaluateAll((elements) =>
                   elements.every((element) => {
@@ -240,7 +279,7 @@ for (const locale of ["de", "en"])
                   }),
                 ),
               ).toBe(true);
-              const ticks = await page.locator(".gantt-day:visible").evaluateAll((elements) =>
+              const ticks = await page.locator(".gantt-tick:visible").evaluateAll((elements) =>
                 elements
                   .map((element) => {
                     const rect = element.getBoundingClientRect();
@@ -251,11 +290,36 @@ for (const locale of ["de", "en"])
               expect(ticks.every((tick, index) => index === 0 || tick.left >= ticks[index - 1]!.right)).toBe(true);
               expect(ticks.every((tick) => tick.size >= 12)).toBe(true);
               expect(ticks.length).toBeLessThanOrEqual(width === 390 ? 4 : 14);
-              expect(await page.locator(".gantt-day").count()).toBeLessThanOrEqual(18);
+              expect(await page.locator(".gantt-tick").count()).toBeLessThanOrEqual(54);
               expect(await page.locator('.gantt-axis[data-today="true"]').count()).toBe(1);
               expect(await page.locator(".gantt-after").first().textContent()).toBe(
                 (locale === "de" ? "nach: " : "after: ") + "Ausstattung $& vorbereiten",
               );
+              const grid = page.locator(".gantt-axis > .gantt-grid:visible");
+              const expected = mode === "long" || mode === "months" ? "month" : mode === "weeks" && width === 390 ? "week" : "day";
+              expect(await grid.count()).toBe(1);
+              expect(await grid.getAttribute("data-scale")).toBe(expected);
+              expect(await grid.evaluate((el) => getComputedStyle(el).backgroundImage)).not.toBe("none");
+              expect(
+                await page
+                  .locator(".gantt-calendar")
+                  .evaluateAll((tracks) => tracks.every((track) => getComputedStyle(track).backgroundImage === "none")),
+              ).toBe(true);
+              if (expected !== "day") {
+                expect(await page.locator('.gantt-grid[data-scale="day"]:visible').count()).toBe(0);
+                expect(await grid.evaluate((el) => getComputedStyle(el).backgroundImage.split("linear-gradient").length - 1)).toBe(1);
+              }
+              if (mode === "months" && width === 1440) {
+                // The same nine-month project changes mode when its actual track gains room.
+                // This guards measured width rather than a fixed project-duration cutoff.
+                await page.locator("main").evaluate((el) => {
+                  el.style.maxWidth = "none";
+                });
+                await page.setViewportSize({ width: 2800, height: 900 });
+                await settled(page);
+                expect(await page.locator(".gantt-axis > .gantt-grid:visible").getAttribute("data-scale")).toBe("week");
+                expect(await page.locator('.gantt-axis[data-today="true"]').count()).toBe(1);
+              }
             }
             if (mode === "ready") {
               expect(
