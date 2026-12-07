@@ -108,6 +108,25 @@ const GridsFixtureSchema = z.object({
   createScenario: z.function({ input: [z.uuid()], output: z.promise(ScenarioSchema) }),
   vatProject: z.record(z.string(), z.string()),
   invoiceProject: z.record(z.string(), z.string()),
+  createInventoryTemplateScenario: z.function({
+    input: [z.uuid(), z.uuid(), z.boolean()],
+    output: z.promise(
+      z.object({
+        baseId: z.uuid(),
+        name: z.string(),
+        source: CodeProjectSourceSchema,
+        ownLoan: z.string(),
+        otherLoan: z.string(),
+        install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
+        readLoan: z.function({ input: [z.string()], output: z.promise(Row) }),
+        loans: z.function({ input: [], output: z.promise(z.array(Row)) }),
+        grant: z.function({ input: [z.uuid()], output: z.promise(z.uuid()) }),
+        revoke: z.function({ input: [z.uuid()], output: z.promise(z.void()) }),
+        roundTrip: z.function({ input: [], output: z.promise(z.object({ baseId: z.uuid(), source: CodeProjectSourceSchema })) }),
+        cleanup: z.function({ input: [], output: z.promise(z.void()) }),
+      }),
+    ),
+  }),
   createTemplateScenario: z.function({
     input: [z.uuid(), z.boolean(), z.enum(["rechnungen", "belege"]).optional()],
     output: z.promise(
@@ -152,9 +171,10 @@ suiteFor(
   "valkey",
   "rsql",
   "gotenberg",
-)("Grids invoice Code in the production sandbox", () => {
-  test.each(["invoice", "receipts"] as const)("runs %s Code", runTemplate, 240_000);
-  async function runTemplate(templateKind: "invoice" | "receipts") {
+)("Grids Code in the production sandbox", () => {
+  test.each(["invoice", "inventory", "receipts"] as const)("runs %s Code", runTemplate, 240_000);
+
+  async function runTemplate(templateKind: "invoice" | "inventory" | "receipts") {
     let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
     let connection: Awaited<ReturnType<typeof connectTestNats>> | undefined;
     let sync: ReturnType<typeof createSync> | undefined;
@@ -191,7 +211,12 @@ suiteFor(
       bindProcessApplicationId("core");
       boundProcess = true;
       connection = await connectTestNats();
-      sync = createSync({ connection, namespace: testSyncNamespace("grids-code-runtime"), application: "core", defaults: { replicas: 1 } });
+      sync = createSync({
+        connection,
+        namespace: testSyncNamespace("grids-code-runtime"),
+        application: "core",
+        defaults: { replicas: 1 },
+      });
       bindProcessSync(sync, connection);
       boundSync = true;
       restoreApprovals = startCodeVersionApprovals();
@@ -209,8 +234,10 @@ suiteFor(
       const grids = GridsFixtureSchema.parse(gridsModule);
       await setSetting("grids.v2_preview", true);
       await setSetting("gotenberg.url", requireInfraUrl("gotenberg"));
+      // Each template uses a new database and therefore an independent identity authority.
       clearIdentityKeyCachesForTest();
       await initializeIdentityAuthority();
+      expect((await listIdentityJwks("invocation")).keys.map((key) => key.kid)).toContain((await prepareIdentitySigner("invocation")).kid);
       const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,admin)
         VALUES('grids-code-runtime-owner','local','user','Runner owner',true) RETURNING id`;
       const user = await accounts.users.get({ id: person!.id });
@@ -237,7 +264,6 @@ suiteFor(
         locale: "en",
         signal: AbortSignal.timeout(180_000),
       };
-      if (templateKind === "invoice") scenario = await grids.createScenario(user.id);
       const key = APP_KEY_FIXTURES[0];
       const enrollment = await appKeys.register({ actor: user, appId: "runner", publicKey: key.publicKey });
       if (!enrollment.ok) throw new Error(enrollment.error.message);
@@ -319,11 +345,11 @@ suiteFor(
       stops.push(await startAppEventBroker());
       const stopPublisher = await startAppEventDelivery("grids");
       if (stopPublisher) stops.push(stopPublisher);
-      phase = "create owned Code";
       if (templateKind === "invoice") {
-        if (!scenario) throw new Error("Missing invoice scenario");
+        scenario = await grids.createScenario(user.id);
+        phase = "create owned Code";
         const created = await codeAuthoringServices.init(
-          { title: "Rechnung ausstellen", owner: { kind: "resource", ref: { type: "grids.v2_base", id: scenario!.baseId } } },
+          { title: "Rechnung ausstellen", owner: { kind: "resource", ref: { type: "grids.v2_base", id: scenario.baseId } } },
           context,
         );
         const codeId = created.config.codeId;
@@ -682,6 +708,251 @@ suiteFor(
           }
         }
       }
+      if (templateKind === "inventory") {
+        const visitors = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
+        VALUES('inventory-other','local','user','Example borrower'),('inventory-newcomer','local','user','Example newcomer') RETURNING id`;
+        for (const examples of [false, true]) {
+          phase = `inventory template Code, examples=${examples}`;
+          const template = await grids.createInventoryTemplateScenario(user.id, visitors[0]!.id, examples);
+          try {
+            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const signed = await signSessionToken({
+              userId: user.id,
+              sid: sessionId,
+              authEpoch: 0,
+              issuedAt: new Date(),
+              expiresAt: sessionExpiry,
+              signer: sessionSigner,
+            });
+            expect(await template.install("session_token=" + signed.token)).toBe(true);
+            const installed = await installCodeOwnerProject(input, context);
+            const code = await findCode(installed.codeId);
+            expect(code).toMatchObject({ state: "draft", activeVersionId: null });
+            if (!code?.serviceAccountId) throw new Error("Missing inventory Code account");
+            expect(template.source.files["code.ts"]).toContain("const borrowerGroupIds: string[] = [];");
+            expect(template.source.files["code.ts"]).toContain("const deskGroupIds: string[] = [];");
+            const imported = await template.roundTrip();
+            expect(imported.source).toEqual(template.source);
+            const rebound = await installCodeOwnerProject({ ...input, owner: { ...input.owner, id: imported.baseId } }, context);
+            expect(rebound.codeId).not.toBe(installed.codeId);
+            expect(await findCode(rebound.codeId)).toMatchObject({
+              owner: { kind: "resource", ref: { id: imported.baseId } },
+              activeVersionId: null,
+            });
+            const files = {
+              ...template.source.files,
+              "code.ts": template.source.files["code.ts"]!.replace(
+                "const borrowerGroupIds: string[] = [];",
+                'const borrowerGroupIds: string[] = ["borrowers"];',
+              ).replace("const deskGroupIds: string[] = [];", 'const deskGroupIds: string[] = ["return-desk"];'),
+            };
+            const saved = await codeAuthoringServices.submit(
+              { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
+              context,
+            );
+            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            const missingGrant = await activateCodeVersion(
+              { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+              context,
+            );
+            await processCodeActivation(missingGrant.id);
+            // Page-only Code can be active without a target grant; SDK calls still check its live access.
+            expect(await readCodeActivation({ codeId: installed.codeId, activationId: missingGrant.id }, context)).toMatchObject({
+              state: "active",
+            });
+            const { manifest } = await codeRequestVersion(installed.codeId);
+            const invoke = async (method: "GET" | "POST", path: string, groups: string[], body = "", visitor = user.id, query = "") => {
+              phase = `inventory template examples=${examples}, ${method} ${path}`;
+              await until("inventory requests settle before the next admission", async () => {
+                const [row] = await sql<
+                  { count: number }[]
+                >`SELECT count(*)::int AS count FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`;
+                return row?.count === 0;
+              });
+              const entry = manifest.entrypoints.find(
+                (entry) => entry.kind === "route" && entry.route && matchCodeRoute(entry.route, method, path),
+              );
+              if (!entry?.route) throw new Error("Missing inventory route");
+              return requestCodeRoute({
+                codeId: installed.codeId,
+                versionId: saved.submission.version.id,
+                entrypoint: entry.entrypoint,
+                signal: AbortSignal.timeout(30_000),
+                request: {
+                  codeId: installed.codeId,
+                  method,
+                  path,
+                  query: query ? "?" + query : "",
+                  params: matchCodeRoute(entry.route, method, path)!,
+                  contentType: "application/x-www-form-urlencoded",
+                  body,
+                  user: {
+                    id: visitor,
+                    username: "inventory-visitor",
+                    name: "Inventory visitor",
+                    kind: "user",
+                    groupNames: [],
+                    groupIds: groups,
+                  },
+                },
+              });
+            };
+            expect([403, 404]).toContain((await invoke("GET", "/", ["borrowers"])).status);
+            const grant = await template.grant(code.serviceAccountId);
+            expect(await invoke("GET", "/", [])).toMatchObject({ kind: "json", status: 403 });
+            expect(await invoke("GET", "/returns", ["borrowers"])).toMatchObject({ kind: "json", status: 403 });
+            expect(await invoke("GET", "/%72eturns", ["borrowers"])).toMatchObject({ kind: "json", status: 403 });
+            expect(await invoke("GET", "/", ["return-desk"])).toMatchObject({ kind: "json", status: 403 });
+            expect(await invoke("POST", "/borrow", ["return-desk"])).toMatchObject({ kind: "json", status: 403 });
+            const mine = await invoke("GET", "/", ["borrowers"]);
+            expect(mine).toMatchObject({ kind: "html", status: 200 });
+            if (mine.kind === "html") {
+              expect(mine.body).toContain(examples ? "Meine Ausleihen" : "My loans");
+              expect(mine.body).toContain(examples ? "Beispielbohrmaschine" : "Example drill");
+              expect(mine.body).not.toContain(examples ? "Beispielprojektor" : "Example projector");
+              expect(mine.body).not.toContain("Example borrower");
+            }
+            const empty = await invoke("GET", "/", ["borrowers"], "", visitors[1]!.id);
+            if (empty.kind === "html") {
+              expect(empty.body).toContain(examples ? "Du hast noch keine Ausleihen" : "You have no loans yet");
+              if (process.env.CODE_TEMPLATE_ARTIFACTS && examples)
+                await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "inventory-empty.html"), empty.body);
+            }
+            const originalLoans = await template.loans();
+            const otherLoan = await template.readLoan(template.otherLoan);
+            expect(
+              await invoke("POST", "/%72eturns/" + template.otherLoan, ["borrowers"], "returned=2026-12-15&revision=" + otherLoan.revision),
+            ).toMatchObject({ kind: "json", status: 403 });
+            expect(await template.loans()).toEqual(originalLoans);
+            const key = "11111111-2222-4333-8444-555555555555";
+            const borrow = new URLSearchParams({
+              item: "3",
+              from: "2026-12-14",
+              until: "2026-12-15",
+              key,
+              person: "account:" + visitors[0]!.id,
+            }).toString();
+            expect(JSON.stringify(await invoke("POST", "/borrow", ["borrowers"], borrow.replace("2026-12-15", "2026-12-13")))).toContain(
+              "error=INVALID",
+            );
+            expect(await template.loans()).toEqual(originalLoans);
+            const invalid = await invoke(
+              "GET",
+              "/",
+              ["borrowers"],
+              "",
+              user.id,
+              "error=INVALID&item=3&from=2026-12-14&until=2026-12-13&key=" + key,
+            );
+            if (invalid.kind === "html") {
+              expect(invalid.body).toContain('value="2026-12-13"');
+              if (process.env.CODE_TEMPLATE_ARTIFACTS && examples)
+                await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "inventory-invalid.html"), invalid.body);
+            }
+            expect(await invoke("POST", "/borrow", ["borrowers"], borrow)).toMatchObject({ kind: "redirect" });
+            const borrowed = await template.loans();
+            expect(borrowed).toHaveLength(originalLoans.length + 1);
+            const loan = borrowed.find((row) => row.gegenstand === 3 && row.zurueck_am === null);
+            expect(loan).toMatchObject({ person: "account:" + user.id, von: "2026-12-14", bis: "2026-12-15" });
+            if (!loan) throw new Error("Missing borrowed item");
+            expect(await invoke("POST", "/borrow", ["borrowers"], borrow)).toMatchObject({ kind: "redirect" });
+            expect(await template.loans()).toEqual(borrowed);
+            const competing = borrow.replace(key, "66666666-7777-4888-8999-000000000000");
+            expect(JSON.stringify(await invoke("POST", "/borrow", ["borrowers"], competing, visitors[0]!.id))).toContain("error=unique");
+            const conflict = await invoke("GET", "/", ["borrowers"], "", user.id, "error=unique");
+            expect(conflict.kind).toBe("html");
+            if (conflict.kind === "html") expect(conflict.body).toContain(examples ? "bereits ausgeliehen" : "already on loan");
+            expect(await template.loans()).toEqual(borrowed);
+            const personal = await invoke("GET", "/", ["borrowers"]);
+            if (personal.kind === "html") {
+              expect(personal.body).toContain(examples ? "Noch nicht zurückgegeben." : "Not returned yet.");
+              expect(personal.body).toContain(examples ? ">Zeitraum</th>" : ">Period</th>");
+              expect(personal.body).toContain(examples ? "Es sind keine Gegenstände verfügbar." : "No items are available.");
+              expect(personal.body).not.toContain(examples ? "Blättere weiter" : "Check the next page");
+            }
+            const desk = await invoke("GET", "/returns", ["return-desk"]);
+            expect(desk).toMatchObject({ kind: "html", status: 200 });
+            if (desk.kind === "html") {
+              expect(desk.body).toContain("Example borrower");
+              expect(desk.body).toContain(examples ? "Von Example borrower ausgeliehen, " : "Borrowed by Example borrower, ");
+              expect(desk.body).not.toContain(examples ? "Ausgeliehen von:" : "Borrower:");
+            }
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && examples) {
+              if (personal.kind === "html")
+                await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "inventory-mine.html"), personal.body);
+              if (desk.kind === "html") await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "inventory-returns.html"), desk.body);
+            }
+            const record = String(loan.id);
+            expect(
+              await invoke("POST", "/returns/" + record, ["borrowers"], "returned=2026-12-15&revision=" + loan.revision),
+            ).toMatchObject({
+              kind: "json",
+              status: 403,
+            });
+            expect(
+              JSON.stringify(await invoke("POST", "/returns/" + record, ["return-desk"], "returned=2026-12-15&revision=999")),
+            ).toContain("error=record_changed");
+            expect(
+              JSON.stringify(await invoke("POST", "/returns/" + record, ["return-desk"], "returned=2026-12-13&revision=" + loan.revision)),
+            ).toContain("error=INVALID");
+            expect(await template.loans()).toEqual(borrowed);
+            const returned = "returned=2026-12-15&revision=" + loan.revision;
+            expect(await invoke("POST", "/returns/" + record, ["return-desk"], returned)).toMatchObject({ kind: "redirect" });
+            const confirmed = await template.readLoan(record);
+            expect(confirmed).toMatchObject({ zurueck_am: "2026-12-15" });
+            const afterReturn = await invoke("GET", "/", ["borrowers"]);
+            expect(afterReturn.kind).toBe("html");
+            if (afterReturn.kind === "html")
+              expect(afterReturn.body).toContain(examples ? "Am 15.12.2026 zurückgegeben." : "Returned on Dec 15, 2026.");
+            await invoke("POST", "/returns/" + record, ["return-desk"], returned);
+            expect(await template.readLoan(record)).toEqual(confirmed);
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && examples) {
+              const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
+              pageApp.get("/page", async (c) => {
+                c.set("actor", { kind: "user", user });
+                c.set("user", user);
+                c.set("accessSubject", { type: "user", userId: user.id });
+                c.set("credentialKind", "session");
+                c.set("runtime", { apps: [] });
+                return c.json(
+                  await loadCodePage(c, {
+                    owner: { ref: input.owner, title: "Inventar" },
+                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    canManageOwner: true,
+                    ui: "v2",
+                  }),
+                );
+              });
+              const model = await pageApp.request("http://grids.test/page", {
+                headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": "de" },
+              });
+              const text = await model.text();
+              expect(JSON.parse(text)).toMatchObject({
+                state: {
+                  kind: "ready",
+                  code: { state: "active" },
+                  pages: { pages: [{ title: "Meine Ausleihen" }, { title: "Rückgabe an der Theke" }] },
+                  words: { current: { description: { state: "visible", modelLabel: "aus README.md · nicht von Cloud geprüft" } } },
+                },
+              });
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "inventory-code-page.json"), text);
+            }
+            const beforeRevoke = await template.loans();
+            await template.revoke(grant);
+            expect([403, 404]).toContain((await invoke("GET", "/", ["borrowers"])).status);
+            expect([403, 404]).toContain((await invoke("POST", "/borrow", ["borrowers"], competing)).status);
+            expect([403, 404]).toContain(
+              (await invoke("POST", "/returns/" + template.ownLoan, ["return-desk"], "returned=2026-12-15&revision=0")).status,
+            );
+            expect(await template.loans()).toEqual(beforeRevoke);
+            console.info(
+              `Inventory template examples=${examples}: real install, separate audiences, own loans, lend/replay/conflict, return/revision, revoked grants, archive owner rebinding`,
+            );
+          } finally {
+            await template.cleanup();
+          }
+        }
+      }
       if (templateKind === "receipts") {
         for (const examples of [false, true]) {
           phase = `receipt template examples=${examples}`;
@@ -909,6 +1180,8 @@ suiteFor(
     } catch (error) {
       console.error(`Native runner acceptance failed during ${phase}`, error);
       try {
+        if (database)
+          console.error(JSON.stringify(await sql`SELECT entrypoint,state,generation,output FROM code.runs ORDER BY created_at`));
         if (database)
           console.error(JSON.stringify(await sql`SELECT kind,state,result->'result'->'diagnostics' AS diagnostics FROM code.jobs`));
         if (database)

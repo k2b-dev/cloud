@@ -107,7 +107,7 @@ export const startV2Browser = async (shots?: string) => {
   if (shots) mkdirSync(shots, { recursive: true });
   const [shell, browser] = await Promise.all([
     renderCloudShell({ id: "grids", name: "Grids", icon: "table", appearance: { accent: "#008f4c" } }),
-    launchBrowser(),
+    launchBrowser({ args: ["--lang=de-DE"] }),
   ]);
   setup = { browser, shell, css, harness, icons, plex, shots };
 };
@@ -151,9 +151,9 @@ export const openV2 = async (
   if (!setup) throw new Error("startV2Browser first");
   const current = setup;
   const context: BrowserContext = await current.browser.newContext({
+    locale: "de-DE",
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
-    locale: "de-DE",
     isMobile: view.touch,
     hasTouch: view.touch,
     reducedMotion: "reduce",
