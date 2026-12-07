@@ -227,7 +227,8 @@ test("a font that arrives after the page's script ran folds the heads again befo
   try {
     // settled: the server's page before it is alive is the subject: its first fold, in the fallback font
     const first = await heads(page);
-    expect(await page.evaluate(() => document.fonts.check("500 14px Onest"))).toBe(false);
+    // none of the fonts is there yet (WebKit answers `check` with true while they load)
+    expect(await page.evaluate(() => [...document.fonts].filter((face) => face.status === "loaded").length)).toBe(0);
     await release();
     // settled: the server's page before it is alive is the subject, once its script folded again for the font
     const sent = await heads(page);
@@ -261,10 +262,12 @@ test("a head that came alive folds itself, and a head beside it still folds agai
         box.querySelector('[data-slot="head"] > .k2-bar')!.dispatchEvent(new Event("k2-alive", { bubbles: true }));
     });
     await release();
-    // settled: the server's page before it is alive is the subject, once its script folded again for the font
     // the script leaves the live head's marks as they were (its own code folds it now), and folds the other in the font
-    expect(differ(firstMarks, await marks(page, 0))).toEqual([]);
-    expect(differ(settledFold[1]!, await heads(page, 1))).toEqual([]);
+    const after = await marks(page, 0);
+    // settled: the server's page before it is alive is the subject, once its script folded again for the font
+    const other = await heads(page, 1);
+    expect(differ(firstMarks, after)).toEqual([]);
+    expect(differ(settledFold[1]!, other)).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
