@@ -1,4 +1,4 @@
-import type { SQL, SQLQuery } from "bun";
+import { SQL, type SQLQuery } from "bun";
 import type { MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { readAppApprovalConfig } from "../app-approval-config";
@@ -70,7 +70,9 @@ export const readUsableAdminPolicy = async (db: SQL) => {
   try {
     const config = await getFreeIpaConfig(db);
     directoryPassword = config.enabled && config.configured;
-  } catch {
+  } catch (error) {
+    // A database error, such as a cancelled statement, is no configuration answer.
+    if (error instanceof SQL.PostgresError) throw error;
     /* An unreadable connection cannot count as a sign-in method. */
   }
   let issuer = "";
@@ -88,7 +90,8 @@ export const readUsableAdminPolicy = async (db: SQL) => {
     const config = await readAppApprovalConfig(db);
     issuer = config.issuer;
     app = config.enabled && !!config.appOrigin;
-  } catch {
+  } catch (error) {
+    if (error instanceof SQL.PostgresError) throw error;
     /* Missing or invalid origin makes device sign-in unavailable. */
   }
   return {

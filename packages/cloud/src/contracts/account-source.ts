@@ -252,7 +252,8 @@ export type AccountSourceErrorCode =
 export type AccountSourceError = {
   code: AccountSourceErrorCode;
   message: string;
-  status: 400 | 403 | 404 | 409 | 500;
+  /** 503 with `account_source_unavailable`: another write of the source held a lock too long; try again. */
+  status: 400 | 403 | 404 | 409 | 500 | 503;
   /** A free handle near the requested one, for `handle_taken`. */
   suggestion?: string;
 };

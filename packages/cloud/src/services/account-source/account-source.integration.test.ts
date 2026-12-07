@@ -8,9 +8,10 @@ import { freeipa } from "../../server/services";
 import { localGroups } from "../accounts";
 import { lockAdmins } from "../accounts/admin-guard";
 import { setAccountAdmin } from "../accounts/admins";
+import * as switching from "../accounts/switching";
 import { updateProfile } from "../ipa/users";
 import * as settings from "../settings";
-import { accountSource } from ".";
+import { accountSource, SOURCE_CALL_BUDGET_MS } from ".";
 
 suiteFor("database", "valkey")("account source writes", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -388,6 +389,167 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await account("e-ada")).toMatchObject({ display_name: "From source" });
     expect(await memberships()).toEqual([]);
   });
+
+  const busy = {
+    ok: false,
+    error: { code: "account_source_unavailable", message: "Core is busy with another write of this source; try again.", status: 503 },
+  } as const;
+
+  test("a call waits for another write's lock only within its budget, then answers that Core is busy", async () => {
+    const held = latch();
+    const release = latch();
+    // another writer of the source, such as Core's own directory sync, keeps the source row locked
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM auth.sources WHERE id = 'freeipa' FOR UPDATE`;
+      held.open();
+      await release.done;
+    });
+    // if the bound ever goes missing, the holder still lets go and the test fails instead of hanging
+    const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
+    await held.done;
+    const started = performance.now();
+    try {
+      expect(await accountSource.status()).toEqual(busy);
+      const waited = performance.now() - started;
+      expect(waited).toBeGreaterThanOrEqual(SOURCE_CALL_BUDGET_MS - 50);
+      expect(waited).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+    } finally {
+      clearTimeout(watchdog);
+      release.open();
+      await holder;
+    }
+    // once the other write ends, the call goes through
+    expect(await accountSource.status()).toMatchObject({ ok: true, data: { owned: true } });
+  }, 30_000);
+
+  test("the budget covers the whole call: a second wait gets only what the first one left", async () => {
+    const rowHeld = latch();
+    const adminsHeld = latch();
+    const release = latch();
+    // an operator's switch holds the source lock for most of the budget, another writer Core's administrator lock
+    const source = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.source:freeipa', 0))`;
+      rowHeld.open();
+      await Bun.sleep(SOURCE_CALL_BUDGET_MS * 0.6);
+    });
+    const admins = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      adminsHeld.open();
+      await release.done;
+    });
+    const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
+    await Promise.all([rowHeld.done, adminsHeld.done]);
+    const started = performance.now();
+    try {
+      // the account commits after the first wait; the administrator check after it waits for the rest of the budget
+      expect(await accountSource.upsert({ observedAt: at(30), account: person("e-ada", "ada") })).toEqual(busy);
+      const waited = performance.now() - started;
+      expect(waited).toBeGreaterThanOrEqual(SOURCE_CALL_BUDGET_MS - 50);
+      expect(waited).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+    } finally {
+      clearTimeout(watchdog);
+      release.open();
+      await Promise.all([source, admins]);
+    }
+  }, 30_000);
+
+  test("the budget covers every wait of one transaction, not each wait on its own", async () => {
+    const sourceHeld = latch();
+    const handlesHeld = latch();
+    const release = latch();
+    // the source lock for most of the budget, then the handle lock the same transaction needs next
+    const source = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.source:freeipa', 0))`;
+      sourceHeld.open();
+      await Bun.sleep(SOURCE_CALL_BUDGET_MS * 0.6);
+    });
+    const handles = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.handles', 0))`;
+      handlesHeld.open();
+      await release.done;
+    });
+    const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
+    await Promise.all([sourceHeld.done, handlesHeld.done]);
+    const started = performance.now();
+    try {
+      expect(await accountSource.reserveHandle({ kind: "account", handle: "ada" })).toEqual(busy);
+      const waited = performance.now() - started;
+      expect(waited).toBeGreaterThanOrEqual(SOURCE_CALL_BUDGET_MS - 50);
+      expect(waited).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+    } finally {
+      clearTimeout(watchdog);
+      release.open();
+      await Promise.all([source, handles]);
+    }
+    // the cancelled transaction left nothing behind
+    expect(await sql`SELECT 1 FROM auth.handle_reservations WHERE handle = 'ada'`).toHaveLength(0);
+  }, 30_000);
+
+  test("with every connection of the pool taken, a call answers that Core is busy within its budget", async () => {
+    const held: Awaited<ReturnType<typeof sql.reserve>>[] = [];
+    try {
+      // take connections until the pool has none left
+      for (let attempt = 0; attempt < 500; attempt += 1) {
+        const connection = await sql.reserve({ signal: AbortSignal.timeout(300) }).catch(() => null);
+        if (!connection) break;
+        held.push(connection);
+      }
+      expect(held.length).toBeGreaterThan(0);
+      // the wait for a connection ends with the budget, rounded down, close to the call's deadline: never a failure
+      for (let call = 0; call < 3; call += 1) {
+        const started = performance.now();
+        expect(await accountSource.status()).toEqual(busy);
+        expect(performance.now() - started).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+      }
+    } finally {
+      for (const connection of held) connection.release();
+    }
+  }, 60_000);
+
+  test("the call answers by its deadline also while it waits outside a transaction", async () => {
+    // a settings read that hangs, for example on a cold cache behind a busy pool
+    const slow = spyOn(switching, "resolveDefaultLocalAccountExpiry").mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(null), SOURCE_CALL_BUDGET_MS * 2)),
+    );
+    const started = performance.now();
+    try {
+      const settled = accountSource.settle({
+        action: "return",
+        account: "00000000-0000-4000-8000-000000000001",
+        generation: 1,
+        reason: "out_of_scope",
+        profile: "user",
+      });
+      expect(await settled).toEqual(busy);
+      expect(performance.now() - started).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+      expect(slow).toHaveBeenCalled();
+    } finally {
+      slow.mockRestore();
+    }
+  }, 30_000);
+
+  test("reads end within the budget too", async () => {
+    const held = latch();
+    const release = latch();
+    // a migration's exclusive lock blocks even a plain read
+    const holder = sql.begin(async (tx) => {
+      await tx`LOCK TABLE auth.users IN ACCESS EXCLUSIVE MODE`;
+      held.open();
+      await release.done;
+    });
+    const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
+    await held.done;
+    const started = performance.now();
+    try {
+      expect(await accountSource.accountOf({ externalId: "e-ada" })).toEqual(busy);
+      expect(await accountSource.emailTaken({ email: "ada@example.test" })).toEqual(busy);
+      expect(performance.now() - started).toBeLessThan(SOURCE_CALL_BUDGET_MS * 2 + 1_000);
+    } finally {
+      clearTimeout(watchdog);
+      release.open();
+      await holder;
+    }
+  }, 30_000);
 
   test("handle writes, reservations and known names serialize: no side misses the other's uncommitted name", async () => {
     const inserted = latch();
