@@ -247,6 +247,12 @@ confirming administrator again in the transaction of the change. A
 conflict, such as an email another account of your source uses, refuses
 the whole change; the ticket stays usable until it ends.
 
+If your application cannot tell whether a takeover committed, for example
+because its process stopped during the call, the ticket may already be used.
+`accountSource.accountOf({ externalId })` then answers which Core account
+holds your entry, or `null`. Compare it with the account you moved. It never
+creates an account, unlike an `upsert` of the same entry.
+
 **Return an account to Core** without a ticket, for example when it expired
 or left your sync scope:
 

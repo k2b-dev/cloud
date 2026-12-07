@@ -251,6 +251,13 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await accountSource.emailTaken({ email: "not an email" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
   });
 
+  test("the Core account of an entry is found, and looking for a missing one creates nothing", async () => {
+    expect(await accountSource.upsert({ observedAt: at(30), account: person("e-ada", "ada") })).toMatchObject({ ok: true });
+    expect(await accountSource.accountOf({ externalId: "e-ada" })).toEqual({ ok: true, data: { account: (await account("e-ada"))?.id } });
+    expect(await accountSource.accountOf({ externalId: "e-missing" })).toEqual({ ok: true, data: { account: null } });
+    expect(await account("e-missing")).toBeUndefined();
+  });
+
   test("handles: Core and other writers cannot take a name the source knows or reserved; conflicts never select by email", async () => {
     await sql`INSERT INTO auth.users (uid, source, profile, mail) VALUES ('core.person', 'core', 'user', 'shared@example.test')`;
     expect(await accountSource.reserveHandle({ kind: "account", handle: "core.person" })).toMatchObject({

@@ -16,6 +16,9 @@ const expiry = async (): Promise<Date | null> => {
   return at;
 };
 
+/** Delivered, or queued for delivery: the notification service took the mail, as Core's own senders count it. */
+const accepted = (result: { status: string }) => result.status === "delivered" || result.status === "queued";
+
 /** The application's own connections: Core's account source, FreeIPA, and the notification service. */
 export const requestDeps: RequestDeps = {
   source: accountSource,
@@ -25,36 +28,44 @@ export const requestDeps: RequestDeps = {
   mail: {
     confirm: async (email, token, locale) => {
       const link = `${await cloudUrl()}/freeipa/request/confirm?${new URLSearchParams({ token })}`;
-      await notifications.send(app.notifications.requestConfirm, {
-        recipient: { email },
-        data: { link },
-        idempotencyKey: `request-confirm:${fingerprint(token)}`,
-        locale,
-      });
+      return accepted(
+        await notifications.send(app.notifications.requestConfirm, {
+          recipient: { email },
+          data: { link },
+          idempotencyKey: `request-confirm:${fingerprint(token)}`,
+          locale,
+        }),
+      );
     },
     signIn: async (email, locale) => {
-      await notifications.send(app.notifications.requestSignIn, {
-        recipient: { email },
-        data: { link: `${await cloudUrl()}/freeipa/request` },
-        idempotencyKey: `request-sign-in:${crypto.randomUUID()}`,
-        locale,
-      });
+      return accepted(
+        await notifications.send(app.notifications.requestSignIn, {
+          recipient: { email },
+          data: { link: `${await cloudUrl()}/freeipa/request` },
+          idempotencyKey: `request-sign-in:${crypto.randomUUID()}`,
+          locale,
+        }),
+      );
     },
     denied: async (request, email, reason, locale) => {
-      await notifications.send(app.notifications.requestDenied, {
-        recipient: { email },
-        data: { reason },
-        idempotencyKey: `request-denied:${request}`,
-        locale,
-      });
+      return accepted(
+        await notifications.send(app.notifications.requestDenied, {
+          recipient: { email },
+          data: { reason },
+          idempotencyKey: `request-denied:${request}`,
+          locale,
+        }),
+      );
     },
     welcome: async (key, email, entry, locale) => {
-      await notifications.send(app.notifications.welcome, {
-        recipient: { email },
-        data: { uid: entry.handle, temporaryPassword: entry.password, accountExpires: entry.expiresAt?.toISOString() ?? null },
-        idempotencyKey: `request-welcome:${key}`,
-        locale,
-      });
+      return accepted(
+        await notifications.send(app.notifications.welcome, {
+          recipient: { email },
+          data: { uid: entry.handle, temporaryPassword: entry.password, accountExpires: entry.expiresAt?.toISOString() ?? null },
+          idempotencyKey: `request-welcome:${key}`,
+          locale,
+        }),
+      );
     },
   },
 };

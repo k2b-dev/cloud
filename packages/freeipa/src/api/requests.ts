@@ -6,6 +6,7 @@ import {
   clientIpBucket,
   getLocale,
   jsonResponse,
+  REQUEST_IDLE_TIMEOUT_MAX_SECONDS,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   rateLimit,
   ratelimit,
@@ -67,8 +68,6 @@ const perClient = ratelimit({ id: "freeipa-request", prefix: "freeipa:rate-limit
 const perEmail = ratelimit({ id: "freeipa-request-email", prefix: "freeipa:rate-limit", limit: 3, windowSecs: 86_400 });
 const confirmPerClient = ratelimit({ id: "freeipa-request-confirm", prefix: "freeipa:rate-limit", limit: 20, windowSecs: 3_600 });
 
-const APPROVAL_SECONDS = 120;
-
 const statusOf: Record<RequestFailure, 400 | 401 | 404 | 409 | 503> = {
   disabled: 404,
   not_found: 404,
@@ -81,6 +80,7 @@ const statusOf: Record<RequestFailure, 400 | 401 | 404 | 409 | 503> = {
   entry_exists: 409,
   entry_changed: 409,
   directory_unavailable: 503,
+  mail_failed: 503,
   refused: 409,
   unavailable: 503,
 };
@@ -227,8 +227,8 @@ const requests = new Hono<AuthContext>()
     async (c) => {
       const admin = adminOf(c);
       if (!admin) return c.json({ code: "forbidden" }, 403);
-      // Several FreeIPA and Core steps in a row: more than the default idle time, within the claim's five minutes.
-      setRequestTimeout(c, APPROVAL_SECONDS);
+      // Several FreeIPA and Core steps in a row, which end at the approval's deadline.
+      setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_MAX_SECONDS);
       const result = await approve(requestDeps, c.req.valid("param").id, c.req.valid("json"), admin.id, getLocale(c)).finally(() =>
         setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS),
       );

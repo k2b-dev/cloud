@@ -433,6 +433,18 @@ export const accountSource = {
       return { taken: !!row };
     }),
 
+  /**
+   * The Core account that holds the source's entry, or null. A source that cannot tell whether a takeover committed,
+   * for example after its process stopped, compares it with the account it moved; it never creates an account.
+   */
+  accountOf: (input: unknown): Promise<Result<{ account: string | null }, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const { externalId } = parse(SourceAccountRefSchema, input);
+      const [row] = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE source = ${source} AND external_id = ${externalId}`;
+      return { account: row?.id ?? null };
+    }),
+
   /** Applies one snapshot; see SourceSyncInputSchema for the rules of `generation` and `final`. */
   sync: (input: unknown): Promise<Result<SourceSyncResult, AccountSourceError>> =>
     run(async () => {

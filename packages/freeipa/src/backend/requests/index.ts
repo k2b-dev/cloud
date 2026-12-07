@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { SourceAccount } from "@k2b/cloud/contracts";
 import { type accountSource, logger } from "@k2b/cloud/services";
 import { password } from "@k2b/stdlib";
-import type { RequestDirectory, Target } from "./directory";
+import type { Changed, RequestDirectory, Target } from "./directory";
 
 const log = logger("freeipa:requests");
 
@@ -11,6 +11,11 @@ const log = logger("freeipa:requests");
 const CONFIRM_HOURS = 24;
 /** An approval that stopped, for example with its process, can be taken over after this time. */
 const CLAIM_MINUTES = 5;
+/**
+ * The deadline of one approval attempt: its FreeIPA steps end with it. It fits the approval route's longest idle time
+ * (240 seconds) and ends well before another attempt may take the request over.
+ */
+export const APPROVAL_SECONDS = 180;
 /** Expired unconfirmed requests removed per new request: bounded work that keeps the table small. */
 const CLEANUP_BATCH = 100;
 export const REQUEST_PAGE = 50;
@@ -54,6 +59,7 @@ export type RequestFailure =
   | "entry_exists"
   | "entry_changed"
   | "directory_unavailable"
+  | "mail_failed"
   | "refused"
   | "unavailable";
 
@@ -64,7 +70,7 @@ const ok = <T>(data: T): Outcome<T> => ({ ok: true, data });
 
 type Source = Pick<
   typeof accountSource,
-  "status" | "emailTaken" | "reserveHandle" | "upsert" | "changeSource" | "ticketForRequest" | "dropTicket"
+  "status" | "emailTaken" | "reserveHandle" | "upsert" | "changeSource" | "accountOf" | "ticketForRequest" | "dropTicket"
 >;
 
 /** What the flows use; tests replace the directory, Core, and the mail. */
@@ -75,17 +81,18 @@ export type RequestDeps = {
   accepting: () => Promise<boolean>;
   /** Core's expiry for a new FreeIPA account, or null for none. */
   expiry: () => Promise<Date | null>;
+  /** Each answers whether the notification service took the mail for delivery. */
   mail: {
-    confirm: (email: string, token: string, locale: string) => Promise<void>;
-    signIn: (email: string, locale: string) => Promise<void>;
-    denied: (request: string, email: string, reason: string, locale: string) => Promise<void>;
+    confirm: (email: string, token: string, locale: string) => Promise<boolean>;
+    signIn: (email: string, locale: string) => Promise<boolean>;
+    denied: (request: string, email: string, reason: string, locale: string) => Promise<boolean>;
     /** `key` names one approval attempt: a later attempt sends its own new password. */
     welcome: (
       key: string,
       email: string,
       entry: { handle: string; password: string; expiresAt: Date | null },
       locale: string,
-    ) => Promise<void>;
+    ) => Promise<boolean>;
   };
 };
 
@@ -137,7 +144,6 @@ const nameOf = (row: Pick<Row, "display_name" | "given_name" | "family_name">) =
   row.display_name?.trim() || `${row.given_name} ${row.family_name}`.trim();
 /** A temporary password; FreeIPA asks for a new one at the first sign-in. */
 const temporaryPassword = () => password.random({ length: 20, uppercase: true, numbers: true, symbols: true });
-const isUniqueViolation = (error: unknown) => (error as { errno?: string; code?: string })?.errno === "23505";
 
 /** Owner and switch: requests reach FreeIPA only while this application writes Core's FreeIPA accounts. */
 const open = async (deps: RequestDeps) => {
@@ -165,7 +171,7 @@ export const requestWithoutAccount = async (
   const taken = await deps.source.emailTaken({ email });
   if (!taken.ok) return refuse("unavailable");
   if (taken.data.taken) {
-    await deps.mail.signIn(email, locale);
+    if (!(await deps.mail.signIn(email, locale))) log.warn("A sign-in hint for a request was not sent");
     return ok({ accepted: true as const });
   }
   const token = randomBytes(32).toString("base64url");
@@ -179,7 +185,8 @@ export const requestWithoutAccount = async (
       phone = EXCLUDED.phone, comment = EXCLUDED.comment, confirm_token_hash = EXCLUDED.confirm_token_hash, created_at = now()
     WHERE freeipa.account_requests.status = 'unconfirmed'
     RETURNING id`;
-  if (stored) await deps.mail.confirm(email, token, locale);
+  // The answer stays the same; the person asks again if no link arrives.
+  if (stored && !(await deps.mail.confirm(email, token, locale))) log.warn("A confirmation link was not sent", { request: stored.id });
   return ok({ accepted: true as const });
 };
 
@@ -200,41 +207,38 @@ export type Person = { id: string; handle: string; email: string | null; signIn:
 /**
  * A signed-in person asks for a FreeIPA account for their Core account. Core issues its proof for moving the account
  * now, bound to this request and the person's current sign-in; it needs a sign-in from the last ten minutes. The
- * request waits as `unconfirmed` until it holds the proof, so administrators never see one without it.
+ * request is stored only with the proof, so administrators never see one without it.
  */
 export const requestForAccount = async (deps: RequestDeps, person: Person, input: RequestInput): Promise<Outcome<{ request: string }>> => {
   if (!(await open(deps))) return refuse("disabled");
-  if (!person.signIn) return refuse("reauthenticate");
+  const { signIn } = person;
+  if (!signIn) return refuse("reauthenticate");
   if (!person.email) return refuse("refused", { source: "invalid_input" });
-  // A request that stopped before it got the proof holds no proof; it gives way to the new one.
-  await sql`DELETE FROM freeipa.account_requests WHERE account = ${person.id}::uuid AND status = 'unconfirmed'`;
-  let id: string;
-  try {
-    const [row] = await sql<{ id: string }[]>`INSERT INTO freeipa.account_requests
-        (account, handle, email, given_name, family_name, display_name, phone, comment, status, email_confirmed_at)
-      VALUES (${person.id}::uuid, ${person.handle}, ${normalize(person.email)}, ${input.givenName}, ${input.familyName},
-        ${input.displayName ?? null}, ${input.phone ?? null}, ${input.comment ?? null}, 'unconfirmed', now())
-      RETURNING id`;
-    id = row!.id;
-  } catch (error) {
-    if (isUniqueViolation(error)) return refuse("already_requested");
-    throw error;
-  }
-  const ticket = await deps.source.ticketForRequest(person.signIn, { request: id });
-  if (!ticket.ok) {
-    await sql`DELETE FROM freeipa.account_requests WHERE id = ${id}::uuid`;
-    if (ticket.error.code === "reauthenticate") return refuse("reauthenticate");
-    if (ticket.error.code === "account_source_unavailable") return refuse("unavailable");
-    return refuse("refused", { source: ticket.error.code });
-  }
-  const [ready] = await sql`UPDATE freeipa.account_requests SET status = 'pending', ticket = ${ticket.data.ticket}::uuid
-    WHERE id = ${id}::uuid AND status = 'unconfirmed' RETURNING id`;
-  if (!ready) {
-    // A newer request of the person replaced this one meanwhile.
+  const email = normalize(person.email);
+  const id = crypto.randomUUID();
+  // One submission per account at a time: Core keeps one proof per account, so a second issue would replace the
+  // proof of a request that is already stored.
+  return sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`freeipa.account_request:${person.id}`}, 0))`;
+    const [waiting] = await tx`SELECT 1 FROM freeipa.account_requests
+      WHERE (account = ${person.id}::uuid OR email = ${email}) AND status IN ('unconfirmed', 'pending', 'approving', 'open')`;
+    if (waiting) return refuse("already_requested");
+    const ticket = await deps.source.ticketForRequest(signIn, { request: id });
+    if (!ticket.ok) {
+      if (ticket.error.code === "reauthenticate") return refuse("reauthenticate");
+      if (ticket.error.code === "account_source_unavailable") return refuse("unavailable");
+      return refuse("refused", { source: ticket.error.code });
+    }
+    const [stored] = await tx`INSERT INTO freeipa.account_requests
+        (id, account, handle, email, given_name, family_name, display_name, phone, comment, status, email_confirmed_at, ticket)
+      VALUES (${id}::uuid, ${person.id}::uuid, ${person.handle}, ${email}, ${input.givenName}, ${input.familyName},
+        ${input.displayName ?? null}, ${input.phone ?? null}, ${input.comment ?? null}, 'pending', now(), ${ticket.data.ticket}::uuid)
+      ON CONFLICT DO NOTHING RETURNING id`;
+    if (stored) return ok({ request: id });
+    // A public request for the email arrived meanwhile.
     await deps.source.dropTicket({ ticket: ticket.data.ticket });
     return refuse("already_requested");
-  }
-  return ok({ request: id });
+  });
 };
 
 /** The signed-in person's open request, if any. */
@@ -266,20 +270,35 @@ export const listRequests = async (after?: string): Promise<{ requests: AccountR
   return { requests: page.map(view), next: rows.length > REQUEST_PAGE ? (page.at(-1)?.id ?? null) : null };
 };
 
-/** An approval attempt: it holds the request while every update names it, and knows the entry it may lock. */
-type Claim = { row: Row; attempt: string; target: Target | null };
+/** The request's entry, once FreeIPA was asked to create it. */
+const targetOf = (row: Row): Target | null =>
+  row.creating_at && row.handle ? { handle: row.handle, marker: `Cloud account request ${row.id}`, externalId: row.external_id } : null;
 
-/** Refreshes the claim before the next step; false once another attempt took the request over. */
-const hold = async (claim: Claim) =>
+/** An approval attempt: every update names it, and it ends at its deadline, before another attempt may take over. */
+type Claim = { row: Row; attempt: string; signal: AbortSignal; target: Target | null };
+
+/** Whether the attempt may take its next step: its time is not up, and no other attempt took the request over. */
+const holds = async (claim: Claim) =>
+  !claim.signal.aborted &&
   (
-    await sql`UPDATE freeipa.account_requests SET claimed_at = now()
+    await sql`SELECT 1 FROM freeipa.account_requests
+      WHERE id = ${claim.row.id}::uuid AND attempt = ${claim.attempt}::uuid AND status = 'approving'`
+  ).length > 0;
+
+/** Stores a step's result, if the attempt still holds the request. */
+const advance = async (claim: Claim, set: { handle?: string; creating?: true; externalId?: string; core?: true }) =>
+  (
+    await sql`UPDATE freeipa.account_requests SET handle = COALESCE(${set.handle ?? null}, handle),
+        creating_at = CASE WHEN ${!!set.creating} THEN now() ELSE creating_at END,
+        external_id = COALESCE(${set.externalId ?? null}, external_id),
+        core_at = CASE WHEN ${!!set.core} THEN now() ELSE core_at END
       WHERE id = ${claim.row.id}::uuid AND attempt = ${claim.attempt}::uuid AND status = 'approving' RETURNING id`
   ).length > 0;
 
 /**
- * Ends an attempt that did not finish: the request's entry is locked, so nobody signs in with an account Core did not
- * take, and the request waits again, as `open` once its entry exists, else as `pending`. `forget` gives up a
- * username no entry was made for. An attempt that lost the request to another one changes nothing.
+ * Ends an attempt that did not finish. The request's entry is locked first, so a database that fails afterwards
+ * cannot leave it open; the request then waits again, as `open` once its entry exists, else as `pending`. `forget`
+ * gives up a username no entry was made for. An attempt that lost the request to another one changes nothing.
  */
 const stop = async (
   deps: RequestDeps,
@@ -288,9 +307,11 @@ const stop = async (
   extra: Omit<RequestError, "code"> = {},
   forget = false,
 ): Promise<Outcome<never>> => {
-  if (!(await hold(claim))) return refuse("not_pending");
+  const [held] = await sql`SELECT 1 FROM freeipa.account_requests
+    WHERE id = ${claim.row.id}::uuid AND attempt = ${claim.attempt}::uuid AND status = 'approving'`.catch(() => [true]);
+  if (!held) return refuse("not_pending");
   const locked = !claim.target || (await deps.directory.lock(claim.target));
-  if (!locked) log.error("The FreeIPA entry of an unfinished approval stays unlocked", { request: claim.row.id });
+  if (!locked) log.error("The FreeIPA entry of an unfinished approval may be open", { request: claim.row.id });
   await sql`UPDATE freeipa.account_requests SET status = CASE WHEN external_id IS NULL THEN 'pending' ELSE 'open' END,
       handle = CASE WHEN ${forget} AND external_id IS NULL AND account IS NULL THEN NULL ELSE handle END,
       creating_at = CASE WHEN ${forget} AND external_id IS NULL THEN NULL ELSE creating_at END,
@@ -300,12 +321,11 @@ const stop = async (
 };
 
 /**
- * An administrator approves a request. It holds no database lock while FreeIPA answers: the request is claimed by
- * one attempt, every later update names that attempt, and an attempt that stopped can be taken over after five
- * minutes. Every step can run again: the username is kept before FreeIPA creates the entry, and the entry carries the
- * request's marker, so a later attempt finds it. Core takes the entry as a new account (a person without one) or
- * moves the person's Core account with the proof from the request. Until the welcome mail is out, any failure locks
- * the entry, and the request waits for an administrator to approve again or decline.
+ * An administrator approves a request. It holds no database lock while FreeIPA answers: one attempt claims the
+ * request, every later update names it, and it ends at its deadline; another attempt may take a stopped one over
+ * only after the claim time, which is longer. FreeIPA creates the entry locked, marked with the request, and only
+ * the last step unlocks it, after Core took the account and the welcome mail went out. Every step can run again:
+ * the username is kept before the entry is created, and a later attempt finds the entry by its marker.
  */
 export const approve = async (
   deps: RequestDeps,
@@ -325,7 +345,7 @@ export const approve = async (
     const [exists] = await sql`SELECT 1 FROM freeipa.account_requests WHERE id = ${id}::uuid`;
     return refuse(exists ? "not_pending" : "not_found");
   }
-  const claim: Claim = { row, attempt, target: null };
+  const claim: Claim = { row, attempt, signal: AbortSignal.timeout(APPROVAL_SECONDS * 1000), target: targetOf(row) };
   try {
     return await approveClaimed(deps, claim, input, actor, locale);
   } catch (error) {
@@ -339,7 +359,11 @@ export const approve = async (
   }
 };
 
-/** Core takes the account: as a new one, or the person's Core account moves with the proof. Core's refusal, or null. */
+/**
+ * Core takes the account: as a new one, or the person's Core account moves with the proof. Returns Core's refusal,
+ * or null. An earlier attempt may have moved the account and used the proof before it stopped; Core then names the
+ * person's account as the entry's. Asking creates nothing.
+ */
 const intoCore = async (deps: RequestDeps, row: Row, observedAt: string, account: SourceAccount): Promise<string | null> => {
   if (!row.account) {
     const stored = await deps.source.upsert({ observedAt, account });
@@ -348,14 +372,10 @@ const intoCore = async (deps: RequestDeps, row: Row, observedAt: string, account
   if (!row.ticket) return "ticket_invalid";
   const moved = await deps.source.changeSource({ direction: "takeover", ticket: row.ticket, observedAt, account });
   if (moved.ok) return null;
-  // An earlier attempt reached Core and may have moved the account with the proof before it stopped. Then Core holds
-  // the entry as an account already, and an update creates nothing and meets no conflict. An account that did not
-  // move still has the username, so the update is a conflict, never a second account.
   if (moved.error.code !== "ticket_invalid" || !row.core_at) return moved.error.code;
-  const known = await deps.source.upsert({ observedAt, account });
-  if (!known.ok) return known.error.code;
-  if (known.data.accounts.created > 0) log.error("Core created an account for a request to move one", { request: row.id });
-  return known.data.accounts.created === 0 && known.data.conflicts.length === 0 ? null : moved.error.code;
+  const holder = await deps.source.accountOf({ externalId: account.externalId });
+  if (!holder.ok) return holder.error.code;
+  return holder.data.account === row.account ? null : moved.error.code;
 };
 
 const approveClaimed = async (
@@ -365,20 +385,17 @@ const approveClaimed = async (
   actor: string,
   locale: string,
 ): Promise<Outcome<{ handle: string }>> => {
-  const { row, attempt } = claim;
-  const marker = `Cloud account request ${row.id}`;
+  const { row, signal } = claim;
   // A person's account keeps its username; so does a request once FreeIPA was asked to create its entry.
   const handle = row.account || row.creating_at ? row.handle : (input.handle ?? null);
   if (!handle) return stop(deps, claim, "handle_required");
-  if (row.creating_at) claim.target = { handle, marker, externalId: row.external_id };
+  const marker = `Cloud account request ${row.id}`;
 
   // Reserved before the entry is read, so Core orders the account against every snapshot.
-  const status = await deps.source.status();
-  if (!status.ok) return stop(deps, claim, "unavailable");
-  if (!status.data.owned || !status.data.next) return stop(deps, claim, "disabled");
+  const first = await deps.source.status();
+  if (!first.ok) return stop(deps, claim, "unavailable");
+  if (!first.data.owned || !first.data.next) return stop(deps, claim, "disabled");
 
-  const secret = temporaryPassword();
-  let target: Target;
   if (!row.external_id) {
     // Until the entry exists: no account may have the email, and Core keeps the username for it.
     if (!row.account) {
@@ -393,72 +410,84 @@ const approveClaimed = async (
       if (reserved.error.code === "account_source_unavailable") return stop(deps, claim, "unavailable");
       return stop(deps, claim, "refused", { source: reserved.error.code });
     }
-    if (!row.creating_at) {
-      const [kept] = await sql`UPDATE freeipa.account_requests SET handle = ${handle}, creating_at = now(), claimed_at = now()
-        WHERE id = ${row.id}::uuid AND attempt = ${attempt}::uuid AND status = 'approving' RETURNING id`;
-      if (!kept) return refuse("not_pending");
-      claim.target = { handle, marker, externalId: null };
-    }
-    const created = await deps.directory.create({
-      handle,
-      marker,
-      givenName: row.given_name,
-      familyName: row.family_name,
-      displayName: nameOf(row),
-      email: row.email,
-      password: secret,
-      expiresAt: await deps.expiry(),
-    });
+    if (!(await holds(claim)) || !(await advance(claim, { handle, creating: true }))) return stop(deps, claim, "unavailable");
+    claim.target = { handle, marker, externalId: null };
+    const created = await deps.directory.create(
+      {
+        handle,
+        marker,
+        givenName: row.given_name,
+        familyName: row.family_name,
+        displayName: nameOf(row),
+        email: row.email,
+        expiresAt: await deps.expiry(),
+      },
+      signal,
+    );
     if (created.kind === "exists") {
       // Another entry has the name: it is not this request's to lock, and the administrator picks another name.
       claim.target = null;
       return stop(deps, claim, "entry_exists", {}, true);
     }
     if (created.kind === "unavailable") return stop(deps, claim, "directory_unavailable");
-    target = { handle, marker, externalId: created.externalId };
-    claim.target = target;
-    const [stored] = await sql`UPDATE freeipa.account_requests SET external_id = ${created.externalId}, claimed_at = now()
-      WHERE id = ${row.id}::uuid AND attempt = ${attempt}::uuid AND status = 'approving' RETURNING id`;
-    if (!stored) return refuse("not_pending");
-  } else {
-    target = { handle, marker, externalId: row.external_id };
-    if (!(await hold(claim))) return refuse("not_pending");
-    const reopened = await deps.directory.reopen(target, secret);
-    if (reopened === "other") {
-      claim.target = null;
-      return stop(deps, claim, "entry_changed");
-    }
-    if (reopened === "unavailable") return stop(deps, claim, "directory_unavailable");
+    claim.target = { handle, marker, externalId: created.externalId };
+    if (!(await advance(claim, { externalId: created.externalId }))) return stop(deps, claim, "unavailable");
   }
+  const target = claim.target ?? { handle, marker, externalId: row.external_id };
+  claim.target = target;
 
-  if (!(await hold(claim))) return refuse("not_pending");
-  const provisioned = await deps.directory.provision(target);
+  const fails = (changed: Changed) => {
+    if (changed === "done") return null;
+    if (changed === "other") claim.target = null;
+    return stop(deps, claim, changed === "other" ? "entry_changed" : "directory_unavailable");
+  };
+  // A new temporary password on the locked entry, also for one an earlier attempt created.
+  const secret = temporaryPassword();
+  if (!(await holds(claim))) return stop(deps, claim, "unavailable");
+  const prepared = fails(await deps.directory.prepare(target, secret, signal));
+  if (prepared) return prepared;
+  if (!(await holds(claim))) return stop(deps, claim, "unavailable");
+  const provisioned = await deps.directory.provision(target, signal);
   if (provisioned.kind === "other") {
     claim.target = null;
     return stop(deps, claim, "entry_changed");
   }
   if (provisioned.kind === "unavailable") return stop(deps, claim, "directory_unavailable");
   if (provisioned.kind === "out_of_scope") return stop(deps, claim, "refused", { source: "out_of_scope" });
-  const { account } = provisioned;
 
-  const [reaching] = await sql`UPDATE freeipa.account_requests SET core_at = now(), claimed_at = now()
-    WHERE id = ${row.id}::uuid AND attempt = ${attempt}::uuid AND status = 'approving' RETURNING id`;
-  if (!reaching) return refuse("not_pending");
-  const refusal = await intoCore(deps, row, status.data.next.observedAt, account);
+  // Core takes the account while its entry is still locked.
+  if (!(await holds(claim)) || !(await advance(claim, { core: true }))) return stop(deps, claim, "unavailable");
+  const refusal = await intoCore(deps, row, first.data.next.observedAt, provisioned.account);
   if (refusal === "account_source_unavailable") return stop(deps, claim, "unavailable");
   if (refusal) return stop(deps, claim, "refused", { source: refusal });
 
-  // The person learns the password before the request counts as done; a failed mail leaves the entry locked.
-  if (!(await hold(claim))) return refuse("not_pending");
-  const expiresAt = account.expiresAt ? new Date(account.expiresAt) : null;
-  await deps.mail.welcome(`${row.id}:${attempt}`, row.email, { handle, password: secret, expiresAt }, locale);
+  // The person learns the password before the entry opens; a mail Core did not accept leaves it locked.
+  if (!(await holds(claim))) return stop(deps, claim, "unavailable");
+  const expiresAt = provisioned.account.expiresAt ? new Date(provisioned.account.expiresAt) : null;
+  if (!(await deps.mail.welcome(`${row.id}:${claim.attempt}`, row.email, { handle, password: secret, expiresAt }, locale)))
+    return stop(deps, claim, "mail_failed");
+
+  if (!(await holds(claim))) return stop(deps, claim, "unavailable");
+  const unlocked = fails(await deps.directory.unlock(target, signal));
+  if (unlocked) return unlocked;
+  // Core learns that the entry is open, with an observation newer than the first.
+  const second = await deps.source.status();
+  if (!second.ok || !second.data.next) return stop(deps, claim, "unavailable");
+  const opened = await deps.directory.provision(target, signal);
+  if (opened.kind !== "account") return stop(deps, claim, "directory_unavailable");
+  const stored = await deps.source.upsert({ observedAt: second.data.next.observedAt, account: opened.account });
+  if (!stored.ok || stored.data.conflicts.length) return stop(deps, claim, "unavailable");
+
   const [done] = await sql`UPDATE freeipa.account_requests SET status = 'completed', ticket = NULL, failure = NULL,
       claimed_at = NULL, attempt = NULL, processed_by = ${actor}::uuid, processed_at = now()
-    WHERE id = ${row.id}::uuid AND attempt = ${attempt}::uuid AND status = 'approving' RETURNING id`;
+    WHERE id = ${row.id}::uuid AND attempt = ${claim.attempt}::uuid AND status = 'approving' RETURNING id`;
   return done ? ok({ handle }) : refuse("not_pending");
 };
 
-/** An administrator declines a request; with a reason, the person gets it by email. Core's proof ends with it. */
+/**
+ * An administrator declines a request; with a reason, the person gets it by email. Core's proof ends with it. An
+ * entry an approval made for the request is locked first; while it cannot be, the request stays.
+ */
 export const deny = async (
   deps: RequestDeps,
   id: string,
@@ -466,17 +495,20 @@ export const deny = async (
   actor: string,
   locale: string,
 ): Promise<Outcome<{ denied: true }>> => {
+  const [found] = await sql<Row[]>`SELECT * FROM freeipa.account_requests WHERE id = ${id}::uuid`;
+  if (!found) return refuse("not_found");
+  if (found.status !== "pending" && found.status !== "open") return refuse("not_pending");
+  const target = targetOf(found);
+  if (target && !(await deps.directory.lock(target))) return refuse("directory_unavailable");
   const [row] = await sql<{ email: string; ticket: string | null }[]>`WITH previous AS (
       SELECT id, ticket FROM freeipa.account_requests WHERE id = ${id}::uuid AND status IN ('pending', 'open') FOR UPDATE)
     UPDATE freeipa.account_requests r SET status = 'denied', denied_reason = ${reason ?? null}, ticket = NULL,
       processed_by = ${actor}::uuid, processed_at = now()
     FROM previous WHERE r.id = previous.id
     RETURNING r.email, previous.ticket::text AS ticket`;
-  if (!row) {
-    const [exists] = await sql`SELECT 1 FROM freeipa.account_requests WHERE id = ${id}::uuid`;
-    return refuse(exists ? "not_pending" : "not_found");
-  }
+  if (!row) return refuse("not_pending");
   if (row.ticket) await deps.source.dropTicket({ ticket: row.ticket });
-  if (reason?.trim()) await deps.mail.denied(id, row.email, reason.trim(), locale);
+  if (reason?.trim() && !(await deps.mail.denied(id, row.email, reason.trim(), locale)))
+    log.warn("The reason for a declined request was not sent", { request: id });
   return ok({ denied: true as const });
 };
