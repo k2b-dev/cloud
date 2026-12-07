@@ -30,7 +30,7 @@ export const meta = app.meta;
 async function templateScenario(
   userId: string,
   examples: boolean,
-  template: "rechnungen" | "inventar" | "belege" | "termine" | "projekte",
+  template: "rechnungen" | "inventar" | "belege" | "termine" | "projekte" | "crm",
 ) {
   const user = await accounts.users.get({ id: userId });
   if (!user) throw new Error("Missing template manager");
@@ -47,21 +47,23 @@ async function templateScenario(
       ? examples
         ? "Projektplanung"
         : "Project planning"
-      : template === "termine"
-        ? examples
-          ? "Buchungen"
-          : "Bookings"
-        : template === "belege"
+      : template === "crm"
+        ? "CRM"
+        : template === "termine"
           ? examples
-            ? "Belege"
-            : "Receipts"
-          : template === "inventar"
+            ? "Buchungen"
+            : "Bookings"
+          : template === "belege"
             ? examples
-              ? "Inventar"
-              : "Inventory"
-            : examples
-              ? "Rechnungen"
-              : "Invoices";
+              ? "Belege"
+              : "Receipts"
+            : template === "inventar"
+              ? examples
+                ? "Inventar"
+                : "Inventory"
+              : examples
+                ? "Rechnungen"
+                : "Invoices";
   const made = await createBase(
     { name, template, examples },
     caller,
@@ -184,7 +186,7 @@ async function templateScenario(
       const grant = await grantBaseAccess({
         baseId,
         principal: { type: "service_account", serviceAccountId },
-        permission: template === "belege" || template === "projekte" ? "read" : "write",
+        permission: template === "belege" || template === "projekte" || template === "crm" ? "read" : "write",
         caller,
       });
       if (!grant.ok) throw new Error(grant.error.message);
@@ -270,6 +272,25 @@ export async function createGanttTemplateScenario(userId: string, examples: bool
         status: examples ? "Geplant" : "Planned",
       });
       return { project, first, second };
+    },
+  };
+}
+
+export async function createCrmTemplateScenario(userId: string, examples: boolean) {
+  const scenario = await templateScenario(userId, examples, "crm");
+  return {
+    ...scenario,
+    async seed() {
+      const company = await scenario.insert("firmen", { name: "Berichtsfirma" });
+      for (let i = 0; i < 51; i++)
+        await scenario.insert("deals", {
+          name: "Berichtsdeal " + String(i).padStart(2, "0"),
+          firma: Number(company),
+          phase: examples ? "Angebot" : "Proposal",
+          wert: 10001,
+          wahrscheinlichkeit: 5000,
+          abschluss: "2027-01-11",
+        });
     },
   };
 }
