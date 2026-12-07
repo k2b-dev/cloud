@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-space-head-widths.client";
 import type { Widths } from "../../test/v2-space-head-widths.fixture";
@@ -28,9 +28,14 @@ const fonts = [400, 500, 600]
 const testCss =
   "html, body { margin: 0; } .case { position: relative; height: 120px; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 
-// every 6 px, and every 3 px where the live head starts to show its people (950 to 1010 px): about 20 s a browser
+// every 6 px (WebKit, slower to hydrate, every 12 px), and every 3 px where the live head starts to show its people
+// (950 to 1010 px): about 20 s in Chromium, 25 s in WebKit
+const step = browserName === "webkit" ? 12 : 6;
 const panes = [
-  ...new Set([...Array.from({ length: 91 }, (_, step) => 556 + 6 * step), ...Array.from({ length: 21 }, (_, step) => 950 + 3 * step)]),
+  ...new Set([
+    ...Array.from({ length: Math.floor((1100 - 556) / step) + 1 }, (_, index) => 556 + step * index),
+    ...Array.from({ length: 21 }, (_, index) => 950 + 3 * index),
+  ]),
 ].sort((a, b) => a - b);
 const labels = ["Tabelle", "Tabellenübersicht", "Projektübersicht"];
 
