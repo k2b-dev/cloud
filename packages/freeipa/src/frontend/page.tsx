@@ -1,10 +1,11 @@
 import { type AuthContext, getLocale } from "@k2b/cloud/server";
-import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
+import { AdminLayout } from "@k2b/cloud/ssr";
 import { ACCENT, ssr } from "../config";
 import { createPagination } from "../contracts";
 import { ipaHostsService } from "../service";
 import HostsScreen from "./_components/HostsScreen.island";
 import { hostMessages } from "./messages";
+import { freeipaNavigation } from "./navigation";
 
 const PER_PAGE = 100;
 const GROUP_HOSTS_PER_PAGE = 50;
@@ -88,7 +89,7 @@ export default ssr<AuthContext>(async (c) => {
   return () => (
     <AdminLayout c={c} ui="v2" title={t.hosts}>
       <HostsScreen
-        nav={adminNavigation(c)}
+        nav={freeipaNavigation(c, "hosts")}
         search={search}
         filter={filter}
         grouping={grouping}

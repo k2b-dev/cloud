@@ -27,7 +27,7 @@ export const requestDeps: RequestDeps = {
   expiry,
   mail: {
     confirm: async (email, token, locale) => {
-      const link = `${await cloudUrl()}/freeipa/request/confirm?${new URLSearchParams({ token })}`;
+      const link = `${await cloudUrl()}/share/freeipa/request/confirm?${new URLSearchParams({ token })}`;
       return accepted(
         await notifications.send(app.notifications.requestConfirm, {
           recipient: { email },
@@ -41,7 +41,7 @@ export const requestDeps: RequestDeps = {
       return accepted(
         await notifications.send(app.notifications.requestSignIn, {
           recipient: { email },
-          data: { link: `${await cloudUrl()}/freeipa/request` },
+          data: { link: `${await cloudUrl()}/share/freeipa/request` },
           idempotencyKey: `request-sign-in:${crypto.randomUUID()}`,
           locale,
         }),

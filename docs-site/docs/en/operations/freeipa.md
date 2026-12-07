@@ -350,7 +350,16 @@ email that already has an account gets a mail asking to sign in and request
 there instead; the page never tells whether an account exists. Each client
 can send 5 requests per hour, and each email gets at most 3 per day.
 
-Administrators approve or decline confirmed requests. An approval reserves
+The request page is `/share/freeipa/request`, open with and without a
+sign-in; link it where people should find it. The email's link opens
+`/share/freeipa/request/confirm`, which confirms only when the person presses
+its button, so a mail scanner that follows links does not use it up.
+
+Administrators approve or decline confirmed requests under **Administration ›
+FreeIPA › Account requests** (`/admin/freeipa/requests`). A person without a
+Cloud account needs a username; the dialog suggests one from the email. A
+declined request mails its reason to the person; without a reason no mail is
+sent. An approval reserves
 the username in Core and creates the FreeIPA user locked and without a
 password, with the expiry from `user.account.ipa_expires_days`. The user's
 description names the request. The approval adds the user to the
