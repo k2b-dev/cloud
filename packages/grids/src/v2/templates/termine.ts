@@ -2,7 +2,7 @@ import { bookingReadme, bookingSource } from "./booking-source";
 import type { BaseTemplate } from "./model";
 import { appointmentSummary, appointmentTexts } from "./termine-texts";
 
-export function appointmentsTemplate(locale: string, timeZone = "UTC"): BaseTemplate {
+export function appointmentsTemplate(locale: string, timeZone: string): BaseTemplate {
   const t = appointmentTexts(locale);
   return {
     id: "termine",
