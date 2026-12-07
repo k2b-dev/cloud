@@ -46,7 +46,7 @@ const rows = (page: Page) =>
     for (const row of document.querySelectorAll(".k2-table tbody tr[data-virtual-index], .k2-table-phone .k2-row")) {
       const box = row.getBoundingClientRect();
       const name = row.textContent.match(/Posten \\d+ ·/)?.[0];
-      if (name && box.height > 0 && box.top >= view.top && box.bottom <= view.bottom) out[name] = { top: box.top, height: box.height };
+      if (name && box.height > 0 && box.top >= view.top - 0.5 && box.bottom <= view.bottom + 0.5) out[name] = { top: box.top, height: box.height };
     }
     return out;
   })()`) as Promise<Record<string, { top: number; height: number }>>;
@@ -88,6 +88,17 @@ for (const phone of [false, true])
         }
       }
       expect(moves).toEqual([]);
+      // a jump to the end draws the last rows there, the last one at the view's foot
+      await page.evaluate(`${scroller}.scrollTop = ${scroller}.scrollHeight`);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await settled(page);
+      const end = await page.evaluate(`(() => {
+        const view = ${scroller}.getBoundingClientRect();
+        const rows = [...document.querySelectorAll(".k2-table tbody tr[data-virtual-index], .k2-table-phone .k2-row")];
+        const last = rows.find((row) => row.textContent.includes("Posten 214 ·"))?.getBoundingClientRect();
+        return last ? Math.abs(Math.round(view.bottom - last.bottom)) : null;
+      })()`);
+      expect(end).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

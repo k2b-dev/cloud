@@ -2180,10 +2180,36 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           : rowHeight();
   // Drawn heights of rows and group heads, by item (an item stays the same object while its key stays): a row whose
   // cells wrap (a narrow table) stands taller than its estimate, and the window places it by what it drew, so rows that
-  // leave the window above the view move nothing in it (#5962). A new width measures again.
+  // leave the window above the view move nothing in it (#5962). A row not drawn yet takes its estimate scaled by how
+  // the drawn rows of the same estimate compare to it, as `VirtualTableBody` does, so the end stays where it is
+  // reached. A new width measures again.
   let drawn = new WeakMap<TableItem<T>, number>();
   let drawnWidth: number | undefined;
   const [drawnVersion, setDrawnVersion] = createSignal(0);
+  const measures = (item: TableItem<T>) => "row" in item || "group" in item;
+  const scale = createMemo(() => {
+    drawnVersion();
+    const byEstimate = new Map<number, { drawn: number; estimated: number }>();
+    for (const item of items()) {
+      const height = drawn.get(item);
+      if (height === undefined) continue;
+      const estimate = itemHeight(item);
+      const same = byEstimate.get(estimate) ?? { drawn: 0, estimated: 0 };
+      same.drawn += height;
+      same.estimated += estimate;
+      byEstimate.set(estimate, same);
+    }
+    return (estimate: number) => {
+      const same = byEstimate.get(estimate);
+      return same ? same.drawn / same.estimated : 1;
+    };
+  });
+  /** Where the window places an item: by its drawn height, else by its (scaled) estimate. */
+  const placedHeight = (item: TableItem<T>) => {
+    drawnVersion();
+    const estimate = itemHeight(item);
+    return drawn.get(item) ?? (measures(item) ? estimate * scale()(estimate) : estimate);
+  };
   const measureDrawn = () => {
     const root = desktopRoot();
     if (!root || !virtualized()) return;
@@ -2197,19 +2223,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const all = items();
     for (const row of root.querySelectorAll<HTMLElement>(":scope > tr[data-virtual-index]:not([data-loading])")) {
       const item = all[Number(row.dataset.virtualIndex)];
-      if (!item || !("row" in item || "group" in item)) continue;
+      if (!item || !measures(item)) continue;
       const height = row.getBoundingClientRect().height;
       // a row out of the page's layout (hidden) says nothing about its height
-      if (!height || Math.abs((drawn.get(item) ?? 0) - height) < 0.5) continue;
+      if (!height) continue;
+      const placed = untrack(() => placedHeight(item));
       drawn.set(item, height);
-      changed = true;
+      // one that stands as it was placed moves nothing
+      if (Math.abs(placed - height) >= 0.5) changed = true;
     }
     if (changed) setDrawnVersion((value) => value + 1);
-  };
-  /** Where the window places an item: by its drawn height, else by its estimate. */
-  const placedHeight = (item: TableItem<T>) => {
-    drawnVersion();
-    return drawn.get(item) ?? itemHeight(item);
   };
   const windowed = useVirtualRows({
     count: () => items().length,
