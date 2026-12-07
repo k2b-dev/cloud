@@ -1,6 +1,11 @@
 ---
 title: Inventory template Code
+navTitle: Inventory template Code
+section: Operations
+order: 553
 description: Enable borrower and return-desk pages with explicit Code access.
+tags: [grids, templates, code]
+updated: 2026-12-07
 ---
 
 # Inventory template Code
