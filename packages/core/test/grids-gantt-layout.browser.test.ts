@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type CodeRouteRequest, type CodeSdkBridge, codeFrameDocument, generateCodeSdk } from "@k2b/cloud/code";
 import { CapabilityManifestSchema } from "@k2b/cloud/contracts";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { z } from "zod";
 import { launchBrowser, launchHookMs, settled } from "../../ui/test/browser";
 import { codeKitTokens } from "../scripts/code-kit-assets";
@@ -22,6 +22,26 @@ let css: string;
 const fontPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 let fonts: string;
 const moduleUrl = (source: string) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+
+async function expectTickSpacing(page: Page) {
+  await settled(page);
+  const overlaps = await page.locator(".gantt-ticks").evaluateAll((scales) =>
+    scales.flatMap((scale) => {
+      const ticks = [...scale.querySelectorAll(".gantt-tick")]
+        .filter((tick) => tick.getClientRects().length)
+        .map((tick) => {
+          const rect = tick.getBoundingClientRect();
+          return { text: tick.textContent, left: rect.left, right: rect.right };
+        })
+        .sort((a, b) => a.left - b.left);
+      return ticks.flatMap((tick, index) => {
+        const next = ticks[index + 1];
+        return next && tick.right > next.left ? [{ scale: scale.getAttribute("data-scale"), tick, next }] : [];
+      });
+    }),
+  );
+  expect(overlaps).toEqual([]);
+}
 
 beforeAll(async () => {
   const { provider } = z
@@ -307,6 +327,8 @@ for (const locale of ["de", "en"])
               ),
             ).toEqual([]);
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+            // Every fixture and width checks adjacent visible labels in each scale.
+            await expectTickSpacing(page);
             if (["ready", "long", "weeks", "months"].includes(mode) || monthRanges[mode]) {
               expect(
                 await page.locator(".gantt-bar").evaluateAll((elements) =>
@@ -325,7 +347,6 @@ for (const locale of ["de", "en"])
                   })
                   .sort((a, b) => a.left - b.left),
               );
-              expect(ticks.every((tick, index) => index === 0 || tick.left >= ticks[index - 1]!.right)).toBe(true);
               expect(ticks.every((tick) => tick.size >= 12)).toBe(true);
               expect(ticks.length).toBeLessThanOrEqual(width === 390 ? 4 : 14);
               expect(await page.locator(".gantt-tick").count()).toBeLessThanOrEqual(54);
@@ -428,6 +449,7 @@ for (const locale of ["de", "en"])
                 await settled(page);
                 expect(await page.locator(".gantt-axis > .gantt-grid:visible").getAttribute("data-scale")).toBe("week");
                 expect(await page.locator('.gantt-axis[data-today="true"]').count()).toBe(1);
+                await expectTickSpacing(page);
               }
             }
             if (mode === "ready") {
