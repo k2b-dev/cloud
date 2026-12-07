@@ -82,7 +82,7 @@ const ok = <T>(data: T): MeResult<T> => ({ ok: true, data });
 const fail = <T>(code: MeErrorCode): MeResult<T> => ({ ok: false, error: { code, message: code, status: STATUS[code] } });
 
 /**
- * One user_mod carries the whole key list, so the number of keys and the size of each bound a request: 100 keys of at
+ * Every read of the account carries its whole key list, so the number of keys and their size bound it: 100 keys of at
  * most 8 KiB in UTF-8 (an RSA key of 16,384 bits is under 3 KiB), and one MiB for the whole list, also with keys an
  * administrator added in FreeIPA.
  */
@@ -107,9 +107,10 @@ export type MeDeps = {
   source: Pick<typeof accountSource, "status" | "accountOf" | "upsert">;
   /**
    * Runs one change of the person's account while no other change of it runs in this application, or answers `busy`:
-   * each change reads the entry inside, so two changes never write what the other one read before.
+   * each change reads the entry inside, so two changes never write what the other one read before. `held` tells
+   * whether the lock still holds; a lost database session loses it.
    */
-  lock: <T>(person: Person, busy: T, work: () => Promise<T>) => Promise<T>;
+  lock: <T>(person: Person, busy: T, work: (held: () => Promise<boolean>) => Promise<T>) => Promise<T>;
   /** Whether people may extend their FreeIPA account themselves (F4). */
   selfExtend: () => Promise<boolean>;
   /** Days a FreeIPA account runs from an extension, from Core's account settings; null or 0 for no expiry. */
@@ -138,13 +139,14 @@ export const meDeps: MeDeps = {
     }),
   login: (config, handle, password) => freeipa.session.login({ url: config.url, username: handle, password }),
   source: accountSource,
-  lock: (person, busy, work) => withLock(`freeipa.me:${person.id.toLowerCase()}`, busy, () => work()),
+  lock: (person, busy, work) => withLock(`freeipa.me:${person.id.toLowerCase()}`, busy, work),
   selfExtend: async () => (await settings.get<boolean>("freeipa.self_extend")) !== false,
   expiryDays: () => settings.get<number | null>("user.account.ipa_expires_days"),
   now: () => new Date(),
 };
 
-type Bound = { config: FreeIpaConfig; entry: Entry; externalId: string };
+/** The bound entry, and whether this change still holds the account's lock. */
+type Bound = { config: FreeIpaConfig; entry: Entry; externalId: string; held: () => Promise<boolean> };
 
 const str = (value: unknown) => freeipa.util.str(value);
 const strings = (value: unknown): string[] =>
@@ -169,7 +171,7 @@ const readEntry = async (deps: MeDeps, config: FreeIpaConfig, uid: string): Prom
  * when Core binds that entry's unique ID to this very account. Another account's entry with the same name is never read
  * or written.
  */
-const bind = async (deps: MeDeps, person: Person): Promise<MeResult<Bound>> => {
+const bind = async (deps: MeDeps, person: Person, held: () => Promise<boolean>): Promise<MeResult<Bound>> => {
   if (person.provider !== "ipa") return fail("not_freeipa");
   const status = await deps.source.status();
   if (!status.ok) return fail(status.error.code === "account_source_not_declared" ? "not_owner" : "unavailable");
@@ -184,7 +186,7 @@ const bind = async (deps: MeDeps, person: Person): Promise<MeResult<Bound>> => {
   const owner = await deps.source.accountOf({ externalId });
   if (!owner.ok) return fail("unavailable");
   if (owner.data.account !== person.id) return fail("not_freeipa");
-  return ok({ config, entry, externalId });
+  return ok({ config, entry, externalId, held });
 };
 
 const sshKeysOf = (entry: Entry): SshKey[] => {
@@ -231,9 +233,11 @@ const recorded = <T>(action: string, person: Person, result: MeResult<T>, metada
   });
 
 /**
- * A write with the service connection; FreeIPA's refusal of a value is `invalid`. FreeIPA writes by username, so the
- * answer's unique ID shows whether the write reached the bound entry: an administrator may have renamed it and given
- * its name to another entry since it was read. Such a write fails and is logged, and `undo` names what takes it back.
+ * A write with the service connection, only while the change still holds the account's lock; FreeIPA's refusal of a
+ * value is `invalid`. A value to remove that is gone already leaves the entry as FreeIPA holds it now. FreeIPA writes by
+ * username, so the answer's unique ID shows whether the write reached the bound entry: an administrator may have renamed
+ * it and given its name to another entry since it was read. Such a write fails and is logged, and `undo` names what
+ * takes it back.
  */
 const modify = async (
   deps: MeDeps,
@@ -241,8 +245,9 @@ const modify = async (
   person: Person,
   options: Record<string, unknown>,
   invalid: MeErrorCode,
-  undo?: (reached: Entry) => Record<string, unknown>,
+  undo?: (reached: Entry) => Record<string, unknown> | null,
 ): Promise<MeResult<Entry>> => {
+  if (!(await bound.held())) return fail("busy");
   let answer: Answer;
   try {
     answer = await deps.call(bound.config, "user_mod", [person.uid], { ...options, all: true });
@@ -251,6 +256,10 @@ const modify = async (
     return fail("unavailable");
   }
   if (answer.error?.kind === "rpc" && answer.error.name === "ValidationError") return fail(invalid);
+  if (answer.error?.kind === "rpc" && answer.error.name === "AttrValueNotFound") {
+    const now = await readEntry(deps, bound.config, person.uid);
+    return now && str(now.ipauniqueid) === bound.externalId ? ok(now) : fail("unavailable");
+  }
   if (answer.error) {
     log.warn("FreeIPA write failed", { code: answer.error.code, name: answer.error.name });
     return fail("unavailable");
@@ -262,8 +271,9 @@ const modify = async (
   const reached = entry as Entry;
   if (str(reached.ipauniqueid) !== bound.externalId) {
     log.error("A change of an own account reached another FreeIPA entry of the same username", { account: person.id });
-    if (undo) {
-      const undone = await deps.call(bound.config, "user_mod", [person.uid], undo(reached)).catch(() => null);
+    const back = undo?.(reached);
+    if (back) {
+      const undone = await deps.call(bound.config, "user_mod", [person.uid], back).catch(() => null);
       if (!undone || undone.error) log.error("Taking the change back from the other FreeIPA entry failed", { account: person.id });
     }
     return fail("unavailable");
@@ -277,14 +287,14 @@ const written = async (deps: MeDeps, result: MeResult<Entry>): Promise<MeResult<
 
 /** One change of the person's account: under the account's lock, with the entry read inside it. */
 const change = <T>(deps: MeDeps, person: Person, work: (bound: Bound) => Promise<MeResult<T>>): Promise<MeResult<T>> =>
-  deps.lock(person, fail<T>("busy"), async () => {
-    const bound = await bind(deps, person);
+  deps.lock(person, fail<T>("busy"), async (held) => {
+    const bound = await bind(deps, person, held);
     return bound.ok ? work(bound.data) : { ok: false, error: bound.error };
   });
 
 /** The person's own FreeIPA account. */
 export const ownAccount = async (deps: MeDeps, person: Person): Promise<MeResult<OwnAccount>> => {
-  const bound = await bind(deps, person);
+  const bound = await bind(deps, person, async () => true);
   return bound.ok ? ok(await accountOf(deps, bound.data.entry)) : bound;
 };
 
@@ -302,7 +312,8 @@ export const updateContact = (deps: MeDeps, person: Person, contact: Contact): P
   });
 
 const keysOf = (entry: Entry) => sshKeysOf(entry).map((existing) => existing.key);
-const keyList = (keys: string[]) => ({ ipasshpubkey: keys.length > 0 ? keys : "" });
+/** One key value added or removed by itself: FreeIPA changes the list it holds then, not a list read before. */
+const keyValues = (keys: string[]) => keys.map((key) => `ipasshpubkey=${key}`);
 
 /** Adds one SSH public key; a key the account already has is `key_exists`. */
 export const addSshKey = async (deps: MeDeps, person: Person, key: string): Promise<MeResult<OwnAccount>> => {
@@ -313,9 +324,12 @@ export const addSshKey = async (deps: MeDeps, person: Person, key: string): Prom
     if (keys.some((existing) => keyBody(existing) === keyBody(added))) return fail("key_exists");
     const next = [...keys, added];
     if (next.length > SSH_KEY_LIMITS.keys || bytes(next.join("")) > SSH_KEY_LIMITS.total) return fail("too_many_keys");
-    // a key that reached another entry leaves it again
-    const undo = (reached: Entry) => keyList(keysOf(reached).filter((existing) => keyBody(existing) !== keyBody(added)));
-    const result = await modify(deps, bound, person, keyList(next), "key_invalid", undo);
+    // a key that reached another entry leaves it again, as FreeIPA stored it there
+    const undo = (reached: Entry) => {
+      const stored = keysOf(reached).filter((existing) => keyBody(existing) === keyBody(added));
+      return stored.length > 0 ? { delattr: keyValues(stored) } : null;
+    };
+    const result = await modify(deps, bound, person, { addattr: keyValues([added]) }, "key_invalid", undo);
     return recorded("ssh_key.add", person, await written(deps, result), { key: keyBody(added).slice(0, 80) });
   });
 };
@@ -323,10 +337,9 @@ export const addSshKey = async (deps: MeDeps, person: Person, key: string): Prom
 /** Removes the key with this type and body; one the account does not have leaves the account as it is. */
 export const removeSshKey = (deps: MeDeps, person: Person, key: string): Promise<MeResult<OwnAccount>> =>
   change(deps, person, async (bound) => {
-    const keys = keysOf(bound.entry);
-    const kept = keys.filter((existing) => keyBody(existing) !== keyBody(key));
-    if (kept.length === keys.length) return ok(await accountOf(deps, bound.entry));
-    const result = await modify(deps, bound, person, keyList(kept), "key_invalid");
+    const gone = keysOf(bound.entry).filter((existing) => keyBody(existing) === keyBody(key));
+    if (gone.length === 0) return ok(await accountOf(deps, bound.entry));
+    const result = await modify(deps, bound, person, { delattr: keyValues(gone) }, "key_invalid");
     return recorded("ssh_key.remove", person, await written(deps, result), { key: keyBody(key).slice(0, 80) });
   });
 
@@ -350,6 +363,7 @@ export const changePassword = (
       }
       if (login.status === "failed") return fail("wrong_password");
       if (login.status === "password_expired") return fail("password_expired");
+      if (!(await bound.held())) return fail("busy");
       let answer: Answer;
       try {
         answer = await deps.call(bound.config, "user_mod", [person.uid], { userpassword: input.newPassword }, login.session);
