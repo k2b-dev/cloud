@@ -373,6 +373,7 @@ const __codeSdk = Object.freeze({
   async run(entrypoint, input) {
     const registered = routes.find(value => value.entrypoint === entrypoint);
     if (registered) {
+      const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const raw = new Request("https://code.invalid" + input.path + input.query, {
         method: input.method, headers: { "Content-Type": input.contentType },
         ...(input.method === "GET" || input.method === "HEAD" ? {} : { body: input.body }),
@@ -387,7 +388,7 @@ const __codeSdk = Object.freeze({
           id: input.user.id, username: input.user.username, groupIds: [...input.user.groupIds], groupNames: [...input.user.groupNames], kind: input.user.kind,
           name: input.user.name,
         },
-        req: { raw, path: new URL(raw.url).pathname, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
+        req: { raw, path, method: raw.method, param: name => input.params[name] ?? "", query: name => new URL(raw.url).searchParams.get(name) ?? undefined,
           json: () => raw.json(), text: () => raw.text(), formData: () => raw.formData() },
         json: (value, code = 200) => output({ kind: "json", status: status(code), body: JSON.stringify(value) }),
         text: (value, code = 200) => output({ kind: "text", status: status(code), body: String(value) }),
@@ -402,7 +403,6 @@ const __codeSdk = Object.freeze({
           return output({ kind: "file", status: 200, name, type, body: fileStream(source) });
         },
       };
-      const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const chain = registered.middleware.filter(value => value.path === "/" || path === value.path || path.startsWith(value.path + "/"));
       let last = -1;
       const dispatch = async index => {

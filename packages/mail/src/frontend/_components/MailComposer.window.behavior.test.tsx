@@ -228,12 +228,8 @@ describe("MailComposer in a floating window", () => {
       frame?: boolean;
     } = {},
   ) => {
-    const [{ default: MailComposer }, { LocaleProvider }, { MailComposeFrameV2 }, { mailV2Messages }] = await Promise.all([
-      import("./MailComposer"),
-      import("@k2b/ui"),
-      import("./v2/MailComposeFrameV2"),
-      import("./v2/mail-v2-messages"),
-    ]);
+    const [{ default: MailComposer }, { LocaleProvider }, { MailComposeFrameV2, MailComposeSendV2 }, { mailV2Messages }] =
+      await Promise.all([import("./MailComposer"), import("@k2b/ui"), import("./v2/MailComposeFrameV2"), import("./v2/mail-v2-messages")]);
     statusSlot = dom.document.createElement("span");
     actionsSlot = dom.document.createElement("span");
     const head = dom.document.createElement("header");
@@ -265,7 +261,10 @@ describe("MailComposer in a floating window", () => {
               openDraft: () => undefined,
               window: { status: () => statusSlot, actions: () => actionsSlot, sheet },
               frame: options.frame
-                ? { render: (parts) => <MailComposeFrameV2 parts={parts} text={mailV2Messages.resolve(["en"]).t} /> }
+                ? {
+                    render: (parts) => <MailComposeFrameV2 parts={parts} text={mailV2Messages.resolve(["en"]).t} />,
+                    send: (send) => <MailComposeSendV2 send={send} />,
+                  }
                 : undefined,
               delivered: (value) => delivered.push(value),
             }}
@@ -274,7 +273,7 @@ describe("MailComposer in a floating window", () => {
       );
     }, dom.root);
     await waitFor(() => Boolean(dom.root.querySelector(".cm-content")));
-    const send = () => (options.frame && !options.sheet ? frameSend() : sendButton());
+    const send = () => (options.frame ? (options.sheet ? headSend() : frameSend()) : sendButton());
     if (options.ready !== false) await waitFor(() => Boolean(send() && !send()!.disabled));
   };
   // The v2 frame: its rows above the text, and Send at the end of its bar.
@@ -287,6 +286,11 @@ describe("MailComposer in a floating window", () => {
   const frameFoot = () => dom.root.querySelector<HTMLElement>(".k2-composer-foot")!;
   const frameSend = () =>
     [...(dom.root.querySelector(".k2-composer-foot")?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (button) => button.textContent?.trim() === "Send",
+    ) ?? null;
+  // On a phone sheet the frame's Send stands in the window's head, in the frame's scope.
+  const headSend = () =>
+    [...actionsSlot.querySelectorAll<HTMLButtonElement>(".mail-compose-sheet-send.k2-ui button")].find(
       (button) => button.textContent?.trim() === "Send",
     ) ?? null;
   // The Send split button carries the composer's class on the whole control; Send is its main segment.
@@ -747,14 +751,25 @@ describe("MailComposer in a floating window", () => {
       expect(delivered[0]!.submissionId).toBe("Dlv001");
     });
 
-    test("on a phone sheet Send stands in the window's head; the bar keeps Send later", async () => {
+    test("on a phone sheet the frame's Send stands in the window's head; the bar keeps Send later", async () => {
       await mount({ frame: true, sheet: true });
-      expect(actionsSlot.querySelector(".mail-compose-action")).not.toBeNull();
+      // the frame's own Send (v2), not v1's split button
+      expect(headSend()).not.toBeNull();
+      expect(headSend()!.closest(".k2-btn, [data-k2-part]")).not.toBeNull();
+      expect(actionsSlot.querySelector(".mail-compose-action")).toBeNull();
       expect(frameSend()).toBeNull();
       expect([...frameFoot().querySelectorAll("button")].some((button) => button.textContent?.includes("Send later"))).toBe(true);
       setSheet(false);
       await waitFor(() => frameSend() !== null);
-      expect(actionsSlot.querySelector(".mail-compose-action")).toBeNull();
+      expect(headSend()).toBeNull();
+    });
+
+    test("Send in a phone sheet's head sends through the composer's own send", async () => {
+      await mount({ frame: true, sheet: true });
+      headSend()!.click();
+      await waitFor(() => leaves.includes("sent"));
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]!.submissionId).toBe("Dlv001");
     });
   });
 

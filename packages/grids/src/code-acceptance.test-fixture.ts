@@ -15,7 +15,7 @@ import { createBase, openBase, openEngine } from "./v2/bases";
 import { deliverChanges } from "./v2/changes";
 import { readFile } from "./v2/files";
 import { PlatformHost } from "./v2/platform-store";
-import { createRecord, getRecord, nextRecordNumber, recordHistory, updateRecord } from "./v2/records";
+import { createRecord, getRecord, nextRecordNumber, recordHistory, recordPage, updateRecord } from "./v2/records";
 import { installTemplateCode, readTemplateCode } from "./v2/templates/code";
 import { TRANSFER_CHUNK_BYTES } from "./v2/transfer-contracts";
 import { runTransfer } from "./v2/transfer-jobs";
@@ -26,7 +26,7 @@ export const provider = acceptanceProvider("grids", gridsCapabilities);
 export const meta = app.meta;
 
 /** The shipped template, including its portable source, through normal Grids writes. */
-export async function createTemplateScenario(userId: string, examples: boolean) {
+async function templateScenario(userId: string, examples: boolean, template: "rechnungen" | "inventar") {
   const user = await accounts.users.get({ id: userId });
   if (!user) throw new Error("Missing template manager");
   const caller = {
@@ -34,8 +34,8 @@ export async function createTemplateScenario(userId: string, examples: boolean) 
     accessSubject: { type: "user" as const, userId },
     locale: examples ? "de" : "en",
   };
-  const name = examples ? "Rechnungen" : "Invoices";
-  const made = await createBase({ name, template: "rechnungen", examples }, caller);
+  const name = template === "inventar" ? (examples ? "Inventar" : "Inventory") : examples ? "Rechnungen" : "Invoices";
+  const made = await createBase({ name, template, examples }, caller);
   if (!made.ok) throw new Error(made.error.message);
   const baseId = made.data.id;
   const engine = await openBase(baseId, caller, "admin");
@@ -43,7 +43,7 @@ export async function createTemplateScenario(userId: string, examples: boolean) 
   const [stored] = await engine.data.store.query("SELECT value FROM grids_meta WHERE key='template_code'");
   if (typeof stored?.value !== "string") throw new Error("Missing template source");
   const source = CodeProjectSourceSchema.parse(JSON.parse(stored.value));
-  if (!examples) {
+  if (!examples && template === "rechnungen") {
     const customer = await createRecord(baseId, "kunden", { name: "Example customer" }, caller);
     if (!customer.ok) throw new Error(customer.error.message);
     const invoice = await createRecord(
@@ -74,16 +74,26 @@ export async function createTemplateScenario(userId: string, examples: boolean) 
       return z.object({ installed: z.boolean() }).parse(await response.json()).installed;
     },
     deliver: () => deliverChanges(baseId),
-    async read() {
-      const read = await getRecord(baseId, "rechnungen", "1", caller);
+    async read(table = "rechnungen", record = "1") {
+      const read = await getRecord(baseId, table, record, caller);
       if (!read.ok) throw new Error(read.error.message);
       return read.data.record;
     },
-    async update(values: Record<string, unknown>) {
-      const current = await getRecord(baseId, "rechnungen", "1", caller);
+    async update(values: Record<string, unknown>, table = "rechnungen", record = "1") {
+      const current = await getRecord(baseId, table, record, caller);
       if (!current.ok) throw new Error(current.error.message);
-      const changed = await updateRecord(baseId, "rechnungen", "1", { revision: Number(current.data.record.revision), values }, caller);
+      const changed = await updateRecord(baseId, table, record, { revision: Number(current.data.record.revision), values }, caller);
       if (!changed.ok) throw new Error(changed.error.message);
+    },
+    async insert(table: string, values: Record<string, unknown>) {
+      const made = await createRecord(baseId, table, values, caller);
+      if (!made.ok) throw new Error(made.error.message);
+      return String(made.data.record.id);
+    },
+    async loans() {
+      const result = await recordPage(baseId, "ausleihen", {}, caller);
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data.rows;
     },
     async grant(serviceAccountId: string) {
       const grant = await grantBaseAccess({
@@ -102,7 +112,7 @@ export async function createTemplateScenario(userId: string, examples: boolean) 
     async roundTrip() {
       const file = await engine.data.store.exportFile();
       const made = await createTransfer(
-        { kind: "import", key: crypto.randomUUID(), name: "Imported invoices", fileName: "invoices.sqlite", bytes: file.byteLength },
+        { kind: "import", key: crypto.randomUUID(), name: "Imported template", fileName: "template.sqlite", bytes: file.byteLength },
         caller,
       );
       if (!made.ok) throw new Error(made.error.message);
@@ -135,6 +145,31 @@ export async function createTemplateScenario(userId: string, examples: boolean) 
       }
     },
   };
+}
+
+export const createTemplateScenario = (userId: string, examples: boolean) => templateScenario(userId, examples, "rechnungen");
+
+export async function createInventoryTemplateScenario(userId: string, otherUserId: string, examples: boolean) {
+  const scenario = await templateScenario(userId, examples, "inventar");
+  let ownLoan: string, otherLoan: string;
+  if (examples) {
+    otherLoan = "2";
+    ownLoan = "3";
+    await scenario.update({ person: "account:" + otherUserId }, "ausleihen", otherLoan);
+    await scenario.update({ person: "account:" + userId }, "ausleihen", ownLoan);
+  } else {
+    await scenario.insert("gegenstaende", { name: "Example projector", standort: "Office" });
+    await scenario.insert("gegenstaende", { name: "Example drill", standort: "Workshop" });
+    await scenario.insert("gegenstaende", { name: "Example folding table", standort: "Storage" });
+    otherLoan = await scenario.insert("ausleihen", {
+      gegenstand: 1,
+      person: "account:" + otherUserId,
+      von: "2026-12-07",
+      bis: "2026-12-09",
+    });
+    ownLoan = await scenario.insert("ausleihen", { gegenstand: 2, person: "account:" + userId, von: "2026-12-08", bis: "2026-12-10" });
+  }
+  return { ...scenario, ownLoan, otherLoan, readLoan: (id: string) => scenario.read("ausleihen", id) };
 }
 
 export async function createScenario(userId: string) {

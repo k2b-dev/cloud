@@ -229,7 +229,8 @@ export function createCodeHostingRoutes(
           return c.json({ code: "code_request_method" }, 405);
         if (Buffer.byteLength(c.req.url) > CODE_REQUEST_LIMITS.urlBytes)
           return isCodePageNavigation(c) ? await unavailablePage(c, 413) : c.json({ code: "code_request_size_limit" }, 413);
-        const path = new URL(c.req.url).pathname.slice(`/code/${codeId}`.length) || "/";
+        // Hono decodes codeId; remove its raw URL segment without relying on the decoded length.
+        const path = new URL(c.req.url).pathname.replace(/^\/code\/[^/]+/, "") || "/";
         const admission = await admitCodePage(c, {
           codeId,
           path,
@@ -242,6 +243,12 @@ export function createCodeHostingRoutes(
         if (admission instanceof Response)
           return isCodePageNavigation(c) && admission.status >= 400 ? await unavailablePage(c, admission.status) : admission;
         const { version, selected, isPublic } = admission;
+        // Normalize parameter spellings before dispatch, including to immutable versions with older SDKs.
+        // Re-encode per segment so parameter data cannot become URL separators, a query or a fragment.
+        const requestPath = path
+          .split("/")
+          .map((segment) => encodeURIComponent(decodeURIComponent(segment)))
+          .join("/");
         // Where this route's pages stand. A public route stands in the visitor frame for every viewer: the page knows
         // no viewer there either. Every frame answer names it, so the host opens a page of another frame as a whole page.
         const frame = selected.route.layout === "plain" ? "plain" : selected.route.public ? "reception" : "workspace";
@@ -293,7 +300,7 @@ export function createCodeHostingRoutes(
             request: CodeRouteRequestSchema.parse({
               codeId,
               method: c.req.method,
-              path,
+              path: requestPath,
               query: new URL(c.req.url).search,
               contentType: contentType,
               body,

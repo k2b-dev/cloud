@@ -43,6 +43,11 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
             expect(records.every((r) => r.created_by === actor.id && r.updated_by === actor.id)).toBe(true);
           }
           const views = await base.store.query("SELECT table_name, name, kind, config FROM grids_views ORDER BY id");
+          if (template.code) {
+            expect(await base.store.query("SELECT value FROM grids_meta WHERE key='template_code'")).toEqual([
+              { value: JSON.stringify(template.code) },
+            ]);
+          }
           expect(views).toEqual(
             template.views.map((v) => ({ table_name: v.table, name: v.name, kind: v.kind, config: JSON.stringify(v.config) })),
           );
@@ -105,6 +110,10 @@ export function templateAcceptance(host: Host, id: TemplateId, rules: (base: Gri
           expect(audit.every((r) => r.actor === actor.id && r.op === "insert")).toBe(true);
           const imported = await importBase(host, name(), await base.store.exportFile(), frozenClock(), { bytes: 16 * 1024 * 1024 });
           expect(imported.schema).toEqual(base.schema);
+          if (template.code)
+            expect(await imported.store.query("SELECT value FROM grids_meta WHERE key='template_code'")).toEqual([
+              { value: JSON.stringify(template.code) },
+            ]);
           expect(await imported.store.query("SELECT table_name, name, kind, config FROM grids_views ORDER BY id")).toEqual(views);
           expect(await imported.store.query("SELECT key, value FROM grids_meta WHERE key LIKE ? ORDER BY key", ["display:%"])).toEqual(
             await base.store.query("SELECT key, value FROM grids_meta WHERE key LIKE ? ORDER BY key", ["display:%"]),

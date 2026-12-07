@@ -43,7 +43,6 @@ export type GridsFrameProps = {
    */
   primary?: (nav: GridsNav) => (Action & { name?: string }) | undefined;
   detail?: true | number;
-  detailEmpty?: { icon: string; text: string };
   children: JSX.Element;
 };
 
@@ -138,7 +137,6 @@ export default function GridsFrame(props: GridsFrameProps) {
         head={props.head}
         primary={primary()}
         detail={props.detail}
-        detailEmpty={props.detailEmpty}
       >
         {props.children}
       </Workspace>

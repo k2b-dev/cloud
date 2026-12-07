@@ -784,7 +784,10 @@ describe("MailComposer signature choice", () => {
     const footer = dom.root.querySelector("footer")!;
     const buttons = Array.from(footer.querySelectorAll("button:not([role])"));
     const signatureIndex = buttons.indexOf(trigger());
-    expect(buttons[signatureIndex - 1]?.textContent).toContain("Write with AI");
+    // the plum button shows its verb alone; its name still says it writes with AI
+    expect(buttons[signatureIndex - 1]?.textContent).toContain("Write");
+    expect(buttons[signatureIndex - 1]?.textContent).not.toContain("AI");
+    expect(buttons[signatureIndex - 1]?.getAttribute("aria-label")).toBe("Write with AI");
     expect(buttons[signatureIndex + 1]?.getAttribute("aria-label")).toBe("Message options");
     expect(dom.root.querySelectorAll(".mail-composer-signature")).toHaveLength(1);
     expect(footer.contains(dom.root.querySelector(".mail-composer-signature"))).toBe(true);

@@ -549,7 +549,6 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
       nav={props.nav}
       // a detail column only while an automation is open: no empty half (identity rule 5)
       detail={open ? 440 : undefined}
-      detailEmpty={{ icon: "code", text: t().chooseCode }}
       head={<CodeHead section="code" />}
     >
       {open ? (

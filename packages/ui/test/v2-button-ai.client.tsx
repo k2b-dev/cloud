@@ -53,6 +53,14 @@ render(
               Fragen
             </Button>
           </div>
+          {/* words in an element of their own: not read for the description, which the button keeps */}
+          <Bar
+            end={
+              <Button variant="ai" icon="settings">
+                <span>Einrichten</span>
+              </Button>
+            }
+          />
         </Section>
       </Pane>
     </Workspace>

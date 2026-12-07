@@ -118,6 +118,17 @@ test("literal segments may name files, never the dot segments", () => {
   expect(matchCodeRoute(route, "GET", "/export.csv")).toEqual({});
   expect(matchCodeRoute(route, "GET", "/exportXcsv")).toBeNull();
 });
+test("static route segments match exactly while parameter data is decoded once", () => {
+  const route = { method: "GET" as const, path: "/returns/:id", public: false };
+  expect(matchCodeRoute(route, "GET", "xreturns/one")).toBeNull();
+  expect(matchCodeRoute({ ...route, path: "/" }, "GET", "")).toBeNull();
+  expect(matchCodeRoute(route, "GET", "/%72eturns/one")).toBeNull();
+  // Exact matching also applies if the declaration grammar later admits reserved characters.
+  expect(matchCodeRoute({ ...route, path: "/@returns/:id" }, "GET", "/%40returns/one")).toBeNull();
+  expect(matchCodeRoute(route, "GET", "/returns/a%20b%E2%82%AC")).toEqual({ id: "a b€" });
+  for (const value of ["%2F", "%3F", "%23", "%25"])
+    expect(matchCodeRoute(route, "GET", `/returns/${encodeURIComponent(value)}`)).toEqual({ id: value });
+});
 test("redirects resolve within the Code namespace and cannot escape through URL tricks", () => {
   expect(codeOwnPath("c_one", "/items?q=one")).toBe("/code/c_one/items?q=one");
   expect(codeOwnPath("c_one", "/code/c_one/items")).toBe("/code/c_one/items");

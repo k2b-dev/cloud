@@ -295,28 +295,44 @@ for (const name of Object.keys(weatherScreenFixtures))
 // ones, also where it takes a type role of its own on the phone.
 for (const width of [1440, 390])
   test(`every number cell of the week and the hours sets equal figures at ${width} px`, async () => {
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
     try {
       await page.goto(`${server.url.href}?screen=record`);
-      await page.locator('[data-k2-part="Workspace"]').waitFor();
+      const forecast = weatherScreenFixtures.record!.weather!;
+      // A fresh page owns its forecast and fonts. Ready means every fixture row is mounted and the real Onest faces
+      // are loaded; a workspace marker alone does not establish that forecast readiness.
+      await page.waitForFunction(
+        ({ days, hours }) => document.querySelectorAll(".wxp-wk").length === days && document.querySelectorAll(".wxp-hr").length === hours,
+        { days: forecast.daily.length, hours: forecast.hourly.length },
+      );
       await page.addStyleTag({ url: "/ui/onest.css" });
-      await page.evaluate(() => Promise.all(["400", "600"].map((weight) => document.fonts.load(`${weight} 14px Onest`))));
-      await settled(page);
-      const cells = await page.locator(".wxp-wk > :is(.lo, .hi, .rn), .wxp-hr > :is(.tm, .dg, .rn)").evaluateAll((cells) =>
-        cells.map((cell) => {
-          const widths = ["11 %", "88 %"].map((text) => {
+      const fonts = await page.evaluate(async () => {
+        const faces = await Promise.all(["400", "600"].map((weight) => document.fonts.load(`${weight} 14px Onest`, "18 %")));
+        await document.fonts.ready;
+        return faces.map((loaded) => loaded.length > 0 && loaded.every((face) => face.status === "loaded"));
+      });
+      expect(fonts).toEqual([true, true]);
+      const cells = await page.locator(".wxp-wk > :is(.lo, .hi, .rn), .wxp-hr > :is(.tm, .dg, .rn)").evaluateAll((cells) => {
+        // Insert every probe before reading any width. Alternating writes and reads forces a full page layout for
+        // each number in WebKit, which exhausts the default 5 s on a cold page (#5911).
+        const probes = cells.map((cell) => ({
+          cell: `${cell.parentElement!.className} ${cell.className}`,
+          figures: ["11 %", "88 %"].map((text) => {
             const probe = document.createElement("span");
             probe.style.cssText = "position:absolute;white-space:nowrap";
             probe.textContent = text;
             cell.append(probe);
-            const width = probe.getBoundingClientRect().width;
-            probe.remove();
-            return width;
-          });
-          return { cell: `${cell.parentElement!.className} ${cell.className}`, difference: Math.abs(widths[0]! - widths[1]!) };
-        }),
-      );
-      expect(cells.length).toBeGreaterThan(30);
+            return probe;
+          }),
+        }));
+        const measurements = probes.map(({ cell, figures }) => ({
+          cell,
+          difference: Math.abs(figures[0]!.getBoundingClientRect().width - figures[1]!.getBoundingClientRect().width),
+        }));
+        for (const { figures } of probes) for (const probe of figures) probe.remove();
+        return measurements;
+      });
+      expect(cells.length).toBe(3 * (forecast.daily.length + forecast.hourly.length));
       expect(cells.filter((cell) => cell.difference > 0.1)).toEqual([]);
     } finally {
       await page.close();

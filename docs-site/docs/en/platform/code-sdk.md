@@ -1316,7 +1316,12 @@ period and accounts longer than the configured length plus one. Yield the
 header, then one formatted row at a time through `c.file`.
 
 `c.req` provides `path`, `method`, `raw`, `param(name)`, `query(name)`, `json()`,
-`text()` and `formData()`. Core forwards only the request data and normalized content type, never
+`text()` and `formData()`. `c.req.path` is the Code-relative path decoded once
+per segment, the same path used to select middleware. Static route segments
+must match their declared spelling exactly. Named parameters accept encoded
+data; `c.req.param(name)` returns that segment decoded once. Encoded separators
+and dot segments are refused. `c.req.raw` retains a URL-encoded pathname.
+Core forwards only the request data and normalized content type, never
 incoming request headers, browser cookies or credentials.
 
 Non-public routes open for every signed-in member of the Cloud, for personal,
@@ -1435,9 +1440,11 @@ HTTP middleware.
 
 ## Check access
 
-Every non-public route admits every signed-in member; guests are refused. Put shared access checks
-in `app.use()` before the routes they protect; add handler checks for rules
-specific to one route. SDK calls use the Code account's grants, including
+Every non-public route admits every signed-in member; guests are refused.
+Check access in each protected handler before reading data or performing effects.
+Shared checks may use `app.use()` before the routes they protect. Prefer handler
+checks to exceptions based on path prefixes, especially when public and private
+routes share a Code. SDK calls use the Code account's grants, including
 shares given to resource Code's service account. The visitor's permissions
 do not limit those calls. Public routes have `c.user === null`.
 
@@ -1454,9 +1461,11 @@ before it whose prefix covers the whole route, counts. A check in a helper or
 callback function is not recognized, and middleware in another module counts
 only while no module uses a top-level `await`.
 
-Start with middleware for a private path prefix. Returning a Response stops
-before the handler; `return next()` continues. This check also covers later
-POST, PUT, DELETE and ALL routes under the prefix:
+When several private handlers share a rule, scope it with `app.use("/private", …)`
+before their registrations. Declared middleware prefixes share the routing
+contract; avoid hand-written `c.req.path` checks that exempt public paths.
+Returning a Response stops before the handler; `return next()` continues.
+This check also covers later POST, PUT, DELETE and ALL routes under the prefix:
 
 ```ts
 import { app } from "@sdk";
@@ -1472,8 +1481,8 @@ export default app;
 ```
 
 Without a prefix, middleware runs on **every** later HTTP route, including
-public routes. A global access check must explicitly let intended public
-routes through; a private prefix, as above, keeps the rule local. Public
+public routes. Scope access rules with a private prefix instead of exempting
+public paths. Public
 routes still run through matching middleware with `c.user === null`, even
 when the visitor is signed in. Registration order matters: earlier routes,
 schedules and event handlers are unaffected. Middleware changes neither the
@@ -2019,8 +2028,8 @@ belongs to the outgoing service request, never to the incoming webhook:
 ```
 
 Give the Code account access to the destination Space and obtain the public-route
-and internet approvals. Keep the `/hooks/` exception before the global
-access check, or scope access middleware to a private prefix.
+and internet approvals. Check access inside each private handler; the public
+webhook validates its input and the service's state below.
 
 ```ts
 import { app, http, secrets, spaces } from "@sdk";
@@ -2028,11 +2037,6 @@ import { app, http, secrets, spaces } from "@sdk";
 http.allow(["https://events.example.com"]);
 const team = spaces.space("Spc001");
 
-app.use(async (c, next) => {
-  if (c.req.path.startsWith("/hooks/")) return next();
-  if (!c.user) return c.json({ error: "forbidden" }, 403);
-  return next();
-});
 app.post("/hooks/events", async c => {
   // Only the ID comes from the untrusted notification.
   const notification: unknown = await c.req.json();
