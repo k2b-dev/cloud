@@ -30,8 +30,13 @@ test.each([
   "/admin/freeipa%2Fcallback",
   "/app/notes/1",
   "/app//notes/1",
-  "/app/missing/x",
-  "/app/notesx",
 ])("the gateway and the pages agree who owns %s", (path) => {
   expect(resolveRuntimeRoute(apps, path)?.app.id ?? null).toBe(matchRoute(table, path)?.appId ?? null);
+});
+
+// Below `/app/<id>` the gateway answers only for the app `<id>`; the pages still name the owning prefix, and a request
+// there reaches no application at all, so nothing sent there arrives anywhere else.
+test.each(["/app/missing/x", "/app/notesx"])("the gateway sends %s to no application", (path) => {
+  expect(matchRoute(table, path)).toBeNull();
+  expect(resolveRuntimeRoute(apps, path)?.app.id).toBe("core");
 });
