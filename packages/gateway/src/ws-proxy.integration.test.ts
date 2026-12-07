@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { once } from "node:events";
 import { createConnection } from "node:net";
 import { createLiveWebSocket } from "@k2b/cloud/browser/live";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import type { ServerWebSocket } from "bun";
-import { buildRouteTable } from "./trie";
 import { tryUpgradeWebSocket, websocketHandlers } from "./ws-proxy";
 
 const until = async (condition: () => boolean) => {

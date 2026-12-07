@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { buildRouteTable } from "./trie";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import { closeProxiedSockets, tryUpgradeWebSocket, websocketHandlers } from "./ws-proxy";
 
 class FakeUpstream extends EventTarget {

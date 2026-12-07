@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { createGatewayHandler } from "./handler";
 import { createIngressHandler } from "./ingress";
 import { createProxyStats } from "./proxy";
-import { buildRouteTable } from "./trie";
 
 const snapshot: DomainSnapshot = {
   cloudHosts: new Set(["cloud.test"]),

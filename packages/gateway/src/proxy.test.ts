@@ -1,12 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync } from "node:zlib";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import { middleware } from "@k2b/cloud/server";
 import { REQUEST_IDLE_TIMEOUT_MAX_SECONDS, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "@k2b/cloud/server/request-timeout.ts";
 import * as services from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { boundTemplateCardinality, resetTemplateCardinality } from "./path-template";
 import { createProxyStats, proxyRequest } from "./proxy";
-import { buildRouteTable } from "./trie";
 
 describe("upstream response wait", () => {
   test("a slow app can answer through a real gateway", async () => {

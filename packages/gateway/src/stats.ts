@@ -1,7 +1,7 @@
+import type { RouteTable } from "@k2b/cloud/contracts/app-routes";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import type { ProxyStats } from "./proxy";
 import { createProxyStats } from "./proxy";
-import type { RouteTable } from "./trie";
-import { buildRouteTable } from "./trie";
 
 // ─── Shared mutable state (read by admin page, written by proxy) ─────────────
 

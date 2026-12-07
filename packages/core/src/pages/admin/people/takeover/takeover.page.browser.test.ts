@@ -61,6 +61,7 @@ beforeEach(() => {
     ),
     spyOn(auth, "browserSignIn").mockImplementation(async () => ({ userId: admin.id, sid: "s", authEpoch: 1 })),
     spyOn(auth, "getAuthority").mockReturnValue(null as never),
+    spyOn(services.appRoutes, "ownerOf").mockImplementation(async (path) => (path.startsWith("/admin/freeipa/") ? "freeipa" : null)),
     spyOn(services, "requireConfirmedBrowserSignIn").mockImplementation(async (_tx, _signIn, reject) =>
       fresh ? ({} as never) : reject("REAUTHENTICATE"),
     ),
@@ -105,7 +106,7 @@ const show = async (state: keyof typeof states, width: number, theme: "light" | 
   const app = new Hono()
     .use((c, next) => {
       c.set("user" as never, admin as never);
-      c.set("runtime" as never, { apps: [{ id: "freeipa", routes: ["/admin/freeipa"] }] } as never);
+      c.set("runtime" as never, { apps: [] } as never);
       return next();
     })
     .get("/admin/people/:id/takeover", ...handler);

@@ -245,6 +245,7 @@ export type { WebVitalsOverview, WebVitalsQuery, WebVitalMetric, WebVitalName } 
 
 /** Write side of an account source; the calling application declares "accounts:source". */
 export { accountSource, accountSourceTickets, type SourceTicketSignIn } from "./account-source";
+export { appRoutes } from "./app-routes";
 export { mail } from "./outgoing-mail";
 export type {
   MailContent,

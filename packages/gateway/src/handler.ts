@@ -1,5 +1,6 @@
 import { APP_READINESS_PATH, redis } from "@k2b/cloud";
 import { DOMAIN_CHECK_PATH_PREFIX, domainCheckKey } from "@k2b/cloud/contracts/app-domains";
+import { matchRoute, type RouteTable } from "@k2b/cloud/contracts/app-routes";
 import { GATEWAY_STATUS_PATH, MAINTENANCE_ADMIN_API_PATH, MAINTENANCE_BYPASS_HEADER } from "@k2b/cloud/contracts/maintenance";
 import { publishRequestTelemetry } from "@k2b/cloud/services";
 import { type DomainSnapshot, decideHost } from "./app-domains";
@@ -11,7 +12,6 @@ import { boundTemplateCardinality, derivePathTemplate } from "./path-template";
 import { type ProxyAvailability, type ProxyStats, proxyRequest } from "./proxy";
 import { checkPublicRate, publicResponseHeaders, rejectPublicOrigin, stripPublicHeaders } from "./public-protections";
 import { isDomainCheckPath, isInternalPath } from "./request-boundary";
-import { matchRoute, type RouteTable } from "./trie";
 import { appUnavailableAnswer, maintenanceAnswer, requestFailedAnswer, statusAnswer } from "./unavailable-answer";
 import { tryUpgradeWebSocket } from "./ws-proxy";
 

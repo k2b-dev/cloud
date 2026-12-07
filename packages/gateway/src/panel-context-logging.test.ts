@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import * as services from "@k2b/cloud/services";
 import { createProxyStats, proxyRequest } from "./proxy";
-import { buildRouteTable } from "./trie";
 
 for (const outcome of ["success", "failure"])
   test(`panel ${outcome} telemetry and transport errors exclude the context query`, async () => {

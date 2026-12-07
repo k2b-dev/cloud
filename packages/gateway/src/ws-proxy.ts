@@ -15,6 +15,7 @@
  */
 
 import { PUBLIC_HOST_HEADER, PUBLIC_SURFACE_PREFIX } from "@k2b/cloud/contracts/app-domains";
+import { matchRoute, type RouteTable } from "@k2b/cloud/contracts/app-routes";
 import type { ServerWebSocket } from "bun";
 import type { PublicTarget } from "./app-domains";
 import type { ClientAddress } from "./client-address";
@@ -22,7 +23,6 @@ import { derivePathTemplate } from "./path-template";
 import { type ProxyAvailability, transportErrorFields } from "./proxy";
 import { stripCloudCookies } from "./public-protections";
 import { isDomainCheckPath, isInternalPath, upstreamUrl } from "./request-boundary";
-import { matchRoute, type RouteTable } from "./trie";
 
 const MAX_PENDING_FRAMES = 32;
 const MAX_PENDING_BYTES = 1024 * 1024;

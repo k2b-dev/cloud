@@ -1,9 +1,9 @@
 import { sql } from "@k2b/cloud";
 import { getCapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
 import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
-import { accountSourceTickets, accounts, requireConfirmedBrowserSignIn } from "@k2b/cloud/services";
+import { accountSourceTickets, accounts, appRoutes, requireConfirmedBrowserSignIn } from "@k2b/cloud/services";
 import { createLoginRedirectUrl } from "@k2b/cloud/shared";
-import { getRuntimeContext, MinimalLayout, resolveRuntimeRoute } from "@k2b/cloud/ssr";
+import { MinimalLayout } from "@k2b/cloud/ssr";
 import type { Context } from "hono";
 import { z } from "zod";
 import { ssr } from "../../../../config";
@@ -29,8 +29,8 @@ const exactPath = (back: string | undefined, origin: string) => {
 
 /**
  * The account, the source and the page of the source application to return to, from the address
- * `/admin/people/:id/takeover?source=<app>&return=<path>`. The return path must belong to the source's own application,
- * as the gateway routes it, so the ticket only ever reaches the application that asked for it.
+ * `/admin/people/:id/takeover?source=<app>&return=<path>`. The gateway must route the return path to the source's own
+ * application without doubt, so the ticket only ever reaches the application that asked for it.
  */
 const takeoverOf = async <E extends AuthContext>(c: Context<E>) => {
   const account = c.req.param("id");
@@ -38,7 +38,7 @@ const takeoverOf = async <E extends AuthContext>(c: Context<E>) => {
   if (!account || !z.uuid().safeParse(account).success || !source) return null;
   const self = new URL(c.req.url);
   const target = exactPath(c.req.query("return"), self.origin);
-  if (!target || resolveRuntimeRoute(getRuntimeContext(c).apps, target.pathname)?.app.id !== source) return null;
+  if (!target || (await appRoutes.ownerOf(target.pathname)) !== source) return null;
   const app = await getCapabilityCatalogApp(source, getLocale(c), auth.getAuthority(c));
   const title = app.ok ? app.data?.manifest.accountSource?.title : undefined;
   if (!title) return null;

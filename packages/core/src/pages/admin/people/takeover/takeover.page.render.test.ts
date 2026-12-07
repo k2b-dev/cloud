@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { User } from "@k2b/cloud/contracts";
+import type { AppRegistryEntry, User } from "@k2b/cloud/contracts";
+import { appRouteOwner } from "@k2b/cloud/contracts/app-routes";
 import { auth } from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
 import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
@@ -48,24 +49,37 @@ const rita = person("33333333-3333-4333-8333-333333333333", "root", "Rita Root",
 const admin = person("22222222-2222-4222-8222-222222222222", "admin", "Ada Admin", ["user", "admin"]);
 const signIn = { userId: admin.id, sid: "44444444-4444-4444-8444-444444444444", authEpoch: 1 };
 
-const apps = [
-  { id: "core", routes: ["/"] },
-  { id: "freeipa", routes: ["/admin/freeipa", "/api/freeipa"] },
+const registered = (id: string, routes: string[]): AppRegistryEntry => ({
+  id,
+  name: id,
+  icon: "ti ti-box",
+  description: id,
+  baseUrl: `http://${id}:3000`,
+  routes,
+  startedAt: 0,
+});
+const defaultApps = [
+  registered("core", ["/"]),
+  registered("freeipa", ["/admin/freeipa", "/api/freeipa"]),
   // another application below FreeIPA's prefix: the gateway sends its paths there
-  { id: "callbacks", routes: ["/admin/freeipa/callback"] },
-  { id: "notes", routes: ["/app/notes"] },
+  registered("callbacks", ["/admin/freeipa/callback"]),
+  registered("notes", ["/app/notes"]),
 ];
+/** The live app registry the gateway routes by. */
+let apps = defaultApps;
 
 let fresh = true;
 let issued: Awaited<ReturnType<typeof services.accountSourceTickets.issueForAdministrator>> = { ok: true, data: { ticket: "t-1" } };
 const spies: Array<{ mockRestore(): void }> = [];
 let issue: ReturnType<typeof spyOn<typeof services.accountSourceTickets, "issueForAdministrator">>;
 beforeEach(() => {
+  apps = defaultApps;
   fresh = true;
   issued = { ok: true, data: { ticket: "t-1" } };
   issue = spyOn(services.accountSourceTickets, "issueForAdministrator").mockImplementation(async () => issued);
   spies.push(
     issue,
+    spyOn(services.appRoutes, "ownerOf").mockImplementation(async (path) => appRouteOwner(apps, path)),
     spyOn(services.accounts.users, "get").mockImplementation(
       async (lookup) => ("id" in lookup ? ([eva, rita].find((user) => user.id === lookup.id) ?? null) : null) as never,
     ),
@@ -95,7 +109,7 @@ afterEach(() => {
 const app = new Hono()
   .use((c, next) => {
     c.set("user" as never, admin as never);
-    c.set("runtime" as never, { apps } as never);
+    c.set("runtime" as never, { apps: [] } as never);
     return next();
   })
   .get("/admin/people/:id/takeover", ...handler)
@@ -152,6 +166,33 @@ test.each([
   ["a path the URL parser cannot read", "source=freeipa&return=%2F%5C%5B"],
   ["a fragment", "source=freeipa&return=%2Fadmin%2Ffreeipa%2Faccounts%23x"],
 ])("the page does not exist for %s", async (_case, query) => {
+  expect((await open(address(eva.id, query))).status).toBe(404);
+  expect((await confirm(address(eva.id, query))).status).toBe(404);
+  expect(issue).not.toHaveBeenCalled();
+});
+
+// The gateway drops some declarations and lets the first of duplicate prefixes win; a return path on such a
+// declaration has no certain owner, so Core sends no ticket there.
+test.each([
+  [
+    "a prefix reserved for another app",
+    [registered("freeipa", ["/app/notes/receive"]), registered("notes", ["/app/notes"])],
+    "/app/notes/receive",
+  ],
+  [
+    "a duplicate prefix of another app",
+    [registered("freeipa", ["/admin/freeipa"]), registered("aaa-callbacks", ["/admin/freeipa"])],
+    "/admin/freeipa/accounts",
+  ],
+  ["an encoded prefix", [registered("freeipa", ["/receive/%2Fcallback"]), registered("receiver", ["/receive"])], "/receive/%2Fcallback"],
+  [
+    "a duplicate prefix FreeIPA wins",
+    [registered("freeipa", ["/admin/freeipa"]), registered("zzz", ["/admin/freeipa"])],
+    "/admin/freeipa/accounts",
+  ],
+] as const)("the page does not exist for a return path FreeIPA declares through %s", async (_case, declared, back) => {
+  apps = [registered("core", ["/"]), ...declared];
+  const query = `source=freeipa&return=${encodeURIComponent(back)}`;
   expect((await open(address(eva.id, query))).status).toBe(404);
   expect((await confirm(address(eva.id, query))).status).toBe(404);
   expect(issue).not.toHaveBeenCalled();

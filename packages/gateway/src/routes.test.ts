@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AppRegistryEntry } from "@k2b/cloud/contracts";
-import { buildAppRoutesDetailed } from "./routes";
+import { buildAppRoutesDetailed } from "@k2b/cloud/contracts/app-routes";
 
 const app = (id: string, routes: string[]): AppRegistryEntry => ({
   id,

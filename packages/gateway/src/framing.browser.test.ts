@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import * as services from "@k2b/cloud/services";
 import type { Browser } from "playwright";
 import { useUnitClients } from "../../../scripts/fixtures/unit-clients";
@@ -6,7 +7,6 @@ import { launchBrowser, pageErrors } from "../../ui/test/browser";
 import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { createGatewayHandler } from "./handler";
 import { createProxyStats } from "./proxy";
-import { buildRouteTable } from "./trie";
 
 // The framing default in a real engine: a Cloud page still frames another Cloud page, as the side panel does, while a
 // page of another origin cannot frame one. Only an answer that states its own `frame-ancestors` decides otherwise.

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import { createProxyStats, proxyRequest } from "./proxy";
 import { isInternalPath, upstreamUrl } from "./request-boundary";
-import { buildRouteTable } from "./trie";
 import { tryUpgradeWebSocket } from "./ws-proxy";
 
 const originalFetch = globalThis.fetch;

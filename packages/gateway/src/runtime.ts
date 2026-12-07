@@ -9,6 +9,7 @@ import {
 } from "@k2b/cloud";
 import { env } from "@k2b/cloud/config";
 import { readAppDomains } from "@k2b/cloud/contracts/app-domains";
+import { type AppRouteWarning, buildAppRoutesDetailed, buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import type { EnvSettingStatus } from "@k2b/cloud/contracts/settings-env";
 import {
   buildGatewayRouteSnapshot,
@@ -24,9 +25,7 @@ import { readEnvSettingsStatus } from "@k2b/cloud/services/settings/env-status";
 import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { appIconColor, appIconKey, availability, tintAppIcon } from "./availability";
 import { gatewayRouter } from "./config";
-import { type AppRouteWarning, buildAppRoutesDetailed } from "./routes";
 import { getRouteTable, setRouteTable, stats } from "./stats";
-import { buildRouteTable } from "./trie";
 
 const log = logger("gateway");
 // Keep the configured development entry address usable alongside saved app.url overrides.

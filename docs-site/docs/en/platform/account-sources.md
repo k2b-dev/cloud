@@ -197,7 +197,10 @@ it in two ways:
   minutes, and returns to `return` with the query parameter `ticket`.
   Cancel returns there without it. `return` is a plain path as the
   browser requests it: no empty, dot, or encoded dot segment, no
-  backslash, and no fragment. Receive the ticket on a server route that
+  backslash, and no fragment. The gateway must route it to your
+  application alone: Core refuses a path on a route declaration that the
+  gateway skipped, such as a prefix another application also declares.
+  Only your application can use the ticket. Receive it on a server route that
   renders nothing and never logs the ticket. It answers with
   `Cache-Control: no-store` and `Referrer-Policy: no-referrer` and
   redirects at once to an address without the ticket.

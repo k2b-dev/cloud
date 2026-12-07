@@ -16,16 +16,18 @@ export type RuntimeRouteMatch = {
 };
 
 /**
- * Resolves the app owning the most specific registered prefix for a path, by whole segments and with empty segments
- * not counted, as the gateway routes it (`matchRoute` in `packages/gateway/src/trie.ts`): `/a//b` is `/a/b`. The
- * gateway also refuses a path below `/app/<id>` that `<id>` does not own; such a request reaches no app.
+ * Resolves the app owning the most specific registered prefix for a path, as the gateway routes it (`matchRoute` in
+ * `packages/gateway/src/trie.ts`): by whole segments, empty segments not counted, so `/a//b` is `/a/b`; and a path
+ * below `/app/<id>` belongs only to the app `<id>`.
  */
 export const resolveRuntimeRoute = (apps: readonly RuntimeAppMeta[], pathname: string): RuntimeRouteMatch | undefined => {
   const path = canonicalRoute(pathname.split(/[?#]/, 1)[0] || "/");
-  return apps
+  const match = apps
     .flatMap((app) => app.routes.map((route) => ({ app, prefix: canonicalRoute(route) })))
     .filter(({ prefix }) => prefix === "/" || path === prefix || path.startsWith(`${prefix}/`))
     .sort((a, b) => b.prefix.length - a.prefix.length)[0];
+  const [first, second] = path.split("/").filter(Boolean);
+  return first === "app" && second && match?.app.id !== second ? undefined : match;
 };
 
 /** True when a path is owned by an app other than the current caller. */

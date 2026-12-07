@@ -27,7 +27,7 @@ const [
   import("../../packages/gateway/src/app-domains"),
   import("../../packages/gateway/src/handler"),
   import("../../packages/gateway/src/proxy"),
-  import("../../packages/gateway/src/trie"),
+  import("../../packages/cloud/src/contracts/app-routes"),
 ]);
 await import("../../packages/cloud/examples/public-site/src/site");
 

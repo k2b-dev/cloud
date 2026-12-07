@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { AppRegistryEntry } from "@k2b/cloud/contracts";
 import { isCloudCredentialCookie } from "@k2b/cloud/contracts/app-domains";
+import { buildRouteTable } from "@k2b/cloud/contracts/app-routes";
 import { MaintenanceProblemSchema, type MaintenanceState, parseUnavailableHeader } from "@k2b/cloud/contracts/maintenance";
 import * as services from "@k2b/cloud/services";
 import {
@@ -14,7 +15,6 @@ import { appIconColor, createAvailability, MAX_VANISHED_APPS, tintAppIcon, UPSTR
 import { createGatewayHandler } from "./handler";
 import { splitBypassParam, takeBypassCookie } from "./maintenance-bypass";
 import { createProxyStats } from "./proxy";
-import { buildRouteTable } from "./trie";
 import { appUnavailableAnswer } from "./unavailable-answer";
 
 useUnitClients();
