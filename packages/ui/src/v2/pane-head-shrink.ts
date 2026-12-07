@@ -14,6 +14,10 @@
 /** The head's least height: its line of sign, name and deeds. */
 const LEAST = 60;
 const wideQuery = "(min-width: 768px) and (prefers-reduced-motion: no-preference)";
+/** What fades out as the head gives way (v2.css): once unseen, out of reach of the Tab key and assistive technology. */
+const faded = ":scope > .k2-ohead-top .k2-ohead-meta, :scope > :is(.k2-ohead-facts, .k2-ohead-problem, .k2-ohead-note)";
+/** The share of the way at which they are unseen: their opacity is `1 - 1.8 * p` (v2.css). */
+const unseen = 1 / 1.8;
 const names = ["--k2-shrink-full", "--k2-shrink-stack", "--k2-shrink-top", "--k2-shrink-tail", "--k2-shrink-c", "--k2-shrink-p"];
 
 export const watchHeadShrink = (pane: HTMLElement, rows: HTMLElement): (() => void) => {
@@ -26,10 +30,29 @@ export const watchHeadShrink = (pane: HTMLElement, rows: HTMLElement): (() => vo
   /** The head's measure is old (a new width): it is measured again once the head stands whole. */
   let stale = true;
   let shown = -1;
+  /** The parts this module made inert, and only those: it gives back what it took. */
+  const taken = new Set<Element>();
+  /** Whether what fades out is unseen now. */
+  let away = false;
+  const reach = (gone: boolean) => {
+    away = gone;
+    if (!gone) {
+      for (const part of taken) part.removeAttribute("inert");
+      taken.clear();
+      return;
+    }
+    for (const part of head.querySelectorAll(faded)) {
+      // a part that holds the focus keeps it, and one the app made inert stays the app's
+      if (taken.has(part) || part.hasAttribute("inert") || part.contains(document.activeElement)) continue;
+      part.setAttribute("inert", "");
+      taken.add(part);
+    }
+  };
   const clear = () => {
     for (const name of names) pane.style.removeProperty(name);
     pane.removeAttribute("data-head-shrinks");
     pane.removeAttribute("data-head-shrunk");
+    reach(false);
     shown = -1;
   };
   // only while the head stands whole (no `data-head-shrunk`): it then has the height it has without this module
@@ -67,28 +90,38 @@ export const watchHeadShrink = (pane: HTMLElement, rows: HTMLElement): (() => vo
     pane.style.setProperty("--k2-shrink-c", `${c}px`);
     pane.style.setProperty("--k2-shrink-p", (range ? c / range : 0).toFixed(4));
     pane.toggleAttribute("data-head-shrunk", c > 0);
+    reach(range > 0 && c / range >= unseen);
   };
   const start = () => {
     clear();
     stale = true;
     follow();
   };
-  // a new width can wrap the head's facts: it is measured again once it stands whole
-  let width = pane.getBoundingClientRect().width;
+  // a new width can wrap the head's facts, a font or a filter can change what stands above the column: it is measured
+  // again once the head stands whole (while it gives way, its own height changes as it should)
+  // (in the next frame: measuring changes the column's size, which the table's own observer watches)
+  let frame = 0;
   const sizes = new ResizeObserver(() => {
-    const now = pane.getBoundingClientRect().width;
-    if (now === width) return;
-    width = now;
     stale = true;
-    if (!pane.hasAttribute("data-head-shrunk")) follow();
+    if (pane.hasAttribute("data-head-shrunk") || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      follow();
+    });
   });
   sizes.observe(pane);
+  for (const part of pane.querySelectorAll(":scope > [data-slot] > *")) sizes.observe(part);
   rows.addEventListener("scroll", follow, { passive: true });
+  // a part that kept the focus while it faded out leaves the Tab key's way once the focus has left it
+  const left = () => queueMicrotask(() => away && reach(true));
+  head.addEventListener("focusout", left);
   wide.addEventListener("change", start);
   start();
   return () => {
     sizes.disconnect();
+    cancelAnimationFrame(frame);
     rows.removeEventListener("scroll", follow);
+    head.removeEventListener("focusout", left);
     wide.removeEventListener("change", start);
     clear();
   };

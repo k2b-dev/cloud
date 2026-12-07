@@ -144,6 +144,66 @@ for (const table of ["virtual", "grid"] as const) {
     });
   }, 30_000);
 
+  test(`${table}, 1440 px: the Tab key passes what faded out, and reaches it again once the head stands whole`, async () => {
+    await withPage({ width: 1440, table }, async (page) => {
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-shrinks]") !== null);
+      const next = async () => {
+        await page.getByRole("button", { name: "Darf weg (214)" }).focus();
+        await page.keyboard.press("Tab");
+        return page.evaluate(() => document.activeElement?.closest(".k2-ohead-facts, .k2-ohead-tabs")?.className ?? "elsewhere");
+      };
+      expect(await next()).toBe("k2-ohead-facts");
+      const range = (await place(page)).line - 60;
+      await scrollTo(page, range);
+      expect(await next()).toBe("k2-ohead-tabs");
+      await scrollTo(page, 0);
+      expect(await next()).toBe("k2-ohead-facts");
+    });
+  }, 30_000);
+
+  test(`${table}, 1440 px: filtered down to its empty state, the head stands whole; with its rows back it gives way again`, async () => {
+    await withPage({ width: 1440, table }, async (page) => {
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-shrinks]") !== null);
+      const start = await place(page);
+      await scrollTo(page, 300);
+      expect((await place(page)).shrunk).toBe(true);
+      await page.evaluate(() => window.__headShrinksEmpty!(true));
+      await page.waitForFunction(() => document.querySelector(".k2-pane [data-k2-part='Empty']") !== null);
+      await settled(page);
+      const head = await page.evaluate(() => ({
+        height: document.querySelector(".k2-ohead")!.getBoundingClientRect().height,
+        shrinks: document.querySelector(".k2-pane")!.hasAttribute("data-head-shrinks"),
+        margin: getComputedStyle(document.querySelector(".k2-pane > .k2-scroll")!).marginTop,
+      }));
+      expect(head).toEqual({ height: start.head, shrinks: false, margin: "0px" });
+      await page.evaluate(() => window.__headShrinksEmpty!(false));
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-shrinks]") !== null);
+      await settled(page);
+      expect(await place(page)).toEqual(start);
+      await scrollTo(page, 30);
+      expect((await place(page)).head).toBe(start.head - 30);
+    });
+  }, 30_000);
+
+  test(`${table}, 1440 px: a head that grows after it was measured (a font, a fact) is measured again`, async () => {
+    await withPage({ width: 1440, table }, async (page) => {
+      await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-shrinks]") !== null);
+      const start = await place(page);
+      await page.addStyleTag({ content: ".k2-ui .k2-ohead > .k2-ohead-facts { margin-top: 40px !important; }" });
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const grown = await place(page);
+      // the rows start under the filter bar, as without the module
+      expect({ head: grown.head, th: grown.th - grown.status }).toEqual({ head: start.head + 24, th: 0 });
+      await scrollTo(page, 600);
+      const given = await place(page);
+      expect({ line: given.line, th: given.th - given.status, status: given.status }).toEqual({
+        line: 60,
+        th: 0,
+        status: start.status - (start.line - 60),
+      });
+    });
+  }, 30_000);
+
   for (const open of [
     { width: 390, table, motion: "no-preference" },
     { width: 1440, table, motion: "reduce" },

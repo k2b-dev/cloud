@@ -1,11 +1,20 @@
-import { Button, FilterBar, Pane, RecordHead, Table, Tabs, Workspace } from "../src/v2";
+import { createSignal } from "solid-js";
+import { Button, FilterBar, Pane, RecordHead, Table, Tabs, Text, Workspace } from "../src/v2";
 import { defineListQuery, field } from "../src/v2/list-query";
 
 /**
  * A record's head over a large table that scrolls itself (src/v2/head-shrinks.browser.test.ts): the record's tabs, a
- * filter bar as the pane's status and the table as its column, windowed (`virtual`) or a large table (`grid`).
+ * fact with a link, a filter bar as the pane's status and the table as its column, windowed (`virtual`) or a large
+ * table (`grid`).
  */
 export type Shrinks = { table: "virtual" | "grid" };
+
+declare global {
+  interface Window {
+    /** Filters the table down to nothing (its empty state) or back to all its rows. */
+    __headShrinksEmpty?: (empty: boolean) => void;
+  }
+}
 
 const query = defineListQuery({
   key: "head-shrinks.filters",
@@ -30,53 +39,59 @@ const rows = Array.from({ length: 214 }, (_, index) => ({
   place: `Regal R${(index % 4) + 1}`,
 }));
 
-export const Fixture = (props: Shrinks) => (
-  <Workspace>
-    <Pane
-      label="Margarete Lindqvist"
-      head={
-        <RecordHead
-          avatar={{ name: "Margarete Lindqvist" }}
-          name="Margarete Lindqvist"
-          meta="Kundin 10511 · Retouren aus dem Lager"
-          actions={
-            <>
-              <Button icon="arrow-back-up">Zurück an Kundin (214)</Button>
-              <Button variant="primary" icon="trash">
-                Darf weg (214)
-              </Button>
-            </>
-          }
-          facts={[
-            { label: "Stand", value: "frei ab 16.02.2027" },
-            { label: "Retouren", value: "198 nicht verkauft, 16 aussortiert" },
+export const Fixture = (props: Shrinks) => {
+  const [empty, setEmpty] = createSignal(false);
+  if (typeof window !== "undefined") window.__headShrinksEmpty = setEmpty;
+  return (
+    <Workspace>
+      <Pane
+        label="Margarete Lindqvist"
+        head={
+          <RecordHead
+            avatar={{ name: "Margarete Lindqvist" }}
+            name="Margarete Lindqvist"
+            meta="Kundin 10511 · Retouren aus dem Lager"
+            actions={
+              <>
+                <Button icon="arrow-back-up">Zurück an Kundin (214)</Button>
+                <Button variant="primary" icon="trash">
+                  Darf weg (214)
+                </Button>
+              </>
+            }
+            facts={[
+              { label: "Stand", value: "frei ab 16.02.2027" },
+              { label: "Retouren", value: "198 nicht verkauft, 16 aussortiert" },
+              { label: "Vertrag", value: <Text href="#vertrag">VT-2610-00012</Text> },
+            ]}
+            tabs={
+              <Tabs
+                label="Ansichten"
+                items={[
+                  { label: "Anstehend", count: 33, href: "#anstehend" },
+                  { label: "Wartet", count: 181, href: "#wartet" },
+                  { label: "Alle", count: 214, href: "#alle", current: true },
+                ]}
+              />
+            }
+          />
+        }
+        status={<FilterBar query={query} state={query.parse("").state} onChange={() => {}} results="214 Posten" />}
+      >
+        <Table
+          label="Posten"
+          rows={empty() ? [] : rows}
+          empty={{ icon: "filter-off", text: "Keine Posten mit diesem Filter." }}
+          rowKey={(row) => row.key}
+          sticky={props.table === "grid"}
+          virtual={props.table === "virtual" ? { restoreKey: "head-shrinks" } : undefined}
+          columns={[
+            { title: "Posten", cell: (row) => row.name },
+            { title: "Grund", cell: (row) => row.reason },
+            { title: "Ort", cell: (row) => row.place },
           ]}
-          tabs={
-            <Tabs
-              label="Ansichten"
-              items={[
-                { label: "Anstehend", count: 33, href: "#anstehend" },
-                { label: "Wartet", count: 181, href: "#wartet" },
-                { label: "Alle", count: 214, href: "#alle", current: true },
-              ]}
-            />
-          }
         />
-      }
-      status={<FilterBar query={query} state={query.parse("").state} onChange={() => {}} results="214 Posten" />}
-    >
-      <Table
-        label="Posten"
-        rows={rows}
-        rowKey={(row) => row.key}
-        sticky={props.table === "grid"}
-        virtual={props.table === "virtual" ? { restoreKey: "head-shrinks" } : undefined}
-        columns={[
-          { title: "Posten", cell: (row) => row.name },
-          { title: "Grund", cell: (row) => row.reason },
-          { title: "Ort", cell: (row) => row.place },
-        ]}
-      />
-    </Pane>
-  </Workspace>
-);
+      </Pane>
+    </Workspace>
+  );
+};

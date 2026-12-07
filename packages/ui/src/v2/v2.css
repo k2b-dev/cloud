@@ -10552,6 +10552,15 @@
    name and deeds; its tabs, the pane's status and the column head stand under it. The column reaches up under the
    head by what stands above it and the table starts that far down, so the rows go with the finger and nothing jumps.
    Without the module (the server's page, the phone, less motion) nothing here applies. */
+.k2-ui .k2-pane[data-head-shrinks] {
+  /* the module sets them on the pane as it measures and follows the rows; these stand until it does */
+  --k2-shrink-full: auto;
+  --k2-shrink-stack: 0px;
+  --k2-shrink-top: 0px;
+  --k2-shrink-tail: 0px;
+  --k2-shrink-c: 0px;
+  --k2-shrink-p: 0;
+}
 .k2-ui .k2-pane[data-head-shrinks] > [data-slot] > * {
   position: relative;
   z-index: 3;
@@ -10560,7 +10569,7 @@
   background: var(--k2-surface);
 }
 .k2-ui .k2-pane[data-head-shrinks] > .k2-scroll {
-  margin-top: calc(var(--k2-shrink-c, 0px) - var(--k2-shrink-stack));
+  margin-top: calc(var(--k2-shrink-c) - var(--k2-shrink-stack));
 }
 .k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll {
   padding-top: var(--k2-shrink-stack);
