@@ -420,9 +420,7 @@ the way to request one there.
 
 Each applied account sync also stores the Linux identity of every FreeIPA
 user, preserved users included: UID and GID number, home directory, and login
-shell. Administrators read them on **Linux IDs** at
-`/admin/freeipa/linux-identities` and through `/api/freeipa/linux-identities`, 100
-per page by username. Core never receives them from the application.
+shell. Core never receives them from the application.
 
 ## Failure and recovery behavior
 
