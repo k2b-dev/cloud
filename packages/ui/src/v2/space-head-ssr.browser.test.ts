@@ -164,6 +164,18 @@ for (const { width, which, extra, pane } of cases)
           // a pane under 480 px of a wide window: the quiet bar is a status row under the head's line, as on the phone,
           // where a selection takes its place (#5898); the head keeps its row (K1 beside the item), count and order show
           expect([count, view, live.block, live.height]).toEqual([true, true, "line", 49]);
+          // as in the phone's own line: the count starts on the pane's edge, where the rows' symbols start, and the
+          // filter stands at the row's end (one edge for the pane, not the filter's symbol before the count)
+          const edges = await page.evaluate((which) => {
+            const pane = document.querySelector<HTMLElement>(`[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"]`)!;
+            const left = (selector: string) => pane.querySelector(selector)!.getBoundingClientRect().left;
+            return {
+              count: Math.round(left(".k2-fbar-results")),
+              symbol: Math.round(left(".k2-row-lead")),
+              filter: left(".k2-fbar-add") > pane.querySelector(".k2-fbar-results")!.getBoundingClientRect().right,
+            };
+          }, which);
+          expect({ ...edges, onEdge: Math.abs(edges.count - edges.symbol) <= 1 }).toMatchObject({ onEdge: true, filter: true });
         } else if (width === 390) {
           // the phone: the quiet bar takes its own line under the tabs, "Filter · 41 offen · Fällig ↑ · …" (mockup)
           expect([count, live.shown.includes("Fällig ↑"), live.block, live.height > 80]).toEqual([true, true, "line", true]);

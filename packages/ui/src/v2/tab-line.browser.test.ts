@@ -444,6 +444,13 @@ describe.each([
   [1440, "split", "fits"],
   [1024, "split", "gives way"],
   [1024, "splitBare", "gives way"],
+  // the boundary, panes of 480, 479.5 and 479 px: a pane of a fraction under 480 px is narrow too (RV5897j)
+  [963, "split", "gives way"],
+  [963, "splitBare", "gives way"],
+  [962, "split", "own row"],
+  [962, "splitBare", "own row"],
+  [961, "split", "own row"],
+  [961, "splitBare", "own row"],
   [900, "split", "own row"],
   [900, "splitBare", "own row"],
   [800, "split", "own row"],
@@ -451,6 +458,10 @@ describe.each([
   [768, "split", "own row"],
   [768, "splitBare", "own row"],
 ] as const)("%i px beside a detail, %s", (width, which, room) => {
+  const boundary: Record<number, number> = { 961: 479, 962: 479.5, 963: 480 };
+  if (boundary[width] !== undefined)
+    test(`the pane is ${boundary[width]} px`, () =>
+      withPage(width, which, async (page) => expect(await paneWidth(page)).toBe(boundary[width]!)));
   test("the quiet toolbar stands apart from the start and the end, in their row from a pane of 480 px", () =>
     withPage(width, which, async (page) => {
       expect((await least(page)) !== "").toBe(room !== "own row");
