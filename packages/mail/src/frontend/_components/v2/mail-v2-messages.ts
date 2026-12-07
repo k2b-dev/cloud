@@ -11,7 +11,6 @@ export const mailV2Messages = i18n.define({
       views: "Views",
       moreViews: "More",
       manageMailboxes: "Manage mailboxes",
-      noneOpen: "No message selected",
       receivedYear: ({ count, perDay }: { count: string; perDay: string }) =>
         `${count} messages in the last 12 months · avg. ${perDay} a day`,
       receivedNone: "No messages yet in the last 12 months",
@@ -132,7 +131,6 @@ export const mailV2Messages = i18n.define({
       views: "Ansichten",
       moreViews: "Weitere",
       manageMailboxes: "Postfächer verwalten",
-      noneOpen: "Keine Nachricht ausgewählt",
       receivedYear: ({ count, perDay }: { count: string; perDay: string }) =>
         `${count} Mails in den letzten 12 Monaten · Ø ${perDay} pro Tag`,
       receivedNone: "Noch keine Mails in den letzten 12 Monaten",

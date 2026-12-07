@@ -18,7 +18,7 @@ import {
 } from "./mail-compose-windows";
 import { showDeliveryToast } from "./mail-delivery-toast";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
-import { MailComposeFrameV2 } from "./v2/MailComposeFrameV2";
+import { MailComposeFrameV2, MailComposeSendV2 } from "./v2/MailComposeFrameV2";
 import { mailV2Messages } from "./v2/mail-v2-messages";
 
 /** Below this width a window is a full-screen sheet (the `FloatingWindow` phone rule); Send then moves into its head. */
@@ -169,7 +169,10 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     summary: (value) => title(value.subject),
     window: slots,
     // The v2 mailbox draws its windows as the mockup's "Neue Nachricht": rows for sender, recipients and subject.
-    frame: { render: (parts) => <MailComposeFrameV2 parts={parts} text={v2Text()} /> },
+    frame: {
+      render: (parts) => <MailComposeFrameV2 parts={parts} text={v2Text()} />,
+      send: (send) => <MailComposeSendV2 send={send} />,
+    },
     delivered,
     leave: (outcome) => {
       const quiet = recalled.has(entry.key);

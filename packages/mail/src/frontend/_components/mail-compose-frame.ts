@@ -10,7 +10,11 @@ import type { MailReplyFrameChoice, MailReplyFrameMenu } from "./mail-reply-fram
  */
 export type MailComposeFrame = {
   render: (parts: MailComposeFrameParts) => JSX.Element;
+  /** Send alone, in the frame's look, where the host holds it outside the frame: a phone sheet's head. */
+  send: (send: MailComposeFrameSend) => JSX.Element;
 };
+
+export type MailComposeFrameSend = MailComposeFrameParts["send"];
 
 export type MailComposeFrameParts = {
   /** What is being written, for assistive technology, such as "New message". */

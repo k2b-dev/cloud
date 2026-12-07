@@ -359,7 +359,7 @@ export default function ApprovalsScreen(props: ApprovalsScreenProps) {
   );
 
   return (
-    <AdminWorkspace nav={props.nav} detail={open ? 560 : undefined} detailEmpty={{ icon: "inbox", text: rt().chooseApproval }}>
+    <AdminWorkspace nav={props.nav} detail={open ? 560 : undefined}>
       {open ? (
         <Pane.Split>
           {listPane()}

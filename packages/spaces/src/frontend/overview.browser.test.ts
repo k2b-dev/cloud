@@ -65,6 +65,71 @@ describe("the Spaces home on v2", () => {
         }
       }, 60_000);
 
+  // Nothing to do (the shared rule of 06.12.): the check alone in the middle of the free list, its sentence for
+  // assistive technology only, no Empty with words beside it. Where the list and the activity stack (a content width
+  // of 601 to 960 px, such as 1024 px beside the sidebar) the activity stands under the list, or is gone without any,
+  // so the free list is the height above it; at 768 px beside the sidebar the list is the page, as on the phone.
+  const tablet: View = { width: 768, height: 1024, touch: true, name: "768" };
+  for (const [view, state] of [
+    [wide, "empty"],
+    [narrow, "empty"],
+    [narrow, "empty-quiet"],
+    [tablet, "empty"],
+    [phone, "empty"],
+  ] as const)
+    test(`${view.name} ${state}: a view with nothing left to do shows the check alone in the middle of the free list`, async () => {
+      const { context, tab, errors } = await open(view, "/app/spaces", state);
+      try {
+        if (process.env.SPACES_SCREENSHOTS) {
+          const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
+          await mkdir(directory, { recursive: true });
+          await tab.screenshot({ path: resolve(directory, `overview-done-${view.width}-${state}.png`) });
+        }
+        const found = await tab.evaluate(() => {
+          const done = document.querySelector<HTMLElement>('[data-k2-part="Done"]')!;
+          const room = done.parentElement!.getBoundingClientRect();
+          const sign = done.querySelector(".k2-sign")!.getBoundingClientRect();
+          const split = done.closest<HTMLElement>(".xp-split")!;
+          const stacked = getComputedStyle(split).flexDirection === "column";
+          const under = [...split.children].filter((part) => part !== done.parentElement && part.getBoundingClientRect().height > 0);
+          const limit =
+            stacked && under.length
+              ? Math.min(...under.map((part) => part.getBoundingClientRect().top))
+              : split.getBoundingClientRect().bottom;
+          return {
+            place: done.parentElement!.className,
+            role: done.getAttribute("role"),
+            words: done.textContent,
+            across: sign.left + sign.width / 2 - (room.left + room.width / 2),
+            height: sign.top + sign.height / 2 - (room.top + room.height / 2),
+            empties: document.querySelectorAll('.xp-lpane [data-k2-part="Empty"]').length,
+            // the list pane reaches the activity under it, or the split's bottom: a pane that shrank to the check
+            // would centre it trivially
+            reach: room.bottom - limit,
+            stacked,
+            content: Math.round(split.getBoundingClientRect().width),
+          };
+        });
+        expect(found.place).toContain("xp-lpane");
+        expect(found.role).toBe("status");
+        expect(found.words).toEndWith("You are all caught up.");
+        expect(Math.abs(found.across)).toBeLessThanOrEqual(1);
+        expect(Math.abs(found.height)).toBeLessThanOrEqual(1);
+        expect(found.empties).toBe(0);
+        expect(Math.abs(found.reach)).toBeLessThanOrEqual(1);
+        // 1024 px is a stacked width between the phone and the side-by-side split
+        if (view === narrow)
+          expect({ stacked: found.stacked, inRange: found.content > 600 && found.content <= 960 }).toEqual({
+            stacked: true,
+            inRange: true,
+          });
+        expect(await layoutProblems(tab)).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("a view opens in place, keeps its address, and Back returns", async () => {
     const { context, tab, errors, visited } = await open(wide);
     try {
@@ -404,9 +469,10 @@ for (const view of [wide, phone]) {
   }, 60_000);
 }
 
-// The rows of the work reach the pane's edges; what stands in their place keeps the text edge of a row.
+// The rows of the work reach the pane's edges; a failed read in their place keeps the text edge of a row. Nothing to do
+// is `Done` in the middle of the free list instead (its own test above).
 for (const view of [wide, phone])
-  test(`${view.name}: the empty state and a failed read of the work start on the rows' text edge`, async () => {
+  test(`${view.name}: after nothing to do, a failed read of the work starts on the rows' text edge`, async () => {
     let phase: "empty" | "failed" = "empty";
     const { context, tab, errors } = await screen.open(view, "/app/spaces", {
       pages: ["/app/spaces"],
@@ -443,7 +509,7 @@ for (const view of [wide, phone])
           );
         });
       await change();
-      expect(Math.abs((await left("Empty")) - row)).toBeLessThanOrEqual(1);
+      await pane.locator("[data-k2-part=Done]").waitFor();
       phase = "failed";
       await tab
         .getByRole("link", { name: /^Upcoming/ })

@@ -120,7 +120,6 @@ export default function AppsScreen(props: { nav: NavProps; data: AppsViewData })
       nav={props.nav}
       // a detail column only while something is open: no empty half (identity rule 5)
       detail={app() ? 520 : undefined}
-      detailEmpty={{ icon: "apps", text: t().noneOpen }}
       head={
         <Bar
           start={

@@ -40,6 +40,8 @@ export type MailComposerHarnessOptions = {
   delivery?: MailDraftPanelDelivery | null;
   /** The server's clock when the panel page rendered; the browser's own by default. */
   now?: number;
+  /** The operator set up the calendar: the bar offers an invitation. */
+  calendar?: boolean;
 };
 
 declare global {
@@ -341,6 +343,7 @@ window.mountComposer = (options) => {
           }
           returnHref="/app/mail/Box001"
           dateConfig={{ locale: options.locale, timeZone: "UTC" }}
+          calendarIntegrationAvailable={options.calendar}
         />
       </LocaleProvider>
     ),

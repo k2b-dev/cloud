@@ -5,6 +5,8 @@ export const queryMessages = i18n.define({
   messages: {
     en: {
       queryWithAi: "Query with AI",
+      buildQuery: "Build query",
+      buildQueryLabel: "Build query with AI",
       queryAiPrompt: "Help me create a query for this base.",
       loadSuggestionsFailed: "Could not load query suggestions.",
       noRows: "No rows",
@@ -212,6 +214,8 @@ export const queryMessages = i18n.define({
     },
     de: {
       queryWithAi: "Abfrage mit KI",
+      buildQuery: "Abfrage bauen",
+      buildQueryLabel: "Abfrage bauen mit KI",
       queryAiPrompt: "Hilf mir, eine Abfrage für diese Base zu erstellen.",
       loadSuggestionsFailed: "Abfragevorschläge konnten nicht geladen werden.",
       noRows: "Keine Zeilen",

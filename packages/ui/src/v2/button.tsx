@@ -51,7 +51,7 @@ type ButtonBase = {
    * does with the person ("Untersuchen" on a failed run), which is not the page's one primary action and may stand
    * beside it. The plum already says "the assistant", so its words are the verb alone, never the assistant's name
    * ("Untersuchen", not "Mit Gustav klären"); assistive technology hears "Assistant" as its description, unless
-   * its name already says so.
+   * its `label` or plain words already name it (words never do: the `ai-button-words` check enforces it).
    * The height comes from the place.
    */
   variant?: "primary" | "secondary" | "ghost" | "text" | "ai";
@@ -191,6 +191,19 @@ const loadTip = () => {
   );
 };
 
+/**
+ * The plain text among resolved children, the same on the server and in the browser. Words inside an element of their
+ * own are not read: an ai button's visible words never name the assistant (the `ai-button-words` check enforces it),
+ * so such a button always carries its description.
+ */
+const textOf = (value: unknown): string => (Array.isArray(value) ? value.map(textOf).join(" ") : typeof value === "string" ? value : "");
+
+/**
+ * Whether `text` holds `word` as a word of its own, also with a short ending ("Assistant settings", "den Assistenten
+ * fragen"), but not inside a longer word ("Apply for assistantship", "Assistentenrechte").
+ */
+const hasWord = (text: string, word: string) => new RegExp(`(?<![\\p{L}\\p{N}])${word}\\p{L}{0,3}(?![\\p{L}\\p{N}])`, "iu").test(text);
+
 /** `Button` with the look of the phone's floating main action (`fab`), for `Workspace` only. */
 export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
@@ -231,13 +244,13 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean }) => {
   // its description, and a tip on hover, focus and press, loaded by the first such button (the browser's hint until).
   const reason = createMemo(() => (disabled() ? props.reason : undefined));
   // the assistant's deed shows its verb alone ("Untersuchen"): assistive technology hears whose deed it is, before a
-  // reason, unless its name already says so (a `label` or words with "Assistent" in them), so it is never said twice
+  // reason, unless its name already says so (a `label` or plain words with "Assistent" in them), never said twice
   const locale = useLocale();
   const whose = () => {
     if (props.variant !== "ai") return;
     const word = assistantWord(locale());
-    const name = props.label ?? label();
-    return typeof name === "string" && name.toLocaleLowerCase().includes(word.toLocaleLowerCase()) ? undefined : word;
+    // the name assistive technology hears: the `label`, else the plain words (words in an element are not read)
+    return hasWord(props.label ?? textOf(label()), word) ? undefined : word;
   };
   const description = () => [whose(), reason()].filter(Boolean).join(". ") || undefined;
   const [box, setBox] = createSignal<HTMLElement>();

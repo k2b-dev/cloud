@@ -127,7 +127,6 @@ export default function ChatFrameV2(props: ChatFrameV2Props): JSX.Element {
         // both do not fit (a tablet), the sidebar becomes a drawer.
         sidebarWidth={{ min: 280, default: 340 }}
         detail={520}
-        detailEmpty={{ icon: "messages", text: v2().noneOpen }}
         // On the phone the main action floats over the chats only; in an open chat it would cover the composer.
         primary={props.detail() ? undefined : props.newChat}
         sidebar={
