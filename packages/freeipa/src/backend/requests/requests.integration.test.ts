@@ -784,6 +784,24 @@ suiteFor("database")("account requests", () => {
     expect(next.mails).toEqual([]);
   });
 
+  test("an approval that no longer owns its request sends no lock when it stops", async () => {
+    const run = fakes();
+    const id = await confirmed(run);
+    // While Core answers, another approval finished the request and opened its entry.
+    run.state.during = {
+      method: "upsert",
+      run: async () => {
+        Object.assign(run.users.get("eve") ?? {}, { nsaccountlock: [false] });
+        await sql`UPDATE freeipa.account_requests SET status = 'completed', attempt = NULL WHERE id = ${id}::uuid`;
+      },
+    };
+    run.state.down.add("upsert");
+    expect(await approve(run.deps, id, { handle: "eve" }, admin, "en")).toEqual({ ok: false, error: { code: "unavailable" } });
+    expect(run.methods()).not.toContain("user_disable");
+    expect(isLocked(run.users.get("eve"))).toBe(false);
+    expect(await row("eve@example.test")).toMatchObject({ status: "completed" });
+  });
+
   test("approvals wait while requests are closed", async () => {
     const run = fakes();
     const id = await confirmed(run);

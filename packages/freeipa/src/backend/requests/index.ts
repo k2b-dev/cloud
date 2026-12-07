@@ -320,8 +320,12 @@ const stop = async (
   }
   // FreeIPA may still apply a write whose answer did not come, also the lock sent now.
   const unanswered = code === "directory_unavailable";
-  if (claim.target) await settleFrom(claim.row.id, { status: "approving", attempt: claim.attempt });
-  const locked = !claim.target || (await deps.directory.lock(claim.target, AbortSignal.timeout(APPROVAL_SECONDS * 1000)));
+  // The lock's deadline starts before its settle time is stored, so it ends within it. Only an approval that still
+  // owns the request sends it.
+  const deadline = AbortSignal.timeout(APPROVAL_SECONDS * 1000);
+  if (claim.target && !((await settleFrom(claim.row.id, { status: "approving", attempt: claim.attempt })) && (await claim.held())))
+    return refuse("unavailable");
+  const locked = !claim.target || (await deps.directory.lock(claim.target, deadline));
   if (!locked) log.error("The FreeIPA entry of an unfinished approval may be open", { request: claim.row.id });
   await sql`UPDATE freeipa.account_requests SET status = CASE WHEN external_id IS NULL THEN 'pending' ELSE 'open' END,
       handle = CASE WHEN ${forget} AND external_id IS NULL AND account IS NULL THEN NULL ELSE handle END,
@@ -336,9 +340,12 @@ const stop = async (
  * Keeps the request settling while a FreeIPA write sent now may still land: for a step's deadline and the settle time
  * after it. Stored before the write, so it holds also when the process stops before the answer.
  */
-const settleFrom = (id: string, as: { status: string; attempt: string | null }) =>
-  sql`UPDATE freeipa.account_requests SET settles_at = now() + make_interval(secs => ${APPROVAL_SECONDS + SETTLE_SECONDS})
-    WHERE id = ${id}::uuid AND status = ${as.status} AND attempt IS NOT DISTINCT FROM ${as.attempt}::uuid`;
+const settleFrom = async (id: string, as: { status: string; attempt: string | null }) =>
+  (
+    await sql`UPDATE freeipa.account_requests SET settles_at = now() + make_interval(secs => ${APPROVAL_SECONDS + SETTLE_SECONDS})
+      WHERE id = ${id}::uuid AND status = ${as.status} AND attempt IS NOT DISTINCT FROM ${as.attempt}::uuid
+      RETURNING id`
+  ).length > 0;
 
 /** Why a request cannot be decided now. */
 const unavailableAs = async (id: string): Promise<RequestFailure> => {
@@ -376,6 +383,8 @@ export const approve = async (
   if (!(await deps.accepting())) return refuse("disabled");
   return withRequestLock(id, refuse("not_pending"), async (held) => {
     const attempt = crypto.randomUUID();
+    // The deadline starts before the claim stores its settle time, so it ends within it.
+    const signal = AbortSignal.timeout(APPROVAL_SECONDS * 1000);
     // Until it settles, the request belongs to its last approval: a process that stopped or lost its lock may still
     // have FreeIPA writes on the way, which land before its deadline and the settle time after it.
     const [row] = await sql<Row[]>`UPDATE freeipa.account_requests
@@ -384,7 +393,7 @@ export const approve = async (
       WHERE id = ${id}::uuid AND status IN ('pending', 'open', 'approving') AND (settles_at IS NULL OR settles_at <= now())
       RETURNING *`;
     if (!row) return refuse(await unavailableAs(id));
-    const claim: Claim = { row, attempt, held, signal: AbortSignal.timeout(APPROVAL_SECONDS * 1000), target: targetOf(row) };
+    const claim: Claim = { row, attempt, held, signal, target: targetOf(row) };
     try {
       return await approveClaimed(deps, claim, input, actor, locale);
     } catch (error) {
@@ -567,8 +576,9 @@ export const deny = async (
     if (found.unsettled) return refuse("settling");
     const target = targetOf(found);
     if (target) {
-      await settleFrom(found.id, found);
-      if (!(await deps.directory.lock(target, AbortSignal.timeout(APPROVAL_SECONDS * 1000)))) return refuse("directory_unavailable");
+      const deadline = AbortSignal.timeout(APPROVAL_SECONDS * 1000);
+      if (!((await settleFrom(found.id, found)) && (await held()))) return refuse("unavailable");
+      if (!(await deps.directory.lock(target, deadline))) return refuse("directory_unavailable");
     }
     // Declined only as it was read, and only while the lock holds: a decline that lost its lock while FreeIPA
     // answered never overwrites what the next holder did, and gives back an entry an approval opened meanwhile.
