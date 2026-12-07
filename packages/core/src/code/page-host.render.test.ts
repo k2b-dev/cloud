@@ -299,6 +299,22 @@ describe("Code pages in the Cloud layout", () => {
     }
   };
 
+  test("a failed Cloud shell stays 500 when the Code returns a successful page", async () => {
+    await withRateLimit(async () => {
+      const failure = new Error("Shell preload failed");
+      spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockRejectedValue(failure);
+      const errors: Error[] = [];
+      const router = host(true, undefined, { isPublic: false }).onError((error, c) => {
+        errors.push(error);
+        return c.text("Shell render failed", 500);
+      });
+      const response = await router.request("https://cloud.test/code/c_page/");
+      expect(errors).toEqual([failure]);
+      expect(response.status).toBe(500);
+      expect(await response.text()).toBe("Shell render failed");
+    });
+  });
+
   /** The feat/code label: the footer right after the frame, never inside it, with the pill in the first HTML. */
   const expectLabelOutsideFrame = (html: string, pill = "Self-built page", madeWith = "Made with") => {
     // After the frame and its bridge; in the visitor frame, the card's head row before the frame.

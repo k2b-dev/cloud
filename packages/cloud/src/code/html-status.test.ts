@@ -35,11 +35,20 @@ test("HTML status passes through the SDK without changing escaping or the origin
 
 test("HTML statuses follow the response bounds and always allow a body", async () => {
   const module = await import(`data:text/javascript;base64,${Buffer.from(sdk.runtime + "\n// status bounds").toString("base64")}`);
-  for (const [index, status] of [199, 600, 500.5, NaN, 204, 205, 304].entries()) {
+  for (const [index, status] of [199, 600, 500.5, NaN, 204, 205, ...Array.from({ length: 100 }, (_, index) => 300 + index)].entries()) {
     const path = `/invalid-${index}`;
     module.app.get(path, (c: CodeContext) => c.html(module.html`<p>Invalid</p>`, status));
     await expect(module.__codeSdk.run(`route:GET:${path}`, { ...request, path })).rejects.toMatchObject({ code: "code_invalid_response" });
     expect(CodeRouteResponseSchema.safeParse({ kind: "html", status, body: "<p>Invalid</p>" }).success).toBe(false);
+  }
+  for (const status of [200, 201, 299, 400, 404, 500, 599]) {
+    const path = `/valid-${status}`;
+    module.app.get(path, (c: CodeContext) => c.html(module.html`<p>Valid</p>`, status));
+    expect(CodeRouteResponseSchema.parse(await module.__codeSdk.run(`route:GET:${path}`, { ...request, path }))).toEqual({
+      kind: "html",
+      status,
+      body: "<p>Valid</p>",
+    });
   }
   const result = analyzeCode({
     sdk,

@@ -1284,14 +1284,17 @@ order for `post`, `put`, `delete` and `all`) so the handler stays last.
 
 Pages default to status 200. `` c.html(html`…`, 500) `` returns a recovery page
 with an error status; it preserves HTML escaping and leaves the original page
-unchanged. The status must be an integer from 200 through 599, excluding
-204, 205 and 304, which cannot carry an HTML body. Invalid values throw
+unchanged. The status must be an integer in 200–299 or 400–599, excluding
+204 and 205, which cannot carry an HTML body. A 3xx page without a Location
+header cannot redirect; use `c.redirect` instead. Invalid values throw
 `code_invalid_response`.
 
 A returned status of 500 or higher counts as a failed run, including JSON and
 text responses. A returned 4xx counts as a successful run: it is an expected
 refusal. The route's existing page data-access checks still apply before Cloud
 delivers the response. These requests are never automatically retried.
+When the data owner is unavailable, Cloud's own 503 page may appear instead
+of the Code's recovery page.
 
 An optional `title` names a page in the Code page list and its owner's
 navigation for member GET pages only (including `app.all` routes that serve

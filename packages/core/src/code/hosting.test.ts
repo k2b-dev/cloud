@@ -309,6 +309,25 @@ const frameAnswer = (body: string, csrf: string | null, frame: "workspace" | "re
   csrf,
   frame,
 });
+test.each(["json", "text"] as const)("%s frame answers preserve status and escape their body", async (kind) => {
+  for (const status of [200, 404, 500, 204, 205, 304]) {
+    const body = '<script>alert("example")</script>';
+    const page = hosting(false, true, { kind, status, body });
+    const response = await page.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "frame" } });
+    expect(response.status).toBe(status);
+    expect(response.headers.get("X-Code-Page")).toBe("frame");
+    if ([204, 205, 304].includes(status)) expect(await response.text()).toBe("");
+    else {
+      const answer = await response.json();
+      expect(answer.document).not.toContain(body);
+      expect(answer).toMatchObject(frameAnswer("&lt;script&gt;", expect.any(String), "workspace"));
+    }
+    const head = await page.router.request(`/code/${codeId}/`, { method: "HEAD", headers: { "X-Code-Page": "frame" } });
+    expect(head.status).toBe(status);
+    expect(await head.text()).toBe("");
+  }
+});
+
 test("HTML error statuses reach frame, raw and HEAD responses with the recovery body", async () => {
   const body = '<title>Try again</title><p role="alert">Please try again.</p>';
   for (const status of [404, 500]) {

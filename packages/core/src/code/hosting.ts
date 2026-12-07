@@ -362,20 +362,24 @@ export function createCodeHostingRoutes(
           );
         // A link or a form answered with data: the frame shows it as text, as a browser would.
         if ((response.kind === "json" || response.kind === "text") && marker === "frame")
-          return c.json(
-            {
-              document: codeFrameDocument({
-                body: `<pre style="white-space:pre-wrap;margin:16px">${escapeText(response.body)}</pre>`,
-                locale: getLocale(c),
-                theme: readThemeFromCookieHeader(c.req.header("Cookie")),
-              }),
-              title: c.get("settings")?.app?.name || "Cloud",
-              scripts: false,
-              csrf,
-              frame,
-            },
-            200,
-            { "X-Code-Page": "frame" },
+          return c.newResponse(
+            c.req.method === "HEAD" || [204, 205, 304].includes(response.status)
+              ? null
+              : JSON.stringify({
+                  document: codeFrameDocument({
+                    body: `<pre style="white-space:pre-wrap;margin:16px">${escapeText(response.body)}</pre>`,
+                    locale: getLocale(c),
+                    theme: readThemeFromCookieHeader(c.req.header("Cookie")),
+                  }),
+                  title: c.get("settings")?.app?.name || "Cloud",
+                  scripts: false,
+                  csrf,
+                  frame,
+                }),
+            new Response(null, {
+              status: response.status,
+              headers: { "Content-Type": "application/json", "X-Code-Page": "frame" },
+            }),
           );
         if (response.kind === "html") {
           const cloudName = c.get("settings")?.app?.name || "Cloud";
@@ -409,7 +413,8 @@ export function createCodeHostingRoutes(
           };
           c.set("hostedCodePage", { document, title, scripts, codeId, csrf, provenance, frame });
           await waitCodeRequest(next(), signal);
-          c.res = c.newResponse(c.res.body, new Response(null, { status: response.status, headers: c.res.headers }));
+          if (c.res.status === 200)
+            c.res = c.newResponse(c.res.body, new Response(null, { status: response.status, headers: c.res.headers }));
           if (c.req.method === "HEAD") c.res = c.newResponse(null, c.res);
           return c.res;
         }

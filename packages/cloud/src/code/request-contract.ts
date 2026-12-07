@@ -40,7 +40,7 @@ export const CodeRouteResponseSchema = z.discriminatedUnion("kind", [
         .int()
         .min(200)
         .max(599)
-        .refine((status) => ![204, 205, 304].includes(status)),
+        .refine((status) => ![204, 205].includes(status) && (status < 300 || status >= 400)),
       body: z.string(),
     })
     .strict(),
