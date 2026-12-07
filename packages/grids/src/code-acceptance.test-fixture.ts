@@ -100,6 +100,13 @@ async function templateScenario(userId: string, examples: boolean, template: "re
     baseId,
     source,
     name,
+    async canRead(visitorId: string) {
+      const visitor = await accounts.users.get({ id: visitorId });
+      if (!visitor) throw new Error("Missing template visitor");
+      return (
+        await openBase(baseId, { actor: { kind: "user", user: visitor }, accessSubject: { type: "user", userId: visitorId } }, "read")
+      ).ok;
+    },
     async install(cookie: string) {
       const router = new Hono<AuthContext>();
       router.post("/", async (c) => {

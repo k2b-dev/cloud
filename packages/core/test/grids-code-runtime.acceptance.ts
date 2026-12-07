@@ -60,6 +60,7 @@ import { findCode } from "../src/code/store";
 import { decideCodeVersion, setCodePaused, startCodeVersionApprovals } from "../src/code/versions";
 import { app as coreApp } from "../src/config";
 import { publishProvider } from "./code-file-runtime.test-fixture";
+import { hostedTemplatePage } from "./code-template-page.test-fixture";
 
 // Explicit opt-in probe: this needs Docker and the installed production AppArmor profile.
 // It is not part of the infrastructure-only Core integration suite.
@@ -116,6 +117,7 @@ const GridsFixtureSchema = z.object({
         name: z.string(),
         source: CodeProjectSourceSchema,
         ownLoan: z.string(),
+        canRead: z.function({ input: [z.uuid()], output: z.promise(z.boolean()) }),
         otherLoan: z.string(),
         install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
         readLoan: z.function({ input: [z.string()], output: z.promise(Row) }),
@@ -711,6 +713,9 @@ suiteFor(
       if (templateKind === "inventory") {
         const visitors = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
         VALUES('inventory-other','local','user','Example borrower'),('inventory-newcomer','local','user','Example newcomer') RETURNING id`;
+        const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,provider,name)
+          VALUES('inventory-borrowers','local','Borrowers') RETURNING id`;
+        await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${visitors[0]!.id}::uuid,${group!.id}::uuid)`;
         for (const examples of [false, true]) {
           phase = `inventory template Code, examples=${examples}`;
           const template = await grids.createInventoryTemplateScenario(user.id, visitors[0]!.id, examples);
@@ -743,7 +748,7 @@ suiteFor(
               ...template.source.files,
               "code.ts": template.source.files["code.ts"]!.replace(
                 "const borrowerGroupIds: string[] = [];",
-                'const borrowerGroupIds: string[] = ["borrowers"];',
+                `const borrowerGroupIds: string[] = ["borrowers", ${JSON.stringify(group!.id)}];`,
               ).replace("const deskGroupIds: string[] = [];", 'const deskGroupIds: string[] = ["return-desk"];'),
             };
             const saved = await codeAuthoringServices.submit(
@@ -799,9 +804,15 @@ suiteFor(
             };
             expect([403, 404]).toContain((await invoke("GET", "/", ["borrowers"])).status);
             const grant = await template.grant(code.serviceAccountId);
+            expect(await template.canRead(visitors[0]!.id)).toBe(false);
+            const hosted = await hostedTemplatePage(installed.codeId, visitors[0]!.id);
+            expect(hosted.status).toBe(200);
+            const hostedBody = await hosted.text();
+            expect(hostedBody).toContain(examples ? "Beispielprojektor" : "Example projector");
+            expect(hostedBody).not.toContain(examples ? "Beispielbohrmaschine" : "Example drill");
             expect(await invoke("GET", "/", [])).toMatchObject({ kind: "json", status: 403 });
             expect(await invoke("GET", "/returns", ["borrowers"])).toMatchObject({ kind: "json", status: 403 });
-            expect(await invoke("GET", "/%72eturns", ["borrowers"])).toMatchObject({ kind: "json", status: 403 });
+            expect(manifest.entrypoints.some((entry) => entry.route && matchCodeRoute(entry.route, "GET", "/%72eturns"))).toBe(false);
             expect(await invoke("GET", "/", ["return-desk"])).toMatchObject({ kind: "json", status: 403 });
             expect(await invoke("POST", "/borrow", ["return-desk"])).toMatchObject({ kind: "json", status: 403 });
             const mine = await invoke("GET", "/", ["borrowers"]);
@@ -821,8 +832,11 @@ suiteFor(
             const originalLoans = await template.loans();
             const otherLoan = await template.readLoan(template.otherLoan);
             expect(
-              await invoke("POST", "/%72eturns/" + template.otherLoan, ["borrowers"], "returned=2026-12-15&revision=" + otherLoan.revision),
+              await invoke("POST", "/returns/" + template.otherLoan, ["borrowers"], "returned=2026-12-15&revision=" + otherLoan.revision),
             ).toMatchObject({ kind: "json", status: 403 });
+            expect(
+              manifest.entrypoints.some((entry) => entry.route && matchCodeRoute(entry.route, "POST", "/%72eturns/" + template.otherLoan)),
+            ).toBe(false);
             expect(await template.loans()).toEqual(originalLoans);
             const key = "11111111-2222-4333-8444-555555555555";
             const borrow = new URLSearchParams({
@@ -1221,7 +1235,9 @@ suiteFor(
       console.error(`Native runner acceptance failed during ${phase}`, error);
       try {
         if (database)
-          console.error(JSON.stringify(await sql`SELECT entrypoint,state,generation,output FROM code.runs ORDER BY created_at`));
+          console.error(
+            JSON.stringify(await sql`SELECT entrypoint,state,generation,outcome,console_output,output FROM code.runs ORDER BY created_at`),
+          );
         if (database)
           console.error(JSON.stringify(await sql`SELECT kind,state,result->'result'->'diagnostics' AS diagnostics FROM code.jobs`));
         if (database)
