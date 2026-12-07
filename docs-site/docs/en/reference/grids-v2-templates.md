@@ -149,7 +149,17 @@ The saved views are a deal board grouped by phase, an activity calendar and a
 deal table. The board sums weighted values per phase. The base has an orange
 users sign. Optional examples contain two companies, two contacts, three
 deals and two activities, using fixed December 2026 dates and invented addresses
-at `example.invalid`. No pipeline report, Code page or automation is installed.
+at `example.invalid`. An inactive **Pipeline report** Code page is installed; no automation is created.
+
+Configure the report’s group, grant the Code account Read access to the base,
+approve and activate explicitly. The group starts empty. Visitors also need Read
+access to the base: the report shows the shared pipeline. It reads at most 50
+deals per request, sorted by closing date, with a phase filter and paging. The
+matching count covers all matching deals; values, weighted values and phase
+summaries cover only the current page, including won and lost deals. Weighted
+values use recorded probabilities and are not a forecast. The page changes no
+records and sends nothing. Edit deals and activities in Grids. Installation and
+archive import activate no Code and grant no access.
 
 ## Inventory template
 
