@@ -187,6 +187,7 @@ const aboveList = (page: Page) =>
     };
     return {
       tabs: [...document.querySelectorAll('[data-slot="head"] .k2-tab')].map(place),
+      open: [...document.querySelectorAll('[data-slot="head"] .k2-tab[aria-current="page"]')].map(place),
       end: [...document.querySelectorAll('[data-slot="head"] .k2-bar-end > .k2-btn')].map((button) => [
         button.textContent?.trim() || button.getAttribute("aria-label"),
         ...place(button),
@@ -410,7 +411,7 @@ const apart = (frame: Frame) => {
  * the toolbar its row, and the start, the toolbar and the end stand apart within the bar; once the selection ended,
  * all is as it was, `--k2-quiet-least` too.
  */
-const splitSelects = (width: number, which: "split" | "splitBare", room: "fits" | "gives way" | "own row") =>
+const splitSelects = (width: number, which: "split" | "splitBare" | "splitQuick", room: "fits" | "gives way" | "own row") =>
   withPage(width, which, async (page) => {
     expect(await paneWidth(page)).toBeLessThan(768);
     const start = await aboveList(page);
@@ -431,6 +432,8 @@ const splitSelects = (width: number, which: "split" | "splitBare", room: "fits" 
     const now = await aboveList(page);
     if (room === "gives way") expect({ list: now.list, end: now.end }).toEqual({ list: start.list, end: start.end });
     else expect(now).toEqual(start);
+    // the open tab stays where it stood (RV5921b: with a quick filter at 1024 px it moved from 156 to 21)
+    if (which === "splitQuick") expect(now.open).toEqual(start.open);
     for (const frame of await frames(page, { selecting: false })) {
       expect({ cleared: same(frame) }).toEqual({ cleared: [quiet!.height, start.list, quiet!.row] });
       expect({ cleared: apart(frame), frame }).toEqual({ cleared: { ordered: true, toolbar: true }, frame });
@@ -444,6 +447,11 @@ describe.each([
   [1440, "split", "fits"],
   [1024, "split", "gives way"],
   [1024, "splitBare", "gives way"],
+  // with a quick filter (RV5921b): at 1024 px (a pane of 510.5) it is an entry of the head's "…", and the toolbar keeps
+  // the count's room, which the selection takes: the open tab stays where it stood (the start gives way as without it)
+  [1440, "splitQuick", "fits"],
+  [1024, "splitQuick", "gives way"],
+  [962, "splitQuick", "own row"],
   // the boundary, panes of 480, 479.5 and 479 px: a pane of a fraction under 480 px is narrow too (RV5897j)
   [963, "split", "gives way"],
   [963, "splitBare", "gives way"],

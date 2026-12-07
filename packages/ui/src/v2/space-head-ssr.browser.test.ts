@@ -384,3 +384,89 @@ for (const [pane, box] of [
       extra,
     );
   });
+
+// The rules for a quiet toolbar with a quick filter are keyed to it (RV5921b): beside an item in a pane of 520 px (a
+// window of 1100 px, the cases' box 1043 px) the other heads stand as before them. A notes list (two views, no end, a
+// quiet toolbar without a quick filter, as Notebooks shows it) keeps its count and its order, its toolbar is contained
+// on the server's page and its tabs keep their width; a head of one view with people and no toolbar keeps its people;
+// and in the space's head a person in a button is a control, never hidden as people.
+const pane520 = (which: string) => `.case[data-case="${which}"] { width: 1043px; } .case:not([data-case="${which}"]) { display: none; }`;
+/** The server's page of a case: what its head shows, its tabs' widths and whether its quiet toolbar is contained. */
+const sentOf = async (which: string) => {
+  let sent: { head: Awaited<ReturnType<typeof look>>; widths: number[]; contain: string; assignee: string | null } | undefined;
+  await withPage(
+    1100,
+    false,
+    async (page) => {
+      const head = await look(page, which);
+      const parts = await page.evaluate((which) => {
+        const pane = document.querySelector(`[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"]`)!;
+        const toolbar = pane.querySelector('[data-slot="head"] .k2-fbar');
+        const assignee = pane.querySelector('[data-slot="head"] .k2-bar-end button .k2-av');
+        return {
+          widths: [...pane.querySelectorAll('[data-slot="head"] .k2-tabs > .k2-tab')].map((tab) =>
+            Math.round(tab.getBoundingClientRect().width),
+          ),
+          contain: toolbar ? getComputedStyle(toolbar).contain : "",
+          assignee: assignee ? getComputedStyle(assignee).display : null,
+        };
+      }, which);
+      sent = { head, ...parts };
+    },
+    pane520(which),
+  );
+  return sent!;
+};
+const tabWidths = (page: Page, which: string) =>
+  page.evaluate(
+    (which) =>
+      [
+        ...document.querySelectorAll(
+          `[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"] > [data-slot="head"] .k2-tabs > .k2-tab`,
+        ),
+      ].map((tab) => Math.round(tab.getBoundingClientRect().width)),
+    which,
+  );
+
+test("a pane of 520 px, a notes list without a quick filter: its count and its order stay, and the server's page lays it out as before", async () => {
+  const sent = await sentOf("notes");
+  await withPage(
+    1100,
+    true,
+    async (page) => {
+      const live = await look(page, "notes");
+      expect(live.pane).toBe(520);
+      // the band of 480 to 560 px took the count, the order and the grouping out of every quiet toolbar (RV5921b)
+      expect(live.shown).toEqual(expect.arrayContaining(["Filter", "41 offen", "Fällig ↑"]));
+      expect(live.over).toEqual([]);
+      // the server's floor is for the quick filter only: this toolbar stays contained, and its tabs, which fit, are as
+      // wide as live (the tabs before the open one narrow only where they have no room)
+      expect(sent.contain).not.toBe("none");
+      expect(sent.widths).toEqual(await tabWidths(page, "notes"));
+      expect([sent.head.tabs, sent.head.open]).toEqual([live.tabs, true]);
+    },
+    pane520("notes"),
+  );
+});
+
+test("a pane of 520 px, a head of one view with people and no toolbar: its people stay, on the server's page and live", async () => {
+  const sent = await sentOf("people");
+  await withPage(
+    1100,
+    true,
+    async (page) => {
+      const live = await look(page, "people");
+      expect(live.pane).toBe(520);
+      expect({ sent: sent.head.shown, live: live.shown }).toEqual({ sent: ["Übersicht", "Mitglieder"], live: ["Übersicht", "Mitglieder"] });
+    },
+    pane520("people"),
+  );
+});
+
+test("a pane of 520 px, the space's head with a person in a button: the button keeps its face on the server's page", async () => {
+  const sent = await sentOf("assignee");
+  // the people of the head leave it (a head of tabs with a quick filter under 560 px), the person in the button stays
+  expect(sent.assignee).not.toBe("none");
+  expect(sent.head.shown).not.toContain("Mitglieder");
+  expect(sent.head.open).toBe(true);
+});
