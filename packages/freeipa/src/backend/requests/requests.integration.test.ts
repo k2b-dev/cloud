@@ -545,7 +545,7 @@ suiteFor("database")("account requests", () => {
     expect(await row("eve@example.test")).toMatchObject({ status: "open", failure: "unavailable" });
   });
 
-  test("a different user with the saved name gets no group and is not touched", async () => {
+  test("a different user with the saved name gets no group and is never opened", async () => {
     const run = fakes();
     const id = await confirmed(run);
     run.state.down.add("upsert");
@@ -644,11 +644,14 @@ suiteFor("database")("account requests", () => {
   test("while an approval works on a request, nothing else acts on it; one left by a stopped process starts again at once", async () => {
     const run = fakes();
     const id = await signedIn(run);
-    // In this process: a second approval and a decline while the first one waits for FreeIPA.
+    // In this process: a second approval and a decline while the first one waits for FreeIPA, also with the request's
+    // ID spelled in capitals.
     const meanwhile: unknown[] = [];
+    const spelled = id.toUpperCase();
     run.state.during = {
       method: "user_add",
-      run: async () => void meanwhile.push(await approve(run.deps, id, {}, admin, "en"), await deny(run.deps, id, undefined, admin, "en")),
+      run: async () =>
+        void meanwhile.push(await approve(run.deps, spelled, {}, admin, "en"), await deny(run.deps, spelled, undefined, admin, "en")),
     };
     expect(await approve(run.deps, id, {}, admin, "en")).toEqual({ ok: true, data: { handle: "ada" } });
     expect(meanwhile).toEqual([
@@ -664,8 +667,8 @@ suiteFor("database")("account requests", () => {
     const elsewhere = await sql.reserve();
     try {
       await elsewhere`SELECT pg_advisory_lock(hashtextextended(${`freeipa.account_request:${other}`}, 0))`;
-      expect(await approve(next.deps, other, {}, admin, "en")).toEqual({ ok: false, error: { code: "not_pending" } });
-      expect(await deny(next.deps, other, undefined, admin, "en")).toEqual({ ok: false, error: { code: "not_pending" } });
+      expect(await approve(next.deps, other.toUpperCase(), {}, admin, "en")).toEqual({ ok: false, error: { code: "not_pending" } });
+      expect(await deny(next.deps, other.toUpperCase(), undefined, admin, "en")).toEqual({ ok: false, error: { code: "not_pending" } });
       expect(next.calls).toEqual([]);
       // That process stops in the middle of its approval: the database ends its session and the lock.
       await sql`UPDATE freeipa.account_requests SET status = 'approving', claimed_at = now(), attempt = gen_random_uuid()
@@ -675,6 +678,46 @@ suiteFor("database")("account requests", () => {
       elsewhere.release();
     }
     expect(await approve(next.deps, other, {}, admin, "en")).toEqual({ ok: true, data: { handle: "ada" } });
+  });
+
+  test("an approval or a decline that loses its lock while FreeIPA answers never undoes what the next holder decided", async () => {
+    // The database ends the session that holds the lock, as when the connection breaks.
+    const lose = () => sql`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
+
+    // An approval opens the entry after another process declined the request and locked it: it locks it again.
+    const run = fakes();
+    const id = await confirmed(run);
+    run.state.during = {
+      method: "user_enable",
+      run: async () => {
+        await lose();
+        await sql`UPDATE freeipa.account_requests SET status = 'denied', attempt = NULL WHERE id = ${id}::uuid`;
+      },
+    };
+    expect(await approve(run.deps, id, { handle: "eve" }, admin, "en")).toEqual({ ok: false, error: { code: "unavailable" } });
+    expect(await row("eve@example.test")).toMatchObject({ status: "denied" });
+    expect(isLocked(run.users.get("eve"))).toBe(true);
+
+    // A decline locks the entry after another process completed its approval: it opens it again and declines nothing.
+    const next = fakes();
+    const other = await confirmed(next, "max@example.test");
+    next.state.down.add("upsert");
+    await approve(next.deps, other, { handle: "max" }, admin, "en");
+    next.state.down.delete("upsert");
+    next.state.during = {
+      method: "user_disable",
+      run: async () => {
+        await lose();
+        Object.assign(next.users.get("max") ?? {}, { nsaccountlock: [false] });
+        await sql`UPDATE freeipa.account_requests SET status = 'completed', attempt = NULL WHERE id = ${other}::uuid`;
+      },
+    };
+    next.clear();
+    expect(await deny(next.deps, other, "No.", admin, "en")).toEqual({ ok: false, error: { code: "unavailable" } });
+    expect(await row("max@example.test")).toMatchObject({ status: "completed" });
+    expect(isLocked(next.users.get("max"))).toBe(false);
+    expect(next.mails).toEqual([]);
   });
 
   test("approvals wait while requests are closed", async () => {

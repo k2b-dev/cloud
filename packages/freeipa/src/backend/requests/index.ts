@@ -305,7 +305,10 @@ const stop = async (
   extra: Omit<RequestError, "code"> = {},
   forget = false,
 ): Promise<Outcome<never>> => {
-  if (!(await claim.held())) return refuse("unavailable");
+  if (!(await claim.held())) {
+    await relockDeclined(deps, claim);
+    return refuse("unavailable");
+  }
   const locked = !claim.target || (await deps.directory.lock(claim.target));
   if (!locked) log.error("The FreeIPA entry of an unfinished approval may be open", { request: claim.row.id });
   await sql`UPDATE freeipa.account_requests SET status = CASE WHEN external_id IS NULL THEN 'pending' ELSE 'open' END,
@@ -314,6 +317,17 @@ const stop = async (
       failure = ${locked ? code : "entry_unlocked"}, claimed_at = NULL, attempt = NULL
     WHERE id = ${claim.row.id}::uuid AND attempt = ${claim.attempt}::uuid`;
   return refuse(code, extra);
+};
+
+/**
+ * An approval that lost its lock leaves the request to the next holder, but a FreeIPA write it sent before may land
+ * after that holder declined the request and locked the entry. The entry of a declined request is locked again.
+ */
+const relockDeclined = async (deps: RequestDeps, claim: Claim) => {
+  if (!claim.target) return;
+  const [now] = await sql<{ status: string }[]>`SELECT status FROM freeipa.account_requests WHERE id = ${claim.row.id}::uuid`;
+  if (now?.status === "denied" && !(await deps.directory.lock(claim.target)))
+    log.error("The FreeIPA entry of a declined request may be open", { request: claim.row.id });
 };
 
 /**
@@ -489,9 +503,14 @@ const approveClaimed = async (
   const stored = await deps.source.upsert({ observedAt: second.data.next.observedAt, account: opened.account });
   if (!stored.ok || stored.data.conflicts.length) return stop(deps, claim, "unavailable");
 
-  await sql`UPDATE freeipa.account_requests SET status = 'completed', ticket = NULL, failure = NULL,
+  const [completed] = await sql`UPDATE freeipa.account_requests SET status = 'completed', ticket = NULL, failure = NULL,
       claimed_at = NULL, attempt = NULL, processed_by = ${actor}::uuid, processed_at = now()
-    WHERE id = ${row.id}::uuid AND attempt = ${claim.attempt}::uuid`;
+    WHERE id = ${row.id}::uuid AND attempt = ${claim.attempt}::uuid
+    RETURNING id`;
+  if (!completed) {
+    await relockDeclined(deps, claim);
+    return refuse("unavailable");
+  }
   return ok({ handle });
 };
 
@@ -507,16 +526,26 @@ export const deny = async (
   actor: string,
   locale: string,
 ): Promise<Outcome<{ denied: true }>> => {
-  const declined = await withRequestLock(id, refuse("not_pending"), async () => {
+  const declined = await withRequestLock(id, refuse("not_pending"), async (held) => {
     const [found] = await sql<Row[]>`SELECT * FROM freeipa.account_requests WHERE id = ${id}::uuid`;
     if (!found) return refuse("not_found");
     // A request left `approving` by a process that stopped is declined like an open one.
     if (!["pending", "open", "approving"].includes(found.status)) return refuse("not_pending");
     const target = targetOf(found);
     if (target && !(await deps.directory.lock(target))) return refuse("directory_unavailable");
-    await sql`UPDATE freeipa.account_requests SET status = 'denied', denied_reason = ${reason ?? null}, ticket = NULL,
-        claimed_at = NULL, attempt = NULL, processed_by = ${actor}::uuid, processed_at = now()
-      WHERE id = ${id}::uuid`;
+    // Declined only as it was read, and only while the lock holds: a decline that lost its lock while FreeIPA
+    // answered never overwrites what the next holder did, and gives back an entry an approval opened meanwhile.
+    const [denied] = (await held())
+      ? await sql`UPDATE freeipa.account_requests SET status = 'denied', denied_reason = ${reason ?? null}, ticket = NULL,
+            claimed_at = NULL, attempt = NULL, processed_by = ${actor}::uuid, processed_at = now()
+          WHERE id = ${found.id}::uuid AND status = ${found.status} AND attempt IS NOT DISTINCT FROM ${found.attempt}::uuid
+          RETURNING id`
+      : [];
+    if (!denied) {
+      const [now] = await sql<{ status: string }[]>`SELECT status FROM freeipa.account_requests WHERE id = ${found.id}::uuid`;
+      if (target && now?.status === "completed") await deps.directory.unlock(target, AbortSignal.timeout(APPROVAL_SECONDS * 1000));
+      return refuse("unavailable");
+    }
     return ok({ email: found.email, ticket: found.ticket });
   });
   if (!declined.ok) return declined;

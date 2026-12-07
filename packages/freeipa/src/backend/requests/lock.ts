@@ -18,7 +18,9 @@ export type Held = () => Promise<boolean>;
  * as long as the database session: when the process stops, the database ends the session and the lock with it, so
  * a later approval can start. It never ends on a timer while the holder still works.
  */
-export const withRequestLock = async <T>(request: string, busy: T, work: (held: Held) => Promise<T>): Promise<T> => {
+export const withRequestLock = async <T>(id: string, busy: T, work: (held: Held) => Promise<T>): Promise<T> => {
+  // One request, one lock: every spelling of its UUID names the same row.
+  const request = id.toLowerCase();
   if (working.has(request)) return busy;
   working.add(request);
   session ??= { db: createSql({ max: 1 }), users: 0 };
