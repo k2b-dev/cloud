@@ -195,7 +195,12 @@ it in two ways:
   `return` is a path of your own application. Core requires a browser
   sign-in from the last ten minutes, issues a ticket that is valid for 15
   minutes, and returns to `return` with the query parameter `ticket`.
-  Cancel returns there without it.
+  Cancel returns there without it. `return` is a plain path as the
+  browser requests it: no empty, dot, or encoded dot segment, no
+  backslash, and no fragment. Receive the ticket on a server route that
+  renders nothing and never logs the ticket. It answers with
+  `Cache-Control: no-store` and `Referrer-Policy: no-referrer` and
+  redirects at once to an address without the ticket.
 - A person asks for it in your application. Call
   `accountSource.ticketForRequest(signIn, { request })` with the person's
   browser sign-in (`{ userId, sid }`) and your ID of the request. Core

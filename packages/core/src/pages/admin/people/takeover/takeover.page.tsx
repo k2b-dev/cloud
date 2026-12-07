@@ -11,22 +11,37 @@ import { takeoverMessages } from "./messages";
 import { Takeover, type TakeoverRefusal } from "./Takeover";
 
 /**
+ * A return path the browser requests exactly as written, so the path Core checks is the path the gateway routes: no
+ * empty, dot or encoded dot segment, no backslash, no fragment, nothing the URL parser would rewrite.
+ */
+const exactPath = (back: string | undefined, origin: string) => {
+  if (!back?.startsWith("/") || back.includes("\\") || back.includes("#")) return null;
+  let target: URL;
+  try {
+    target = new URL(back, origin);
+  } catch {
+    return null;
+  }
+  const segments = target.pathname.split("/").slice(1);
+  if (target.origin !== origin || `${target.pathname}${target.search}` !== back) return null;
+  return segments.every((segment) => segment !== "" && !/^(\.|%2e){1,2}$/i.test(segment)) ? target : null;
+};
+
+/**
  * The account, the source and the page of the source application to return to, from the address
  * `/admin/people/:id/takeover?source=<app>&return=<path>`. The return path must belong to the source's own application,
- * so the ticket only ever reaches the application that asked for it.
+ * as the gateway routes it, so the ticket only ever reaches the application that asked for it.
  */
 const takeoverOf = async <E extends AuthContext>(c: Context<E>) => {
   const account = c.req.param("id");
   const source = c.req.query("source");
-  const back = c.req.query("return");
-  if (!account || !z.uuid().safeParse(account).success || !source || !back?.startsWith("/") || back.startsWith("//")) return null;
+  if (!account || !z.uuid().safeParse(account).success || !source) return null;
   const self = new URL(c.req.url);
-  const target = new URL(back, self.origin);
-  if (target.origin !== self.origin || resolveRuntimeRoute(getRuntimeContext(c).apps, target.pathname)?.app.id !== source) return null;
+  const target = exactPath(c.req.query("return"), self.origin);
+  if (!target || resolveRuntimeRoute(getRuntimeContext(c).apps, target.pathname)?.app.id !== source) return null;
   const app = await getCapabilityCatalogApp(source, getLocale(c), auth.getAuthority(c));
   const title = app.ok ? app.data?.manifest.accountSource?.title : undefined;
   if (!title) return null;
-  target.hash = "";
   // this page without what an earlier visit added: the form posts here, the login returns here
   self.searchParams.delete("refused");
   self.searchParams.delete("reauthenticate");

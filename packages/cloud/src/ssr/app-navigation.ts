@@ -1,4 +1,4 @@
-import { isOwnAppPath } from "../_internal/app-path";
+import { canonicalRoute, isOwnAppPath } from "../_internal/app-path";
 import { hasAnyAppRole } from "../_internal/app-roles";
 import type { RuntimeAppMeta } from "../contracts/app";
 import { panelProviderNeedsConsent } from "../contracts/panel-context-plain";
@@ -15,13 +15,19 @@ export type RuntimeRouteMatch = {
   prefix: string;
 };
 
-/** Resolves the app owning the most specific registered prefix for a path. */
+/**
+ * Resolves the app owning the most specific registered prefix for a path, as the gateway routes it (`matchRoute` in
+ * `packages/gateway/src/trie.ts`): by whole segments, empty segments not counted, so `/a//b` is `/a/b`; and a path
+ * below `/app/<id>` belongs only to the app `<id>`.
+ */
 export const resolveRuntimeRoute = (apps: readonly RuntimeAppMeta[], pathname: string): RuntimeRouteMatch | undefined => {
-  const path = pathname.split(/[?#]/, 1)[0] || "/";
-  return apps
-    .flatMap((app) => app.routes.map((prefix) => ({ app, prefix })))
+  const path = canonicalRoute(pathname.split(/[?#]/, 1)[0] || "/");
+  const match = apps
+    .flatMap((app) => app.routes.map((route) => ({ app, prefix: canonicalRoute(route) })))
     .filter(({ prefix }) => prefix === "/" || path === prefix || path.startsWith(`${prefix}/`))
     .sort((a, b) => b.prefix.length - a.prefix.length)[0];
+  const [first, second] = path.split("/").filter(Boolean);
+  return first === "app" && second && match?.app.id !== second ? undefined : match;
 };
 
 /** True when a path is owned by an app other than the current caller. */

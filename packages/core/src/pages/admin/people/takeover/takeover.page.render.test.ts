@@ -51,6 +51,8 @@ const signIn = { userId: admin.id, sid: "44444444-4444-4444-8444-444444444444", 
 const apps = [
   { id: "core", routes: ["/"] },
   { id: "freeipa", routes: ["/admin/freeipa", "/api/freeipa"] },
+  // another application below FreeIPA's prefix: the gateway sends its paths there
+  { id: "callbacks", routes: ["/admin/freeipa/callback"] },
   { id: "notes", routes: ["/app/notes"] },
 ];
 
@@ -140,6 +142,15 @@ test.each([
   ["another origin", "source=freeipa&return=%2F%2Fevil.example%2Fadmin%2Ffreeipa"],
   ["an application that is no account source", "source=notes&return=%2Fapp%2Fnotes"],
   ["no return path", "source=freeipa"],
+  ["a path of an application below the source's prefix", "source=freeipa&return=%2Fadmin%2Ffreeipa%2Fcallback"],
+  ["an empty segment before such a path", "source=freeipa&return=%2Fadmin%2Ffreeipa%2F%2Fcallback"],
+  ["an empty segment at the start", "source=freeipa&return=%2F%2Fadmin%2Ffreeipa%2Faccounts"],
+  ["a trailing empty segment", "source=freeipa&return=%2Fadmin%2Ffreeipa%2F"],
+  ["a dot segment", "source=freeipa&return=%2Fadmin%2Ffreeipa%2F.%2Faccounts"],
+  ["an encoded dot segment", "source=freeipa&return=%2Fadmin%2Ffreeipa%2F%252e%252e%2Fcallback"],
+  ["a backslash", "source=freeipa&return=%2Fadmin%2Ffreeipa%5Ccallback"],
+  ["a path the URL parser cannot read", "source=freeipa&return=%2F%5C%5B"],
+  ["a fragment", "source=freeipa&return=%2Fadmin%2Ffreeipa%2Faccounts%23x"],
 ])("the page does not exist for %s", async (_case, query) => {
   expect((await open(address(eva.id, query))).status).toBe(404);
   expect((await confirm(address(eva.id, query))).status).toBe(404);
