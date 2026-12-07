@@ -132,6 +132,21 @@ export const SourceAccountRefSchema = z.object({ externalId }).strict();
 export const SourceCoreAccountRefSchema = z.object({ account: z.uuid() }).strict();
 
 /**
+ * What Core knows of one Core account for the calling source. `externalId`: the source's entry the account holds; null
+ * for an account of Core or of another source, which then has no `profile` and is not `usable`. `usable`: the account
+ * may act now, as for a sign-in: active, not expired, and its account category enabled. `owned`: the source owns its
+ * accounts now. `generation`: the last snapshot Core applied; facts the source keeps of its own by entry are current
+ * only while they come from this generation.
+ */
+export type SourceAccountBinding = {
+  externalId: string | null;
+  profile: "user" | "guest" | null;
+  usable: boolean;
+  owned: boolean;
+  generation: number;
+};
+
+/**
  * Moves an account between Core and the calling source. Taking over a Core account needs Core's one-time ticket,
  * issued to an administrator after a fresh sign-in or to the person for their own request; returning an account of
  * the source to Core needs none. Either way Core ends every session of the account in the same transaction.

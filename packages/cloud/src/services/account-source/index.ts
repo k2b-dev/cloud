@@ -2,10 +2,12 @@ import { fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
 import type { z } from "zod";
 import { getProcessApplicationId, getProcessPlatformPermissions } from "../../_internal/process-identity";
+import { accountCategory } from "../../contracts/account-categories";
 import {
   ACCOUNT_SOURCE_LIMITS,
   type AccountSourceError,
   ReserveHandleInputSchema,
+  type SourceAccountBinding,
   SourceAccountRefSchema,
   type SourceChangeInput,
   SourceChangeInputSchema,
@@ -24,6 +26,7 @@ import {
   SourceUpsertInputSchema,
 } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
+import { decodeAccountCategoryEnabled } from "../account-category-policy";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { listUsableAdmins, lockAdminsShared, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
 import { normalizeAccountEmail } from "../accounts/email-write";
@@ -571,15 +574,34 @@ export const accountSource = {
    * reads them for the signed-in person with it, on every request: one read, unlike `status()`, which reserves a
    * generation.
    */
-  externalIdOf: (input: unknown): Promise<Result<{ externalId: string | null; owned: boolean }, AccountSourceError>> =>
+  externalIdOf: (input: unknown): Promise<Result<SourceAccountBinding, AccountSourceError>> =>
     run(async () => {
       const source = sourceId();
       const { account } = parse(SourceCoreAccountRefSchema, input);
-      const [row] = await sql<{ external_id: string | null; owned: boolean }[]>`
-        SELECT u.external_id, s.app_owned AS owned FROM auth.sources s
+      const [row] = await sql<
+        {
+          external_id: string | null;
+          provider: "local" | "ipa" | null;
+          profile: "user" | "guest" | null;
+          active: boolean | null;
+          owned: boolean;
+          generation: string;
+          categories: Record<string, string> | null;
+        }[]
+      >`
+        SELECT u.external_id, u.provider, u.profile, s.app_owned AS owned, s.sync_generation::text AS generation,
+          (u.status = 'active' AND (u.account_expires IS NULL OR u.account_expires > now())) AS active,
+          (SELECT json_object_agg(key, value) FROM settings.entries
+            WHERE key IN ('user.category.guest.enabled', 'user.category.login.enabled', 'user.category.freeipa.enabled')) AS categories
+        FROM auth.sources s
         LEFT JOIN auth.users u ON u.id = ${account}::uuid AND u.source = s.id
         WHERE s.id = ${source}`;
-      return { externalId: row?.external_id ?? null, owned: row?.owned === true };
+      const generation = Number(row?.generation ?? 0);
+      const owned = row?.owned === true;
+      if (!row?.external_id || !row.provider || !row.profile) return { externalId: null, profile: null, usable: false, owned, generation };
+      const category = accountCategory({ provider: row.provider, profile: row.profile });
+      const enabled = await decodeAccountCategoryEnabled(row.categories?.[`user.category.${category}.enabled`] ?? null);
+      return { externalId: row.external_id, profile: row.profile, usable: row.active === true && enabled, owned, generation };
     }),
 
   /** Applies one snapshot; see SourceSyncInputSchema for the rules of `generation` and `final`. */

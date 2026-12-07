@@ -292,10 +292,20 @@ creates an account, unlike an `upsert` of the same entry.
 
 `accountSource.externalIdOf({ account })` answers the other way round: the
 external ID of your entry that a Core account holds, or `null` when the
-account belongs to Core or to another source, and `owned`, whether your
-source owns its accounts now. Use it when a request names the signed-in
-person and your application keeps facts of its own by external ID. It only
-reads, so it fits every request; `status()` reserves a generation and
+account belongs to Core or to another source. Use it when a request names the
+signed-in person and your application keeps facts of its own by external ID.
+It also answers:
+
+- `profile`: `user` or `guest`, `null` without an entry of your source;
+- `usable`: whether the account may act now, as for a sign-in: active, not
+  expired, and its account category enabled;
+- `owned`: whether your source owns its accounts now;
+- `generation`: the last snapshot Core applied. Core applies a snapshot
+  before your application stores its own facts from the same directory read.
+  Use your facts only while they come from this generation, so a failed or
+  pending store never grants what an older snapshot granted.
+
+It only reads, so it fits every request; `status()` reserves a generation and
 belongs before a directory read.
 
 **Return an account to Core** without a ticket, for example when it expired

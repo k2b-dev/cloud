@@ -89,6 +89,26 @@ test("the groups Core receives keep their Linux group IDs; an excluded group, ro
   ]);
 });
 
+test("an excluded group between two others bridges no membership, as in Core's own FreeIPA sync", () => {
+  const snapshot = buildSourceSnapshot(
+    lists({
+      groups: [
+        group("staff", { groups: ["admins"] }),
+        group("admins", { groups: ["devs"] }),
+        group("devs", { users: ["ada"] }),
+        group("ops", { users: ["bob"] }),
+        group("everyone", { groups: ["ops"] }),
+      ],
+    }),
+    { ...scope, baseGroups: ["devs", "everyone"], realmGroups: ["devs"] },
+    now,
+  );
+  // Ada stays in devs; staff, reached only through the excluded admins group, gives her nothing.
+  expect(snapshot.memberships.filter((pair) => pair.account === "u-ada")).toEqual([{ group: "g-devs", account: "u-ada" }]);
+  // Scope and the admin claim still see every group.
+  expect(snapshot.accounts.find((account) => account.externalId === "u-ada")).toMatchObject({ admin: true });
+});
+
 test("a snapshot carries in-scope accounts with effective flat memberships, and every name the directory knows", () => {
   const snapshot = buildSourceSnapshot(lists(), { ...scope, baseGroups: ["staff", "everyone"] }, now);
   expect(snapshot.accounts).toEqual([

@@ -261,18 +261,38 @@ suiteFor("database", "valkey")("account source writes", () => {
   test("the entry of a Core account is found only for an account of the source", async () => {
     expect(await accountSource.upsert({ observedAt: at(30), account: person("e-ada", "ada") })).toMatchObject({ ok: true });
     const ada = (await account("e-ada"))!.id;
-    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: { externalId: "e-ada", owned: true } });
+    const [state] = await sql<{ generation: string }[]>`SELECT sync_generation::text AS generation FROM auth.sources WHERE id = 'freeipa'`;
+    const generation = Number(state!.generation);
+    const bound = { externalId: "e-ada", profile: "user" as const, usable: true, owned: true, generation };
+    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: bound });
     const [core] = await sql<
       { id: string }[]
     >`INSERT INTO auth.users (uid, source, profile) VALUES ('core.person', 'core', 'user') RETURNING id`;
-    expect(await accountSource.externalIdOf({ account: core!.id })).toEqual({ ok: true, data: { externalId: null, owned: true } });
-    expect(await accountSource.externalIdOf({ account: "33333333-3333-4333-8333-333333333333" })).toEqual({
-      ok: true,
-      data: { externalId: null, owned: true },
-    });
+    const none = { externalId: null, profile: null, usable: false, owned: true, generation };
+    expect(await accountSource.externalIdOf({ account: core!.id })).toEqual({ ok: true, data: none });
+    expect(await accountSource.externalIdOf({ account: "33333333-3333-4333-8333-333333333333" })).toEqual({ ok: true, data: none });
     expect(await accountSource.externalIdOf({ account: "not a uuid" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    // a newer applied snapshot is the generation the source's own facts must match
+    await sql`UPDATE auth.sources SET sync_generation = sync_generation + 1 WHERE id = 'freeipa'`;
+    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: { ...bound, generation: generation + 1 } });
+    await sql`UPDATE auth.sources SET sync_generation = sync_generation - 1 WHERE id = 'freeipa'`;
+    // an account that may not act now is not usable: locked, expired, or its category switched off
+    await asSource((tx) => tx`UPDATE auth.users SET status = 'locked' WHERE id = ${ada}::uuid`);
+    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: { ...bound, usable: false } });
+    await asSource(
+      (tx) => tx`UPDATE auth.users SET status = 'active', account_expires = now() - interval '1 minute' WHERE id = ${ada}::uuid`,
+    );
+    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: { ...bound, usable: false } });
+    await asSource((tx) => tx`UPDATE auth.users SET account_expires = now() + interval '1 day' WHERE id = ${ada}::uuid`);
+    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: bound });
+    await settings.set("user.category.freeipa.enabled", false);
+    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: { ...bound, usable: false } });
+    await settings.set("user.category.freeipa.enabled", true);
+    // a guest keeps its profile, so a source can tell people from guests
+    await asSource((tx) => tx`UPDATE auth.users SET profile = 'guest' WHERE id = ${ada}::uuid`);
+    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: { ...bound, profile: "guest" } });
     await sql`UPDATE auth.sources SET app_owned = false WHERE id = 'freeipa'`;
-    expect(await accountSource.externalIdOf({ account: ada })).toEqual({ ok: true, data: { externalId: "e-ada", owned: false } });
+    expect(await accountSource.externalIdOf({ account: ada })).toMatchObject({ ok: true, data: { externalId: "e-ada", owned: false } });
   });
 
   test("handles: Core and other writers cannot take a name the source knows or reserved; conflicts never select by email", async () => {

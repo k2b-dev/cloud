@@ -2,7 +2,21 @@ import { expect, mock, test } from "bun:test";
 import { type AclEntry, permits, type UnixDeps, unixIdentityOf } from "./unix";
 
 const ADA = "11111111-1111-4111-8111-111111111111";
-type Bound = { externalId: string | null; owned: boolean };
+type Bound = {
+  externalId: string | null;
+  profile: "user" | "guest" | null;
+  usable: boolean;
+  owned: boolean;
+  generation: number;
+};
+// Ada as Core knows her after the snapshot of generation 7, and her identity as the application stored it then
+const ada: Bound = { externalId: "u-ada", profile: "user", usable: true, owned: true, generation: 7 };
+const stored = (uid: string | null, gid: string | null, gids: string[] = [], generation: string | null = "7") => ({
+  uid_number: uid,
+  gid_number: gid,
+  gids,
+  generation,
+});
 
 const deps = (bound: Bound | "unavailable", row: Awaited<ReturnType<UnixDeps["read"]>> = null) => {
   const read = mock(async (_externalId: string) => row);
@@ -14,10 +28,14 @@ const deps = (bound: Bound | "unavailable", row: Awaited<ReturnType<UnixDeps["re
   return { read, externalIdOf, deps: { source: { externalIdOf }, read } satisfies UnixDeps };
 };
 
-test("the drives stay closed before the switch, for an account of another source and while Core cannot answer", async () => {
+test("the drives stay closed before the switch, for an account of another source or that may not act, and while Core cannot answer", async () => {
   for (const [bound, reason] of [
-    [{ externalId: "u-ada", owned: false }, "not_owner"],
-    [{ externalId: null, owned: true }, "not_freeipa"],
+    [{ ...ada, owned: false }, "not_owner"],
+    [{ ...ada, externalId: null, profile: null, usable: false }, "not_freeipa"],
+    // locked, expired or its category switched off
+    [{ ...ada, usable: false }, "not_usable"],
+    // Files serves the drives to people, not to guests
+    [{ ...ada, profile: "guest" }, "not_usable"],
     ["unavailable", "unavailable"],
   ] as const) {
     const run = deps(bound);
@@ -28,27 +46,31 @@ test("the drives stay closed before the switch, for an account of another source
 });
 
 test("a person's identity is the user ID, the primary group and every FreeIPA group's ID", async () => {
-  const run = deps(
-    { externalId: "u-ada", owned: true },
-    { uid_number: "4294967295", gid_number: "1284400012", gids: ["2000", "1284400012"] },
-  );
+  const run = deps(ada, stored("4294967295", "1284400012", ["2000", "1284400012"]));
   expect(await unixIdentityOf(ADA, run.deps)).toEqual({ ok: true, data: { uid: 4_294_967_295, gids: new Set([1_284_400_012, 2000]) } });
   expect(run.externalIdOf).toHaveBeenCalledWith({ account: ADA });
   expect(run.read).toHaveBeenCalledWith("u-ada");
 });
 
 test("no usable identity: none stored yet, none in FreeIPA, or root's", async () => {
-  for (const row of [
-    null,
-    { uid_number: null, gid_number: "1284400012", gids: [] },
-    { uid_number: "1284400012", gid_number: null, gids: [] },
-    { uid_number: "0", gid_number: "1284400012", gids: [] },
-    { uid_number: "1284400012", gid_number: "0", gids: [] },
-  ])
-    expect(await unixIdentityOf(ADA, deps({ externalId: "u-ada", owned: true }, row).deps)).toEqual({ ok: false, error: "no_identity" });
+  for (const row of [null, stored(null, "1284400012"), stored("1284400012", null), stored("0", "1284400012"), stored("1284400012", "0")])
+    expect(await unixIdentityOf(ADA, deps(ada, row).deps)).toEqual({ ok: false, error: "no_identity" });
   // a root group among the others grants nothing
-  const run = deps({ externalId: "u-ada", owned: true }, { uid_number: "1000", gid_number: "1000", gids: ["0", "2000"] });
+  const run = deps(ada, stored("1000", "1000", ["0", "2000"]));
   expect(await unixIdentityOf(ADA, run.deps)).toEqual({ ok: true, data: { uid: 1000, gids: new Set([1000, 2000]) } });
+});
+
+test("an identity of another snapshot than the one Core applied last opens nothing", async () => {
+  // Core applied generation 8, but storing its Linux facts failed or has not happened yet: the groups of 7 may be gone,
+  // and no other generation counts either
+  for (const generation of ["7", "9", null])
+    expect(await unixIdentityOf(ADA, deps({ ...ada, generation: 8 }, stored("1000", "1000", ["2000"], generation)).deps)).toEqual({
+      ok: false,
+      error: "no_identity",
+    });
+  expect(await unixIdentityOf(ADA, deps({ ...ada, generation: 8 }, stored("1000", "1000", ["2000"], "8")).deps)).toMatchObject({
+    ok: true,
+  });
 });
 
 test("POSIX ACLs decide as Files decides: owner, named user under the mask, any matching group, then other", () => {

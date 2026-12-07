@@ -11,12 +11,15 @@ export type UnixIdentity = { uid: number; gids: Set<number> };
 /**
  * Why the drives stay closed for a person. `not_owner`: this application does not own the accounts yet (before the
  * operator's switch), so Files still serves the drives; `not_freeipa`: the account is not one of this source;
- * `no_identity`: no applied sync gave it a usable Linux identity (none, root's, or a preserved entry);
- * `unavailable`: Core could not answer.
+ * `not_usable`: the account may not act now (locked, expired, its category switched off) or is a guest, as Files
+ * serves the drives only to people; `no_identity`: the snapshot Core applied last gave it no usable Linux identity
+ * (none, root's, a preserved entry, or the application has not stored that snapshot's facts); `unavailable`: Core
+ * could not answer.
  */
-export type DrivesClosed = "not_owner" | "not_freeipa" | "no_identity" | "unavailable";
+export type DrivesClosed = "not_owner" | "not_freeipa" | "not_usable" | "no_identity" | "unavailable";
 
-type IdentityRow = { uid_number: string | null; gid_number: string | null; gids: string[] };
+/** One person's stored identity and the generation of the sync that stored it. */
+type IdentityRow = { uid_number: string | null; gid_number: string | null; gids: string[]; generation: string | null };
 
 export type UnixDeps = {
   source: Pick<typeof accountSource, "externalIdOf">;
@@ -29,10 +32,11 @@ const positive = (value: string | null | undefined): number | null => {
   return Number.isSafeInteger(number) && number > 0 ? number : null;
 };
 
-/** The identity of one directory user as the last applied sync stored it; a preserved entry has none. */
+/** The identity of one directory user as the last stored sync left it; a preserved entry has none. */
 export const readUnixIdentity = async (externalId: string): Promise<IdentityRow | null> => {
   const [row] = await sql<IdentityRow[]>`
     SELECT i.uid_number::text, i.gid_number::text,
+      (SELECT generation::text FROM freeipa.linux_identity_state) AS generation,
       ARRAY(
         SELECT g.gid_number::text FROM freeipa.unix_memberships m
         JOIN freeipa.unix_groups g ON g.external_id = m.group_external_id
@@ -47,8 +51,10 @@ const defaults: UnixDeps = { source: accountSource, read: readUnixIdentity };
 
 /**
  * The Unix identity of the signed-in person, by their Core account. It is the gate of every drive path a person
- * uses: the drives open only while this application owns the accounts and its sync stored the person's identity, so
- * before the switch nothing here doubles what Files serves. One read in Core and one here, no write.
+ * uses: the drives open only while this application owns the accounts, the account may act now, and the identity
+ * comes from the snapshot Core applied last. Core applies a snapshot before this application stores its Linux facts,
+ * so between the two, or when storing fails, the drives stay closed instead of granting the groups of an older
+ * snapshot. Before the switch nothing here doubles what Files serves. One read in Core and one here, no write.
  */
 export type IdentityAnswer = { ok: true; data: UnixIdentity } | { ok: false; error: DrivesClosed };
 const closed = (error: DrivesClosed): IdentityAnswer => ({ ok: false, error });
@@ -58,10 +64,12 @@ export const unixIdentityOf = async (account: string, deps: UnixDeps = defaults)
   if (!bound.ok) return closed("unavailable");
   if (!bound.data.owned) return closed("not_owner");
   if (!bound.data.externalId) return closed("not_freeipa");
+  if (!bound.data.usable || bound.data.profile !== "user") return closed("not_usable");
   const row = await deps.read(bound.data.externalId);
   const uid = positive(row?.uid_number);
   const gid = positive(row?.gid_number);
-  if (!row || uid === null || gid === null) return closed("no_identity");
+  if (!row || row.generation === null || Number(row.generation) !== bound.data.generation || uid === null || gid === null)
+    return closed("no_identity");
   const groups = row.gids.map(positive).filter((value): value is number => value !== null);
   return { ok: true, data: { uid, gids: new Set([gid, ...groups]) } };
 };

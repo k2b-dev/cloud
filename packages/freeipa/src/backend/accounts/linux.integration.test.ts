@@ -82,7 +82,12 @@ suiteFor("database")("Linux identities", () => {
         { account: "u-ada", group: "g-plain" },
       ],
     });
-    expect(await readUnixIdentity("u-ada")).toEqual({ uid_number: "1000", gid_number: "1000", gids: ["2000", "4294967295"] });
+    expect(await readUnixIdentity("u-ada")).toEqual({
+      uid_number: "1000",
+      gid_number: "1000",
+      gids: ["2000", "4294967295"],
+      generation: "20",
+    });
     // a preserved entry and an unknown one have no identity
     expect(await readUnixIdentity("u-old")).toBeNull();
     expect(await readUnixIdentity("u-nobody")).toBeNull();
@@ -94,6 +99,6 @@ suiteFor("database")("Linux identities", () => {
       groups: [{ externalId: "g-staff", gidNumber: 2000 }],
       memberships: [{ account: "u-ada", group: "g-staff" }],
     });
-    expect(await readUnixIdentity("u-ada")).toEqual({ uid_number: "1000", gid_number: "1000", gids: [] });
+    expect(await readUnixIdentity("u-ada")).toEqual({ uid_number: "1000", gid_number: "1000", gids: [], generation: "21" });
   });
 });
