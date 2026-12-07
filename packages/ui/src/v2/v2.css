@@ -1217,9 +1217,14 @@
     content: none;
   }
   .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start .k2-tabs-nav) > [data-slot="status"] > .k2-fbar .k2-fbar-add .k2-btn > .k2-btn-label,
-  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start .k2-tabs-nav) > [data-slot="status"] > .k2-fbar > .k2-btn > .k2-btn-label,
-  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start .k2-tabs-nav) > [data-slot="status"] > .k2-fbar > .k2-fbar-tail > .k2-fbar-results {
+  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start .k2-tabs-nav) > [data-slot="status"] > .k2-fbar > .k2-btn > .k2-btn-label {
     display: inline;
+    align-content: normal;
+  }
+  /* the count is a part of the end's line, as tall as a control: its words on the middle, as the chip's and the
+     order's beside it (as `inline` it became a block, its words at its top, 10 px over theirs) */
+  .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start .k2-tabs-nav) > [data-slot="status"] > .k2-fbar > .k2-fbar-tail > .k2-fbar-results {
+    display: inline-flex;
     align-content: normal;
   }
 }

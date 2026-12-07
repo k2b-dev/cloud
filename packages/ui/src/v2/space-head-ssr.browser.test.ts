@@ -215,6 +215,24 @@ for (const { width, which, extra, pane } of cases)
         } else if (width === 390) {
           // the phone: the quiet bar takes its own line under the tabs, "Filter · 41 offen · Fällig ↑ · …" (mockup)
           expect([count, live.shown.includes("Fällig ↑"), live.block, live.height > 80]).toEqual([true, true, "line", true]);
+          // one line: the words of the chip, the count and the order share their middle (the count stood 10 px over it)
+          const middles = await page.evaluate((which) => {
+            const tail = document.querySelector(`[data-case="${which}"] [data-k2-part="Pane"][aria-label="Aufgaben"] .k2-fbar-tail`)!;
+            const middle = (element: Element) => {
+              const words = document.createRange();
+              words.selectNodeContents(element);
+              const box = words.getBoundingClientRect();
+              return Math.round((box.top + box.height / 2) * 2) / 2;
+            };
+            const order = [...tail.querySelectorAll(".k2-btn")].find((button) => button.textContent?.includes("Fällig"))!;
+            return {
+              chip: middle(tail.querySelector(".k2-chip-text")!),
+              count: middle(tail.querySelector(".k2-fbar-results")!),
+              order: middle(order.querySelector(".k2-btn-label") ?? order),
+            };
+          }, which);
+          const spread = Math.max(...Object.values(middles)) - Math.min(...Object.values(middles));
+          expect({ middles, apart: spread <= 1 }).toMatchObject({ apart: true });
         } else {
           expect(view).toBe(true);
           // the count gives way only once every other tab has (1024 beside an item: "Tabelle, Mehr+3, Filter")
