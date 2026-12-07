@@ -1,4 +1,4 @@
-# Code HTTP outcomes follow the returned status
+### Code HTTP outcomes follow the returned status
 
 - **What happened:** A handler's recovery page hid an unexpected failure from the seven-day error count.
 - **Root cause:** HTML always used status 200, and run accounting treated every valid returned response as successful.
