@@ -266,4 +266,76 @@ describe("the own FreeIPA account in the Cloud shell", () => {
       }
     }
   }, 300_000);
+
+  test("after a refusal the page recovers: a corrected password, an extend tried again, other sign-ins ended after a reload", async () => {
+    const html = await firstHtml({ path: "/app/freeipa/me", account: { ok: true, data: GRACE_SOON } });
+    const props: AccountScreenProps = { initial: { account: GRACE_SOON }, today: "2026-12-07", extendTo: "2027-12-07T23:59:59.000Z" };
+    const { context, tab, errors } = await openShellPage(browser, assets, {
+      path: "/app/freeipa/me",
+      html,
+      width: 1440,
+      extra: {
+        html: `<script type="application/json" id="harness-props">${json(props)}</script><script src="/__shell-harness.js"></script>`,
+        files: { "/__shell-harness.js": { type: "text/javascript; charset=utf-8", body: harness } },
+      },
+    });
+    // each API answers its queue in turn, then its last answer again
+    const answers: Record<string, { status: number; body: unknown }[]> = {
+      "/api/freeipa/me/password": [
+        { status: 400, body: { code: "wrong_password" } },
+        { status: 503, body: { code: "sign_out_others_failed" } },
+      ],
+      "/api/freeipa/me/extend": [
+        { status: 503, body: { code: "unavailable" } },
+        { status: 200, body: { ...GRACE_SOON, expiresAt: "2027-12-07T23:59:59.000Z" } },
+      ],
+      "/api/core/me/sign-ins/sign-out-others": [{ status: 200, body: { signInAgain: false } }],
+    };
+    const asked: string[] = [];
+    await tab.route(`**/api/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const queue = answers[path];
+      if (!queue) return route.fallback();
+      asked.push(path);
+      const answer = queue.length > 1 ? queue.shift()! : queue[0]!;
+      return route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) });
+    });
+    try {
+      // the extend fails, the toast tries again, and the head shows the new end
+      await tab.getByRole("button", { name: /^Verlängern bis/ }).click();
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.getByText("Verlängert", { exact: true }).waitFor();
+      await tab.getByText(/Dein Konto gilt jetzt bis/).waitFor();
+      expect(asked.filter((path) => path.endsWith("/extend"))).toHaveLength(2);
+
+      // a wrong current password, corrected: the dialog sends again
+      await tab.getByRole("button", { name: "Passwort ändern" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByLabel("Aktuelles Passwort").fill("falsch");
+      await dialog.getByLabel("Neues Passwort", { exact: true }).fill("ein langes neues Passwort");
+      await dialog.getByLabel("Neues Passwort wiederholen").fill("ein langes neues Passwort");
+      await dialog.getByRole("button", { name: "Passwort ändern" }).click();
+      await tab.getByText("Das aktuelle Passwort ist falsch.").waitFor();
+      await dialog.getByLabel("Aktuelles Passwort").fill("richtig");
+      await dialog.getByRole("button", { name: "Passwort ändern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect(asked.filter((path) => path.endsWith("/password"))).toHaveLength(2);
+
+      // the password changed, the other sign-ins did not end: the way to end them survives a reload
+      const notice = tab.getByText("Passwort geändert, andere Anmeldungen sind aber noch aktiv");
+      await notice.waitFor();
+      expect(new URL(tab.url()).searchParams.get("signOutOthers")).toBe("retry");
+      await tab.reload();
+      await tab.waitForSelector("body[data-ready]", { state: "attached" });
+      await notice.waitFor();
+      await tab.getByRole("button", { name: "Andere Anmeldungen beenden" }).click();
+      await tab.getByText("Andere Anmeldungen beendet").waitFor();
+      await notice.waitFor({ state: "detached" });
+      expect(new URL(tab.url()).searchParams.has("signOutOthers")).toBe(false);
+      expect(asked.filter((path) => path.endsWith("/sign-out-others"))).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 120_000);
 });

@@ -1,3 +1,4 @@
+import { apiClient as coreClient } from "@k2b/cloud/clients/core";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { mutation } from "@k2b/stdlib/solid";
 import {
@@ -11,6 +12,7 @@ import {
   type NavGroup,
   Notice,
   Pane,
+  Text,
   useLocale,
   useToast,
   Workspace,
@@ -61,9 +63,18 @@ const textOf = (t: AccountMessages, code: string) => {
   return typeof known === "string" ? known : t.unavailable;
 };
 
-/** An answer that holds the account: the API answers every change with the account as FreeIPA holds it then. */
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+
+/**
+ * An answer that holds the whole account, as the API answers every change with the account as FreeIPA holds it then;
+ * anything else is not taken, so the page never draws half an account.
+ */
 const isAccount = (body: unknown): body is OwnAccount =>
-  typeof body === "object" && body !== null && "handle" in body && "sshKeys" in body && Array.isArray(body.sshKeys);
+  isRecord(body) &&
+  ["handle", "displayName", "phone", "mobile", "employeeType", "extend"].every((name) => typeof body[name] === "string") &&
+  isRecord(body.address) &&
+  isRecord(body.linux) &&
+  Array.isArray(body.sshKeys);
 
 /** The account an ok answer holds. */
 const accountIn = async (t: AccountMessages, response: { json(): Promise<unknown> }) => {
@@ -98,12 +109,25 @@ const contactOf = (account: OwnAccount) => ({ phone: account.phone, ...account.a
 type ContactDraft = ReturnType<typeof contactOf>;
 
 const LIMITS: Record<ContactField, number> = { phone: 50, street: 200, postalCode: 20, city: 100, state: 100 };
+const FIELDS = Object.keys(LIMITS) as ContactField[];
+/** The values as typed stand for these, as FreeIPA keeps them (without the spaces at their ends). */
+const sameContact = (typed: ContactDraft, kept: ContactDraft) => FIELDS.every((name) => typed[name].trim() === kept[name]);
+
+/** After a password change, the other sign-ins still to end: kept in the address, so a reload or a sign-in keeps it. */
+const SIGN_OUT_RETRY = { key: "signOutOthers", value: "retry" } as const;
+const withRetry = (on: boolean) => {
+  const url = new URL(window.location.href);
+  if (on) url.searchParams.set(SIGN_OUT_RETRY.key, SIGN_OUT_RETRY.value);
+  else url.searchParams.delete(SIGN_OUT_RETRY.key);
+  return url.pathname + url.search + url.hash;
+};
 
 /** Adding a key: the pasted key, then a fresh sign-in when the server asks for one. */
 function AddKeyDialog(props: { t: AccountMessages; draft: string; close: (account: OwnAccount | null) => void }) {
   const [key, setKey] = createSignal(props.draft);
   const [missing, setMissing] = createSignal(false);
-  const [reauth, setReauth] = createSignal(false);
+  const [refusal, setRefusal] = createSignal<Refused | null>(null);
+  const reauth = () => refusal()?.code === "reauthenticate";
   const adding = mutation.create({
     mutation: async (value: string, { abortSignal }) => {
       const response = await apiClient.me["ssh-keys"].$post({ json: { key: value } }, { init: { signal: abortSignal } }).catch(() => {
@@ -111,27 +135,27 @@ function AddKeyDialog(props: { t: AccountMessages; draft: string; close: (accoun
         throw new Refused("unavailable", props.t.unavailable);
       });
       if (response.ok) return accountIn(props.t, response);
-      const error = await refused(props.t, response);
-      if (error.code === "reauthenticate") setReauth(true);
-      throw error;
+      throw await refused(props.t, response);
     },
   });
   onCleanup(adding.abort);
   const fieldError = () => {
     if (missing()) return props.t.required;
-    const error = adding.error();
-    return error instanceof Refused && ["key_invalid", "key_exists", "too_many_keys"].includes(error.code) ? error.message : undefined;
+    const code = refusal()?.code;
+    return code === "key_invalid" || code === "key_exists" || code === "too_many_keys" ? refusal()?.message : undefined;
   };
   const other = () => {
-    const error = adding.error();
-    if (!error || reauth()) return null;
-    if (error instanceof Refused && error.code === "browser_required") return props.t.browserOnly;
-    return fieldError() ? null : error.message;
+    const error = refusal();
+    if (!error || reauth() || fieldError()) return null;
+    return error.code === "browser_required" ? props.t.browserOnly : error.message;
   };
   const add = async () => {
     const value = key().trim();
     if (!value) return setMissing(true);
-    if ((await adding.mutate(value)) === "success") props.close(adding.data() ?? null);
+    setRefusal(null);
+    if ((await adding.mutate(value)) === "success") return props.close(adding.data() ?? null);
+    const error = adding.error();
+    if (error) setRefusal(error instanceof Refused ? error : new Refused("unavailable", props.t.unavailable));
   };
   const again = () => {
     try {
@@ -188,14 +212,14 @@ function AddKeyDialog(props: { t: AccountMessages; draft: string; close: (accoun
           onInput={(value) => {
             setKey(value);
             setMissing(false);
-            setReauth(false);
+            setRefusal(null);
           }}
         />
       </Field>
       <Show when={reauth()}>
-        <Notice tone="warn" icon="shield-lock" title={props.t.confirmTitle} inset>
-          {props.t.confirmText}
-        </Notice>
+        <Text icon="shield-lock">
+          <Text weight="strong">{props.t.confirmTitle}.</Text> {props.t.confirmText}
+        </Text>
       </Show>
     </Dialog>
   );
@@ -207,6 +231,7 @@ function PasswordDialog(props: { t: AccountMessages; close: (result: { signInAga
   const [next, setNext] = createSignal("");
   const [repeat, setRepeat] = createSignal("");
   const [checked, setChecked] = createSignal(false);
+  const [refusal, setRefusal] = createSignal<Refused | null>(null);
   const changing = mutation.create({
     mutation: async (json: { currentPassword: string; newPassword: string }, { abortSignal }) => {
       const response = await apiClient.me.password.$post({ json }, { init: { signal: abortSignal } }).catch(() => {
@@ -225,10 +250,6 @@ function PasswordDialog(props: { t: AccountMessages; close: (result: { signInAga
     },
   });
   onCleanup(changing.abort);
-  const refusal = () => {
-    const error = changing.error();
-    return error instanceof Refused ? error : null;
-  };
   const currentError = () => {
     if (checked() && !current()) return props.t.required;
     const code = refusal()?.code;
@@ -240,19 +261,23 @@ function PasswordDialog(props: { t: AccountMessages; close: (result: { signInAga
   };
   const repeatError = () => (checked() && repeat() !== next() ? props.t.passwordsDiffer : undefined);
   const other = () => {
-    const error = changing.error();
+    const error = refusal();
     if (!error || currentError() || nextError()) return null;
-    if (error instanceof Refused && error.code === "FORBIDDEN") return props.t.passwordWebOnly;
-    return error.message;
+    return error.code === "FORBIDDEN" ? props.t.passwordWebOnly : error.message;
   };
   const change = async () => {
+    setRefusal(null);
     setChecked(true);
     if (currentError() || nextError() || repeatError()) return;
-    if ((await changing.mutate({ currentPassword: current(), newPassword: next() })) === "success") props.close(changing.data() ?? null);
+    if ((await changing.mutate({ currentPassword: current(), newPassword: next() })) === "success")
+      return props.close(changing.data() ?? null);
+    const error = changing.error();
+    if (error) setRefusal(error instanceof Refused ? error : new Refused("unavailable", props.t.unavailable));
   };
   const edit = (set: (value: string) => void) => (value: string) => {
     set(value);
     setChecked(false);
+    setRefusal(null);
   };
   return (
     <Dialog
@@ -331,15 +356,19 @@ export default function AccountScreen(props: AccountScreenProps) {
 
   // ── contact: every field saves when the person leaves it; one save at a time, the last values win
   const [draft, setDraft] = createSignal<ContactDraft | null>(account() && contactOf(account()!));
-  const [saved, setSaved] = createSignal(false);
+  const [confirmed, setConfirmed] = createSignal<ContactDraft | null>(null);
+  const saved = () => {
+    const kept = confirmed();
+    const typed = draft();
+    return kept !== null && typed !== null && sameContact(typed, kept);
+  };
   let saving: Promise<void> = Promise.resolve();
   const save = () => {
     saving = saving.then(async () => {
       const now = account();
       const values = draft();
       if (!now || !values) return;
-      const same = (Object.keys(LIMITS) as ContactField[]).every((name) => values[name].trim() === contactOf(now)[name]);
-      if (same) return;
+      if (sameContact(values, contactOf(now))) return;
       const { phone, ...address } = values;
       const response = await apiClient.me.contact.$patch({ json: { phone, address: address satisfies Address } }).catch(() => null);
       if (response?.ok) {
@@ -348,8 +377,8 @@ export default function AccountScreen(props: AccountScreenProps) {
         setAccount(changed);
         // what the person typed since stays; what was sent takes FreeIPA's form
         const after = draft();
-        if (after && (Object.keys(LIMITS) as ContactField[]).every((name) => after[name] === values[name])) setDraft(contactOf(changed));
-        setSaved(true);
+        if (after && FIELDS.every((name) => after[name] === values[name])) setDraft(contactOf(changed));
+        setConfirmed(contactOf(changed));
         return;
       }
       toast(t().notSaved, { status: "bad", retry: save });
@@ -365,7 +394,6 @@ export default function AccountScreen(props: AccountScreenProps) {
       }
       onInput={(value) => {
         setDraft((now) => now && { ...now, [name]: value });
-        setSaved(false);
       }}
       ref={(element) => element.addEventListener("change", save)}
     />
@@ -382,15 +410,12 @@ export default function AccountScreen(props: AccountScreenProps) {
       if (!response.ok) throw await refused(t(), response);
       return accountIn(t(), response);
     },
+    onSuccess: (changed) => {
+      setAccount(changed);
+      setExtended(true);
+      if (changed.expiresAt) toast(t().extendedUntil({ date: dateOf(changed.expiresAt, locale()) }), { status: "ok" });
+    },
   });
-  const extend = async () => {
-    if ((await extending.mutate(undefined)) !== "success") return;
-    const changed = extending.data();
-    if (!changed) return;
-    setAccount(changed);
-    setExtended(true);
-    if (changed.expiresAt) toast(t().extendedUntil({ date: dateOf(changed.expiresAt, locale()) }), { status: "ok" });
-  };
   const extendSlot = () => {
     const now = account();
     if (!now) return null;
@@ -401,11 +426,11 @@ export default function AccountScreen(props: AccountScreenProps) {
     const label = t().extendUntil({ date: dateOf(props.extendTo, locale()) });
     // the page's one filled action while the account ends soon
     return soon ? (
-      <Button variant="primary" mutation={extending} failed={t().notExtended} action={() => void extend()}>
+      <Button variant="primary" mutation={extending} failed={t().notExtended} action={() => void extending.mutate(undefined)}>
         {label}
       </Button>
     ) : (
-      <Button mutation={extending} failed={t().notExtended} action={() => void extend()}>
+      <Button mutation={extending} failed={t().notExtended} action={() => void extending.mutate(undefined)}>
         {label}
       </Button>
     );
@@ -467,14 +492,47 @@ export default function AccountScreen(props: AccountScreenProps) {
     toast(t().notRemoved, { status: "bad", retry: () => void remove(key, name) });
   };
 
-  // ── password
+  // ── password, and the other sign-ins it could not end: a notice that stays until they end, also after a reload
   const [changingPassword, setChangingPassword] = createSignal(false);
+  const [othersLeft, setOthersLeft] = createSignal(false);
+  onMount(() => {
+    if (new URL(window.location.href).searchParams.get(SIGN_OUT_RETRY.key) === SIGN_OUT_RETRY.value) setOthersLeft(true);
+  });
+  const endingOthers = mutation.create({
+    mutation: async (_: undefined) => {
+      const response = await coreClient.me["sign-ins"]["sign-out-others"].$post({}).catch(() => null);
+      // this browser's own sign-in ended or is no browser sign-in: only signing in again helps, then back to here
+      const status: number | undefined = response?.status;
+      if (status === 401 || status === 403) return "sign-in-again" as const;
+      const body: unknown = response?.ok ? await response.json().catch(() => null) : null;
+      if (!isRecord(body)) throw new Error(t().notEnded);
+      return body.signInAgain === true ? ("sign-in-again" as const) : ("signed-out" as const);
+    },
+  });
+  onCleanup(endingOthers.abort);
+  const endOthers = async () => {
+    if ((await endingOthers.mutate(undefined)) !== "success") return void toast(t().notEnded, { status: "bad" });
+    if (endingOthers.data() === "sign-in-again")
+      return window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: withRetry(true) })}`);
+    setOthersLeft(false);
+    window.history.replaceState(window.history.state, "", withRetry(false));
+    toast(t().othersEnded, { status: "ok" });
+  };
 
   return (
     <>
       <V2WorkspaceNavigation label={t().title} groups={groups()} />
       <Workspace sidebar={<Nav title="FreeIPA" icon="server" groups={groups()} />} sidebarLabel={t().sections}>
         <Pane label={t().title} scrollKey="freeipa-me">
+          <Show when={othersLeft()}>
+            <Notice
+              tone="bad"
+              title={t().signOutOthersFailed}
+              primary={{ label: t().endOtherSignIns, icon: "logout", busy: endingOthers.loading(), onClick: () => void endOthers() }}
+            >
+              {t().signOutOthersHint}
+            </Notice>
+          </Show>
           <Canvas label={t().title}>
             <Show
               when={account()}
@@ -554,7 +612,10 @@ export default function AccountScreen(props: AccountScreenProps) {
           close={(result) => {
             setChangingPassword(false);
             if (!result) return;
-            if (result.othersKept) return toast(t().signOutOthersFailed, { status: "bad" });
+            if (result.othersKept) {
+              setOthersLeft(true);
+              return window.history.replaceState(window.history.state, "", withRetry(true));
+            }
             if (result.signInAgain) {
               toast(t().passwordChangedSignInAgain, { status: "ok" });
               return window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: ACCOUNT_PATH })}`);

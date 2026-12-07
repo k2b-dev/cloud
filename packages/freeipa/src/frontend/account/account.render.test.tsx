@@ -49,17 +49,22 @@ const read = (html: string) =>
     .replace(/&#39;/g, "'")
     .replace(/\s+/g, " ");
 
-const page = async (path: string, account: me.MeResult<me.OwnAccount>, days: number | null = 365) => {
+type Actor = AuthContext["Variables"]["actor"];
+const own: Actor = { kind: "user", user: grace };
+
+/** The page's answer for `actor`; the route's middleware already let a user-backed actor in. */
+const answer = async (path: string, account: me.MeResult<me.OwnAccount>, days: number | null, actor: Actor) => {
+  const reads = spyOn(me, "ownAccount").mockResolvedValue(account);
   const spies = [
     stubRailSnapshot(),
-    spyOn(me, "ownAccount").mockResolvedValue(account),
+    reads,
     spyOn(me.meDeps, "expiryDays").mockResolvedValue(days),
     spyOn(linux, "listLinuxIdentities").mockResolvedValue({ identities: IDENTITIES, next: null, storedAt: TODAY.toISOString() }),
   ];
   try {
     const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
     app.use("*", async (c, next) => {
-      c.set("actor", { kind: "user", user: grace });
+      c.set("actor", actor);
       c.set("user", grace);
       c.set("runtime", { apps: [] });
       await next();
@@ -67,12 +72,17 @@ const page = async (path: string, account: me.MeResult<me.OwnAccount>, days: num
     app.get("/app/freeipa/me", ...accountPage);
     app.get("/admin/freeipa/linux-identities", ...linuxPage);
     const response = await app.request(path, { headers: { "Accept-Language": "de" } });
-    const html = await response.text();
-    expect(response.status, html).toBe(200);
-    return { html, text: read(html) };
+    return { response, reads: reads.mock.calls.length };
   } finally {
     for (const spy of spies) spy.mockRestore();
   }
+};
+
+const page = async (path: string, account: me.MeResult<me.OwnAccount>, days: number | null = 365) => {
+  const { response } = await answer(path, account, days, own);
+  const html = await response.text();
+  expect(response.status, html).toBe(200);
+  return { html, text: read(html) };
 };
 
 const failure = (code: me.MeErrorCode): me.MeResult<me.OwnAccount> => ({ ok: false, error: { code, message: code, status: 404 } });
@@ -84,11 +94,13 @@ test("the account page shows the account, its sections and the way to extend it,
   // the term from today, to the end of that day
   expect(text).toContain("Verlängern bis 07.12.2027");
   for (const section of ["Kontakt", "SSH-Schlüssel", "Passwort", "Linux"]) expect(text).toContain(section);
-  for (const key of ["grace@thinkpad · ED25519", "grace@build-runner · RSA", "yubikey-5c · ED25519-SK"]) expect(text).toContain(key);
+  // an RSA key with its size, read from the key itself
+  for (const key of ["grace@thinkpad · ED25519", "grace@build-runner · RSA 4096", "yubikey-5c · ED25519-SK"]) expect(text).toContain(key);
   expect(text).toContain("SHA256:4mT0vYz9QeJ1sW8kP2rLxN6aH3dF7gC5bU0iO9yE1qA");
-  // how to connect, as in Core; no login host and no claim who sees the contact
-  expect(text).toContain("Verbindung über ssh ghopper@host-ip");
-  expect(text).toContain("ssh-keygen -t ed25519");
+  // no way to connect without a login host to name, and no claim who sees the contact
+  expect(text).not.toContain("Verbindung über");
+  expect(text).not.toContain("host-ip");
+  expect(text).not.toContain("ssh-keygen");
   expect(text).not.toContain("sichtbar für alle");
   expect(text).toContain("Nach dem Ändern meldet Cloud dich überall sonst ab.");
   expect(text).not.toContain("Gilt auch für SSH");
@@ -135,6 +147,19 @@ test("administrators see every Linux ID, also of preserved users and IDs above 2
   const { text } = await page("/admin/freeipa/linux-identities", { ok: true, data: GRACE });
   for (const part of ["Linux-IDs", "aturing", "ghopper", "klovelace", "aufbewahrt", "4294967295", "3000000000", "/bin/zsh"])
     expect(text).toContain(part);
+});
+
+test("a credential that acts for the person sees no account page, as the API answers it", async () => {
+  const delegated = {
+    kind: "service_account",
+    serviceAccount: { id: "22222222-2222-4222-8222-222222222222" },
+    delegatedUser: grace,
+    scopes: [],
+  } as unknown as Actor;
+  const { response, reads } = await answer("/app/freeipa/me", { ok: true, data: GRACE }, 365, delegated);
+  expect(response.status).toBe(404);
+  expect(await response.text()).not.toContain("grace.hopper@example.test");
+  expect(reads).toBe(0);
 });
 
 test("the account messages are complete in every locale", () => {

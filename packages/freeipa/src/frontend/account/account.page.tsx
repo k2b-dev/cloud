@@ -1,4 +1,4 @@
-import { type AuthContext, expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { extendedUntil, type MeErrorCode, meDeps, ownAccount } from "../../backend/me";
 import { ssr } from "../../config";
@@ -14,7 +14,10 @@ const problemOf = (code: MeErrorCode | undefined): AccountProblem =>
  * extending reaches come from the server too, so the page reads the same before and after the island runs.
  */
 export const accountPage = ssr<AuthContext>(async (c) => {
-  const user = expectUserBackedActor(c);
+  // the person in their own name, as the API answers it: a credential that acts for them sees no account
+  const actor = c.get("actor");
+  if (actor?.kind !== "user") return ssr.error(c, 404);
+  const user = actor.user;
   const { t } = accountMessages.resolve([getLocale(c)]);
   const now = new Date();
   const read = await ownAccount(meDeps, { id: user.id, uid: user.uid, provider: user.provider, roles: user.roles }).catch(() => null);

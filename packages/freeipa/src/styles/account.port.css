@@ -314,24 +314,6 @@
   color: var(--k2-subtle);
   overflow-wrap: anywhere;
 }
-.fa-via {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  padding: 10px 0 8px;
-  border-top: 1px solid var(--k2-line-subtle);
-  color: var(--k2-subtle);
-}
-.fa-via code {
-  max-width: 100%;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--k2-n100);
-  color: var(--k2-text);
-  overflow-wrap: anywhere;
-}
-
 /* Linux: facts with a label column, numbers in one width */
 .fa-kv {
   display: grid;

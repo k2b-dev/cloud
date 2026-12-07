@@ -32,11 +32,40 @@ const KEY_KINDS: Record<string, string> = {
   "sk-ecdsa-sha2-nistp256@openssh.com": "ECDSA-SK",
 };
 
-/** A key's name (its comment), its kind and FreeIPA's fingerprint. */
+/**
+ * The size of an RSA key in bits, read from its body (RFC 4253: the type, the exponent, then the modulus, each with
+ * its length before it); null for a body that is not one.
+ */
+export const rsaBits = (body: string): number | null => {
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(body), (sign) => sign.charCodeAt(0));
+  } catch {
+    return null;
+  }
+  let at = 0;
+  const part = () => {
+    if (at + 4 > bytes.length) return null;
+    const length = ((bytes[at]! << 24) | (bytes[at + 1]! << 16) | (bytes[at + 2]! << 8) | bytes[at + 3]!) >>> 0;
+    if (at + 4 + length > bytes.length) return null;
+    const read = bytes.subarray(at + 4, at + 4 + length);
+    at += 4 + length;
+    return read;
+  };
+  const modulus = part() && part() && part();
+  if (!modulus) return null;
+  const first = modulus.findIndex((byte) => byte !== 0);
+  if (first < 0) return null;
+  return (modulus.length - first - 1) * 8 + (32 - Math.clz32(modulus[first]!));
+};
+
+/** A key's name (its comment), its kind (RSA with its size) and FreeIPA's fingerprint. */
 export const keyFacts = (key: SshKey, unnamed: string) => {
-  const [type = "", , ...comment] = key.key.trim().split(/\s+/);
+  const [type = "", body = "", ...comment] = key.key.trim().split(/\s+/);
   const read = key.fingerprint ? readFingerprint(key.fingerprint) : null;
-  return { name: comment.join(" ") || read?.comment || unnamed, kind: KEY_KINDS[type] ?? type, hash: read?.hash ?? "" };
+  const bits = type === "ssh-rsa" ? rsaBits(body) : null;
+  const kind = KEY_KINDS[type] ?? type;
+  return { name: comment.join(" ") || read?.comment || unnamed, kind: bits ? `${kind} ${bits}` : kind, hash: read?.hash ?? "" };
 };
 
 const initials = (name: string) =>
@@ -204,14 +233,6 @@ export function AccountDrawing(props: AccountDrawingProps) {
                 </For>
               </ul>
             </Show>
-            <p class="fa-via">
-              <span>{t().connectVia}</span>
-              <code>ssh {props.account.handle}@host-ip</code>
-              <span>· {t().generateKey}</span>
-              <code>ssh-keygen -t ed25519</code>
-              <span>· {t().pasteKey}</span>
-              <code>~/.ssh/id_ed25519.pub</code>
-            </p>
           </section>
 
           <section class="fa-sec" id="passwort" aria-labelledby="fa-passwort">

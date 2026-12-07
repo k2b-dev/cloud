@@ -19,8 +19,8 @@ export const GRACE: OwnAccount = {
       fingerprint: "SHA256:4mT0vYz9QeJ1sW8kP2rLxN6aH3dF7gC5bU0iO9yE1qA grace@thinkpad (ssh-ed25519)",
     },
     {
-      key: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQGraceBuildRunnerKey grace@build-runner",
-      fingerprint: "SHA256:pK8nW2xV5cR9tY3hJ6mB1qL4sD7fG0aZ2eU5iO8yT3w grace@build-runner (ssh-rsa)",
+      key: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQCdY+Tv0sqWIsTlArcCItzR/H7V5Aa1UhW0FwofVrPIsh8IjOhkNU6Nbiy4zzeqqHaCHWdlTtc3nOo0Ukzg8l0/LJdliWKEsEGguQH059+vhkigIt7izourhrDCcL7xkx6R2vqwhACEtrmCU0rAnXP/wOhVCEsgDlOWwUQFVZSNzMTGipi0SzfKgITU3d7WFvRtUTkPbY35SdJFUGThTYqaZunRSa+mdp6AXGmbIX4pU8niV2TVNlioSJ3NDdyHRXdRKX4eIUkt/aFfrbmRl1z7NGN5doIv6LKXG8/5B2EZm88t82vI/d4yFn2KmiMPj5228I1gvTF2TxkqXB9ATiaDBGf8xR8NPPoFb4mNSZuI1rRAAp7MfK5I/NCoPJfBfN4iI5PN9N8CHhSpwqUh2xtOSAHaNxLMaRmiC1EIXuBohM9i8AHhLU5Y0Gg08YSDqMMwA055WlNAcQyXkD/AFwaGWhMTbZ/KnqxQuACvHB0jx4ACblE6h4QeyEirICgShpjdT4hSLWETOPPl4ZCsPiR3Hb5UK35YLCDes0E+ZUELLgmEqZ+KYJaMqg/Poyx5hKXsZA0ZeqX7/vEgcEKah69NKnx5ujd6N4TGtNE2vEKYn8ciAiwWevVglGKyrqeQr1sRJuuNNegESxpzIxJxhNKnma9+BkIwEP0UQCgjmKTMdQ== grace@build-runner",
+      fingerprint: "SHA256:J/lHWszPySwB953S339hyf2E5y+CHuX4LMQzA0veQTY grace@build-runner (ssh-rsa)",
     },
     {
       key: "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tGraceYubikey yubikey-5c",
