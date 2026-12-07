@@ -119,6 +119,56 @@ async function templateScenario(
     baseId,
     source,
     name,
+    async seedDunning() {
+      const make = async (label: string, due: string | null, final = true) => {
+        const made = await createRecord(
+          baseId,
+          "rechnungen",
+          {
+            kunde: 1,
+            datum: "2026-01-01",
+            faellig: due,
+            bestellnummer: label,
+            positionen: [{ bezeichnung: label, menge: 1000, einzelpreis: 1000000, ust_satz: 1900 }],
+            ust: 1900,
+            brutto: 11900,
+          },
+          caller,
+        );
+        if (!made.ok) throw new Error(made.error.message);
+        const record = made.data.record;
+        if (final) await engine.data.finalise({ id: "account:" + userId }, "rechnungen", Number(record.id), {});
+        return String(record.id);
+      };
+      const partial = await make("Partial payment", "2026-12-01");
+      const reminder = await make("Recorded reminder", "2026-11-28");
+      const paid = await make("Paid", "2026-11-01");
+      const today = await make("Due today", "2026-12-09");
+      const draft = await make("Draft", "2026-11-01", false);
+      const missing = await make("No due date", null);
+      const reversed = await make("Reversed", "2026-11-01");
+      const reversal = await engine.data.reverse({ id: "account:" + userId }, "rechnungen", Number(reversed));
+      await engine.data.finalise({ id: "account:" + userId }, "rechnungen", reversal, {});
+      for (const [invoice, amount] of [
+        [partial, 5000],
+        [paid, 11900],
+      ] as const) {
+        const payment = await createRecord(baseId, "zahlungen", { rechnung: Number(invoice), betrag: amount, datum: "2026-12-02" }, caller);
+        if (!payment.ok) throw new Error(payment.error.message);
+      }
+      const status = await createRecord(
+        baseId,
+        "mahnstatus",
+        {
+          rechnung: Number(reminder),
+          stufe: examples ? "1. Mahnung" : "First dunning notice",
+          naechster_schritt: examples ? "Zahlung mit dem Kunden klären." : "Discuss payment with the customer.",
+        },
+        caller,
+      );
+      if (!status.ok) throw new Error(status.error.message);
+      return { partial, reminder, paid, today, draft, missing, reversed, reversal: String(reversal) };
+    },
     async canRead(visitorId: string) {
       const visitor = await accounts.users.get({ id: visitorId });
       if (!visitor) throw new Error("Missing template visitor");

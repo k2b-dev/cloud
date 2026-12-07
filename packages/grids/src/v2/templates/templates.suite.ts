@@ -88,6 +88,18 @@ export function templatesSuite(host: Host) {
       await base.finalise(actor, "rechnungen", 1, {});
       expect(await base.get("rechnungen", 1)).toMatchObject({ nr: "RE-00001", state: "final" });
       await expect(base.update(actor, "rechnungen", 1, { bestellnummer: "changed" })).rejects.toMatchObject({ code: "locked" });
+      const status = await base.insert(actor, "mahnstatus", { rechnung: 1, stufe: "Payment reminder" });
+      await base.update(actor, "mahnstatus", status, { stufe: "First dunning notice", naechster_schritt: "Check payment" });
+      expect(await base.get("mahnstatus", status)).toMatchObject({
+        rechnung: 1,
+        stufe: "First dunning notice",
+        naechster_schritt: "Check payment",
+      });
+      await expect(base.insert(actor, "mahnstatus", { rechnung: 1, stufe: "Payment reminder" })).rejects.toMatchObject({ code: "unique" });
+      await expect(base.insert(actor, "mahnstatus", { rechnung: 999, stufe: "Payment reminder" })).rejects.toThrow();
+      expect(await base.get("rechnungen", 1)).toMatchObject({ nr: "RE-00001", state: "final" });
+      const restored = await importBase(host, name(), await base.store.exportFile(), frozenClock(), { bytes: 16 * 1024 * 1024 });
+      expect(await restored.get("mahnstatus", status)).toEqual(await base.get("mahnstatus", status));
       const reversal = await base.reverse(actor, "rechnungen", 1, {});
       expect(await base.get("rechnungen", reversal)).toMatchObject({ reverses_id: 1, netto: -10000, brutto: -11900, ust: -1900 });
     });

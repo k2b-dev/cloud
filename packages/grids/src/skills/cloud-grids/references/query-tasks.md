@@ -6,7 +6,7 @@ Use these as intent patterns, not executable queries against an unknown schema. 
 2. Available inventory: filter the discovered status option, not a guessed translated label.
 3. Overdue loans: combine open-state selection with the due date before the runtime-local day. Confirm whether returned/cancelled loans are excluded.
 4. My open items: discover the authoritative current identity and assignee type. Standalone capability queries have no injected @auth context. User and group membership are not interchangeable strings.
-5. Unpaid invoices: agree on outstanding balance versus status and exclude cancelled documents as requested.
+5. Unpaid invoices: agree on outstanding balance versus status and exclude cancelled documents as requested. The invoice template's Overdue invoices page lists issued, overdue invoices with a positive outstanding balance and omits originals of finalized reversals. Maintain one dunning status and next action per invoice in the separate Dunning status table; the page sends nothing and does not advance levels. It uses calendar days in the visitor's time zone and needs the configured group plus base Read access. Existing bases are not upgraded automatically.
 6. Monthly revenue: choose paid/issued date and currency, group the date by month and aggregate sum of the exact amount. Never sum just one page.
 7. Top customers by revenue: aggregate by customer identity and sort the aggregate descending; do not merge different customers that share a label.
 8. CRM follow-ups: combine open state, owner and next-contact date; decide what a missing date means.
