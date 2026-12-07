@@ -13,12 +13,17 @@ import { measureBar, measureTabs, settleTabs } from "./fold-measure";
  * on a page that hydrates whole (Solid's hydration script, `_$HY`); a head of a page without scripts of its own is left
  * as it is, since nothing would ever open its "…". It sets attributes, the quiet toolbar's least and the counts of
  * "Mehr" only, never makes or moves a node, and leaves a bar already measured (`data-k2-fitted`, by the script of a
- * workspace inside) as it is; until the first head comes alive, a late font or a new width folds them all again. The
+ * workspace inside) as it is; until each head comes alive, a late font or a new width folds it again. The
  * measuring functions come as arguments, so its text can be sent.
  */
 export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: typeof measureTabs, settle: typeof settleTabs): void {
   if (!scope) return;
   const live = (element: Element) => element.closest("solid-island, solid-client") !== null || "_$HY" in globalThis;
+  // the heads that came alive (`Bar` and `Tabs` send "k2-alive" as they mount): from then on they fold themselves, and
+  // this script leaves them as they are; a head is its bar, or the tabs where no bar holds them
+  const alive = new Set<Element>();
+  const headOf = (part: Element) => part.closest('.k2-bar[data-k2-part="Bar"]') ?? part;
+  const asleep = (part: Element) => live(part) && !alive.has(headOf(part));
   // a count's words in the text node Solid holds, so the live page writes on in the same node, and their room: one
   // figure per sign (`--k2-digits`), as `digitsRoom` gives it live
   const write = (element: HTMLElement, words: string) => {
@@ -80,7 +85,8 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
   const moreOf = (bar: HTMLElement) =>
     bar.querySelector<HTMLElement>(":scope > .k2-bar-start .k2-tab[data-k2-more]:not([hidden])")?.getBoundingClientRect().width ?? 0;
   const fold = (bar: HTMLElement, more: number) => {
-    for (const part of bar.querySelectorAll("[data-k2-folded]")) part.removeAttribute("data-k2-folded");
+    // its own marks only: a bar inside it may have come alive and folded itself
+    for (const part of bar.querySelectorAll('[data-k2-folded="pre"]')) part.removeAttribute("data-k2-folded");
     bar.setAttribute("data-k2-measuring", "");
     const found = bars(bar, { start: ":scope > .k2-bar-start", end: ":scope > .k2-bar-end" }, true, more);
     bar.removeAttribute("data-k2-measuring");
@@ -100,15 +106,15 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
   // `again`: a bar this script measured before folds anew (a late font, a new width)
   const run = (again: boolean) => {
     // the tabs first: a row that already hides what has no room gives the bar the width it will have
-    for (const row of rows(scope)) if (live(row)) showTabs(row);
+    for (const row of rows(scope)) if (asleep(row.parentElement ?? row)) showTabs(row);
     for (const bar of scope.querySelectorAll<HTMLElement>(`.k2-bar[data-k2-part="Bar"]${again ? "" : ":not([data-k2-fitted])"}`)) {
-      if (!live(bar) || !bar.querySelector(":scope > .k2-bar-end")) continue;
+      if (!asleep(bar) || !bar.querySelector(":scope > .k2-bar-end")) continue;
       // as the live page settles: the bar folds with its "Mehr" as wide as it stands, its tabs then take the room it
       // leaves, and where that changes "Mehr" the bar folds once more
       let more = moreOf(bar);
       for (let round = 0; round < 3; round++) {
         fold(bar, more);
-        for (const row of rows(bar)) showTabs(row);
+        for (const row of rows(bar)) if (asleep(row.parentElement ?? row)) showTabs(row);
         const now = moreOf(bar);
         if (now === more) break;
         more = now;
@@ -116,36 +122,48 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
     }
   };
   run(false);
-  // Until a head of the workspace comes alive (`Bar` and `Tabs` send "k2-alive" as they mount, before they measure), a
-  // font that arrives late or a new width folds its heads again, so the page that hydrates finds them as it will keep
-  // them. Then the live heads fold themselves.
-  if (![...rows(scope), ...scope.querySelectorAll(".k2-bar-end")].some(live)) return;
+  // Until a head comes alive (before it measures), a font that arrives late or a new width folds it again, so the page
+  // that hydrates finds it as it will keep it. Each head on its own: a head in an island of its own may come alive long
+  // after another. The script lets go of the window's fonts and the workspace's size once every head is alive, or once
+  // the workspace has left the page (an island's error fallback took its place).
+  const heads = () =>
+    [...[...rows(scope)].map((row) => headOf(row.parentElement ?? row)), ...[...scope.querySelectorAll(".k2-bar-end")].map(headOf)].filter(
+      live,
+    );
+  if (heads().length === 0) return;
+  let done = false;
+  const again = () => {
+    if (done) return;
+    if (scope.isConnected) run(true);
+    else stop();
+  };
   let width = scope.getBoundingClientRect().width;
   const sizes =
     typeof ResizeObserver === "function"
       ? new ResizeObserver(() => {
           const now = scope.getBoundingClientRect().width;
-          if (now === width) return;
+          if (now === width && scope.isConnected) return;
           width = now;
-          run(true);
+          again();
         })
       : undefined;
   sizes?.observe(scope);
   // once the fonts that started loading are ready (WebKit tells "loading" but never "loadingdone")
-  let alive = false;
-  const fonts = () => document.fonts.ready.then(() => alive || run(true));
+  const fonts = () => document.fonts.ready.then(again);
+  const came = (event: Event) => {
+    if (event.target instanceof Element) alive.add(headOf(event.target));
+    if (heads().every((head) => alive.has(head))) stop();
+  };
+  const stop = () => {
+    done = true;
+    sizes?.disconnect();
+    document.fonts?.removeEventListener("loading", fonts);
+    scope.removeEventListener("k2-alive", came);
+  };
   document.fonts?.addEventListener("loading", fonts);
   // a font this script's own measuring started (WebKit tells of it before the listener above stands)
   if (document.fonts?.status === "loading") fonts();
-  scope.addEventListener(
-    "k2-alive",
-    () => {
-      alive = true;
-      sizes?.disconnect();
-      document.fonts?.removeEventListener("loading", fonts);
-    },
-    { once: true },
-  );
+  scope.addEventListener("k2-alive", came);
 }
 
 /**

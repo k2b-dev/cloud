@@ -24,7 +24,8 @@ const inline = weights
       `@font-face { font-family: "Onest"; font-weight: ${weight}; src: url(data:font/woff2;base64,${fontFile(weight).toString("base64")}) format("woff2"); }`,
   )
   .join(" ");
-// the same fonts from an address that answers late, as a page whose fonts are not at hand yet (font-display: swap)
+// the same fonts from an address that answers only once the test lets it, as a page whose fonts are not at hand yet
+// (font-display: swap)
 const fontHost = "https://k2-fonts.test";
 const late = weights
   .map(
@@ -50,16 +51,21 @@ afterAll(async () => {
   rmSync(temp, { recursive: true, force: true });
 });
 
-/** The server's page in the browser, its script run where it stands; the fonts at hand first, or answering late. */
-const serverPage = async (scene: Scene, fonts: "inline" | "late") => {
+/**
+ * The server's page in the browser, its script run where it stands; the fonts at hand first, or held back until the
+ * test calls `fonts()`, so the script's first fold is surely in the fallback font.
+ */
+const serverPage = async (scene: Scene, fonts: "inline" | "late", before?: (page: Page) => Promise<void>) => {
   const server = render(scene);
   const page = await browser.newPage({ viewport: { width: Math.max(...scene.widths) + 40, height: 900 } });
   page.setDefaultTimeout(10_000);
   const errors = pageErrors(page);
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
   if (fonts === "late")
     await page.route(`${fontHost}/**`, async (route) => {
       const weight = Number(/onest-(\d+)/.exec(route.request().url())?.[1]);
-      await new Promise((done) => setTimeout(done, 400));
+      await held;
       await route.fulfill({
         status: 200,
         contentType: "font/woff2",
@@ -72,13 +78,21 @@ const serverPage = async (scene: Scene, fonts: "inline" | "late") => {
   );
   if (fonts === "inline")
     await page.evaluate(() => Promise.all(["400 14px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} Onest`))));
+  await before?.(page);
   await page.evaluate((html) => {
     const root = document.getElementById("root")!;
     const range = document.createRange();
     range.selectNodeContents(root);
     root.append(range.createContextualFragment(html));
   }, server.html);
-  return { page, errors };
+  /** Lets the held fonts answer and waits until they drew their words. */
+  const release = async () => {
+    answer();
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(await page.evaluate(() => document.fonts.check("500 14px Onest"))).toBe(true);
+  };
+  return { page, errors, release };
 };
 
 const hydrate = async (page: Page, scene: Scene) => {
@@ -90,34 +104,66 @@ const hydrate = async (page: Page, scene: Scene) => {
   await settled(page);
 };
 
-/** Each case's head: every control in sight (shown and not cut away whole by a box that clips it) with its words and place. */
-const heads = (page: Page) =>
-  page.evaluate(() =>
-    Object.fromEntries(
-      [...document.querySelectorAll<HTMLElement>(".case")].map((box) => {
-        const from = box.getBoundingClientRect().left;
-        const head = box.querySelector<HTMLElement>('[data-slot="head"] > .k2-bar')!;
-        const inSight = (element: HTMLElement) => {
-          const own = element.getBoundingClientRect();
-          if (!element.checkVisibility({ visibilityProperty: true }) || own.width < 1) return false;
-          for (let around = element.parentElement; around && around !== box; around = around.parentElement) {
-            const clip = getComputedStyle(around);
-            if (clip.overflowX === "visible" && clip.overflowY === "visible") continue;
-            const edge = around.getBoundingClientRect();
-            if (Math.min(own.right, edge.right) - Math.max(own.left, edge.left) < 1) return false;
-            if (Math.min(own.bottom, edge.bottom) - Math.max(own.top, edge.top) < 1) return false;
-          }
-          return true;
-        };
-        const controls = [...head.querySelectorAll<HTMLElement>(".k2-tab, .k2-btn")].filter(inSight).map((control) => {
-          const own = control.getBoundingClientRect();
-          const name = (control.getAttribute("aria-label") || control.textContent || "").replace(/\s+/g, " ").trim();
-          return `${name} ${Math.round(own.left - from)}+${Math.round(own.width)}`;
-        });
-        return [box.dataset.case ?? "", controls];
-      }),
-    ),
+/**
+ * Each case's head (the `at`-th in it): every control in sight (shown and not cut away whole by a box that clips it)
+ * with its words and place.
+ */
+const heads = (page: Page, at = 0) =>
+  page.evaluate(
+    (at) =>
+      Object.fromEntries(
+        [...document.querySelectorAll<HTMLElement>(".case")].map((box) => {
+          const from = box.getBoundingClientRect().left;
+          const head = box.querySelectorAll<HTMLElement>('[data-slot="head"] > .k2-bar')[at]!;
+          const inSight = (element: HTMLElement) => {
+            const own = element.getBoundingClientRect();
+            if (!element.checkVisibility({ visibilityProperty: true }) || own.width < 1) return false;
+            for (let around = element.parentElement; around && around !== box; around = around.parentElement) {
+              const clip = getComputedStyle(around);
+              if (clip.overflowX === "visible" && clip.overflowY === "visible") continue;
+              const edge = around.getBoundingClientRect();
+              if (Math.min(own.right, edge.right) - Math.max(own.left, edge.left) < 1) return false;
+              if (Math.min(own.bottom, edge.bottom) - Math.max(own.top, edge.top) < 1) return false;
+            }
+            return true;
+          };
+          const controls = [...head.querySelectorAll<HTMLElement>(".k2-tab, .k2-btn")].filter(inSight).map((control) => {
+            const own = control.getBoundingClientRect();
+            const name = (control.getAttribute("aria-label") || control.textContent || "").replace(/\s+/g, " ").trim();
+            return `${name} ${Math.round(own.left - from)}+${Math.round(own.width)}`;
+          });
+          return [box.dataset.case ?? "", controls];
+        }),
+      ),
+    at,
   );
+
+/** The marks the script wrote on each case's `at`-th head: the tabs it hid, the counts it wrote, the parts it folded. */
+const marks = (page: Page, at: number) =>
+  page.evaluate(
+    (at) =>
+      Object.fromEntries(
+        [...document.querySelectorAll<HTMLElement>(".case")].map((box) => {
+          const head = box.querySelectorAll<HTMLElement>('[data-slot="head"] > .k2-bar')[at]!;
+          const name = (part: Element) => (part.getAttribute("aria-label") || part.textContent || "").replace(/\s+/g, " ").trim();
+          return [
+            box.dataset.case ?? "",
+            [
+              ...[...head.querySelectorAll(".k2-tab[data-overflow]")].map((tab) => `hidden ${name(tab)}`),
+              ...[...head.querySelectorAll(".k2-tab-count")].map((count) => `count ${count.textContent}`),
+              ...[...head.querySelectorAll("[data-k2-folded]")].map((part) => `folded ${name(part)}`),
+            ],
+          ];
+        }),
+      ),
+    at,
+  );
+
+/** The widths at which two folds of the same head differ, each with both. */
+const differ = (one: Record<string, string[]>, other: Record<string, string[]>) =>
+  Object.keys(one)
+    .filter((width) => JSON.stringify(one[width]) !== JSON.stringify(other[width]))
+    .map((width) => `${width}: ${one[width]!.join(", ")} → ${other[width]!.join(", ")}`);
 
 test("a views' own menu tab whose count gains a figure as tabs hide (+8 to +10 and more) stands where the server's page drew it", async () => {
   const scene: Scene = { scene: "views", widths: Array.from({ length: 31 }, (_, step) => 330 + 10 * step) };
@@ -177,19 +223,80 @@ for (const [what, scene, target] of [
 
 test("a font that arrives after the page's script ran folds the heads again before they come alive", async () => {
   const scene: Scene = { scene: "space", widths: [1252, 1352, 1452, 1552, 1652] };
-  const { page, errors } = await serverPage(scene, "late");
+  const { page, errors, release } = await serverPage(scene, "late");
   try {
-    await page.evaluate(() => document.fonts.ready);
-    // the fonts drew their words: the head of the server's page as it stands then, before it is alive
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    const loaded = await page.evaluate(() => document.fonts.check("500 14px Onest"));
-    expect(loaded).toBe(true);
+    // settled: the server's page before it is alive is the subject: its first fold, in the fallback font
+    const first = await heads(page);
+    expect(await page.evaluate(() => document.fonts.check("500 14px Onest"))).toBe(false);
+    await release();
     // settled: the server's page before it is alive is the subject, once its script folded again for the font
     const sent = await heads(page);
+    // the font moved the heads: the first fold was the fallback's
+    expect(differ(first, sent).length).toBeGreaterThan(0);
     await hydrate(page, scene);
     const live = await heads(page);
-    const moved = Object.keys(sent).filter((width) => JSON.stringify(sent[width]) !== JSON.stringify(live[width]));
-    expect(moved.map((width) => `${width}: ${sent[width]!.join(", ")} → ${live[width]!.join(", ")}`)).toEqual([]);
+    expect(differ(sent, live)).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a head that came alive folds itself, and a head beside it still folds again for a late font", async () => {
+  const scene: Scene = { scene: "two", widths: Array.from({ length: 61 }, (_, step) => 700 + 10 * step) };
+  const at = await serverPage(scene, "inline");
+  // settled: the server's page before it is alive is the subject: both heads as the script folds them in the font
+  const settledFold = [await heads(at.page, 0), await heads(at.page, 1)];
+  const { page, errors, release } = await serverPage(scene, "late");
+  try {
+    // settled: the server's page before it is alive is the subject: its first fold, in the fallback font
+    const first = [await heads(page, 0), await heads(page, 1)];
+    // the font changes what the list's head holds: a fold in it marks other tabs and parts than the fallback's
+    const firstMarks = await marks(page, 0);
+    expect(differ(firstMarks, await marks(at.page, 0)).length).toBeGreaterThan(0);
+    expect(differ(first[1]!, settledFold[1]!).length).toBeGreaterThan(0);
+    // the list's head comes alive alone, as a head in an island of its own does; the script leaves it from then on
+    await page.evaluate(() => {
+      for (const box of document.querySelectorAll(".case"))
+        box.querySelector('[data-slot="head"] > .k2-bar')!.dispatchEvent(new Event("k2-alive", { bubbles: true }));
+    });
+    await release();
+    // settled: the server's page before it is alive is the subject, once its script folded again for the font
+    // the script leaves the live head's marks as they were (its own code folds it now), and folds the other in the font
+    expect(differ(firstMarks, await marks(page, 0))).toEqual([]);
+    expect(differ(settledFold[1]!, await heads(page, 1))).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+    await at.page.close();
+  }
+}, 60_000);
+
+test("a workspace that leaves the page before it comes alive lets go of the window's fonts and its size", async () => {
+  const scene: Scene = { scene: "views", widths: [480] };
+  const { page, errors } = await serverPage(scene, "inline", (page) =>
+    page.evaluate(() => {
+      const counts = { fonts: 0, observers: 0 };
+      Object.assign(window, { __k2Let: counts });
+      const remove = document.fonts.removeEventListener.bind(document.fonts);
+      document.fonts.removeEventListener = (type: string, ...rest: [EventListenerOrEventListenerObject]) => {
+        if (type === "loading") counts.fonts += 1;
+        remove(type, ...rest);
+      };
+      const disconnect = ResizeObserver.prototype.disconnect;
+      ResizeObserver.prototype.disconnect = function (this: ResizeObserver) {
+        counts.observers += 1;
+        disconnect.call(this);
+      };
+    }),
+  );
+  try {
+    const letGo = () => page.evaluate(() => (window as unknown as { __k2Let: { fonts: number; observers: number } }).__k2Let);
+    expect(await letGo()).toEqual({ fonts: 0, observers: 0 });
+    // an island's error fallback takes the workspace's place
+    await page.evaluate(() => document.querySelector(".case [data-k2-workspace]")!.remove());
+    await page.waitForFunction(() => (window as unknown as { __k2Let: { fonts: number } }).__k2Let.fonts > 0);
+    expect(await letGo()).toEqual({ fonts: 1, observers: 1 });
     expect(errors).toEqual([]);
   } finally {
     await page.close();
