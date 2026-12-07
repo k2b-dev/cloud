@@ -28,7 +28,7 @@ import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 import { session } from "../session";
 import { LASTING_ACCESS_SIGN_IN_SECONDS, requireRecentWebSession } from "../session/recent";
-import { applySourceSnapshot, SourceWriteRefused } from "./apply";
+import { applySourceSnapshot, SourceWriteRefused, uniqueConflict } from "./apply";
 
 const log = logger("accounts:source");
 
@@ -139,7 +139,8 @@ const finishAdmins = async (source: string, reports: SourceAdminReport[] | null,
 
 const accountOf = async (tx: SQL, source: string, externalId: string) => {
   const [row] = await tx<{ id: string; uid: string; mail: string | null; display_name: string; profile: "user" | "guest" }[]>`
-    SELECT id, uid, mail, display_name, profile FROM auth.users WHERE source = ${source} AND external_id = ${externalId} FOR UPDATE`;
+    SELECT id, uid, mail, display_name, profile FROM auth.users WHERE source = ${source} AND external_id = ${externalId}
+    FOR NO KEY UPDATE`;
   if (!row) throw new SourceWriteRefused("not_found", "No account of this source has that external ID.", 404);
   return row;
 };
@@ -158,13 +159,19 @@ export type SourceTicketSignIn = { userId: string; sid: string };
 
 /**
  * Locks accounts in ID order until commit, so a sign-out everywhere, a lock or an administrator change of one of them
- * waits for this transaction or comes first. Every path to a ticket keeps one order: Core's administrator lock, then
- * the accounts, then the ticket row; deleting an account cascades to its tickets in the same order.
+ * waits for this transaction or comes first.
+ *
+ * Core's lock order for accounts: the administrator lock (`lockAdmins`), then account rows in ID order, then rows that
+ * reference an account (sessions, phones, devices, device authorizations, memberships, tickets), then the handle lock.
+ * An account locked before such rows is locked FOR NO KEY UPDATE or FOR SHARE, never FOR UPDATE, as sign-out
+ * everywhere, sessions and app approval do: a transaction that already holds a referencing row, a device during a
+ * terminal sign-in decision for example, then completes its foreign key check (FOR KEY SHARE) instead of waiting.
+ * Only deleting an account or changing its username takes FOR UPDATE; deleting cascades to its tickets.
  */
 const lockAccounts = async (tx: SQL, accounts: Record<string, "share" | "update">) => {
   for (const id of Object.keys(accounts).sort()) {
     if (accounts[id] === "share") await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR SHARE`;
-    else await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR UPDATE`;
+    else await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
   }
 };
 
@@ -265,9 +272,20 @@ const takeOver = async (tx: TransactionSQL, source: string, change: Extract<Sour
   }
   if (account.uid !== change.account.handle)
     throw new SourceWriteRefused("account_conflict", "The directory entry must use the account's own username.", 409);
-  // The source change clears the external ID, status and administrator fields; the snapshot then binds the entry.
-  await tx`UPDATE auth.users SET source = ${source}, emergency_admin = false, source_observed_at = '-infinity'
-    WHERE id = ${account.id}::uuid`;
+  // The account is the only one the entry may match; another account of the source keeps it and the change conflicts.
+  if (matched.some(({ id }) => id !== account.id))
+    throw new SourceWriteRefused("account_conflict", "The directory entry belongs to another account of the source.", 409);
+  // The source change clears the external ID, status and administrator fields; the snapshot then binds the entry. The
+  // new email comes along, so only an address another account of the source uses conflicts.
+  try {
+    await tx`UPDATE auth.users SET source = ${source}, mail = ${change.account.email}, emergency_admin = false,
+        source_observed_at = '-infinity'
+      WHERE id = ${account.id}::uuid`;
+  } catch (error) {
+    const conflict = uniqueConflict(error);
+    if (conflict) throw new SourceWriteRefused("account_conflict", `Core could not take over the account: ${conflict}.`, 409);
+    throw error;
+  }
   await tx`DELETE FROM auth.handle_reservations WHERE account_id = ${account.id}::uuid`;
   const applied = await applySourceSnapshot(tx, {
     source,

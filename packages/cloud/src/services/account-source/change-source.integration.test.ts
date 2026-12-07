@@ -103,6 +103,10 @@ suiteFor("database")("account source changes", () => {
     const result = operation();
     try {
       await waitingForLock(waiters);
+    } catch (error) {
+      release();
+      await Promise.allSettled([committed, result]);
+      throw error;
     } finally {
       release();
       await committed;
@@ -339,20 +343,29 @@ suiteFor("database")("account source changes", () => {
    */
   const takeoverAgainst = async <T>(ticket: string, entry: SourceAccount, competing: () => Promise<T>) => {
     const held = await holding((tx) => tx`SELECT 1 FROM auth.source_change_tickets WHERE id = ${ticket}::uuid FOR UPDATE`);
-    const first: { done?: unknown } = {};
-    const moving = takeover(ticket, entry).then((result) => (first.done = result));
-    const mover = await nextWaiter([], held.pid, first);
-    expect(mover.held_by).toBe(true);
-    const second: { done?: unknown } = {};
-    const other = competing().then((result) => (second.done = result));
-    // A row the takeover holds, not Core's administrator lock that it shares.
-    expect(await nextWaiter([mover.pid], mover.pid, second)).toMatchObject({
-      held_by: true,
-      wait_event: expect.not.stringMatching(/^advisory$/),
-    });
-    held.release();
-    await held.done;
-    return Promise.all([moving, other]);
+    const started: Promise<unknown>[] = [];
+    try {
+      const first: { done?: unknown } = {};
+      const moving = takeover(ticket, entry).then((result) => (first.done = result));
+      started.push(moving);
+      const mover = await nextWaiter([], held.pid, first);
+      expect(mover.held_by).toBe(true);
+      const second: { done?: unknown } = {};
+      const other = competing().then((result) => (second.done = result));
+      started.push(other);
+      // A row the takeover holds, not Core's administrator lock that it shares.
+      expect(await nextWaiter([mover.pid], mover.pid, second)).toMatchObject({
+        held_by: true,
+        wait_event: expect.not.stringMatching(/^advisory$/),
+      });
+      held.release();
+      return await Promise.all([moving, other]);
+    } finally {
+      // A failed assertion still ends the held transaction and every started call, so later tests start clean.
+      held.release();
+      await held.done.catch(() => undefined);
+      await Promise.allSettled(started);
+    }
   };
   /** An administrator who is an account of the source, so the source may purge them. */
   const sourceAdministrator = async () => {
@@ -418,5 +431,63 @@ suiteFor("database")("account source changes", () => {
     expect(moved).toMatchObject({ ok: false, error: { code: "account_conflict" } });
     expect(synced).toMatchObject({ ok: true });
     expect(await state(ada)).toMatchObject({ source: "core", external_id: null });
+  });
+  test("a terminal sign-in decision on a device of the account completes while a takeover waits for that device", async () => {
+    const ada = await coreAccount("ada");
+    const device = crypto.randomUUID();
+    await sql`INSERT INTO auth.app_devices (id, issuer, user_id, name, public_key, assisted, enrolled_by)
+      VALUES (${device}::uuid, 'http://localhost:3000', ${ada}::uuid, 'Phone', '{}'::jsonb, false, ${ada}::uuid)`;
+    const ticket = await ticketFor(ada);
+    // A terminal sign-in decision locks the device first and then sets the account on the device authorization.
+    let proceed = () => {};
+    const decided = new Promise<void>((resolve) => {
+      proceed = resolve;
+    });
+    let held = () => {};
+    const holdingDevice = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+    let pid = 0;
+    const decision = sql.begin(async (tx) => {
+      pid = (await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`)[0]!.pid;
+      await tx`SELECT 1 FROM auth.app_devices WHERE id = ${device}::uuid FOR UPDATE`;
+      held();
+      await decided;
+      // What the foreign key check of `oauth.device_authorizations.user_id` takes on the account.
+      await tx`SELECT 1 FROM auth.users WHERE id = ${ada}::uuid FOR KEY SHARE`;
+    });
+    await Promise.race([holdingDevice, decision]);
+    const first: { done?: unknown } = {};
+    const moving = takeover(ticket, person("e-ada", "ada")).then((result) => (first.done = result));
+    try {
+      // The takeover holds the account and waits for the device it signs out.
+      expect(await nextWaiter([], pid, first)).toMatchObject({ held_by: true });
+    } finally {
+      proceed();
+      await Promise.allSettled([decision, moving]);
+    }
+    await decision;
+    expect(await moving).toEqual({ ok: true, data: { accountId: ada } });
+    expect(await sql`SELECT 1 FROM auth.app_devices WHERE id = ${device}::uuid AND revoked_at IS NOT NULL`).toHaveLength(1);
+  });
+
+  test("the entry's email decides a takeover: a free one moves the account, one in use by the source conflicts", async () => {
+    expect(
+      await accountSource.upsert({
+        observedAt: "2030-01-01T00:00:00Z",
+        account: person("e-bea", "bea", { email: "ada@example.test" }),
+        groups: [],
+      }),
+    ).toMatchObject({ ok: true });
+    const ada = await coreAccount("ada");
+    const ticket = await ticketFor(ada);
+    expect(await takeover(ticket, person("e-ada", "ada", { email: "ada@example.test" }))).toMatchObject({
+      ok: false,
+      error: { code: "account_conflict" },
+    });
+    expect(await takeover(ticket, person("e-ada", "ada", { email: "ada.new@example.test" }))).toEqual({
+      ok: true,
+      data: { accountId: ada },
+    });
   });
 });

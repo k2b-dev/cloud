@@ -1,7 +1,10 @@
 import type { SQLQuery } from "bun";
 import { sql } from "../../runtime/clients";
 
-/** Serialize on the account: record locks now; only unlocked reads compare their start against that marker. */
+/**
+ * Serialize on the account: record locks now; only unlocked reads compare their start against that marker. The row lock
+ * is FOR NO KEY UPDATE, so a transaction holding a row that references the account still completes its foreign key check.
+ */
 export const accountObservationSql = (params: {
   userId: string;
   locked: boolean;
@@ -12,7 +15,7 @@ export const accountObservationSql = (params: {
 }): SQLQuery => sql`
   previous_state AS MATERIALIZED (
     SELECT id, status, status_observed_at FROM auth.users
-    WHERE id = ${params.userId}::uuid AND source = ${params.source ?? "freeipa"} FOR UPDATE
+    WHERE id = ${params.userId}::uuid AND source = ${params.source ?? "freeipa"} FOR NO KEY UPDATE
   ), account_state AS (
     UPDATE auth.users u SET
       status = CASE WHEN previous_state.status NOT IN ('active', 'locked') THEN previous_state.status
