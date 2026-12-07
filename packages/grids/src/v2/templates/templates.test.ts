@@ -53,7 +53,8 @@ for (const fixture of [
   },
 ])
   test(`appointment examples fill the creation week in ${fixture.timeZone} at ${fixture.now}`, async () => {
-    const template = baseTemplate("termine", "de")!;
+    const template = baseTemplate("termine", "de", fixture.timeZone)!;
+    expect(template.code?.files["code.ts"]).toContain(`const bookingTimeZone = ${JSON.stringify(fixture.timeZone)};`);
     const base = await GridsBase.create(new MemoryHost(), "appointments", template.schema, () => fixture.now);
     await installTemplate(base, { id: "account:template-creator" }, template, true, { now: fixture.now, timeZone: fixture.timeZone });
     expect((await tablePage(base, "ressourcen", {})).rows).toHaveLength(4);

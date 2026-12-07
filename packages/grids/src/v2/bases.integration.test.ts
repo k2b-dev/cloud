@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
+import { CodeProjectSourceSchema, type ServiceAccount, ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
 import { createAppEventTestHarness, createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
@@ -268,6 +268,9 @@ describe("Grids v2 base directory", () => {
           const engine = await openEngine(made.data.id);
           if (!engine.ok) throw new Error(engine.error.message);
           expect(await engine.data.get("buchungen", 1)).toMatchObject({ beginn: fixture.start, created_at: now });
+          const [code] = await engine.data.store.query("SELECT value FROM grids_meta WHERE key='template_code'");
+          const source = CodeProjectSourceSchema.parse(JSON.parse(String(code?.value)));
+          expect(source.files["code.ts"]).toContain(`const bookingTimeZone = "${fixture.timeZone ?? "Pacific/Auckland"}";`);
         }
       } finally {
         await writeKey("app.timezone", previous);
