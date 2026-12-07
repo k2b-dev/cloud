@@ -288,7 +288,7 @@ const targetOf = (row: Row): Target | null =>
  * An approval holds the request's lock for its whole run, so no other approval or decline acts on the request
  * meanwhile. `held` tells whether the lock still holds; `signal` ends its FreeIPA steps at the route's deadline.
  */
-type Claim = { row: Row; attempt: string; held: Held; signal: AbortSignal; target: Target | null };
+type Claim = { row: Row; attempt: string; held: Held; signal: AbortSignal; target: Target | null; unanswered: boolean };
 
 /** Whether the approval may take its next step. */
 const holds = async (claim: Claim) => !claim.signal.aborted && (await claim.held());
@@ -313,13 +313,14 @@ const stop = async (
   extra: Omit<RequestError, "code"> = {},
   forget = false,
 ): Promise<Outcome<never>> => {
+  // FreeIPA may still apply a write whose answer did not come. Kept on the claim, so a later stop of the same
+  // approval, after an error in this one, still leaves the request settling.
+  if (code === "directory_unavailable") claim.unanswered = true;
   // Without its lock the approval leaves the request settling as claimed: its last writes may still land.
   if (!(await claim.held())) {
     await relockDeclined(deps, claim);
     return refuse("unavailable");
   }
-  // FreeIPA may still apply a write whose answer did not come, also the lock sent now.
-  const unanswered = code === "directory_unavailable";
   // The lock's deadline starts before its settle time is stored, so it ends within it. Only an approval that still
   // owns the request sends it.
   const deadline = AbortSignal.timeout(APPROVAL_SECONDS * 1000);
@@ -331,7 +332,7 @@ const stop = async (
       handle = CASE WHEN ${forget} AND external_id IS NULL AND account IS NULL THEN NULL ELSE handle END,
       creating_at = CASE WHEN ${forget} AND external_id IS NULL THEN NULL ELSE creating_at END,
       failure = ${locked ? code : "entry_unlocked"}, claimed_at = NULL, attempt = NULL,
-      settles_at = CASE WHEN ${unanswered || !locked} THEN now() + make_interval(secs => ${SETTLE_SECONDS}) END
+      settles_at = CASE WHEN ${claim.unanswered || !locked} THEN now() + make_interval(secs => ${SETTLE_SECONDS}) END
     WHERE id = ${claim.row.id}::uuid AND attempt = ${claim.attempt}::uuid`;
   return refuse(code, extra);
 };
@@ -340,9 +341,10 @@ const stop = async (
  * Keeps the request settling while a FreeIPA write sent now may still land: for a step's deadline and the settle time
  * after it. Stored before the write, so it holds also when the process stops before the answer.
  */
-const settleFrom = async (id: string, as: { status: string; attempt: string | null }) =>
+const settleFrom = async (id: string, as: { status: string; attempt: string | null }, owner = as.attempt) =>
   (
-    await sql`UPDATE freeipa.account_requests SET settles_at = now() + make_interval(secs => ${APPROVAL_SECONDS + SETTLE_SECONDS})
+    await sql`UPDATE freeipa.account_requests
+      SET settles_at = now() + make_interval(secs => ${APPROVAL_SECONDS + SETTLE_SECONDS}), attempt = ${owner}::uuid
       WHERE id = ${id}::uuid AND status = ${as.status} AND attempt IS NOT DISTINCT FROM ${as.attempt}::uuid
       RETURNING id`
   ).length > 0;
@@ -393,7 +395,7 @@ export const approve = async (
       WHERE id = ${id}::uuid AND status IN ('pending', 'open', 'approving') AND (settles_at IS NULL OR settles_at <= now())
       RETURNING *`;
     if (!row) return refuse(await unavailableAs(id));
-    const claim: Claim = { row, attempt, held, signal, target: targetOf(row) };
+    const claim: Claim = { row, attempt, held, signal, target: targetOf(row), unanswered: false };
     try {
       return await approveClaimed(deps, claim, input, actor, locale);
     } catch (error) {
@@ -575,17 +577,18 @@ export const deny = async (
     if (!["pending", "open", "approving"].includes(found.status)) return refuse("not_pending");
     if (found.unsettled) return refuse("settling");
     const target = targetOf(found);
-    if (target) {
-      const deadline = AbortSignal.timeout(APPROVAL_SECONDS * 1000);
-      if (!((await settleFrom(found.id, found)) && (await held()))) return refuse("unavailable");
-      if (!(await deps.directory.lock(target, deadline))) return refuse("directory_unavailable");
-    }
-    // Declined only as it was read, and only while the lock holds: a decline that lost its lock while FreeIPA
+    // The decline owns the request by its own token, as an approval by its attempt, and keeps it settling while its
+    // lock may still land. The deadline starts first, so it ends within that time.
+    const decision = crypto.randomUUID();
+    const deadline = AbortSignal.timeout(APPROVAL_SECONDS * 1000);
+    if (!((await settleFrom(found.id, found, decision)) && (await held()))) return refuse("unavailable");
+    if (target && !(await deps.directory.lock(target, deadline))) return refuse("directory_unavailable");
+    // Declined only while the decline still owns the request and holds its lock: one that lost them while FreeIPA
     // answered never overwrites what the next holder did, and gives back an entry an approval opened meanwhile.
     const [denied] = (await held())
       ? await sql`UPDATE freeipa.account_requests SET status = 'denied', denied_reason = ${reason ?? null}, ticket = NULL,
-            claimed_at = NULL, attempt = NULL, processed_by = ${actor}::uuid, processed_at = now()
-          WHERE id = ${found.id}::uuid AND status = ${found.status} AND attempt IS NOT DISTINCT FROM ${found.attempt}::uuid
+            claimed_at = NULL, attempt = NULL, settles_at = NULL, processed_by = ${actor}::uuid, processed_at = now()
+          WHERE id = ${found.id}::uuid AND attempt = ${decision}::uuid
           RETURNING id`
       : [];
     if (!denied) {

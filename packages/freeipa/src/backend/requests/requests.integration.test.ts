@@ -802,6 +802,48 @@ suiteFor("database")("account requests", () => {
     expect(await row("eve@example.test")).toMatchObject({ status: "completed" });
   });
 
+  test("an unanswered write keeps the request settling, also when its cleanup fails and runs again", async () => {
+    const run = fakes();
+    const id = await confirmed(run);
+    let failures = 1;
+    const deps: RequestDeps = {
+      ...run.deps,
+      directory: {
+        ...run.deps.directory,
+        lock: async (target, signal) => {
+          if (failures-- > 0) throw new Error("connection reset");
+          return run.deps.directory.lock(target, signal);
+        },
+      },
+    };
+    run.state.down.add("user_mod");
+    await expect(approve(deps, id, { handle: "eve" }, admin, "en")).rejects.toThrow("connection reset");
+    run.state.down.delete("user_mod");
+    expect(await row("eve@example.test")).toMatchObject({ status: "open" });
+    expect(await approve(deps, id, {}, admin, "en")).toEqual({ ok: false, error: { code: "settling" } });
+  });
+
+  test("a decline that no longer owns the request declines nothing", async () => {
+    const run = fakes();
+    const id = await confirmed(run);
+    run.state.down.add("upsert");
+    await approve(run.deps, id, { handle: "eve" }, admin, "en");
+    run.state.down.delete("upsert");
+    // While FreeIPA locks the entry, the decline's time ran out and an approval took the request and gave it back
+    // as it was read.
+    run.state.during = {
+      method: "user_disable",
+      run: async () => {
+        await sql`UPDATE freeipa.account_requests SET status = 'open', attempt = NULL,
+            settles_at = now() + make_interval(secs => ${APPROVAL_SECONDS}) WHERE id = ${id}::uuid`;
+      },
+    };
+    run.clear();
+    expect(await deny(run.deps, id, "No.", admin, "en")).toEqual({ ok: false, error: { code: "unavailable" } });
+    expect(await row("eve@example.test")).toMatchObject({ status: "open" });
+    expect(run.mails).toEqual([]);
+  });
+
   test("approvals wait while requests are closed", async () => {
     const run = fakes();
     const id = await confirmed(run);
