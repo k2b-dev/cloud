@@ -6,6 +6,7 @@ import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../../migrate";
 import { directoryWith } from "./directory";
 import {
+  APPROVAL_SECONDS,
   approve,
   confirmEmail,
   deny,
@@ -268,6 +269,9 @@ const signedIn = async (run: Run) => {
   return (await row("ada@example.test"))?.id ?? "";
 };
 
+/** The time after an approval without every FreeIPA answer has passed. */
+const settle = (id: string) => sql`UPDATE freeipa.account_requests SET settles_at = now() - interval '1 second' WHERE id = ${id}::uuid`;
+
 type Welcome = { key: string; handle: string; password: string; expiresAt: Date | null };
 const welcomed = (run: Run) => run.mails.filter((mail) => mail.kind === "welcome").map((mail) => mail.detail as Welcome);
 
@@ -430,6 +434,7 @@ suiteFor("database")("account requests", () => {
       "user_add",
       "user_show",
       "group_add_member",
+      "user_show",
       "group_add_member",
       "user_show",
       "upsert",
@@ -438,6 +443,7 @@ suiteFor("database")("account requests", () => {
       "status",
       "user_show",
       "group_add_member",
+      "user_show",
       "group_add_member",
       "user_show",
       "upsert",
@@ -457,7 +463,7 @@ suiteFor("database")("account requests", () => {
       { at: "upsert", locked: false },
     ]);
     // Core takes the account as FreeIPA shows it.
-    expect(run.calls[8]?.input).toMatchObject({ externalId: "e-eve3", handle: "eve3", profile: "user", expiresAt, locked: true });
+    expect(run.calls[9]?.input).toMatchObject({ externalId: "e-eve3", handle: "eve3", profile: "user", expiresAt, locked: true });
     const [mail] = welcomed(run);
     expect(mail).toEqual({
       key: expect.stringMatching(new RegExp(`^${id}:`)),
@@ -482,6 +488,9 @@ suiteFor("database")("account requests", () => {
     run.state.taken = new Set(["eve@example.test"]);
     run.state.handles = new Set(["eve"]);
     run.state.core.set("e-eve", crypto.randomUUID());
+    // The request waits until a late write of the lost call would have landed.
+    expect(await approve(run.deps, id, { handle: "someone" }, admin, "en")).toEqual({ ok: false, error: { code: "settling" } });
+    await settle(id);
     run.clear();
     // The username stays: the administrator's new one does not apply.
     expect(await approve(run.deps, id, { handle: "someone" }, admin, "en")).toEqual({ ok: true, data: { handle: "eve" } });
@@ -578,6 +587,23 @@ suiteFor("database")("account requests", () => {
     expect(await approve(again.deps, other, {}, admin, "en")).toEqual({ ok: false, error: { code: "entry_changed" } });
     expect(again.methods()).not.toContain("group_add_member");
     expect(again.users.get("max")).toMatchObject({ memberof_group: [], nsaccountlock: [true] });
+
+    // The same between two groups: the replacement gets no further group, and nothing opens it.
+    const third = fakes();
+    const late = await confirmed(third, "mia@example.test");
+    third.state.during = {
+      method: "group_add_member",
+      run: async () => {
+        third.state.during = null;
+        third.users.delete("mia");
+        third.foreign("mia");
+        Object.assign(third.users.get("mia") ?? {}, { nsaccountlock: [true] });
+      },
+    };
+    expect(await approve(third.deps, late, { handle: "mia" }, admin, "en")).toEqual({ ok: false, error: { code: "entry_changed" } });
+    expect(third.methods().filter((method) => method === "group_add_member")).toHaveLength(1);
+    expect(isLocked(third.users.get("mia"))).toBe(true);
+    expect(welcomed(third)).toEqual([]);
   });
 
   test("a lock that fails is shown, and declining waits until the entry is locked", async () => {
@@ -585,11 +611,14 @@ suiteFor("database")("account requests", () => {
     const id = await confirmed(run);
     run.state.down = new Set(["group_add_member"]);
     await approve(run.deps, id, { handle: "eve" }, admin, "en");
+    await settle(id);
     // The entry stayed locked from its creation; a failed lock afterwards is shown all the same.
     run.state.down = new Set(["user_mod", "user_disable"]);
     Object.assign(run.users.get("eve") ?? {}, { nsaccountlock: [false] });
     expect(await approve(run.deps, id, {}, admin, "en")).toEqual({ ok: false, error: { code: "directory_unavailable" } });
     expect(await row("eve@example.test")).toMatchObject({ status: "open", failure: "entry_unlocked" });
+    expect(await deny(run.deps, id, undefined, admin, "en")).toEqual({ ok: false, error: { code: "settling" } });
+    await settle(id);
 
     expect(await deny(run.deps, id, undefined, admin, "en")).toEqual({ ok: false, error: { code: "directory_unavailable" } });
     expect(await row("eve@example.test")).toMatchObject({ status: "open" });
@@ -643,7 +672,7 @@ suiteFor("database")("account requests", () => {
     expect(isLocked(run.users.get("ada"))).toBe(true);
   });
 
-  test("while an approval works on a request, nothing else acts on it; one left by a stopped process starts again at once", async () => {
+  test("while an approval works on a request, nothing else acts on it; one left by a stopped process waits until its writes landed", async () => {
     const run = fakes();
     const id = await signedIn(run);
     // In this process: a second approval and a decline while the first one waits for FreeIPA, also with the request's
@@ -673,12 +702,16 @@ suiteFor("database")("account requests", () => {
       expect(await deny(next.deps, other.toUpperCase(), undefined, admin, "en")).toEqual({ ok: false, error: { code: "not_pending" } });
       expect(next.calls).toEqual([]);
       // That process stops in the middle of its approval: the database ends its session and the lock.
-      await sql`UPDATE freeipa.account_requests SET status = 'approving', claimed_at = now(), attempt = gen_random_uuid()
-        WHERE id = ${other}::uuid`;
+      await sql`UPDATE freeipa.account_requests SET status = 'approving', claimed_at = now(), attempt = gen_random_uuid(),
+          settles_at = now() + make_interval(secs => ${2 * APPROVAL_SECONDS}) WHERE id = ${other}::uuid`;
       await elsewhere`SELECT pg_advisory_unlock_all()`;
     } finally {
       elsewhere.release();
     }
+    // Its FreeIPA writes may still land until its deadline and the settle time after it have passed.
+    expect(await approve(next.deps, other, {}, admin, "en")).toEqual({ ok: false, error: { code: "settling" } });
+    expect(await deny(next.deps, other, undefined, admin, "en")).toEqual({ ok: false, error: { code: "settling" } });
+    await settle(other);
     expect(await approve(next.deps, other, {}, admin, "en")).toEqual({ ok: true, data: { handle: "ada" } });
   });
 

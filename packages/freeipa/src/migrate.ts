@@ -77,6 +77,7 @@ export const migrate = async (): Promise<void> => {
       claimed_at TIMESTAMPTZ,
       attempt UUID,
       creating_at TIMESTAMPTZ,
+      settles_at TIMESTAMPTZ,
       denied_reason TEXT,
       processed_by UUID,
       processed_at TIMESTAMPTZ,

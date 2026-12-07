@@ -80,6 +80,7 @@ const statusOf: Record<RequestFailure, 400 | 401 | 404 | 409 | 503> = {
   entry_exists: 409,
   entry_changed: 409,
   directory_unavailable: 503,
+  settling: 409,
   mail_failed: 503,
   refused: 409,
   unavailable: 503,

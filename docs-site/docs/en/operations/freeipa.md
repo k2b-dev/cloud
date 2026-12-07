@@ -369,9 +369,12 @@ it unlocked the user leaves the request in approval; approving it again
 locks the user, mails a new temporary password and unlocks it. A name that
 another request or person uses is reported as taken; an approval never adds
 such a user to groups, unlocks it or mails its password. While one approval works on a
-request, other approvals and declines of it are refused; after an approval
-stops, for example because its process ended, the request can be approved
-again at once. FreeIPA steps of one approval end after three minutes. Approvals
+request, other approvals and declines of it are refused. FreeIPA steps of
+one approval end after three minutes. A FreeIPA write may still land after
+its step stopped waiting, so after an approval that ended without every
+FreeIPA answer the request is `settling` for three minutes before anyone
+approves or declines it again; after an approval whose process stopped, for
+up to six minutes from its start. Approvals
 and confirmations wait while `freeipa.account_requests` is off.
 
 ## Failure and recovery behavior

@@ -173,9 +173,13 @@ export const directoryWith = (open: (signal?: AbortSignal) => Promise<Connection
         if (before.kind !== "entry") return { kind: before.kind === "unavailable" ? "unavailable" : "other" };
         // A request is for a full user: the groups Core's own approval used, and those that bring the entry into scope.
         const wanted = [...new Set([...config.groupsBaseSync, ...config.groupsBaseIpaRealm])];
-        for (const group of wanted)
+        for (const [index, group] of wanted.entries()) {
+          // Read again before each further group: a replacement gets no more than the groups already sent.
+          const current = index === 0 ? before : await read(call, target, signal);
+          if (current.kind !== "entry") return { kind: current.kind === "unavailable" ? "unavailable" : "other" };
           if (failed("group_add_member", await call("group_add_member", [group], { user: [target.handle] }, signal)))
             return { kind: "unavailable" };
+        }
         const found = await read(call, target, signal);
         if (found.kind !== "entry") return { kind: found.kind === "unavailable" ? "unavailable" : "other" };
         // FreeIPA can report a failed membership inside a successful answer; the entry's groups tell.

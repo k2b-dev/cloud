@@ -16,6 +16,12 @@ const CONFIRM_HOURS = 24;
  */
 export const APPROVAL_SECONDS = 180;
 /**
+ * How long a FreeIPA write may still land after the step that sent it stopped waiting for the answer: at most one
+ * approval's deadline. A request waits this long after an approval that ended without every answer, so a late write
+ * of it never meets the next approval or decline.
+ */
+const SETTLE_SECONDS = APPROVAL_SECONDS;
+/**
  * A signed-in submission older than this can no longer get Core's proof: its sign-in is past Core's ten minutes. One
  * minute more covers clocks. Its row then gives way to a new submission.
  */
@@ -63,6 +69,7 @@ export type RequestFailure =
   | "entry_exists"
   | "entry_changed"
   | "directory_unavailable"
+  | "settling"
   | "mail_failed"
   | "refused"
   | "unavailable";
@@ -115,6 +122,7 @@ type Row = {
   external_id: string | null;
   failure: string | null;
   /** The approval that works on the request while it is `approving`. */
+  settles_at: Date | null;
   attempt: string | null;
   /** Set before FreeIPA is asked to create the entry: the username stays, and the entry is found by its marker. */
   creating_at: Date | null;
@@ -305,18 +313,29 @@ const stop = async (
   extra: Omit<RequestError, "code"> = {},
   forget = false,
 ): Promise<Outcome<never>> => {
+  // Without its lock the approval leaves the request settling as claimed: its last writes may still land.
   if (!(await claim.held())) {
     await relockDeclined(deps, claim);
     return refuse("unavailable");
   }
+  // FreeIPA may still apply a write whose answer did not come.
+  const unanswered = code === "directory_unavailable";
   const locked = !claim.target || (await deps.directory.lock(claim.target));
   if (!locked) log.error("The FreeIPA entry of an unfinished approval may be open", { request: claim.row.id });
   await sql`UPDATE freeipa.account_requests SET status = CASE WHEN external_id IS NULL THEN 'pending' ELSE 'open' END,
       handle = CASE WHEN ${forget} AND external_id IS NULL AND account IS NULL THEN NULL ELSE handle END,
       creating_at = CASE WHEN ${forget} AND external_id IS NULL THEN NULL ELSE creating_at END,
-      failure = ${locked ? code : "entry_unlocked"}, claimed_at = NULL, attempt = NULL
+      failure = ${locked ? code : "entry_unlocked"}, claimed_at = NULL, attempt = NULL,
+      settles_at = CASE WHEN ${unanswered || !locked} THEN now() + make_interval(secs => ${SETTLE_SECONDS}) END
     WHERE id = ${claim.row.id}::uuid AND attempt = ${claim.attempt}::uuid`;
   return refuse(code, extra);
+};
+
+/** Why a request cannot be decided now. */
+const unavailableAs = async (id: string): Promise<RequestFailure> => {
+  const [found] = await sql<{ status: string }[]>`SELECT status FROM freeipa.account_requests WHERE id = ${id}::uuid`;
+  if (!found) return "not_found";
+  return ["pending", "open", "approving"].includes(found.status) ? "settling" : "not_pending";
 };
 
 /**
@@ -348,14 +367,14 @@ export const approve = async (
   if (!(await deps.accepting())) return refuse("disabled");
   return withRequestLock(id, refuse("not_pending"), async (held) => {
     const attempt = crypto.randomUUID();
+    // Until it settles, the request belongs to its last approval: a process that stopped or lost its lock may still
+    // have FreeIPA writes on the way, which land before its deadline and the settle time after it.
     const [row] = await sql<Row[]>`UPDATE freeipa.account_requests
-      SET status = 'approving', claimed_at = now(), attempt = ${attempt}::uuid
-      WHERE id = ${id}::uuid AND status IN ('pending', 'open', 'approving')
+      SET status = 'approving', claimed_at = now(), attempt = ${attempt}::uuid,
+        settles_at = now() + make_interval(secs => ${APPROVAL_SECONDS + SETTLE_SECONDS})
+      WHERE id = ${id}::uuid AND status IN ('pending', 'open', 'approving') AND (settles_at IS NULL OR settles_at <= now())
       RETURNING *`;
-    if (!row) {
-      const [exists] = await sql`SELECT 1 FROM freeipa.account_requests WHERE id = ${id}::uuid`;
-      return refuse(exists ? "not_pending" : "not_found");
-    }
+    if (!row) return refuse(await unavailableAs(id));
     const claim: Claim = { row, attempt, held, signal: AbortSignal.timeout(APPROVAL_SECONDS * 1000), target: targetOf(row) };
     try {
       return await approveClaimed(deps, claim, input, actor, locale);
@@ -497,6 +516,7 @@ const approveClaimed = async (
   if (!(await holds(claim))) return stop(deps, claim, "unavailable");
   const second = await deps.source.status();
   if (!second.ok || !second.data.next) return stop(deps, claim, "unavailable");
+  if (!(await holds(claim))) return stop(deps, claim, "unavailable");
   const opened = await deps.directory.provision(target, signal);
   if (opened.kind !== "account") return stop(deps, claim, "directory_unavailable");
   if (!(await holds(claim))) return stop(deps, claim, "unavailable");
@@ -504,7 +524,7 @@ const approveClaimed = async (
   if (!stored.ok || stored.data.conflicts.length) return stop(deps, claim, "unavailable");
 
   const [completed] = await sql`UPDATE freeipa.account_requests SET status = 'completed', ticket = NULL, failure = NULL,
-      claimed_at = NULL, attempt = NULL, processed_by = ${actor}::uuid, processed_at = now()
+      claimed_at = NULL, attempt = NULL, settles_at = NULL, processed_by = ${actor}::uuid, processed_at = now()
     WHERE id = ${row.id}::uuid AND attempt = ${claim.attempt}::uuid
     RETURNING id`;
   if (!completed) {
@@ -527,10 +547,12 @@ export const deny = async (
   locale: string,
 ): Promise<Outcome<{ denied: true }>> => {
   const declined = await withRequestLock(id, refuse("not_pending"), async (held) => {
-    const [found] = await sql<Row[]>`SELECT * FROM freeipa.account_requests WHERE id = ${id}::uuid`;
+    const [found] = await sql<(Row & { unsettled: boolean })[]>`SELECT *, COALESCE(settles_at > now(), false) AS unsettled
+      FROM freeipa.account_requests WHERE id = ${id}::uuid`;
     if (!found) return refuse("not_found");
-    // A request left `approving` by a process that stopped is declined like an open one.
+    // A request left `approving` by a process that stopped is declined like an open one, once it settled.
     if (!["pending", "open", "approving"].includes(found.status)) return refuse("not_pending");
+    if (found.unsettled) return refuse("settling");
     const target = targetOf(found);
     if (target && !(await deps.directory.lock(target))) return refuse("directory_unavailable");
     // Declined only as it was read, and only while the lock holds: a decline that lost its lock while FreeIPA
