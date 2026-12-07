@@ -1385,7 +1385,8 @@ export const Bar = (props: BarProps) => {
   // the end is made inside the fold's context, so a menu "…" in it can offer itself to take the folded buttons
   const end = resolveChildren(() => <BarFold.Provider value={{ offer, host, entries: folded }}>{props.end}</BarFold.Provider>);
   const hasEnd = createMemo(() => end() !== undefined);
-  // a head without an end folds nothing, but its fold still writes the least of a selection in its row (bar-fold.ts)
+  // a head without an end is measured as one with an empty end: the least of the toolbar in its row (quiet or a
+  // selection) and the quiet toolbar's steps, its last ones into a "…" of its own (bar-fold.ts)
   const folds = createMemo(() => hasEnd() || toolbar() !== undefined);
   createEffect(() => {
     if (!bar || !folds()) return;
@@ -1419,7 +1420,8 @@ export const Bar = (props: BarProps) => {
           </div>
         )}
       </Show>
-      <Show when={hasEnd()}>
+      {/* a head without an end draws one for its "…" once its fold takes a part of its toolbar (bar-fold.ts) */}
+      <Show when={hasEnd() || folded().length > 0}>
         <div class="k2-bar-end">
           {end()}
           <Show when={folded().length > 0 && !host()}>

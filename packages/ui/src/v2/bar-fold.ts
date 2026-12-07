@@ -158,20 +158,23 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // which measures as if empty, and its count overflows it.
   const lead = inRow && toolbar?.matches("[data-selecting]") ? toolbar.querySelector(":scope > .k2-bar-start") : null;
   const held = lead && toolbarBox ? toolbarBox.width + lead.getBoundingClientRect().width + 2 * control : undefined;
-  if (!end) return { folded: [], host: undefined, least: held };
+  // A bar without an end (a pane's head of tabs only) is measured as one with an empty end: its toolbar's least, the
+  // quiet steps and the "…" (which Bar then draws in an end of its own) are those of every head. A record's head
+  // without its deeds keeps its own way.
+  if (!end && parts !== barParts) return { folded: [], host: undefined };
   // A bar that wraps (a line of things in a narrow column) has the room of its lines; a record's head (`RecordHead`)
   // keeps its own way: its name gives way beside its actions, and on the phone it wraps.
   if (style.flexWrap !== "nowrap" || start?.querySelector(".k2-record-name")) return { folded: [], host: undefined };
   const room = bar.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
   const gap = Number.parseFloat(style.columnGap) || 0;
-  const endStyle = getComputedStyle(end);
-  const endGap = Number.parseFloat(endStyle.columnGap) || 0;
+  const endStyle = end ? getComputedStyle(end) : undefined;
+  const endGap = Number.parseFloat(endStyle?.columnGap ?? "") || 0;
   // the end's room for the rings of its buttons (v2.css: 4 px inside its cut, the one at the far edge outside the bar)
   const rings =
-    (Number.parseFloat(endStyle.paddingLeft) || 0) +
-    (Number.parseFloat(endStyle.paddingRight) || 0) +
-    (Number.parseFloat(endStyle.marginRight) || 0);
-  const controls = laidOut(end).filter((control) => control.getClientRects().length > 0);
+    (Number.parseFloat(endStyle?.paddingLeft ?? "") || 0) +
+    (Number.parseFloat(endStyle?.paddingRight ?? "") || 0) +
+    (Number.parseFloat(endStyle?.marginRight ?? "") || 0);
+  const controls = end ? laidOut(end).filter((control) => control.getClientRects().length > 0) : [];
   // the room a part takes in the row: a head's search open over its neighbours takes its 36 px place, not its field
   // (its negative margins). A positive margin is never counted: an `auto` one, such as the way out of a selection at
   // the bar's end, reads back as the free room itself, and counting it folds the bar, frees room and unfolds it again
@@ -180,7 +183,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     const pulled = Math.min(0, Number.parseFloat(own.marginLeft) || 0) + Math.min(0, Number.parseFloat(own.marginRight) || 0);
     return control.getBoundingClientRect().width + pulled;
   });
-  const endBox = end.getBoundingClientRect();
+  const endBox = end?.getBoundingClientRect();
   // A quiet toolbar in the head's row gives way in steps (coordinator 29.11., W3 #4671): its words and the order and the
   // grouping go first (into its menu "Ansicht", by layout), then it keeps its least while the end's buttons and the
   // other tabs give way: the filter's symbol, the count and "Ansicht". Then the count goes, then "Ansicht" into the
@@ -217,10 +220,10 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // A hosted "…" that has left the head for the host's bar (`Menu hosted`) takes them there: the host's "…" opens it
   // (`hostedMenus`), so the head draws no second one. It stands nowhere in the end, so it takes no room.
   const away = [...entry.hosts].find(
-    (offered) => offered.hasAttribute("data-hosted") && end.contains(offered) && offered.getClientRects().length === 0,
+    (offered) => offered.hasAttribute("data-hosted") && !!end?.contains(offered) && offered.getClientRects().length === 0,
   );
   const host = away ?? (last && entry.hosts.has(last) ? last : undefined);
-  const more = end.querySelector<HTMLElement>(":scope > .k2-bar-fold .k2-btn");
+  const more = end?.querySelector<HTMLElement>(":scope > .k2-bar-fold .k2-btn");
   // the bar's own "…" is a button of the bar's own height for controls, as square as an icon button
   // before it is drawn, as wide as a control of the bar (`--k2-h-control`), not as low a chip as the end may hold
   const moreWidth = host
@@ -232,7 +235,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   const startBox =
     parts === barParts
       ? starts.reduce((sum, part) => sum + part.getBoundingClientRect().width + gap, 0)
-      : starts.length === 0
+      : starts.length === 0 || !endBox
         ? 0
         : style.direction === "rtl"
           ? bar.getBoundingClientRect().right -

@@ -313,12 +313,12 @@ describe.each([768, 900, 1079])("%i px of pane", (pane) => {
 });
 
 // The quiet head is one row by the window, not by the pane, so a selection joins it there too: a list beside the room
-// of its detail, in a pane narrower than 768 px of a wide window. Where the quiet toolbar's place holds the selection
-// (a window of 1440 px, 719 px of pane) nothing moves. In a narrower pane the start gives way, its other tabs into
-// "Mehr", as beside the quiet toolbar: the selection keeps its least (`--k2-quiet-least`, which the head's fold writes
-// also for a head without an end), the head its height and the list its place, and nothing overlaps. In every frame
-// of both switches, the selection's start and its end, the head's height and the list's top stay; once it ended, the
-// head is as it was, its least too.
+// of its detail, in a pane narrower than 768 px of a wide window, with an end and without one (`splitBare`). Where the
+// quiet toolbar's place holds the selection (a window of 1440 px, 719 px of pane) nothing moves. In a narrower pane the
+// start gives way, its other tabs into "Mehr", as beside the quiet toolbar: the toolbar in the row keeps its least
+// (`--k2-quiet-least`, which the head's fold writes for a quiet toolbar and for a selection, with an end or without),
+// the head its height and the list its place. In every frame of both switches, the selection's start and its end, the
+// start, the toolbar and the end stand apart within the bar; once it ended, the head is as it was, its least too.
 const paneWidth = (page: Page) =>
   page.evaluate(() => document.querySelector('.k2-pane:has(> [data-slot="head"])')!.getBoundingClientRect().width);
 const least = (page: Page) =>
@@ -326,69 +326,99 @@ const least = (page: Page) =>
     document.querySelector<HTMLElement>('.k2-pane > [data-slot="head"] > .k2-bar')!.style.getPropertyValue("--k2-quiet-least"),
   );
 
-/** Switches the `live` case and reads, after each frame is painted, the head's height and the list's top. */
+type Span = [number, number] | null;
+type Frame = { height: number; list: number; start: Span; toolbar: Span; end: Span; edges: [number, number] };
+
+/**
+ * Switches the `live` case and records twelve frames in one chain of frame callbacks: the head's height, the list's
+ * top and the horizontal spans of what the start, the toolbar and the end show (folded parts and those out of sight
+ * left out). The chain is asked for after the switch's own work, so each frame is read after the fold's callback.
+ */
 const frames = (page: Page, next: Partial<LiveState>) =>
   page.evaluate(
     (next) =>
-      new Promise<number[][]>((done) => {
-        const bar = document.querySelector('.k2-pane > [data-slot="head"] > .k2-bar')!;
+      new Promise<Frame[]>((done) => {
+        const bar = document.querySelector<HTMLElement>('.k2-pane > [data-slot="head"] > .k2-bar')!;
         const list = document.querySelector(".k2-table-scroll, .k2-table-phone, .k2-pane > .k2-scroll > *")!;
-        const seen: number[][] = [];
+        const round = (value: number) => Math.round(value * 10) / 10;
+        const span = (selector: string): Span => {
+          const shown = [...bar.querySelectorAll(selector)]
+            .filter((part) => part.getClientRects().length > 0 && !part.closest("[data-k2-folded]"))
+            .map((part) => part.getBoundingClientRect());
+          if (shown.length === 0) return null;
+          return [round(Math.min(...shown.map((box) => box.left))), round(Math.max(...shown.map((box) => box.right)))];
+        };
+        const seen: Frame[] = [];
         const read = () => {
-          seen.push([bar.getBoundingClientRect().height, Math.round(list.getBoundingClientRect().top * 10) / 10]);
-          if (seen.length < 12) requestAnimationFrame(() => setTimeout(read));
+          const own = getComputedStyle(bar);
+          const box = bar.getBoundingClientRect();
+          seen.push({
+            height: box.height,
+            list: round(list.getBoundingClientRect().top),
+            start: span(":scope > .k2-bar-start :is(.k2-tab, .k2-btn)"),
+            toolbar: span(':scope > [data-slot="status"] :is(.k2-btn, .k2-status-lead, .k2-fbar-results)'),
+            end: span(":scope > .k2-bar-end .k2-btn"),
+            edges: [round(box.left + Number.parseFloat(own.paddingLeft)), round(box.right - Number.parseFloat(own.paddingRight))],
+          });
+          if (seen.length < 12) requestAnimationFrame(read);
           else done(seen);
         };
         window.__k2TabLineSet!(next);
-        requestAnimationFrame(() => setTimeout(read));
+        queueMicrotask(() => requestAnimationFrame(read));
       }),
     next,
   );
 
-/** The selection's parts in sight stand in its column: after the start, before the end (or the bar's edge). */
-const inColumn = (page: Page) =>
-  page.evaluate(() => {
-    const bar = document.querySelector<HTMLElement>('.k2-pane > [data-slot="head"] > .k2-bar')!;
-    const start = bar.querySelector(":scope > .k2-bar-start")!.getBoundingClientRect().right;
-    const end =
-      bar.querySelector(":scope > .k2-bar-end")?.getBoundingClientRect().left ??
-      bar.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(bar).paddingRight);
-    const shown = [...bar.querySelectorAll('[data-slot="status"] .k2-bar[data-selecting] :is(.k2-status-lead, .k2-btn)')].filter(
-      (part) => part.getClientRects().length > 0 && !part.closest("[data-k2-folded]"),
-    );
-    return {
-      afterStart: shown.every((part) => part.getBoundingClientRect().left >= start),
-      beforeEnd: shown.every((part) => part.getBoundingClientRect().right <= end + 0.5),
-      count: shown.length,
-    };
-  });
+/** In a frame the start, the toolbar and the end follow each other without overlapping, within the bar's edges. */
+const apart = (frame: Frame) => {
+  const spans = [frame.start, frame.toolbar, frame.end].filter((span): span is [number, number] => span !== null);
+  const ordered = spans.every(
+    (span, index) => span[0] >= frame.edges[0] - 0.5 && span[1] <= frame.edges[1] + 0.5 && (index === 0 || span[0] >= spans[index - 1]![1]),
+  );
+  return { ordered, toolbar: frame.toolbar !== null };
+};
 
 const splitSelects = (width: number, which: "split" | "splitBare", room: "fits" | "gives way") =>
   withPage(width, which, async (page) => {
-    expect(await paneWidth(page)).toBeLessThan(room === "fits" ? 768 : 600);
+    expect(await paneWidth(page)).toBeLessThan(768);
     const start = await aboveList(page);
     const before = await least(page);
-    const still = [48, start.list];
-    for (const frame of await frames(page, { selecting: true })) expect({ selecting: frame }).toEqual({ selecting: still });
-    await settled(page);
-    const now = await aboveList(page);
-    if (room === "fits") expect(now).toEqual(start);
-    else expect({ list: now.list, end: now.end }).toEqual({ list: start.list, end: start.end });
-    const parts = await inColumn(page);
-    expect(parts).toEqual({ afterStart: true, beforeEnd: true, count: parts.count });
-    expect(parts.count).toBeGreaterThan(1);
-    expect(await least(page)).not.toBe("");
-    for (const frame of await frames(page, { selecting: false })) expect({ cleared: frame }).toEqual({ cleared: still });
-    await settled(page);
-    expect(await aboveList(page)).toEqual(start);
+    expect(before).not.toBe("");
+    for (const [name, next] of [
+      ["selecting", { selecting: true }],
+      ["cleared", { selecting: false }],
+    ] as const) {
+      for (const frame of await frames(page, next)) {
+        expect({ [name]: [frame.height, frame.list] }).toEqual({ [name]: [48, start.list] });
+        expect({ [name]: apart(frame), frame }).toEqual({ [name]: { ordered: true, toolbar: true }, frame });
+      }
+      await settled(page);
+      const now = await aboveList(page);
+      if (name === "cleared" || room === "fits") expect(now).toEqual(start);
+      else expect({ list: now.list, end: now.end }).toEqual({ list: start.list, end: start.end });
+      expect(await least(page)).not.toBe("");
+    }
     expect(await least(page)).toBe(before);
   });
 
-test("split: in a pane narrower than 768 px of a wide window a selection joins the head's row and moves nothing", () =>
-  splitSelects(1440, "split", "fits"));
-test("split: in a narrower pane the start gives way to a selection, which keeps the head's height and the list", () =>
-  splitSelects(1024, "split", "gives way"));
-test("split: a head without an end gives its start's room to a selection too", () => splitSelects(1024, "splitBare", "gives way"));
+describe.each([
+  [1440, "split", "fits"],
+  [1024, "split", "gives way"],
+  [1024, "splitBare", "gives way"],
+  [900, "split", "gives way"],
+  [900, "splitBare", "gives way"],
+] as const)("%i px beside a detail, %s", (width, which, room) => {
+  test("the quiet toolbar keeps its least in the head's row, apart from the start and the end", () =>
+    withPage(width, which, async (page) => {
+      expect(await least(page)).not.toBe("");
+      for (const frame of await frames(page, {})) {
+        expect(frame.height).toBe(48);
+        expect({ apart: apart(frame), frame }).toEqual({ apart: { ordered: true, toolbar: true }, frame });
+      }
+    }));
+  test("a selection starts and ends without a frame that moves the head or the list or lays one part over another", () =>
+    splitSelects(width, which, room));
+});
 
 // The boundary: a window of 1082 px gives the fixture's pane 1080 px (its two edge lines), where a StatusRow joins the
 // head's row; there the selection's first action, the StatusRow's keys and its filter fold into their "…".
