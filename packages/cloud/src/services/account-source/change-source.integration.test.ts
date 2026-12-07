@@ -298,4 +298,51 @@ suiteFor("database")("account source changes", () => {
     expect(await sql`SELECT 1 FROM audit.events WHERE action = 'accounts.source.changed'`).toHaveLength(1);
     expect(await state(ada)).toMatchObject({ source: "freeipa", external_id: "e-ada" });
   });
+
+  test("a takeover and a new ticket for the same account at the same time end cleanly, never in a deadlock", async () => {
+    for (const issuer of ["person", "administrator"] as const) {
+      await sql`TRUNCATE auth.source_change_tickets, audit.events`.simple();
+      const ada = await coreAccount(`ada.${issuer}`);
+      const ticket = await ticketFor(ada);
+      const signIn = await createTestBrowserSignIn(issuer === "person" ? ada : administrator);
+      const issue = () =>
+        issuer === "person"
+          ? accountSource.ticketForRequest(signIn, { request: "r-1" })
+          : accountSourceTickets.issueForAdministrator({ signIn, account: ada, source: "freeipa" });
+      // The held ticket row lets both reach their lock waits before either finishes.
+      const holdTicket = (tx: SQL) => tx`SELECT 1 FROM auth.source_change_tickets WHERE id = ${ticket}::uuid FOR UPDATE`;
+      const [moved, issued] = await racedBy(
+        holdTicket,
+        () => Promise.all([takeover(ticket, person(`e-${issuer}`, `ada.${issuer}`)), issue()]),
+        2,
+      );
+      // Exactly one wins; the other is refused for a reason of its own, never because the database gave up.
+      expect([moved.ok, issued.ok].filter(Boolean)).toHaveLength(1);
+      for (const result of [moved, issued]) if (!result.ok) expect(result.error.code).not.toBe("account_source_unavailable");
+      expect((await state(ada))?.source).toBe(moved.ok ? "freeipa" : "core");
+    }
+  });
+
+  test("a takeover and a purge of its administrator by the source at the same time end cleanly, never in a deadlock", async () => {
+    await sql`UPDATE auth.sources SET may_set_admin = true WHERE id = 'freeipa'`;
+    expect(
+      await accountSource.upsert({
+        observedAt: "2030-01-01T00:00:00Z",
+        account: person("e-root", "root.ipa", { admin: true }),
+        groups: [],
+      }),
+    ).toMatchObject({ ok: true });
+    administrator = (await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE uid = 'root.ipa'`)[0]!.id;
+    const ada = await coreAccount("ada");
+    const ticket = await ticketFor(ada);
+    const holdTicket = (tx: SQL) => tx`SELECT 1 FROM auth.source_change_tickets WHERE id = ${ticket}::uuid FOR UPDATE`;
+    const [moved, purged] = await racedBy(
+      holdTicket,
+      () => Promise.all([takeover(ticket, person("e-ada", "ada")), accountSource.remove({ externalId: "e-root", purge: true })]),
+      2,
+    );
+    expect(purged).toEqual({ ok: true, data: { removed: true } });
+    if (!moved.ok) expect(moved.error.code).toBe("ticket_invalid");
+    expect((await state(ada))?.source).toBe(moved.ok ? "freeipa" : "core");
+  });
 });
