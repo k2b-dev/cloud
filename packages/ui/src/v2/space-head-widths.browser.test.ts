@@ -7,6 +7,7 @@ import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from ".
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-space-head-widths.client";
 import type { Widths } from "../../test/v2-space-head-widths.fixture";
+import { foldScript } from "./fold-prepaint";
 
 // The Space head beside its item (test/v2-space-head.fixture.tsx) at every width of its list pane from 556 to 1100 px,
 // in Onest as the app ships it: the page the server sends, once its script has folded every head before the first
@@ -109,7 +110,7 @@ for (const open of labels)
     const errors = pageErrors(page);
     try {
       await page.setContent(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${fonts}</style><style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-k2-host-navigation><div id="root"></div></body></html>`,
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<script>${foldScript}</script><style>${fonts}</style><style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-k2-host-navigation><div id="root"></div></body></html>`,
       );
       // the fonts first, as a page whose fonts are at hand: the page's script measures the words in them
       await page.evaluate(() => Promise.all(["400 14px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} Onest`))));

@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-space-head.client";
+import { foldScript } from "./fold-prepaint";
 import { measureV2Layout } from "./testing";
 
 // A space's list head (W3, #4671; test/v2-space-head.fixture.tsx): tabs of views, a search, people, the space's "…" and
@@ -39,7 +40,7 @@ const withPage = async (width: number, live: boolean, run: (page: Page) => Promi
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}</style><style>${testCss} ${extra}</style></head><body class="k2-ui" data-k2-host-navigation><div id="root">${server.html}</div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<script>${foldScript}</script><style>${css}</style><style>${testCss} ${extra}</style></head><body class="k2-ui" data-k2-host-navigation><div id="root">${server.html}</div></body></html>`,
     );
     if (live) {
       await page.addScriptTag({ content: client });

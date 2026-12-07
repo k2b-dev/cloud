@@ -17,6 +17,7 @@ import {
   Show,
   Switch,
   splitProps,
+  untrack,
   useContext,
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
@@ -24,13 +25,12 @@ import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
-import { type Fold, holdFocus, InBarStart, watchFold } from "./bar-fold";
+import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
 import { ActionButton, ButtonPart, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
-import { prepaintScript } from "./fold-prepaint";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
@@ -573,10 +573,11 @@ export const Workspace = (incoming: WorkspaceProps) => {
       <Show when={sidebar()}>
         <style>{drawerRule()}</style>
       </Show>
-      {/* Before the browser first paints, every head of the workspace folds as the live page will (fold-prepaint.ts):
-          the browser runs the server's script once, where it stands, after every rule of the workspace (a rule after it
-          would change the room it measures). Made again in the browser it is empty, and a script made so never runs. */}
-      <script innerHTML={isServer ? prepaintScript() : ""} />
+      {/* Before the browser first paints, every head of the workspace folds as the live page will: the browser runs
+          this line once, where it stands, after every rule of the workspace (a rule after it would change the room it
+          measures). It calls `k2Fold`, which the page's head defines once (`foldScript`, fold-prepaint.ts); a page
+          without it does nothing here. Made again in the browser it is empty, and a script made so never runs. */}
+      <script innerHTML={isServer ? "self.k2Fold&&k2Fold(document.currentScript.parentElement)" : ""} />
       <Show when={props.primary}>
         {(action) => (
           <Show
@@ -1396,30 +1397,23 @@ export const Bar = (props: BarProps) => {
   const folds = createMemo(() => hasEnd() || toolbar() !== undefined);
   // the end and its own "…", sent hidden; the page's script may have shown them before the first paint (fold-prepaint.ts)
   let ends: HTMLDivElement | undefined;
-  let own: HTMLSpanElement | undefined;
+  let ownFold: HTMLSpanElement | undefined;
+  // the page's script stops folding again what it folded before the first paint (fold-prepaint.ts)
+  onMount(() => bar?.dispatchEvent(new Event("k2-alive", { bubbles: true })));
   // Where the page hydrates, Solid keeps what it found: the page's script folded the bar before the first paint. Its
-  // marks go back to the state's start (nothing folded, the "…" hidden), and the first fold (the effect below, in the
-  // same task) shows the bar as the script did, so nothing moves.
-  onMount(() => {
-    // a control of the end that holds the focus keeps it once the bar has folded again (the effect below, before this
-    // task's microtasks); the "…" that held it and goes hands it to the last control in sight, as a live fold does
-    const back = holdFocus(ends);
-    // the page's script stops folding again what it folded before the first paint (fold-prepaint.ts)
-    bar?.dispatchEvent(new Event("k2-alive", { bubbles: true }));
-    for (const part of bar?.querySelectorAll("[data-k2-folded]") ?? [])
-      if (part.closest('[data-k2-part="Bar"]') === bar) part.removeAttribute("data-k2-folded");
-    own?.setAttribute("hidden", "");
-    if (!hasEnd()) ends?.setAttribute("hidden", "");
-    queueMicrotask(() =>
-      back(() =>
-        [...(ends?.querySelectorAll<HTMLElement>(":is(button, a[href])") ?? [])]
-          .filter((control) => control.getClientRects().length > 0)
-          .at(-1),
-      ),
-    );
-  });
+  // marks go back to the state's start (nothing folded, the "…" hidden) right before the first fold, which shows the
+  // bar as the script did, in the same task, so nothing moves. Only the script's marks (`"pre"`) go: a bar inside this
+  // one, or one whose deeds sit in this bar's end, may have folded live already, and its fold knows what it marked, so
+  // a mark taken from it stays taken. A page the script never folded stays as the server sent it.
+  let fresh = true;
   createEffect(() => {
     if (!bar || !folds()) return;
+    if (fresh) {
+      fresh = false;
+      for (const part of bar.querySelectorAll('[data-k2-folded="pre"]')) part.removeAttribute("data-k2-folded");
+      if (ownFold && !ownFold.hidden) ownFold.hidden = true;
+      if (ends && !ends.hidden && !untrack(hasEnd)) ends.hidden = true;
+    }
     const own = t().moreActions;
     const fold = watchFold(bar, (entries, menu) => {
       setFolded(entries);
@@ -1456,7 +1450,7 @@ export const Bar = (props: BarProps) => {
       <Show when={folds()}>
         <div ref={ends} class="k2-bar-end" hidden={!hasEnd() && folded().length === 0}>
           {end()}
-          <span ref={own} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
+          <span ref={ownFold} class="k2-bar-fold" hidden={folded().length === 0 || host() !== undefined}>
             <BarFold.Provider value={undefined}>
               <Menu items={folded()} label={twin() ? t().moreInBar : undefined} />
             </BarFold.Provider>

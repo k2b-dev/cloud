@@ -22,7 +22,7 @@ import {
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { type Fold, holdFocus, InBarStart, refold, watchFold } from "./bar-fold";
+import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
@@ -632,12 +632,15 @@ export const Tabs = (props: TabsProps) => {
     // what it found and writes only what changes, so the marks go back to the state's start (every tab, "Mehr" hidden
     // with no count, the views' own menu tab with its own) before the first measure, in the same task: nothing shows in
     // between. A count is written in the text node Solid holds, with the room of its signs as `digitsRoom` gives it, so
-    // what Solid writes later starts from what it holds. A tab that holds the focus keeps it (`holdFocus`).
-    const back = holdFocus(nav);
+    // what Solid writes later starts from what it holds. A browser drops the focus of what it lays out hidden: the tab
+    // that holds it ("Mehr" the script showed) gets it back once the row has measured, below.
+    const held = document.activeElement;
+    const holds = held instanceof HTMLElement && nav?.contains(held) ? held : undefined;
+    // the page's script stops folding the heads again (fold-prepaint.ts): from here on, they fold themselves
     nav?.dispatchEvent(new Event("k2-alive", { bubbles: true }));
     const write = (element: Element | null | undefined, words: string) => {
       const only = element?.childNodes.length === 1 ? element.firstChild : null;
-      if (only instanceof Text) only.data = words;
+      if (only?.nodeType === 3) only.nodeValue = words;
       else if (element) element.textContent = words;
       if (element instanceof HTMLElement) element.style.setProperty("--k2-digits", String(words.length));
     };
@@ -671,12 +674,17 @@ export const Tabs = (props: TabsProps) => {
     queueMicrotask(() => {
       measure();
       if (row && refold(row)) measure();
-      // a tab that hid hands the focus to the menu tab, a "Mehr" that went to the last tab, as `place` does
-      back((held) =>
-        held.closest(".k2-tab")?.hasAttribute("data-overflow")
-          ? [...(nav?.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]") ?? [])].at(-1)
-          : [...(row?.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])") ?? [])].at(-1),
-      );
+      // the focus that fell to the page goes back to the same tab where it is in sight; a tab that hid hands it to the
+      // menu tab, a "Mehr" that went to the last tab, as `place` does
+      const now = document.activeElement;
+      if (!holds?.isConnected || (now !== null && now !== document.body)) return;
+      const to =
+        holds.getClientRects().length > 0
+          ? holds
+          : holds.closest(".k2-tab")?.hasAttribute("data-overflow")
+            ? [...(nav?.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]") ?? [])].at(-1)
+            : [...(row?.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])") ?? [])].at(-1);
+      to?.focus({ preventScroll: true });
     });
     const sizes = new ResizeObserver(later);
     sizes.observe(row);

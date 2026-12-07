@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { keyboardPlatformScript } from "@k2b/ui";
-import { popupPropertiesScript } from "@k2b/ui/v2";
+import { foldScript, popupPropertiesScript } from "@k2b/ui/v2";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { PWA_CANVAS_COLORS } from "../contracts/pwa";
@@ -73,7 +73,7 @@ const WEB_DOCUMENT = `<!DOCTYPE html>
     <link rel="stylesheet" href="/public/tabler-icons.css">
     <link rel="stylesheet" href="/public/head-probe/app.css">
     <link rel="stylesheet" href="/public/global.css">
-    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>
+    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script><script>${foldScript}</script>
   </head>
   <body class="k2b-ui" data-k2b-app-workspace-controller="global">
     <script>addEventListener("input",e=>{e.isTrusted&&(globalThis.__k2bSsrTyped??=new WeakSet).add(e.target)},!0);addEventListener("compositionstart",e=>{globalThis.__k2bSsrComposing=e.target},!0);addEventListener("compositionend",()=>{globalThis.__k2bSsrComposing=null},!0)</script>body

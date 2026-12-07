@@ -1,10 +1,10 @@
 import { measureBar, measureTabs, settleTabs } from "./fold-measure";
 
 /**
- * The page's script before its first paint (sent by `Workspace` at its end): it folds every head with the measuring of
- * fold-measure.ts, so the server's page shows what the live page keeps. A module of the server alone: the browser's
- * build of @k2b/ui sends an empty script in its place (scripts/browser-stubs.ts), since a page in the browser never
- * makes this script again.
+ * The page's script before its first paint (`foldScript`, once in the page's head; each `Workspace` calls it after its
+ * markup): it folds every head with the measuring of fold-measure.ts, so the server's page shows what the live page
+ * keeps. A module of the server alone: the browser's build of @k2b/ui sends an empty text in its place
+ * (scripts/build.ts), since a page in the browser never makes this script again.
  */
 
 /**
@@ -86,7 +86,8 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
     bar.removeAttribute("data-k2-measuring");
     if (found.least === undefined) bar.style.removeProperty("--k2-quiet-least");
     else bar.style.setProperty("--k2-quiet-least", `${Math.ceil(found.least)}px`);
-    for (const part of found.folded) part.setAttribute("data-k2-folded", "");
+    // marked `pre`: as the page comes alive, `Bar` takes back the script's marks only, never a live fold's
+    for (const part of found.folded) part.setAttribute("data-k2-folded", "pre");
     // the bar's own "…" shows where it lists a part and no menu of the end takes them; an end the server sent hidden (a
     // head without one) shows with it
     const own = bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold");
@@ -142,6 +143,12 @@ export function prepaint(scope: Element | null, bars: typeof measureBar, tabs: t
   );
 }
 
-/** The script a page runs before its first paint, where it stands: `prepaint` with the measuring functions, as text. */
-export const prepaintScript = () =>
-  `(${prepaint})(document.currentScript&&document.currentScript.parentElement,${measureBar},${measureTabs},${settleTabs})`;
+/**
+ * A script for the page's `<head>`, inline and once per document, as `popupPropertiesScript`: it defines `k2Fold`, which
+ * the one-line script every `Workspace` sends after its markup calls, so each head folds before the browser first
+ * paints it. Without it a page works the same: its heads fold once they are alive, and until then they stand unfolded
+ * (the tabs before the open tab narrowed on a wide screen). The functions go as their own text, so they name nothing
+ * of their module (fold-prepaint.test.ts).
+ * @example `<head><script>${foldScript}</script>…`
+ */
+export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs})}`;

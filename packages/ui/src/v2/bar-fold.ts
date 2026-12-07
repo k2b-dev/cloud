@@ -240,22 +240,6 @@ export const refold = (part: Element): boolean => {
   return true;
 };
 
-/**
- * The control that holds the focus as a part of a head comes alive (`Bar`, `Tabs`). Their reset to the state's start
- * hides for a moment what the page's script showed (fold-prepaint.ts), and a browser drops the focus of what it lays
- * out hidden. The function returned gives it back once the part has folded again, only where the focus fell to the
- * page: to the same control where it is in sight, else to the one `instead` names.
- */
-export const holdFocus = (part: Element | undefined) => {
-  const held = typeof document === "undefined" ? null : document.activeElement;
-  if (!(held instanceof HTMLElement) || !part?.contains(held)) return () => {};
-  return (instead?: (held: HTMLElement) => HTMLElement | undefined) => {
-    const now = document.activeElement;
-    if ((now !== null && now !== document.body) || !held.isConnected) return;
-    (held.getClientRects().length > 0 ? held : instead?.(held))?.focus({ preventScroll: true });
-  };
-};
-
 export type Fold = {
   /** Stops watching and gives every folded button back. */
   stop: () => void;

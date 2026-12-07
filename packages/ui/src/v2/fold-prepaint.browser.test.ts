@@ -7,6 +7,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-fold-prepaint.client";
 import type { Scene } from "../../test/v2-fold-prepaint.fixture";
+import { foldScript } from "./fold-prepaint";
 
 // The page's script folds every head before the first paint (fold-prepaint.ts); the live heads then take over
 // (`Bar`, `Tabs`). What a person sees and holds on the server's page stays as the page comes alive (RV5921e): the
@@ -67,7 +68,7 @@ const serverPage = async (scene: Scene, fonts: "inline" | "late") => {
       });
     });
   await page.setContent(
-    `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${fonts === "inline" ? inline : late}</style><style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-k2-host-navigation><div id="root"></div></body></html>`,
+    `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<script>${foldScript}</script><style>${fonts === "inline" ? inline : late}</style><style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-k2-host-navigation><div id="root"></div></body></html>`,
   );
   if (fonts === "inline")
     await page.evaluate(() => Promise.all(["400 14px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} Onest`))));
