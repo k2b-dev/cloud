@@ -12,8 +12,9 @@ const messages = i18n.define({
       item: "Item",
       from: "From",
       until: "Until",
-      returned: "Returned",
-      open: "Not returned",
+      period: "Period",
+      returned: "Returned on {date}.",
+      open: "Not returned yet.",
       empty: "You have no loans yet.",
       borrow: "Borrow an item",
       available: "Available items",
@@ -53,8 +54,9 @@ const messages = i18n.define({
       item: "Gegenstand",
       from: "Von",
       until: "Bis",
-      returned: "Zurückgegeben",
-      open: "offen",
+      period: "Zeitraum",
+      returned: "Am {date} zurückgegeben.",
+      open: "Noch nicht zurückgegeben.",
       empty: "Du hast noch keine Ausleihen.",
       borrow: "Gegenstand ausleihen",
       available: "Verfügbare Gegenstände",
@@ -134,11 +136,11 @@ app.get("/", { title: ${JSON.stringify(resolved.t.mine)} }, async c => {
   const key = c.req.query("key") ?? crypto.randomUUID();
   const item = c.req.query("item") ?? "";
   const error = errorText(c.req.query("error"));
-  return html\`<style>.inventory-loans{min-width:32rem}.inventory-loans td{overflow-wrap:normal}.inventory-loans td:not(:first-child){white-space:nowrap}</style><title>\${t.mine}</title><main class="page"><h1>\${t.mine}</h1><p>\${t.intro}</p>
+  return html\`<style>.inventory-loans{table-layout:fixed}.inventory-loans th,.inventory-loans td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}.inventory-loans td{padding-top:12px;padding-bottom:12px}.inventory-return{display:block;margin-top:4px}</style><title>\${t.mine}</title><main class="page"><h1>\${t.mine}</h1><p>\${t.intro}</p>
     \${error ? html\`<p class="notice" data-tone="bad" role="alert">\${error}</p>\` : c.req.query("saved") ? html\`<p class="notice" data-tone="ok">\${t.saved}</p>\` : ""}
     <section class="section"><h2>\${t.loans}</h2>
-      \${loans.rows.length ? html\`<div class="scroll" tabindex="0" role="region" aria-label="\${t.loans}"><table class="table inventory-loans"><thead><tr><th>\${t.item}</th><th>\${t.from}</th><th>\${t.until}</th><th>\${t.returned}</th></tr></thead><tbody>
-        \${loans.rows.map(row => html\`<tr><td>\${loans.titles.gegenstand?.[String(row.gegenstand)] ?? "—"}</td><td>\${date(row.von)}</td><td>\${date(row.bis)}</td><td>\${row.zurueck_am ? date(row.zurueck_am) : t.open}</td></tr>\`)}</tbody></table></div>\` : html\`<p class="muted">\${t.empty}</p>\`}
+      \${loans.rows.length ? html\`<table class="table inventory-loans"><thead><tr><th scope="col">\${t.item}</th><th scope="col">\${t.period}</th></tr></thead><tbody>
+        \${loans.rows.map(row => html\`<tr><td>\${loans.titles.gegenstand?.[String(row.gegenstand)] ?? "—"}<span class="inventory-return muted">\${row.zurueck_am ? t.returned.replace("{date}", date(row.zurueck_am)) : t.open}</span></td><td>\${period(row.von, row.bis)}</td></tr>\`)}</tbody></table>\` : html\`<p class="muted">\${t.empty}</p>\`}
       <nav class="row" aria-label="\${t.loanPages}">\${offset > 0 ? html\`<a class="btn" href="/?offset=\${Math.max(0,offset-50)}&items=\${itemsOffset}">\${t.previous}</a>\` : ""}\${offset + 50 < loans.matching && offset + 50 <= 100000 ? html\`<a class="btn" href="/?offset=\${offset+50}&items=\${itemsOffset}">\${t.next}</a>\` : ""}</nav>
     </section>
     <section class="section"><h2>\${t.borrow}</h2><p class="muted">\${t.availabilityHint}</p>

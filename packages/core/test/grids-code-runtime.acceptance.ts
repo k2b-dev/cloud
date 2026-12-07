@@ -851,8 +851,8 @@ suiteFor(
             expect(await template.loans()).toEqual(borrowed);
             const personal = await invoke("GET", "/", ["borrowers"]);
             if (personal.kind === "html") {
-              expect(personal.body).toContain(examples ? ">offen</td>" : ">Not returned</td>");
-              expect(personal.body).toContain(examples ? ">Zurückgegeben</th>" : ">Returned</th>");
+              expect(personal.body).toContain(examples ? "Noch nicht zurückgegeben." : "Not returned yet.");
+              expect(personal.body).toContain(examples ? ">Zeitraum</th>" : ">Period</th>");
               expect(personal.body).toContain(examples ? "Es sind keine Gegenstände verfügbar." : "No items are available.");
               expect(personal.body).not.toContain(examples ? "Blättere weiter" : "Check the next page");
             }
@@ -886,6 +886,10 @@ suiteFor(
             expect(await invoke("POST", "/returns/" + record, ["return-desk"], returned)).toMatchObject({ kind: "redirect" });
             const confirmed = await template.readLoan(record);
             expect(confirmed).toMatchObject({ zurueck_am: "2026-12-15" });
+            const afterReturn = await invoke("GET", "/", ["borrowers"]);
+            expect(afterReturn.kind).toBe("html");
+            if (afterReturn.kind === "html")
+              expect(afterReturn.body).toContain(examples ? "Am 15.12.2026 zurückgegeben." : "Returned on Dec 15, 2026.");
             await invoke("POST", "/returns/" + record, ["return-desk"], returned);
             expect(await template.readLoan(record)).toEqual(confirmed);
             if (process.env.CODE_TEMPLATE_ARTIFACTS && examples) {
