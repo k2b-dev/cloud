@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import type { SQL } from "bun";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
-import type { SourceAccount } from "../../contracts/account-source";
+import type { SourceAccount, SourceRemovedAccount } from "../../contracts/account-source";
 import { sql } from "../../runtime/clients";
 import { lockAdmins } from "../accounts/admin-guard";
 import * as settings from "../settings";
@@ -121,7 +121,8 @@ suiteFor("database")("account source changes", () => {
     await settings.set("app.url", "http://localhost:3000");
     await settings.set("user.account.local_guest_expires_days", 30);
     await sql`TRUNCATE auth.users, auth.groups, auth.handle_reservations, auth.source_names, audit.events CASCADE`.simple();
-    await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, may_set_admin = false WHERE id = 'freeipa'`;
+    await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, may_set_admin = false,
+      reserved_generation = 0, reserved_observed_at = '-infinity', final_observed_at = '-infinity' WHERE id = 'freeipa'`;
     administrator = await coreAccount("root.admin", true);
     bindProcessApplicationId("freeipa", ["accounts:source"]);
   });
@@ -258,6 +259,169 @@ suiteFor("database")("account source changes", () => {
     expect(
       await accountSource.changeSource({ direction: "return", externalId: "e-ada", profile: "guest", reason: "administrator" }),
     ).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+
+  /** Accounts of the source that the last applied snapshot, generation 5, left out; one never got an external ID. */
+  const leftAccounts = async () => {
+    // Observed before the removals and the snapshot, as in a running installation.
+    for (const handle of ["ada", "bob", "cyd"])
+      expect(await accountSource.upsert({ observedAt: "2020-06-01T00:00:00Z", account: person(`e-${handle}`, handle) })).toMatchObject({
+        ok: true,
+      });
+    for (const externalId of ["e-ada", "e-bob"])
+      expect(await accountSource.remove({ externalId, purge: false })).toMatchObject({ ok: true });
+    const [legacy] = await sql.begin(async (tx) => {
+      await tx`SELECT set_config('cloud.account_source', 'freeipa', true)`;
+      return tx<{ id: string }[]>`INSERT INTO auth.users (uid, source, profile, status, display_name)
+        VALUES ('dan', 'freeipa', 'guest', 'removed', 'Dan') RETURNING id`;
+    });
+    // The full snapshot of generation 5 left them out. Its time is ahead of the clock, as after a clock step back, and
+    // has microseconds: a settlement compares at that precision.
+    const [snapshot] = await sql<{ at: string }[]>`SELECT (date_trunc('second', clock_timestamp() + interval '1 year')
+      + interval '123456 microseconds')::text AS at`;
+    const at = snapshot!.at;
+    await sql`UPDATE auth.users SET status_observed_at = ${at}::timestamptz WHERE source = 'freeipa' AND status = 'removed'`;
+    await sql`UPDATE auth.sources SET sync_generation = 5, final_observed_at = ${at}::timestamptz WHERE id = 'freeipa'`;
+    const ids = Object.fromEntries(
+      (await sql<{ uid: string; id: string }[]>`SELECT uid, id FROM auth.users WHERE source = 'freeipa'`).map((row) => [row.uid, row.id]),
+    );
+    return { ada: ids.ada!, bob: ids.bob!, cyd: ids.cyd!, dan: legacy!.id };
+  };
+  const history = async (id: string) =>
+    sql<{ reason: string; previous_provider: string; meta: Record<string, unknown> }[]>`SELECT reason, previous_provider, meta
+      FROM auth.deleted_accounts WHERE deleted_user_id = ${id}::uuid`;
+
+  test("removed accounts are listed by account ID, also one without an entry, and settle by the source's rule", async () => {
+    const left = await leftAccounts();
+    const listed = await accountSource.removed();
+    expect(listed.ok && listed.data.next).toBeNull();
+    const byAccount = (a: SourceRemovedAccount, b: SourceRemovedAccount) => a.account.localeCompare(b.account);
+    const expected: SourceRemovedAccount[] = [
+      { account: left.ada, externalId: "e-ada", handle: "ada", profile: "user" },
+      { account: left.bob, externalId: "e-bob", handle: "bob", profile: "user" },
+      { account: left.dan, externalId: null, handle: "dan", profile: "guest" },
+    ];
+    expect(listed.ok && listed.data.accounts.toSorted(byAccount)).toEqual(expected.toSorted(byAccount));
+    const settle = (account: string, extra: Record<string, unknown> = {}) =>
+      accountSource.settle({ action: "return", account, generation: 5, reason: "out_of_scope", profile: "guest", ...extra });
+
+    // Cyd is in the source, and a settlement for an older snapshot is stale: neither changes anything.
+    expect(await settle(left.cyd)).toMatchObject({ ok: false, error: { code: "account_conflict", status: 409 } });
+    expect(await settle(left.ada, { generation: 4 })).toMatchObject({ ok: false, error: { code: "stale_generation" } });
+    expect(await state(left.cyd)).toMatchObject({ source: "freeipa", status: "active" });
+
+    // A Core account holds Bob's email: he stays removed, and no history is written.
+    const bobby = await coreAccount("bobby");
+    await sql`UPDATE auth.users SET mail = 'bob@example.test' WHERE id = ${bobby}::uuid`;
+    expect(await settle(left.bob)).toMatchObject({ ok: false, error: { code: "email_taken", status: 409 } });
+    expect(await state(left.bob)).toMatchObject({ source: "freeipa", status: "removed" });
+    expect(await history(left.bob)).toEqual([]);
+
+    expect(await settle(left.ada, { reason: "expired" })).toEqual({ ok: true, data: { settled: true } });
+    expect(await state(left.ada)).toMatchObject({ source: "core", external_id: null, profile: "guest", status: "active" });
+    expect(await history(left.ada)).toEqual([
+      expect.objectContaining({
+        reason: "ipa_expired_demoted",
+        previous_provider: "ipa",
+        meta: expect.objectContaining({ targetProfile: "guest" }),
+      }),
+    ]);
+    expect(await settle(left.dan, { profile: "user" })).toMatchObject({ ok: true });
+    expect(await state(left.dan)).toMatchObject({ source: "core", profile: "user" });
+
+    expect(await accountSource.settle({ action: "purge", account: left.bob, generation: 5, reason: "out_of_scope" })).toEqual({
+      ok: true,
+      data: { settled: true },
+    });
+    expect(await sql`SELECT 1 FROM auth.users WHERE id = ${left.bob}::uuid`).toHaveLength(0);
+    expect(await history(left.bob)).toEqual([expect.objectContaining({ reason: "sync_out_of_scope_deleted" })]);
+    expect(await accountSource.removed()).toEqual({ ok: true, data: { accounts: [], next: null } });
+  });
+
+  test("a settlement waits for a snapshot under way and is then stale", async () => {
+    const left = await leftAccounts();
+    const result = await racedBy(
+      (tx) => tx`UPDATE auth.sources SET sync_generation = 6 WHERE id = 'freeipa'`,
+      () => accountSource.settle({ action: "purge", account: left.ada, generation: 5, reason: "out_of_scope" }),
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: "stale_generation" } });
+    expect(await state(left.ada)).toMatchObject({ source: "freeipa", status: "removed" });
+  });
+
+  test("a lock reported after the full snapshot keeps the account until the next full snapshot", async () => {
+    const left = await leftAccounts();
+    // An older read that saw the lock commits only now: the account stays removed, and its lock is recorded after the
+    // snapshot even though the clock is behind that snapshot.
+    expect(
+      await accountSource.upsert({ observedAt: "2020-01-01T00:00:00Z", account: person("e-ada", "ada", { locked: true }) }),
+    ).toMatchObject({ ok: true });
+    for (const settlement of [{ action: "return", profile: "guest" }, { action: "purge" }] as const)
+      expect(await accountSource.settle({ ...settlement, account: left.ada, generation: 5, reason: "out_of_scope" })).toMatchObject({
+        ok: false,
+        error: { code: "account_conflict" },
+      });
+    expect(await state(left.ada)).toMatchObject({ source: "freeipa", status: "removed" });
+    expect(await history(left.ada)).toEqual([]);
+    // The next full snapshot saw the directory after the lock and decides.
+    await sql`UPDATE auth.sources SET sync_generation = 6, final_observed_at = clock_timestamp() + interval '2 years' WHERE id = 'freeipa'`;
+    expect(await accountSource.settle({ action: "purge", account: left.ada, generation: 6, reason: "out_of_scope" })).toMatchObject({
+      ok: true,
+    });
+  });
+
+  test("a lock or removal after repeated full snapshots stays newer than them, also with the clock behind them", async () => {
+    await settings.set("freeipa.sync_guard.max_user_change_percent", 100);
+    const fullSnapshot = async (accounts: SourceAccount[]) => {
+      const status = await accountSource.status();
+      if (!status.ok || !status.data.next) throw new Error("Core issued no snapshot time");
+      const synced = await accountSource.sync({ ...status.data.next, final: true, accounts, groups: [], memberships: [], knownNames: [] });
+      expect(synced).toMatchObject({ ok: true });
+      return status.data.next.generation;
+    };
+    // Snapshot times ahead of the clock, as after the clock stepped back.
+    await sql`UPDATE auth.sources SET reserved_observed_at = clock_timestamp() + interval '1 year' WHERE id = 'freeipa'`;
+    const [ada, bob, cyd] = ["ada", "bob", "cyd"].map((handle) => person(`e-${handle}`, handle));
+    await fullSnapshot([ada!, bob!, cyd!]);
+    // Ada and Bob leave, and the next full snapshot leaves them out again.
+    await fullSnapshot([cyd!]);
+    const generation = await fullSnapshot([cyd!]);
+    expect((await sql`SELECT final_observed_at > clock_timestamp() AS ahead FROM auth.sources WHERE id = 'freeipa'`)[0]).toEqual({
+      ahead: true,
+    });
+    // An older read that saw Ada locked commits now; the source itself ends Bob's sign-in.
+    expect(await accountSource.upsert({ observedAt: "2020-01-01T00:00:00Z", account: { ...ada!, locked: true } })).toMatchObject({
+      ok: true,
+    });
+    expect(await accountSource.remove({ externalId: "e-bob", purge: false })).toMatchObject({ ok: true });
+    const ids = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE external_id IN ('e-ada', 'e-bob') AND status = 'removed'`;
+    expect(ids).toHaveLength(2);
+    for (const { id } of ids)
+      for (const settlement of [{ action: "return", profile: "guest" }, { action: "purge" }] as const)
+        expect(await accountSource.settle({ ...settlement, account: id, generation, reason: "out_of_scope" })).toMatchObject({
+          ok: false,
+          error: { code: "account_conflict" },
+        });
+    // The next full snapshot comes after both and decides.
+    const next = await fullSnapshot([cyd!]);
+    for (const { id } of ids)
+      expect(await accountSource.settle({ action: "purge", account: id, generation: next, reason: "out_of_scope" })).toMatchObject({
+        ok: true,
+      });
+  });
+
+  test("the removed list pages by account ID, so accounts that wait never hide later ones", async () => {
+    await sql.begin(async (tx) => {
+      await tx`SELECT set_config('cloud.account_source', 'freeipa', true)`;
+      await tx`INSERT INTO auth.users (uid, source, profile, status, display_name, external_id)
+        SELECT 'held' || n, 'freeipa', 'user', 'removed', 'Held', 'e-held' || n FROM generate_series(1, 2001) n`;
+    });
+    const first = await accountSource.removed();
+    if (!first.ok) throw new Error(first.error.code);
+    expect(first.data.accounts).toHaveLength(2000);
+    expect(first.data.next).toBe(first.data.accounts[1999]!.account);
+    const second = await accountSource.removed({ after: first.data.next });
+    expect(second.ok && second.data).toEqual({ accounts: [expect.objectContaining({ profile: "user" })], next: null });
+    expect(second.ok && second.data.accounts[0]!.account > first.data.next!).toBe(true);
   });
 
   test("a source that does not own its accounts changes none", async () => {

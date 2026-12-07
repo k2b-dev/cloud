@@ -106,6 +106,7 @@ suite("password changes end other sign-ins", () => {
     caCert: "",
     allowInsecure: false,
     syncGuard: { maxUserChanges: 10, maxUserChangePercent: 20, maxGroupDeletions: 5, maxGroupDeletionPercent: 20 },
+    accountTransitionPolicy: "demote_to_local_guest",
   };
   let userId: string;
   let uid: string;

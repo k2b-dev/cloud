@@ -1,6 +1,7 @@
 import { X509Certificate } from "node:crypto";
 import type { SQL } from "bun";
 import { setFreeIpaTlsResolver } from "../server/services/freeipa/tls";
+import { type IpaAccountTransitionPolicy, parseIpaAccountTransitionPolicy } from "./accounts/model";
 import { coreSettings } from "./settings/api";
 import { readStates, SettingUnreadableError } from "./settings/store";
 
@@ -29,6 +30,8 @@ export type FreeIpaConfig = {
   caCert: string;
   allowInsecure: boolean;
   syncGuard: FreeIpaSyncGuard;
+  /** What happens to an account that expired or left the sync scope: returned to Core, or deleted. */
+  accountTransitionPolicy: IpaAccountTransitionPolicy;
 };
 
 const normalizeString = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
@@ -105,6 +108,7 @@ export const getFreeIpaConfig = async (db?: SQL): Promise<FreeIpaConfig> => {
     "freeipa.sync_guard.max_user_change_percent",
     "freeipa.sync_guard.max_group_deletions",
     "freeipa.sync_guard.max_group_deletion_percent",
+    "freeipa.account_transition_policy",
   ];
   const durable = db ? await readStates(keys, db) : undefined;
   const get = async (key: string): Promise<unknown> => {
@@ -128,6 +132,7 @@ export const getFreeIpaConfig = async (db?: SQL): Promise<FreeIpaConfig> => {
     rawMaxUserChangePercent,
     rawMaxGroupDeletions,
     rawMaxGroupDeletionPercent,
+    rawAccountTransitionPolicy,
   ] = await Promise.all([
     get("freeipa.url"),
     get("freeipa.service_user"),
@@ -143,6 +148,7 @@ export const getFreeIpaConfig = async (db?: SQL): Promise<FreeIpaConfig> => {
     get("freeipa.sync_guard.max_user_change_percent"),
     get("freeipa.sync_guard.max_group_deletions"),
     get("freeipa.sync_guard.max_group_deletion_percent"),
+    get("freeipa.account_transition_policy"),
   ]);
 
   const url = normalizeString(rawUrl);
@@ -187,6 +193,9 @@ export const getFreeIpaConfig = async (db?: SQL): Promise<FreeIpaConfig> => {
       maxGroupDeletions: normalizeNonNegativeInteger(rawMaxGroupDeletions, 5),
       maxGroupDeletionPercent: normalizePercentage(rawMaxGroupDeletionPercent, 20),
     },
+    accountTransitionPolicy: parseIpaAccountTransitionPolicy(
+      typeof rawAccountTransitionPolicy === "string" ? rawAccountTransitionPolicy : null,
+    ),
   };
 };
 

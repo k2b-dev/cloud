@@ -18,6 +18,7 @@ const config: FreeIpaConfig = {
   caCert: "",
   allowInsecure: false,
   syncGuard: { maxUserChanges: 100, maxUserChangePercent: 100, maxGroupDeletions: 100, maxGroupDeletionPercent: 100 },
+  accountTransitionPolicy: "demote_to_local_guest",
 };
 const next = { generation: 9, observedAt: "2030-01-02T03:04:05.000001Z" };
 const stored: SourceSyncResult = {

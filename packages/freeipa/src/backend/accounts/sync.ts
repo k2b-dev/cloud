@@ -1,7 +1,8 @@
 import { lazySync } from "@k2b/cloud";
+import type { SourceRemovedAccount } from "@k2b/cloud/contracts";
 import { accountSource, logger, trace } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
-import { readSourceSnapshot, SnapshotRefused, type SourceSnapshot } from "./snapshot";
+import { type DirectoryRead, type DirectoryUsers, readSourceSnapshot, SnapshotRefused, type SourceSnapshot } from "./snapshot";
 
 const log = logger("freeipa:accounts");
 
@@ -17,11 +18,84 @@ export type AccountSyncOutcome =
       groups: { created: number; updated: number; deleted: number };
       conflicts: number;
       skipped: SourceSnapshot["skipped"];
+      left: LeaveOutcome;
     };
 
 export type AccountSyncDeps = {
-  source: Pick<typeof accountSource, "status" | "sync">;
-  read: (signal?: AbortSignal) => Promise<SourceSnapshot>;
+  source: Pick<typeof accountSource, "status" | "sync" | "removed" | "settle">;
+  read: (observedAt: string, signal?: AbortSignal) => Promise<DirectoryRead>;
+};
+
+/** What became of the accounts the snapshot left out. */
+export type LeaveOutcome = { returned: number; purged: number; held: number; refused: number };
+
+type TransitionPolicy = DirectoryRead["transitionPolicy"];
+
+/** The account's profile as a Core account under the rule, as Core's own FreeIPA sync decides it. */
+export const returnProfile = (policy: Exclude<TransitionPolicy, "delete">, current: "user" | "guest"): "user" | "guest" =>
+  policy === "demote_to_local" ? current : policy === "demote_to_local_user" ? "user" : "guest";
+
+/**
+ * Settles the accounts Core holds as removed after the full snapshot of `generation`, by the operator's rule: each
+ * returns to Core or is deleted, with the reason `expired` when its directory account expired, else `out_of_scope`.
+ * An account whose directory user is locked, or cannot be carried, keeps waiting, so a move to Core never undoes a
+ * lock. Core applies a settlement only while the account is still removed and no newer snapshot was applied; a
+ * refusal for one account leaves it for the next run. Every page is visited, so waiting accounts never hide later ones.
+ */
+export const settleLeftAccounts = async (
+  source: AccountSyncDeps["source"],
+  read: Pick<DirectoryRead, "held" | "expired" | "transitionPolicy"> & { generation: number },
+  signal?: AbortSignal,
+): Promise<LeaveOutcome> => {
+  const outcome: LeaveOutcome = { returned: 0, purged: 0, held: 0, refused: 0 };
+  const named = (users: DirectoryUsers) => {
+    const ids = new Set(users.externalIds);
+    const handles = new Set(users.handles);
+    // An account Core never bound to an entry matches it by username, as a snapshot does.
+    return (account: SourceRemovedAccount) => (account.externalId === null ? handles.has(account.handle) : ids.has(account.externalId));
+  };
+  const isHeld = named(read.held);
+  const isExpired = named(read.expired);
+  const policy = read.transitionPolicy;
+  let after: string | undefined;
+  do {
+    const page = await source.removed(after ? { after } : {});
+    if (!page.ok) {
+      if (page.error.code === "account_source_not_owner") return outcome;
+      throw new Error(`Core could not list the removed accounts: ${page.error.message}`);
+    }
+    for (const account of page.data.accounts) {
+      signal?.throwIfAborted();
+      if (isHeld(account)) {
+        outcome.held += 1;
+        continue;
+      }
+      const settled = {
+        account: account.account,
+        generation: read.generation,
+        reason: isExpired(account) ? ("expired" as const) : ("out_of_scope" as const),
+      };
+      const result = await source.settle(
+        policy === "delete"
+          ? { action: "purge", ...settled }
+          : { action: "return", ...settled, profile: returnProfile(policy, account.profile) },
+      );
+      if (result.ok) {
+        if (policy === "delete") outcome.purged += 1;
+        else outcome.returned += 1;
+        continue;
+      }
+      const { code, message } = result.error;
+      // A newer snapshot or a lost source decides from here on.
+      if (code === "account_source_not_owner" || code === "stale_generation") return outcome;
+      if (code === "account_source_unavailable") throw new Error(`Core could not settle a removed account: ${message}`);
+      // A conflict such as a Core account with the same email: the account stays removed and the next run tries again.
+      outcome.refused += 1;
+      log.warn("Core kept a removed FreeIPA account", { account: account.account, code });
+    }
+    after = page.data.next ?? undefined;
+  } while (after);
+  return outcome;
 };
 
 /**
@@ -39,7 +113,7 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
   if (!status.data.owned || !status.data.next) return { outcome: "skipped", reason: "not_owner" };
 
   const { generation, observedAt } = status.data.next;
-  const { skipped, ...snapshot } = await deps.read(signal).catch((error: unknown) => {
+  const { skipped, held, expired, transitionPolicy, ...snapshot } = await deps.read(observedAt, signal).catch((error: unknown) => {
     if (signal?.aborted || error instanceof SnapshotRefused) throw error;
     // FreeIPA unreachable or an incomplete list: routine, like the host sync.
     throw new AccountSyncRefused(`FreeIPA could not deliver a snapshot: ${error instanceof Error ? error.message : String(error)}`);
@@ -54,6 +128,8 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
   }
   if (skipped.length) log.warn("FreeIPA entries Core cannot carry were skipped", { count: skipped.length, entries: skipped.slice(0, 20) });
   if (result.data.conflicts.length) log.warn("Core did not apply some FreeIPA entries", { count: result.data.conflicts.length });
+  // Only a full run changes who is in scope; a single change never returns or deletes an account.
+  const left = await settleLeftAccounts(deps.source, { held, expired, transitionPolicy, generation }, signal);
   return {
     outcome: "applied",
     generation,
@@ -61,6 +137,7 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
     groups: result.data.groups,
     conflicts: result.data.conflicts.length,
     skipped,
+    left,
   };
 };
 
