@@ -327,7 +327,7 @@ const least = (page: Page) =>
   );
 
 type Span = [number, number] | null;
-type Frame = { height: number; list: number; start: Span; toolbar: Span; end: Span; edges: [number, number] };
+type Frame = { height: number; list: number; start: Span; toolbar: Span; end: Span; edges: [number, number]; row: boolean };
 
 /**
  * Switches the `live` case and records twelve frames in one chain of frame callbacks: the head's height, the list's
@@ -341,10 +341,30 @@ const frames = (page: Page, next: Partial<LiveState>) =>
         const bar = document.querySelector<HTMLElement>('.k2-pane > [data-slot="head"] > .k2-bar')!;
         const list = document.querySelector(".k2-table-scroll, .k2-table-phone, .k2-pane > .k2-scroll > *")!;
         const round = (value: number) => Math.round(value * 10) / 10;
+        // the part's box as far as it shows: cut by every box around it in the head that clips (the quiet toolbar's end
+        // hides a part that wrapped to its second line, before FilterBar marks it), null where nothing of it is left
+        const clipped = (part: Element) => {
+          const box = part.getBoundingClientRect();
+          let [left, right, top, bottom] = [box.left, box.right, box.top, box.bottom];
+          for (let up = part.parentElement; up && up !== bar.parentElement; up = up.parentElement) {
+            const style = getComputedStyle(up);
+            const around = up.getBoundingClientRect();
+            if (style.overflowX !== "visible") [left, right] = [Math.max(left, around.left), Math.min(right, around.right)];
+            if (style.overflowY !== "visible") [top, bottom] = [Math.max(top, around.top), Math.min(bottom, around.bottom)];
+          }
+          return left < right && top < bottom ? { left, right, top, bottom } : null;
+        };
         const span = (selector: string): Span => {
-          const shown = [...bar.querySelectorAll(selector)]
-            .filter((part) => part.getClientRects().length > 0 && !part.closest("[data-k2-folded]"))
-            .map((part) => part.getBoundingClientRect());
+          // what a person sees: not folded, not hidden, not cut away and not lying under another part of the head (the
+          // room "Ansicht" waits in is covered); a part that overflows the head into another pane counts
+          const shown = [...bar.querySelectorAll(selector)].flatMap((part) => {
+            if (part.getClientRects().length === 0 || part.closest("[data-k2-folded]")) return [];
+            if (getComputedStyle(part).visibility === "hidden") return [];
+            const box = clipped(part);
+            if (!box) return [];
+            const hit = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+            return hit && bar.contains(hit) && !part.contains(hit) ? [] : [box];
+          });
           if (shown.length === 0) return null;
           return [round(Math.min(...shown.map((box) => box.left))), round(Math.max(...shown.map((box) => box.right)))];
         };
@@ -359,6 +379,8 @@ const frames = (page: Page, next: Partial<LiveState>) =>
             toolbar: span(':scope > [data-slot="status"] :is(.k2-btn, .k2-status-lead, .k2-fbar-results)'),
             end: span(":scope > .k2-bar-end .k2-btn"),
             edges: [round(box.left + Number.parseFloat(own.paddingLeft)), round(box.right - Number.parseFloat(own.paddingRight))],
+            // whether the toolbar stands in the head's one row (48 px) or in a row of its own under it
+            row: (bar.querySelector(':scope > [data-slot="status"] > *')?.getBoundingClientRect().top ?? box.bottom) < box.top + 40,
           });
           if (seen.length < 12) requestAnimationFrame(read);
           else done(seen);
@@ -369,35 +391,49 @@ const frames = (page: Page, next: Partial<LiveState>) =>
     next,
   );
 
-/** In a frame the start, the toolbar and the end follow each other without overlapping, within the bar's edges. */
+/**
+ * In a frame the start, the toolbar (where it stands in their row) and the end follow each other without overlapping,
+ * within the bar's edges.
+ */
 const apart = (frame: Frame) => {
-  const spans = [frame.start, frame.toolbar, frame.end].filter((span): span is [number, number] => span !== null);
+  const spans = [frame.start, frame.row ? frame.toolbar : null, frame.end].filter((span): span is [number, number] => span !== null);
   const ordered = spans.every(
     (span, index) => span[0] >= frame.edges[0] - 0.5 && span[1] <= frame.edges[1] + 0.5 && (index === 0 || span[0] >= spans[index - 1]![1]),
   );
   return { ordered, toolbar: frame.toolbar !== null };
 };
 
-const splitSelects = (width: number, which: "split" | "splitBare", room: "fits" | "gives way") =>
+/**
+ * Where its least fits, a selection joins the row: no frame moves the head or the list ("fits": nothing at all moves;
+ * "gives way": the start does). Where even the leasts of the start, the selection and the end do not fit ("own row",
+ * a pane under about 470 px with an end), it takes a row of its own from its first frame on, as on the phone, and never
+ * stands over the start or the end.
+ */
+const splitSelects = (width: number, which: "split" | "splitBare", room: "fits" | "gives way" | "own row") =>
   withPage(width, which, async (page) => {
     expect(await paneWidth(page)).toBeLessThan(768);
     const start = await aboveList(page);
     const before = await least(page);
     expect(before).not.toBe("");
-    for (const [name, next] of [
-      ["selecting", { selecting: true }],
-      ["cleared", { selecting: false }],
-    ] as const) {
-      for (const frame of await frames(page, next)) {
-        expect({ [name]: [frame.height, frame.list] }).toEqual({ [name]: [48, start.list] });
-        expect({ [name]: apart(frame), frame }).toEqual({ [name]: { ordered: true, toolbar: true }, frame });
-      }
-      await settled(page);
-      const now = await aboveList(page);
-      if (name === "cleared" || room === "fits") expect(now).toEqual(start);
-      else expect({ list: now.list, end: now.end }).toEqual({ list: start.list, end: start.end });
-      expect(await least(page)).not.toBe("");
+    const selecting = await frames(page, { selecting: true });
+    const height = room === "own row" ? selecting[0]!.height : 48;
+    if (room === "own row") expect(height).toBeGreaterThan(48);
+    for (const frame of selecting) {
+      expect({ selecting: [frame.height, frame.list, frame.row] }).toEqual({
+        selecting: [height, start.list + height - 48, room !== "own row"],
+      });
+      expect({ selecting: apart(frame), frame }).toEqual({ selecting: { ordered: true, toolbar: true }, frame });
     }
+    await settled(page);
+    const now = await aboveList(page);
+    if (room === "fits") expect(now).toEqual(start);
+    else if (room === "gives way") expect({ list: now.list, end: now.end }).toEqual({ list: start.list, end: start.end });
+    for (const frame of await frames(page, { selecting: false })) {
+      expect({ cleared: [frame.height, frame.list, frame.row] }).toEqual({ cleared: [48, start.list, true] });
+      expect({ cleared: apart(frame), frame }).toEqual({ cleared: { ordered: true, toolbar: true }, frame });
+    }
+    await settled(page);
+    expect(await aboveList(page)).toEqual(start);
     expect(await least(page)).toBe(before);
   });
 
@@ -405,8 +441,12 @@ describe.each([
   [1440, "split", "fits"],
   [1024, "split", "gives way"],
   [1024, "splitBare", "gives way"],
-  [900, "split", "gives way"],
+  [900, "split", "own row"],
   [900, "splitBare", "gives way"],
+  [800, "split", "own row"],
+  [800, "splitBare", "gives way"],
+  [768, "split", "own row"],
+  [768, "splitBare", "gives way"],
 ] as const)("%i px beside a detail, %s", (width, which, room) => {
   test("the quiet toolbar keeps its least in the head's row, apart from the start and the end", () =>
     withPage(width, which, async (page) => {

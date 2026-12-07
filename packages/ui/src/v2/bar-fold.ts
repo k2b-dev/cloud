@@ -54,6 +54,8 @@ type Watched = {
   first: boolean;
   /** The row's width and the name's words while the name keeps the height the server drew it in (`parts.name`). */
   kept?: { width: number; words: string };
+  /** The width of the start's "Mehr" when it last stood: its least counts it so while all tabs have room. */
+  more?: number;
 };
 
 /**
@@ -117,7 +119,15 @@ const entryOf = (control: HTMLElement): MenuItem => {
 };
 
 /** What one bar folds, the "…" that takes it, and the least of a quiet toolbar in its row (`--k2-quiet-least`). */
-type Found = { folded: HTMLElement[]; host: HTMLElement | undefined; away?: boolean; least?: number };
+type Found = {
+  folded: HTMLElement[];
+  host: HTMLElement | undefined;
+  away?: boolean;
+  least?: number;
+  crowded?: boolean;
+  /** False where the fold read no least for a toolbar in the bar's row: the bar keeps its cut (`data-k2-fitted`). */
+  fitted?: boolean;
+};
 
 /**
  * The least a bar's start gives way to: its open tab with "Mehr" beside it (a start of tabs; "Mehr" as wide as it
@@ -161,10 +171,11 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // A bar without an end (a pane's head of tabs only) is measured as one with an empty end: its toolbar's least, the
   // quiet steps and the "…" (which Bar then draws in an end of its own) are those of every head. A record's head
   // without its deeds keeps its own way.
-  if (!end && parts !== barParts) return { folded: [], host: undefined };
   // A bar that wraps (a line of things in a narrow column) has the room of its lines; a record's head (`RecordHead`)
-  // keeps its own way: its name gives way beside its actions, and on the phone it wraps.
-  if (style.flexWrap !== "nowrap" || start?.querySelector(".k2-record-name")) return { folded: [], host: undefined };
+  // keeps its own way: its name gives way beside its actions, and on the phone it wraps. Neither reads a least, so a
+  // toolbar in its row keeps the cut it has before the fold (v2.css): the bar is not fitted.
+  if ((!end && parts !== barParts) || style.flexWrap !== "nowrap" || start?.querySelector(".k2-record-name"))
+    return { folded: [], host: undefined, fitted: !inRow };
   const room = bar.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
   const gap = Number.parseFloat(style.columnGap) || 0;
   const endStyle = end ? getComputedStyle(end) : undefined;
@@ -324,12 +335,20 @@ const measure = (entry: Watched, tabsMore: number): Found => {
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
   const steppedDown = quiet !== undefined && keep !== steps.count;
-  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held };
+  // a selection whose least does not fit beside the start's least and what the end keeps takes a row of its own (v2.css)
+  const crowded = held !== undefined && used - startBox + least(start, tabsMore, control) + gap > room;
+  if (saved <= 0 && !steppedDown) return { folded: [], host: undefined, least: quiet ? steps.count : held, crowded };
   // in the end's order, as the keyboard reads it
   folded.sort((a, b) => controls.indexOf(a) - controls.indexOf(b));
   // a "…" takes only what it lists: people who gave way alone leave it as it is
   const listed = folded.some(folds);
-  return { folded, host: listed ? host : undefined, away: listed && host !== undefined && host === away, least: quiet ? keep : held };
+  return {
+    folded,
+    host: listed ? host : undefined,
+    away: listed && host !== undefined && host === away,
+    least: quiet ? keep : held,
+    crowded,
+  };
 };
 
 /** Measures the given bars in one pass: all writes, then all reads, then all writes again. */
@@ -339,10 +358,13 @@ const fold = (bars: Iterable<Watched>) => {
   // while the outer bar is measured, v2.css lays the inner one out at its whole width, which is not its room.
   const inner = all.filter((entry) => all.some((other) => other !== entry && other.bar.contains(entry.bar)));
   const list = all.filter((entry) => !inner.includes(entry));
-  // the tabs' "Mehr" as it stands now: while measured the start shows every tab and no "Mehr"
-  const mores = list.map(
-    (entry) => entry.bar.querySelector<HTMLElement>(`${entry.parts.start} .k2-tab[data-k2-more]`)?.getBoundingClientRect().width ?? 0,
-  );
+  // the tabs' "Mehr" as it stands now (while measured the start shows every tab and no "Mehr"), else as it last stood:
+  // a least that a "Mehr" once drawn exceeds would join a row, draw it, leave the row, lose it and join it again
+  const mores = list.map((entry) => {
+    const now = entry.bar.querySelector<HTMLElement>(`${entry.parts.start} .k2-tab[data-k2-more]`)?.getBoundingClientRect().width;
+    if (now) entry.more = now;
+    return entry.more ?? 0;
+  });
   // A name of more lines that the server drew keeps the height it had on that page (before any fold) while the row
   // keeps its width and the name its words: a fold that frees room for a line less never moves what stands below (no
   // layout shift). A new width or new words let it go. A row made in the browser is measured before it is first
@@ -355,7 +377,8 @@ const fold = (bars: Iterable<Watched>) => {
   const found = list.map((entry, index) => measure(entry, mores[index] ?? 0));
   for (const entry of list) entry.bar.removeAttribute("data-k2-measuring");
   list.forEach((entry, index) => {
-    const { folded: next, host, away = false, least: quietLeast } = found[index]!;
+    const { folded: next, host, away = false, least: quietLeast, crowded = false, fitted = true } = found[index]!;
+    entry.bar.toggleAttribute("data-k2-crowded", crowded);
     // the quiet toolbar's least for its column (v2.css); without one the column keeps the symbol's room
     if (quietLeast === undefined) entry.bar.style.removeProperty("--k2-quiet-least");
     else entry.bar.style.setProperty("--k2-quiet-least", `${Math.ceil(quietLeast)}px`);
@@ -370,7 +393,7 @@ const fold = (bars: Iterable<Watched>) => {
       for (const control of next) control.setAttribute("data-k2-folded", "");
       entry.folded = next;
     }
-    entry.bar.setAttribute("data-k2-fitted", "");
+    entry.bar.toggleAttribute("data-k2-fitted", fitted);
     const name = names[index];
     const height = drawn[index];
     if (name && height !== undefined) {
