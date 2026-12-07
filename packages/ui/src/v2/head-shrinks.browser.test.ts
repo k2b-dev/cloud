@@ -220,6 +220,9 @@ for (const table of ["virtual", "grid"] as const) {
         const start = await place(page);
         expect(start).toEqual(server);
         if ("narrow" in open) {
+          // the list starts under the filter bar
+          const first = await page.evaluate(() => document.querySelector(".k2-table-phone .k2-row")!.getBoundingClientRect().top);
+          expect(first).toBeGreaterThanOrEqual(start.status);
           // the column scrolls the list; the head stays whole above it
           await page.evaluate(() => {
             document.querySelector(".k2-pane > .k2-scroll")!.scrollTop = 200;
