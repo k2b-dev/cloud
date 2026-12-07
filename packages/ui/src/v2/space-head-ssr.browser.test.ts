@@ -142,6 +142,16 @@ const cases = [
   { width: 1440, which: "list", extra: "" },
   { width: 1440, which: "item", extra: "" },
   { width: 1920, which: "item", extra: "" },
+  // RV5921c: from 560 px of pane the quick filter's floor comes in; in panes of 560 to 576 and of 640 to 700 px the
+  // people beside it once wrapped the open tab out of sight on the server's page; from 950 px the server's page shows
+  // them again (live from 956 in WebKit, 1002 in Chromium). The list pane beside the item is half of the box without
+  // 252 px.
+  ...[559, 560, 564, 568, 569, 570, 640, 670, 700, 948, 1008].map((pane) => ({
+    width: Math.max(1440, 2 * pane + 252),
+    which: "item",
+    extra: `.case[data-case="item"] { width: ${2 * pane + 252}px; }`,
+    pane,
+  })),
 ];
 /** The quiet toolbar's parts that the server's page shows as the live one: the filter and the quick filter. */
 const quietParts = ["Filter", "2 überfällig"];
@@ -192,7 +202,8 @@ for (const { width, which, extra, pane } of cases)
         // of sight and inert). In a pane of 480 to 560 px (1024 beside an item: the open tab, "Mehr", the filter's
         // symbol and the end fill the row) the head's "…" offers it (#5921).
         const quick = live.shown.includes("2 überfällig");
-        expect({ quick, shown: live.shown }).toMatchObject({ quick: !(width === 1024 && which === "item" && !pane) });
+        const band = live.pane >= 480 && live.pane < 560;
+        expect({ quick, shown: live.shown }).toMatchObject({ quick: !band });
         if (!quick) {
           await page.locator(`[data-case="${which}"] [aria-label="Space-Menü"]`).click();
           await page.getByRole("menuitemcheckbox", { name: "2 überfällig" }).waitFor({ state: "visible" });
@@ -261,7 +272,8 @@ for (const { width, which, extra, pane } of cases)
           }, which);
           const spread = Math.max(...Object.values(middles)) - Math.min(...Object.values(middles));
           expect({ middles, apart: spread <= 1 }).toMatchObject({ apart: true });
-        } else {
+        } else if (pane === undefined) {
+          // (a pane of a width of its own, RV5921c's cases, steps as the fold measures it; the checks above and below hold)
           expect(view).toBe(true);
           // the count gives way only once every other tab has (1440 beside an item: "Tabelle, Mehr+3, Filter")
           if (!count) expect(live.tabs).toEqual(["Tabelle", "Mehr+3"]);
