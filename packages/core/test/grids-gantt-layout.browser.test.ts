@@ -60,34 +60,61 @@ beforeAll(async () => {
             : query.table === "projekte"
               ? [{ id: 1, name: "Büroumzug mit gemeinsamer Planung und sehr langem Projektnamen" }]
               : query.table === "aufgaben"
-                ? [
-                    {
-                      id: 1,
-                      name: "Ausstattung und Transport für den gemeinsamen Büroumzug vorbereiten",
-                      status: "In Arbeit",
-                      start: "2026-12-07",
-                      faellig: "2026-12-08",
-                      zustaendig: "account:example",
-                    },
-                    {
-                      id: 2,
-                      name: "SchreibtischLieferungMitAußergewöhnlichLangemNamenOhneLeerzeichen",
-                      status: "Geplant",
-                      start: "2026-12-10",
-                      faellig: "2026-12-14",
-                    },
-                    { id: 3, name: "Noch ohne Termine", status: "Geplant", start: null, faellig: null },
-                  ]
+                ? mode === "long"
+                  ? [
+                      {
+                        id: 1,
+                        name: "Five years",
+                        status: locale === "de" ? "In Arbeit" : "In progress",
+                        start: "2026-01-01",
+                        faellig: "2030-12-31",
+                      },
+                      {
+                        id: 2,
+                        name: "One day at the right edge",
+                        status: locale === "de" ? "Geplant" : "Planned",
+                        start: "2030-12-31",
+                        faellig: "2030-12-31",
+                      },
+                    ]
+                  : mode === "invalid"
+                    ? [{ id: 1, name: "Reversed task", status: "Geplant", start: "2026-12-15", faellig: "2026-12-11" }]
+                    : [
+                        {
+                          id: 1,
+                          name: "Ausstattung und Transport für den gemeinsamen Büroumzug vorbereiten",
+                          status: locale === "de" ? "In Arbeit" : "In progress",
+                          start: "2026-12-07",
+                          faellig: "2026-12-08",
+                          zustaendig: "account:example",
+                        },
+                        {
+                          id: 2,
+                          name: "SchreibtischLieferungMitAußergewöhnlichLangemNamenOhneLeerzeichen",
+                          status: locale === "de" ? "Erledigt" : "Done",
+                          start: "2026-12-10",
+                          faellig: "2026-12-14",
+                        },
+                        { id: 3, name: "Noch ohne Termine", status: "Geplant", start: null, faellig: null, zustaendig: "account:deleted" },
+                        {
+                          id: 4,
+                          name: "Abschluss",
+                          status: locale === "de" ? "Geplant" : "Planned",
+                          start: "2026-12-14",
+                          faellig: "2026-12-14",
+                        },
+                      ]
                 : [{ id: 1, vorgaenger: 1, nachfolger: 2 }];
         if (query.table === "aufgaben") expect(query.filters).toEqual([{ field: "projekt", in: [1] }]);
-        if (query.table === "abhaengigkeiten") expect(query.filters).toEqual([{ field: "nachfolger", in: [1, 2, 3] }]);
+        if (query.table === "abhaengigkeiten")
+          expect(query.filters).toEqual([{ field: "nachfolger", in: mode === "long" ? [1, 2] : mode === "invalid" ? [1] : [1, 2, 3, 4] }]);
         return {
           data: {
             rows,
             matching: mode === "empty" ? 0 : 51,
             total: 51,
-            titles: { vorgaenger: { "1": "Ausstattung vorbereiten" }, nachfolger: { "2": "Schreibtische liefern" } },
-            people: { "account:example": { name: "Alex Beispiel" } },
+            titles: { vorgaenger: { "1": "Ausstattung $& vorbereiten" }, nachfolger: { "2": "Schreibtische $& {before} liefern" } },
+            people: { "account:example": { name: "Alex Beispiel" }, "account:deleted": { name: "account:deleted" } },
           },
         };
       },
@@ -96,6 +123,7 @@ beforeAll(async () => {
       moduleUrl(
         new Bun.Transpiler({ loader: "ts" }).transformSync(
           ganttSource(locale)
+            .replace("new Date()", 'new Date("2026-12-09T12:00:00Z")')
             .replace('from "@sdk"', `from ${JSON.stringify(sdkUrl)}`)
             .replace("const allowedGroupIds: string[] = [];", 'const allowedGroupIds: string[] = ["layout"];'),
         ),
@@ -115,7 +143,7 @@ beforeAll(async () => {
     expect(calls).toBe(0);
     expect(await runtime.__codeSdk.run("route:GET:/", request(["layout"], "?offset=-1"))).toMatchObject({ kind: "json", status: 400 });
     expect(calls).toBe(0);
-    for (mode of ["ready", "empty", "failure"]) {
+    for (mode of ["ready", "empty", "failure", "long", "invalid"]) {
       const result = z
         .object({ kind: z.literal("html"), body: z.string(), status: z.number() })
         .parse(await runtime.__codeSdk.run("route:GET:/", request()));
@@ -123,7 +151,14 @@ beforeAll(async () => {
       expect(result.body).not.toContain("Private fixture detail");
       if (mode === "ready") {
         expect(result.body).toContain("Alex Beispiel");
-        expect(result.body.match(/class="gantt-bar"/g)).toHaveLength(2);
+        expect(result.body.match(/class="gantt-bar"/g)).toHaveLength(3);
+        expect(result.body).toContain(locale === "de" ? "Gelöschte Person" : "Deleted person");
+        expect(result.body).not.toContain("account:deleted");
+        expect(result.body).toContain(
+          locale === "de"
+            ? "Schreibtische $&amp; {before} liefern hängt von Ausstattung $&amp; vorbereiten ab."
+            : "Schreibtische $&amp; {before} liefern depends on Ausstattung $&amp; vorbereiten.",
+        );
         expect(result.body).toContain("offset=50");
         expect(result.body).toContain("projects=50");
         expect(result.body).toContain("dependencies=50");
@@ -135,77 +170,112 @@ beforeAll(async () => {
   css =
     codeKitTokens(await Bun.file(join(uiPackage, "..", "src/v2/v2.css")).text()) +
     (await Bun.file(new URL("../src/code/kit.port.css", import.meta.url)).text());
-  fonts = (await Bun.file(fontPath).text()).replaceAll("./fonts/", origin + "/fonts/");
+  fonts = (await Bun.file(fontPath).text()).replaceAll("./fonts/", origin + "/public/fonts/");
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => browser?.close());
 
 for (const locale of ["de", "en"])
   for (const width of [390, 1440])
-    for (const mode of ["ready", "empty", "failure"])
-      test(`Gantt ${mode} keeps its content and bars in the frame (${locale}, ${width})`, async () => {
-        const context = await browser.newContext({ viewport: { width, height: 900 }, locale: locale === "de" ? "de-DE" : "en-US" });
-        try {
-          const page = await context.newPage();
-          await page.route(origin + "/**", (route) => {
-            const path = new URL(route.request().url()).pathname;
-            if (path === "/kit.css") return route.fulfill({ contentType: "text/css", body: css });
-            if (path === "/onest.css") return route.fulfill({ contentType: "text/css", body: fonts });
-            if (path.startsWith("/fonts/")) return route.fulfill({ path: join(fontPath, "..", "fonts", path.slice(7)) });
-            return route.fulfill({
-              contentType: "text/html",
-              body: codeFrameDocument({
-                body: pages.get(`${locale}:${mode}`)!,
-                locale,
-                theme: "light",
-                kit: { origin, css: origin + "/kit.css" },
-              }),
-            });
+    for (const theme of ["light", "dark"] as const)
+      for (const mode of ["ready", "empty", "failure", "long", "invalid"])
+        test(`Gantt ${mode} keeps its content and bars in the frame (${locale}, ${width}, ${theme})`, async () => {
+          const context = await browser.newContext({
+            viewport: { width, height: 900 },
+            colorScheme: theme,
+            locale: locale === "de" ? "de-DE" : "en-US",
           });
-          await page.goto(origin + "/");
-          await page.evaluate(() => document.fonts.ready);
-          await settled(page);
-          expect(await page.getByRole("heading", { level: 1 }).textContent()).toBe(
-            mode === "failure"
-              ? locale === "de"
-                ? "Projektplan nicht verfügbar"
-                : "Project timeline unavailable"
-              : locale === "de"
-                ? "Projektplan"
-                : "Project timeline",
-          );
-          expect(
-            await page.locator("main,form,label,select,button,.gantt-task,.gantt-track,.gantt-name,nav").evaluateAll((elements) =>
-              elements
-                .filter((element) => element.getClientRects().length)
-                .flatMap((element) => {
-                  const rect = element.getBoundingClientRect();
-                  return rect.left < -1 || rect.right > innerWidth + 1 || element.scrollWidth > element.clientWidth + 1
-                    ? [element.className]
-                    : [];
+          try {
+            const page = await context.newPage();
+            await page.route(origin + "/**", (route) => {
+              const path = new URL(route.request().url()).pathname;
+              if (path === "/public/code-kit/style.css") return route.fulfill({ contentType: "text/css", body: css });
+              if (path === "/public/fonts.css") return route.fulfill({ contentType: "text/css", body: fonts });
+              if (path.startsWith("/public/fonts/")) return route.fulfill({ path: join(fontPath, "..", "fonts", path.slice(14)) });
+              return route.fulfill({
+                contentType: "text/html",
+                body: codeFrameDocument({
+                  body: pages.get(`${locale}:${mode}`)!,
+                  locale,
+                  theme,
+                  kit: { origin, css: origin + "/public/code-kit/style.css" },
                 }),
-            ),
-          ).toEqual([]);
-          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-          if (mode === "ready") {
+              });
+            });
+            await page.goto(origin + "/");
+            await page.evaluate(() => document.fonts.ready);
+            await settled(page);
+            expect(await page.locator("body").evaluate((el) => getComputedStyle(el).fontFamily)).toContain("Onest");
+            expect(await page.locator("body").evaluate((el) => getComputedStyle(el).getPropertyValue("--k2-surface").trim())).not.toBe("");
+            expect(await page.getByRole("heading", { level: 1 }).textContent()).toBe(
+              mode === "failure"
+                ? locale === "de"
+                  ? "Projektplan nicht verfügbar"
+                  : "Project timeline unavailable"
+                : locale === "de"
+                  ? "Projektplan"
+                  : "Project timeline",
+            );
             expect(
-              await page.locator(".gantt-bar").evaluateAll((elements) =>
-                elements.every((element) => {
-                  const bar = element.getBoundingClientRect(),
-                    track = element.parentElement!.getBoundingClientRect();
-                  return bar.width > 0 && bar.left >= track.left - 1 && bar.right <= track.right + 1;
-                }),
+              await page.locator("main,form,label,select,button,.gantt-task,.gantt-track,.gantt-name,nav").evaluateAll((elements) =>
+                elements
+                  .filter((element) => element.getClientRects().length)
+                  .flatMap((element) => {
+                    const rect = element.getBoundingClientRect();
+                    return rect.left < -1 || rect.right > innerWidth + 1 || element.scrollWidth > element.clientWidth + 1
+                      ? [element.className]
+                      : [];
+                  }),
               ),
-            ).toBe(true);
-            expect(await page.getByRole("navigation").count()).toBe(3);
-            expect(
-              await page
-                .getByText(locale === "de" ? "Noch kein vollständiger Zeitraum eingetragen." : "No complete period recorded.")
-                .count(),
-            ).toBe(1);
+            ).toEqual([]);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+            if (mode === "ready" || mode === "long") {
+              expect(
+                await page.locator(".gantt-bar").evaluateAll((elements) =>
+                  elements.every((element) => {
+                    const bar = element.getBoundingClientRect(),
+                      track = element.parentElement!.getBoundingClientRect();
+                    return bar.width >= 4 && bar.left >= track.left - 1 && bar.right <= track.right + 1;
+                  }),
+                ),
+              ).toBe(true);
+              const ticks = await page.locator(".gantt-day:visible").evaluateAll((elements) =>
+                elements
+                  .map((element) => {
+                    const rect = element.getBoundingClientRect();
+                    return { left: rect.left, right: rect.right, size: parseFloat(getComputedStyle(element).fontSize) };
+                  })
+                  .sort((a, b) => a.left - b.left),
+              );
+              expect(ticks.every((tick, index) => index === 0 || tick.left >= ticks[index - 1]!.right)).toBe(true);
+              expect(ticks.every((tick) => tick.size >= 12)).toBe(true);
+              expect(ticks.length).toBeLessThanOrEqual(width === 390 ? 4 : 14);
+              expect(await page.locator(".gantt-day").count()).toBeLessThanOrEqual(18);
+              expect(await page.locator('.gantt-axis[data-today="true"]').count()).toBe(1);
+              expect(await page.locator(".gantt-after").first().textContent()).toBe(
+                (locale === "de" ? "nach: " : "after: ") + "Ausstattung $& vorbereiten",
+              );
+            }
+            if (mode === "ready") {
+              expect(
+                await page
+                  .locator(".gantt-bar")
+                  .evaluateAll((elements) => new Set(elements.map((el) => getComputedStyle(el).backgroundColor)).size),
+              ).toBe(3);
+              expect(await page.getByRole("navigation").count()).toBe(3);
+              expect(
+                await page
+                  .getByText(locale === "de" ? "Noch kein vollständiger Zeitraum eingetragen." : "No complete period recorded.")
+                  .count(),
+              ).toBe(1);
+            }
+            if (mode === "invalid") {
+              expect(await page.getByText(locale === "de" ? "Zeitraum ungültig" : "Invalid period", { exact: true }).count()).toBe(1);
+              expect(await page.locator(".gantt-bar").count()).toBe(0);
+              expect(await page.locator('.gantt-axis[data-today="true"]').count()).toBe(0);
+            }
+            if (mode === "failure") expect(await page.getByRole("alert").count()).toBe(1);
+          } finally {
+            await context.close();
           }
-          if (mode === "failure") expect(await page.getByRole("alert").count()).toBe(1);
-        } finally {
-          await context.close();
-        }
-      });
+        });

@@ -246,15 +246,22 @@ export async function createGanttTemplateScenario(userId: string, examples: bool
         name: "Planung abstimmen",
         projekt: Number(project),
         status: examples ? "Erledigt" : "Done",
-        start: "2027-01-11",
-        faellig: "2027-01-12",
+        start: "2026-12-07",
+        faellig: "2026-12-09",
       });
       const second = await scenario.insert("aufgaben", {
         name: "Umsetzung vorbereiten",
         projekt: Number(project),
         status: examples ? "In Arbeit" : "In progress",
-        start: "2027-01-13",
-        faellig: "2027-01-15",
+        start: "2026-12-10",
+        faellig: "2026-12-14",
+      });
+      await scenario.insert("aufgaben", {
+        name: "Abschluss besprechen",
+        projekt: Number(project),
+        status: examples ? "Geplant" : "Planned",
+        start: "2026-12-15",
+        faellig: "2026-12-15",
       });
       await scenario.insert("aufgaben", { name: "Noch ohne Termine", projekt: Number(project), status: examples ? "Geplant" : "Planned" });
       await scenario.insert("aufgaben", {
@@ -262,8 +269,7 @@ export async function createGanttTemplateScenario(userId: string, examples: bool
         projekt: Number(other),
         status: examples ? "Geplant" : "Planned",
       });
-      await scenario.insert("abhaengigkeiten", { vorgaenger: Number(first), nachfolger: Number(second) });
-      return project;
+      return { project, first, second };
     },
   };
 }

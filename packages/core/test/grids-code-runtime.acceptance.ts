@@ -115,7 +115,8 @@ const GridsFixtureSchema = z.object({
         baseId: z.uuid(),
         name: z.string(),
         source: CodeProjectSourceSchema,
-        seed: z.function({ input: [], output: z.promise(z.string()) }),
+        seed: z.function({ input: [], output: z.promise(z.object({ project: z.string(), first: z.string(), second: z.string() })) }),
+        insert: z.function({ input: [z.string(), Row], output: z.promise(z.string()) }),
         install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
         grant: z.function({ input: [z.uuid()], output: z.promise(z.uuid()) }),
         revoke: z.function({ input: [z.uuid()], output: z.promise(z.void()) }),
@@ -1627,17 +1628,23 @@ suiteFor(
             if (initial.kind === "html") expect(initial.body).toContain(examples ? "Büroumzug" : "There are no projects");
             if (process.env.CODE_TEMPLATE_ARTIFACTS && !examples && initial.kind === "html")
               await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "gantt-empty.html"), initial.body);
-            const project = await template.seed();
-            const ready = await invoke("?project=" + project);
+            const seeded = await template.seed();
+            const ready = await invoke("?project=" + seeded.project);
             expect(ready).toMatchObject({ kind: "html", status: 200 });
             if (ready.kind === "html") {
               expect(ready.body).toContain("Planung abstimmen");
               expect(ready.body).toContain("Umsetzung vorbereiten");
               expect(ready.body).toContain("Noch ohne Termine");
               expect(ready.body).not.toContain("Aufgabe im anderen Projekt");
-              expect(ready.body).toContain(examples ? "hängt von Planung abstimmen ab." : "depends on Planung abstimmen.");
-              expect(ready.body.match(/class="gantt-bar"/g)).toHaveLength(2);
+              expect(ready.body.match(/class="gantt-bar"/g)).toHaveLength(3);
               expect(ready.reads.filter((read) => read.kind === "query")).toEqual([{ kind: "query", capability: "grids.v2.records.list" }]);
+            }
+            await template.insert("abhaengigkeiten", { vorgaenger: Number(seeded.first), nachfolger: Number(seeded.second) });
+            const withDependencies = await invoke("?project=" + seeded.project);
+            expect(withDependencies).toMatchObject({ kind: "html", status: 200 });
+            if (withDependencies.kind === "html") {
+              expect(withDependencies.body).toContain(examples ? "hängt von Planung abstimmen ab." : "depends on Planung abstimmen.");
+              expect(withDependencies.body).toContain(examples ? "nach: Planung abstimmen" : "after: Planung abstimmen");
             }
             expect((await invoke("?offset=-1")).status).toBe(400);
             expect((await invoke("?projects=100001")).status).toBe(400);
@@ -1645,14 +1652,10 @@ suiteFor(
             // Actual hosting applies the visitor read check to the shared project, beyond the handler's group check.
             expect((await hostedTemplatePage(installed.codeId, visitor!.id)).status).toBe(403);
             expect((await hostedTemplatePage(installed.codeId, user.id)).status).toBe(200);
-            const failed = await unavailable(() => invoke());
-            expect(failed).toMatchObject({ kind: "html", status: 500 });
-            if (failed.kind === "html") {
-              expect(failed.body).toContain('role="alert"');
-              expect(failed.body).not.toContain("Internal fixture failure");
-            }
             if (process.env.CODE_TEMPLATE_ARTIFACTS && examples && ready.kind === "html") {
               await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "gantt.html"), ready.body);
+              if (withDependencies.kind === "html")
+                await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "gantt-dependencies.html"), withDependencies.body);
               const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
               pageApp.get("/page", async (c) => {
                 c.set("actor", { kind: "user", user });
@@ -1673,8 +1676,16 @@ suiteFor(
                 headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": "de" },
               });
               const text = await model.text();
-              expect(JSON.parse(text)).toMatchObject({ state: { kind: "ready", pages: { pages: [{ title: "Projektplan" }] } } });
+              expect(JSON.parse(text)).toMatchObject({
+                state: { kind: "ready", failures: { count: 0 }, pages: { pages: [{ title: "Projektplan" }] } },
+              });
               await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "gantt-code-page.json"), text);
+            }
+            const failed = await unavailable(() => invoke());
+            expect(failed).toMatchObject({ kind: "html", status: 500 });
+            if (failed.kind === "html") {
+              expect(failed.body).toContain('role="alert"');
+              expect(failed.body).not.toContain("Internal fixture failure");
             }
             await template.revoke(grant);
             expect([403, 404]).toContain((await invoke()).status);
