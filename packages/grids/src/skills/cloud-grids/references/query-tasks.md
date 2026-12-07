@@ -61,6 +61,17 @@ receipt. Each file contains one receipt. Obtain account mappings and tax keys fr
 never infer them from VAT rates. Receipt files, camera/AI capture and duplicate
 import tracking are not included. A download is not proof of an accounting import.
 
+## Book resources
+
+The v2 appointment template includes an inactive **My bookings** Code page.
+The manager configures its audience and IANA time zone, grants the Code account
+Edit access, approves and activates it. The audience starts empty. The page
+lists and creates only the signed-in person's bookings, with at most 50 rows
+per list and paging. Grids rejects overlapping periods for the same resource;
+adjacent periods are allowed. Times default to UTC, and daylight saving
+ambiguities are rejected. Existing bookings are edited in Grids. No public
+booking page or background automation is included.
+
 ## Read stored document files
 
 For download links, use the downloadUrl returned by document.list/read/create verbatim; each artifacts[] entry carries its own downloadUrl. Every format (PDF, CSV, JSON, XML, renderer artifacts) uses the same links. They require the user's current Cloud session and are not a public share. Studio/code tools needing file bytes use document.content.read plus cloud.capabilities.streams.read; do not fetch invented paths.

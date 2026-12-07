@@ -229,7 +229,22 @@ time zone when none is supplied). Each booking's day is resolved separately,
 including its daylight saving offset. This is the week the calendar opens,
 also when the base is created on a weekend. At most two examples run at once.
 Example people are empty. Installed dates do not move on later visits.
-The template installs no booking Code page, automation or extra access grant.
+With or without examples, creation saves an inactive **My bookings** Code page.
+It lists only the signed-in visitor's bookings and lets them reserve a resource
+for themselves. The handler sets the person; a form cannot assign somebody else.
+Grids checks overlaps when saving, including concurrent requests. An identical
+submission can be replayed without creating another booking. The page shows
+validation and overlap errors beside the form and keeps its input.
+
+Before enabling it, the manager configures the page's audience and IANA time
+zone in its source, grants the Code account **Edit** access to the base, approves
+and activates the version. The audience starts empty. Times default to UTC,
+and the page names its configured zone for both input and display. Ambiguous
+or nonexistent daylight saving times are refused. Each resource or personal
+booking list reads at most 50 rows, with paging. Other bookings are managed in
+Grids; this page offers no edit, cancellation, anonymous access or background
+automation. Source export/import and installation retry use the same contract
+as the invoice template. Import creates no active Code or grant.
 
 ## Declare and describe a template
 
