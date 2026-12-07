@@ -20,6 +20,7 @@ const config: FreeIpaConfig = {
   caCert: "",
   allowInsecure: false,
   syncGuard: { maxUserChanges: 10, maxUserChangePercent: 20, maxGroupDeletions: 5, maxGroupDeletionPercent: 20 },
+  accountTransitionPolicy: "demote_to_local_guest",
 };
 describe("authoritative FreeIPA identity reconciliation", () => {
   test("caller cancellation reaches session and lookup and never establishes absence", async () => {

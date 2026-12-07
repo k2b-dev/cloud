@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { suiteFor, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { migrateAccountAdmins } from "../../../core/src/migrate/core/account-admins";
+import { migrateAccountSourceReservations } from "../../../core/src/migrate/core/account-source-reservations";
 import { migrateAccountSourceWrites } from "../../../core/src/migrate/core/account-source-writes";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
@@ -29,6 +30,7 @@ beforeAll(async () => {
   await migrateAudit();
   await migrateAccountAdmins();
   await migrateAccountSourceWrites();
+  await migrateAccountSourceReservations();
 }, 30000);
 afterAll(async () => {
   if (database) {
@@ -82,6 +84,7 @@ suiteFor("database")("Core user creation events", () => {
       caCert: "",
       allowInsecure: false,
       syncGuard: { maxUserChanges: 100, maxUserChangePercent: 100, maxGroupDeletions: 100, maxGroupDeletionPercent: 100 },
+      accountTransitionPolicy: "demote_to_local_guest",
     });
     const setting = spyOn(settings, "get").mockResolvedValue(null);
     const session = spyOn(freeipa.session, "getServiceSession").mockResolvedValue("fixture-session");

@@ -164,6 +164,33 @@ export const SourceTicketRefSchema = z.object({ ticket: z.uuid() }).strict();
 export const SourceRemoveInputSchema = z.object({ externalId, purge: z.boolean() }).strict();
 export type SourceRemoveInput = z.infer<typeof SourceRemoveInputSchema>;
 
+/** One page of the source's removed accounts, after the account ID `after` of the previous page. */
+export const SourceRemovedQuerySchema = z.object({ after: z.uuid().optional() }).strict();
+
+/**
+ * An account of the source that a final snapshot left out or `remove` ended. `account` is Core's account ID, which
+ * also names an account Core never bound to an entry of the source (`externalId` null); such an account matches its
+ * entry by `handle`.
+ */
+export type SourceRemovedAccount = { account: string; externalId: string | null; handle: string; profile: "user" | "guest" };
+
+const settled = {
+  account: z.uuid(),
+  /** The generation of the final snapshot that left the account out; a newer applied snapshot refuses the settlement. */
+  generation: z.int().positive(),
+  reason: z.enum(["expired", "out_of_scope"]),
+};
+
+/**
+ * Settles a removed account by the source's rule: return it to Core with `profile`, or purge it. Core applies it only
+ * while the account is still removed and no snapshot newer than `generation` was applied.
+ */
+export const SourceSettleInputSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("return"), ...settled, profile: z.enum(["user", "guest"]) }).strict(),
+  z.object({ action: z.literal("purge"), ...settled }).strict(),
+]);
+export type SourceSettleInput = z.infer<typeof SourceSettleInputSchema>;
+
 /** Entries Core did not apply. The source shows them to its administrators; nothing is public. */
 export type SourceConflict = {
   kind: "account" | "group" | "membership";
@@ -199,6 +226,7 @@ export type AccountSourceErrorCode =
   | "stale_generation"
   | "destruction_limit"
   | "handle_taken"
+  | "email_taken"
   | "not_found"
   | "ticket_invalid"
   | "account_conflict"

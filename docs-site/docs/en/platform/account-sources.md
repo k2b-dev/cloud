@@ -61,7 +61,8 @@ a public response whether an account exists.
 | `handle_taken` | The handle belongs to someone else; `suggestion` names a free one |
 | `not_found` | No account of this source has that external ID |
 | `ticket_invalid` | The ticket for a takeover is unknown, used, expired, or no longer matches the account |
-| `account_conflict` | The account cannot change its source, for example while it is an administrator |
+| `email_taken` | A Core account uses the email of the account you return |
+| `account_conflict` | The account cannot change its source, for example while it is an administrator, or it is no longer removed |
 | `reauthenticate` | The person must sign in again before Core issues a ticket |
 | `account_source_unavailable` | Core could not store the write; retry later |
 
@@ -187,6 +188,42 @@ page must not tell whether an account exists.
 everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
 `purge: true` Core deletes the account and records it as deleted.
 
+## Settle accounts that left
+
+An account that a final snapshot omits, or that `remove` ended, stays
+`removed` until your application settles it. After each full snapshot that
+Core applied, page through `accountSource.removed()`: it lists these
+accounts by Core account ID, at most 2,000 per call, with their external ID,
+handle and profile. An account that Core never bound to an external ID has
+`externalId: null`; match it by its handle. Pass `next` as `after` until
+`next` is `null`.
+
+Settle each account by your rule with `accountSource.settle()`: return it to
+Core with a profile, purge it, or leave it, for example while your directory
+locks the entry. Name the generation of the snapshot you just applied and the
+reason, `expired` or `out_of_scope`:
+
+```ts
+let after: string | undefined;
+do {
+  const page = (await accountSource.removed(after ? { after } : {})).data;
+  for (const { account, profile } of page.accounts) {
+    await accountSource.settle({ action: "return", account, generation, reason: "out_of_scope", profile: "guest" });
+    // or: await accountSource.settle({ action: "purge", account, generation, reason: "expired" });
+  }
+  after = page.next ?? undefined;
+} while (after);
+```
+
+Core settles an account only while it is still `removed`, no newer
+snapshot was applied, and nothing about the account, such as a lock, was
+reported after the last full snapshot. Otherwise it returns
+`account_conflict` or `stale_generation`; the next full snapshot decides. A settlement waits for a
+snapshot that is being applied. A return that a Core account's email blocks
+returns `email_taken`, and the account stays removed until the next
+settlement. Core records each settlement in the account history with its
+reason.
+
 ## Move accounts between Core and your source
 
 `accountSource.changeSource()` moves one account between Core and your
@@ -254,7 +291,8 @@ holds your entry, or `null`. Compare it with the account you moved. It never
 creates an account, unlike an `upsert` of the same entry.
 
 **Return an account to Core** without a ticket, for example when it expired
-or left your sync scope:
+or left your sync scope. An account that a full snapshot left out settles
+instead, see [Settle accounts that left](#settle-accounts-that-left).
 
 ```ts
 await accountSource.changeSource({ direction: "return", externalId, profile: "guest", reason: "out_of_scope" });

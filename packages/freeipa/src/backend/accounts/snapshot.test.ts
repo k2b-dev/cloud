@@ -18,6 +18,8 @@ const group = (cn: string, members: { users?: string[]; groups?: string[] } = {}
   member_user: members.users ?? [],
   member_group: members.groups ?? [],
 });
+// The directory as observed at this time; Ada's account runs until the end of 2030.
+const now = new Date("2030-01-01T00:00:00Z");
 const scope = { baseGroups: ["staff"], realmGroups: ["staff"], excludedGroups: ["admins"], adminGroups: ["admins"] };
 const lists = (extra: Partial<DirectoryLists> = {}): DirectoryLists => ({
   users: [
@@ -38,7 +40,7 @@ const lists = (extra: Partial<DirectoryLists> = {}): DirectoryLists => ({
 });
 
 test("a snapshot carries in-scope accounts with effective flat memberships, and every name the directory knows", () => {
-  const snapshot = buildSourceSnapshot(lists(), { ...scope, baseGroups: ["staff", "everyone"] });
+  const snapshot = buildSourceSnapshot(lists(), { ...scope, baseGroups: ["staff", "everyone"] }, now);
   expect(snapshot.accounts).toEqual([
     {
       externalId: "u-ada",
@@ -73,9 +75,35 @@ test("a snapshot carries in-scope accounts with effective flat memberships, and 
   expect(snapshot.knownNames).toEqual(["ada", "admins", "bob", "devs", "eve", "everyone", "old", "ops", "staff"]);
   expect(snapshot.idRanges).toEqual([{ first: 1_000_000, last: 1_199_999 }]);
   expect(snapshot.skipped).toEqual([]);
+  expect(snapshot.held).toEqual({ externalIds: ["u-bob"], handles: ["bob"] });
+  expect(snapshot.expired).toEqual({ externalIds: [], handles: [] });
   const input = { generation: 1, observedAt: "2030-01-01T00:00:00Z", final: true, ...snapshot };
-  const { skipped: _skipped, ...contract } = input;
+  const { skipped: _skipped, held: _held, expired: _expired, ...contract } = input;
   expect(SourceSyncInputSchema.safeParse(contract).success).toBe(true);
+});
+
+test("an expired account is outside the scope and named for its rule; a locked one is held, also when it expired", () => {
+  const staff = group("staff", { users: ["ada", "bob", "cyd"] });
+  const expiry = (at: string) => ({ krbprincipalexpiration: [{ __datetime__: at }] });
+  const snapshot = buildSourceSnapshot(
+    lists({
+      users: [
+        user("ada", expiry("20291231235959Z")),
+        user("bob", { ...expiry("20291231235959Z"), nsaccountlock: "TRUE" }),
+        // Expiring exactly now counts as expired, as at sign-in.
+        user("cyd", expiry("20300101000000Z")),
+        user("dan", expiry("20300101000001Z")),
+      ],
+      groups: [staff, group("devs", { users: ["dan"] }), group("all", { groups: ["staff", "devs"] })],
+    }),
+    { ...scope, baseGroups: ["all"] },
+    now,
+  );
+  expect(snapshot.accounts.map((a) => a.handle)).toEqual(["dan"]);
+  expect(snapshot.memberships.every((m) => m.account === "u-dan")).toBe(true);
+  expect(snapshot.expired).toEqual({ externalIds: ["u-ada", "u-bob", "u-cyd"], handles: ["ada", "bob", "cyd"] });
+  expect(snapshot.held).toEqual({ externalIds: ["u-bob"], handles: ["bob"] });
+  expect(snapshot.knownNames).toEqual(expect.arrayContaining(["ada", "bob", "cyd", "dan"]));
 });
 
 test("entries the contract cannot carry are skipped and named, a cycle ends, and the reserved name or size refuses", () => {
@@ -85,6 +113,7 @@ test("entries the contract cannot carry are skipped and named, a cycle ends, and
       groups: [group("staff", { users: ["ada", "a:b"], groups: ["loop"] }), group("loop", { groups: ["staff"] }), group("x/y")],
     }),
     scope,
+    now,
   );
   expect(snapshot.accounts.map((a) => a.handle)).toEqual(["ada"]);
   expect(snapshot.skipped).toEqual([
@@ -92,21 +121,28 @@ test("entries the contract cannot carry are skipped and named, a cycle ends, and
     { kind: "account", name: "a:b" },
   ]);
   expect(snapshot.knownNames).not.toContain("a:b");
+  // A skipped user stays in the directory: its account waits instead of leaving by the rule.
+  expect(snapshot.held).toEqual({ externalIds: ["u-a:b"], handles: ["a:b"] });
   expect(snapshot.memberships).toEqual([
     { group: "g-staff", account: "u-ada" },
     { group: "g-loop", account: "u-ada" },
   ]);
 
-  expect(() => buildSourceSnapshot(lists({ groups: [group("cloud:admin")] }), scope)).toThrow(SnapshotRefused);
-  const many = Array.from({ length: 2_001 }, (_, i) => user(`p${i}`));
-  expect(() => buildSourceSnapshot(lists({ users: many, groups: [group("staff", { users: many.map((u) => u.uid[0]!) })] }), scope)).toThrow(
-    "one snapshot carries at most 2000",
+  expect(() => buildSourceSnapshot(lists({ groups: [group("cloud:admin")] }), scope, now)).toThrow(SnapshotRefused);
+  // Without its unique ID an entry cannot be told apart from one that left: the whole snapshot is refused.
+  expect(() => buildSourceSnapshot(lists({ users: [user("ada", { ipauniqueid: [] })] }), scope, now)).toThrow("without its unique ID");
+  expect(() => buildSourceSnapshot(lists({ groups: [group("staff"), { ...group("devs"), ipauniqueid: [] }] }), scope, now)).toThrow(
+    "without its unique ID",
   );
+  const many = Array.from({ length: 2_001 }, (_, i) => user(`p${i}`));
+  expect(() =>
+    buildSourceSnapshot(lists({ users: many, groups: [group("staff", { users: many.map((u) => u.uid[0]!) })] }), scope, now),
+  ).toThrow("one snapshot carries at most 2000");
 });
 
 test("an oversized directory is refused as soon as a bound is exceeded, before the rest is read or resolved", async () => {
   const many = Array.from({ length: 4_001 }, (_, i) => user(`p${i}`));
-  expect(() => buildSourceSnapshot(lists({ users: many }), scope)).toThrow("one snapshot carries at most 4000");
+  expect(() => buildSourceSnapshot(lists({ users: many }), scope, now)).toThrow("one snapshot carries at most 4000");
 
   const sizes: Record<string, unknown>[] = [];
   const answer = (entries: unknown[], truncated = false) => ({ result: { result: entries, truncated }, error: null, id: 0 });
