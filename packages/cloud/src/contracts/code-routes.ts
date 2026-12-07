@@ -32,14 +32,19 @@ export const CodeRouteSchema = z
   })
   .strict();
 export type CodeRoute = z.infer<typeof CodeRouteSchema>;
-/** Unambiguous first match; HEAD uses GET. URLs are decoded one segment at a time, never as a path. */
+/** Unambiguous first match; HEAD uses GET. Static segments match raw; parameters decode one segment at a time. */
 export function matchCodeRoute(route: CodeRoute, method: string, path: string): Record<string, string> | null {
+  if (!path.startsWith("/")) return null;
   if (route.method !== "ALL" && route.method !== (method === "HEAD" ? "GET" : method)) return null;
   const segments = path === "/" ? [] : path.replace(/\/$/, "").slice(1).split("/");
   const pattern = route.path === "/" ? [] : route.path.replace(/\/$/, "").slice(1).split("/");
   if (segments.length !== pattern.length) return null;
   const params: Record<string, string> = {};
   for (let i = 0; i < pattern.length; i++) {
+    if (!pattern[i]!.startsWith(":")) {
+      if (pattern[i] !== segments[i]) return null;
+      continue;
+    }
     let value: string;
     try {
       value = decodeURIComponent(segments[i]!);
@@ -47,8 +52,7 @@ export function matchCodeRoute(route: CodeRoute, method: string, path: string): 
       return null;
     }
     if (!value || /[\\/\u0000-\u001f\u007f]/.test(value) || value === "." || value === "..") return null;
-    if (pattern[i]!.startsWith(":")) params[pattern[i]!.slice(1)] = value;
-    else if (pattern[i] !== value) return null;
+    params[pattern[i]!.slice(1)] = value;
   }
   return params;
 }
