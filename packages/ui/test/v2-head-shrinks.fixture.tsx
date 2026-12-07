@@ -5,14 +5,18 @@ import { defineListQuery, field } from "../src/v2/list-query";
 /**
  * A record's head over a large table that scrolls itself (src/v2/head-shrinks.browser.test.ts): the record's tabs, a
  * fact with a link, a filter bar as the pane's status and the table as its column, windowed (`virtual`) or a large
- * table (`grid`); with `phone`, a narrow pane shows the phone's list of the rows.
+ * table (`grid`); with `phone`, a narrow pane shows the phone's list of the rows. `back` adds the pane's way back,
+ * `sheet` makes the pane a detail in a phone's sheet, `group` groups the rows by their reason, and `late` leaves the
+ * filter bar out until `__headShrinksStatus` brings it.
  */
-export type Shrinks = { table: "virtual" | "grid"; phone?: boolean };
+export type Shrinks = { table: "virtual" | "grid"; phone?: boolean; back?: boolean; sheet?: boolean; group?: boolean; late?: boolean };
 
 declare global {
   interface Window {
     /** Filters the table down to nothing (its empty state) or back to all its rows. */
     __headShrinksEmpty?: (empty: boolean) => void;
+    /** Shows the filter bar as the pane's status, or takes it away. */
+    __headShrinksStatus?: (shown: boolean) => void;
   }
 }
 
@@ -37,15 +41,23 @@ const rows = Array.from({ length: 214 }, (_, index) => ({
   name: `Posten ${index + 1} · ${things[index % 4]}`,
   reason: index % 5 === 0 ? "aussortiert" : "nicht verkauft",
   place: `Regal R${(index % 4) + 1}`,
+  first: index < 107,
 }));
 
 export const Fixture = (props: Shrinks) => {
   const [empty, setEmpty] = createSignal(false);
-  if (typeof window !== "undefined") window.__headShrinksEmpty = setEmpty;
+  const [status, setStatus] = createSignal(!props.late);
+  if (typeof window !== "undefined") {
+    window.__headShrinksEmpty = setEmpty;
+    window.__headShrinksStatus = setStatus;
+  }
   return (
     <Workspace>
       <Pane
         label="Margarete Lindqvist"
+        back={props.back || props.sheet ? { label: "Retouren", href: "#retouren" } : undefined}
+        detail={props.sheet}
+        phone={props.sheet ? "sheet" : undefined}
         head={
           <RecordHead
             avatar={{ name: "Margarete Lindqvist" }}
@@ -76,7 +88,7 @@ export const Fixture = (props: Shrinks) => {
             }
           />
         }
-        status={<FilterBar query={query} state={query.parse("").state} onChange={() => {}} results="214 Posten" />}
+        status={status() ? <FilterBar query={query} state={query.parse("").state} onChange={() => {}} results="214 Posten" /> : undefined}
       >
         <Table
           label="Posten"
@@ -86,6 +98,11 @@ export const Fixture = (props: Shrinks) => {
           sticky={props.table === "grid"}
           phone={props.phone ? (row) => ({ lines: [row.name, `${row.reason} · ${row.place}`] }) : undefined}
           virtual={props.table === "virtual" ? { restoreKey: "head-shrinks" } : undefined}
+          group={
+            props.group
+              ? (row) => (row.first ? { key: "first", head: () => "Erste Hälfte" } : { key: "second", head: () => "Zweite Hälfte" })
+              : undefined
+          }
           columns={[
             { title: "Posten", cell: (row) => row.name },
             { title: "Grund", cell: (row) => row.reason },
