@@ -412,7 +412,9 @@ describe("CodeProject overview (code-ueberall v4)", () => {
     expect(words(pages)).toContain("Seiten 1 Alle 2 Routen ›");
     expect(pages).toContain('href="/app/mail/Mb4kd2/code?tab=routes"');
     expect(words(pages)).toContain("Seite Pfad Zugriff");
-    expect(words(pages)).toContain("Rückruf bestätigen /rueckruf angemeldet; Code kann einschränken · Daten nur mit Leserecht Öffnen");
+    expect(words(pages)).toContain(
+      "Rückruf bestätigen /rueckruf angemeldet, ohne Gäste; Code kann einschränken · Daten nur mit Leserecht Öffnen",
+    );
     expect(pages).toContain('href="/code/c_3mfa/rueckruf"');
     // The contact form's POST route is no page: it stands only on the Routes tab.
     expect(pages).not.toContain("/kontakt");

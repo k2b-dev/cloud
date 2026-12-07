@@ -17,7 +17,7 @@ export const routeAccessText = (automation: CodePageAutomation, text: CodeProjec
   const v = text.v();
   const route = automation.route!;
   if (route.public) return v.forPublic;
-  return route.method === "GET" ? v.forMemberPages : v.forMembers;
+  return route.method === "GET" && route.audience !== "owner-data" ? v.forMemberPages : v.forMembers;
 };
 
 /** The routes as a table: title and path, who may call it, open and copy its URL. */

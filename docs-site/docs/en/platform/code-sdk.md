@@ -1362,8 +1362,8 @@ its audience, and the visitor still needs Read access to the named resources
 queried by the page unless it declares `owner-data`.
 
 The Code overview, Routes and Rights tabs state that member routes require
-sign-in and Code may restrict access; GET routes also note that data requires
-Read access, subject to the `owner-data` exception above. Non-GET labels do not
+sign-in, exclude guests and Code may restrict access; GET routes without
+`owner-data` also note that data requires Read access. Other routes do not
 claim this data condition: withholding a response does not prevent an effect.
 
 Public routes also require the `public_routes` policy classification and version-bound

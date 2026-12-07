@@ -52,7 +52,7 @@ const lead = (markup: string) => words(markup.match(/<p class="cp-routes-lead"[^
 describe("Routes tab", () => {
   test("member labels state platform conditions for GET and POST without inferring an audience", () => {
     for (const locale of ["de", "en"]) {
-      const member = locale === "de" ? "angemeldet; Code kann einschränken" : "signed in; Code may restrict";
+      const member = locale === "de" ? "angemeldet, ohne Gäste; Code kann einschränken" : "signed in, no guests; Code may restrict";
       const page = member + (locale === "de" ? " · Daten nur mit Leserecht" : " · data only with read access");
       const publicLabel = locale === "de" ? "alle, ohne Anmeldung" : "everyone, without sign-in";
       const rows = groups(html(routes({}, locale), locale)).flatMap((group) => group.rows);
@@ -63,6 +63,28 @@ describe("Routes tab", () => {
       const overview = html({ ...routes({}, locale), tab: "overview" }, locale);
       expect(words(overview)).toContain(page);
       expect(words(overview)).not.toContain(locale === "de" ? "alle Angemeldeten" : "everyone signed in");
+    }
+  });
+  test("owner-data pages use the member wording on Routes and Overview", () => {
+    for (const locale of ["de", "en"]) {
+      const state = routes({}, locale).state as CodePageReady;
+      const data = routes(
+        {
+          automations: state.automations!.map((item) =>
+            item.route?.method === "GET" ? { ...item, route: { ...item.route, audience: "owner-data" } } : item,
+          ),
+        },
+        locale,
+      );
+      const member = locale === "de" ? "angemeldet, ohne Gäste; Code kann einschränken" : "signed in, no guests; Code may restrict";
+      const rows = groups(html(data, locale))
+        .flatMap((group) => group.rows)
+        .filter((row) => row.entrypoint!.startsWith("route:GET:"));
+      expect(rows).toHaveLength(4);
+      expect(rows.every((row) => row.cells[2] === member)).toBe(true);
+      const overview = words(html({ ...data, tab: "overview" }, locale));
+      expect(overview).toContain(member);
+      expect(overview).not.toContain(locale === "de" ? "Daten nur mit Leserecht" : "data only with read access");
     }
   });
   test("groups the routes as v4: pages and downloads, forms and API, webhooks, each with its number and hint", () => {
@@ -80,14 +102,19 @@ describe("Routes tab", () => {
     // Columns: method and path, what, access, calls, failures, deed. The phone line under the path repeats the access.
     const [pages, input, hooks] = groups(markup);
     expect(pages!.rows[0]!.cells).toEqual([
-      "GET /rechnung angemeldet; Code kann einschränken · Daten nur mit Leserecht",
+      "GET /rechnung angemeldet, ohne Gäste; Code kann einschränken · Daten nur mit Leserecht",
       "Rechnung ausstellen",
-      "angemeldet; Code kann einschränken · Daten nur mit Leserecht",
+      "angemeldet, ohne Gäste; Code kann einschränken · Daten nur mit Leserecht",
       "38",
       "–",
       "Öffnen",
     ]);
-    expect(input!.rows[0]!.cells.slice(1, 5)).toEqual(["„Ausstellen“ auf der Seite", "angemeldet; Code kann einschränken", "11", "–"]);
+    expect(input!.rows[0]!.cells.slice(1, 5)).toEqual([
+      "„Ausstellen“ auf der Seite",
+      "angemeldet, ohne Gäste; Code kann einschränken",
+      "11",
+      "–",
+    ]);
     expect(hooks!.rows[0]!.cells.slice(1, 5)).toEqual(["Zahlungseingang von der Bank", "alle, ohne Anmeldung", "17", "2"]);
     expect(hooks!.rows[0]!.html).toMatch(/<td class="cp-routes-end cp-routes-hp cp-routes-num" data-bad[^>]*>2<\/td>/);
     expect(words(markup.match(/<thead>(.*?)<\/thead>/)![1]!)).toBe("Methode und Pfad Was Zugriff Aufrufe Fehler Weitere");

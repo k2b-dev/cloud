@@ -118,7 +118,9 @@ export function CodeProjectRights(props: {
     return (rights() ?? []).some((right) => right.refused) ? null : current;
   };
   const pages = () =>
-    codeRoutes(props.state).filter((route) => route.route?.page !== false && ["GET", "ALL"].includes(route.route!.method));
+    codeRoutes(props.state).filter(
+      (route) => !route.route!.public && route.route?.page !== false && ["GET", "ALL"].includes(route.route!.method),
+    );
   const publicRoutes = () => codeRoutes(props.state).filter((route) => route.route?.public);
   const when = (iso: string) => `${props.text.today(iso) ? v().chartToday : props.text.day(iso)} ${props.text.time(iso)}`;
   return (
@@ -251,7 +253,13 @@ export function CodeProjectRights(props: {
           </Show>
           <li class="cp-grant">
             <span class="cp-w">{r().whoPages}</span>
-            <span class="cp-o">{pages().length ? v().forMemberPages : r().whoPagesNone}</span>
+            <span class="cp-o">
+              {pages().length
+                ? pages().every((page) => page.route!.method === "GET" && page.route!.audience !== "owner-data")
+                  ? v().forMemberPages
+                  : v().forMembers
+                : r().whoPagesNone}
+            </span>
           </li>
           <li class="cp-grant">
             <span class="cp-w">{r().whoPublic}</span>

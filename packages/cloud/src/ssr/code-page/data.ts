@@ -113,7 +113,15 @@ export const ManifestSchema = z.object({
   entrypoints: z.array(
     z.object({
       kind: z.enum(["schedule", "manual", "event", "route"]),
-      route: z.object({ method: z.string(), path: z.string(), public: z.boolean(), page: z.boolean().optional() }).optional(),
+      route: z
+        .object({
+          method: z.string(),
+          path: z.string(),
+          public: z.boolean(),
+          page: z.boolean().optional(),
+          audience: z.literal("owner-data").optional(),
+        })
+        .optional(),
       event: z.object({ type: z.string(), version: z.number(), place: z.object({ type: z.string(), id: z.string() }) }).optional(),
       entrypoint: z.string(),
       title: z.string().optional(),
@@ -364,7 +372,7 @@ export type CodePageAutomation = {
   title?: string;
   kind: "schedule" | "manual" | "event" | "route";
   pageLink?: CodePageLinks["pages"][number];
-  route?: { method: string; path: string; public: boolean; page?: boolean };
+  route?: z.infer<typeof ManifestSchema>["entrypoints"][number]["route"];
   event?: CodePageEvent;
   cron: string | null;
   at?: string;
