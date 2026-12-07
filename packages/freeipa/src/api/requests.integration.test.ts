@@ -34,7 +34,7 @@ suiteFor(
     const asked = await call("POST", "/requests/public", request);
     expect({ status: asked.status, body: await asked.json() }).toEqual({ status: 404, body: { code: "disabled" } });
     expect((await call("POST", "/requests/public", { ...request, acceptedTerms: false })).status).toBe(400);
-    expect((await call("POST", "/requests/confirm", { token: "x".repeat(43) })).status).toBe(200);
+    expect((await call("POST", "/requests/confirm", { token: "x".repeat(43) })).status).toBe(404);
 
     for (const [method, path] of [
       ["GET", "/requests/mine"],

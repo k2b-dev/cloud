@@ -351,14 +351,21 @@ there instead; the page never tells whether an account exists. Each client
 can send 5 requests per hour, and each email gets at most 3 per day.
 
 Administrators approve or decline confirmed requests. An approval reserves
-the username in Core, creates the FreeIPA user with a temporary password and
-the expiry from `user.account.ipa_expires_days`, and adds the account to
-Cloud, or moves the person's Core account. The welcome mail uses the
-`mail.user_welcome_freeipa` template. When Cloud refuses the account after
-the FreeIPA user exists, the application locks that user and keeps the
-request open; approving again reuses the same user. An approval never
-reactivates an earlier FreeIPA user with the same name; it reports the name
-as taken.
+the username in Core and creates the FreeIPA user with a temporary password and
+the expiry from `user.account.ipa_expires_days`. The user's description names
+the request. The approval then adds the user to the `base_sync` and
+`base_ipa_realm` groups. Last, it adds the account to Cloud, or moves the
+person's Core account. The welcome mail uses the `mail.user_welcome_freeipa`
+template. The request counts as done only after the mail is sent.
+
+An approval that fails after the FreeIPA user exists locks that user and
+keeps the request open. Failures include a refusal from Cloud, an unavailable
+FreeIPA, or an approval that stopped. Approving again reuses the same user and
+sends a new temporary password. If the lock itself fails, the request shows
+`entry_unlocked`; lock the user in FreeIPA by hand. An approval never takes
+over a FreeIPA user that another request or person created; it reports the
+name as taken. Approvals and confirmations wait while
+`freeipa.account_requests` is off.
 
 ## Failure and recovery behavior
 

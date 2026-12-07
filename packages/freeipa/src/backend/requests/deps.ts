@@ -48,11 +48,11 @@ export const requestDeps: RequestDeps = {
         locale,
       });
     },
-    welcome: async (request, email, entry, locale) => {
+    welcome: async (key, email, entry, locale) => {
       await notifications.send(app.notifications.welcome, {
         recipient: { email },
         data: { uid: entry.handle, temporaryPassword: entry.password, accountExpires: entry.expiresAt?.toISOString() ?? null },
-        idempotencyKey: `request-welcome:${request}`,
+        idempotencyKey: `request-welcome:${key}`,
         locale,
       });
     },
