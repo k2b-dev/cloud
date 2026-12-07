@@ -46,6 +46,44 @@ const stable = (value: unknown): string => {
     );
   return JSON.stringify(value);
 };
+export function readmeDescription(readme: string | null | undefined): string | undefined {
+  const lines = readme?.trim().split(/\r\n?|\n/);
+  if (!lines) return undefined;
+  if (lines[0] === "---") {
+    lines.shift();
+    while (lines.length && !/^(?:---|\.\.\.)\s*$/.test(lines.shift()!)) {}
+  }
+  // Skip headings and non-prose opening blocks rather than using them as the lead.
+  while (lines.length) {
+    if (!lines[0]!.trim() || /^ {0,3}#{1,6}(?:\s|$)/.test(lines[0]!)) lines.shift();
+    else if (lines[1] && /^ {0,3}(?:=+|-+)\s*$/.test(lines[1])) lines.splice(0, 2);
+    else if (/^\s*(?:`{3,}|~{3,})/.test(lines[0]!)) {
+      const fence = lines
+        .shift()!
+        .trim()
+        .match(/^(?:`+|~+)/)![0];
+      while (lines.length) {
+        const line = lines.shift()!.trim();
+        if (line.startsWith(fence) && !line.replaceAll(fence[0]!, "").trim()) break;
+      }
+    } else if (/^\s*(?:<|\[!\[)/.test(lines[0]!)) {
+      while (lines.length && lines[0]!.trim()) lines.shift();
+    } else break;
+  }
+  const paragraph = lines
+    .join("\n")
+    .split(/\n\s*\n/, 1)[0]
+    ?.replace(/\s+/g, " ")
+    .trim();
+  if (!paragraph || paragraph.length <= 800) return paragraph;
+  let prefix = "";
+  for (const point of paragraph) {
+    if (prefix.length + point.length > 799) break;
+    prefix += point;
+  }
+  const boundary = prefix.search(/\s+\S*$/);
+  return (boundary < prefix.length / 2 ? prefix : prefix.slice(0, boundary)) + "…";
+}
 export function describeReadModelTiming(
   entry: CodeCheckedVersionManifest["entrypoints"][number],
   names: ReadModelNames,
@@ -232,7 +270,7 @@ export function presentCodeVersion(input: {
           : input.comparison.hashes.bundle !== manifest.hashes.bundle
             ? "access_same_behavior_changed"
             : "same";
-  const readme = input.readme?.trim().slice(0, 800);
+  const readme = readmeDescription(input.readme);
   const description = input.explanation || readme;
   const tests = input.evidence?.tests ?? { state: "none" as const, passed: 0, total: 0 };
   return {

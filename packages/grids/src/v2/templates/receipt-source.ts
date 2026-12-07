@@ -8,7 +8,7 @@ const messages = i18n.define({
       detail: "Prepare posting",
       exportTitle: "Create DATEV file",
       readme:
-        "Exports finalized receipts as DATEV 700/13 EUR posting files. A person checks and finalizes each receipt in Grids, supplies the accounting details and checks the downloaded file before importing it. Each file contains one receipt. Each VAT line becomes one posting; accounts and tax keys are never guessed. The export does not attach receipt files, finalize DATEV batches or track previous downloads. Configure the page audience, grant the Code account Read access to the base, approve and activate the Code explicitly. Camera and AI capture are not included.",
+        "Exports finalized receipts as DATEV 700/13 EUR posting files.\n\nA person checks and finalizes each receipt in Grids, supplies the accounting details and checks the downloaded file before importing it. Each file contains one receipt. Each VAT line becomes one posting; accounts and tax keys are never guessed. The export does not attach receipt files, finalize DATEV batches or track previous downloads. Configure the page audience, grant the Code account Read access to the base, approve and activate the Code explicitly. Camera and AI capture are not included.",
       intro: "Check and finalize receipts in Grids. Prepare their accounting details here, then download a DATEV file.",
       notFound: "This receipt no longer exists. Return to the receipt list.",
       failure: "Check receipts",
@@ -55,7 +55,7 @@ const messages = i18n.define({
       detail: "Buchung vorbereiten",
       exportTitle: "DATEV-Datei erstellen",
       readme:
-        "Exportiert finalisierte Belege als DATEV-Buchungsdateien im Format 700/13 in Euro. Eine Person prüft und finalisiert jeden Beleg in Grids, trägt die Kontierung ein und prüft die heruntergeladene Datei vor dem Import. Jede Datei enthält einen Beleg. Jede USt-Zeile wird eine Buchung; Konten und Steuerschlüssel werden nicht geraten. Der Export enthält keine Belegdateien, schreibt DATEV-Stapel nicht fest und merkt sich keine bisherigen Downloads. Richte den Seitenzugriff ein, gib dem Code-Konto Leserecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Kamera- und KI-Erfassung sind nicht enthalten.",
+        "Exportiert finalisierte Belege als DATEV-Buchungsdateien im Format 700/13 in Euro.\n\nEine Person prüft und finalisiert jeden Beleg in Grids, trägt die Kontierung ein und prüft die heruntergeladene Datei vor dem Import. Jede Datei enthält einen Beleg. Jede USt-Zeile wird eine Buchung; Konten und Steuerschlüssel werden nicht geraten. Der Export enthält keine Belegdateien, schreibt DATEV-Stapel nicht fest und merkt sich keine bisherigen Downloads. Richte den Seitenzugriff ein, gib dem Code-Konto Leserecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Kamera- und KI-Erfassung sind nicht enthalten.",
       intro: "Prüfe und finalisiere Belege in Grids. Bereite hier die Kontierung vor und lade anschließend eine DATEV-Datei herunter.",
       notFound: "Dieser Beleg ist nicht mehr vorhanden. Kehre zur Belegliste zurück.",
       failure: "Belege prüfen",

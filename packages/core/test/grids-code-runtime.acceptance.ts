@@ -770,6 +770,9 @@ suiteFor(
         const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,provider,name)
           VALUES('inventory-borrowers','local','Borrowers') RETURNING id`;
         await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${visitors[0]!.id}::uuid,${group!.id}::uuid)`;
+        const [deskGroup] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,provider,name)
+          VALUES('inventory-desk','local','Return desk') RETURNING id`;
+        await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${visitors[1]!.id}::uuid,${deskGroup!.id}::uuid)`;
         for (const examples of [false, true]) {
           phase = `inventory template Code, examples=${examples}`;
           const template = await grids.createInventoryTemplateScenario(user.id, visitors[0]!.id, examples);
@@ -803,7 +806,10 @@ suiteFor(
               "code.ts": template.source.files["code.ts"]!.replace(
                 "const borrowerGroupIds: string[] = [];",
                 `const borrowerGroupIds: string[] = ["borrowers", ${JSON.stringify(group!.id)}];`,
-              ).replace("const deskGroupIds: string[] = [];", 'const deskGroupIds: string[] = ["return-desk"];'),
+              ).replace(
+                "const deskGroupIds: string[] = [];",
+                `const deskGroupIds: string[] = ["return-desk", ${JSON.stringify(deskGroup!.id)}];`,
+              ),
             };
             const saved = await codeAuthoringServices.submit(
               { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
@@ -864,6 +870,10 @@ suiteFor(
             const hostedBody = await hosted.text();
             expect(hostedBody).toContain(examples ? "Beispielprojektor" : "Example projector");
             expect(hostedBody).not.toContain(examples ? "Beispielbohrmaschine" : "Example drill");
+            expect(await template.canRead(visitors[1]!.id)).toBe(false);
+            const hostedDesk = await hostedTemplatePage(installed.codeId, visitors[1]!.id, { path: "/returns" });
+            expect(hostedDesk.status).toBe(403);
+            expect(await hostedDesk.json()).toEqual({ code: "code_page_access_denied" });
             for (const [path, groups] of [
               ["/", ["borrowers"]],
               ["/returns", ["return-desk"]],
@@ -1413,6 +1423,37 @@ suiteFor(
             const hostedBody = await hosted.text();
             expect(hostedBody).toContain("Private other booking");
             expect(hostedBody).not.toContain("Own planning");
+            const csrf = hosted.headers.get("X-Code-CSRF");
+            if (!csrf) throw new Error("Missing visitor session CSRF value");
+            const beforeHosted = await template.bookings();
+            const hostedForm = new URLSearchParams({
+              resource: template.resource,
+              purpose: "Hosted planning",
+              start: "2027-03-01T09:00",
+              end: "2027-03-01T10:00",
+              kind: examples ? "Besprechung" : "Meeting",
+              key: "11111111-2222-4333-8444-888888888888",
+            });
+            const refusedPost = await hostedTemplatePage(installed.codeId, other!.id, {
+              path: "/book",
+              method: "POST",
+              body: hostedForm,
+            });
+            expect(refusedPost.status).toBe(403);
+            expect(await refusedPost.json()).toEqual({ code: "code_csrf_required" });
+            expect(await template.bookings()).toEqual(beforeHosted);
+            hostedForm.set("_csrf", csrf);
+            const hostedPost = await hostedTemplatePage(installed.codeId, other!.id, {
+              path: "/book",
+              method: "POST",
+              body: hostedForm,
+            });
+            expect(hostedPost.status).toBe(303);
+            expect(hostedPost.headers.get("Location")).toBe(`/code/${installed.codeId}/?saved=1`);
+            const afterHosted = await template.bookings();
+            expect(afterHosted).toHaveLength(beforeHosted.length + 1);
+            expect(afterHosted.filter((row) => row.zweck === "Hosted planning")).toHaveLength(1);
+            expect(afterHosted.find((row) => row.zweck === "Hosted planning")).toMatchObject({ person: "account:" + other!.id });
             const failure = await unavailable(() => invoke("GET"));
             expect(failure).toMatchObject({ kind: "html", status: 500 });
             if (failure.kind === "html") {

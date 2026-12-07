@@ -32,7 +32,7 @@ afterAll(stop);
 for (const viewport of [wide, phone])
   for (const kind of ["calendar", "table"] as const)
     test(`the installed appointment ${kind} shows purposes, resources and times (${viewport.name})`, async () => {
-      const template = appointmentsTemplate("de");
+      const template = appointmentsTemplate("de", "Europe/Berlin");
       const engine = await GridsBase.create(new MemoryHost(), "termine", template.schema, () => FIXTURE_NOW);
       await installTemplate(engine, { id: "account:template-creator" }, template, true, { now: FIXTURE_NOW, timeZone: "Europe/Berlin" });
       const table = engine.table("buchungen");
