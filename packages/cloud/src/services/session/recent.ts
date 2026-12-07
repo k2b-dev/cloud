@@ -49,7 +49,7 @@ export const requireRecentWebSession = async (
     WHERE f.sid = ${actor.sid}::uuid AND f.user_id = ${actor.userId}::uuid AND f.revoked_at IS NULL
       AND f.auth_epoch = u.auth_epoch AND f.expires_at > now() AND f.pwa_device_id IS NULL
       AND NOT ${reservedSessionMethodBlockedSql("u", "f")}
-      AND ${withinIdleLimit(sql`f.last_input_at`, await sharedWorkstationIdleSeconds())}
+      AND ${withinIdleLimit(sql`f.last_input_at`, await sharedWorkstationIdleSeconds({ cacheMissDb: tx }))}
       AND f.issued_at > now() - ${seconds} * interval '1 second'`;
   if (!row) return reject("REAUTHENTICATE");
   return requireEligibleAccount(tx, actor.userId, reject);

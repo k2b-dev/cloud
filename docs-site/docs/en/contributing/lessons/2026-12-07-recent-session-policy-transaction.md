@@ -1,0 +1,6 @@
+### A recent-session check waited for its own connection
+
+- **What happened:** With a one-connection pool and a cold settings cache, confirming a recent browser sign-in stalled. A bounded transaction returned an availability error instead of completing the check.
+- **Root cause:** `requireRecentWebSession` held a transaction connection while its idle-policy helper read a cache miss through the global pool. The queued read could not acquire the connection until the transaction finished, while the transaction waited for that read.
+- **Error class:** Nested pool read while holding a transaction connection.
+- **Guard:** `packages/cloud/src/services/session/recent.integration.test.ts` runs the confirmation check with one connection and a cold policy cache, and meters four cold-cache statements and three warm-cache statements. The helper forwards the transaction through the existing `cacheMissDb` settings contract, preserving cached reads and the separate locked policy reads used by session updates. A repository check could flag direct executed global `sql` reads inside `begin` or `withBoundedTransaction` callbacks, but it would need interprocedural analysis to catch this indirect settings read and distinguish execution from inert SQL fragments; the integration test covers this path.

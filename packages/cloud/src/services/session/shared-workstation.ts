@@ -5,8 +5,7 @@ import { env } from "../../config/env";
 import { sql } from "../../runtime/clients";
 import { readCookie } from "../../server/request-cookies";
 import { LOGIN_MEMORY_COOKIES } from "../../shared/login-method";
-import * as settings from "../settings";
-import { readKeyState } from "../settings/store";
+import { coreSettings } from "../settings/api";
 
 /**
  * A browser marked as a shared workstation, such as a PC at a counter. The mark belongs to the browser, not to a
@@ -48,14 +47,13 @@ export const forgetSignInMemory = (c: Context): void => {
   for (const name of LOGIN_MEMORY_COOKIES) if (getCookie(c, name) !== undefined) deleteCookie(c, name, { path: "/" });
 };
 
-/** The administrator's idle limit in seconds. */
-export const sharedWorkstationIdleSeconds = async (tx?: SQL): Promise<number> => {
+/** The administrator's idle limit in seconds; cacheMissDb preserves cached reads inside a transaction. */
+export const sharedWorkstationIdleSeconds = async (source?: SQL | { cacheMissDb: SQL }): Promise<number> => {
   // Input and policy changes must agree on the same durable policy: a request
   // started under the old policy must not overwrite the newly scheduled deadline.
-  if (tx) await tx`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`settings.change:${SHARED_WORKSTATION_IDLE_SETTING}`}, 0))`;
-  const minutes = tx
-    ? (await readKeyState(SHARED_WORKSTATION_IDLE_SETTING, tx)).value
-    : await settings.get<number>(SHARED_WORKSTATION_IDLE_SETTING);
+  if (source && !("cacheMissDb" in source))
+    await source`SELECT pg_advisory_xact_lock_shared(hashtextextended(${`settings.change:${SHARED_WORKSTATION_IDLE_SETTING}`}, 0))`;
+  const minutes = await coreSettings.get<number>(SHARED_WORKSTATION_IDLE_SETTING, source);
   if (typeof minutes !== "number" || !Number.isFinite(minutes) || minutes < 1)
     throw new Error(`${SHARED_WORKSTATION_IDLE_SETTING} must be a positive number`);
   return Math.floor(minutes * 60);
