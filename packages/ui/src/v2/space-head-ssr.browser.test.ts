@@ -161,9 +161,16 @@ for (const { width, which, extra, pane } of cases)
         // filter; the filter's symbol into "…" last, only where the open tab or the primary would fall otherwise. So the
         // count stays
         // wherever a tab still gives way, and "Ansicht" (the order and the grouping) stays in reach beside the filter.
-        // the quick filter stands first and leaves last: no menu holds it, so the count gives way before it (at 1440
-        // beside an item, a pane of 594 px, it left the line before, wrapped out of sight and inert)
-        expect({ quick: live.shown.includes("2 überfällig"), shown: live.shown }).toMatchObject({ quick: true });
+        // the quick filter stands first and leaves last, after the count and "Ansicht" (at 1440 beside an item, a pane of
+        // 594 px, it left the line before, wrapped out of sight and inert). Where even then it has no room (1024 beside
+        // an item: the open tab, "Mehr", the filter's symbol and the end fill the row), the head's "…" offers it.
+        const quick = live.shown.includes("2 überfällig");
+        expect({ quick, shown: live.shown }).toMatchObject({ quick: !(width === 1024 && which === "item" && !pane) });
+        if (!quick) {
+          await page.locator(`[data-case="${which}"] [aria-label="Space-Menü"]`).click();
+          await page.getByRole("menuitem", { name: "2 überfällig" }).waitFor({ state: "visible" });
+          await page.keyboard.press("Escape");
+        }
         // a quick filter that is pressed is a button, and draws no frame of the browser's (it drew 2 px outset)
         expect(
           await page.evaluate(

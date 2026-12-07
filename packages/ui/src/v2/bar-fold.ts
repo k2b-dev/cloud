@@ -196,8 +196,9 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   const endBox = end?.getBoundingClientRect();
   // A quiet toolbar in the head's row gives way in steps (coordinator 29.11., W3 #4671): its words and the order and the
   // grouping go first (into its menu "Ansicht", by layout), then it keeps its least while the end's buttons and the
-  // other tabs give way: the filter's symbol, the quick filter, the count and "Ansicht". Then the count goes, then the
-  // quick filter, then "Ansicht" into the "…", and last the filter's symbol, only so the open tab and the primary stay.
+  // other tabs give way: the filter's symbol, the quick filter, the count and "Ansicht". Then the count goes, then
+  // "Ansicht" or the quick filter into the "…" (whichever keeps the other in the line), then the other, and last the
+  // filter's symbol, only so the open tab and the primary stay.
   const quiet = inRow && toolbar?.matches(".k2-fbar[data-quiet]") ? toolbar : undefined;
   const filter = quiet
     ? [...quiet.querySelectorAll<HTMLElement>(":scope > .k2-btn, .k2-fbar-add .k2-btn")].find(
@@ -209,12 +210,15 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     part && part.getClientRects().length > 0 ? part.getBoundingClientRect().width + 4 : 0;
   const countWidth = shown(quiet?.querySelector<HTMLElement>(".k2-fbar-results"));
   // the quick filter stands first in the end and leaves last (v2.css): no menu holds it
-  const quickWidth = shown(quiet?.querySelector<HTMLElement>(".k2-fbar-tail > .k2-fbar-quick"));
+  const quick = quiet?.querySelector<HTMLElement>(".k2-fbar-tail > .k2-fbar-quick");
+  const quickWidth = shown(quick);
+  const quickChip = quick?.querySelector<HTMLElement>(":scope > .k2-chip") ?? undefined;
   // the quiet bar's least at each step (v2.css: the filter's symbol, a gap of 4, the end with its quick filter and its
   // count, and the room that "Ansicht" waits in)
   const steps = {
     count: control + 4 + quickWidth + countWidth + (view ? control + 4 : 0),
     quick: control + 4 + quickWidth + (view ? control + 4 : 0),
+    quickAlone: control + 4 + quickWidth,
     view: control + (view ? 4 + control + 4 : 0),
     symbol: control,
   };
@@ -305,9 +309,9 @@ const measure = (entry: Watched, tabsMore: number): Found => {
     if (entry && !folded.slice(1).some((other) => folds(other)) && moreWidth) used += moreWidth + endGap;
   }
   // The quiet toolbar's later steps, measured against the start's least (its open tab and "Mehr"): while the other tabs
-  // can still give way it keeps the quick filter and the count; then the count goes, then the quick filter, then
-  // "Ansicht" and last the filter's symbol go into
-  // the "…" (each with its entries one level further in). v2.css takes the toolbar's column away once its symbol went.
+  // can still give way it keeps the quick filter and the count; then the count goes, then "Ansicht" or the quick filter
+  // into the "…", then the other, and last the filter's symbol into the "…" (each with its entries one level further
+  // in). v2.css takes the toolbar's column away once its symbol went.
   let keep = quiet ? steps.count : 0;
   if (quiet) {
     const atLeast = () => used - (start ? start.getBoundingClientRect().width : 0) + least(start, tabsMore, control);
@@ -320,11 +324,29 @@ const measure = (entry: Watched, tabsMore: number): Found => {
       folded.unshift(part);
       if (!listed && moreWidth) used += moreWidth + endGap;
     };
-    if (atLeast() > room && quickWidth) give(steps.quick);
-    if (atLeast() > room) give(steps.view);
-    if (atLeast() > room && view && folds(view)) {
+    if (atLeast() > room) give(quickWidth ? steps.quick : steps.view);
+    // The quick filter stays where "Ansicht" going into the "…" leaves it room (its deeds stay one menu away); where
+    // even that is too little, it goes into the "…" itself where it is pressable (a `Chip` with `onClick` or `href`;
+    // one without a deed only leaves the line), and "Ansicht" keeps its place.
+    if (atLeast() > room && quickWidth) {
+      const viewAway = view !== undefined && folds(view);
+      const opened = folded.some(folds) || !moreWidth ? 0 : moreWidth + endGap;
+      if (viewAway && atLeast() - (keep - steps.quickAlone) + opened <= room) {
+        give(steps.quickAlone);
+        listOne(view);
+      } else {
+        give(steps.view);
+        if (quickChip && folds(quickChip)) listOne(quickChip);
+      }
+    }
+    if (atLeast() > room && view && folds(view) && !folded.includes(view)) {
       give(steps.symbol);
       listOne(view);
+    }
+    // after "Ansicht", a quick filter that stayed beside the symbol goes the same way
+    if (atLeast() > room && keep > steps.symbol) {
+      give(steps.symbol);
+      if (quickChip && folds(quickChip) && !folded.includes(quickChip)) listOne(quickChip);
     }
     if (atLeast() > room && filter) {
       used -= keep + gap;
@@ -335,7 +357,7 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // a fold that gives no room (one icon button into a "…" as wide) is none: the start gives way instead
   const saved =
     folded.reduce((sum, part) => {
-      if (part === filter || part === view) return sum;
+      if (part === filter || part === view || part === quickChip) return sum;
       const index = controls.indexOf(part);
       return sum + widths[index]! + gaps[index]!;
     }, 0) - (moreWidth && folded.some(folds) ? moreWidth + endGap : 0);
