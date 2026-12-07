@@ -61,7 +61,8 @@ a public response whether an account exists.
 | `handle_taken` | The handle belongs to someone else; `suggestion` names a free one |
 | `not_found` | No account of this source has that external ID |
 | `ticket_invalid` | The ticket for a takeover is unknown, used, expired, or no longer matches the account |
-| `account_conflict` | The account cannot change its source, for example while it is an administrator |
+| `email_taken` | A Core account uses the email of the account you return |
+| `account_conflict` | The account cannot change its source, for example while it is an administrator, or it is no longer removed |
 | `reauthenticate` | The person must sign in again before Core issues a ticket |
 | `account_source_unavailable` | Core could not store the write; retry later |
 
@@ -179,6 +180,30 @@ await accountSource.upsert({ observedAt, account, groups: ["g-staff"] });
 everywhere. `accountSource.remove({ externalId, purge })` ends sign-in; with
 `purge: true` Core deletes the account and records it as deleted.
 
+## Settle accounts that left
+
+An account that a final snapshot omits, or that `remove` ended, stays
+`removed` until your application settles it. After each full snapshot,
+`accountSource.removed()` lists these accounts with their external ID and
+profile, oldest first and at most 2,000 per call. Settle each one by your
+rule: return it to Core, purge it, or leave it, for example while your
+directory locks the entry.
+
+```ts
+const { accounts } = (await accountSource.removed()).data;
+for (const { externalId, profile } of accounts) {
+  await accountSource.changeSource({ direction: "return", externalId, profile: "guest", reason: "out_of_scope" });
+  // or: await accountSource.remove({ externalId, purge: true, reason: "expired" });
+}
+```
+
+Give the reason `expired` or `out_of_scope`. With either reason, Core
+changes the account only while it is still `removed`, and otherwise
+returns `account_conflict`: a newer snapshot that brought the account back
+wins. The reason `administrator`, the default of `remove`, applies to any
+account of your source. A return that a Core account's email blocks returns
+`email_taken`, and the account stays removed until the next settlement.
+
 ## Move accounts between Core and your source
 
 `accountSource.changeSource()` moves one account between Core and your
@@ -239,11 +264,12 @@ confirming administrator again in the transaction of the change. A
 conflict, such as an email another account of your source uses, refuses
 the whole change; the ticket stays usable until it ends.
 
-**Return an account to Core** without a ticket, for example when it expired
-or left your sync scope:
+**Return an account to Core** without a ticket, for example when an
+administrator gives it back, or when it expired or left your sync scope
+(see [Settle accounts that left](#settle-accounts-that-left)):
 
 ```ts
-await accountSource.changeSource({ direction: "return", externalId, profile: "guest", reason: "out_of_scope" });
+await accountSource.changeSource({ direction: "return", externalId, profile: "guest", reason: "administrator" });
 ```
 
 The account becomes a Core account with the chosen profile and Core's

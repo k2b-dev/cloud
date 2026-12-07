@@ -38,6 +38,10 @@ export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memb
   idRanges: SourceIdRange[];
   /** Directory entries the contract cannot carry (for example a name with a colon); the administrator sees them. */
   skipped: { kind: "account" | "group"; name: string }[];
+  /** External IDs of locked directory users: their accounts keep waiting until the lock ends. */
+  held: string[];
+  /** External IDs of directory users whose account expired: they leave with the reason `expired`. */
+  expired: string[];
 };
 
 export class SnapshotRefused extends Error {}
@@ -66,6 +70,9 @@ export const directoryBounds = (excludedGroups: number) => ({
  */
 export const DIRECTORY_RESPONSE_LIMIT_BYTES = 32 * 1024 * 1024;
 
+const expiresOf = (raw: Raw): Date | null => freeipa.util.parseGeneralizedTime(raw.krbprincipalexpiration);
+const lockedOf = (raw: Raw): boolean => freeipa.util.str(raw.nsaccountlock).toLowerCase() === "true";
+
 /**
  * One directory user as an account of the source, given every group it belongs to (also through nesting):
  * `out_of_scope` outside the base groups, `skipped` when the contract cannot carry it.
@@ -77,9 +84,9 @@ export const sourceAccountOf = (
 ): SourceAccount | "out_of_scope" | "skipped" => {
   const uid = freeipa.util.str(raw.uid);
   if (!entryId(raw) || !scope.baseGroups.some((group) => memberOf.has(group))) return "out_of_scope";
+  const expires = expiresOf(raw);
   const givenName = text(raw.givenname, 500);
   const familyName = text(raw.sn, 500);
-  const expires = freeipa.util.parseGeneralizedTime(raw.krbprincipalexpiration);
   const account = {
     externalId: entryId(raw),
     handle: uid,
@@ -89,19 +96,19 @@ export const sourceAccountOf = (
     displayName: text(raw.displayname, 500) || [givenName, familyName].filter(Boolean).join(" ") || uid,
     email: freeipa.util.str(raw.mail) || null,
     expiresAt: expires ? expires.toISOString() : null,
-    locked: freeipa.util.str(raw.nsaccountlock).toLowerCase() === "true",
+    locked: lockedOf(raw),
     admin: scope.adminGroups.some((group) => memberOf.has(group)),
   };
   return SourceAccountSchema.safeParse(account).success ? account : "skipped";
 };
 
 /**
- * Builds one final snapshot of the FreeIPA source from the directory lists. It refuses, rather than truncates, a
- * directory above the contract's bounds, as soon as a bound is exceeded, and a directory that uses Core's reserved
- * administrator group name. Scope and profile follow Core's FreeIPA sync: the base and realm groups, resolved
- * through nesting.
+ * Builds one final snapshot of the FreeIPA source from the directory lists, as observed at `now`. It refuses, rather
+ * than truncates, a directory above the contract's bounds, as soon as a bound is exceeded, and a directory that uses
+ * Core's reserved administrator group name. Scope and profile follow Core's FreeIPA sync: the base and realm groups,
+ * resolved through nesting, and only accounts that have not expired.
  */
-export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope): SourceSnapshot => {
+export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope, now: Date): SourceSnapshot => {
   const bounds = directoryBounds(scope.excludedGroups.length);
   const nameCount = lists.users.length + lists.preservedUsers.length + lists.groups.length;
   if (nameCount > bounds.names) tooLarge("knownNames", `at least ${nameCount}`);
@@ -166,8 +173,17 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope)
   // One account at a time, so only in-scope results accumulate, and each bound refuses as soon as it is exceeded.
   const accounts: SourceSnapshot["accounts"] = [];
   const memberships: SourceSnapshot["memberships"] = [];
+  const held: string[] = [];
+  const expired: string[] = [];
   for (const raw of lists.users) {
     const uid = freeipa.util.str(raw.uid);
+    if (entryId(raw) && lockedOf(raw)) held.push(entryId(raw));
+    // An expired account is outside the scope, as in Core's own FreeIPA sync: the rule for leaving accounts settles it.
+    const expires = expiresOf(raw);
+    if (expires && expires <= now) {
+      if (entryId(raw)) expired.push(entryId(raw));
+      continue;
+    }
     const memberOf = new Set((directGroups.get(uid) ?? []).flatMap((cn) => [...closure(cn)]));
     const account = sourceAccountOf(raw, memberOf, scope);
     if (account === "out_of_scope") continue;
@@ -189,7 +205,7 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope)
     const size = freeipa.util.num(raw.ipaidrangesize);
     return first !== null && size !== null && size > 0 ? [{ first, last: first + size - 1 }] : [];
   });
-  return { accounts, groups, memberships, knownNames, idRanges, skipped };
+  return { accounts, groups, memberships, knownNames, idRanges, skipped, held, expired };
 };
 
 type Call = (method: string, options: Record<string, unknown>, maxResponseBytes: number) => ReturnType<typeof freeipa.client.call>;
@@ -233,8 +249,14 @@ export const readDirectoryLists = async (call: Call, excludedGroups: number): Pr
   return { users, preservedUsers, groups, idRanges };
 };
 
-/** Reads the directory with Core's FreeIPA connection and builds one final snapshot. Writes nothing. */
-export const readSourceSnapshot = async (signal?: AbortSignal): Promise<SourceSnapshot> => {
+/** A snapshot and the rule for the accounts it leaves out. */
+export type DirectoryRead = SourceSnapshot & {
+  /** What happens to an account that expired or left the sync scope, from Core's FreeIPA settings. */
+  transitionPolicy: Awaited<ReturnType<typeof getFreeIpaConfig>>["accountTransitionPolicy"];
+};
+
+/** Reads the directory with Core's FreeIPA connection and builds one final snapshot as of `observedAt`. Writes nothing. */
+export const readSourceSnapshot = async (observedAt: string, signal?: AbortSignal): Promise<DirectoryRead> => {
   const config = await getFreeIpaConfig();
   if (!config.enabled || !config.configured) throw new SnapshotRefused("Configure and enable FreeIPA first.");
   const ipaSession = await freeipa.session.getServiceSession({
@@ -245,10 +267,15 @@ export const readSourceSnapshot = async (signal?: AbortSignal): Promise<SourceSn
   });
   const call: Call = (method, options, maxResponseBytes) =>
     freeipa.client.call({ url: config.url, ipaSession, method, args: [], options, signal, maxResponseBytes });
-  return buildSourceSnapshot(await readDirectoryLists(call, config.groupsExcluded.length), {
-    baseGroups: config.groupsBaseSync,
-    realmGroups: config.groupsBaseIpaRealm,
-    excludedGroups: config.groupsExcluded,
-    adminGroups: config.adminGroups,
-  });
+  const snapshot = buildSourceSnapshot(
+    await readDirectoryLists(call, config.groupsExcluded.length),
+    {
+      baseGroups: config.groupsBaseSync,
+      realmGroups: config.groupsBaseIpaRealm,
+      excludedGroups: config.groupsExcluded,
+      adminGroups: config.adminGroups,
+    },
+    new Date(observedAt),
+  );
+  return { ...snapshot, transitionPolicy: config.accountTransitionPolicy };
 };

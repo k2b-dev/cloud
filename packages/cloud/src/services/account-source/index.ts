@@ -3,12 +3,14 @@ import type { SQL, TransactionSQL } from "bun";
 import type { z } from "zod";
 import { getProcessApplicationId, getProcessPlatformPermissions } from "../../_internal/process-identity";
 import {
+  ACCOUNT_SOURCE_LIMITS,
   type AccountSourceError,
   ReserveHandleInputSchema,
   SourceAccountRefSchema,
   type SourceChangeInput,
   SourceChangeInputSchema,
-  type SourceRemoveInput,
+  type SourceLeaveReason,
+  type SourceRemovedAccount,
   SourceRemoveInputSchema,
   SourceRequestTicketInputSchema,
   type SourceStatus,
@@ -137,11 +139,15 @@ const finishAdmins = async (source: string, reports: SourceAdminReport[] | null,
     return kept;
   });
 
-const accountOf = async (tx: SQL, source: string, externalId: string) => {
-  const [row] = await tx<{ id: string; uid: string; mail: string | null; display_name: string; profile: "user" | "guest" }[]>`
-    SELECT id, uid, mail, display_name, profile FROM auth.users WHERE source = ${source} AND external_id = ${externalId}
+const accountOf = async (tx: SQL, source: string, externalId: string, reason: SourceLeaveReason = "administrator") => {
+  const [row] = await tx<
+    { id: string; uid: string; mail: string | null; display_name: string; profile: "user" | "guest"; status: string }[]
+  >`SELECT id, uid, mail, display_name, profile, status FROM auth.users WHERE source = ${source} AND external_id = ${externalId}
     FOR NO KEY UPDATE`;
   if (!row) throw new SourceWriteRefused("not_found", "No account of this source has that external ID.", 404);
+  // Settling an account a final snapshot left out: a newer snapshot that brought it back wins.
+  if (reason !== "administrator" && row.status !== "removed")
+    throw new SourceWriteRefused("account_conflict", "The account is in the source again.", 409);
   return row;
 };
 
@@ -324,11 +330,17 @@ const giveBack = async (
   accountExpires: Date | null,
 ) => {
   await ownSource(tx, source);
-  const account = await accountOf(tx, source, change.externalId);
+  const account = await accountOf(tx, source, change.externalId, change.reason);
   // The source change clears the external ID, status and administrator fields; Core's local expiry applies.
-  await tx`UPDATE auth.users SET ${ordinaryAccountIdentity({ source: "core", profile: change.profile })},
-      account_expires = ${accountExpires}::timestamptz, source_observed_at = '-infinity'
-    WHERE id = ${account.id}::uuid`;
+  try {
+    await tx`UPDATE auth.users SET ${ordinaryAccountIdentity({ source: "core", profile: change.profile })},
+        account_expires = ${accountExpires}::timestamptz, source_observed_at = '-infinity'
+      WHERE id = ${account.id}::uuid`;
+  } catch (error) {
+    // Emails are unique per kind of account: a Core account with the same email keeps the account in the source.
+    if (uniqueConflict(error) === "email_taken") throw new SourceWriteRefused("email_taken", "A Core account uses the same email.", 409);
+    throw error;
+  }
   // Relations in the source's groups end; the account's Core groups stay.
   await tx`DELETE FROM auth.user_groups_v2 WHERE user_id = ${account.id}::uuid
     AND group_id IN (SELECT id FROM auth.groups WHERE source = ${source})`;
@@ -388,6 +400,23 @@ export const accountSource = {
         generation: Number(row.generation),
         next: row.next !== null && row.observed_at !== null ? { generation: Number(row.next), observedAt: row.observed_at } : null,
       };
+    }),
+
+  /**
+   * Accounts of this source that a final snapshot left out or `remove` ended, oldest first and at most as many as one
+   * snapshot carries. Each waits for the source to settle it: return it to Core or purge it, with the reason `expired`
+   * or `out_of_scope`, or leave it while the directory entry is locked.
+   */
+  removed: (): Promise<Result<{ accounts: SourceRemovedAccount[] }, AccountSourceError>> =>
+    run(async () => {
+      const source = sourceId();
+      const accounts = await sql.begin(async (tx) => {
+        await ownSource(tx, source);
+        return tx<SourceRemovedAccount[]>`SELECT external_id AS "externalId", profile FROM auth.users
+          WHERE source = ${source} AND status = 'removed' AND external_id IS NOT NULL
+          ORDER BY status_observed_at, id LIMIT ${ACCOUNT_SOURCE_LIMITS.accounts}`;
+      });
+      return { accounts: [...accounts] };
     }),
 
   /** Reserves a handle for this source before it creates the entry; `handle_taken` carries a free suggestion. */
@@ -575,11 +604,11 @@ export const accountSource = {
   remove: (input: unknown): Promise<Result<{ removed: true }, AccountSourceError>> =>
     run(async () => {
       const source = sourceId();
-      const request: SourceRemoveInput = parse(SourceRemoveInputSchema, input);
+      const request = parse(SourceRemoveInputSchema, input);
       const before = await listUsableAdmins(sql);
       await sql.begin(async (tx) => {
         await ownSource(tx, source);
-        const account = await accountOf(tx, source, request.externalId);
+        const account = await accountOf(tx, source, request.externalId, request.reason);
         await session.revokeAllForUserInTransaction(tx, account.id);
         if (request.purge) {
           await writeDeletedAccountAudit({
@@ -591,7 +620,7 @@ export const accountSource = {
             previousProvider: source === "freeipa" ? "ipa" : "local",
             previousProfile: account.profile,
             reason: "sync_out_of_scope_deleted",
-            meta: { reason: "source_removed", source },
+            meta: { reason: "source_removed", source, leave: request.reason },
           });
           await tx`DELETE FROM auth.users WHERE id = ${account.id}::uuid`;
           return;

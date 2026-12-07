@@ -82,6 +82,7 @@ suiteFor("database")("Core user creation events", () => {
       caCert: "",
       allowInsecure: false,
       syncGuard: { maxUserChanges: 100, maxUserChangePercent: 100, maxGroupDeletions: 100, maxGroupDeletionPercent: 100 },
+      accountTransitionPolicy: "demote_to_local_guest",
     });
     const setting = spyOn(settings, "get").mockResolvedValue(null);
     const session = spyOn(freeipa.session, "getServiceSession").mockResolvedValue("fixture-session");

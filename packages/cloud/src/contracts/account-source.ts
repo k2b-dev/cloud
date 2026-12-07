@@ -127,6 +127,14 @@ export type ReserveHandleInput = z.infer<typeof ReserveHandleInputSchema>;
 export const SourceAccountRefSchema = z.object({ externalId }).strict();
 
 /**
+ * Why an account leaves the source. `expired` and `out_of_scope` settle an account a final snapshot left out: Core
+ * applies them only while the account's status is `removed`, so a newer snapshot that brought it back wins.
+ * `administrator` applies to any account of the source.
+ */
+export const SourceLeaveReasonSchema = z.enum(["administrator", "expired", "out_of_scope"]);
+export type SourceLeaveReason = z.infer<typeof SourceLeaveReasonSchema>;
+
+/**
  * Moves an account between Core and the calling source. Taking over a Core account needs Core's one-time ticket,
  * issued to an administrator after a fresh sign-in or to the person for their own request; returning an account of
  * the source to Core needs none. Either way Core ends every session of the account in the same transaction.
@@ -149,7 +157,7 @@ export const SourceChangeInputSchema = z.discriminatedUnion("direction", [
       externalId,
       /** The account's profile as a Core account. */
       profile: z.enum(["user", "guest"]),
-      reason: z.enum(["administrator", "expired", "out_of_scope"]),
+      reason: SourceLeaveReasonSchema,
     })
     .strict(),
 ]);
@@ -158,8 +166,13 @@ export type SourceChangeInput = z.infer<typeof SourceChangeInputSchema>;
 /** A ticket for the signed-in person's own request; `request` is the source's ID of that request. */
 export const SourceRequestTicketInputSchema = z.object({ request: z.string().min(1).max(255) }).strict();
 export const SourceTicketRefSchema = z.object({ ticket: z.uuid() }).strict();
-export const SourceRemoveInputSchema = z.object({ externalId, purge: z.boolean() }).strict();
-export type SourceRemoveInput = z.infer<typeof SourceRemoveInputSchema>;
+export const SourceRemoveInputSchema = z
+  .object({ externalId, purge: z.boolean(), reason: SourceLeaveReasonSchema.default("administrator") })
+  .strict();
+export type SourceRemoveInput = z.input<typeof SourceRemoveInputSchema>;
+
+/** An account of the source that a final snapshot left out or `remove` ended, waiting for the source to settle it. */
+export type SourceRemovedAccount = { externalId: string; profile: "user" | "guest" };
 
 /** Entries Core did not apply. The source shows them to its administrators; nothing is public. */
 export type SourceConflict = {
@@ -196,6 +209,7 @@ export type AccountSourceErrorCode =
   | "stale_generation"
   | "destruction_limit"
   | "handle_taken"
+  | "email_taken"
   | "not_found"
   | "ticket_invalid"
   | "account_conflict"

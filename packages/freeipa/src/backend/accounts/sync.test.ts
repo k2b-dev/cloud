@@ -1,16 +1,24 @@
 import { expect, mock, test } from "bun:test";
 import { type AccountSourceError, type SourceStatus, SourceSyncInputSchema, type SourceSyncResult } from "@k2b/cloud/contracts";
 import type { Result } from "@k2b/stdlib";
-import type { SourceSnapshot } from "./snapshot";
-import { type AccountSyncDeps, AccountSyncRefused, syncAccounts } from "./sync";
+import type { DirectoryRead } from "./snapshot";
+import { type AccountSyncDeps, AccountSyncRefused, settleLeftAccounts, syncAccounts } from "./sync";
 
-const snapshot: SourceSnapshot = {
+const snapshot: DirectoryRead = {
   accounts: [],
   groups: [],
   memberships: [],
   knownNames: ["ada"],
   idRanges: [],
   skipped: [{ kind: "account", name: "a:b" }],
+  held: [],
+  expired: [],
+  transitionPolicy: "demote_to_local_guest",
+};
+const nothingRemoved = {
+  removed: async () => ({ ok: true as const, data: { accounts: [] } }),
+  changeSource: async () => refused("not_found"),
+  remove: async () => refused("not_found"),
 };
 const applied: SourceSyncResult = {
   accounts: { created: 1, updated: 0, removed: 0, skipped: 0 },
@@ -26,9 +34,9 @@ const fake = (
   status: Result<SourceStatus, AccountSourceError>,
   sync: Result<SourceSyncResult, AccountSourceError> = { ok: true, data: applied },
 ) => {
-  const read = mock(async (): Promise<SourceSnapshot> => snapshot);
+  const read = mock(async (_observedAt: string): Promise<DirectoryRead> => snapshot);
   const write = mock(async (_input: unknown) => sync);
-  const deps: AccountSyncDeps = { source: { status: async () => status, sync: write }, read };
+  const deps: AccountSyncDeps = { source: { ...nothingRemoved, status: async () => status, sync: write }, read };
   return { read, write, deps };
 };
 
@@ -48,6 +56,8 @@ test("the directory is not read while the application does not own the account s
 test("an owner sends one final snapshot with the generation and observation time Core issued before the read", async () => {
   const run = fake(owner(true));
   expect(await syncAccounts(run.deps)).toMatchObject({ outcome: "applied", generation: next.generation, skipped: snapshot.skipped });
+  // The directory is read as of Core's observation time, which also decides what has expired.
+  expect(run.read.mock.calls[0]?.[0]).toBe(next.observedAt);
   expect(run.write.mock.calls[0]?.[0]).toEqual({
     ...next,
     final: true,
@@ -65,6 +75,7 @@ test("overlapping runs: the run that asked Core later wins, also when it finishe
   let last = 0;
   const appliedLocks: boolean[] = [];
   const core: AccountSyncDeps["source"] = {
+    ...nothingRemoved,
     status: async () => {
       clock += 1;
       return { ok: true, data: { owned: true, generation: last, next: { generation: clock, observedAt: `2030-01-02T03:04:0${clock}Z` } } };
@@ -128,4 +139,106 @@ test("a lost race skips, a refusal is routine, and only an unavailable Core retr
   });
   await expect(syncAccounts(down.deps)).rejects.toBeInstanceOf(AccountSyncRefused);
   expect(down.write).not.toHaveBeenCalled();
+});
+
+test("after a full run, removed accounts leave by the rule with their reason; a locked entry waits", async () => {
+  const accounts = [
+    { externalId: "u-ada", profile: "user" as const },
+    { externalId: "u-bob", profile: "user" as const },
+    { externalId: "u-cyd", profile: "guest" as const },
+    { externalId: "u-dan", profile: "user" as const },
+  ];
+  const calls: unknown[] = [];
+  const source = (answer: (input: { externalId: string }) => Result<unknown, AccountSourceError>): AccountSyncDeps["source"] => ({
+    ...nothingRemoved,
+    status: async () => owner(true),
+    sync: async () => ({ ok: true, data: applied }),
+    removed: async () => ({ ok: true, data: { accounts } }),
+    changeSource: async (input) => {
+      calls.push(input);
+      return answer(input as { externalId: string }) as Result<{ accountId: string }, AccountSourceError>;
+    },
+    remove: async (input) => {
+      calls.push(input);
+      return answer(input as { externalId: string }) as Result<{ removed: true }, AccountSourceError>;
+    },
+  });
+  const read = { held: ["u-bob"], expired: ["u-ada", "u-bob"] };
+  // Dan's email is taken by a Core account: he stays removed for the next run, the others still leave.
+  const answer = (input: { externalId: string }) =>
+    input.externalId === "u-dan" ? refused("email_taken") : { ok: true as const, data: {} };
+
+  expect(await settleLeftAccounts(source(answer), { ...read, transitionPolicy: "demote_to_local_guest" })).toEqual({
+    returned: 2,
+    purged: 0,
+    held: 1,
+    refused: 1,
+  });
+  expect(calls).toEqual([
+    { direction: "return", externalId: "u-ada", profile: "guest", reason: "expired" },
+    { direction: "return", externalId: "u-cyd", profile: "guest", reason: "out_of_scope" },
+    { direction: "return", externalId: "u-dan", profile: "guest", reason: "out_of_scope" },
+  ]);
+
+  calls.length = 0;
+  await settleLeftAccounts(source(answer), { ...read, transitionPolicy: "demote_to_local" });
+  expect(calls.map((call) => (call as { profile: string }).profile)).toEqual(["user", "guest", "user"]);
+  calls.length = 0;
+  await settleLeftAccounts(source(answer), { ...read, transitionPolicy: "demote_to_local_user" });
+  expect(calls.map((call) => (call as { profile: string }).profile)).toEqual(["user", "user", "user"]);
+
+  calls.length = 0;
+  expect(await settleLeftAccounts(source(answer), { ...read, transitionPolicy: "delete" })).toEqual({
+    returned: 0,
+    purged: 2,
+    held: 1,
+    refused: 1,
+  });
+  expect(calls).toEqual([
+    { externalId: "u-ada", purge: true, reason: "expired" },
+    { externalId: "u-cyd", purge: true, reason: "out_of_scope" },
+    { externalId: "u-dan", purge: true, reason: "out_of_scope" },
+  ]);
+
+  // Losing the source stops quietly; an unavailable Core fails the run so it retries.
+  calls.length = 0;
+  expect(
+    await settleLeftAccounts(
+      source(() => refused("account_source_not_owner")),
+      { ...read, transitionPolicy: "delete" },
+    ),
+  ).toEqual({
+    returned: 0,
+    purged: 0,
+    held: 1,
+    refused: 0,
+  });
+  expect(calls).toHaveLength(1);
+  await expect(
+    settleLeftAccounts(
+      source(() => refused("account_source_unavailable")),
+      { ...read, transitionPolicy: "delete" },
+    ),
+  ).rejects.toThrow("Core could not settle");
+});
+
+test("the rule runs after the snapshot applied, and never when Core refused it", async () => {
+  const order: string[] = [];
+  const run = fake(owner(true));
+  run.deps.source.removed = async () => {
+    order.push("removed");
+    return { ok: true, data: { accounts: [] } };
+  };
+  run.write.mockImplementation(async () => {
+    order.push("sync");
+    return { ok: true, data: applied };
+  });
+  expect(await syncAccounts(run.deps)).toMatchObject({ outcome: "applied", left: { returned: 0, purged: 0, held: 0, refused: 0 } });
+  expect(order).toEqual(["sync", "removed"]);
+
+  const refusedRun = fake(owner(true), refused("destruction_limit"));
+  const removed = mock(async () => ({ ok: true as const, data: { accounts: [] } }));
+  refusedRun.deps.source.removed = removed;
+  await expect(syncAccounts(refusedRun.deps)).rejects.toBeInstanceOf(AccountSyncRefused);
+  expect(removed).not.toHaveBeenCalled();
 });

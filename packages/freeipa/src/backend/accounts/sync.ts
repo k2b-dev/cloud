@@ -1,7 +1,7 @@
 import { lazySync } from "@k2b/cloud";
 import { accountSource, logger, trace } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
-import { readSourceSnapshot, SnapshotRefused, type SourceSnapshot } from "./snapshot";
+import { type DirectoryRead, readSourceSnapshot, SnapshotRefused, type SourceSnapshot } from "./snapshot";
 
 const log = logger("freeipa:accounts");
 
@@ -17,11 +17,72 @@ export type AccountSyncOutcome =
       groups: { created: number; updated: number; deleted: number };
       conflicts: number;
       skipped: SourceSnapshot["skipped"];
+      left: LeaveOutcome;
     };
 
 export type AccountSyncDeps = {
-  source: Pick<typeof accountSource, "status" | "sync">;
-  read: (signal?: AbortSignal) => Promise<SourceSnapshot>;
+  source: Pick<typeof accountSource, "status" | "sync" | "removed" | "changeSource" | "remove">;
+  read: (observedAt: string, signal?: AbortSignal) => Promise<DirectoryRead>;
+};
+
+/** What became of the accounts the snapshot left out. */
+export type LeaveOutcome = { returned: number; purged: number; held: number; refused: number };
+
+type TransitionPolicy = DirectoryRead["transitionPolicy"];
+
+/** The account's profile as a Core account under the rule, as Core's own FreeIPA sync decides it. */
+export const returnProfile = (policy: Exclude<TransitionPolicy, "delete">, current: "user" | "guest"): "user" | "guest" =>
+  policy === "demote_to_local" ? current : policy === "demote_to_local_user" ? "user" : "guest";
+
+/**
+ * Settles the accounts Core holds as removed after a full snapshot, by the operator's rule: each returns to Core or is
+ * deleted, with the reason `expired` when its directory account expired, else `out_of_scope`. An account whose
+ * directory user is locked keeps waiting, so the lock is never undone by a move to Core. Core applies a settlement
+ * only while the account is still removed; a refusal for one account leaves it for the next run.
+ */
+export const settleLeftAccounts = async (
+  source: AccountSyncDeps["source"],
+  read: Pick<DirectoryRead, "held" | "expired" | "transitionPolicy">,
+  signal?: AbortSignal,
+): Promise<LeaveOutcome> => {
+  const outcome: LeaveOutcome = { returned: 0, purged: 0, held: 0, refused: 0 };
+  const removed = await source.removed();
+  if (!removed.ok) {
+    if (removed.error.code === "account_source_not_owner") return outcome;
+    throw new Error(`Core could not list the removed accounts: ${removed.error.message}`);
+  }
+  const held = new Set(read.held);
+  const expired = new Set(read.expired);
+  const policy = read.transitionPolicy;
+  for (const account of removed.data.accounts) {
+    signal?.throwIfAborted();
+    if (held.has(account.externalId)) {
+      outcome.held += 1;
+      continue;
+    }
+    const reason = expired.has(account.externalId) ? ("expired" as const) : ("out_of_scope" as const);
+    const result =
+      policy === "delete"
+        ? await source.remove({ externalId: account.externalId, purge: true, reason })
+        : await source.changeSource({
+            direction: "return",
+            externalId: account.externalId,
+            profile: returnProfile(policy, account.profile),
+            reason,
+          });
+    if (result.ok) {
+      if (policy === "delete") outcome.purged += 1;
+      else outcome.returned += 1;
+      continue;
+    }
+    const { code, message } = result.error;
+    if (code === "account_source_not_owner") break;
+    if (code === "account_source_unavailable") throw new Error(`Core could not settle a removed account: ${message}`);
+    // A conflict such as a Core account with the same email: the account stays removed and the next run tries again.
+    outcome.refused += 1;
+    log.warn("Core kept a removed FreeIPA account", { externalId: account.externalId, code });
+  }
+  return outcome;
 };
 
 /**
@@ -39,7 +100,7 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
   if (!status.data.owned || !status.data.next) return { outcome: "skipped", reason: "not_owner" };
 
   const { generation, observedAt } = status.data.next;
-  const { skipped, ...snapshot } = await deps.read(signal).catch((error: unknown) => {
+  const { skipped, held, expired, transitionPolicy, ...snapshot } = await deps.read(observedAt, signal).catch((error: unknown) => {
     if (signal?.aborted || error instanceof SnapshotRefused) throw error;
     // FreeIPA unreachable or an incomplete list: routine, like the host sync.
     throw new AccountSyncRefused(`FreeIPA could not deliver a snapshot: ${error instanceof Error ? error.message : String(error)}`);
@@ -54,6 +115,8 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
   }
   if (skipped.length) log.warn("FreeIPA entries Core cannot carry were skipped", { count: skipped.length, entries: skipped.slice(0, 20) });
   if (result.data.conflicts.length) log.warn("Core did not apply some FreeIPA entries", { count: result.data.conflicts.length });
+  // Only a full run changes who is in scope; a single change never returns or deletes an account.
+  const left = await settleLeftAccounts(deps.source, { held, expired, transitionPolicy }, signal);
   return {
     outcome: "applied",
     generation,
@@ -61,6 +124,7 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
     groups: result.data.groups,
     conflicts: result.data.conflicts.length,
     skipped,
+    left,
   };
 };
 
