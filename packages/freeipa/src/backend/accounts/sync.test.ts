@@ -10,7 +10,7 @@ import {
   type SourceSyncResult,
 } from "@k2b/cloud/contracts";
 import type { Result } from "@k2b/stdlib";
-import type { LinuxFacts } from "./linux";
+import type { SyncFacts } from "./linux";
 import type { DirectoryRead } from "./snapshot";
 import { type AccountSyncDeps, AccountSyncRefused, settleLeftAccounts, syncAccounts } from "./sync";
 
@@ -25,6 +25,13 @@ const snapshot: DirectoryRead = {
   expired: { externalIds: [], handles: [] },
   linux: [],
   unixGroups: [{ externalId: "g-staff", gidNumber: 2000 }],
+  directory: {
+    groups: [{ externalId: "g-staff", handle: "staff", description: null, gidNumber: 2000, excluded: false }],
+    memberUsers: [],
+    memberGroups: [],
+    managerUsers: [{ group: "g-staff", member: "u-ada" }],
+    managerGroups: [],
+  },
   transitionPolicy: "demote_to_local_guest",
 };
 const keepNothing = async () => {};
@@ -50,9 +57,9 @@ const fake = (
 ) => {
   const read = mock(async (_observedAt: string): Promise<DirectoryRead> => snapshot);
   const write = mock(async (_input: unknown) => sync);
-  const storeLinux = mock(async (_generation: number, _linux: LinuxFacts) => {});
-  const deps: AccountSyncDeps = { source: { ...nothingRemoved, status: async () => status, sync: write }, read, storeLinux };
-  return { read, write, storeLinux, deps };
+  const storeFacts = mock(async (_generation: number, _facts: SyncFacts) => {});
+  const deps: AccountSyncDeps = { source: { ...nothingRemoved, status: async () => status, sync: write }, read, storeFacts };
+  return { read, write, storeFacts, deps };
 };
 
 test("the directory is not read while the application does not own the account source", async () => {
@@ -73,11 +80,12 @@ test("an owner sends one final snapshot with the generation and observation time
   expect(await syncAccounts(run.deps)).toMatchObject({ outcome: "applied", generation: next.generation, skipped: snapshot.skipped });
   // The directory is read as of Core's observation time, which also decides what has expired.
   expect(run.read.mock.calls[0]?.[0]).toBe(next.observedAt);
-  // the Linux identities stay with the application, kept under the generation Core applied
-  expect(run.storeLinux).toHaveBeenCalledWith(next.generation, {
+  // the Linux identities and group facts stay with the application, kept under the generation Core applied
+  expect(run.storeFacts).toHaveBeenCalledWith(next.generation, {
     identities: snapshot.linux,
     groups: snapshot.unixGroups,
     memberships: snapshot.memberships,
+    directory: snapshot.directory,
   });
   expect(run.write.mock.calls[0]?.[0]).toEqual({
     ...next,
@@ -128,7 +136,7 @@ test("overlapping runs: the run that asked Core later wins, also when it finishe
   });
   const runA = syncAccounts({
     source: core,
-    storeLinux: keepNothing,
+    storeFacts: keepNothing,
     read: async () => {
       await readA;
       return { ...snapshot, accounts: [account(false)] };
@@ -137,7 +145,7 @@ test("overlapping runs: the run that asked Core later wins, also when it finishe
   await Bun.sleep(0);
   const runB = await syncAccounts({
     source: core,
-    storeLinux: keepNothing,
+    storeFacts: keepNothing,
     read: async () => ({ ...snapshot, accounts: [account(true)] }),
   });
   releaseA();
@@ -150,7 +158,7 @@ test("a lost race skips, a refusal is routine, and only an unavailable Core retr
   const lost = fake(owner(true), refused("stale_generation"));
   expect(await syncAccounts(lost.deps)).toEqual({ outcome: "skipped", reason: "stale_generation" });
   // a snapshot Core did not apply leaves the stored Linux identities alone
-  expect(lost.storeLinux).not.toHaveBeenCalled();
+  expect(lost.storeFacts).not.toHaveBeenCalled();
   expect(await syncAccounts(fake(owner(true), refused("account_source_not_owner")).deps)).toEqual({
     outcome: "skipped",
     reason: "not_owner",

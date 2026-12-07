@@ -109,6 +109,48 @@ test("an excluded group between two others bridges no membership, as in Core's o
   expect(snapshot.accounts.find((account) => account.externalId === "u-ada")).toMatchObject({ admin: true });
 });
 
+test("the application keeps every group with its direct members and managers, also excluded groups and people out of scope", () => {
+  const snapshot = buildSourceSnapshot(
+    lists({
+      groups: [
+        {
+          ...group("staff", { users: ["ada", "ada", "ghost"], groups: ["devs", "admins"] }),
+          gidnumber: ["2000"],
+          membermanager_user: ["eve", "ghost"],
+          membermanager_group: ["admins", "nameless"],
+        },
+        group("devs", { users: ["bob"] }),
+        group("admins", { users: ["ada"] }),
+        // without its unique ID an excluded group has no facts, and nothing relates to it
+        { cn: ["nameless"], member_user: ["eve"] },
+      ],
+    }),
+    { ...scope, excludedGroups: ["admins", "nameless"] },
+    now,
+  );
+  expect(snapshot.directory).toEqual({
+    groups: [
+      { externalId: "g-staff", handle: "staff", description: "staff group", gidNumber: 2000, excluded: false },
+      { externalId: "g-devs", handle: "devs", description: "devs group", gidNumber: null, excluded: false },
+      { externalId: "g-admins", handle: "admins", description: "admins group", gidNumber: null, excluded: true },
+    ],
+    // a name the directory does not list as a user (here: ghost) relates to nothing; a repeated one counts once
+    memberUsers: [
+      { group: "g-staff", member: "u-ada" },
+      { group: "g-devs", member: "u-bob" },
+      { group: "g-admins", member: "u-ada" },
+    ],
+    memberGroups: [
+      { group: "g-staff", member: "g-devs" },
+      { group: "g-staff", member: "g-admins" },
+    ],
+    managerUsers: [{ group: "g-staff", member: "u-eve" }],
+    managerGroups: [{ group: "g-staff", member: "g-admins" }],
+  });
+  // Core receives none of it: the excluded group stays out of its groups
+  expect(snapshot.groups.map((g) => g.handle)).toEqual(["staff", "devs"]);
+});
+
 test("a snapshot carries in-scope accounts with effective flat memberships, and every name the directory knows", () => {
   const snapshot = buildSourceSnapshot(lists(), { ...scope, baseGroups: ["staff", "everyone"] }, now);
   expect(snapshot.accounts).toEqual([
@@ -148,7 +190,15 @@ test("a snapshot carries in-scope accounts with effective flat memberships, and 
   expect(snapshot.held).toEqual({ externalIds: ["u-bob"], handles: ["bob"] });
   expect(snapshot.expired).toEqual({ externalIds: [], handles: [] });
   const input = { generation: 1, observedAt: "2030-01-01T00:00:00Z", final: true, ...snapshot };
-  const { skipped: _skipped, held: _held, expired: _expired, linux: _linux, unixGroups: _unixGroups, ...contract } = input;
+  const {
+    skipped: _skipped,
+    held: _held,
+    expired: _expired,
+    linux: _linux,
+    unixGroups: _unixGroups,
+    directory: _directory,
+    ...contract
+  } = input;
   expect(SourceSyncInputSchema.safeParse(contract).success).toBe(true);
 });
 
@@ -208,6 +258,28 @@ test("entries the contract cannot carry are skipped and named, a cycle ends, and
   expect(() =>
     buildSourceSnapshot(lists({ users: many, groups: [group("staff", { users: many.map((u) => u.uid[0]!) })] }), scope, now),
   ).toThrow("one snapshot carries at most 2000");
+});
+
+test("more group relations than the application keeps refuse the snapshot before any is resolved", () => {
+  // 40,001 relations in all, also of people out of scope and of managers: one above the bound
+  const names = Array.from({ length: 10_000 }, (_, i) => `p${i}`);
+  const crowded = { ...group("staff", { users: names }), membermanager_user: names };
+  const busy = { ...group("devs", { users: names }), membermanager_user: [...names, "ada"] };
+  expect(() => buildSourceSnapshot(lists({ groups: [crowded, busy] }), scope, now)).toThrow("keeps at most 40000");
+  expect(() => buildSourceSnapshot(lists({ groups: [crowded, group("devs", { users: names })] }), scope, now)).not.toThrow();
+});
+
+test("a group or user named twice refuses the snapshot, so no entry stands in for another", () => {
+  const admins = { ...group("admins"), membermanager_user: ["ada"] };
+  // an excluded entry without its unique ID that shares a name with another
+  const nameless = { cn: ["admins"], membermanager_user: ["eve"] };
+  for (const extra of [
+    { groups: [nameless, admins] },
+    { groups: [admins, { ...group("other"), ipauniqueid: ["g-admins"] }] },
+    { users: [user("ada"), user("ada", { ipauniqueid: ["u-other"] })] },
+    { users: [user("ada"), user("eve", { ipauniqueid: ["u-ada"] })] },
+  ])
+    expect(() => buildSourceSnapshot(lists(extra), scope, now)).toThrow(SnapshotRefused);
 });
 
 test("an oversized directory is refused as soon as a bound is exceeded, before the rest is read or resolved", async () => {

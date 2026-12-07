@@ -328,9 +328,14 @@ groups besides the excluded ones, 2,000 accounts in scope, 20,000
 memberships, and 32 ID ranges. The application refuses a larger directory
 while it reads it, before it holds it in memory, and also refuses any single
 FreeIPA answer larger than 32 MiB, for example one group whose member list
-names an oversized directory. A refused sync changes nothing in Cloud; the
+names an oversized directory. The application also keeps every group with
+its direct members and managers, also people outside the synced scope, and
+refuses a directory whose groups name more than 40,000 members and managers
+together. The synced scope does not lower this count; only fewer or smaller
+groups do. A refused sync changes nothing in Cloud; the
 run records the reason and the next scheduled run tries again. Reduce the
-synced scope or split the directory before that release.
+synced scope, or remove unused groups and members from the directory, or
+split it, before that release.
 
 Application code that calls FreeIPA through `freeipa.client.call` from
 `@k2b/cloud/server/services` can bound an answer the same way with

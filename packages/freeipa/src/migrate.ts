@@ -139,4 +139,68 @@ export const migrate = async (): Promise<void> => {
     )
   `.simple();
   console.log("  ✓ freeipa.linux_identities table");
+
+  // Every FreeIPA group with its direct members and managers, from the same sync as the Linux identities and under its
+  // generation. Excluded groups are kept and marked; nesting is resolved when read. `directory_state` holds the
+  // generation of the sync that stored them, so facts no sync stored yet have no generation.
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.directory_state (
+      id BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+      generation BIGINT NOT NULL
+    )
+  `.simple();
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.directory_groups (
+      external_id TEXT PRIMARY KEY,
+      handle TEXT NOT NULL,
+      description TEXT,
+      gid_number BIGINT CHECK (gid_number > 0),
+      excluded BOOLEAN NOT NULL
+    )
+  `.simple();
+  await createIndexes(sql, "freeipa.directory_groups", [
+    { name: "idx_freeipa_directory_groups_handle", definition: "(handle, external_id)" },
+  ]);
+  // Direct relations: `group_external_id` names the account or group as a member or a manager.
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.directory_member_users (
+      group_external_id TEXT NOT NULL REFERENCES freeipa.directory_groups (external_id) ON DELETE CASCADE,
+      account_external_id TEXT NOT NULL,
+      PRIMARY KEY (group_external_id, account_external_id)
+    )
+  `.simple();
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.directory_member_groups (
+      group_external_id TEXT NOT NULL REFERENCES freeipa.directory_groups (external_id) ON DELETE CASCADE,
+      member_external_id TEXT NOT NULL REFERENCES freeipa.directory_groups (external_id) ON DELETE CASCADE,
+      PRIMARY KEY (group_external_id, member_external_id)
+    )
+  `.simple();
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.directory_manager_users (
+      group_external_id TEXT NOT NULL REFERENCES freeipa.directory_groups (external_id) ON DELETE CASCADE,
+      account_external_id TEXT NOT NULL,
+      PRIMARY KEY (group_external_id, account_external_id)
+    )
+  `.simple();
+  await sql`
+    CREATE TABLE IF NOT EXISTS freeipa.directory_manager_groups (
+      group_external_id TEXT NOT NULL REFERENCES freeipa.directory_groups (external_id) ON DELETE CASCADE,
+      manager_external_id TEXT NOT NULL REFERENCES freeipa.directory_groups (external_id) ON DELETE CASCADE,
+      PRIMARY KEY (group_external_id, manager_external_id)
+    )
+  `.simple();
+  await createIndexes(sql, "freeipa.directory_member_users", [
+    { name: "idx_freeipa_directory_member_users_account", definition: "(account_external_id)" },
+  ]);
+  await createIndexes(sql, "freeipa.directory_member_groups", [
+    { name: "idx_freeipa_directory_member_groups_member", definition: "(member_external_id)" },
+  ]);
+  await createIndexes(sql, "freeipa.directory_manager_users", [
+    { name: "idx_freeipa_directory_manager_users_account", definition: "(account_external_id)" },
+  ]);
+  await createIndexes(sql, "freeipa.directory_manager_groups", [
+    { name: "idx_freeipa_directory_manager_groups_manager", definition: "(manager_external_id)" },
+  ]);
+  console.log("  ✓ freeipa.directory_groups tables");
 };
