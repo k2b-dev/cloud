@@ -302,7 +302,8 @@ suiteFor(
         port: 0,
         idleTimeout: 0,
         fetch: (request) =>
-          gridsUnavailable
+          // Fail only the page's record reads; owner-title reads must still allow the runner lease.
+          gridsUnavailable && new URL(request.url).pathname.startsWith("/api/_internal/capabilities/v1/queries/v2.records.")
             ? Response.json({ code: "fixture_unavailable", message: "Internal fixture failure" }, { status: 503 })
             : grids.provider.fetch!(request),
       });
