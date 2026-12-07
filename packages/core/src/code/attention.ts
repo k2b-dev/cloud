@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { withoutRequestSql } from "@k2b/cloud/services";
 import { z } from "zod";
 import { type CodeContext, CodeOwnerUnavailableError, codePermission, codePerson } from "./access";
 import { codeChatMissing, codeChatMissingCondition, codeChatSchemaAvailable } from "./chat-binding";
@@ -110,7 +111,7 @@ const cachedRunAttentionReasons = (code: Code, context: CodeContext, now = Date.
   const hit = cache.get(code.id);
   // One computation per Code at a time: an unfinished one is shared, however old.
   if (hit && (!hit.settled || now - hit.at < CODE_ATTENTION_CACHE_MS)) return hit.reasons;
-  const reasons = computeReasons(code, context);
+  const reasons = withoutRequestSql(() => computeReasons(code, context));
   const entry = { at: now, settled: false, reasons };
   reasons.then(
     () => {

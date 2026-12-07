@@ -212,6 +212,7 @@ log.info("Import completed", { itemCount: 42 });
 
 Use the capability guide to choose the narrow API:
 
+- [Background work](/en/docs/automation/lifecycle-background-work#detach-shared-work-from-a-request): `withoutRequestSql(run)` from `@k2b/cloud/services` detaches the inherited HTTP SQL acquisition scope for shared promises or owned timers; owners still supply the work's limits and lifecycle.
 - [Retained service-account authority](/en/docs/identity/authentication#retain-service-account-authority): `isServiceAccountOAuthAuthorityCurrent` from `@k2b/cloud/services` revalidates protected OAuth references before domain authorization.
 - [Schedulers](/en/docs/automation/schedulers): `SyncScheduleView` from `@k2b/cloud/services` describes valid fleet schedule rows with a string `nextRunAt`; `SyncScheduleProblemView` describes invalid stored definitions returned separately in `invalidSchedules`.
 - [Settings](/en/docs/platform/settings): `SettingUnreadableError`, `SettingRead`, and `StoredSettingState` from `@k2b/cloud/services`; `app.settings.read()` reports stored state before a partial update.

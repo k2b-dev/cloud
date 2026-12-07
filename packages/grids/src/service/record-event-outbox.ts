@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { backgroundWork, logger, stopRuntimeJobs, trace } from "@k2b/cloud/services";
+import { backgroundWork, logger, stopRuntimeJobs, trace, withoutRequestSql } from "@k2b/cloud/services";
 import type { SqlClient } from "./audit";
 import { gridsLive } from "./live";
 import { type GridsRecordEvent, GridsRecordEventSchema, publishRecordEvent } from "./record-events";
@@ -93,7 +93,7 @@ export const dispatchRecordEventOutbox = async (
     return status === "dead" ? "dead" : "already-delivered";
   }
 
-  const delivery = dispatchRecordEventOutboxOnce(id, publish);
+  const delivery = withoutRequestSql(() => dispatchRecordEventOutboxOnce(id, publish));
   activeDispatches.set(id, delivery);
   try {
     return await delivery;
@@ -398,14 +398,14 @@ const runReconcile = (): Promise<number> => {
     reconcileRequested = true;
     return activeReconcile;
   }
-  activeReconcile = (async () => {
+  activeReconcile = withoutRequestSql(async () => {
     let claimed = 0;
     do {
       reconcileRequested = false;
       claimed = await reconcileRecordEventOutbox();
     } while ((reconcileRequested || claimed === RECONCILE_BATCH_SIZE) && runtimeStarted);
     return claimed;
-  })().finally(() => {
+  }).finally(() => {
     activeReconcile = null;
     if (reconcileRequested && runtimeStarted) {
       reconcileRequested = false;

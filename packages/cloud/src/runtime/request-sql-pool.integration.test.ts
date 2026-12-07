@@ -4,11 +4,12 @@ import { SQL } from "bun";
 import { Hono } from "hono";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { initializeTestPlatform, suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { SignerRefreshes } from "../services/identity/signer-refresh";
 import { createRuntimeTaskTracker, startRuntimeInterval } from "../services/runtime-lifecycle";
 import { createQuiesceController } from "../services/runtime-quiesce";
 import { bindPlatformClients, createSql, redis, sql } from "./clients";
 import { connections } from "./connections";
-import { withRequestSql } from "./request-sql";
+import { withoutRequestSql, withRequestSql } from "./request-sql";
 import { requestSqlPool } from "./request-sql-pool";
 
 const ACQUIRE_MS = 100;
@@ -154,7 +155,93 @@ suiteFor("database")("request SQL pool acquisition", () => {
     }
   });
 
-  for (const mode of ["task", "interval"] as const)
+  for (const kind of ["query", "reserve", "begin"] as const)
+    test(`after disconnect a later ${kind} can finalize work, while its pool wait remains bounded`, async () => {
+      const pool = createSql({ max: 1 });
+      const write = async () => {
+        if (kind === "begin") await pool.begin((tx) => tx`INSERT INTO request_pool_finalize VALUES (1)`);
+        else if (kind === "reserve") {
+          const lease = await pool.reserve();
+          try {
+            await lease`INSERT INTO request_pool_finalize VALUES (1)`;
+          } finally {
+            lease.release();
+          }
+        } else await pool`INSERT INTO request_pool_finalize VALUES (1)`;
+      };
+      const abort = new AbortController();
+      const app = new Hono().get("/", async (c) => {
+        abort.abort(new Error("the effect finishes after disconnect"));
+        await write();
+        return c.text("finalized");
+      });
+      let held: Awaited<ReturnType<typeof pool.reserve>> | undefined;
+      try {
+        await pool`CREATE TEMP TABLE request_pool_finalize (value integer)`;
+        expect(await (await call(app, abort.signal)).text()).toBe("finalized");
+        held = await pool.reserve();
+        // Even a request which was already disconnected gets a finite acquire
+        // timeout for subsequent cleanup; it must not skip the guard entirely.
+        expect((await call(app, abort.signal)).status).toBe(503);
+        held.release();
+        held = undefined;
+        expect(await pool<{ count: number }[]>`SELECT count(*)::integer AS count FROM request_pool_finalize`).toEqual([{ count: 1 }]);
+      } finally {
+        held?.release();
+        await pool.close({ timeout: 0 });
+      }
+    });
+
+  for (const end of ["disconnect", "overload"] as const)
+    test(`a shared signer refresh survives its first caller's ${end}`, async () => {
+      const pool = createSql({ max: 1 });
+      let held: Awaited<ReturnType<typeof pool.reserve>> | undefined = await pool.reserve();
+      const refreshes = new SignerRefreshes<string, unknown>();
+      const started = Promise.withResolvers<void>();
+      const abort = new AbortController();
+      const failures: unknown[] = [];
+      let calls = 0;
+      const refresh = () =>
+        refreshes.run(
+          "invocation",
+          async () => {
+            calls++;
+            const query = pool`SELECT 42 AS answer`.execute();
+            started.resolve();
+            return await query;
+          },
+          () => {},
+        );
+      const firstApp = new Hono().get("/", async (c) => {
+        const flight = refresh();
+        void flight.catch((error) => failures.push(error));
+        await started.promise;
+        if (end === "overload") await pool`SELECT 1`;
+        return c.json(await flight);
+      });
+      const secondApp = new Hono().get("/", async (c) => c.json(await refresh()));
+      const first = call(firstApp, abort.signal);
+      let second: Promise<Response> | undefined;
+      try {
+        await started.promise;
+        second = call(secondApp);
+        if (end === "disconnect") abort.abort(new Error("first caller disconnected"));
+        else expect((await first).status).toBe(503);
+        await Bun.sleep(ACQUIRE_MS * 2);
+        expect(failures).toEqual([]);
+        expect(calls).toBe(1);
+        held.release();
+        held = undefined;
+        expect(await (await second).json()).toEqual([{ answer: 42 }]);
+        if (end === "disconnect") expect((await first).status).toBe(200);
+      } finally {
+        held?.release();
+        await Promise.allSettled([first, second]);
+        await pool.close({ timeout: 0 });
+      }
+    });
+
+  for (const mode of ["task", "interval", "detached timeout"] as const)
     test(`a ${mode} started in a request inherits neither its acquire timeout nor its disconnect`, async () => {
       const pool = createSql({ max: 1 });
       const lease = await pool.reserve();
@@ -163,6 +250,7 @@ suiteFor("database")("request SQL pool acquisition", () => {
       tracker.open();
       let task: Promise<unknown> | null = null;
       let interval: { stop(): Promise<void> } | undefined;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       let finish = (_value: unknown) => {};
       const completed = new Promise((resolve) => {
         finish = resolve;
@@ -179,7 +267,14 @@ suiteFor("database")("request SQL pool acquisition", () => {
           }
         };
         if (mode === "task") task = tracker.run(run);
-        else interval = startRuntimeInterval({ intervalMs: 60_000, run, onError: (error) => failures.push(error), controller });
+        else if (mode === "interval")
+          interval = startRuntimeInterval({ intervalMs: 60_000, run, onError: (error) => failures.push(error), controller });
+        else
+          timeout = withoutRequestSql(() =>
+            setTimeout(() => {
+              task = run();
+            }, 0),
+          );
         return c.text("started");
       });
       let held = true;
@@ -193,6 +288,7 @@ suiteFor("database")("request SQL pool acquisition", () => {
         expect(await completed).toEqual([{ answer: 42 }]);
       } finally {
         if (held) lease.release();
+        clearTimeout(timeout);
         await task;
         await interval?.stop();
         await tracker.drain();

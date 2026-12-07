@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "@k2b/cloud";
 import type { AccessSubject, RequestActor } from "@k2b/cloud/server";
-import { logger } from "@k2b/cloud/services";
+import { logger, withoutRequestSql } from "@k2b/cloud/services";
 import { type DirectoryOptions, FilegateError, type TransferOptions, type WriteOptions } from "@k2b/filegate";
 import { deepEquals, type TransactionSQL } from "bun";
 import { filegateErrorCode } from "../api/filegate-error";
@@ -295,11 +295,13 @@ function certainNoChange(scope: Extract<GuardScope, { kind: "activity" }>, error
 
 async function runScope<T>(scope: Extract<GuardScope, { kind: "activity" }>, effect: () => Promise<T>, heartbeatMs = 10_000): Promise<T> {
   // runtime-timer: lease heartbeat of work already in flight; quiesce drains that work, so the lease must keep running.
-  const timer = setInterval(() => {
-    void sql`UPDATE filesv2.activity SET heartbeat_at=now() WHERE id=${scope.id}::uuid AND state IN ('pending','unclear')`.catch(
-      (error: unknown) => log.error("Activity heartbeat failed", { id: scope.id, error }),
-    );
-  }, heartbeatMs);
+  const timer = withoutRequestSql(() =>
+    setInterval(() => {
+      void sql`UPDATE filesv2.activity SET heartbeat_at=now() WHERE id=${scope.id}::uuid AND state IN ('pending','unclear')`.catch(
+        (error: unknown) => log.error("Activity heartbeat failed", { id: scope.id, error }),
+      );
+    }, heartbeatMs),
+  );
   timer.unref();
   try {
     return await scopes.run(scope, effect);
@@ -418,9 +420,11 @@ export async function journalAction<T>(id: string, effect: () => Promise<T>, opt
   const heartbeat = () => sql`UPDATE filesv2.activity SET heartbeat_at=now() WHERE id=${id}::uuid AND state IN ('pending','unclear')`;
   const timer = active
     ? // runtime-timer: lease heartbeat of work already in flight; quiesce drains that work, so the lease must keep running.
-      setInterval(() => {
-        void heartbeat().catch((error: unknown) => log.error("Activity heartbeat failed", { id, error }));
-      }, 10_000)
+      withoutRequestSql(() =>
+        setInterval(() => {
+          void heartbeat().catch((error: unknown) => log.error("Activity heartbeat failed", { id, error }));
+        }, 10_000),
+      )
     : undefined;
   timer?.unref();
   try {

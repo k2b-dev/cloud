@@ -217,6 +217,7 @@ pools. The default is 5000 milliseconds. Values must be integers from 1 to
 2147483647; zero cannot disable the bound. Restart the process after changing
 the value. Keep the budget below the request idle timeout so Cloud can answer
 before the connection closes.
+The runtime must be Bun 1.4.4 or newer; startup fails clearly on older versions.
 
 When a pool stays full, API requests return HTTP 503 with stable code
 `database_pool_busy`; browser document requests show the minimal 503 page.
@@ -225,6 +226,12 @@ connection becomes free. There is no `Retry-After` header because the time
 until a connection becomes available is unknown. A failed request may already
 have completed earlier writes; reconcile or use the operation's idempotency
 contract before retrying it.
+A 503 does not stop handler code or non-SQL effects already in flight. A
+disconnect cancels only acquisitions waiting at that moment; later cleanup
+acquisitions retain their timeout and may complete. WebSocket message handlers
+are outside this HTTP scope. Platform lifecycle helpers detach background
+work; owners of raw timers and shared promises must use `withoutRequestSql()`
+as described in [Background work](/en/docs/automation/lifecycle-background-work#detach-shared-work-from-a-request).
 
 No database migration is required. Roll out updated application builds to
 apply this behavior; older builds retain their previous wait behavior. Pool

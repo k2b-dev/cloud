@@ -3,6 +3,7 @@ import { parseAppKey } from "./app-key";
 import { env } from "./config/env";
 import { bootstrapConnections } from "./runtime/bootstrap-client";
 import type { BootstrapResponse } from "./runtime/bootstrap-protocol";
+import { assertSupportedBun } from "./runtime/bun-version";
 import { initializeClients } from "./runtime/clients";
 import { bindConnections, hasConnections } from "./runtime/connections";
 import { resolveConnections } from "./runtime/resolve-connections";
@@ -17,6 +18,7 @@ let initializing = false;
 
 /** Initialize before importing any application module, also in dev and data workers. */
 export const initializePlatform = async ({ appId, source }: PlatformStartOptions): Promise<void> => {
+  assertSupportedBun();
   if (!/^[a-z][a-z0-9-]{0,79}$/.test(appId)) throw new Error("Platform start requires a valid appId");
   if (initializing || hasConnections()) throw new Error("Platform has already started");
   initializing = true;

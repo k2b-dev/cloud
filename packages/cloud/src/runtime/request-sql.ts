@@ -15,6 +15,7 @@ type RequestSql = {
 const requests = new AsyncLocalStorage<RequestSql>();
 
 export const requestSql = () => requests.getStore();
+/** Detach shared/process work from the caller's SQL acquire budget and disconnect. */
 export const withoutRequestSql = <T>(run: () => T): T => requests.exit(run);
 
 /** Registered before application dispatch; rendering must need no SQL. */
@@ -34,7 +35,7 @@ export const withRequestSql = (request: Request, handle: () => Response | Promis
   const busy = new Promise<DatabasePoolBusyError>((resolve) => {
     fail = (error) => {
       if (answered) return;
-      // Stop every other waiting acquisition as well, including a handler's retries.
+      // Stop the other acquisitions waiting now; the handler still owns cleanup.
       waiting.abort(error);
       resolve(error);
     };

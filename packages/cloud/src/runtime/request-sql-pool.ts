@@ -10,7 +10,13 @@ const reserve = async (pool: SQL, timeoutMs: number, options?: { signal?: AbortS
   if (!scope) return pool.reserve(options);
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(new DatabasePoolBusyError()), timeoutMs);
-  const signal = AbortSignal.any([scope.signal, deadline.signal, ...(options?.signal ? [options.signal] : [])]);
+  // A disconnect cancels acquisitions already waiting at that moment. Later
+  // cleanup acquisitions keep their timeout, plus any explicit caller signal.
+  const signal = AbortSignal.any([
+    ...(scope.signal.aborted ? [] : [scope.signal]),
+    deadline.signal,
+    ...(options?.signal ? [options.signal] : []),
+  ]);
   try {
     return await pool.reserve({ signal });
   } catch (error) {
@@ -50,10 +56,6 @@ const query = <T>(original: SQL.Query<T>, timeoutMs: number): SQL.Query<T> => {
     const abort = () => {
       if (!original.active) original.cancel();
     };
-    if (scope.signal.aborted) {
-      abort();
-      return;
-    }
     const timer = setTimeout(() => {
       if (!original.active) {
         // The native waiter is removed before the HTTP overload is reported.
@@ -61,7 +63,7 @@ const query = <T>(original: SQL.Query<T>, timeoutMs: number): SQL.Query<T> => {
         scope.fail(new DatabasePoolBusyError());
       }
     }, timeoutMs);
-    scope.signal.addEventListener("abort", abort, { once: true });
+    if (!scope.signal.aborted) scope.signal.addEventListener("abort", abort, { once: true });
     const clean = () => {
       clearTimeout(timer);
       scope.signal.removeEventListener("abort", abort);

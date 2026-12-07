@@ -10,6 +10,10 @@ updated: 2026-12-07
 
 # Platform start and connections
 
+Cloud requires **Bun 1.4.4 or newer**. Startup rejects older runtimes before
+binding clients or loading application code; SQL queue cancellation relies on
+the native behavior verified from that release.
+
 Import server connections from `@k2b/cloud`:
 
 ```ts
@@ -57,6 +61,9 @@ waiting query before answering HTTP 503 with API code `database_pool_busy`.
 Browser document requests receive the minimal 503 error page. A disconnected
 request also removes its waiting queries; releasing a connection later never
 executes those cancelled queries.
+Only acquisitions waiting when the disconnect happens are cancelled. Later
+acquisitions in that handler, such as a final activity or failure write, can
+still use an idle connection and retain the same finite wait budget.
 
 The budget starts when each query executes, rather than when a lazy query or
 SQL fragment is constructed. Statements already executing keep their existing
@@ -70,9 +77,20 @@ failure rejects the query; the stream handler owns recovery because HTTP 503
 can no longer replace the response. Client disconnect cancels waiting queries
 without cancelling a statement already executing.
 
-Background tasks, intervals and Sync workers keep their existing lifecycle
-and retry policy, including when started by a request. They inherit neither
-that request's disconnect signal nor its connection-wait budget.
+WebSocket message handlers are outside this HTTP request scope. Keep SQL out
+of per-message paths; independent socket work needs its own limits.
+
+A 503 ends the HTTP response, but does not stop the handler. Statements already
+running and non-SQL effects, such as file operations or outbound requests, may
+still finish. The handler remains responsible for cleanup and reconciliation.
+
+Platform helpers (`createRuntimeTaskTracker()`, `startRuntimeInterval()`,
+`superviseRuntimeTask()` and Sync workers) detach the request's SQL scope.
+Raw timers and shared promises inherit it unless their owner explicitly uses
+`withoutRequestSql()` from `@k2b/cloud/services` when creating the work.
+This helper removes only the inherited SQL wait budget and disconnect signal;
+the work still needs its own lifecycle, limits and failure handling. See
+[Background work](/en/docs/automation/lifecycle-background-work#detach-shared-work-from-a-request).
 See [SQL connection waits](/en/docs/operations/runtime-configuration#sql-connection-waits)
 for configuration and retry considerations.
 

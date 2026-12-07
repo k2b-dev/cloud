@@ -57,6 +57,22 @@ timer, aborts `signal`, and waits for the run in flight. A run that fails
 goes to `onError`, also while `stop()` waits for it; only a run that ends
 with the abort of `stop()` is not reported.
 
+## Detach shared work from a request
+
+Platform task trackers, intervals, supervisors and Sync workers detach the
+HTTP caller's SQL acquire budget and disconnect signal. Raw timers and shared
+promises inherit the caller's scope unless their owner detaches them.
+
+Use `withoutRequestSql(run)` from `@k2b/cloud/services` around the creation of
+such work, including a timer or the first promise of a shared refresh. It
+returns `run()`'s result unchanged. Subsequent asynchronous work created there
+uses the process or workload's own SQL lifecycle, rather than one HTTP caller's
+limits. Other joined requests cannot cancel that shared work by disconnecting.
+
+Prefer the platform lifecycle helpers for ordinary background work. Detachment
+alone does not supply a deadline, retries, maintenance pause, shutdown draining
+or error reporting; the owner must provide those.
+
 ## Prevent overlapping work
 
 `startRuntimeInterval()` runs one pass at a time: a tick that arrives while the
