@@ -5,7 +5,7 @@ import { type CodeRouteRequest, type CodeSdkBridge, codeFrameDocument, generateC
 import { CapabilityManifestSchema } from "@k2b/cloud/contracts";
 import type { Browser } from "playwright";
 import { z } from "zod";
-import { launchBrowser, launchHookMs } from "../../ui/test/browser";
+import { launchBrowser, launchHookMs, settled } from "../../ui/test/browser";
 import { codeKitTokens } from "../scripts/code-kit-assets";
 
 const origin = "https://inventory-layout.test";
@@ -114,7 +114,7 @@ for (const locale of ["de", "en"])
               kit: { origin, css: origin + "/public/code-kit/kit.css" },
             }),
           );
-          await page.evaluate(() => document.fonts.ready);
+          await settled(page);
           expect(await page.locator("body").evaluate((body) => getComputedStyle(body).fontFamily)).toContain("Onest");
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
           const overflow = await page

@@ -172,6 +172,12 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
             "Eine Seite der Datensätze einer Grids-v2-Tabelle mit allen Feldern lesen, die neuesten zuerst, sofern nicht sortiert; höchstens 50 je Aufruf. matching zählt alle Datensätze, die die Suche findet: mit offset weiterlesen.",
           input: {
             table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
+            filters: "Höchstens 20 Feldfilter vor dem Zählen und Blättern anwenden, wie in den Grids-Datensatzseiten.",
+            "filters[].field": "Name des Felds in der Tabelle.",
+            "filters[].in": "Einer dieser Werte muss übereinstimmen; null findet ein leeres Feld.",
+            "filters[].contains": "Gesuchter Text, ohne Beachtung der Groß- und Kleinschreibung.",
+            "filters[].min": "Untere Grenze einschließlich dieses Werts.",
+            "filters[].max": "Obere Grenze einschließlich dieses Werts.",
             search: "In den durchsuchbaren Feldern der Tabelle suchen.",
             sort: "Reihenfolge der Datensätze; ohne sie die neuesten zuerst.",
             "sort.field": "Name des Felds, nach dem sortiert wird.",
