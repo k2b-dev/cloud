@@ -1366,6 +1366,12 @@ suiteFor(
             expect(await invoke("GET", "", [])).toMatchObject({ kind: "json", status: 403 });
             expect([403, 404]).toContain((await invoke("GET")).status);
             const grant = await template.grant(code.serviceAccountId);
+            const failure = await unavailable(() => invoke("GET"));
+            expect(failure).toMatchObject({ kind: "html", status: 500 });
+            if (failure.kind === "html") {
+              expect(failure.body).toContain('role="alert"');
+              expect(failure.body).not.toContain("Internal fixture failure");
+            }
             const mine = await invoke("GET");
             expect(mine).toMatchObject({ kind: "html", status: 200 });
             if (mine.kind === "html") {
@@ -1394,7 +1400,7 @@ suiteFor(
               expect(invalid.body).toContain('value="2027-02-01T08:00"');
             }
             expect(await invoke("POST", form.toString(), [])).toMatchObject({ kind: "json", status: 403 });
-            expect(await invoke("POST", form.toString())).toMatchObject({ kind: "redirect", status: 303 });
+            expect(await invoke("POST", form.toString())).toMatchObject({ kind: "redirect", status: 303, location: "/?saved=1" });
             const booked = await template.bookings();
             expect(booked).toHaveLength(original.length + 1);
             expect(booked.find((row) => row.zweck === "Team planning")).toMatchObject({
@@ -1451,7 +1457,9 @@ suiteFor(
             const beforeRevoke = await template.bookings();
             await template.revoke(grant);
             expect([403, 404]).toContain((await invoke("GET")).status);
-            expect([403, 404]).toContain((await invoke("POST", competing.toString())).status);
+            const revokedForm = new URLSearchParams(competing);
+            revokedForm.set("key", "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+            expect([403, 404]).toContain((await invoke("POST", revokedForm.toString())).status);
             expect(await template.bookings()).toEqual(beforeRevoke);
             console.info(
               `Bookings examples=${examples}: install, approval, activation, self-only, dates, replay, overlap, adjacent periods, revoked grants and archive rebinding`,

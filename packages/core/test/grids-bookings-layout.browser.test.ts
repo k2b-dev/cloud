@@ -176,7 +176,7 @@ test("booking date input rejects invalid, missing and ambiguous wall times witho
   expect(result).toMatchObject({ kind: "redirect", location: "/?saved=1" });
   expect(runtime.calls).toHaveLength(1);
   expect(runtime.calls[0]).toMatchObject({
-    call: { input: { values: { person: "account:example", beginn: "2027-01-11T08:00:00.000Z", ende: "2027-01-11T09:00:00.000Z" } } },
+    call: { input: { values: { person: "account:example", beginn: "2027-01-11T08:00:00Z", ende: "2027-01-11T09:00:00Z" } } },
   });
 });
 test("booking failures retain refusals and expose a localized recovery with status 500", async () => {

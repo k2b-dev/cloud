@@ -98,7 +98,7 @@ function page(raw: string | undefined) {
 }
 function instant(value: string) {
   if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$/.test(value)) return null;
-  try { return dates.zonedDateTimeToInstant(value, bookingTimeZone, { disambiguation: "reject" }); }
+  try { return dates.zonedDateTimeToInstant(value, bookingTimeZone, { disambiguation: "reject" }).replace(".000Z", "Z"); }
   catch { return null; }
 }
 const format = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: bookingTimeZone });
