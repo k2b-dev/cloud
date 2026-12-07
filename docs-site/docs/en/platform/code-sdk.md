@@ -1267,6 +1267,16 @@ app.post("/save", async c => {
 });
 ```
 
+Route handlers and middleware receive `c.locale` (the resolved BCP 47 request
+locale) and `c.timeZone` (the resolved IANA visitor zone). Core uses the same
+request preferences and installation defaults as other Cloud pages. For example,
+format with `new Intl.DateTimeFormat(c.locale, { timeZone: c.timeZone })`, and
+use the named zone when interpreting local date inputs. These values are
+presentation metadata on public and member routes, not authority. Core forwards
+neither cookies nor incoming headers to Code. Older queued requests without
+this metadata use `en` and `UTC`; existing saved bundles keep their behavior
+until a new version uses these fields.
+
 `get`, `post`, `put`, `delete` and `all` accept a handler and optional
 `{ public: true | false, layout: "plain", scripts: true, title: "Page name" }`; `scripts` lets the
 route's pages run their own JavaScript and needs the `page_scripts` policy row

@@ -418,6 +418,9 @@ export type CodeContext<Variables extends object = {}> = {
   get<Key extends keyof Variables & string>(key: Key): Variables[Key];
   req: CodeRequest;
   user: CodeUser | null;
+  /** Resolved visitor preferences; presentation metadata, never authority. */
+  readonly locale: string;
+  readonly timeZone: string;
   json(value: unknown, status?: number): Response;
   text(value: string, status?: number): Response;
   /** A page with an HTTP status; 5xx counts as a failed run, 4xx as an expected refusal. */
@@ -1337,6 +1340,7 @@ const __codeSdk = Object.freeze({
       const status = (value) => { if (!Number.isInteger(value) || value < 200 || value > 599) throw new CodeError("code_invalid_response"); return value; };
       const variables = new Map();
       const c = {
+        locale: input.locale ?? "en", timeZone: input.timeZone ?? "UTC",
         set: (key, value) => { variables.set(key, value); },
         get: key => variables.get(key),
         user: registered.route.public || !input.user ? null : {

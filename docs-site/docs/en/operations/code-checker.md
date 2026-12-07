@@ -5,10 +5,16 @@ section: Operations
 order: 785
 description: Run the separate Code checker role with bounded compiler and bundle processes.
 tags: [code, checker, limits, operations]
-updated: 2026-12-04
+updated: 2026-12-07
 ---
 
 # Operate the Code checker
+
+Newly checked Code route handlers expose the resolved visitor locale and time
+zone as `c.locale` and `c.timeZone`. Deploy Core, checker and runner from the
+same platform build when adopting this additive request contract. Requests
+already queued without these fields retain deterministic `en`/`UTC` defaults;
+existing saved bundles are not rewritten.
 
 The [Code checker](/en/docs/platform/code-checker) is a separate, credential-free
 role under `packages/runner`. Build it from the repository root with
