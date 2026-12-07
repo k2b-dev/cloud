@@ -8,8 +8,13 @@ const messages = i18n.define({
       detail: "Prepare posting",
       exportTitle: "Create DATEV file",
       readme:
-        "Exports finalized receipts as DATEV 700/13 EUR posting files. A person checks and finalizes each receipt in Grids, supplies the accounting details and checks the downloaded file before importing it. Each VAT line becomes one posting; accounts and tax keys are never guessed. The export does not attach receipt files, finalize DATEV batches or track previous downloads. Configure the page audience, grant the Code account Read access to the base, approve and activate the Code explicitly. Camera and AI capture are not included.",
+        "Exports finalized receipts as DATEV 700/13 EUR posting files. A person checks and finalizes each receipt in Grids, supplies the accounting details and checks the downloaded file before importing it. Each file contains one receipt. Each VAT line becomes one posting; accounts and tax keys are never guessed. The export does not attach receipt files, finalize DATEV batches or track previous downloads. Configure the page audience, grant the Code account Read access to the base, approve and activate the Code explicitly. Camera and AI capture are not included.",
       intro: "Check and finalize receipts in Grids. Prepare their accounting details here, then download a DATEV file.",
+      notFound: "This receipt no longer exists. Return to the receipt list.",
+      failure: "Check receipts",
+      failed: "The receipt could not be loaded. Return to the list and try again.",
+      documentHint: "Up to 36 letters, digits or _$&%*+-/.",
+      filePrefix: "receipt-",
       denied: "Ask the base manager to configure access to this page.",
       invalidPage: "This page number is not valid.",
       gross: "Gross",
@@ -50,8 +55,13 @@ const messages = i18n.define({
       detail: "Buchung vorbereiten",
       exportTitle: "DATEV-Datei erstellen",
       readme:
-        "Exportiert finalisierte Belege als DATEV-Buchungsdateien im Format 700/13 in Euro. Eine Person prüft und finalisiert jeden Beleg in Grids, trägt die Kontierung ein und prüft die heruntergeladene Datei vor dem Import. Jede USt-Zeile wird eine Buchung; Konten und Steuerschlüssel werden nicht geraten. Der Export enthält keine Belegdateien, schreibt DATEV-Stapel nicht fest und merkt sich keine bisherigen Downloads. Richte den Seitenzugriff ein, gib dem Code-Konto Leserecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Kamera- und KI-Erfassung sind nicht enthalten.",
+        "Exportiert finalisierte Belege als DATEV-Buchungsdateien im Format 700/13 in Euro. Eine Person prüft und finalisiert jeden Beleg in Grids, trägt die Kontierung ein und prüft die heruntergeladene Datei vor dem Import. Jede Datei enthält einen Beleg. Jede USt-Zeile wird eine Buchung; Konten und Steuerschlüssel werden nicht geraten. Der Export enthält keine Belegdateien, schreibt DATEV-Stapel nicht fest und merkt sich keine bisherigen Downloads. Richte den Seitenzugriff ein, gib dem Code-Konto Leserecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Kamera- und KI-Erfassung sind nicht enthalten.",
       intro: "Prüfe und finalisiere Belege in Grids. Bereite hier die Kontierung vor und lade anschließend eine DATEV-Datei herunter.",
+      notFound: "Dieser Beleg ist nicht mehr vorhanden. Kehre zur Belegliste zurück.",
+      failure: "Belege prüfen",
+      failed: "Der Beleg konnte nicht geladen werden. Kehre zur Liste zurück und versuche es erneut.",
+      documentHint: "Bis zu 36 Buchstaben, Ziffern oder _$&%*+-/.",
+      filePrefix: "beleg-",
       denied: "Bitte die Base-Verwaltung, den Zugriff auf diese Seite einzurichten.",
       invalidPage: "Diese Seitenzahl ist ungültig.",
       gross: "Brutto",
@@ -93,14 +103,21 @@ const messages = i18n.define({
 /** Ordinary, checked Code source; never run inside the Grids application. */
 export function receiptSource(locale: string): string {
   const t = messages.resolve([locale]).t;
-  return `import { app, owner, html, datevCsv, type DatevPosting, type DatevCsvHeader } from "@sdk";
+  return `import { app, owner, html, CodeError, datevCsv, type DatevPosting, type DatevCsvHeader } from "@sdk";
 const t = ${JSON.stringify(t)};
 const locale = ${JSON.stringify(locale)};
 // Set the page audience before activation. Empty denies every visitor.
 const allowedGroupIds: string[] = [];
+// Set the accounting defaults agreed with your accountant before activation.
+const datevDefaults = { consultant: "", client: "", fiscal: "", length: "4" };
 app.use(async (c, next) => {
   if (!c.user?.groupIds.some(id => allowedGroupIds.includes(id))) return c.json({ error: t.denied }, 403);
-  return next();
+  try { return await next(); }
+  catch (error) {
+    if (error instanceof CodeError && (error.status === 403 || error.status === 404))
+      return c.json({ error: error.status === 404 ? t.notFound : t.denied }, error.status);
+    return html\`<title>\${t.failure}</title><main class="page narrow"><h1>\${t.failure}</h1><p class="notice" role="alert">\${t.failed}</p><a class="btn" href="/">\${t.all}</a></main>\`;
+  }
 });
 const euro = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" });
 const amount = (v: unknown) => typeof v === "number" ? euro.format(v / 100) : "—";
@@ -127,18 +144,18 @@ function page(record: Record<string, unknown>, error = "", values?: FormData) {
     \${!rows ? html\`<p class="notice">\${record.state !== "final" ? t.unavailable : t.invalidReceipt}</p>\` : html\`
     <form method="post" action="/receipts/\${String(record.id)}/export.csv"><input type="hidden" name="revision" value="\${String(record.revision)}">
     <section class="section"><h2>\${t.accounting}</h2><p>\${t.hint}</p><div class="accounting">
-    <label class="field">\${t.consultant}<input name="consultant" inputmode="numeric" pattern="[1-9][0-9]{3,6}" maxlength="7" required value="\${value("consultant")}"></label>
-    <label class="field">\${t.client}<input name="client" inputmode="numeric" pattern="[1-9][0-9]{0,4}" maxlength="5" required value="\${value("client")}"></label>
-    <label class="field">\${t.fiscal}<input name="fiscal" type="date" min="2000-01-01" max="2099-12-31" required value="\${value("fiscal")}"></label>
-    <label class="field">\${t.length}<input name="length" type="number" min="4" max="8" required value="\${value("length")}"></label>
-    <label class="field">\${t.document}<input name="document" maxlength="36" required value="\${value("document",String(record.belegnummer ?? ""))}"></label>
+    <label class="field">\${t.consultant}<input name="consultant" inputmode="numeric" pattern="[1-9][0-9]{3,6}" maxlength="7" required value="\${value("consultant",datevDefaults.consultant)}"></label>
+    <label class="field">\${t.client}<input name="client" inputmode="numeric" pattern="[1-9][0-9]{0,4}" maxlength="5" required value="\${value("client",datevDefaults.client)}"></label>
+    <label class="field">\${t.fiscal}<input name="fiscal" type="date" min="2000-01-01" max="2099-12-31" required value="\${value("fiscal",datevDefaults.fiscal)}"></label>
+    <label class="field">\${t.length}<input name="length" type="number" min="4" max="8" required value="\${value("length",datevDefaults.length)}"></label>
+    <label class="field">\${t.document}<input name="document" maxlength="36" aria-describedby="document-hint" required value="\${value("document",String(record.belegnummer ?? ""))}"><small id="document-hint">\${t.documentHint}</small></label>
     <label class="field">\${t.text}<input name="text" maxlength="60" value="\${value("text")}"></label></div></section>
     \${rows.map((row,i) => html\`<section class="posting"><h3>\${t.line} \${i+1} · \${t.vat} \${new Intl.NumberFormat(locale).format(row.rate/100)} %</h3>
     <p>\${t.net} \${amount(row.net)} · \${t.tax} \${amount(row.tax)} · \${t.gross} \${amount(row.gross)}</p>
     \${row.gross === 0 ? html\`<p>\${t.zero}</p>\` : html\`<div class="accounting">
     <label class="field">\${t.account}<input name="a\${i}" inputmode="numeric" pattern="[0-9]{1,9}" maxlength="9" required value="\${value("a"+i)}"></label>
     <label class="field">\${t.counter}<input name="c\${i}" inputmode="numeric" pattern="[0-9]{1,9}" maxlength="9" required value="\${value("c"+i)}"></label>
-    <label class="field">\${t.key}<input name="k\${i}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="\${value("k"+i)}"></label></div>\`}</section>\`)}
+    <label class="field">\${t.key}<input name="k\${i}" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="0009" value="\${value("k"+i)}"></label></div>\`}</section>\`)}
     <p>\${t.review}</p><div class="receipt-actions"><button class="btn primary">\${t.download}</button><a class="btn" href="/">\${t.all}</a></div></form>\`}
     \${!rows ? html\`<p><a class="btn" href="/">\${t.all}</a></p>\` : ""}</main>\`;
 }
@@ -176,7 +193,7 @@ app.post("/receipts/:record/export.csv", { title: ${JSON.stringify(t.exportTitle
       chunks.push(csv.row(posting));
     });
   } catch { return page(record,t.invalidInput,form); }
-  return c.file(chunks, { name: "receipt-" + String(record.id) + ".csv", type: "text/csv; charset=utf-8" });
+  return c.file(chunks, { name: t.filePrefix + String(record.id) + ".csv", type: "text/csv; charset=utf-8" });
 });
 export default app;
 `;

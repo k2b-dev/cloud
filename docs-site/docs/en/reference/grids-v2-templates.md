@@ -119,7 +119,9 @@ The manager configures the page audience, grants the Code account **Read** acces
 to the base, approves the version and activates it. No rights or approval are
 granted by installing the template.
 
-A person finalizes the receipt in Grids before exporting it. The export asks for
+A person finalizes the receipt in Grids before exporting it. Each file contains one receipt.
+The manager can prefill consultant, client, fiscal-year start and account length
+in the Code before activation. The export asks for
 the consultant and client numbers, fiscal-year start, account length and document
 number, plus an account, counteraccount and optional four-digit tax key for each
 VAT line. It never guesses accounting mappings. Each nonzero VAT line becomes a

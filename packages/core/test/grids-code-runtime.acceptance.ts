@@ -1034,9 +1034,24 @@ suiteFor(
               });
             };
             expect(await invoke("GET", "/", [])).toMatchObject({ kind: "json", status: 403 });
-            await expect(invoke("GET", "/")).rejects.toMatchObject({ code: "code_request_failed" });
+            expect(await invoke("GET", "/")).toMatchObject({ kind: "json", status: 404 });
             const grant = await template.grant(code.serviceAccountId);
+            expect(await invoke("GET", "/receipts/999")).toMatchObject({
+              kind: "json",
+              status: 404,
+              body: JSON.stringify({
+                error: examples
+                  ? "Dieser Beleg ist nicht mehr vorhanden. Kehre zur Belegliste zurück."
+                  : "This receipt no longer exists. Return to the receipt list.",
+              }),
+            });
             const detail = "/receipts/" + template.recordId;
+            await until(
+              "receipt not-found run settled",
+              async () =>
+                (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
+            );
+            expect(await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state='failed'`).toHaveLength(0);
             const csvPath = detail + "/export.csv";
             const draft = await template.read();
             const draftPage = await invoke("GET", detail);
@@ -1087,11 +1102,28 @@ suiteFor(
               { a0: "123456" },
               { consultant: "1000" },
               { revision: "-1" },
-            ])
-              expect(await submit(invalidFields)).toMatchObject({ kind: "html" });
+            ]) {
+              const invalidResult = await submit(invalidFields);
+              expect(invalidResult).toMatchObject({ kind: "html" });
+              if (invalidResult.kind !== "html") throw new Error("Missing validation page");
+              expect(invalidResult.body).toContain('role="alert"');
+              expect(invalidResult.body).toContain(
+                "revision" in invalidFields
+                  ? examples
+                    ? "Der Beleg wurde geändert"
+                    : "The receipt changed"
+                  : examples
+                    ? "Prüfe die Kontierung"
+                    : "Check the accounting details",
+              );
+            }
             expect(await invoke("POST", csvPath, [], new URLSearchParams(fields).toString())).toMatchObject({ kind: "json", status: 403 });
             const download = await submit();
-            expect(download).toMatchObject({ kind: "file", status: 200, name: "receipt-" + template.recordId + ".csv" });
+            expect(download).toMatchObject({
+              kind: "file",
+              status: 200,
+              name: (examples ? "beleg-" : "receipt-") + template.recordId + ".csv",
+            });
             if (download.kind !== "file") throw new Error("No receipt file");
             const file = download.file;
             const bytes = file
@@ -1118,6 +1150,14 @@ suiteFor(
             expect(bytes).toContain('"EXTF";700;21;"Buchungsstapel";13;');
             const csvLines = bytes.trimEnd().split("\r\n");
             expect(csvLines).toHaveLength(examples ? 4 : 3);
+            const date = String(finalized.datum).replaceAll("-", "");
+            expect(csvLines[0]!.split(";").slice(10, 16)).toEqual(["1001", "1", "20260101", "4", date, date]);
+            for (const csvLine of csvLines.slice(2)) {
+              const columns = csvLine.split(";");
+              expect(columns[9]).toBe(date.slice(6, 8) + date.slice(4, 6));
+              expect(columns[10]).toBe('"' + fields.document + '"');
+              expect(columns[13]).toBe('"' + fields.text + '"');
+            }
             expect(csvLines[2]!.split(";").slice(0, 9)).toEqual([
               examples ? "59,50" : "119,00",
               examples ? '"S"' : '"H"',
@@ -1166,7 +1206,7 @@ suiteFor(
               await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "receipts-code-page.json"), model);
             }
             await template.revoke(grant);
-            await expect(submit()).rejects.toMatchObject({ code: "code_request_failed" });
+            expect(await submit()).toMatchObject({ kind: "json", status: 404 });
             expect(await template.read()).toEqual(finalized);
           } finally {
             await template.cleanup();

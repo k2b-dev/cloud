@@ -24,7 +24,7 @@ const record = {
     { netto: 1000, ust: 70, ust_satz: 700 },
   ],
 };
-const runtimes: { locale: string; render: (row: typeof record) => Promise<string> }[] = [];
+const runtimes: { locale: string; render: (row: typeof record) => Promise<string>; failure: (status: number) => Promise<unknown> }[] = [];
 let browser: Browser;
 let css: string;
 const fontPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
@@ -42,35 +42,52 @@ beforeAll(async () => {
   });
   for (const locale of ["de", "en"]) {
     let current = record;
+    let failureStatus: number | undefined;
     const sdkUrl = moduleUrl(`${generated.runtime}\n// receipt layout ${locale}`);
     const runtime: {
       __codeSdk: { bind(bridge: CodeSdkBridge): void; run(entrypoint: string, input: CodeRouteRequest): Promise<unknown> };
     } = await import(sdkUrl);
     runtime.__codeSdk.bind({
       async call() {
+        if (failureStatus) throw { code: "fixture_read_failed", status: failureStatus, message: "Internal fixture failure" };
         return { data: { record: current, rows: [current], matching: 1 } };
       },
     });
     const source = receiptSource(locale)
       .replace('from "@sdk"', `from ${JSON.stringify(sdkUrl)}`)
-      .replace("const allowedGroupIds: string[] = [];", 'const allowedGroupIds: string[] = ["layout"];');
+      .replace("const allowedGroupIds: string[] = [];", 'const allowedGroupIds: string[] = ["layout"];')
+      .replace(
+        'const datevDefaults = { consultant: "", client: "", fiscal: "", length: "4" };',
+        'const datevDefaults = { consultant: "1001", client: "1", fiscal: "2026-01-01", length: "4" };',
+      );
     await import(moduleUrl(new Bun.Transpiler({ loader: "ts" }).transformSync(source)));
-    const render = async (row: typeof record, path = "/receipts/1") => {
+    const run = async (row: typeof record, path = "/receipts/1") => {
       current = row;
-      return z.object({ kind: z.literal("html"), body: z.string() }).parse(
-        await runtime.__codeSdk.run(path === "/" ? "route:GET:/" : "route:GET:/receipts/:record", {
-          codeId: "c_receipts_layout",
-          path,
-          method: "GET",
-          query: "",
-          params: { record: "1" },
-          body: "",
-          contentType: "application/x-www-form-urlencoded",
-          user: { id: "example", username: "example", name: "Alex Beispiel", kind: "user", groupIds: ["layout"], groupNames: [] },
-        }),
-      ).body;
+      return runtime.__codeSdk.run(path === "/" ? "route:GET:/" : "route:GET:/receipts/:record", {
+        codeId: "c_receipts_layout",
+        path,
+        method: "GET",
+        query: "",
+        params: { record: "1" },
+        body: "",
+        contentType: "application/x-www-form-urlencoded",
+        user: { id: "example", username: "example", name: "Alex Beispiel", kind: "user", groupIds: ["layout"], groupNames: [] },
+      });
     };
-    runtimes.push({ locale, render });
+    const render = async (row: typeof record, path = "/receipts/1") =>
+      z.object({ kind: z.literal("html"), body: z.string() }).parse(await run(row, path)).body;
+    runtimes.push({
+      locale,
+      render,
+      async failure(status) {
+        failureStatus = status;
+        try {
+          return await run(record);
+        } finally {
+          failureStatus = undefined;
+        }
+      },
+    });
     for (const path of ["/", "/receipts/1"]) pages.set(`${locale}:${path}`, await render(record, path));
   }
   const uiPackage = fileURLToPath(import.meta.resolve("@k2b/ui/package.json"));
@@ -81,6 +98,39 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => browser?.close());
+
+test("receipt read failures show a localized recovery instead of failing the run", async () => {
+  for (const runtime of runtimes) {
+    for (const status of [403, 404]) {
+      const result = z.object({ kind: z.literal("json"), status: z.number(), body: z.string() }).parse(await runtime.failure(status));
+      expect(result.status).toBe(status);
+      expect(result.body).toContain(
+        status === 403
+          ? runtime.locale === "de"
+            ? "Zugriff"
+            : "access"
+          : runtime.locale === "de"
+            ? "nicht mehr vorhanden"
+            : "no longer exists",
+      );
+    }
+    const result = z.object({ kind: z.literal("html"), body: z.string() }).parse(await runtime.failure(503));
+    expect(result.body).toContain('role="alert"');
+    expect(result.body).toContain('href="/"');
+    expect(result.body).toContain(runtime.locale === "de" ? "Der Beleg konnte nicht geladen werden" : "The receipt could not be loaded");
+    expect(result.body).not.toContain("Internal fixture failure");
+  }
+});
+
+test("receipt totals must match all VAT lines before offering an export", async () => {
+  for (const runtime of runtimes) {
+    const body = await runtime.render({ ...record, brutto: record.brutto + 1 });
+    expect(body).not.toContain("<form");
+    expect(body).toContain(
+      runtime.locale === "de" ? "Prüfe Datum, Bruttobetrag und USt-Zeilen" : "Check its date, gross amount and VAT lines",
+    );
+  }
+});
 
 test("receipt accounting bounds fit the page and form limits without partial exports", async () => {
   const lines = Array.from({ length: 50 }, () => ({ netto: 100, ust: 19, ust_satz: 1900 }));
@@ -147,6 +197,11 @@ for (const locale of ["de", "en"])
             ),
           ).toEqual([]);
           if (path !== "/") {
+            for (const [field, value] of Object.entries({ consultant: "1001", client: "1", fiscal: "2026-01-01", length: "4" }))
+              expect(await page.locator(`input[name=${field}]`).inputValue()).toBe(value);
+            expect(await page.locator("input[name=document]").getAttribute("aria-describedby")).toBe("document-hint");
+            expect(await page.locator("#document-hint").textContent()).toContain("36");
+            expect(await page.locator("input[name=k1]").getAttribute("placeholder")).toBe("0009");
             expect(await page.locator("input[name=a0]").inputValue()).toBe("");
             expect(await page.locator("input[name=k1]").inputValue()).toBe("");
             expect((await page.locator("input[type=date]").boundingBox())!.width).toBeLessThanOrEqual(width === 1440 ? 224 : 390);
