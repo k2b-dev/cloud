@@ -8,7 +8,7 @@ test("Code template README leads fit the overview's two to three lines", () => {
   const overviewLeadBudget = 240;
   for (const locale of ["de", "en"])
     for (const id of AVAILABLE_TEMPLATE_IDS) {
-      const code = baseTemplate(id, locale)?.code;
+      const code = baseTemplate(id, locale, "UTC")?.code;
       if (!code) continue;
       const readme = code.files["README.md"];
       if (!readme) throw new Error(`Missing README: ${id}/${locale}`);
