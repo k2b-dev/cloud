@@ -6,7 +6,7 @@ const messages = i18n.define({
     en: {
       automationTitle: "Calculate VAT",
       readme:
-        "Prepares invoices and calculates VAT and gross amounts when records are saved. The pages list invoices and prepare their amounts. A person reviews and issues each invoice in Grids. Configure the page audience, grant the Code account Edit access to the base, approve and activate the Code explicitly.",
+        "Prepares invoices and calculates VAT and gross amounts when records are saved. A person reviews and issues each invoice in Grids.\n\nThe pages list invoices and prepare their amounts. Configure the page audience, grant the Code account Edit access to the base, approve and activate the Code explicitly.",
       accessDenied: "Ask the base manager to configure access to this page.",
       expectedInteger: "Expected a scaled integer",
       expectedLines: "Expected invoice lines",
@@ -40,7 +40,7 @@ const messages = i18n.define({
     de: {
       automationTitle: "USt berechnen",
       readme:
-        "Bereitet Rechnungen vor und berechnet beim Speichern Umsatzsteuer und Bruttobeträge. Die Seiten zeigen Rechnungen und bereiten ihre Beträge vor. Eine Person prüft jede Rechnung und stellt sie in Grids aus. Richte den Seitenzugriff ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich.",
+        "Bereitet Rechnungen vor und berechnet beim Speichern Umsatzsteuer und Bruttobeträge. Eine Person prüft jede Rechnung und stellt sie in Grids aus.\n\nDie Seiten zeigen Rechnungen und bereiten ihre Beträge vor. Richte den Seitenzugriff ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich.",
       accessDenied: "Bitte die Base-Verwaltung, den Zugriff auf diese Seite einzurichten.",
       expectedInteger: "Eine skalierte Ganzzahl wird erwartet",
       expectedLines: "Rechnungspositionen werden erwartet",

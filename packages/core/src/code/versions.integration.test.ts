@@ -642,6 +642,19 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       mayRead.mockRestore();
     }
   });
+  test("README descriptions survive loading before heading and paragraph truncation", async () => {
+    const code = await newCode();
+    const draft = input(code, "README description", null, []);
+    draft.sourceFiles["README.md"] = "# " + "heading ".repeat(120) + "\n\n" + "complete ".repeat(100) + "\n\nSetup details.";
+    draft.manifest.hashes.source = codeSourceHash(draft.sourceFiles, "code.ts");
+    const saved = await submitCodeVersion(draft, author);
+    const words = await loadCodeVersionReadModel({ codeId: code.id, versionId: saved.version.id }, author);
+    expect(words.description).toMatchObject({
+      state: "visible",
+      text: "complete ".repeat(88).trimEnd() + "…",
+      modelLabel: "aus README.md · nicht von Cloud geprüft",
+    });
+  });
   test("the stored summary and the contract accept the same canonical line", async () => {
     const cases = [
       "Frist von 14 auf 10 Tage",

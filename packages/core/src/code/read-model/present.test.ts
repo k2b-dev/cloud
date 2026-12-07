@@ -419,3 +419,38 @@ test("a saved explanation takes precedence over author README text on every read
     expect(JSON.stringify(model)).not.toContain("Author summary");
   }
 });
+
+for (const fixture of [
+  { name: "first paragraph only", readme: "The lead paragraph.\n\nSetup details.", expected: "The lead paragraph." },
+  { name: "heading skipped", readme: "# Project\r\n\r\nThe lead paragraph.\r\n\r\nSetup details.", expected: "The lead paragraph." },
+  { name: "heading without a blank line", readme: "## Project\nThe lead paragraph.", expected: "The lead paragraph." },
+  { name: "Setext heading skipped", readme: "Project\n=======\n\nThe lead paragraph.", expected: "The lead paragraph." },
+  { name: "short README unchanged", readme: "A short project summary.", expected: "A short project summary." },
+  { name: "long paragraph ends at a word", readme: "complete ".repeat(90), expected: "complete ".repeat(88).trimEnd() + "…" },
+  { name: "one oversized word retains a useful prefix", readme: "x".repeat(801), expected: "x".repeat(799) + "…" },
+  { name: "early whitespace retains a useful prefix", readme: "A " + "x".repeat(801), expected: "A " + "x".repeat(797) + "…" },
+  { name: "CJK retains a useful prefix", readme: "予約".repeat(401), expected: "予約".repeat(399) + "予…" },
+  { name: "emoji ends at a code-point boundary", readme: "😀".repeat(401), expected: "😀".repeat(399) + "…" },
+  {
+    name: "an 80-column wrapped paragraph collapses whitespace before measuring",
+    readme: ("Wrapped ".repeat(10).trimEnd() + "\n").repeat(11) + "\nSetup details.",
+    expected: "Wrapped ".repeat(99).trimEnd() + "…",
+  },
+  { name: "short wrapped paragraph uses spaces", readme: "A short\n\tproject summary.", expected: "A short project summary." },
+  { name: "CR-only README", readme: "# Project\r\rThe lead.\r\rSetup.", expected: "The lead." },
+  { name: "front matter skipped", readme: "---\ntitle: Project\n---\n\nThe lead.", expected: "The lead." },
+  { name: "code fence skipped", readme: "```ts\nconst x = 1;\n\nconst y = 2;\n```\n\nThe lead.", expected: "The lead." },
+  { name: "tilde fence skipped", readme: "~~~ts\nexample\n~~~\n\nThe lead.", expected: "The lead." },
+  { name: "HTML opening block skipped", readme: "<div>Project</div>\n\nThe lead.", expected: "The lead." },
+  { name: "badge opening block skipped", readme: "[![Build](badge.svg)](https://example.com)\n\nThe lead.", expected: "The lead." },
+])
+  test(`README description: ${fixture.name}`, () => {
+    const model = present({
+      readme: fixture.readme,
+      explanation: null,
+      names: { ...names, target: () => ({ name: "Invoices", readable: true }) },
+    });
+    expect(model.description.text).toBe(fixture.expected);
+    expect(model.description.text!.length).toBeLessThanOrEqual(800);
+    expect(model.description.modelLabel).toBe("aus README.md · nicht von Cloud geprüft");
+  });
