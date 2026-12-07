@@ -17,8 +17,10 @@ test("Code template README leads fit the overview's two to three lines", () => {
   const overviewLeadBudget = 240;
   for (const locale of ["de", "en"])
     for (const id of AVAILABLE_TEMPLATE_IDS) {
-      const readme = baseTemplate(id, locale)?.code?.files["README.md"];
-      if (!readme) continue;
+      const code = baseTemplate(id, locale)?.code;
+      if (!code) continue;
+      const readme = code.files["README.md"];
+      if (!readme) throw new Error(`Missing README: ${id}/${locale}`);
       const lead = readme.trim().split(/\n\s*\n/, 1)[0]!;
       expect(lead.length).toBeGreaterThan(0);
       expect(lead.length).toBeLessThanOrEqual(overviewLeadBudget);
