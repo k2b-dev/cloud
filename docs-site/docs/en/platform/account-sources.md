@@ -17,8 +17,10 @@ directory contains; Core applies it with the same rules for every source.
 
 The contract is `accountSource` from `@k2b/cloud/services`, with input
 schemas from `@k2b/cloud/contracts`. It runs in your application's process.
-Each call writes accounts, groups, and memberships in one transaction;
-administrator claims apply in a second transaction after that commit.
+Each call writes accounts, groups, and memberships in one transaction.
+`sync()`, also with a partial snapshot, applies administrator claims in a
+second transaction after that commit; the other calls apply them in the
+same transaction.
 
 Today the only source Core accepts is `freeipa`: Core's storage knows only
 that source, and destruction limits exist only for it. The contract is
@@ -157,10 +159,16 @@ Each call accepts at most 2,000 accounts, 1,000 groups, 20,000 memberships,
 4,000 known names, and 32 ID ranges. A final snapshot must fit these bounds,
 so they also limit the size of a source.
 
-A call that fails after the account commit, while it applies administrator
-claims, returns `account_source_unavailable`. The accounts are already
-stored, so the same snapshot again returns `stale_generation`; send the
-next snapshot with a higher `generation` instead.
+`sync()`, also with a partial snapshot, applies administrator claims after
+the account commit. A snapshot that fails there returns
+`account_source_unavailable`. The
+accounts are already stored, so the same snapshot again returns
+`stale_generation`; send the next snapshot with a higher `generation`
+instead. The other calls write accounts and administrator claims in one
+transaction, so a call that fails before its commit changed nothing.
+`account_source_unavailable` can also come while the commit is under way:
+send the same call again, and after a takeover that answers
+`ticket_invalid`, check with `accountOf` as described under the takeover.
 
 Entries Core cannot apply come back in `conflicts` with a code such as
 `handle_taken` or `email_taken`; the rest of the snapshot still applies.
@@ -331,7 +339,8 @@ conflict, such as an email another account of your source uses, refuses
 the whole change; the ticket stays usable until it ends.
 
 If your application cannot tell whether a takeover committed, for example
-because its process stopped during the call, the ticket may already be used.
+because its process stopped during the call or the call answered
+`account_source_unavailable`, the ticket may already be used.
 `accountSource.accountOf({ externalId })` then answers which Core account
 holds your entry, or `null`. Compare it with the account you moved. It never
 creates an account, unlike an `upsert` of the same entry.

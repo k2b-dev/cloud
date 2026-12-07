@@ -518,9 +518,15 @@ suiteFor("database")("account source changes", () => {
   };
   /**
    * Starts the takeover first and waits until it waits for the held ticket, then starts `competing` and checks that it
-   * waits for the takeover, not for the ticket: the takeover holds its accounts before the ticket.
+   * waits for the takeover, not for the ticket: the takeover holds its accounts before the ticket. A competitor that
+   * takes Core's administrator lock waits on it: the takeover holds it for its administrator step.
    */
-  const takeoverAgainst = async <T>(ticket: string, entry: SourceAccount, competing: () => Promise<T>) => {
+  const takeoverAgainst = async <T>(
+    ticket: string,
+    entry: SourceAccount,
+    competing: () => Promise<T>,
+    waitsFor: "row" | "administrators" = "row",
+  ) => {
     const held = await holding((tx) => tx`SELECT 1 FROM auth.source_change_tickets WHERE id = ${ticket}::uuid FOR UPDATE`);
     const started: Promise<unknown>[] = [];
     try {
@@ -532,10 +538,9 @@ suiteFor("database")("account source changes", () => {
       const second: { done?: unknown } = {};
       const other = competing().then((result) => (second.done = result));
       started.push(other);
-      // A row the takeover holds, not Core's administrator lock that it shares.
       expect(await nextWaiter([mover.pid], mover.pid, second)).toMatchObject({
         held_by: true,
-        wait_event: expect.not.stringMatching(/^advisory$/),
+        wait_event: waitsFor === "row" ? expect.not.stringMatching(/^advisory$/) : "advisory",
       });
       held.release();
       return await Promise.all([moving, other]);
@@ -564,10 +569,14 @@ suiteFor("database")("account source changes", () => {
       const ada = await coreAccount(`ada.${issuer}`);
       const ticket = await ticketFor(ada);
       const signIn = await createTestBrowserSignIn(issuer === "person" ? ada : administrator);
-      const [moved, issued] = await takeoverAgainst(ticket, person(`e-${issuer}`, `ada.${issuer}`), () =>
-        issuer === "person"
-          ? accountSource.ticketForRequest(signIn, { request: "r-1" })
-          : accountSourceTickets.issueForAdministrator({ signIn, account: ada, source: "freeipa" }),
+      const [moved, issued] = await takeoverAgainst(
+        ticket,
+        person(`e-${issuer}`, `ada.${issuer}`),
+        () =>
+          issuer === "person"
+            ? accountSource.ticketForRequest(signIn, { request: "r-1" })
+            : accountSourceTickets.issueForAdministrator({ signIn, account: ada, source: "freeipa" }),
+        issuer === "person" ? "row" : "administrators",
       );
       expect(moved).toEqual({ ok: true, data: { accountId: ada } });
       expect(issued).toMatchObject({ ok: false, error: { code: issuer === "person" ? "reauthenticate" : "ticket_invalid" } });
@@ -578,8 +587,11 @@ suiteFor("database")("account source changes", () => {
     administrator = await sourceAdministrator();
     const ada = await coreAccount("ada");
     const ticket = await ticketFor(ada);
-    const [moved, purged] = await takeoverAgainst(ticket, person("e-ada", "ada"), () =>
-      accountSource.remove({ externalId: "e-root", purge: true }),
+    const [moved, purged] = await takeoverAgainst(
+      ticket,
+      person("e-ada", "ada"),
+      () => accountSource.remove({ externalId: "e-root", purge: true }),
+      "administrators",
     );
     expect(moved).toEqual({ ok: true, data: { accountId: ada } });
     expect(purged).toEqual({ ok: true, data: { removed: true } });

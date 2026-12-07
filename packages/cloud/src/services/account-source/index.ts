@@ -37,7 +37,7 @@ import { sql } from "../../runtime/clients";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../../server/request-timeout";
 import { decodeAccountCategoryEnabled } from "../account-category-policy";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
-import { listUsableAdmins, lockAdminsShared, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
+import { listUsableAdmins, lockAdmins, lockAdminsShared, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
 import { normalizeAccountEmail } from "../accounts/email-write";
 import { adminSql, emergencyIdentitySql, ordinaryAccountIdentity } from "../accounts/identity";
 import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
@@ -220,24 +220,54 @@ const handleTaken = async (tx: SQL, params: { kind: "account" | "group"; handle:
   return row?.taken === true;
 };
 
-/** Reports, when given, apply after the account commit, as in Core's own directory sync. */
-const finishAdmins = async (source: string, reports: SourceAdminReport[] | null, before: UsableAdmin[]): Promise<string[]> =>
+/** Applies administrator reports, when given, and records when no usable administrator is left. */
+const adminStep = async (tx: TransactionSQL, source: string, reports: SourceAdminReport[] | null, before: UsableAdmin[]) => {
+  const kept = reports ? (await applySourceAdmins(tx, source, reports)).protected : [];
+  const after = await listUsableAdmins(tx);
+  // Effects of the source are authoritative; losing the last administrator is recorded, not refused.
+  if (losesAdminInvariant(before, after))
+    await audit.record(
+      {
+        action: "accounts.admin.none_left",
+        outcome: "allowed",
+        target: { type: "account_source", id: source },
+        metadata: { usable: after.length, unexpired: after.filter((row) => row.account_expires === null).length },
+      },
+      tx,
+    );
+  return kept;
+};
+
+/**
+ * A full snapshot applies its reports after the account commit, as Core's own directory sync does: its write may take
+ * long, and Core's administrator lock is not held for it. Administrator decisions are Core's, not source data: no
+ * source lock, so Core's administrator lock comes first.
+ */
+const finishAdmins = (source: string, reports: SourceAdminReport[] | null, before: UsableAdmin[]): Promise<string[]> =>
+  begin((tx) => adminStep(tx, source, reports, before));
+
+/**
+ * The write of one call and Core's administrator step in one transaction: a call that fails before its commit changed
+ * nothing, also with a ticket, so the source may send it again. Core's administrator lock comes first, as the lock
+ * order requires. As with any call, the answer can also come while the commit is under way.
+ *
+ * The administrator step can change other accounts of the source: those with administrator rights or a claim, a set
+ * that only changes under Core's administrator lock. `work` gets them and locks them together with its own accounts,
+ * in ID order, so a snapshot that locks the source's accounts never waits for this call while this call waits for it.
+ */
+const writeWithAdmins = <T>(
+  source: string,
+  work: (tx: TransactionSQL, adminAccounts: string[]) => Promise<T>,
+  reportsOf: (value: T) => SourceAdminReport[] | null = () => null,
+): Promise<{ value: T; protectedAdmins: string[] }> =>
   begin(async (tx) => {
-    // Administrator decisions are Core's, not source data: no source lock, so Core's administrator lock comes first.
-    const kept = reports ? (await applySourceAdmins(tx, source, reports)).protected : [];
-    const after = await listUsableAdmins(tx);
-    // Effects of the source are authoritative; losing the last administrator is recorded, not refused.
-    if (losesAdminInvariant(before, after))
-      await audit.record(
-        {
-          action: "accounts.admin.none_left",
-          outcome: "allowed",
-          target: { type: "account_source", id: source },
-          metadata: { usable: after.length, unexpired: after.filter((row) => row.account_expires === null).length },
-        },
-        tx,
-      );
-    return kept;
+    await lockAdmins(tx);
+    const before = await listUsableAdmins(tx);
+    const adminAccounts = (
+      await tx<{ id: string }[]>`SELECT id FROM auth.users WHERE source = ${source} AND (is_admin OR admin_claim)`
+    ).map((row) => row.id);
+    const value = await work(tx, adminAccounts);
+    return { value, protectedAdmins: await adminStep(tx, source, reportsOf(value), before) };
   });
 
 const accountOf = async (tx: SQL, source: string, externalId: string) => {
@@ -339,7 +369,12 @@ export const accountSourceTickets = {
 };
 
 /** Takes over a Core account: the ticket is used once, in the transaction of the change, after every binding is checked again. */
-const takeOver = async (tx: TransactionSQL, source: string, change: Extract<SourceChangeInput, { direction: "takeover" }>) => {
+const takeOver = async (
+  tx: TransactionSQL,
+  source: string,
+  change: Extract<SourceChangeInput, { direction: "takeover" }>,
+  adminAccounts: string[],
+) => {
   // Core's administrator lock first: no administrator change commits while this change relies on one.
   await lockAdminsShared(tx);
   await ownSource(tx, source);
@@ -355,6 +390,8 @@ const takeOver = async (tx: TransactionSQL, source: string, change: Extract<Sour
     AND (external_id = ${change.account.externalId} OR (external_id IS NULL AND uid = ${change.account.handle}))`;
   const locked: Record<string, "share" | "update"> = named.issued_by ? { [named.issued_by]: "share" } : {};
   for (const { id } of [...(await entryAccounts()), { id: named.account_id }]) locked[id] = "update";
+  // The administrator step after the change may withdraw or grant their rights (`writeWithAdmins`).
+  for (const id of adminAccounts) locked[id] = "update";
   await lockAccounts(tx, locked);
   const [ticket] = await tx<{ account_id: string; auth_epoch: string; issued_by: string | null; request: string | null }[]>`
     DELETE FROM auth.source_change_tickets WHERE id = ${change.ticket}::uuid AND source = ${source}
@@ -601,11 +638,9 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const settlement = parse(SourceSettleInputSchema, input);
-      const before = await begin((tx) => listUsableAdmins(tx));
       // Settings read on the shared pool, never while this transaction holds a connection.
       const accountExpires = settlement.action === "return" ? await resolveDefaultLocalAccountExpiry(settlement.profile) : null;
-      await begin((tx) => settleRemoved(tx, source, settlement, accountExpires));
-      await finishAdmins(source, null, before);
+      await writeWithAdmins(source, (tx) => settleRemoved(tx, source, settlement, accountExpires));
       return { settled: true as const };
     }),
 
@@ -772,20 +807,23 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const change = parse(SourceUpsertInputSchema, input);
-      const before = await begin((tx) => listUsableAdmins(tx));
-      const applied = await begin(async (tx) => {
-        await ownSource(tx, source);
-        return applySourceSnapshot(tx, {
-          source,
-          observedAt: change.observedAt,
-          final: false,
-          accounts: [change.account],
-          groups: [],
-          memberships: change.groups ? [...new Set(change.groups)].map((group) => ({ group, account: change.account.externalId })) : null,
-        });
-      });
-      const protectedAdmins = await finishAdmins(source, applied.adminReports, before);
-      return { ...applied.result, protectedAdmins };
+      const applied = await writeWithAdmins(
+        source,
+        async (tx, adminAccounts) => {
+          await ownSource(tx, source);
+          return applySourceSnapshot(tx, {
+            source,
+            observedAt: change.observedAt,
+            final: false,
+            accounts: [change.account],
+            groups: [],
+            memberships: change.groups ? [...new Set(change.groups)].map((group) => ({ group, account: change.account.externalId })) : null,
+            lockAlso: adminAccounts,
+          });
+        },
+        (written) => written.adminReports,
+      );
+      return { ...applied.value.result, protectedAdmins: applied.protectedAdmins };
     }),
 
   /** One group created or changed in the source; its memberships stay as they are. */
@@ -888,16 +926,17 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const change = parse(SourceChangeInputSchema, input);
-      const before = await begin((tx) => listUsableAdmins(tx));
       if (change.direction === "return") {
         const accountExpires = await resolveDefaultLocalAccountExpiry(change.profile);
-        const accountId = await begin((tx) => giveBack(tx, source, change, accountExpires));
-        await finishAdmins(source, null, before);
-        return { accountId };
+        const given = await writeWithAdmins(source, (tx) => giveBack(tx, source, change, accountExpires));
+        return { accountId: given.value };
       }
-      const taken = await begin((tx) => takeOver(tx, source, change));
-      await finishAdmins(source, taken.adminReports, before);
-      return { accountId: taken.accountId };
+      const taken = await writeWithAdmins(
+        source,
+        (tx, adminAccounts) => takeOver(tx, source, change, adminAccounts),
+        (result) => result.adminReports,
+      );
+      return { accountId: taken.value.accountId };
     }),
 
   /**
@@ -954,8 +993,7 @@ export const accountSource = {
     run(async () => {
       const source = sourceId();
       const request: SourceRemoveInput = parse(SourceRemoveInputSchema, input);
-      const before = await begin((tx) => listUsableAdmins(tx));
-      await begin(async (tx) => {
+      await writeWithAdmins(source, async (tx) => {
         await ownSource(tx, source);
         const account = await accountOf(tx, source, request.externalId);
         await session.revokeAllForUserInTransaction(tx, account.id);
@@ -986,7 +1024,6 @@ export const accountSource = {
             WHERE user_id = ${account.id}::uuid`;
         }
       });
-      await finishAdmins(source, null, before);
       return { removed: true as const };
     }),
 };
