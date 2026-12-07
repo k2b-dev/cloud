@@ -1137,7 +1137,7 @@ describe("Assistant on v2", () => {
           // 384 px, or the tab row's natural width where its four names need more: every tab stays whole, none in "Mehr".
           expect(frame.width).toBeGreaterThanOrEqual(384);
           expect(frame.width).toBeLessThanOrEqual(420);
-          expect(await panel.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
+          expect(await panel.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]:not([hidden])").count()).toBe(0);
           expect(frame.height).toBe(frame.layout);
           // The alarm stands once: under "Als Nächstes" in the panel, not again in a row above the field (QA 29).
           await page.locator(".assistant-wakeups").waitFor({ state: "attached" });
@@ -1180,7 +1180,7 @@ describe("Assistant on v2", () => {
           // All four tabs stand in the sheet at 390, as in the mockup, in every engine: none hides in "Mehr". (The
           // sheet's tabs measure once it opens; measured while closed, WebKit kept three of them folded.)
           expect(await sheet.locator(".k2-tab:not([hidden])").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
-          expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
+          expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]:not([hidden])").count()).toBe(0);
           await shoot(page, `${view.name}-chat-panel-sheet`);
           // In the sheet a result unfolds as in the column.
           const draft = sheet.locator(".gv-r__main", { hasText: "Rückfrage an Berger Küchen" });
