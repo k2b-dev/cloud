@@ -43,10 +43,13 @@ export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memb
    * ones the contract cannot carry until an administrator fixes the entry. By external ID, and by username for an
    * account Core never bound to an entry.
    */
-  held: { externalIds: string[]; handles: string[] };
-  /** External IDs of directory users whose account expired: they leave with the reason `expired`. */
-  expired: string[];
+  held: DirectoryUsers;
+  /** Directory users whose account expired: they leave with the reason `expired`. */
+  expired: DirectoryUsers;
 };
+
+/** Directory users by external ID, and by username for an account Core never bound to an entry. */
+export type DirectoryUsers = { externalIds: string[]; handles: string[] };
 
 export class SnapshotRefused extends Error {}
 
@@ -179,12 +182,13 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
   // One account at a time, so only in-scope results accumulate, and each bound refuses as soon as it is exceeded.
   const accounts: SourceSnapshot["accounts"] = [];
   const memberships: SourceSnapshot["memberships"] = [];
-  const held: SourceSnapshot["held"] = { externalIds: [], handles: [] };
-  const hold = (raw: Raw) => {
-    held.externalIds.push(entryId(raw));
-    held.handles.push(freeipa.util.str(raw.uid));
+  const held: DirectoryUsers = { externalIds: [], handles: [] };
+  const expired: DirectoryUsers = { externalIds: [], handles: [] };
+  const name = (users: DirectoryUsers, raw: Raw) => {
+    users.externalIds.push(entryId(raw));
+    users.handles.push(freeipa.util.str(raw.uid));
   };
-  const expired: string[] = [];
+  const hold = (raw: Raw) => name(held, raw);
   for (const raw of lists.users) {
     const uid = freeipa.util.str(raw.uid);
     // Without its unique ID a user cannot be told apart from one that left: the snapshot would settle it as gone.
@@ -193,7 +197,7 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
     // An expired account is outside the scope, as in Core's own FreeIPA sync: the rule for leaving accounts settles it.
     const expires = expiresOf(raw);
     if (expires && expires <= now) {
-      expired.push(entryId(raw));
+      name(expired, raw);
       continue;
     }
     const memberOf = new Set((directGroups.get(uid) ?? []).flatMap((cn) => [...closure(cn)]));

@@ -21,7 +21,7 @@ const snapshot: DirectoryRead = {
   idRanges: [],
   skipped: [{ kind: "account", name: "a:b" }],
   held: { externalIds: [], handles: [] },
-  expired: [],
+  expired: { externalIds: [], handles: [] },
   transitionPolicy: "demote_to_local_guest",
 };
 const nothingRemoved = {
@@ -174,7 +174,12 @@ test("after a full run, removed accounts leave by the rule with their reason; a 
       return answer(settlement);
     },
   });
-  const read = { held: { externalIds: ["u-bob"], handles: ["bob", "eve"] }, expired: ["u-ada", "u-bob"], generation: 7 };
+  // Fay expired before Core bound her entry: her username names the reason.
+  const read = {
+    held: { externalIds: ["u-bob"], handles: ["bob", "eve"] },
+    expired: { externalIds: ["u-ada", "u-bob"], handles: ["ada", "bob", "fay"] },
+    generation: 7,
+  };
   // Dan's email is taken by a Core account: he stays removed for the next run, the others still leave.
   const answer = (input: SourceSettleInput) =>
     input.account === id(4) ? refused("email_taken") : { ok: true as const, data: { settled: true as const } };
@@ -189,7 +194,7 @@ test("after a full run, removed accounts leave by the rule with their reason; a 
     { action: "return", account: id(1), generation: 7, reason: "expired", profile: "guest" },
     { action: "return", account: id(3), generation: 7, reason: "out_of_scope", profile: "guest" },
     { action: "return", account: id(4), generation: 7, reason: "out_of_scope", profile: "guest" },
-    { action: "return", account: id(6), generation: 7, reason: "out_of_scope", profile: "guest" },
+    { action: "return", account: id(6), generation: 7, reason: "expired", profile: "guest" },
   ]);
 
   calls.length = 0;
@@ -210,7 +215,7 @@ test("after a full run, removed accounts leave by the rule with their reason; a 
     { action: "purge", account: id(1), generation: 7, reason: "expired" },
     { action: "purge", account: id(3), generation: 7, reason: "out_of_scope" },
     { action: "purge", account: id(4), generation: 7, reason: "out_of_scope" },
-    { action: "purge", account: id(6), generation: 7, reason: "out_of_scope" },
+    { action: "purge", account: id(6), generation: 7, reason: "expired" },
   ]);
 
   // A newer snapshot or a lost source stops at once and quietly; an unavailable Core fails the run so it retries.
@@ -260,7 +265,7 @@ test("every page of removed accounts is visited, so waiting accounts never hide 
       return { ok: true, data: { settled: true } };
     },
   };
-  const read = { held: { externalIds: ["u-1", "u-2"], handles: [] }, expired: [], generation: 7 };
+  const read = { held: { externalIds: ["u-1", "u-2"], handles: [] }, expired: { externalIds: [], handles: [] }, generation: 7 };
   expect(await settleLeftAccounts(source, { ...read, transitionPolicy: "delete" })).toEqual({
     returned: 0,
     purged: 1,

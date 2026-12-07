@@ -1,7 +1,8 @@
 import { lazySync } from "@k2b/cloud";
+import type { SourceRemovedAccount } from "@k2b/cloud/contracts";
 import { accountSource, logger, trace } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
-import { type DirectoryRead, readSourceSnapshot, SnapshotRefused, type SourceSnapshot } from "./snapshot";
+import { type DirectoryRead, type DirectoryUsers, readSourceSnapshot, SnapshotRefused, type SourceSnapshot } from "./snapshot";
 
 const log = logger("freeipa:accounts");
 
@@ -47,9 +48,14 @@ export const settleLeftAccounts = async (
   signal?: AbortSignal,
 ): Promise<LeaveOutcome> => {
   const outcome: LeaveOutcome = { returned: 0, purged: 0, held: 0, refused: 0 };
-  const heldIds = new Set(read.held.externalIds);
-  const heldHandles = new Set(read.held.handles);
-  const expired = new Set(read.expired);
+  const named = (users: DirectoryUsers) => {
+    const ids = new Set(users.externalIds);
+    const handles = new Set(users.handles);
+    // An account Core never bound to an entry matches it by username, as a snapshot does.
+    return (account: SourceRemovedAccount) => (account.externalId === null ? handles.has(account.handle) : ids.has(account.externalId));
+  };
+  const isHeld = named(read.held);
+  const isExpired = named(read.expired);
   const policy = read.transitionPolicy;
   let after: string | undefined;
   do {
@@ -60,15 +66,14 @@ export const settleLeftAccounts = async (
     }
     for (const account of page.data.accounts) {
       signal?.throwIfAborted();
-      // An account Core never bound to an entry matches it by username, as a snapshot does.
-      if (account.externalId === null ? heldHandles.has(account.handle) : heldIds.has(account.externalId)) {
+      if (isHeld(account)) {
         outcome.held += 1;
         continue;
       }
       const settled = {
         account: account.account,
         generation: read.generation,
-        reason: account.externalId !== null && expired.has(account.externalId) ? ("expired" as const) : ("out_of_scope" as const),
+        reason: isExpired(account) ? ("expired" as const) : ("out_of_scope" as const),
       };
       const result = await source.settle(
         policy === "delete"

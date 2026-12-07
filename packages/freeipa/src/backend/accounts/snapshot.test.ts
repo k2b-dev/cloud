@@ -76,7 +76,7 @@ test("a snapshot carries in-scope accounts with effective flat memberships, and 
   expect(snapshot.idRanges).toEqual([{ first: 1_000_000, last: 1_199_999 }]);
   expect(snapshot.skipped).toEqual([]);
   expect(snapshot.held).toEqual({ externalIds: ["u-bob"], handles: ["bob"] });
-  expect(snapshot.expired).toEqual([]);
+  expect(snapshot.expired).toEqual({ externalIds: [], handles: [] });
   const input = { generation: 1, observedAt: "2030-01-01T00:00:00Z", final: true, ...snapshot };
   const { skipped: _skipped, held: _held, expired: _expired, ...contract } = input;
   expect(SourceSyncInputSchema.safeParse(contract).success).toBe(true);
@@ -101,7 +101,7 @@ test("an expired account is outside the scope and named for its rule; a locked o
   );
   expect(snapshot.accounts.map((a) => a.handle)).toEqual(["dan"]);
   expect(snapshot.memberships.every((m) => m.account === "u-dan")).toBe(true);
-  expect(snapshot.expired).toEqual(["u-ada", "u-bob", "u-cyd"]);
+  expect(snapshot.expired).toEqual({ externalIds: ["u-ada", "u-bob", "u-cyd"], handles: ["ada", "bob", "cyd"] });
   expect(snapshot.held).toEqual({ externalIds: ["u-bob"], handles: ["bob"] });
   expect(snapshot.knownNames).toEqual(expect.arrayContaining(["ada", "bob", "cyd", "dan"]));
 });
