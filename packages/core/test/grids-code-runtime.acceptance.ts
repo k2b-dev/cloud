@@ -857,6 +857,9 @@ suiteFor(
             const originalLoans = await template.loans();
             const otherLoan = await template.readLoan(template.otherLoan);
             expect(
+              await invoke("POST", "/returns/" + template.otherLoan, ["borrowers"], "returned=2026-12-15&revision=" + otherLoan.revision),
+            ).toMatchObject({ kind: "json", status: 403 });
+            expect(
               manifest.entrypoints.some((entry) => entry.route && matchCodeRoute(entry.route, "POST", "/%72eturns/" + template.otherLoan)),
             ).toBe(false);
             expect(await template.loans()).toEqual(originalLoans);
