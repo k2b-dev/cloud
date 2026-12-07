@@ -388,9 +388,9 @@ suiteFor("database", "valkey")("account source writes", () => {
     const rowHeld = latch();
     const adminsHeld = latch();
     const release = latch();
-    // one writer holds the source row for most of the budget, another Core's administrator lock throughout
+    // an operator's switch holds the source lock for most of the budget, another writer Core's administrator lock
     const source = sql.begin(async (tx) => {
-      await tx`SELECT 1 FROM auth.sources WHERE id = 'freeipa' FOR UPDATE`;
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.source:freeipa', 0))`;
       rowHeld.open();
       await Bun.sleep(SOURCE_CALL_BUDGET_MS * 0.6);
     });
@@ -413,6 +413,38 @@ suiteFor("database", "valkey")("account source writes", () => {
       release.open();
       await Promise.all([source, admins]);
     }
+  }, 30_000);
+
+  test("the budget covers every wait of one transaction, not each wait on its own", async () => {
+    const sourceHeld = latch();
+    const handlesHeld = latch();
+    const release = latch();
+    // the source lock for most of the budget, then the handle lock the same transaction needs next
+    const source = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.source:freeipa', 0))`;
+      sourceHeld.open();
+      await Bun.sleep(SOURCE_CALL_BUDGET_MS * 0.6);
+    });
+    const handles = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.handles', 0))`;
+      handlesHeld.open();
+      await release.done;
+    });
+    const watchdog = setTimeout(release.open, SOURCE_CALL_BUDGET_MS * 3);
+    await Promise.all([sourceHeld.done, handlesHeld.done]);
+    const started = performance.now();
+    try {
+      expect(await accountSource.reserveHandle({ kind: "account", handle: "ada" })).toEqual(busy);
+      const waited = performance.now() - started;
+      expect(waited).toBeGreaterThanOrEqual(SOURCE_CALL_BUDGET_MS - 50);
+      expect(waited).toBeLessThan(SOURCE_CALL_BUDGET_MS + 1_000);
+    } finally {
+      clearTimeout(watchdog);
+      release.open();
+      await Promise.all([source, handles]);
+    }
+    // the cancelled transaction left nothing behind
+    expect(await sql`SELECT 1 FROM auth.handle_reservations WHERE handle = 'ada'`).toHaveLength(0);
   }, 30_000);
 
   test("reads end within the budget too", async () => {

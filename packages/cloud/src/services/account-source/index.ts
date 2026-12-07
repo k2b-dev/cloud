@@ -103,17 +103,55 @@ const callDeadline = new AsyncLocalStorage<number | null>();
 
 class CallBudgetEnded extends Error {}
 
-/** Every transaction of a call: each statement, and so each lock wait, ends when the call's budget does. */
+/** How often Core cancels again a transaction that outlived its call's budget between two statements. */
+const CANCEL_AGAIN_MS = 100;
+
+/**
+ * Cancels the running statement of one transaction once its call's budget ends, and again until the transaction stops
+ * working. The backend and its transaction's start name exactly this transaction, so a later one on the same
+ * connection is never hit.
+ */
+const cancelAt = (deadline: number, pid: number, started: string) => {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    if (stopped) return;
+    sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE pid = ${pid} AND xact_start = ${started}::timestamptz`
+      .catch((error: unknown) => log.warn("Could not end an account source call", { error: String(error) }))
+      .finally(() => {
+        // runtime-timer: lives only while one transaction of a call runs; its end clears it
+        if (!stopped) timer = setTimeout(cancel, CANCEL_AGAIN_MS);
+      });
+  };
+  timer = setTimeout(cancel, Math.max(0, deadline - performance.now()));
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+};
+
+/**
+ * Every transaction of a call ends when the call's budget does: Core cancels whatever statement then runs, and each
+ * statement is also limited to the budget left when the transaction began, in case the cancel cannot get through.
+ */
 const begin = <T>(work: (tx: TransactionSQL) => Promise<T>): Promise<T> =>
   sql.begin(async (tx) => {
     const deadline = callDeadline.getStore() ?? null;
-    if (deadline === null) await tx`SELECT set_config('lock_timeout', ${`${SOURCE_CALL_BUDGET_MS}ms`}, true)`;
-    else {
-      const remaining = Math.floor(deadline - performance.now());
-      if (remaining < 1) throw new CallBudgetEnded();
-      await tx`SELECT set_config('statement_timeout', ${`${remaining}ms`}, true)`;
+    if (deadline === null) {
+      await tx`SELECT set_config('lock_timeout', ${`${SOURCE_CALL_BUDGET_MS}ms`}, true)`;
+      return work(tx);
     }
-    return work(tx);
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining < 1) throw new CallBudgetEnded();
+    const [self] = await tx<{ pid: number; started: string }[]>`
+      SELECT set_config('statement_timeout', ${`${remaining}ms`}, true), pg_backend_pid() AS pid, now()::text AS started`;
+    if (!self) throw new Error("Core could not name its own transaction");
+    const stop = cancelAt(deadline, self.pid, self.started);
+    try {
+      return await work(tx);
+    } finally {
+      stop();
+    }
   });
 
 /** A lock wait or statement that the budget ended, or a call whose budget was used up before a transaction. */
