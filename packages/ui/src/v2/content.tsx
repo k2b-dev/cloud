@@ -2761,10 +2761,35 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     );
   });
 
+  // A table that scrolls itself (windowed, or a large table) as a pane's column under a record's head: the head gives
+  // way to its rows as they scroll, on a wide screen (pane-head-shrink.ts), loaded only for such a table. It follows the
+  // table's scroller as it stands: an empty state takes its place and gives the head back whole.
+  const [scroller, setScroller] = createSignal<HTMLDivElement>();
+  createEffect(() => {
+    const rows = scroller();
+    if (!rows || empty() || !(virtualized() || grid())) return;
+    const column = rows.parentElement;
+    const pane = column?.parentElement;
+    if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
+    if (!pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    void import("./pane-head-shrink").then(({ watchHeadShrink }) => {
+      if (!gone) stop = watchHeadShrink(pane, rows);
+    });
+    onCleanup(() => {
+      gone = true;
+      stop?.();
+    });
+  });
+
   const table = () => (
     <>
       <div
-        ref={frame}
+        ref={(element) => {
+          frame = element;
+          setScroller(element);
+        }}
         class="k2-table-scroll"
         data-k2-part="Table"
         data-k2-owner={props.color ? "" : undefined}
