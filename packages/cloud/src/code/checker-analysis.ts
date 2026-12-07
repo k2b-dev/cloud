@@ -542,8 +542,7 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
   const handlers: { handler: ts.Expression; name: string }[] = [];
   const middleware: { path: string; handler: ts.Expression; node: ts.Node }[] = [];
   /** Routes that are not public, with the middleware registered before them that matches their path. */
-  const privateRoutes: { node: ts.Node; name: string; path: string; handler: ts.Expression | undefined; middleware: ts.Expression[] }[] =
-    [];
+  const privateRoutes: { node: ts.Node; path: string; handler: ts.Expression | undefined; middleware: ts.Expression[] }[] = [];
   const validMiddlewarePath = (path: string) => path.length <= 200 && /^\/(?:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\/?)?$/.test(path);
   const sdkFile = root + "sdk.d.ts";
   const pageEvidence = new Map<ts.Node, boolean | undefined>();
@@ -913,7 +912,6 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
               if (!route.data.public)
                 privateRoutes.push({
                   node,
-                  name,
                   path: route.data.path,
                   handler: routeHandler,
                   // Only middleware that surely runs counts as a check: its prefix covers every path of the route, and
@@ -1139,20 +1137,7 @@ export function analyzeCode(request: CodeCheckRequest, stdlib?: CodeStdlib): Cod
   };
   for (const route of privateRoutes) {
     const chain = [route.handler, ...route.middleware].map((handler) => (handler ? handlerFunction(checker, handler) : undefined));
-    const identity = chain.some((fn) => fn && readsUser(fn));
-    if (!identity) report(route.node, "code_route_unchecked", t.route_unchecked, result.warnings);
-    const entry = result.entrypoints.find((entry) => entry.entrypoint === route.name);
-    if (!entry?.route) continue;
-    // Unplaced helper calls may serve any route; never promise a broader audience for them.
-    const reads =
-      entry.route.audience !== "owner-data" &&
-      result.permissions.some(
-        (permission) =>
-          permission.target !== null &&
-          (!permission.entrypoints || permission.entrypoints.includes(entry.entrypoint)) &&
-          request.sdk.manifest.operations.some((operation) => operation.capability === permission.operation && operation.kind === "query"),
-      );
-    if (identity || reads) entry.route.accessHint = identity ? (reads ? "code-readers" : "code") : "readers";
+    if (!chain.some((fn) => fn && readsUser(fn))) report(route.node, "code_route_unchecked", t.route_unchecked, result.warnings);
   }
   if (!allowedOrigins.size && request.sdk.manifest.mode !== "code_run")
     for (const node of dynamicHttp) report(node, "code_http_origin_dynamic", t.http_origin_dynamic);

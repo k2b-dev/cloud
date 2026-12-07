@@ -50,26 +50,19 @@ const groups = (markup: string) =>
 const lead = (markup: string) => words(markup.match(/<p class="cp-routes-lead"[^>]*>(.*?)<\/p>/)![1]!);
 
 describe("Routes tab", () => {
-  test("checked audiences name Code and reader conditions without promising admission to all members", () => {
+  test("member labels state platform conditions for GET and POST without inferring an audience", () => {
     for (const locale of ["de", "en"]) {
-      const state = routes({}, locale).state as CodePageReady;
-      for (const [accessHint, label] of [
-        ["code", locale === "de" ? "Zielgruppe im Code" : "audience defined in Code"],
-        ["readers", locale === "de" ? "angemeldet, mit Leserecht" : "signed in, with Read access"],
-        ["code-readers", locale === "de" ? "Code-Zielgruppe mit Leserecht" : "Code audience with Read access"],
-      ] as const) {
-        const automations = state.automations!.map((item) =>
-          item.route && !item.route.public ? { ...item, route: { ...item.route, accessHint } } : item,
-        );
-        const markup = html(routes({ automations }, locale), locale);
-        const memberRows = groups(markup)
-          .flatMap((group) => group.rows)
-          .filter((row) => row.entrypoint !== "route:POST:/zahlung");
-        expect(memberRows.every((row) => row.cells[2] === label)).toBe(true);
-        const overview = html({ ...routes({ automations }, locale), tab: "overview" }, locale);
-        expect(words(overview)).toContain(label);
-        expect(words(overview)).not.toContain(locale === "de" ? "alle Angemeldeten" : "everyone signed in");
+      const member = locale === "de" ? "angemeldet; Code kann einschränken" : "signed in; Code may restrict";
+      const page = member + (locale === "de" ? " · Daten nur mit Leserecht" : " · data only with read access");
+      const publicLabel = locale === "de" ? "alle, ohne Anmeldung" : "everyone, without sign-in";
+      const rows = groups(html(routes({}, locale), locale)).flatMap((group) => group.rows);
+      for (const row of rows) {
+        const label = row.entrypoint === "route:POST:/zahlung" ? publicLabel : row.entrypoint!.startsWith("route:GET:") ? page : member;
+        expect(row.cells[2]).toBe(label);
       }
+      const overview = html({ ...routes({}, locale), tab: "overview" }, locale);
+      expect(words(overview)).toContain(page);
+      expect(words(overview)).not.toContain(locale === "de" ? "alle Angemeldeten" : "everyone signed in");
     }
   });
   test("groups the routes as v4: pages and downloads, forms and API, webhooks, each with its number and hint", () => {
@@ -87,19 +80,14 @@ describe("Routes tab", () => {
     // Columns: method and path, what, access, calls, failures, deed. The phone line under the path repeats the access.
     const [pages, input, hooks] = groups(markup);
     expect(pages!.rows[0]!.cells).toEqual([
-      "GET /rechnung Anmeldung erforderlich; Code kann einschränken",
+      "GET /rechnung angemeldet; Code kann einschränken · Daten nur mit Leserecht",
       "Rechnung ausstellen",
-      "Anmeldung erforderlich; Code kann einschränken",
+      "angemeldet; Code kann einschränken · Daten nur mit Leserecht",
       "38",
       "–",
       "Öffnen",
     ]);
-    expect(input!.rows[0]!.cells.slice(1, 5)).toEqual([
-      "„Ausstellen“ auf der Seite",
-      "Anmeldung erforderlich; Code kann einschränken",
-      "11",
-      "–",
-    ]);
+    expect(input!.rows[0]!.cells.slice(1, 5)).toEqual(["„Ausstellen“ auf der Seite", "angemeldet; Code kann einschränken", "11", "–"]);
     expect(hooks!.rows[0]!.cells.slice(1, 5)).toEqual(["Zahlungseingang von der Bank", "alle, ohne Anmeldung", "17", "2"]);
     expect(hooks!.rows[0]!.html).toMatch(/<td class="cp-routes-end cp-routes-hp cp-routes-num" data-bad[^>]*>2<\/td>/);
     expect(words(markup.match(/<thead>(.*?)<\/thead>/)![1]!)).toBe("Methode und Pfad Was Zugriff Aufrufe Fehler Weitere");

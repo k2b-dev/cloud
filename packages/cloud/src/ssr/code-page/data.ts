@@ -9,7 +9,7 @@ import { CodeInternetOriginsSchema } from "../../contracts/code-internet";
 import type { CodeOwnerAccount } from "../../contracts/code-owner-account";
 import type { CodeOwnerPages } from "../../contracts/code-owner-pages";
 import type { CodeActivityReadModel, CodeRunReadModel, CodeVersionReadModel } from "../../contracts/code-read-model";
-import { type CodePageLinks, CodePageLinksSchema, type CodeRoute, CodeRouteSchema } from "../../contracts/code-routes";
+import { type CodePageLinks, CodePageLinksSchema } from "../../contracts/code-routes";
 import type { SecretPerson } from "../../shared/code-people";
 import type { CodeSourceTabInitial } from "./source-tab-load";
 import type { CodeOperationLabels } from "./targets";
@@ -113,15 +113,7 @@ export const ManifestSchema = z.object({
   entrypoints: z.array(
     z.object({
       kind: z.enum(["schedule", "manual", "event", "route"]),
-      route: z
-        .object({
-          method: z.string(),
-          path: z.string(),
-          public: z.boolean(),
-          page: z.boolean().optional(),
-          accessHint: CodeRouteSchema.shape.accessHint,
-        })
-        .optional(),
+      route: z.object({ method: z.string(), path: z.string(), public: z.boolean(), page: z.boolean().optional() }).optional(),
       event: z.object({ type: z.string(), version: z.number(), place: z.object({ type: z.string(), id: z.string() }) }).optional(),
       entrypoint: z.string(),
       title: z.string().optional(),
@@ -372,7 +364,7 @@ export type CodePageAutomation = {
   title?: string;
   kind: "schedule" | "manual" | "event" | "route";
   pageLink?: CodePageLinks["pages"][number];
-  route?: { method: string; path: string; public: boolean; page?: boolean; accessHint?: CodeRoute["accessHint"] };
+  route?: { method: string; path: string; public: boolean; page?: boolean };
   event?: CodePageEvent;
   cron: string | null;
   at?: string;

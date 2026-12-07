@@ -10,7 +10,7 @@ import type { CodePageData, CodePageReady, CodePageTarget } from "../data";
 import { personal, withQuery } from "../page-kit";
 import type { CodeProjectText } from "./CodeProject";
 import { CodeProjectApproval } from "./CodeProjectApproval";
-import { codeRoutes, routeAccessText } from "./CodeProjectRoutes";
+import { codeRoutes } from "./CodeProjectRoutes";
 import { CodeSecretsList } from "./CodeProjectSecrets";
 import { copyText } from "./parts";
 import { type CodeRightsMessages, codeRightsMessages } from "./rights-messages";
@@ -251,9 +251,7 @@ export function CodeProjectRights(props: {
           </Show>
           <li class="cp-grant">
             <span class="cp-w">{r().whoPages}</span>
-            <span class="cp-o">
-              {pages().length ? [...new Set(pages().map((page) => routeAccessText(page, props.text)))].join(" · ") : r().whoPagesNone}
-            </span>
+            <span class="cp-o">{pages().length ? v().forMemberPages : r().whoPagesNone}</span>
           </li>
           <li class="cp-grant">
             <span class="cp-w">{r().whoPublic}</span>

@@ -12,28 +12,12 @@ export const codeRoutes = (state: CodePageReady): CodePageAutomation[] =>
     .filter((automation) => automation.kind === "route" && automation.route && !automation.isNew)
     .sort((a, b) => Number(b.pageLink?.isRoot ?? false) - Number(a.pageLink?.isRoot ?? false));
 
-/** Checked hints describe conditions, not current group membership or a grant. Older versions stay cautious. */
+/** State the platform's conditions; handler behavior is never inferred from its source. */
 export const routeAccessText = (automation: CodePageAutomation, text: CodeProjectText) => {
   const v = text.v();
   const route = automation.route!;
   if (route.public) return v.forPublic;
-  return route.accessHint === "code-readers"
-    ? v.forCodeReaders
-    : route.accessHint === "code"
-      ? v.forCode
-      : route.accessHint === "readers"
-        ? v.forReaders
-        : v.forMembers;
-};
-
-/** Who a page or route is for, in the words of the v1 page. */
-const forWho = (automation: CodePageAutomation, text: CodeProjectText) => {
-  const v = text.v();
-  const route = automation.route!;
-  if (route.public || route.accessHint) return routeAccessText(automation, text);
-  if (!["GET", "ALL"].includes(route.method)) return v.forInput;
-  if (route.page === false) return v.forData;
-  return v.forMembers;
+  return route.method === "GET" ? v.forMemberPages : v.forMembers;
 };
 
 /** The routes as a table: title and path, who may call it, open and copy its URL. */
@@ -62,7 +46,7 @@ export function CodeRouteTable(props: { state: CodePageReady; text: CodeProjectT
                 <div class="cp-ttl">{routeTitle(automation, props.text)}</div>
                 <div class="cp-mono cp-muted">{automation.route!.path}</div>
               </td>
-              <td>{forWho(automation, props.text)}</td>
+              <td>{routeAccessText(automation, props.text)}</td>
               <td class="cp-end">
                 <span class="cp-tacts">
                   <Show when={opensPage(automation) && pagesReachable(props.state)}>

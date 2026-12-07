@@ -19,7 +19,6 @@ export const CodeRouteSchema = z
       })
       .describe("Code-relative path with optional named segments."),
     public: z.boolean().describe("Whether the route accepts anonymous visitors without a user."),
-    accessHint: z.enum(["code", "readers", "code-readers"]).optional().describe("Checked audience hint, never a grant."),
     page: z
       .boolean()
       .optional()

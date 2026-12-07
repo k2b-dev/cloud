@@ -1361,11 +1361,10 @@ Public routes never see who is signed in. To recognise visitors, leave out
 its audience, and the visitor still needs Read access to the named resources
 queried by the page unless it declares `owner-data`.
 
-The Code overview and Routes tab describe these conditions from checker hints:
-an audience defined in Code, Read access, or both. An empty configured audience
-admits nobody. These labels do not enumerate current group membership or grant
-access. For older versions without hints, the label says sign-in is required
-and that Code may restrict access.
+The Code overview, Routes and Rights tabs state that member routes require
+sign-in and Code may restrict access; GET routes also note that data requires
+Read access, subject to the `owner-data` exception above. Non-GET labels do not
+claim this data condition: withholding a response does not prevent an effect.
 
 Public routes also require the `public_routes` policy classification and version-bound
 administrator approval by default. Existing policy tables initially forbid this new

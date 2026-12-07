@@ -110,6 +110,19 @@ const group = (markup: string, title: string) => {
 const rightsTab = (markup: string) => /<a href="[^"]*\?tab=rights"[^>]*>(.*?)<\/a>/.exec(markup)?.[1] ?? "";
 
 describe("CodeProject rights tab", () => {
+  test("page access states the platform condition once regardless of the number of routes", () => {
+    for (const locale of ["de", "en"]) {
+      const data = rights("routes");
+      const markup = words(html({ data }, locale));
+      const label =
+        locale === "de"
+          ? "angemeldet; Code kann einschränken · Daten nur mit Leserecht"
+          : "signed in; Code may restrict · data only with read access";
+      expect(markup.split(label)).toHaveLength(2);
+      expect(markup).not.toContain(locale === "de" ? "Zielgruppe" : "audience");
+      expect(markup).not.toContain(locale === "de" ? "alle Angemeldeten" : "everyone signed in");
+    }
+  });
   test("a pending first version never supplies the active rights; a missing active snapshot stays unavailable", () => {
     const data = rights("approval");
     if (data.state.kind !== "ready") throw new Error("Expected a ready fixture");

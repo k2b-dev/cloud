@@ -31,11 +31,6 @@ navigation. The checker stores its trimmed, bounded plain text in the checked
 entrypoint, and the runner verifies the same title when registering the route.
 Deploy Core and the checker from the same platform build when adopting it.
 
-Member routes may carry a checked audience hint when the handler or matching
-middleware reads visitor identity, when resource Queries require the visitor's
-Read access, or both. This metadata describes conditions, never grants or
-current membership. Older versions without it keep a cautious sign-in label.
-
 The checker also accepts a root `README.md` as non-executable project text.
 It shares the existing file and source-byte budgets; operators need no new
 setting. Event registrations may carry a checked literal display title. Ship
