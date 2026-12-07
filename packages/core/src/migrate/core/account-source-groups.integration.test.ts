@@ -12,26 +12,40 @@ databaseSuite()("account source group storage", () => {
     const open = await pool.reserve();
     let migration: Promise<void> | undefined;
     try {
-      await open`DROP TABLE auth.source_group_tombstones; DROP INDEX auth.groups_source_external_id`.simple();
+      await open`DROP TABLE auth.source_group_tombstones`.simple();
       await open`BEGIN`.simple();
       await open`LOCK TABLE auth.sources IN ROW EXCLUSIVE MODE`.simple();
       migration = migrateAccountSourceGroups(pool);
-      for (let attempt = 0; attempt < 100; attempt += 1) {
-        const [waiting] = await writer`SELECT 1 FROM pg_locks WHERE relation = 'auth.sources'::regclass AND NOT granted`;
-        if (waiting) break;
-        await Bun.sleep(50);
+      let waiting = false;
+      for (let attempt = 0; attempt < 100 && !waiting; attempt += 1) {
+        waiting = (await writer`SELECT 1 FROM pg_locks WHERE relation = 'auth.sources'::regclass AND NOT granted`).length > 0;
+        if (!waiting) await Bun.sleep(50);
       }
+      expect(waiting).toBe(true);
       await writer`UPDATE auth.sources SET id = id WHERE false`;
       await open`COMMIT`.simple();
       await migration;
-      const [installed] = await writer`SELECT to_regclass('auth.source_group_tombstones') IS NOT NULL AS tombstones,
-        (SELECT indisunique FROM pg_index WHERE indexrelid = to_regclass('auth.groups_source_external_id')) AS unique_external_id`;
-      expect(installed).toEqual({ tombstones: true, unique_external_id: true });
+      const [installed] = await writer`SELECT to_regclass('auth.source_group_tombstones') IS NOT NULL AS tombstones`;
+      expect(installed).toEqual({ tombstones: true });
     } finally {
       await open`ROLLBACK`.simple();
       open.release();
       await Promise.allSettled([migration]);
       await Promise.all([pool.close(), writer.close()]);
+      await database.drop();
+    }
+  });
+
+  test("concurrent first starts create the table once, and all of them succeed", async () => {
+    const database = await createMigratedDatabase("account_source_groups_concurrent");
+    const clients = Array.from({ length: 4 }, () => new SQL({ url: database.url, max: 1 }));
+    try {
+      await clients[0]!`DROP TABLE auth.source_group_tombstones`.simple();
+      await Promise.all(clients.map((client) => migrateAccountSourceGroups(client)));
+      const [installed] = await clients[0]!`SELECT to_regclass('auth.source_group_tombstones') IS NOT NULL AS tombstones`;
+      expect(installed).toEqual({ tombstones: true });
+    } finally {
+      await Promise.all(clients.map((client) => client.close()));
       await database.drop();
     }
   });

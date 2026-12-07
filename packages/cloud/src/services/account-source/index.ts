@@ -819,19 +819,25 @@ export const accountSource = {
         await ownSource(tx, source);
         // A snapshot that would create the group either commits first, so the row is found, or reads the tombstone.
         await lockSourceGroups(tx, source);
-        const [row] = await tx<{ id: string; name: string; newer: boolean }[]>`SELECT id, name,
+        // Older writers may hold a second row of the external ID for a moment, for example during a rename.
+        const rows = await tx<{ id: string; name: string; newer: boolean }[]>`SELECT id, name,
             source_observed_at > ${observedAt}::timestamptz AS newer
-          FROM auth.groups WHERE source = ${source} AND external_id = ${externalId} FOR UPDATE`;
-        if (row?.newer) return { removed: false };
+          FROM auth.groups WHERE source = ${source} AND external_id = ${externalId} ORDER BY id FOR UPDATE`;
+        if (rows.some((row) => row.newer)) return { removed: false };
         await tx`INSERT INTO auth.source_group_tombstones (source, external_id, observed_at)
           VALUES (${source}, ${externalId}, ${observedAt}::timestamptz)
           ON CONFLICT (source, external_id) DO UPDATE SET observed_at = GREATEST(auth.source_group_tombstones.observed_at, EXCLUDED.observed_at)`;
-        if (!row) return { removed: false };
+        if (!rows.length) return { removed: false };
         if (source === "freeipa")
           // Older readers resolve FreeIPA groups by name.
-          await tx`DELETE FROM auth.ipa_user_effective_groups WHERE group_name = ${row.name}
-            AND user_id IN (SELECT id FROM auth.users WHERE source = ${source})`;
-        await tx`DELETE FROM auth.groups WHERE id = ${row.id}::uuid`;
+          await tx`DELETE FROM auth.ipa_user_effective_groups WHERE group_name = ANY(${tx.array(
+            rows.map((row) => row.name),
+            "text",
+          )}) AND user_id IN (SELECT id FROM auth.users WHERE source = ${source})`;
+        await tx`DELETE FROM auth.groups WHERE id = ANY(${tx.array(
+          rows.map((row) => row.id),
+          "uuid",
+        )})`;
         return { removed: true };
       });
     }),
