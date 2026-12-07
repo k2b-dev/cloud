@@ -51,6 +51,16 @@ limit 50
 
 A left join preserves unmatched readable source records. A relation with many targets can multiply result rows; account for that before aggregation. Diagnostics, permission errors and truncation are part of the result, not an invitation to invent missing data.
 
+## Export receipts to DATEV
+
+The v2 receipt template includes an inactive DATEV export Code page. The manager
+chooses its audience, grants the Code account Read access to the base, approves
+and activates it explicitly. A person checks and finalizes each receipt in Grids;
+the page exports at most 50 VAT lines to DATEV 700/13 EUR without modifying the
+receipt. Each file contains one receipt. Obtain account mappings and tax keys from the person's accounting setup,
+never infer them from VAT rates. Receipt files, camera/AI capture and duplicate
+import tracking are not included. A download is not proof of an accounting import.
+
 ## Read stored document files
 
 For download links, use the downloadUrl returned by document.list/read/create verbatim; each artifacts[] entry carries its own downloadUrl. Every format (PDF, CSV, JSON, XML, renderer artifacts) uses the same links. They require the user's current Cloud session and are not a public share. Studio/code tools needing file bytes use document.content.read plus cloud.capabilities.streams.read; do not fetch invented paths.

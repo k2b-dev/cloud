@@ -49,8 +49,10 @@ import { activateCodeVersion, processCodeActivation, readCodeActivation } from "
 import { codeAuthoringServices } from "../src/code/authoring";
 import { CODE_RSQL_BUDGETS, type CodeDatabaseClient, createCodeDatabaseClient } from "../src/code/database-client";
 import { startCodeEventConsumer } from "../src/code/events";
+import { awaitCodeFileSettlement, codeFileBody } from "../src/code/file-channel";
 import { installCodeOwnerProject } from "../src/code/owner-project";
-import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
+import { checkCodeRouteReads } from "../src/code/page-reads";
+import { codeRequestVersion, finishCodeRequest, readCodeRequestReads, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
 import { CODE_SETTINGS } from "../src/code/settings";
@@ -126,11 +128,13 @@ const GridsFixtureSchema = z.object({
     ),
   }),
   createTemplateScenario: z.function({
-    input: [z.uuid(), z.boolean()],
+    input: [z.uuid(), z.boolean(), z.enum(["rechnungen", "belege"]).optional()],
     output: z.promise(
       z.object({
         baseId: z.uuid(),
         name: z.string(),
+        recordId: z.string(),
+        finalize: z.function({ input: [], output: z.promise(z.void()) }),
         source: CodeProjectSourceSchema,
         install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
         deliver: z.function({ input: [], output: z.promise(z.number()) }),
@@ -168,9 +172,9 @@ suiteFor(
   "rsql",
   "gotenberg",
 )("Grids Code in the production sandbox", () => {
-  test.each(["invoice", "inventory"] as const)("runs %s Code", runTemplate, 240_000);
+  test.each(["invoice", "inventory", "receipts"] as const)("runs %s Code", runTemplate, 240_000);
 
-  async function runTemplate(templateKind: "invoice" | "inventory") {
+  async function runTemplate(templateKind: "invoice" | "inventory" | "receipts") {
     let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
     let connection: Awaited<ReturnType<typeof connectTestNats>> | undefined;
     let sync: ReturnType<typeof createSync> | undefined;
@@ -944,6 +948,266 @@ suiteFor(
             console.info(
               `Inventory template examples=${examples}: real install, separate audiences, own loans, lend/replay/conflict, return/revision, revoked grants, archive owner rebinding`,
             );
+          } finally {
+            await template.cleanup();
+          }
+        }
+      }
+      if (templateKind === "receipts") {
+        for (const examples of [false, true]) {
+          phase = `receipt template examples=${examples}`;
+          const template = await grids.createTemplateScenario(user.id, examples, "belege");
+          try {
+            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const signed = await signSessionToken({
+              userId: user.id,
+              sid: sessionId,
+              authEpoch: 0,
+              issuedAt: new Date(),
+              expiresAt: sessionExpiry,
+              signer: sessionSigner,
+            });
+            await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
+            await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
+            expect(await template.install("session_token=" + signed.token)).toBe(true);
+            const installed = await installCodeOwnerProject(input, context);
+            expect(await installCodeOwnerProject(input, context)).toEqual(installed);
+            const code = await findCode(installed.codeId);
+            expect(code).toMatchObject({ state: "draft", activeVersionId: null });
+            if (!code?.serviceAccountId) throw new Error("Missing receipt Code account");
+            expect(template.source.files["code.ts"]).toContain("const allowedGroupIds: string[] = [];");
+            const imported = await template.roundTrip();
+            expect(imported.source).toEqual(template.source);
+            const rebound = await installCodeOwnerProject({ ...input, owner: { ...input.owner, id: imported.baseId } }, context);
+            expect(rebound.codeId).not.toBe(installed.codeId);
+            expect(await findCode(rebound.codeId)).toMatchObject({
+              owner: { kind: "resource", ref: { id: imported.baseId } },
+              activeVersionId: null,
+            });
+            const files = {
+              ...template.source.files,
+              "code.ts": template.source.files["code.ts"]!.replace(
+                "const allowedGroupIds: string[] = [];",
+                'const allowedGroupIds: string[] = ["bookkeepers"];',
+              ),
+            };
+            const saved = await codeAuthoringServices.submit(
+              { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
+              context,
+            );
+            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            const switched = await activateCodeVersion(
+              { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+              context,
+            );
+            await processCodeActivation(switched.id);
+            expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
+              state: "active",
+            });
+            const { manifest } = await codeRequestVersion(installed.codeId);
+            const invoke = async (method: "GET" | "POST", path: string, groupIds = ["bookkeepers"], body = "", query = "") => {
+              phase = `receipt examples=${examples}: ${method} ${path}`;
+              await until(
+                "receipt request settled",
+                async () =>
+                  (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
+              );
+              const entry = manifest.entrypoints.find(
+                (entry) => entry.kind === "route" && entry.route && matchCodeRoute(entry.route, method, path),
+              );
+              if (!entry?.route) throw new Error("Missing receipt route");
+              return requestCodeRoute({
+                codeId: installed.codeId,
+                versionId: saved.submission.version.id,
+                entrypoint: entry.entrypoint,
+                signal: AbortSignal.timeout(30_000),
+                request: {
+                  codeId: installed.codeId,
+                  method,
+                  path,
+                  query,
+                  params: matchCodeRoute(entry.route, method, path)!,
+                  contentType: "application/x-www-form-urlencoded",
+                  body,
+                  user: { id: user.id, username: user.uid, kind: "user", name: "Example accountant", groupNames: [], groupIds },
+                },
+              });
+            };
+            expect(await invoke("GET", "/", [])).toMatchObject({ kind: "json", status: 403 });
+            expect(await invoke("GET", "/")).toMatchObject({ kind: "json", status: 404 });
+            const grant = await template.grant(code.serviceAccountId);
+            expect(await invoke("GET", "/receipts/999")).toMatchObject({
+              kind: "json",
+              status: 404,
+              body: JSON.stringify({
+                error: examples
+                  ? "Dieser Beleg ist nicht mehr vorhanden. Kehre zur Belegliste zurück."
+                  : "This receipt no longer exists. Return to the receipt list.",
+              }),
+            });
+            const detail = "/receipts/" + template.recordId;
+            await until(
+              "receipt not-found run settled",
+              async () =>
+                (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
+            );
+            expect(await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state='failed'`).toHaveLength(0);
+            const csvPath = detail + "/export.csv";
+            const draft = await template.read();
+            const draftPage = await invoke("GET", detail);
+            expect(draftPage).toMatchObject({ kind: "html" });
+            if (draftPage.kind === "html")
+              expect(draftPage.body).toContain(examples ? "Finalisiere diesen Beleg" : "Finalize this receipt");
+            expect(await invoke("POST", csvPath)).toMatchObject({ kind: "html" });
+            expect(await template.read()).toEqual(draft);
+            await template.finalize();
+            const finalized = await template.read();
+            expect(finalized.state).toBe("final");
+            const list = await invoke("GET", "/");
+            const ready = await invoke("GET", detail);
+            expect(list).toMatchObject({ kind: "html" });
+            expect(ready).toMatchObject({ kind: "html" });
+            if (ready.kind === "html") {
+              expect(ready.body).toContain(examples ? "Buchung vorbereiten" : "Prepare posting");
+              expect(ready.body).toContain(examples ? "70,20" : "119.00");
+              expect(ready.body).toContain('name="a0"');
+              expect(ready.body).not.toContain('name="a0" inputmode="numeric" pattern="[0-9]{1,9}" maxlength="9" required value="4400"');
+            }
+            const fields = {
+              revision: String(finalized.revision),
+              consultant: "1001",
+              client: "1",
+              fiscal: "2026-01-01",
+              length: "4",
+              document: examples ? "EXAMPLE-001" : "CREDIT-001",
+              text: examples ? "Beispielbeleg" : "Example credit",
+              a0: "4400",
+              c0: "70000",
+              k0: "0009",
+              ...(examples ? { a1: "4300", c1: "70000", k1: "0008" } : {}),
+            };
+            const submit = (change = {}) =>
+              invoke("POST", csvPath, ["bookkeepers"], new URLSearchParams({ ...fields, ...change }).toString());
+            const invalid = await submit({ a0: "0" });
+            expect(invalid).toMatchObject({ kind: "html" });
+            if (invalid.kind === "html") {
+              expect(invalid.body).toContain('role="alert"');
+              expect(invalid.body).toContain('value="1001"');
+              expect(invalid.body).toContain(examples ? "Prüfe die Kontierung" : "Check the accounting details");
+            }
+            for (const invalidFields of [
+              { fiscal: "2027-01-01" },
+              { document: "bad;number" },
+              { k0: "9" },
+              { a0: "123456" },
+              { consultant: "1000" },
+              { revision: "-1" },
+            ]) {
+              const invalidResult = await submit(invalidFields);
+              expect(invalidResult).toMatchObject({ kind: "html" });
+              if (invalidResult.kind !== "html") throw new Error("Missing validation page");
+              expect(invalidResult.body).toContain('role="alert"');
+              expect(invalidResult.body).toContain(
+                "revision" in invalidFields
+                  ? examples
+                    ? "Der Beleg wurde geändert"
+                    : "The receipt changed"
+                  : examples
+                    ? "Prüfe die Kontierung"
+                    : "Check the accounting details",
+              );
+            }
+            expect(await invoke("POST", csvPath, [], new URLSearchParams(fields).toString())).toMatchObject({ kind: "json", status: 403 });
+            const download = await submit();
+            expect(download).toMatchObject({
+              kind: "file",
+              status: 200,
+              name: (examples ? "beleg-" : "receipt-") + template.recordId + ".csv",
+            });
+            if (download.kind !== "file") throw new Error("No receipt file");
+            const file = download.file;
+            const bytes = file
+              ? await new Response(
+                  codeFileBody({
+                    file,
+                    signal: AbortSignal.timeout(30_000),
+                    authorize: async () => {
+                      expect(
+                        await checkCodeRouteReads({
+                          reads: await readCodeRequestReads(file.runId),
+                          route: { public: false },
+                          visitor: context.authority,
+                          locale: context.locale ?? "en",
+                          signal: context.signal ?? AbortSignal.timeout(30_000),
+                        }),
+                      ).toBe("deliver");
+                    },
+                    settled: () => awaitCodeFileSettlement(file.runId, AbortSignal.timeout(30_000)),
+                    finish: (status, code) => finishCodeRequest(file.runId, status, code),
+                  }),
+                ).text()
+              : Buffer.from(download.body, "base64").toString("utf8");
+            expect(bytes).toContain('"EXTF";700;21;"Buchungsstapel";13;');
+            const csvLines = bytes.trimEnd().split("\r\n");
+            expect(csvLines).toHaveLength(examples ? 4 : 3);
+            const date = String(finalized.datum).replaceAll("-", "");
+            expect(csvLines[0]!.split(";").slice(10, 16)).toEqual(["1001", "1", "20260101", "4", date, date]);
+            for (const csvLine of csvLines.slice(2)) {
+              const columns = csvLine.split(";");
+              expect(columns[9]).toBe(date.slice(6, 8) + date.slice(4, 6));
+              expect(columns[10]).toBe('"' + fields.document + '"');
+              expect(columns[13]).toBe('"' + fields.text + '"');
+            }
+            expect(csvLines[2]!.split(";").slice(0, 9)).toEqual([
+              examples ? "59,50" : "119,00",
+              examples ? '"S"' : '"H"',
+              '"EUR"',
+              "",
+              "",
+              "",
+              "4400",
+              "70000",
+              '"0009"',
+            ]);
+            if (examples) expect(csvLines[3]).toContain('10,70;"S";"EUR";;;;4300;70000;"0008"');
+            expect(await template.read()).toEqual(finalized);
+            expect(await invoke("GET", "/", ["bookkeepers"], "", "?offset=-1")).toMatchObject({ kind: "json", status: 400 });
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && examples) {
+              for (const [name, result] of [
+                ["receipts", list],
+                ["receipt", ready],
+                ["receipt-draft", draftPage],
+                ["receipt-invalid", invalid],
+              ] as const)
+                if (result.kind === "html") await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, name + ".html"), result.body);
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "receipt.csv"), bytes);
+              const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
+              pageApp.get("/page", async (c) => {
+                c.set("actor", { kind: "user", user });
+                c.set("user", user);
+                c.set("accessSubject", { type: "user", userId: user.id });
+                c.set("credentialKind", "session");
+                c.set("runtime", { apps: [] });
+                return c.json(
+                  await loadCodePage(c, {
+                    owner: { ref: input.owner, title: "Belege" },
+                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    canManageOwner: true,
+                    ui: "v2",
+                  }),
+                );
+              });
+              const model = await (
+                await pageApp.request("http://grids.test/page", {
+                  headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": "de" },
+                })
+              ).text();
+              expect(JSON.parse(model)).toMatchObject({ state: { kind: "ready", pages: { pages: [{ title: "Belege exportieren" }] } } });
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "receipts-code-page.json"), model);
+            }
+            await template.revoke(grant);
+            expect(await submit()).toMatchObject({ kind: "json", status: 404 });
+            expect(await template.read()).toEqual(finalized);
           } finally {
             await template.cleanup();
           }
