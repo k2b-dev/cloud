@@ -669,6 +669,7 @@ suiteFor(
                 state: {
                   kind: "ready",
                   code: { state: "active" },
+                  pages: { pages: [{ title: examples ? "Rechnungen vorbereiten" : "Prepare invoices" }] },
                   words: {
                     current: {
                       description: {

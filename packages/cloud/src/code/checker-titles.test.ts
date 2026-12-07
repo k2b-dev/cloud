@@ -75,7 +75,7 @@ test("runtime route descriptors retain trimmed titles and reject the same invali
     { kind: "route", entrypoint: "route:GET:/", route: { method: "GET", path: "/", public: false }, cron: null },
   ]);
   for (const title of ["", " ", "x".repeat(201), "<b>Returns</b>", "one\ntwo", "one\u202etwo", "one\u2028two", null, 42])
-    expect(() => runtime.app.get("/invalid", () => new Response(), { title })).toThrow("code_static_title");
+    expect(() => runtime.app.get("/invalid", () => new Response(), { title })).toThrow("code_sdk_invalid_route_title");
 });
 
 const analyze = (options: string, files: Record<string, string> = {}) =>
