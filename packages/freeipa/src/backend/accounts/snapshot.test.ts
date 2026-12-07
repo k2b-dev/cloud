@@ -109,6 +109,48 @@ test("an excluded group between two others bridges no membership, as in Core's o
   expect(snapshot.accounts.find((account) => account.externalId === "u-ada")).toMatchObject({ admin: true });
 });
 
+test("the application keeps every group with its direct members and managers, also excluded groups and people out of scope", () => {
+  const snapshot = buildSourceSnapshot(
+    lists({
+      groups: [
+        {
+          ...group("staff", { users: ["ada", "ada", "ghost"], groups: ["devs", "admins"] }),
+          gidnumber: ["2000"],
+          membermanager_user: ["eve", "ghost"],
+          membermanager_group: ["admins", "nameless"],
+        },
+        group("devs", { users: ["bob"] }),
+        group("admins", { users: ["ada"] }),
+        // without its unique ID an excluded group has no facts, and nothing relates to it
+        { cn: ["nameless"], member_user: ["eve"] },
+      ],
+    }),
+    { ...scope, excludedGroups: ["admins", "nameless"] },
+    now,
+  );
+  expect(snapshot.directory).toEqual({
+    groups: [
+      { externalId: "g-staff", handle: "staff", description: "staff group", gidNumber: 2000, excluded: false },
+      { externalId: "g-devs", handle: "devs", description: "devs group", gidNumber: null, excluded: false },
+      { externalId: "g-admins", handle: "admins", description: "admins group", gidNumber: null, excluded: true },
+    ],
+    // a name the directory does not list as a user (here: ghost) relates to nothing; a repeated one counts once
+    memberUsers: [
+      { group: "g-staff", member: "u-ada" },
+      { group: "g-devs", member: "u-bob" },
+      { group: "g-admins", member: "u-ada" },
+    ],
+    memberGroups: [
+      { group: "g-staff", member: "g-devs" },
+      { group: "g-staff", member: "g-admins" },
+    ],
+    managerUsers: [{ group: "g-staff", member: "u-eve" }],
+    managerGroups: [{ group: "g-staff", member: "g-admins" }],
+  });
+  // Core receives none of it: the excluded group stays out of its groups
+  expect(snapshot.groups.map((g) => g.handle)).toEqual(["staff", "devs"]);
+});
+
 test("a snapshot carries in-scope accounts with effective flat memberships, and every name the directory knows", () => {
   const snapshot = buildSourceSnapshot(lists(), { ...scope, baseGroups: ["staff", "everyone"] }, now);
   expect(snapshot.accounts).toEqual([
@@ -148,7 +190,15 @@ test("a snapshot carries in-scope accounts with effective flat memberships, and 
   expect(snapshot.held).toEqual({ externalIds: ["u-bob"], handles: ["bob"] });
   expect(snapshot.expired).toEqual({ externalIds: [], handles: [] });
   const input = { generation: 1, observedAt: "2030-01-01T00:00:00Z", final: true, ...snapshot };
-  const { skipped: _skipped, held: _held, expired: _expired, linux: _linux, unixGroups: _unixGroups, ...contract } = input;
+  const {
+    skipped: _skipped,
+    held: _held,
+    expired: _expired,
+    linux: _linux,
+    unixGroups: _unixGroups,
+    directory: _directory,
+    ...contract
+  } = input;
   expect(SourceSyncInputSchema.safeParse(contract).success).toBe(true);
 });
 

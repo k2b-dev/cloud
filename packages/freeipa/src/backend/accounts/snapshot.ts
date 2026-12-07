@@ -47,6 +47,31 @@ export type LinuxIdentity = {
 /** A FreeIPA group with its Linux group ID, by the group's external ID. */
 export type UnixGroup = { externalId: string; gidNumber: number };
 
+/** A FreeIPA group as the application keeps it: every group of the directory, also one Core never receives. */
+export type DirectoryGroup = {
+  externalId: string;
+  handle: string;
+  description: string | null;
+  gidNumber: number | null;
+  /** One of the operator's excluded groups: Core never receives it, and it bridges no membership or manager right. */
+  excluded: boolean;
+};
+
+/** One direct relation of the directory, by external IDs: `group` names `member` as a member or a manager. */
+export type DirectoryEdge = { group: string; member: string };
+
+/**
+ * The directory's groups and their direct relations, as FreeIPA stores them: no nesting resolved. Users are the
+ * active directory users; a relation to an entry without its unique ID is left out.
+ */
+export type GroupFacts = {
+  groups: DirectoryGroup[];
+  memberUsers: DirectoryEdge[];
+  memberGroups: DirectoryEdge[];
+  managerUsers: DirectoryEdge[];
+  managerGroups: DirectoryEdge[];
+};
+
 export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memberships"> & {
   knownNames: string[];
   idRanges: SourceIdRange[];
@@ -67,6 +92,8 @@ export type SourceSnapshot = Pick<SourceSyncInput, "accounts" | "groups" | "memb
    * group IDs on the network drives, as Core's FreeIPA groups give them today; excluded groups count for nobody.
    */
   unixGroups: UnixGroup[];
+  /** Every directory group with its direct members and managers; the application keeps them, Core never receives them. */
+  directory: GroupFacts;
 };
 
 /** Directory users by external ID, and by username for an account Core never bound to an entry. */
@@ -179,10 +206,14 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
   if (groups.length > ACCOUNT_SOURCE_LIMITS.groups) tooLarge("groups", groups.length);
   const groupIds = new Map(groups.map((group) => [group.handle, group.externalId]));
   // A group ID of 0 is root's: it never grants anything on a drive.
+  const gidOf = (raw: Raw): number | null => {
+    const gidNumber = freeipa.util.num(raw.gidnumber);
+    return gidNumber !== null && Number.isSafeInteger(gidNumber) && gidNumber > 0 ? gidNumber : null;
+  };
   const unixGroups = lists.groups.flatMap((raw) => {
     const externalId = groupIds.get(freeipa.util.str(raw.cn));
-    const gidNumber = freeipa.util.num(raw.gidnumber);
-    return externalId && gidNumber !== null && Number.isSafeInteger(gidNumber) && gidNumber > 0 ? [{ externalId, gidNumber }] : [];
+    const gidNumber = gidOf(raw);
+    return externalId && gidNumber !== null ? [{ externalId, gidNumber }] : [];
   });
 
   // Groups that contain each group, directly or through nesting; a cycle ends at the first repeat. Bounded by the
@@ -274,7 +305,41 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope,
     ...lists.users.map((raw) => linuxOf(raw, false)),
     ...lists.preservedUsers.filter((raw) => entryId(raw) && freeipa.util.str(raw.uid)).map((raw) => linuxOf(raw, true)),
   ];
-  return { accounts, groups, memberships, knownNames, idRanges, skipped, held, expired, linux, unixGroups };
+  // Every group and its direct relations, also of excluded groups and accounts out of scope: the application decides
+  // members and managers from them. Their number is bounded by the directory answers' size limit.
+  const userIds = new Map(lists.users.map((raw) => [freeipa.util.str(raw.uid), entryId(raw)]));
+  const directoryIds = new Map<string, string>();
+  for (const raw of lists.groups) {
+    // An excluded group without its unique ID cannot be told apart from another; it has no facts here.
+    const cn = freeipa.util.str(raw.cn);
+    if (entryId(raw) && !directoryIds.has(cn)) directoryIds.set(cn, entryId(raw));
+  }
+  const directory: GroupFacts = { groups: [], memberUsers: [], memberGroups: [], managerUsers: [], managerGroups: [] };
+  const seen = new Set<string>();
+  for (const raw of lists.groups) {
+    const handle = freeipa.util.str(raw.cn);
+    const group = directoryIds.get(handle);
+    if (!group || seen.has(group)) continue;
+    seen.add(group);
+    directory.groups.push({
+      externalId: group,
+      handle,
+      description: freeipa.util.str(raw.description).slice(0, 2000) || null,
+      gidNumber: gidOf(raw),
+      excluded: excluded.has(handle),
+    });
+    const relate = (names: unknown, ids: Map<string, string>, edges: DirectoryEdge[]) => {
+      for (const name of new Set(list(names))) {
+        const member = ids.get(name);
+        if (member) edges.push({ group, member });
+      }
+    };
+    relate(raw.member_user, userIds, directory.memberUsers);
+    relate(raw.member_group, directoryIds, directory.memberGroups);
+    relate(raw.membermanager_user, userIds, directory.managerUsers);
+    relate(raw.membermanager_group, directoryIds, directory.managerGroups);
+  }
+  return { accounts, groups, memberships, knownNames, idRanges, skipped, held, expired, linux, unixGroups, directory };
 };
 
 type Call = (method: string, options: Record<string, unknown>, maxResponseBytes: number) => ReturnType<typeof freeipa.client.call>;
