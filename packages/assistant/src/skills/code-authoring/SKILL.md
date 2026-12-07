@@ -60,7 +60,10 @@ in your reply.
    Import named types such as `Mail_Message_ReadData` from `@sdk` for helpers.
    Call routes as `app.get(path, options, handler)` with the handler last;
    `app.get(path, handler, options)` remains a compatibility overload.
-   Use `c.req.path` and `c.req.method` for routing. Name event callbacks `event`
+   `c.req.path` is Code-relative and decoded once per segment, as for middleware;
+   `c.req.raw` retains a URL-encoded pathname. Check access in each protected
+   handler before SDK calls; prefer this to path-prefix exceptions.
+   Name event callbacks `event`
    and read `event.data`, keeping the envelope and payload distinct.
    If the checker says an operation exists under another path, use that path;
    do not move operations or guess aliases.
@@ -152,7 +155,7 @@ and start with the [remembered-state template](references/template-database.md).
 | Rebuild an Assistant routine as Code | Personal Code: the routine's schedule and time zone, then `send` with fixed instructions and changing data in `context` | [Rebuild](references/rebuild.md), [Schedules](references/schedules.md), [AI](references/ai.md) |
 | Post into a team chat conversation | `_chat.message.post` | [Capabilities](references/capabilities.md), [event to chat](references/template-event-to-chat.md) |
 | Create or update a task in a Space | `spaces.space(id).task.create`, `spaces.space(id).task.update` | [Capabilities](references/capabilities.md), [form app](references/template-form-app.md) |
-| A page with key figures, charts and tables | `app.get` returning `` html`…` `` with the kit's `stats` and `table`, charts as inline SVG | [Pages](references/pages.md), [dashboard](references/template-dashboard-page.md) |
+| A page with key figures, charts and tables | `app.get(path, { title: "Page name" }, handler)` returning `` html`…` `` with the kit's `stats` and `table`, charts as inline SVG | [Pages](references/pages.md), [dashboard](references/template-dashboard-page.md) |
 | A form that changes something | A `<form method="post">` to an own route, handled by `app.post` | [Pages](references/pages.md), [form app](references/template-form-app.md) |
 | A table with a search or filters | A GET form whose values land in the address, a few lines of JavaScript with `{ scripts: true }` for a quick filter, a `c.file` export route | [table with filters](references/template-table-filters.md) |
 | A report with a chart | Inline SVG bars drawn on the server from the same rows as the table | [report with chart](references/template-chart-report.md) |
@@ -168,12 +171,12 @@ and start with the [remembered-state template](references/template-database.md).
 
 ## Check access
 
-Start with `app.use("/private", async (c, next) => { … })` before protected
-routes. Compare `c.user.id`, `username`, `groupIds` or `groupNames` explicitly;
-return a 403 Response to deny or `return next()` to continue. Add route-specific
-checks in handlers. Middleware covers every later matching HTTP route; a global
-access check must let intended public routes through, for example by using a
-private path prefix. Never compare an identifier against a mixed list. [Access checks](references/access.md#zugriff-pr%C3%BCfen)
+Check access in each protected handler. When several handlers share a rule,
+scope it with `app.use("/private", async (c, next) => { … })` before their
+registrations. Declared middleware prefixes share the routing contract; avoid
+hand-written `c.req.path` exceptions in global checks. Compare `c.user.id`,
+`username`, `groupIds` or `groupNames` explicitly; return a 403 Response to deny
+or `return next()` to continue. Never compare an identifier against a mixed list. [Access checks](references/access.md#zugriff-pr%C3%BCfen)
 shows fixed user IDs, handles, groups and a Grids allowlist; each denied
 request returns 403. Public routes have `c.user === null`.
 

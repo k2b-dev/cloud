@@ -14434,11 +14434,12 @@
 .k2-ui .k2-detail-hero + .k2-state > .k2-sign > .k2-icon {
   font-size: 16px;
 }
-/* Nothing selected, and nothing to do (`Done`): the sign, and the sentence of an empty detail under it, stand in the
-   middle of the whole free place, across and in the height (approved 06.12., one placeholder in every app); the place
-   grows with taller content, so nothing is cut away above. */
+/* Nothing selected, nothing to do (`Done`) and `Empty fill` (the state is all its place holds): the sign, the
+   sentence and the ways out stand in the middle of the whole free place, across and in the height (approved 06.12.,
+   one placeholder in every app); the place grows with taller content, so nothing is cut away above. */
 .k2-ui .k2-pane[data-detail-empty] > .k2-scroll > .k2-state:only-child,
-.k2-ui .k2-state[data-done] {
+.k2-ui .k2-state[data-done],
+.k2-ui .k2-state[data-fill] {
   flex: 1 0 auto;
   align-self: stretch;
   align-items: center;
@@ -14470,16 +14471,7 @@
   align-items: center;
   gap: 8px;
 }
-/* `Empty fill`: the state is all its place holds, so the sign, the sentence and the ways out stand in the middle of the
-   whole free place, across and in the height (approved 06.12.); the place grows with taller content */
-.k2-ui .k2-state[data-fill] {
-  flex: 1 0 auto;
-  align-self: stretch;
-  align-items: center;
-  justify-content: center;
-  max-width: none;
-  text-align: center;
-}
+/* `Empty fill` centres its ways out too (its centring is the rule of the placeholders above) */
 .k2-ui .k2-state[data-fill] > .k2-state-ways {
   justify-content: center;
 }

@@ -58,7 +58,7 @@ for (const width of [1024, 1440, 1920])
       const found = await reader(page);
       expect(found).not.toBeNull();
       expect(found!.line).toMatch(/^[\d.]+ Mails in den letzten 12 Monaten · Ø \d+ pro Tag$/);
-      expect(found!.sentence).toBe("Keine Nachricht ausgewählt");
+      expect(found!.sentence).toBe("Nichts ausgewählt");
       // 53 weeks from Monday: Saturday and Sunday stop at the week before this Friday
       expect(found!.days).toBe(369);
       expect(found!.inside).toBe(true);

@@ -85,15 +85,18 @@ export default app;
 
 ## Zugriff prüfen
 
-Every non-public route admits every signed-in person. Put shared access checks
-in `app.use()` before the routes they protect; add handler checks for rules
-specific to one route. SDK calls use the Code account's grants, including
+Every non-public route admits every signed-in person. Check access in each
+protected handler before SDK calls. Shared checks may use `app.use()` before
+the routes they protect; prefer handler checks to path-prefix exceptions.
+SDK calls use the Code account's grants, including
 shares given to resource Code's service account. The visitor's permissions
 do not limit those calls. Public routes have `c.user === null`.
 
-Start with middleware for a private path prefix. Returning a Response stops
-before the handler; `return next()` continues. This check also covers later
-POST, PUT, DELETE and ALL routes under the prefix:
+When several private handlers share a rule, scope it with `app.use("/private", …)`
+before their registrations. Declared middleware prefixes share the routing
+contract; avoid hand-written `c.req.path` checks that exempt public paths.
+Returning a Response stops before the handler; `return next()` continues.
+This check also covers later POST, PUT, DELETE and ALL routes under the prefix:
 
 <!-- check: personal -->
 ```ts
@@ -110,8 +113,8 @@ export default app;
 ```
 
 Without a prefix, middleware runs on **every** later HTTP route, including
-public routes. A global access check must explicitly let intended public
-routes through; a private prefix, as above, keeps the rule local. Public
+public routes. Scope access rules with a private prefix instead of exempting
+public paths. Public
 routes still run through matching middleware with `c.user === null`, even
 when the visitor is signed in. Registration order matters: earlier routes,
 schedules and event handlers are unaffected. Middleware changes neither the
@@ -352,8 +355,8 @@ belongs to the outgoing service request, never to the incoming webhook:
 ```
 
 Give the Code account access to the destination Space and obtain the public-route
-and internet approvals. Keep the `/hooks/` exception before the global
-access check, or scope access middleware to a private prefix.
+and internet approvals. Check access inside each private handler; the public
+webhook validates its input and the service's state below.
 
 <!-- check: personal -->
 ```ts
@@ -362,11 +365,6 @@ import { app, http, secrets, spaces } from "@sdk";
 http.allow(["https://events.example.com"]);
 const team = spaces.space("Spc001");
 
-app.use(async (c, next) => {
-  if (new URL(c.req.raw.url).pathname.startsWith("/hooks/")) return next();
-  if (!c.user) return c.json({ error: "forbidden" }, 403);
-  return next();
-});
 app.post("/hooks/events", async c => {
   // Only the ID comes from the untrusted notification.
   const notification: unknown = await c.req.json();

@@ -28,7 +28,7 @@ const messages = i18n.define({
       empty: "No invoices yet. Create a draft in Grids, then return here.",
       previous: "Previous",
       next: "Next",
-      detailTitle: "Prepare invoice",
+      prepareTitle: "Prepare invoice",
       draftInvoice: "Draft invoice",
       net: "Net",
       vat: "VAT",
@@ -62,7 +62,7 @@ const messages = i18n.define({
       empty: "Noch keine Rechnungen. Lege in Grids einen Entwurf an und kehre dann hierher zurück.",
       previous: "Zurück",
       next: "Weiter",
-      detailTitle: "Rechnung vorbereiten",
+      prepareTitle: "Rechnung vorbereiten",
       draftInvoice: "Rechnungsentwurf",
       net: "Netto",
       vat: "USt.",
@@ -134,7 +134,7 @@ app.on("grids.v2_record.saved", { title: ${JSON.stringify(resolved.t.automationT
 
 const euro = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" });
 const amount = (value: unknown) => typeof value === "number" ? euro.format(value / 100) : "—";
-app.get("/", async c => {
+app.get("/", { title: ${JSON.stringify(resolved.t.listTitle)} }, async c => {
   const raw = c.req.query("offset") ?? "0";
   const offset = Number(raw);
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return c.json({ error: t.invalidPage }, 400);
@@ -150,17 +150,17 @@ app.get("/", async c => {
     \${offset + data.rows.length < data.matching && offset + 50 <= 100000 ? html\`<a href="/?offset=\${offset + 50}">\${t.next}</a>\` : ""}
     </section></main>\`;
 });
-app.get("/invoices/:record", async c => {
+app.get("/invoices/:record", { title: ${JSON.stringify(resolved.t.invoice)} }, async c => {
   const { data: { record } } = await owner.v2.record.read({ table: "rechnungen", record: c.req.param("record") });
   const wanted = totals(record);
-  return html\`<title>\${t.detailTitle}</title><main class="page"><h1>\${String(record.nr ?? record.bestellnummer ?? t.draftInvoice)}</h1>
+  return html\`<title>\${t.invoice}</title><main class="page"><h1>\${String(record.nr ?? record.bestellnummer ?? t.draftInvoice)}</h1>
     <p>\${t.net}: \${amount(record.netto)} · \${t.vat}: \${amount(wanted?.ust)} · \${t.gross}: \${amount(wanted?.brutto)}</p>
     <p>\${wanted ? t.preparationHint : t.incomplete}</p>
     \${record.state === "final" ? html\`<p>\${t.issuedHint}</p>\` : html\`<form method="post" action="/invoices/\${String(record.id)}">
       <button class="btn primary" \${wanted ? "" : "disabled"}>\${t.prepare}</button></form>\`}
     <p><a class="btn" href="/">\${t.allInvoices}</a></p></main>\`;
 });
-app.post("/invoices/:record", async c => {
+app.post("/invoices/:record", { title: ${JSON.stringify(resolved.t.prepareTitle)} }, async c => {
   try {
     await prepare(c.req.param("record"));
     return c.redirect("/invoices/" + c.req.param("record"));

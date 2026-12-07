@@ -361,7 +361,6 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
       <Workspace
         sidebar={<NotebookSidebarBody sidebar={sidebar} />}
         detail={480}
-        detailEmpty={{ icon: "file-search", text: t().selectVersionDescription }}
         // The note's tinted object head as in notebooks-v2-mockup v1, screen 3 (versions.port.css `.nb-vhead`): its sign,
         // its name as the page's heading, one meta line, three facts and the note's views; the versions are a view of
         // the note. On the phone it heads the list and gives way to the open version's page.

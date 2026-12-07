@@ -486,6 +486,52 @@ for (const [width, height] of [
         await frame.locator(".cloud-panel-page .mail-inline-draft[data-suggestion]").waitFor();
         // The frame holds Mail's page alone, never a second shell.
         expect(await frame.locator("[data-cloud-app-area], #cloud-panel").count()).toBe(0);
+        // The pane's "…" sits at the end of the tab row: no head row of actions alone, so "Von" starts right under the tabs.
+        const strip = await tab
+          .locator(".k2b-panes__group")
+          .filter({ has: tab.locator(".assistant-resource-tab") })
+          .evaluate((group) => {
+            const head = group.querySelector(".k2b-panes__head")!.getBoundingClientRect();
+            const page = group.querySelector(".assistant-resource-tab iframe")!.getBoundingClientRect();
+            return {
+              menuInTabRow: group.querySelectorAll(".k2b-panes__head .artifact-pane__more").length,
+              paneHeads: group.querySelectorAll(".artifact-pane__head").length,
+              underTabs: Math.round(page.top - head.bottom),
+            };
+          });
+        expect(strip).toEqual({ menuInTabRow: 1, paneHeads: 0, underTabs: 0 });
+        expect(
+          await frame
+            .locator(".k2-composer-field")
+            .first()
+            .evaluate((row) => row.getBoundingClientRect().top),
+        ).toBe(0);
+        // A long recipient ("Carla Berger <c.berger@…>") ends in "…" inside its row of the frame and keeps its ×.
+        const chips = await frame.locator(".mail-compose-frame").evaluate((composer) =>
+          [...composer.querySelectorAll(".mail-recipient-pill-shell")].map((chip) => {
+            const remove = chip.querySelector(".mail-recipient-remove")!.getBoundingClientRect();
+            const row = chip.closest(".k2-composer-field")!.getBoundingClientRect();
+            const chain: string[] = [];
+            for (let at: Element | null = chip; at && at !== composer; at = at.parentElement)
+              chain.push(`${at.className.toString().slice(0, 40)}=${Math.round(at.getBoundingClientRect().right)}`);
+            return remove.width > 0 && remove.right <= row.right + 0.5 ? true : chain.join(" | ");
+          }),
+        );
+        expect(chips.length).toBeGreaterThan(0);
+        expect(chips.filter((inside) => inside !== true)).toEqual([]);
+        // every row label in one type step (size, line, weight, ink), one label per row
+        const labels = await frame.locator(".mail-compose-frame").evaluate((composer) =>
+          [...composer.querySelectorAll(".k2-composer-field")].map((row) => {
+            const label = row.querySelectorAll(".k2-composer-field-label");
+            const style = getComputedStyle(label[0]!);
+            return {
+              count: label.length,
+              type: `${style.fontSize} ${style.lineHeight} ${style.fontWeight} ${style.color}`,
+            };
+          }),
+        );
+        expect(labels.map((label) => label.count)).toEqual(labels.map(() => 1));
+        expect(new Set(labels.map((label) => label.type)).size).toBe(1);
         await shoot("entwurf");
         const saved = tab.waitForResponse((response) => response.url().endsWith("/drafts/Draft1") && response.request().method() === "PUT");
         await frame.getByRole("textbox", { name: "Betreff", exact: true }).fill(`${title}: Montage und Anfahrt`);

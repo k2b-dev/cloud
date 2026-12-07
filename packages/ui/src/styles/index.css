@@ -1439,6 +1439,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   margin-right: 0.5rem;
 }
 
+.k2b-ui .k2b-panes__item-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  margin-right: 0.5rem;
+}
+
 /* The Arrange menu lists every place a tab can go; it grows to the window's
    height before it scrolls, so "Reset arrangement" stays in view. */
 .k2b-ui .k2b-dropdown__menu.k2b-panes__menu {

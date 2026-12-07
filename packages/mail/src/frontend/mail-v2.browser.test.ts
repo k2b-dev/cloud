@@ -675,7 +675,12 @@ describe("Mail on the v2", () => {
             const nav = document.querySelector('[data-k2-workspace] [data-k2-part="Nav"]')?.getBoundingClientRect();
             return { rowLeft: Math.round(row.left), rowWidth: Math.round(row.width), sidebar: Boolean(nav && nav.width > 0) };
           });
-        await page.getByText("Keine Nachricht ausgewählt").waitFor();
+        if (process.env.MAIL_V2_SCREENSHOTS) {
+          await rowLink(page, "Holzwerk Brandt").waitFor();
+          await settled(page);
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/reader-empty-light-${width}.png` });
+        }
+        await page.getByText("Nichts ausgewählt").waitFor();
         const before = await place();
         // a column at 1440 px, a closed drawer at 1024 px: the comparison is of a sidebar that is there or not by design
         expect(before.sidebar).toBe(width === 1440);
@@ -683,7 +688,7 @@ describe("Mail on the v2", () => {
         await page.waitForURL(/conversation=Demo01/);
         await settled(page);
         expect(await place()).toEqual(before);
-        expect(await page.getByText("Keine Nachricht ausgewählt").count()).toBe(0);
+        expect(await page.getByText("Nichts ausgewählt").count()).toBe(0);
         expect(await layoutProblems(page)).toEqual([]);
         await page.locator("body").press("Escape");
         await page.waitForURL((url) => !url.searchParams.has("conversation"));
@@ -952,9 +957,24 @@ describe("Mail on the v2", () => {
           ),
           saveWhole: status.scrollWidth <= status.clientWidth + 0.5,
           footSend: [...foot.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Senden"),
+          // Send in the head is the frame's own v2 Send, as in the bar on a wide screen: one button, no v1 split
+          headSend: [...window.querySelectorAll<HTMLElement>("header .k2b-floating-window__actions button")]
+            .filter((button) => button.textContent?.trim() === "Senden")
+            .map((button) => ({
+              part: button.dataset.k2Part,
+              variant: button.dataset.variant,
+              background: getComputedStyle(button).backgroundColor,
+              inside: Math.round(button.getBoundingClientRect().right) <= right,
+            })),
+          headSplit: window.querySelectorAll("header .k2b-split-button").length,
           sideways: document.documentElement.scrollWidth - innerWidth,
         };
       });
+      expect(measured.headSend).toHaveLength(1);
+      expect(measured.headSend[0]).toMatchObject({ part: "Button", variant: "primary", inside: true });
+      // the v2 primary's ground, not a transparent or v1 one
+      expect(measured.headSend[0]!.background).not.toBe("rgba(0, 0, 0, 0)");
+      expect(measured.headSplit).toBe(0);
       expect(measured.from).toContain("Absender auswählen");
       expect(measured.placeholderInk).toBe("rgba(0, 0, 0, 0)");
       expect(measured.footInside).toBe(true);

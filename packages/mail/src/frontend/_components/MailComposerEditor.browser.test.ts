@@ -411,7 +411,7 @@ describe("Mail composer action bar", () => {
           expect(before.height).toBeLessThan(64);
           expect(before.scrollWidth).toBeLessThanOrEqual(before.width);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-          const ai = footer.getByRole("button", { name: locale === "de" ? "Mit KI schreiben" : "Write with AI", exact: true });
+          const ai = footer.getByRole("button", { name: locale === "de" ? "Formulieren mit KI" : "Write with AI", exact: true });
           const options = footer.getByRole("button", { name: locale === "de" ? "Nachrichtenoptionen" : "Message options", exact: true });
           const aiBox = await ai.boundingBox();
           const signatureBox = await box(page, "button.mail-composer-signature");

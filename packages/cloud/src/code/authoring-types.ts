@@ -38,6 +38,7 @@ export type CodeUser = {
 /** Request helpers for hosted routes. */
 export type CodeRequest = {
   raw: Request;
+  /** Code-relative path decoded once per segment, as used to select middleware. */
   readonly path: string;
   readonly method: string;
   param(name: string): string;
@@ -263,6 +264,7 @@ export type KnownCodeErrorCode =
   | "code_sdk_invalid_input"
   | "code_sdk_invalid_middleware"
   | "code_sdk_invalid_route"
+  | "code_sdk_invalid_route_title"
   | "code_sdk_invalid_schedule"
   | "code_sdk_invalid_schedule_name"
   | "code_sdk_invalid_schedule_title"

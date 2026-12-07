@@ -200,7 +200,10 @@ application supplies every part and puts its editor in `children`. It imports
   its column that grows with its text.
 - `variant="fill"` takes the whole box it stands in, such as a window. It has no
   frame of its own. The rows and the foot keep their place, and only the text
-  scrolls between them.
+  scrolls between them. Below 600 px of its own width, the foot's tools show
+  their symbol alone. If the tools and the send action still do not fit one
+  row, the send action and the status move to a second row at its end. The
+  send action is never cut.
 - `fields` are labelled rows between the head and the text, such as "Von", "An"
   and "Betreff". Each row has a `label`, a `value` and an optional `end`, such
   as Cc and Bcc. All labels stand in one column, and all values start on one

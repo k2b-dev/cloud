@@ -429,7 +429,6 @@ export default function PolicyScreen(props: PolicyScreenProps) {
     <AdminWorkspace
       nav={props.nav}
       detail={props.section === "groups" && props.query.id ? 520 : undefined}
-      detailEmpty={{ icon: "users-group", text: t().chooseGroup }}
       // head rule (mockup cloud-dev/code-admin v13): no section here has a head that would only name its place. The
       // policy's way to the history stands under its recent changes, a group is added from the list's own bar, and
       // effective rights offer another person at the end of their status row.

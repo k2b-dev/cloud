@@ -274,6 +274,9 @@ test("the provider draft frame authorizes its writer and renders only PanelLayou
   expect(html).not.toContain('id="cloud-panel"');
   expect(html).not.toContain('id="cloud-canvas"');
   expect(html).toContain("customer@example.test");
+  // The draft stands in the compose mockup's frame on the server already, as the panel's first render draws it.
+  expect(html).toMatch(/data-k2-part="Composer"[^>]*data-variant="fill"|data-variant="fill"[^>]*data-k2-part="Composer"/);
+  expect(html).not.toContain("mail-inline-draft-head");
   expect(required).toHaveBeenCalledWith(expect.objectContaining({ accessSubject: { type: "user", userId: user.id } }), mailboxId, "write");
   expect(pendingApprovals).toHaveBeenCalledWith(expect.anything(), { app: "mail", link: `/app/mail/${mailboxShortId}/compose/Drf001` });
 });

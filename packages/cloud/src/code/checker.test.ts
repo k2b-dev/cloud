@@ -19,6 +19,7 @@ import {
 import { generatedFileQueries } from "../../../core/src/code/files/capabilities";
 import { readCodeCheckLimits } from "../../../core/src/code/runner-jobs";
 import { CODE_SETTINGS, codeSettings } from "../../../core/src/code/settings";
+import { inventoryReadme, inventorySource } from "../../../grids/src/v2/templates/inventory-source";
 import { invoiceReadme, invoiceSource } from "../../../grids/src/v2/templates/invoice-source";
 import { mailCapabilities } from "../../../mail/src/capabilities";
 import { buildCodeStdlib, codeStdlibDeclarationNames } from "../../scripts/code-check-stdlib";
@@ -125,11 +126,47 @@ test.each([
   expect(result.manifest.entrypoints.find((entry) => entry.kind === "event")?.title).toBe(
     locale === "de" ? "USt berechnen" : "Calculate VAT",
   );
+  expect(
+    result.manifest.entrypoints.filter((entry) => entry.kind === "route").map(({ entrypoint, title }) => ({ entrypoint, title })),
+  ).toEqual([
+    { entrypoint: "route:GET:/", title: locale === "de" ? "Rechnungen vorbereiten" : "Prepare invoices" },
+    { entrypoint: "route:GET:/invoices/:record", title: locale === "de" ? "Rechnung" : "Invoice" },
+    { entrypoint: "route:POST:/invoices/:record", title: locale === "de" ? "Rechnung vorbereiten" : "Prepare invoice" },
+  ]);
   expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
   expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);
 });
 const schedule = (body: string) =>
   `import { app, owner, work_shop } from "@sdk";\napp.schedule({ cron: "0 8 * * 1", name: "weekly" }, async () => {\n${body}\n});\nexport default app;`;
+
+test.each(["en", "de"])("the shipped inventory template checks with separate page audiences (%s)", async (locale) => {
+  expect(inventoryReadme(locale)).not.toMatch(/borrowerGroupIds|deskGroupIds/);
+  const fixture: unknown = await import(new URL("../../../grids/src/code-acceptance.test-fixture.ts", import.meta.url).href);
+  const { provider } = z.object({ provider: z.object({ manifest: CapabilityManifestSchema }) }).parse(fixture);
+  const sdk = generateCodeSdk([compileCapabilityManifest("core", aiCapabilities), provider.manifest], {
+    mode: "resource",
+    owner: { kind: "resource", ref: { type: "grids.v2_base", id: "11111111-1111-4111-8111-111111111111" } },
+  });
+  const source = inventorySource(locale)
+    .replace("const borrowerGroupIds: string[] = [];", 'const borrowerGroupIds: string[] = ["borrowers"];')
+    .replace("const deskGroupIds: string[] = [];", 'const deskGroupIds: string[] = ["return-desk"];');
+  const result = await checkCode(
+    { ...base, entry: "code.ts", files: { "code.ts": source, "README.md": inventoryReadme(locale) }, sdk, locale },
+    { ...host, worker: join(directory, "image/check-worker.js") },
+  );
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(
+    result.manifest.entrypoints.filter((entry) => entry.kind === "route").map(({ entrypoint, title }) => ({ entrypoint, title })),
+  ).toEqual([
+    { entrypoint: "route:GET:/", title: locale === "de" ? "Meine Ausleihen" : "My loans" },
+    { entrypoint: "route:POST:/borrow", title: locale === "de" ? "Gegenstand ausleihen" : "Borrow an item" },
+    { entrypoint: "route:GET:/returns", title: locale === "de" ? "Rückgabe an der Theke" : "Return desk" },
+    { entrypoint: "route:POST:/returns/:record", title: locale === "de" ? "Rückgabe erfassen" : "Record return" },
+  ]);
+  expect([...new Set(result.permissions.map((permission) => permission.operation))].sort()).toEqual(
+    ["grids.v2.record.create", "grids.v2.record.read", "grids.v2.record.update", "grids.v2.records.list"].sort(),
+  );
+});
 
 const textFileSdk = () =>
   generateCodeSdk(
@@ -1237,6 +1274,26 @@ export default app;`,
     },
   });
 }, 90_000);
+
+test("titled route bundles keep their checked title through the registration fence and execute by path", async () => {
+  const source = `import { app, html } from "@sdk";
+app.get("/returns", { title: "  Rückgabe an der Theke  " }, () => html\`<h1>Rückgabe</h1>\`);
+export default app;`;
+  const result = await check(source);
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(result.manifest.entrypoints[0]).toMatchObject({ entrypoint: "route:GET:/returns", title: "Rückgabe an der Theke" });
+  const module = await import(`data:text/javascript;base64,${Buffer.from(result.bundle).toString("base64")}`);
+  expect(
+    await module["route:GET:/returns"](
+      { method: "GET", path: "/returns", query: "", params: {}, contentType: "text/plain", body: "", user: null },
+      { call: async () => null },
+    ),
+  ).toMatchObject({ body: "<h1>Rückgabe</h1>" });
+  const changed = await check(source.replace("Rückgabe an der Theke", "Meine Ausleihen"));
+  if (!changed.ok) throw new Error(JSON.stringify(changed.diagnostics));
+  expect(changed.manifest.entrypoints[0]?.title).toBe("Meine Ausleihen");
+  expect(changed.manifest.hashes.bundle).not.toBe(result.manifest.hashes.bundle);
+});
 
 test("checked route bundles execute the selected request handler without a web framework", async () => {
   const result = await check(`import { app } from "@sdk";
