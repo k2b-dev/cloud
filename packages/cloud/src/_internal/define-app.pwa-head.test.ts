@@ -46,6 +46,13 @@ const server = new Hono<{ Variables: { runtime: RuntimeContext } }>()
     }),
   )
   .get("/app/theme-probe", ...app.ssr(() => () => "body"))
+  .get(
+    "/app/v2-probe",
+    ...app.ssr((c) => {
+      Object.assign(c.get("page"), { appUi: "v2" });
+      return () => "body";
+    }),
+  )
   .get("/pwa/head-probe/forbidden", (c) => {
     c.set("runtime", { apps: [] });
     return app.ssr.error(c, 403, { layout: "pwa" });
@@ -73,7 +80,7 @@ const WEB_DOCUMENT = `<!DOCTYPE html>
     <link rel="stylesheet" href="/public/tabler-icons.css">
     <link rel="stylesheet" href="/public/head-probe/app.css">
     <link rel="stylesheet" href="/public/global.css">
-    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script><script>${foldScript}</script>
+    <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>
   </head>
   <body class="k2b-ui" data-k2b-app-workspace-controller="global">
     <script>addEventListener("input",e=>{e.isTrusted&&(globalThis.__k2bSsrTyped??=new WeakSet).add(e.target)},!0);addEventListener("compositionstart",e=>{globalThis.__k2bSsrComposing=e.target},!0);addEventListener("compositionend",()=>{globalThis.__k2bSsrComposing=null},!0)</script>body
@@ -95,6 +102,12 @@ describe("document head", () => {
   });
   test("keeps the fixed web head apart from the shared bootstrap", async () => {
     expect(stable(await (await server.request("/app/head-probe")).text())).toBe(WEB_DOCUMENT);
+  });
+
+  test("a v2 page's head folds its heads before the first paint; every other page's head stays without it", async () => {
+    expect(head(await (await server.request("/app/v2-probe")).text())).toContain(`<script>${foldScript}</script>`);
+    for (const path of ["/app/head-probe", "/pwa/head-probe", "/app/theme-probe"])
+      expect(head(await (await server.request(path)).text())).not.toContain("k2Fold");
   });
 
   test("names the keyboard in the browser, before the first paint: the same document for every device", async () => {
