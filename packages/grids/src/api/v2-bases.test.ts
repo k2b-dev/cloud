@@ -161,7 +161,7 @@ test.each(["deadline", "request"])("Code installation keeps the created base whe
   expect(install).toHaveBeenCalledTimes(1);
 });
 
-test.each(["projekte", "termine", "belege", "rechnungen"])(
+test.each(["crm", "projekte", "termine", "belege", "rechnungen"])(
   "%s skips Code work without source or remaining request budget",
   async (template) => {
     authenticate();
