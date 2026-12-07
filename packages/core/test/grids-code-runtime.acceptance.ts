@@ -16,7 +16,12 @@ import { appEventBroker, startAppEventBroker } from "@k2b/cloud/services/app-eve
 import { appKeys } from "@k2b/cloud/services/app-keys";
 import { signSessionToken } from "@k2b/cloud/services/identity";
 import { CLOUD_INVOCATION_JWKS_PATH, CLOUD_SESSION_JWKS_PATH } from "@k2b/cloud/services/identity/constants";
-import { initializeIdentityAuthority, listIdentityJwks, prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
+import {
+  clearIdentityKeyCachesForTest,
+  initializeIdentityAuthority,
+  listIdentityJwks,
+  prepareIdentitySigner,
+} from "@k2b/cloud/services/identity/key-ring";
 import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { migrateRsqlSchema } from "@k2b/cloud/services/rsql-migration";
@@ -225,7 +230,10 @@ suiteFor(
       const grids = GridsFixtureSchema.parse(gridsModule);
       await setSetting("grids.v2_preview", true);
       await setSetting("gotenberg.url", requireInfraUrl("gotenberg"));
+      // Each template uses a new database and therefore an independent identity authority.
+      clearIdentityKeyCachesForTest();
       await initializeIdentityAuthority();
+      expect((await listIdentityJwks("invocation")).keys.map((key) => key.kid)).toContain((await prepareIdentitySigner("invocation")).kid);
       const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,admin)
         VALUES('grids-code-runtime-owner','local','user','Runner owner',true) RETURNING id`;
       const user = await accounts.users.get({ id: person!.id });
@@ -750,6 +758,7 @@ suiteFor(
             });
             const { manifest } = await codeRequestVersion(installed.codeId);
             const invoke = async (method: "GET" | "POST", path: string, groups: string[], body = "", visitor = user.id, query = "") => {
+              phase = `inventory template examples=${examples}, ${method} ${path}`;
               await until("inventory requests settle before the next admission", async () => {
                 const [row] = await sql<
                   { count: number }[]
@@ -947,6 +956,8 @@ suiteFor(
     } catch (error) {
       console.error(`Native runner acceptance failed during ${phase}`, error);
       try {
+        if (database)
+          console.error(JSON.stringify(await sql`SELECT entrypoint,state,generation,output FROM code.runs ORDER BY created_at`));
         if (database)
           console.error(JSON.stringify(await sql`SELECT kind,state,result->'result'->'diagnostics' AS diagnostics FROM code.jobs`));
         if (database)
