@@ -128,6 +128,8 @@ export const changeExpiredPassword = async (params: {
   username: string;
   currentPassword: string;
   newPassword: string;
+  /** Cancels the request; a cancelled change reports FreeIPA as unavailable. */
+  signal?: AbortSignal;
 }): Promise<IpaPasswordChangeResult> => {
   const { username, currentPassword, newPassword } = params;
   const config = await getEnabledConfig();
@@ -172,6 +174,7 @@ export const changeExpiredPassword = async (params: {
         await res.body?.cancel().catch(() => undefined);
         return { ok: true, data: undefined };
       },
+      { signal: params.signal },
     );
   } catch (error) {
     if (error instanceof FreeIpaTransportError) return { ok: false, error: error.message, status: 503 };

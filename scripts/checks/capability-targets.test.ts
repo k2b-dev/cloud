@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { compileCapabilities } from "../../packages/cloud/src/_internal/capabilities";
+import { AccountSourceVerifyDataSchema, AccountSourceVerifyInputSchema } from "../../packages/cloud/src/contracts/account-source";
 import { defineCapabilities } from "../../packages/cloud/src/contracts/capabilities";
 import { codeOwnerProjectInstall } from "../../packages/cloud/src/contracts/code-owner-project";
 import { capabilityTargetGaps, rule } from "./capability-targets";
@@ -263,4 +264,35 @@ test("foreign calendar response correlation is a field-specific code:false excep
     ).manifest;
   expect(capabilityTargetGaps(manifest(false))).toEqual([]);
   expect(capabilityTargetGaps(manifest())).toEqual(["spaces.calendar-invitation.response.commit: mailboxId, messageId, draftId"]);
+});
+
+test("an account source exempts only the external ID of its declared sign-in check", () => {
+  const verify = {
+    title: "Check a sign-in",
+    description: "Checks a password of the account.",
+    input: AccountSourceVerifyInputSchema,
+    data: AccountSourceVerifyDataSchema,
+    destructive: false,
+    openWorld: false,
+    idempotency: "none" as const,
+    run: () => ({ ok: true as const, data: { data: { outcome: "invalid" as const } } }),
+    app: {
+      permission: "accounts:sign-in",
+      callers: ["core"],
+      run: () => ({ ok: true as const, data: { data: { outcome: "invalid" as const } } }),
+    },
+  };
+  const gaps = (declared: boolean) =>
+    capabilityTargetGaps(
+      compileCapabilities(
+        "fixture",
+        defineCapabilities({
+          protocolVersion: 2,
+          actions: { verify, lookup: verify },
+          ...(declared ? { accountSource: { title: "Directory", signIn: { verify: "verify" } } } : {}),
+        }),
+      ).manifest,
+    );
+  expect(gaps(true)).toEqual(["fixture.lookup: externalId"]);
+  expect(gaps(false)).toEqual(["fixture.lookup: externalId", "fixture.verify: externalId"]);
 });

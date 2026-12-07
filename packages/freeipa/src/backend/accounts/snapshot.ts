@@ -1,5 +1,6 @@
 import {
   ACCOUNT_SOURCE_LIMITS,
+  type SourceAccount,
   SourceAccountSchema,
   SourceGroupSchema,
   SourceHandleSchema,
@@ -64,6 +65,35 @@ export const directoryBounds = (excludedGroups: number) => ({
  * member lists within 20,000 memberships) stays well below it; a larger answer is refused while it arrives.
  */
 export const DIRECTORY_RESPONSE_LIMIT_BYTES = 32 * 1024 * 1024;
+
+/**
+ * One directory user as an account of the source, given every group it belongs to (also through nesting):
+ * `out_of_scope` outside the base groups, `skipped` when the contract cannot carry it.
+ */
+export const sourceAccountOf = (
+  raw: Raw,
+  memberOf: ReadonlySet<string>,
+  scope: SnapshotScope,
+): SourceAccount | "out_of_scope" | "skipped" => {
+  const uid = freeipa.util.str(raw.uid);
+  if (!entryId(raw) || !scope.baseGroups.some((group) => memberOf.has(group))) return "out_of_scope";
+  const givenName = text(raw.givenname, 500);
+  const familyName = text(raw.sn, 500);
+  const expires = freeipa.util.parseGeneralizedTime(raw.krbprincipalexpiration);
+  const account = {
+    externalId: entryId(raw),
+    handle: uid,
+    profile: scope.realmGroups.some((group) => memberOf.has(group)) ? ("user" as const) : ("guest" as const),
+    givenName,
+    familyName,
+    displayName: text(raw.displayname, 500) || [givenName, familyName].filter(Boolean).join(" ") || uid,
+    email: freeipa.util.str(raw.mail) || null,
+    expiresAt: expires ? expires.toISOString() : null,
+    locked: freeipa.util.str(raw.nsaccountlock).toLowerCase() === "true",
+    admin: scope.adminGroups.some((group) => memberOf.has(group)),
+  };
+  return SourceAccountSchema.safeParse(account).success ? account : "skipped";
+};
 
 /**
  * Builds one final snapshot of the FreeIPA source from the directory lists. It refuses, rather than truncates, a
@@ -139,23 +169,9 @@ export const buildSourceSnapshot = (lists: DirectoryLists, scope: SnapshotScope)
   for (const raw of lists.users) {
     const uid = freeipa.util.str(raw.uid);
     const memberOf = new Set((directGroups.get(uid) ?? []).flatMap((cn) => [...closure(cn)]));
-    if (!entryId(raw) || !scope.baseGroups.some((group) => memberOf.has(group))) continue;
-    const givenName = text(raw.givenname, 500);
-    const familyName = text(raw.sn, 500);
-    const expires = freeipa.util.parseGeneralizedTime(raw.krbprincipalexpiration);
-    const account = {
-      externalId: entryId(raw),
-      handle: uid,
-      profile: scope.realmGroups.some((group) => memberOf.has(group)) ? ("user" as const) : ("guest" as const),
-      givenName,
-      familyName,
-      displayName: text(raw.displayname, 500) || [givenName, familyName].filter(Boolean).join(" ") || uid,
-      email: freeipa.util.str(raw.mail) || null,
-      expiresAt: expires ? expires.toISOString() : null,
-      locked: freeipa.util.str(raw.nsaccountlock).toLowerCase() === "true",
-      admin: scope.adminGroups.some((group) => memberOf.has(group)),
-    };
-    if (!SourceAccountSchema.safeParse(account).success) {
+    const account = sourceAccountOf(raw, memberOf, scope);
+    if (account === "out_of_scope") continue;
+    if (account === "skipped") {
       skipped.push({ kind: "account", name: uid });
       continue;
     }

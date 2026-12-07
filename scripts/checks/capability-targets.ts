@@ -42,12 +42,20 @@ export const capabilityTargetGaps = (manifest: CapabilityManifest): string[] => 
       });
     });
   };
+  // Account-source sign-in checks take the shared input of Core's account binding; only Core calls them.
+  const signInChecks = new Set(Object.values(manifest.accountSource?.signIn ?? {}));
   return manifest.actions
     .filter((action) => action.target === undefined)
     .flatMap((action) => {
       const operation = `${manifest.appId}.${action.localId}`;
       const exempt =
-        operation === "core.ai.chat.create" ? ["project.id"] : action.code === false ? (reviewedInputIds[operation] ?? []) : [];
+        operation === "core.ai.chat.create"
+          ? ["project.id"]
+          : signInChecks.has(action.localId)
+            ? ["externalId"]
+            : action.code === false
+              ? (reviewedInputIds[operation] ?? [])
+              : [];
       const fields = [...new Set(idPaths(action.inputSchema, "", action.inputSchema, new Set()))].filter(
         (field) => !exempt.includes(field),
       );
