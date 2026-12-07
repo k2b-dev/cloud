@@ -327,12 +327,16 @@ const stop = async (
   if (claim.target && !((await settleFrom(claim.row.id, { status: "approving", attempt: claim.attempt })) && (await claim.held())))
     return refuse("unavailable");
   const locked = !claim.target || (await deps.directory.lock(claim.target, deadline));
-  if (!locked) log.error("The FreeIPA entry of an unfinished approval may be open", { request: claim.row.id });
+  if (!locked) {
+    // A lock without an answer may still land; a later stop of this approval keeps that, too.
+    claim.unanswered = true;
+    log.error("The FreeIPA entry of an unfinished approval may be open", { request: claim.row.id });
+  }
   await sql`UPDATE freeipa.account_requests SET status = CASE WHEN external_id IS NULL THEN 'pending' ELSE 'open' END,
       handle = CASE WHEN ${forget} AND external_id IS NULL AND account IS NULL THEN NULL ELSE handle END,
       creating_at = CASE WHEN ${forget} AND external_id IS NULL THEN NULL ELSE creating_at END,
       failure = ${locked ? code : "entry_unlocked"}, claimed_at = NULL, attempt = NULL,
-      settles_at = CASE WHEN ${claim.unanswered || !locked} THEN now() + make_interval(secs => ${SETTLE_SECONDS}) END
+      settles_at = CASE WHEN ${claim.unanswered} THEN now() + make_interval(secs => ${SETTLE_SECONDS}) END
     WHERE id = ${claim.row.id}::uuid AND attempt = ${claim.attempt}::uuid`;
   return refuse(code, extra);
 };
