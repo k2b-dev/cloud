@@ -48,7 +48,7 @@ import { lateMarkerSql } from "../ipa/account-observation";
 import { logger } from "../logging";
 import { session } from "../session";
 import { LASTING_ACCESS_SIGN_IN_SECONDS, requireRecentWebSession } from "../session/recent";
-import { applySourceSnapshot, SourceWriteRefused, uniqueConflict } from "./apply";
+import { applySourceSnapshot, lockSourceGroups, SourceWriteRefused, uniqueConflict } from "./apply";
 
 const log = logger("accounts:source");
 
@@ -817,6 +817,8 @@ export const accountSource = {
       const { externalId, observedAt } = parse(SourceGroupRemoveInputSchema, input);
       return begin(async (tx) => {
         await ownSource(tx, source);
+        // A snapshot that would create the group either commits first, so the row is found, or reads the tombstone.
+        await lockSourceGroups(tx, source);
         const [row] = await tx<{ id: string; name: string; newer: boolean }[]>`SELECT id, name,
             source_observed_at > ${observedAt}::timestamptz AS newer
           FROM auth.groups WHERE source = ${source} AND external_id = ${externalId} FOR UPDATE`;

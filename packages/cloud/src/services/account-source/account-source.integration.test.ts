@@ -261,12 +261,18 @@ suiteFor("database", "valkey")("account source writes", () => {
     expect(await accountSource.removeGroup({ observedAt: at(19), externalId: "g-new" })).toEqual({ ok: true, data: { removed: false } });
     expect(await groupRow("g-new")).toBeDefined();
 
-    // a removal takes memberships and grants; an older final snapshot does not bring the group back
+    // a removal takes memberships and grants and tells the members' sessions; an older final snapshot does not bring the
+    // group back
+    const ada = await account("e-ada");
+    const accessChanged = async () =>
+      (await sql`SELECT 1 FROM events.outbox WHERE app_id = 'core' AND ordering_key = ${`identity.access:${ada?.id}`}`).length;
+    await sql`DELETE FROM events.outbox WHERE app_id = 'core'`;
     expect(await accountSource.removeGroup({ observedAt: at(25), externalId: "g-staff" })).toEqual({ ok: true, data: { removed: true } });
     expect(await groupRow("g-staff")).toBeUndefined();
     expect(await sql`SELECT 1 FROM auth.access WHERE id = ${grant?.id}::uuid`).toHaveLength(0);
     expect(await memberships()).toEqual([]);
     expect(await sql`SELECT 1 FROM auth.ipa_user_effective_groups WHERE group_name IN ('staff', 'team')`).toHaveLength(0);
+    expect(await accessChanged()).toBeGreaterThan(0);
     await sync({
       observedAt: at(22),
       accounts: [person("e-ada", "ada")],
@@ -284,6 +290,39 @@ suiteFor("database", "valkey")("account source writes", () => {
       "late",
       "new",
     ]);
+    // a single write observed before that final snapshot does not bring back a group it left out
+    expect(await accountSource.upsertGroup({ observedAt: at(26), group: group("g-staff", "team") })).toMatchObject({
+      ok: true,
+      data: { groups: { created: 0, updated: 0 } },
+    });
+    expect(await groupRow("g-staff")).toBeUndefined();
+  });
+
+  test("a removal that races a write creating the group waits for it and removes the group", async () => {
+    await sync({ accounts: [] });
+    // The write holds the new group while it waits for this reservation.
+    expect(await accountSource.reserveHandle({ kind: "group", handle: "racing" })).toMatchObject({ ok: true });
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = sql.begin(async (tx) => {
+      await tx`SELECT 1 FROM auth.handle_reservations WHERE kind = 'group' AND handle = 'racing' FOR UPDATE`;
+      await released;
+    });
+    try {
+      const write = accountSource.upsertGroup({ observedAt: at(20), group: group("g-racing", "racing") });
+      expect(await waitsOn("Lock", "DELETE FROM auth.handle_reservations")).toBe(true);
+      const removal = accountSource.removeGroup({ observedAt: at(25), externalId: "g-racing" });
+      expect(await waitsOn("advisory", "hashtextextended")).toBe(true);
+      release();
+      expect(await write).toMatchObject({ ok: true, data: { groups: { created: 1 } } });
+      expect(await removal).toEqual({ ok: true, data: { removed: true } });
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await sql`SELECT 1 FROM auth.groups WHERE source = 'freeipa' AND external_id = 'g-racing'`).toHaveLength(0);
   });
 
   test("the administrator guard names the usable administrators among the accounts a change affects", async () => {

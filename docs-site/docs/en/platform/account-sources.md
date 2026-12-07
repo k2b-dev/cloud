@@ -208,8 +208,8 @@ await accountSource.removeGroup({ observedAt, externalId }); // { removed: true 
   snapshot or single write observed earlier changes nothing, so a full
   snapshot read before your change does not undo it.
 - **Removal** deletes the group with its memberships and access grants.
-  Until a final snapshot observed later, an earlier observation does not
-  create the group again. `removed` is `false` when Core has no such group,
+  An earlier observation does not create the group again. Core creates a
+  group only from an observation after the last final snapshot. `removed` is `false` when Core has no such group,
   or wrote it from a later observation.
 - **Final snapshots** delete only groups written before their observation; a
   group your source created after the read stays.
@@ -222,14 +222,16 @@ administrator:
 
 ```ts
 const guard = await accountSource.adminGuard({ externalIds: affected });
-if (guard.ok && guard.data.outcome === "remove_admin_first") {
+if (!guard.ok) {
+  // refuse: Core could not answer, for example 503 account_source_unavailable
+} else if (guard.data.outcome === "remove_admin_first") {
   // refuse: guard.data.accounts names them ({ externalId, handle, displayName })
 }
 ```
 
 Refuse the change when the answer is `remove_admin_first`, also when the
-administrator has another path, and when you cannot tell which accounts the
-change affects. The answer holds only for the moment Core gave it: ask again
+administrator has another path, when Core gives no answer, and when you cannot
+tell which accounts the change affects. The answer holds only for the moment Core gave it: ask again
 right before the change. It takes at most 2,000 external IDs.
 
 ## Settle accounts that left
