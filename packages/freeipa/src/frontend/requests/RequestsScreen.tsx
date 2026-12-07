@@ -237,7 +237,10 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
     setLastRead("refresh");
     void pages.refresh();
   };
+  // the next page waits while the whole list is read again: the query drops that call, so it may not count as the last read
+  const reading = () => pages.loading() || pages.refreshing();
   const more = () => {
+    if (reading()) return;
     setLastRead("more");
     void pages.loadMore();
   };
@@ -332,7 +335,7 @@ export default function RequestsScreen(props: { nav: NavProps; initial: Requests
           <Show when={pages.hasMore() && !pages.error()}>
             <Bar
               end={
-                <Button icon="chevrons-down" busy={pages.loadingMore()} onClick={more}>
+                <Button icon="chevrons-down" busy={pages.loadingMore()} disabled={reading()} onClick={more}>
                   {t().loadMore}
                 </Button>
               }
