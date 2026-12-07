@@ -224,9 +224,10 @@ test("after a full run, removed accounts leave by the rule with their reason; a 
     ).toEqual({
       returned: 0,
       purged: 0,
-      held: 1,
+      held: 0,
       refused: 0,
     });
+    // Ada comes first and her settlement already stops the step.
     expect(calls).toHaveLength(1);
   }
   await expect(
