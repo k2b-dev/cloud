@@ -56,6 +56,8 @@ export type CodeContext<Variables extends object = {}> = {
   user: CodeUser | null;
   json(value: unknown, status?: number): Response;
   text(value: string, status?: number): Response;
+  /** A page with an HTTP status; 5xx counts as a failed run, 4xx as an expected refusal. */
+  html(page: CodeHtml, status?: number): CodeHtml;
   redirect(location: string, status?: number): Response;
   /** A file to save, such as a CSV export: Cloud answers it as a download with this name and media type. */
   file(
