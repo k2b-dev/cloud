@@ -71,6 +71,7 @@ const reviewRequests: unknown[] = [];
 const sends: Array<Record<string, unknown>> = [];
 let cancelled = false;
 let cancelRequests = 0;
+let cancelStarted = Promise.withResolvers<void>();
 /** The next undo fails this many times before Mail reopens the draft. */
 let failCancel = 0;
 /** Holds Undo's answer until the test lets it go. */
@@ -197,6 +198,7 @@ beforeAll(async () => {
       }
       if (path.endsWith("/scheduled-sends/Sub001/cancel")) {
         cancelRequests += 1;
+        cancelStarted.resolve();
         await cancelAnswer;
         if (failCancel > 0) {
           failCancel -= 1;
@@ -592,19 +594,30 @@ const sentPanel = async (
   delivery = sent;
   cancelled = false;
   cancelRequests = 0;
+  cancelStarted = Promise.withResolvers<void>();
   cancelAnswer = null;
   failCancel = 0;
-  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 }, timezoneId: "UTC" });
+  const panelHref = new URL("/app/mail/Box001/compose/Draft1/panel", server.url).href;
+  const navigations: string[] = [];
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) navigations.push(frame.url());
+  });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
   try {
+    // PanelRuntime reloads once to sync a missing timezone cookie. That reload must not race clock steps.
+    await page.context().addCookies([{ name: "cloud.timezone", value: "UTC", url: server.url.href }]);
     await page.clock.install({ time: Date.parse(now) + skew - 1_000 });
     await page.clock.pauseAt(Date.parse(now) + skew);
-    await page.goto(new URL("/app/mail/Box001/compose/Draft1/panel", server.url).href);
+    await page.goto(panelHref);
+    await page.waitForFunction(() => typeof window.unmountComposer === "function");
     const state = page.locator('[data-k2-part="Empty"][data-fill]');
     await state.waitFor();
     await run(page, state);
     expect(errors).toEqual([]);
+    // Only the successful Undo may reload the document, after Mail answers.
+    expect(navigations).toEqual(cancelled ? [panelHref, panelHref] : [panelHref]);
   } catch (error) {
     throw new AggregateError([error, ...errors], (await page.locator("body").textContent()) ?? "Mail panel failed");
   } finally {
@@ -692,6 +705,7 @@ test("Undo asks once: a second press and the deadline passing wait for Mail's la
     const undo = state.getByRole("button", { name: "Undo", exact: true });
     await undo.click();
     await page.waitForFunction(() => document.querySelector('[data-k2-part="Empty"] button[aria-busy="true"]'));
+    await cancelStarted.promise;
     await undo.dispatchEvent("click");
     await page.clock.runFor(10_000);
     expect(await undo.count()).toBe(1);
