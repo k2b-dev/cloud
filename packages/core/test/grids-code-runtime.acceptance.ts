@@ -208,6 +208,15 @@ suiteFor(
     let restoreApprovals: ReturnType<typeof startCodeVersionApprovals> | undefined;
     let scenario: z.infer<typeof ScenarioSchema> | undefined;
     let gridsServer: ReturnType<typeof Bun.serve> | undefined;
+    let gridsUnavailable = false;
+    const unavailable = async <T>(run: () => Promise<T>) => {
+      gridsUnavailable = true;
+      try {
+        return await run();
+      } finally {
+        gridsUnavailable = false;
+      }
+    };
     const stops: Array<() => unknown | Promise<unknown>> = [];
     const oldOrigin = process.env.CLOUD_CORE_INTERNAL_ORIGIN;
     try {
@@ -305,7 +314,16 @@ suiteFor(
       router.get(CLOUD_INVOCATION_JWKS_PATH, async (c) => c.json(await listIdentityJwks("invocation")));
       router.route("/api", acceptanceCoreCapabilityRoutes());
       router.all("*", (c) => coreProvider.fetch(c.req.raw));
-      gridsServer = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request) => grids.provider.fetch!(request) });
+      gridsServer = Bun.serve({
+        hostname: gateway,
+        port: 0,
+        idleTimeout: 0,
+        fetch: (request) =>
+          // Fail only the page's record reads; owner-title reads must still allow the runner lease.
+          gridsUnavailable && new URL(request.url).pathname.startsWith("/api/_internal/capabilities/v1/queries/v2.record")
+            ? Response.json({ code: "fixture_unavailable", message: "Internal fixture failure" }, { status: 503 })
+            : grids.provider.fetch!(request),
+      });
       server = Bun.serve({ hostname: gateway, port: 0, idleTimeout: 0, fetch: (request, server) => router.fetch(request, server) });
       process.env.CLOUD_CORE_INTERNAL_ORIGIN = `http://${gateway}:${server.port}`;
       invalidateIdentityRuntimeConfig();
@@ -816,9 +834,27 @@ suiteFor(
             };
             expect([403, 404]).toContain((await invoke("GET", "/", ["borrowers"])).status);
             const grant = await template.grant(code.serviceAccountId);
+            for (const [path, groups] of [
+              ["/", ["borrowers"]],
+              ["/returns", ["return-desk"]],
+            ] as const) {
+              const failed = await unavailable(() => invoke("GET", path, [...groups]));
+              expect(failed).toMatchObject({ kind: "html", status: 500 });
+              if (failed.kind === "html") {
+                expect(failed.body).toContain(
+                  examples ? "Die Änderung konnte nicht bestätigt werden" : "The change could not be confirmed",
+                );
+                expect(failed.body).toContain(`href="${path}"`);
+                expect(failed.body).not.toContain("Internal fixture failure");
+              }
+              expect(failed.reads.some((read) => read.kind === "query")).toBe(true);
+            }
+            expect(
+              await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state='failed' AND input='null'::jsonb AND output IS NULL`,
+            ).toHaveLength(2);
             expect(await invoke("GET", "/", [])).toMatchObject({ kind: "json", status: 403 });
             expect(await invoke("GET", "/returns", ["borrowers"])).toMatchObject({ kind: "json", status: 403 });
-            expect(await invoke("GET", "/%72eturns", ["borrowers"])).toMatchObject({ kind: "json", status: 403 });
+            expect(manifest.entrypoints.some((entry) => entry.route && matchCodeRoute(entry.route, "GET", "/%72eturns"))).toBe(false);
             expect(await invoke("GET", "/", ["return-desk"])).toMatchObject({ kind: "json", status: 403 });
             expect(await invoke("POST", "/borrow", ["return-desk"])).toMatchObject({ kind: "json", status: 403 });
             const mine = await invoke("GET", "/", ["borrowers"]);
@@ -838,8 +874,11 @@ suiteFor(
             const originalLoans = await template.loans();
             const otherLoan = await template.readLoan(template.otherLoan);
             expect(
-              await invoke("POST", "/%72eturns/" + template.otherLoan, ["borrowers"], "returned=2026-12-15&revision=" + otherLoan.revision),
+              await invoke("POST", "/returns/" + template.otherLoan, ["borrowers"], "returned=2026-12-15&revision=" + otherLoan.revision),
             ).toMatchObject({ kind: "json", status: 403 });
+            expect(
+              manifest.entrypoints.some((entry) => entry.route && matchCodeRoute(entry.route, "POST", "/%72eturns/" + template.otherLoan)),
+            ).toBe(false);
             expect(await template.loans()).toEqual(originalLoans);
             const key = "11111111-2222-4333-8444-555555555555";
             const borrow = new URLSearchParams({
@@ -1053,6 +1092,14 @@ suiteFor(
             expect(await invoke("GET", "/", [])).toMatchObject({ kind: "json", status: 403 });
             expect(await invoke("GET", "/")).toMatchObject({ kind: "json", status: 404 });
             const grant = await template.grant(code.serviceAccountId);
+            const failed = await unavailable(() => invoke("GET", "/receipts/" + template.recordId));
+            expect(failed).toMatchObject({ kind: "html", status: 500 });
+            if (failed.kind === "html") {
+              expect(failed.body).toContain(examples ? "Der Beleg konnte nicht geladen werden" : "The receipt could not be loaded");
+              expect(failed.body).toContain('href="/"');
+              expect(failed.body).not.toContain("Internal fixture failure");
+            }
+            expect(failed.reads.some((read) => read.kind === "query")).toBe(true);
             expect(await invoke("GET", "/receipts/999")).toMatchObject({
               kind: "json",
               status: 404,
@@ -1068,7 +1115,9 @@ suiteFor(
               async () =>
                 (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
             );
-            expect(await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state='failed'`).toHaveLength(0);
+            expect(
+              await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state='failed' AND input='null'::jsonb AND output IS NULL`,
+            ).toHaveLength(1);
             const csvPath = detail + "/export.csv";
             const draft = await template.read();
             const draftPage = await invoke("GET", detail);
