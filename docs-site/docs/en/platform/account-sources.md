@@ -190,9 +190,12 @@ Core groups, and grants.
 **Take over a Core account** only with Core's one-time ticket. Core issues
 it in two ways:
 
-- An administrator confirms the takeover in Core. Core
-  requires a browser sign-in from the last ten minutes and issues a ticket
-  that is valid for 15 minutes.
+- An administrator confirms the takeover in Core. Send them to
+  `/admin/people/{accountId}/takeover?source={appId}&return={path}`, where
+  `return` is a path of your own application. Core requires a browser
+  sign-in from the last ten minutes, issues a ticket that is valid for 15
+  minutes, and returns to `return` with the query parameter `ticket`.
+  Cancel returns there without it.
 - A person asks for it in your application. Call
   `accountSource.ticketForRequest(signIn, { request })` with the person's
   browser sign-in (`{ userId, sid }`) and your ID of the request. Core
