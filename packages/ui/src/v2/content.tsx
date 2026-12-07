@@ -2204,6 +2204,22 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       return same ? same.drawn / same.estimated : 1;
     };
   });
+  /**
+   * The window's names for the items, which a stored place keeps (a reload or Back comes back to the same row, not to
+   * an offset that rows of other heights fill now): a row by its key, a group's head by its key and run, the details by
+   * their row, a level's "more" by its parent.
+   */
+  const itemKeys = createMemo(() => {
+    const runs = new Map<string, number>();
+    return items().map((item) => {
+      if ("row" in item) return `row:${key(item.row, item.index)}`;
+      if ("detail" in item) return `detail:${item.detail.key}`;
+      if ("more" in item) return `${MORE_ROW}${item.more.parent ?? ""}`;
+      const run = runs.get(item.group.key) ?? 0;
+      runs.set(item.group.key, run + 1);
+      return `group:${item.group.key}:${run}`;
+    });
+  });
   /** Where the window places an item: by its drawn height, else by its (scaled) estimate. */
   const placedHeight = (item: TableItem<T>) => {
     drawnVersion();
@@ -2236,7 +2252,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   const windowed = useVirtualRows({
     count: () => items().length,
-    key: (index) => items()[index],
+    key: (index) => itemKeys()[index],
     height: (index) => placedHeight(items()[index]!),
     measure: measureDrawn,
     endHeight: () => (!treeConfig() && continuation()?.hasMore() ? virtualTailHeight(rowHeight(), paging.failed()) : 0),

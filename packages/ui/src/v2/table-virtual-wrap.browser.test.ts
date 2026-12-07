@@ -88,10 +88,13 @@ for (const phone of [false, true])
         }
       }
       expect(moves).toEqual([]);
-      // a jump to the end draws the last rows there, the last one at the view's foot
-      await page.evaluate(`${scroller}.scrollTop = ${scroller}.scrollHeight`);
-      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-      await settled(page);
+      // jumps to the end reach the last row at the view's foot: the rows a jump draws there are measured, and where
+      // they stand taller than the rows before them, the end moves down by that, which a second jump reaches
+      for (let jump = 0; jump < 2; jump++) {
+        await page.evaluate(`${scroller}.scrollTop = ${scroller}.scrollHeight`);
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await settled(page);
+      }
       const end = await page.evaluate(`(() => {
         const view = ${scroller}.getBoundingClientRect();
         const rows = [...document.querySelectorAll(".k2-table tbody tr[data-virtual-index], .k2-table-phone .k2-row")];
@@ -104,3 +107,44 @@ for (const phone of [false, true])
       await page.close();
     }
   }, 30_000);
+
+// The place a reload comes back to is a row, not an offset: rows of other heights than the estimate fill an offset
+// differently once the page starts again with only its first rows measured.
+test("the table at 390 px: a reload comes back to the row that stood at the view's top", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    const props: Shrinks = { table: "virtual" };
+    const { html, script } = render(props);
+    const boot = `<script>window.__headShrinks=${JSON.stringify(props)}</script>`;
+    const body = `<!doctype html><html lang="de"><head><meta charset="utf-8">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${html}</div>${boot}<script>${client.replaceAll("</script", "<\\/script")}</script></body></html>`;
+    await page.route("http://table-virtual-wrap.test/", (route) => route.fulfill({ contentType: "text/html", body }));
+    await page.goto("http://table-virtual-wrap.test/");
+    await page.waitForFunction(() => window.__k2Hydrated === true);
+    await settled(page);
+    // down in steps, as a person scrolls, so the rows on the way are drawn and measured
+    for (let to = 500; to <= 6000; to += 500) {
+      await page.evaluate(`${scroller}.scrollTop = ${to}`);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    }
+    await settled(page);
+    const top = async () => {
+      const shown = await rows(page);
+      const [name, row] = Object.entries(shown).sort((a, b) => a[1].top - b[1].top)[0]!;
+      return { name, top: Math.round(row.top) };
+    };
+    const before = await top();
+    await page.reload();
+    await page.waitForFunction(() => window.__k2Hydrated === true);
+    await settled(page);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await settled(page);
+    // the same row, where it stood (to a pixel: an offset stored as a fraction comes back rounded)
+    const after = await top();
+    expect({ name: after.name, near: Math.abs(after.top - before.top) <= 1 }).toEqual({ name: before.name, near: true });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
