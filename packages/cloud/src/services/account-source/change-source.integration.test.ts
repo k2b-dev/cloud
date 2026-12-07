@@ -121,7 +121,8 @@ suiteFor("database")("account source changes", () => {
     await settings.set("app.url", "http://localhost:3000");
     await settings.set("user.account.local_guest_expires_days", 30);
     await sql`TRUNCATE auth.users, auth.groups, auth.handle_reservations, auth.source_names, audit.events CASCADE`.simple();
-    await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, may_set_admin = false WHERE id = 'freeipa'`;
+    await sql`UPDATE auth.sources SET app_owned = true, sync_generation = 0, may_set_admin = false,
+      reserved_generation = 0, reserved_observed_at = '-infinity', final_observed_at = '-infinity' WHERE id = 'freeipa'`;
     administrator = await coreAccount("root.admin", true);
     bindProcessApplicationId("freeipa", ["accounts:source"]);
   });
@@ -363,6 +364,43 @@ suiteFor("database")("account source changes", () => {
     expect(await accountSource.settle({ action: "purge", account: left.ada, generation: 6, reason: "out_of_scope" })).toMatchObject({
       ok: true,
     });
+  });
+
+  test("a lock or removal after repeated full snapshots stays newer than them, also with the clock behind them", async () => {
+    await settings.set("freeipa.sync_guard.max_user_change_percent", 100);
+    const fullSnapshot = async (accounts: SourceAccount[]) => {
+      const status = await accountSource.status();
+      if (!status.ok || !status.data.next) throw new Error("Core issued no snapshot time");
+      const synced = await accountSource.sync({ ...status.data.next, final: true, accounts, groups: [], memberships: [], knownNames: [] });
+      expect(synced).toMatchObject({ ok: true });
+      return status.data.next.generation;
+    };
+    // Snapshot times ahead of the clock, as after the clock stepped back.
+    await sql`UPDATE auth.sources SET reserved_observed_at = '2031-01-01T00:00:00Z' WHERE id = 'freeipa'`;
+    const [ada, bob, cyd] = ["ada", "bob", "cyd"].map((handle) => person(`e-${handle}`, handle));
+    await fullSnapshot([ada!, bob!, cyd!]);
+    // Ada and Bob leave, and the next full snapshot leaves them out again.
+    await fullSnapshot([cyd!]);
+    const generation = await fullSnapshot([cyd!]);
+    // An older read that saw Ada locked commits now; the source itself ends Bob's sign-in.
+    expect(await accountSource.upsert({ observedAt: "2020-01-01T00:00:00Z", account: { ...ada!, locked: true } })).toMatchObject({
+      ok: true,
+    });
+    expect(await accountSource.remove({ externalId: "e-bob", purge: false })).toMatchObject({ ok: true });
+    const ids = await sql<{ id: string }[]>`SELECT id FROM auth.users WHERE external_id IN ('e-ada', 'e-bob') AND status = 'removed'`;
+    expect(ids).toHaveLength(2);
+    for (const { id } of ids)
+      for (const settlement of [{ action: "return", profile: "guest" }, { action: "purge" }] as const)
+        expect(await accountSource.settle({ ...settlement, account: id, generation, reason: "out_of_scope" })).toMatchObject({
+          ok: false,
+          error: { code: "account_conflict" },
+        });
+    // The next full snapshot comes after both and decides.
+    const next = await fullSnapshot([cyd!]);
+    for (const { id } of ids)
+      expect(await accountSource.settle({ action: "purge", account: id, generation: next, reason: "out_of_scope" })).toMatchObject({
+        ok: true,
+      });
   });
 
   test("the removed list pages by account ID, so accounts that wait never hide later ones", async () => {

@@ -29,6 +29,7 @@ import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-ad
 import { resolveDefaultLocalAccountExpiry } from "../accounts/switching";
 import { audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
+import { lateMarkerSql } from "../ipa/account-observation";
 import { logger } from "../logging";
 import { session } from "../session";
 import { LASTING_ACCESS_SIGN_IN_SECONDS, requireRecentWebSession } from "../session/recent";
@@ -714,9 +715,9 @@ export const accountSource = {
           await tx`DELETE FROM auth.users WHERE id = ${account.id}::uuid`;
           return;
         }
-        // After every earlier observation, also when the clock is behind it: a settlement tells the removal apart.
-        await tx`UPDATE auth.users SET status = 'removed',
-            status_observed_at = GREATEST(status_observed_at + interval '1 microsecond', clock_timestamp())
+        // After every observation and snapshot time before it, also when the clock is behind: a settlement tells the
+        // removal apart from the snapshot.
+        await tx`UPDATE auth.users SET status = 'removed', status_observed_at = ${lateMarkerSql(sql`status_observed_at`, source)}
           WHERE id = ${account.id}::uuid`;
         await tx`DELETE FROM auth.user_groups_v2 WHERE user_id = ${account.id}::uuid
           AND group_id IN (SELECT id FROM auth.groups WHERE source = ${source})`;
