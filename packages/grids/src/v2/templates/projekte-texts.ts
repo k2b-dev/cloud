@@ -75,6 +75,7 @@ export function projectSummary(locale: string): TemplateSummary {
   const t = projectTexts(locale);
   return {
     id: "projekte",
+    code: true,
     title: t.title,
     tables: [t.projects, t.tasks, t.dependencies],
     views: [

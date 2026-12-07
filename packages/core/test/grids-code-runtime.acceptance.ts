@@ -108,6 +108,22 @@ const GridsFixtureSchema = z.object({
   createScenario: z.function({ input: [z.uuid()], output: z.promise(ScenarioSchema) }),
   vatProject: z.record(z.string(), z.string()),
   invoiceProject: z.record(z.string(), z.string()),
+  createGanttTemplateScenario: z.function({
+    input: [z.uuid(), z.boolean()],
+    output: z.promise(
+      z.object({
+        baseId: z.uuid(),
+        name: z.string(),
+        source: CodeProjectSourceSchema,
+        seed: z.function({ input: [], output: z.promise(z.string()) }),
+        install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
+        grant: z.function({ input: [z.uuid()], output: z.promise(z.uuid()) }),
+        revoke: z.function({ input: [z.uuid()], output: z.promise(z.void()) }),
+        roundTrip: z.function({ input: [], output: z.promise(z.object({ baseId: z.uuid(), source: CodeProjectSourceSchema })) }),
+        cleanup: z.function({ input: [], output: z.promise(z.void()) }),
+      }),
+    ),
+  }),
   createInventoryTemplateScenario: z.function({
     input: [z.uuid(), z.uuid(), z.boolean()],
     output: z.promise(
@@ -191,9 +207,9 @@ suiteFor(
   "rsql",
   "gotenberg",
 )("Grids Code in the production sandbox", () => {
-  test.each(["invoice", "inventory", "receipts", "bookings"] as const)("runs %s Code", runTemplate, 240_000);
+  test.each(["invoice", "inventory", "receipts", "bookings", "gantt"] as const)("runs %s Code", runTemplate, 240_000);
 
-  async function runTemplate(templateKind: "invoice" | "inventory" | "receipts" | "bookings") {
+  async function runTemplate(templateKind: "invoice" | "inventory" | "receipts" | "bookings" | "gantt") {
     // Parallel worktrees may build different contracts on the shared test daemon.
     const image = "cloud-runner:grids-code-runtime-acceptance-" + crypto.randomUUID();
     let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
@@ -1520,6 +1536,148 @@ suiteFor(
             console.info(
               `Bookings examples=${examples}: install, approval, activation, self-only, dates, replay, overlap, adjacent periods, revoked grants and archive rebinding`,
             );
+          } finally {
+            await template.cleanup();
+          }
+        }
+      }
+      if (templateKind === "gantt") {
+        const [visitor] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
+          VALUES('gantt-visitor','local','user','Alex Beispiel') RETURNING id`;
+        const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,provider,name)
+          VALUES('gantt-readers','local','Projektteam') RETURNING id`;
+        await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${user.id}::uuid,${group!.id}::uuid),(${visitor!.id}::uuid,${group!.id}::uuid)`;
+        for (const examples of [false, true]) {
+          phase = `Gantt template examples=${examples}`;
+          const template = await grids.createGanttTemplateScenario(user.id, examples);
+          try {
+            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const signed = await signSessionToken({
+              userId: user.id,
+              sid: sessionId,
+              authEpoch: 0,
+              issuedAt: new Date(),
+              expiresAt: sessionExpiry,
+              signer: sessionSigner,
+            });
+            expect(await template.install("session_token=" + signed.token)).toBe(true);
+            const installed = await installCodeOwnerProject(input, context);
+            expect(await installCodeOwnerProject(input, context)).toEqual(installed);
+            const code = await findCode(installed.codeId);
+            expect(code).toMatchObject({ state: "draft", activeVersionId: null });
+            if (!code?.serviceAccountId) throw new Error("Missing Gantt Code account");
+            const imported = await template.roundTrip();
+            expect(imported.source).toEqual(template.source);
+            const rebound = await installCodeOwnerProject({ ...input, owner: { ...input.owner, id: imported.baseId } }, context);
+            expect(rebound.codeId).not.toBe(installed.codeId);
+            expect(await findCode(rebound.codeId)).toMatchObject({
+              owner: { kind: "resource", ref: { id: imported.baseId } },
+              activeVersionId: null,
+            });
+            expect(template.source.files["code.ts"]).toContain("const allowedGroupIds: string[] = [];");
+            const files = {
+              ...template.source.files,
+              "code.ts": template.source.files["code.ts"]!.replace(
+                "const allowedGroupIds: string[] = [];",
+                `const allowedGroupIds: string[] = [${JSON.stringify(group!.id)}];`,
+              ),
+            };
+            const saved = await codeAuthoringServices.submit(
+              { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
+              context,
+            );
+            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            const activation = await activateCodeVersion(
+              { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+              context,
+            );
+            await processCodeActivation(activation.id);
+            expect(await readCodeActivation({ codeId: installed.codeId, activationId: activation.id }, context)).toMatchObject({
+              state: "active",
+            });
+            const { manifest } = await codeRequestVersion(installed.codeId);
+            expect(
+              manifest.entrypoints
+                .filter((entry) => entry.route)
+                .map((entry) => ({ title: entry.title, method: entry.route?.method, audience: entry.route?.audience })),
+            ).toEqual([{ title: examples ? "Projektplan" : "Project timeline", method: "GET", audience: undefined }]);
+            expect(manifest.permissions.every((permission) => permission.operation === "grids.v2.records.list")).toBe(true);
+            const invoke = async (query = "", groups = [group!.id]) =>
+              requestCodeRoute({
+                codeId: installed.codeId,
+                versionId: saved.submission.version.id,
+                entrypoint: "route:GET:/",
+                signal: AbortSignal.timeout(30_000),
+                request: {
+                  codeId: installed.codeId,
+                  method: "GET",
+                  path: "/",
+                  query,
+                  params: {},
+                  body: "",
+                  contentType: "text/plain",
+                  user: { id: user.id, username: "project-reader", name: "Alex Beispiel", kind: "user", groupIds: groups, groupNames: [] },
+                },
+              });
+            expect((await invoke("", [])).status).toBe(403);
+            expect([403, 404]).toContain((await invoke()).status);
+            const grant = await template.grant(code.serviceAccountId);
+            const initial = await invoke();
+            expect(initial).toMatchObject({ kind: "html", status: 200 });
+            if (initial.kind === "html") expect(initial.body).toContain(examples ? "Büroumzug" : "There are no projects");
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && !examples && initial.kind === "html")
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "gantt-empty.html"), initial.body);
+            const project = await template.seed();
+            const ready = await invoke("?project=" + project);
+            expect(ready).toMatchObject({ kind: "html", status: 200 });
+            if (ready.kind === "html") {
+              expect(ready.body).toContain("Planung abstimmen");
+              expect(ready.body).toContain("Umsetzung vorbereiten");
+              expect(ready.body).toContain("Noch ohne Termine");
+              expect(ready.body).not.toContain("Aufgabe im anderen Projekt");
+              expect(ready.body).toContain(examples ? "hängt von Planung abstimmen ab." : "depends on Planung abstimmen.");
+              expect(ready.body.match(/class="gantt-bar"/g)).toHaveLength(2);
+              expect(ready.reads.filter((read) => read.kind === "query")).toEqual([{ kind: "query", capability: "grids.v2.records.list" }]);
+            }
+            expect((await invoke("?offset=-1")).status).toBe(400);
+            expect((await invoke("?projects=100001")).status).toBe(400);
+            expect((await invoke("?project=999999")).status).toBe(404);
+            // Actual hosting applies the visitor read check to the shared project, beyond the handler's group check.
+            expect((await hostedTemplatePage(installed.codeId, visitor!.id)).status).toBe(403);
+            expect((await hostedTemplatePage(installed.codeId, user.id)).status).toBe(200);
+            const failed = await unavailable(() => invoke());
+            expect(failed).toMatchObject({ kind: "html", status: 500 });
+            if (failed.kind === "html") {
+              expect(failed.body).toContain('role="alert"');
+              expect(failed.body).not.toContain("Internal fixture failure");
+            }
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && examples && ready.kind === "html") {
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "gantt.html"), ready.body);
+              const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
+              pageApp.get("/page", async (c) => {
+                c.set("actor", { kind: "user", user });
+                c.set("user", user);
+                c.set("accessSubject", { type: "user", userId: user.id });
+                c.set("credentialKind", "session");
+                c.set("runtime", { apps: [] });
+                return c.json(
+                  await loadCodePage(c, {
+                    owner: { ref: input.owner, title: "Projektplanung" },
+                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    canManageOwner: true,
+                    ui: "v2",
+                  }),
+                );
+              });
+              const model = await pageApp.request("http://grids.test/page", {
+                headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": "de" },
+              });
+              const text = await model.text();
+              expect(JSON.parse(text)).toMatchObject({ state: { kind: "ready", pages: { pages: [{ title: "Projektplan" }] } } });
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "gantt-code-page.json"), text);
+            }
+            await template.revoke(grant);
+            expect([403, 404]).toContain((await invoke()).status);
           } finally {
             await template.cleanup();
           }

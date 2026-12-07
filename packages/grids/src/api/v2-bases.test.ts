@@ -161,13 +161,13 @@ test.each(["deadline", "request"])("Code installation keeps the created base whe
   expect(install).toHaveBeenCalledTimes(1);
 });
 
-test.each(["projekte", "termine", "belege", "rechnungen"])(
+test.each(["crm", "projekte", "termine", "belege", "rechnungen"])(
   "%s skips Code work without source or remaining request budget",
   async (template) => {
     authenticate();
     let now = 0;
     const create = spyOn(bases, "createBase").mockImplementation(async () => {
-      now = template === "projekte" ? 1000 : 55_000;
+      now = template === "crm" ? 1000 : 55_000;
       return ok(created);
     });
     const install = spyOn(templateCode, "installTemplateCode").mockResolvedValue(true);
