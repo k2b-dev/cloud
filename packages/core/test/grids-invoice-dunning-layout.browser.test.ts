@@ -104,6 +104,7 @@ beforeAll(async () => {
           body: "",
           contentType: "text/plain",
           timeZone,
+          locale,
           user: { id: "example", username: "example", name: "Alex Beispiel", kind: "user", groupIds: groups, groupNames: [] },
         }),
       );
@@ -159,6 +160,8 @@ beforeAll(async () => {
         expect(response.body).toContain("<span>11</span>");
         expect(response.body).toContain("&lt;script&gt;");
         expect(response.body).toContain("offset=50");
+        expect(response.body).toContain(locale === "de" ? "Stand 09.12.2026" : "As of Dec 9, 2026");
+        expect(response.body).not.toContain(" · Europe/Berlin");
       }
       if (mode === "dst") {
         expect(response.body).toContain("<span>2</span>");
@@ -183,7 +186,8 @@ beforeAll(async () => {
     mode = "ready";
     clock.now = "2026-12-08T23:30:00Z";
     calls.length = 0;
-    await run("", ["readers"], "America/New_York");
+    const western = await run("", ["readers"], "America/New_York");
+    if (western.kind === "html") expect(western.body).toContain(locale === "de" ? "Stand 08.12.2026" : "As of Dec 8, 2026");
     expect(calls[0]).toMatchObject({
       call: {
         input: {
@@ -246,6 +250,34 @@ for (const locale of ["de", "en"])
             ).toEqual([]);
             expect(await page.getByRole("heading").count()).toBe(1);
             expect(await page.getByRole("alert").count()).toBe(state === "failure" ? 1 : 0);
+            if (state === "ready" || state === "large") {
+              if (width === 390) {
+                expect(
+                  await page.locator(".dunning-table tbody tr").evaluateAll((rows) =>
+                    rows.every((row, index) => {
+                      const style = getComputedStyle(row);
+                      return (
+                        style.borderBottomWidth === "0px" &&
+                        (index === 0 ? style.borderTopWidth === "0px" : parseFloat(style.borderTopWidth) > 0) &&
+                        [...row.querySelectorAll("td")].every(
+                          (cell) => getComputedStyle(cell).borderTopWidth === "0px" && getComputedStyle(cell).borderBottomWidth === "0px",
+                        )
+                      );
+                    }),
+                  ),
+                ).toBe(true);
+              } else {
+                expect(
+                  await page.locator(".dunning-table tbody tr").evaluateAll((rows) =>
+                    rows.every((row) => {
+                      const days = row.querySelector("td:nth-child(4) span")!.getBoundingClientRect();
+                      const stage = row.querySelector("td:nth-child(5) span")!.getBoundingClientRect();
+                      return stage.left - days.right >= 24;
+                    }),
+                  ),
+                ).toBe(true);
+              }
+            }
           } finally {
             await context.close();
           }

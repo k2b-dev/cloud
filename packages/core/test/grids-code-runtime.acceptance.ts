@@ -696,6 +696,7 @@ suiteFor(
                   codeId: installed.codeId,
                   method,
                   path: home === "dunning" ? "/mahnliste" : home ? "/" : "/invoices/1",
+                  locale: examples ? "de" : "en",
                   query: "",
                   params: { record: "1" },
                   contentType: "application/x-www-form-urlencoded",

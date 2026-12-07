@@ -68,6 +68,7 @@ The Code pages' text and euro formatting use the template's installation locale
 whose outstanding amount is positive. Paid invoices, drafts, invoices without a
 due date and originals with a finalized reversal are omitted. Days overdue are
 calendar days in the visitor's time zone, including across daylight-saving changes.
+The dunning page formats its dates in the visitor's locale.
 Maintain the dunning level and next action in Grids' **Dunning status** table;
 its unique invoice reference allows one status per invoice without unlocking the
 issued invoice. Without a recorded next action, the page suggests checking

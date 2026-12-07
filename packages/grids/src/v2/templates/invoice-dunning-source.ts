@@ -58,11 +58,16 @@ const dunningStyle = html\`<style>
 .dunning-table .num { font-variant-numeric:tabular-nums; }
 .dunning-foot { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
 .dunning-foot small { margin-inline-start:auto; color:var(--k2-muted); }
+@media(min-width:601px) {
+ .dunning-table :is(th,td):nth-child(5) { padding-inline-start:12px; }
+}
 @media(max-width:600px) {
  .dunning-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
  .dunning-table tbody,.dunning-table tr { display:block; }
- .dunning-table tr { padding:12px 0; border-bottom:var(--k2-hairline); }
- .dunning-table td { display:flex; justify-content:space-between; gap:16px; border:0; padding:3px 0; text-align:end; }
+ .dunning-table tr { padding:12px 0; }
+ .dunning-table tbody tr + tr { border-top:var(--k2-hairline); }
+ .dunning-table tbody tr + tr td { border-top:0; }
+ .dunning-table td { display:flex; justify-content:space-between; gap:16px; border:0; height:auto; padding:3px 0; text-align:end; }
  .dunning-table td:first-child { display:block; text-align:start; padding-bottom:8px; }
  .dunning-table td[data-label]::before { content:attr(data-label); text-align:start; color:var(--k2-muted); flex-shrink:0; }
  .dunning-table td > span { min-width:0; }
@@ -73,7 +78,9 @@ app.get("/mahnliste", { title: ${JSON.stringify(d.title)} }, async c => {
   const offset = Number(c.req.query("offset") ?? "0");
   if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return c.json({ error:t.invalidPage },400);
   try {
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone:c.timeZone, year:"numeric", month:"2-digit", day:"2-digit" }).formatToParts(new Date());
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone:c.timeZone, year:"numeric", month:"2-digit", day:"2-digit" }).formatToParts(now);
+    const asOf = new Intl.DateTimeFormat(c.locale, { timeZone:c.timeZone, dateStyle:"medium" }).format(now);
     const part = (type:string) => parts.find(p => p.type === type)!.value;
     const today = part("year")+"-"+part("month")+"-"+part("day");
     const todayTime = Date.parse(today+"T00:00:00Z");
@@ -93,7 +100,7 @@ app.get("/mahnliste", { title: ${JSON.stringify(d.title)} }, async c => {
       const level = typeof status?.stufe === "string" ? status.stufe : d.none;
       const next = typeof status?.naechster_schritt === "string" && status.naechster_schritt.trim() ? status.naechster_schritt : level === d.none ? d.firstAction : d.laterAction;
       const due = String(row.faellig);
-      const date = new Intl.DateTimeFormat(locale,{timeZone:"UTC",dateStyle:"medium"}).format(new Date(due+"T00:00:00Z"));
+      const date = new Intl.DateTimeFormat(c.locale,{timeZone:"UTC",dateStyle:"medium"}).format(new Date(due+"T00:00:00Z"));
       const days = new Intl.NumberFormat(locale).format(Math.round((todayTime-Date.parse(due+"T00:00:00Z"))/86400000));
       return html\`<tr><td><a href="/invoices/\${String(row.id)}">\${String(row.nr ?? row.id)}</a><small>\${invoices.titles.kunde?.[String(row.kunde)] ?? "—"}</small></td>
       <td data-label="\${d.due}"><span>\${date}</span></td><td class="num" data-label="\${d.outstanding}"><span>\${amount(row.offen)}</span></td>
@@ -102,7 +109,7 @@ app.get("/mahnliste", { title: ${JSON.stringify(d.title)} }, async c => {
     \${!rows.length ? html\`<p>\${d.empty}</p>\` : ""}
     <nav class="dunning-foot">\${offset > 0 ? html\`<a class="btn" href="/mahnliste?offset=\${Math.max(0,offset-50)}">\${t.previous}</a>\` : ""}
     \${offset+invoices.rows.length < invoices.matching && offset+50 <= 100000 ? html\`<a class="btn" href="/mahnliste?offset=\${offset+50}">\${t.next}</a>\` : ""}
-    <a class="btn" href="/">\${d.back}</a><small>\${d.asOf} \${today} · \${c.timeZone}</small></nav></main>\`;
+    <a class="btn" href="/">\${d.back}</a><small>\${d.asOf} \${asOf}</small></nav></main>\`;
   } catch {
     return c.html(html\`<title>\${d.title}</title><main class="page"><h1>\${d.title}</h1><p role="alert">\${d.failed}</p><a class="btn" href="/mahnliste?offset=\${offset}">\${d.retry}</a></main>\`,500);
   }
