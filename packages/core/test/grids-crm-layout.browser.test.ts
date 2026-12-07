@@ -218,6 +218,32 @@ for (const locale of ["de", "en"])
                   .first()
                   .evaluate((el) => getComputedStyle(el).textAlign),
               ).toBe(width === 390 ? "left" : "right");
+              if (width === 1440) {
+                expect(
+                  await page.locator(".pipeline-deals").evaluate((table) => {
+                    const phaseTable = document.querySelector(".pipeline-phase-table")!;
+                    const headings = [...table.querySelectorAll("thead th")];
+                    const weighted = document.createRange();
+                    weighted.selectNodeContents(headings[3]!);
+                    const closing = document.createRange();
+                    closing.selectNodeContents(headings[4]!);
+                    return {
+                      sameRightEdge: Math.abs(table.getBoundingClientRect().right - phaseTable.getBoundingClientRect().right) < 1,
+                      headerGap: closing.getBoundingClientRect().left - weighted.getBoundingClientRect().right >= 24,
+                      dateAligned: [...table.querySelectorAll("tr > :last-child")].every(
+                        (cell) =>
+                          getComputedStyle(cell).textAlign === "right" && getComputedStyle(cell).fontVariantNumeric === "tabular-nums",
+                      ),
+                    };
+                  }),
+                ).toEqual({ sameRightEdge: true, headerGap: true, dateAligned: true });
+              } else {
+                expect(
+                  await page
+                    .locator(".pipeline-deal")
+                    .evaluateAll((rows) => rows.every((row) => row.querySelectorAll(".pipeline-mobile-label").length === 4)),
+                ).toBe(true);
+              }
             }
           } finally {
             await context.close();
