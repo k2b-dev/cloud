@@ -16,4 +16,6 @@ window.mountComposer({
   panel: true,
   delivery: sent.delivery,
   now: sent.now,
+  // every tool of the bar (Formatting, Attach, Signature, Calendar), as the narrowest panel must hold them beside Send
+  calendar: true,
 });

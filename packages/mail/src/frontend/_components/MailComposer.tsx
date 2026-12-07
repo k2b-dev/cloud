@@ -87,7 +87,7 @@ import MailSenderUnavailableNotice from "./MailSenderUnavailableNotice";
 import { readMailUserPreferences, writeMailComposerPanes } from "./MailSettingsStore";
 import type { MailTextEditorActions } from "./MailTextEditor";
 import { createComposeFit } from "./mail-compose-fit";
-import type { MailComposeFrame } from "./mail-compose-frame";
+import type { MailComposeFrame, MailComposeFrameSend } from "./mail-compose-frame";
 import { mailConversationHref, mailDraftHref, mailDraftSeedHref } from "./mail-compose-route";
 import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 import type { DraftTextSelection } from "./mail-compose-windows";
@@ -3532,10 +3532,22 @@ export default function MailComposer(props: {
         />
       </div>
     );
+    const frameSend: MailComposeFrameSend = {
+      label: () => t().send,
+      run: () => void sendOrSayWhy(sendFailure() ? currentDelivery : {}),
+      busy: () => send.loading(),
+      disabled: () => sendHeld() || send.loading(),
+      blocked: () => null,
+      inBar: () => !windowSlots?.sheet(),
+    };
     const frameBlock = (frame: MailComposeFrame) => (
-      // The v2 scope travels with the block: a window lies outside the page's v2 root, and the block moves into the
-      // large layout's pane.
-      <div ref={draftBlock} class="mail-draft-block mail-compose-frame k2-ui" data-mail-draft-block>
+      // In a window the v2 scope travels with the block: a window lies outside the page's v2 root, and the block moves
+      // into the large layout's pane. A page that is v2 itself (the Assistant's draft panel) lends its own scope.
+      <div
+        ref={draftBlock}
+        class={windowSlots ? "mail-draft-block mail-compose-frame k2-ui" : "mail-draft-block mail-compose-frame"}
+        data-mail-draft-block
+      >
         {frame.render({
           label: () => t().inlineDraftLabel({ intent: inlineIntentLabel() }),
           editable,
@@ -3696,6 +3708,10 @@ export default function MailComposer(props: {
                         disabled: !editable(),
                         action: () => void editMessageOptions(),
                       },
+                      // a draft outside a window (the Assistant's draft panel) still moves into its own window
+                      ...(windowSlots
+                        ? []
+                        : [{ label: t().inOwnWindow, icon: "ti ti-app-window", disabled: !editable(), action: openWindow }]),
                       ...(editable() && ((draft()?.recoveryCopyCount ?? 0) > 0 || draftSession.localRecoveryCopies().length > 0)
                         ? [{ label: t().recoverChanges, icon: "ti ti-history", action: () => void restoreRecoveryCopy() }]
                         : []),
@@ -3708,18 +3724,16 @@ export default function MailComposer(props: {
           status: windowStatus(),
           discard: { label: () => t().discardDraft, disabled: () => !editable() || discard.loading(), run: () => void discardDraft() },
           sendLater: { label: () => t().sendLater, items: sendLaterChoices, disabled: sendHeld },
-          send: {
-            label: () => t().send,
-            run: () => void sendOrSayWhy(sendFailure() ? currentDelivery : {}),
-            busy: () => send.loading(),
-            disabled: () => sendHeld() || send.loading(),
-            blocked: () => null,
-            inBar: () => !windowSlots?.sheet(),
-          },
+          send: frameSend,
         })}
-        {/* On a phone sheet Send stands in the window's head, within reach above the keyboard. */}
+        {/* On a phone sheet Send stands in the window's head, within reach above the keyboard, in the frame's look: the
+            head lies outside the block, so the frame's scope goes along. */}
         <Show when={windowSlots?.sheet() ? windowSlots.actions() : undefined}>
-          {(mount) => <Portal mount={mount()}>{sendButton()}</Portal>}
+          {(mount) => (
+            <Portal mount={mount()}>
+              <div class="mail-compose-sheet-send k2-ui">{frame.send(frameSend)}</div>
+            </Portal>
+          )}
         </Show>
       </div>
     );

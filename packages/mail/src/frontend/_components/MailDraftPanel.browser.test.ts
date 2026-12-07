@@ -223,7 +223,9 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-for (const width of [1440, 390])
+// 320 px is the narrowest phone: the bar holds every tool (Formatting, Attach, Signature, Calendar, Discard, More, Send
+// later) beside the status and Send.
+for (const width of [1440, 390, 320])
   test(
     `at ${width}px an Assistant result opens Mail's own draft, reviews its revision/hash and sends through the existing command with Undo`,
     async () => {
@@ -282,46 +284,130 @@ for (const width of [1440, 390])
         expect(fill.contrast).toBeGreaterThanOrEqual(4.5);
         expect(await frame.locator("#cloud-panel, #cloud-canvas").count()).toBe(0);
         expect(await frame.locator("body").textContent()).toContain("proof.txt");
-        // The inline composer normally borrows its phone inset from the Mail reader. A standalone
-        // provider frame has no reader: measure the actual content, not just its wrapper's padding.
+        // The draft stands in the compose mockup's frame ("Neue Nachricht"), as a new message's window draws it: rows
+        // From, To, Cc, Bcc and Subject on one label column, the text, and the bar on the panel's bottom edge. The panel's
+        // text edge is 16 px at every width; the composer takes it from the panel.
         await frame.getByRole("textbox", { name: "Message body", exact: true }).waitFor();
-        const edges = await frame.locator(".mail-inline-draft").evaluate((composer) => {
-          const selectors = [
-            ".mail-inline-draft-head",
-            ".mail-inline-draft-meta .mail-inline-draft-field-label",
-            ".mail-inline-draft-rows .mail-inline-draft-field-label",
-            '[role="textbox"][aria-label="Message body"]',
-            '.mail-compose-content [role="listitem"]',
-            ".mail-inline-draft-tools",
-          ];
+        const framed = await frame.locator(".mail-inline-draft").evaluate((composer) => {
+          const rows = [...composer.querySelectorAll(".k2-composer-field")];
+          const foot = composer.querySelector(".k2-composer-foot")!;
+          const visible = (element: Element) => element.getClientRects().length > 0;
+          const tools = [...foot.querySelectorAll(".k2-composer-tools button")].filter(visible);
+          const send = [...foot.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Send")!;
           return {
-            to: composer.querySelector(".mail-inline-draft-head .mail-inline-draft-field-label")!.getBoundingClientRect().left,
-            left: selectors.flatMap((selector) =>
-              Array.from(composer.querySelectorAll(selector), (element) => element.getBoundingClientRect().left),
-            ),
-            right: Array.from(
-              composer.querySelectorAll(".mail-inline-draft-rows .mail-recipient-control"),
-              (element) => window.innerWidth - element.getBoundingClientRect().right,
-            ),
+            labels: rows.map((row) => row.querySelector(".k2-composer-field-label")!.textContent),
+            // every label in one type step: size, line, weight and ink; one label per row, drawn once
+            labelType: [
+              ...new Set(
+                rows.map((row) => {
+                  const label = row.querySelector(".k2-composer-field-label")!;
+                  const style = getComputedStyle(label);
+                  return `${style.fontSize} ${style.lineHeight} ${style.fontWeight} ${style.color} ${style.fontSynthesis} ${style.webkitTextStrokeWidth} ${style.textShadow}`;
+                }),
+              ),
+            ],
+            labelsPerRow: rows.map((row) => row.querySelectorAll(".k2-composer-field-label").length),
+            left: [
+              ...rows.map((row) => row.querySelector(".k2-composer-field-label")!),
+              composer.querySelector('[role="textbox"][aria-label="Message body"]')!,
+              ...composer.querySelectorAll('.mail-compose-content [role="listitem"]'),
+            ].map((element) => element.getBoundingClientRect().left),
+            footBottom: window.innerHeight - foot.getBoundingClientRect().bottom,
+            footHeight: Math.round(foot.getBoundingClientRect().height),
+            sendRoomBelow: foot.getBoundingClientRect().bottom - send.getBoundingClientRect().bottom,
+            sendRight: window.innerWidth - send.getBoundingClientRect().right,
+            tools: tools.map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim()),
+            // every tool, the status and Send whole inside the bar, none on another
+            inBar: (() => {
+              const bar = foot.getBoundingClientRect();
+              const parts = [...tools, foot.querySelector(".mail-compose-window-status")!, send].map((part) =>
+                part.getBoundingClientRect(),
+              );
+              const inside = parts.every(
+                (part) =>
+                  part.width > 0 &&
+                  part.left >= bar.left - 0.5 &&
+                  part.right <= bar.right + 0.5 &&
+                  part.top >= bar.top - 0.5 &&
+                  part.bottom <= bar.bottom + 0.5,
+              );
+              const overlaps = parts.some((part, index) =>
+                parts
+                  .slice(index + 1)
+                  .some(
+                    (other) =>
+                      part.left < other.right - 0.5 &&
+                      other.left < part.right - 0.5 &&
+                      part.top < other.bottom - 0.5 &&
+                      other.top < part.bottom - 0.5,
+                  ),
+              );
+              return {
+                inside,
+                overlaps,
+                sendWidth: Math.round(send.getBoundingClientRect().width),
+                sendScroll: send.scrollWidth - send.clientWidth,
+              };
+            })(),
+            sideways: document.documentElement.scrollWidth - window.innerWidth,
+            later: (() => {
+              const button = [...foot.querySelectorAll("button")].find((each) => each.textContent?.includes("Send later"))!;
+              return { width: Math.round(button.getBoundingClientRect().width), name: button.textContent?.trim() };
+            })(),
+            // a long recipient ends in "…" inside its row, its × still there
+            chipsInside: [...composer.querySelectorAll(".mail-recipient-pill-shell")].map((chip) => {
+              const remove = chip.querySelector(".mail-recipient-remove")!.getBoundingClientRect();
+              const row = chip.closest(".k2-composer-field")!.getBoundingClientRect();
+              const chain: string[] = [];
+              for (let at: Element | null = chip; at && at !== composer; at = at.parentElement)
+                chain.push(`${at.className.toString().slice(0, 40)}=${Math.round(at.getBoundingClientRect().right)}`);
+              return remove.width > 0 && remove.right <= row.right + 0.5 ? true : chain.join(" | ");
+            }),
+            // who suggested it stays on one line
+            suggestedByLines: (() => {
+              const range = document.createRange();
+              range.selectNodeContents(composer.querySelector("[data-mail-reply-suggestion] strong")!.firstChild!);
+              return new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size;
+            })(),
           };
         });
-        expect(edges.left).toHaveLength(7);
-        expect(edges.right).toHaveLength(2);
-        for (const edge of [...edges.left, ...edges.right]) expect(edge).toBeCloseTo(16, 0);
-        // On wide screens To follows the intent in the same row; phones put it on its own row.
-        if (width === 390) expect(edges.to).toBeCloseTo(16, 0);
+        expect(framed.chipsInside.filter((inside) => inside !== true)).toEqual([]);
+        // Send later has its words where the panel is wide enough (the composer measures itself, not the screen),
+        // its symbol alone on the phone; its words stay its name
+        if (width === 1440) expect(framed.later.width).toBeGreaterThan(32);
+        else expect(framed.later.width).toBeLessThanOrEqual(32);
+        expect(framed.later.name).toBe("Send later");
+        expect(framed.suggestedByLines).toBe(1);
+        expect(framed.labels).toEqual(["From", "To", "Cc", "Bcc", "Subject"]);
+        expect(framed.labelType).toHaveLength(1);
+        expect(framed.labelsPerRow).toEqual([1, 1, 1, 1, 1]);
+        // the five labels, the text and the attachment on the 16 px edge
+        expect(framed.left).toHaveLength(7);
+        for (const edge of framed.left) expect(edge).toBeCloseTo(16, 0);
+        expect(Math.abs(framed.footBottom)).toBeLessThan(1);
+        expect(framed.sendRight).toBeGreaterThanOrEqual(0);
+        expect(framed.tools).toEqual([
+          "Formatting",
+          "Attach files",
+          expect.stringContaining("ignature"),
+          expect.any(String),
+          "Discard draft",
+          "More",
+          "Send later",
+        ]);
+        expect(framed.inBar).toEqual({ inside: true, overlaps: false, sendWidth: expect.any(Number), sendScroll: 0 });
+        expect(framed.inBar.sendWidth).toBeGreaterThan(60);
+        // Send's focus ring keeps room above the panel's bottom edge; one row keeps the foot's 52 px, 320 px takes two
+        expect(framed.sendRoomBelow).toBeGreaterThanOrEqual(4);
+        if (width === 320) expect(framed.footHeight).toBeGreaterThan(52);
+        else expect(framed.footHeight).toBe(52);
+        expect(framed.sideways).toBe(0);
         // The phone heading for the conversation history below a reply has no entries under a standalone draft.
         expect(await frame.locator(".mail-inline-draft").evaluate((composer) => getComputedStyle(composer, "::after").content)).toBe(
           "none",
         );
-        const toolbarGap = await frame.locator(".mail-inline-draft-foot").evaluate((footer) => {
-          const buttons = Array.from(footer.querySelectorAll(".mail-inline-draft-tools button")).filter(
-            (button) => button.getClientRects().length > 0,
-          );
-          const toolsRight = Math.max(...buttons.map((button) => button.getBoundingClientRect().right));
-          return footer.querySelector(".mail-inline-draft-status")!.getBoundingClientRect().left - toolsRight;
-        });
-        expect(toolbarGap).toBeGreaterThanOrEqual(0);
+        // Gustav's suggestion says so above the text, as in a window
+        expect(await frame.locator("[data-mail-reply-suggestion]").count()).toBe(1);
         if (process.env.ASSISTANT_SCREENSHOT_DIR)
           await page.screenshot({ animations: "disabled", path: `${process.env.ASSISTANT_SCREENSHOT_DIR}/mail-draft-light-${width}.png` });
         const saved = page.waitForResponse(
@@ -409,6 +495,53 @@ for (const width of [1440, 390])
     },
     roundtripTimeout,
   );
+
+// The panel's draft still moves into its own window, as before the v2 frame: "In its own window" in the bar's "More".
+test(
+  "the panel's More menu moves the draft into its own window",
+  async () => {
+    draft = initial();
+    delivery = null;
+    failReview = false;
+    stored = { revision: 0, state: { tabs: [], layout: null, front: null } };
+    const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+    page.setDefaultTimeout(5000);
+    const errors = pageErrors(page);
+    try {
+      await pinDate(page);
+      await page.goto(`${server.url.href}?resource=mail.draft&resourceId=Draft1`);
+      await page.getByRole("button", { name: draft.subject }).click();
+      const frame = page.frameLocator(".assistant-resource-tab iframe");
+      await frame.getByRole("button", { name: "Send", exact: true }).waitFor();
+      // the window the browser opens, as Mail asks for it: its address is where the draft goes
+      await frame.locator("body").evaluate(() => {
+        const opened: string[] = [];
+        Object.assign(window, { opened });
+        window.open = () =>
+          ({
+            name: "",
+            close: () => opened.push("closed"),
+            location: { replace: (href: string) => opened.push(href) },
+          }) as unknown as Window;
+      });
+      await frame.locator(".k2-composer-foot").getByRole("button", { name: "More", exact: true }).click();
+      await frame.getByRole("menuitem", { name: "In its own window" }).click();
+      const opened = await frame.locator("body").evaluate(async () => {
+        const opened = (window as unknown as { opened: string[] }).opened;
+        // Mail saves the draft and lets go of it first, then sends the window to it
+        for (let wait = 0; wait < 50 && opened.length === 0; wait++) await new Promise((done) => setTimeout(done, 100));
+        return opened;
+      });
+      expect(opened).toEqual(["/app/mail/Box001/compose/Draft1?return=%2Fapp%2Fmail%2FBox001&window=1"]);
+      expect(errors).toEqual([]);
+    } catch (error) {
+      throw new AggregateError([error, ...errors], (await page.locator("body").textContent()) ?? "Mail provider failed");
+    } finally {
+      await page.close();
+    }
+  },
+  roundtripTimeout,
+);
 
 test(
   "a failed Mail review keeps the draft open and sends nothing until the person's safe retry",
