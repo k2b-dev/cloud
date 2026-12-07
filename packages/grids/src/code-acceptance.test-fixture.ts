@@ -13,9 +13,10 @@ import { applySchema } from "./engine/schema-change";
 import { grantBaseAccess, revokeBaseAccess } from "./v2/access";
 import { createBase, openBase, openEngine } from "./v2/bases";
 import { deliverChanges } from "./v2/changes";
-import { readFile } from "./v2/files";
+import { readFile, uploadFile } from "./v2/files";
 import { PlatformHost } from "./v2/platform-store";
 import { createRecord, getRecord, nextRecordNumber, recordHistory, recordPage, updateRecord } from "./v2/records";
+import { receiptsTemplate } from "./v2/templates/belege";
 import { installTemplateCode, readTemplateCode } from "./v2/templates/code";
 import { TRANSFER_CHUNK_BYTES } from "./v2/transfer-contracts";
 import { runTransfer } from "./v2/transfer-jobs";
@@ -26,16 +27,38 @@ export const provider = acceptanceProvider("grids", gridsCapabilities);
 export const meta = app.meta;
 
 /** The shipped template, including its portable source, through normal Grids writes. */
-async function templateScenario(userId: string, examples: boolean, template: "rechnungen" | "inventar") {
+async function templateScenario(userId: string, examples: boolean, template: "rechnungen" | "inventar" | "belege" | "termine") {
   const user = await accounts.users.get({ id: userId });
   if (!user) throw new Error("Missing template manager");
   const caller = {
     actor: { kind: "user" as const, user },
     accessSubject: { type: "user" as const, userId },
     locale: examples ? "de" : "en",
+    ...(template === "termine" ? { timeZone: "Europe/Berlin" } : {}),
   };
-  const name = template === "inventar" ? (examples ? "Inventar" : "Inventory") : examples ? "Rechnungen" : "Invoices";
-  const made = await createBase({ name, template, examples }, caller);
+  const table = template === "belege" ? "belege" : "rechnungen";
+  const recordId = template === "belege" && examples ? "3" : "1";
+  const name =
+    template === "termine"
+      ? examples
+        ? "Buchungen"
+        : "Bookings"
+      : template === "belege"
+        ? examples
+          ? "Belege"
+          : "Receipts"
+        : template === "inventar"
+          ? examples
+            ? "Inventar"
+            : "Inventory"
+          : examples
+            ? "Rechnungen"
+            : "Invoices";
+  const made = await createBase(
+    { name, template, examples },
+    caller,
+    template === "termine" ? { clock: () => "2026-12-07T10:00:00Z" } : {},
+  );
   if (!made.ok) throw new Error(made.error.message);
   const baseId = made.data.id;
   const engine = await openBase(baseId, caller, "admin");
@@ -58,11 +81,41 @@ async function templateScenario(userId: string, examples: boolean, template: "re
     );
     if (!invoice.ok) throw new Error(invoice.error.message);
   }
+  if (!examples && template === "belege") {
+    const sample = receiptsTemplate(caller.locale).exampleFiles![0]!;
+    const file = await uploadFile(
+      baseId,
+      { table, field: "datei", name: sample.name, type: sample.type, body: new Response(Uint8Array.from(sample.bytes)).body },
+      caller,
+    );
+    if (!file.ok) throw new Error(file.error.message);
+    const receipt = await createRecord(
+      baseId,
+      table,
+      {
+        datei: file.data.ref,
+        datum: "2026-12-03",
+        lieferant: "Example supplier",
+        belegnummer: "CREDIT-001",
+        brutto: -11900,
+        ust_zeilen: [{ netto: -10000, ust: -1900, ust_satz: 1900 }],
+      },
+      caller,
+    );
+    if (!receipt.ok) throw new Error(receipt.error.message);
+  }
   const importedIds: string[] = [];
   return {
     baseId,
     source,
     name,
+    async canRead(visitorId: string) {
+      const visitor = await accounts.users.get({ id: visitorId });
+      if (!visitor) throw new Error("Missing template visitor");
+      return (
+        await openBase(baseId, { actor: { kind: "user", user: visitor }, accessSubject: { type: "user", userId: visitorId } }, "read")
+      ).ok;
+    },
     async install(cookie: string) {
       const router = new Hono<AuthContext>();
       router.post("/", async (c) => {
@@ -74,12 +127,12 @@ async function templateScenario(userId: string, examples: boolean, template: "re
       return z.object({ installed: z.boolean() }).parse(await response.json()).installed;
     },
     deliver: () => deliverChanges(baseId),
-    async read(table = "rechnungen", record = "1") {
-      const read = await getRecord(baseId, table, record, caller);
+    async read(readTable = table, record = recordId) {
+      const read = await getRecord(baseId, readTable, record, caller);
       if (!read.ok) throw new Error(read.error.message);
       return read.data.record;
     },
-    async update(values: Record<string, unknown>, table = "rechnungen", record = "1") {
+    async update(values: Record<string, unknown>, table = template === "belege" ? "belege" : "rechnungen", record = recordId) {
       const current = await getRecord(baseId, table, record, caller);
       if (!current.ok) throw new Error(current.error.message);
       const changed = await updateRecord(baseId, table, record, { revision: Number(current.data.record.revision), values }, caller);
@@ -90,16 +143,40 @@ async function templateScenario(userId: string, examples: boolean, template: "re
       if (!made.ok) throw new Error(made.error.message);
       return String(made.data.record.id);
     },
+    async bookings() {
+      const result = await recordPage(baseId, "buchungen", {}, caller);
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data.rows;
+    },
     async loans() {
       const result = await recordPage(baseId, "ausleihen", {}, caller);
       if (!result.ok) throw new Error(result.error.message);
       return result.data.rows;
     },
+    recordId,
+    async finalize() {
+      const current = await getRecord(baseId, table, recordId, caller);
+      if (!current.ok) throw new Error(current.error.message);
+      const number = await nextRecordNumber(baseId, table, caller);
+      if (!number.ok) throw new Error(number.error.message);
+      const final = await updateRecord(
+        baseId,
+        table,
+        recordId,
+        {
+          revision: Number(current.data.record.revision),
+          values: { genehmigt_von: "account:" + userId },
+          options: { finalize: true, expectNumber: number.data.number },
+        },
+        caller,
+      );
+      if (!final.ok) throw new Error(final.error.message);
+    },
     async grant(serviceAccountId: string) {
       const grant = await grantBaseAccess({
         baseId,
         principal: { type: "service_account", serviceAccountId },
-        permission: "write",
+        permission: template === "belege" ? "read" : "write",
         caller,
       });
       if (!grant.ok) throw new Error(grant.error.message);
@@ -147,7 +224,31 @@ async function templateScenario(userId: string, examples: boolean, template: "re
   };
 }
 
-export const createTemplateScenario = (userId: string, examples: boolean) => templateScenario(userId, examples, "rechnungen");
+export const createTemplateScenario = (userId: string, examples: boolean, template: "rechnungen" | "belege" = "rechnungen") =>
+  templateScenario(userId, examples, template);
+
+export async function createBookingTemplateScenario(userId: string, otherUserId: string, examples: boolean) {
+  const scenario = await templateScenario(userId, examples, "termine");
+  const resource = await scenario.insert("ressourcen", { name: examples ? "Planungsraum" : "Planning room" });
+  const kind = examples ? "Besprechung" : "Meeting";
+  const ownBooking = await scenario.insert("buchungen", {
+    ressource: Number(resource),
+    person: "account:" + userId,
+    zweck: "Own planning",
+    beginn: "2027-01-11T09:00:00Z",
+    ende: "2027-01-11T10:00:00Z",
+    art: kind,
+  });
+  await scenario.insert("buchungen", {
+    ressource: Number(resource),
+    person: "account:" + otherUserId,
+    zweck: "Private other booking",
+    beginn: "2027-01-11T11:00:00Z",
+    ende: "2027-01-11T12:00:00Z",
+    art: kind,
+  });
+  return { ...scenario, ownBooking, resource };
+}
 
 export async function createInventoryTemplateScenario(userId: string, otherUserId: string, examples: boolean) {
   const scenario = await templateScenario(userId, examples, "inventar");

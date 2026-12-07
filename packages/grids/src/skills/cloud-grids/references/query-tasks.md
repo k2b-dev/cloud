@@ -51,6 +51,29 @@ limit 50
 
 A left join preserves unmatched readable source records. A relation with many targets can multiply result rows; account for that before aggregation. Diagnostics, permission errors and truncation are part of the result, not an invitation to invent missing data.
 
+## Export receipts to DATEV
+
+The v2 receipt template includes an inactive DATEV export Code page. The manager
+chooses its audience, grants the Code account Read access to the base, approves
+and activates it explicitly. A person checks and finalizes each receipt in Grids;
+the page exports at most 50 VAT lines to DATEV 700/13 EUR without modifying the
+receipt. Each file contains one receipt. Obtain account mappings and tax keys from the person's accounting setup,
+never infer them from VAT rates. Receipt files, camera/AI capture and duplicate
+import tracking are not included. A download is not proof of an accounting import.
+
+## Book resources
+
+The v2 appointment template includes an inactive **My bookings** Code page.
+The manager configures its audience and IANA time zone, grants the Code account
+Edit access, approves and activates it. The audience starts empty. The page
+lists and creates only the signed-in person's bookings, with at most 50 rows
+per list and paging. Grids rejects overlapping periods for the same resource;
+adjacent periods are allowed. The page shares Code-read data only with its
+configured group, without requiring visitor access to the base; administrator
+approval is required. Times default to the creator's or the Cloud's zone, and daylight saving
+ambiguities are rejected. Existing bookings are edited in Grids. No public
+booking page or background automation is included.
+
 ## Read stored document files
 
 For download links, use the downloadUrl returned by document.list/read/create verbatim; each artifacts[] entry carries its own downloadUrl. Every format (PDF, CSV, JSON, XML, renderer artifacts) uses the same links. They require the user's current Cloud session and are not a public share. Studio/code tools needing file bytes use document.content.read plus cloud.capabilities.streams.read; do not fetch invented paths.

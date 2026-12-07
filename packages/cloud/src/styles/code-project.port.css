@@ -476,6 +476,10 @@
   /* A long path breaks after its slashes (`<wbr>`), never through the table's edge. */
   white-space: normal;
 }
+.cp-routes-t .cp-routes-acc {
+  min-width: 16rem;
+  white-space: normal;
+}
 .cp-routes-t .cp-routes-end {
   text-align: right;
   padding-right: 0;

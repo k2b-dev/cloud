@@ -113,7 +113,28 @@ as pictures; PDFs show a file icon. The base has an emerald paperclip sign.
 Optional examples contain three draft receipts with
 fixed December 2026 dates and one small illustrative PDF, stored in the base through
 ordinary file writes. The PDF is marked as an example and is not a real receipt.
-The template installs no camera or AI capture page, DATEV export, Code or automation.
+The template also installs inactive Code for a receipt list and DATEV export.
+The pages and run titles follow the installation language (German or English).
+The manager configures the page audience, grants the Code account **Read** access
+to the base, approves the version and activates it. No rights or approval are
+granted by installing the template.
+
+A person finalizes the receipt in Grids before exporting it. Each file contains one receipt.
+The manager can prefill consultant, client, fiscal-year start and account length
+in the Code before activation. The export asks for
+the consultant and client numbers, fiscal-year start, account length and document
+number, plus an account, counteraccount and optional four-digit tax key for each
+VAT line. It never guesses accounting mappings. Each nonzero VAT line becomes a
+gross-amount posting; negative amounts use the credit direction. The receipt date
+is the posting period. The file uses DATEV 700/13 in EUR with batch finalization
+off. It contains no receipt attachments. Check the file with your accountant
+before import; the page does not remember downloads or prevent duplicate imports.
+
+Exports support up to 50 VAT lines per receipt so the accounting form fits Code's
+8 KiB text-body limit and 128 KiB page limit. Larger receipts remain in Grids and
+show an explanation instead of a partial export. Invalid accounting input keeps
+the form values for correction; a changed receipt requires checking the form again.
+Camera and AI capture are not included. The template creates no automation.
 
 ## Contacts and deals template
 
@@ -164,6 +185,12 @@ existing **Automations** page. An audience group does not grant the Code access
 to the base. Source export/import and installation retry follow the same
 contract as the invoice template. This project has no background automation.
 
+The borrower page explicitly shares Code-read data only with the configured
+borrower group, showing each person's own loans without requiring base access.
+This owner-data audience requires administrator approval. Return-desk visitors
+also need Read access to the base. Existing projects keep their stored source
+until a manager submits and approves an updated version.
+
 The public `grids.v2.records.list` capability accepts the record page's bounded
 `filters` before counting and applying `offset`/`limit`: membership (`in`,
 including `null`), text (`contains`) and inclusive ranges (`min`/`max`). It keeps
@@ -208,7 +235,27 @@ time zone when none is supplied). Each booking's day is resolved separately,
 including its daylight saving offset. This is the week the calendar opens,
 also when the base is created on a weekend. At most two examples run at once.
 Example people are empty. Installed dates do not move on later visits.
-The template installs no booking Code page, automation or extra access grant.
+With or without examples, creation saves an inactive **My bookings** Code page.
+It lists only the signed-in visitor's bookings and lets them reserve a resource
+for themselves. The handler sets the person; a form cannot assign somebody else.
+Grids checks overlaps when saving, including concurrent requests. An identical
+submission can be replayed without creating another booking. The page shows
+validation and overlap errors beside the form and keeps its input.
+
+The page shares Code-read data only with its configured group, showing each
+person's own bookings without requiring access to the base. This uses the
+explicit owner-data audience and requires administrator approval. Before
+enabling it, the manager configures the group in its source, grants the Code
+account **Edit** access to the base, obtains approval and activates the version.
+The audience starts empty. Times default to the creator's or the Cloud's zone;
+the manager can change the IANA zone in the source. The page names its configured
+zone for both input and display. Ambiguous
+or nonexistent daylight saving times are refused. Each resource or personal
+booking list reads at most 50 rows, with paging. Bookings sort by start and
+resources by name. Other bookings are managed in
+Grids; this page offers no edit, cancellation, anonymous access or background
+automation. Source export/import and installation retry use the same contract
+as the invoice template. Import creates no active Code or grant.
 
 ## Declare and describe a template
 

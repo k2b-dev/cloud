@@ -161,26 +161,29 @@ test.each(["deadline", "request"])("Code installation keeps the created base whe
   expect(install).toHaveBeenCalledTimes(1);
 });
 
-test.each(["belege", "rechnungen"])("%s skips Code work without source or remaining request budget", async (template) => {
-  authenticate();
-  let now = 0;
-  const create = spyOn(bases, "createBase").mockImplementation(async () => {
-    now = template === "belege" ? 1000 : 55_000;
-    return ok(created);
-  });
-  const install = spyOn(templateCode, "installTemplateCode").mockResolvedValue(true);
-  spies.push(
-    create,
-    install,
-    spyOn(performance, "now").mockImplementation(() => now),
-    spyOn(app.settings, "get").mockResolvedValue(true as never),
-  );
-  const response = await signedIn.request("/bases", {
-    method: "POST",
-    headers: { "content-type": "application/json", cookie: "session_token=fixture" },
-    body: JSON.stringify({ name: "Invoices", template }),
-  });
-  expect(response.status).toBe(200);
-  expect(create).toHaveBeenCalledTimes(1);
-  expect(install).not.toHaveBeenCalled();
-});
+test.each(["projekte", "termine", "belege", "rechnungen"])(
+  "%s skips Code work without source or remaining request budget",
+  async (template) => {
+    authenticate();
+    let now = 0;
+    const create = spyOn(bases, "createBase").mockImplementation(async () => {
+      now = template === "projekte" ? 1000 : 55_000;
+      return ok(created);
+    });
+    const install = spyOn(templateCode, "installTemplateCode").mockResolvedValue(true);
+    spies.push(
+      create,
+      install,
+      spyOn(performance, "now").mockImplementation(() => now),
+      spyOn(app.settings, "get").mockResolvedValue(true as never),
+    );
+    const response = await signedIn.request("/bases", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: "session_token=fixture" },
+      body: JSON.stringify({ name: "Invoices", template }),
+    });
+    expect(response.status).toBe(200);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(install).not.toHaveBeenCalled();
+  },
+);

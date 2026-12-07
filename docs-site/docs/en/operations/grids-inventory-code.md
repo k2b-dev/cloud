@@ -17,7 +17,11 @@ source. No migration, automatic activation or extra grant is performed.
 Managers configure the two page audiences independently, grant the Code account
 Edit access, review the version and activate it. A revoked grant stops subsequent
 reads and writes. The borrower page uses the signed-in visitor's ID; return-desk
-access is separate. See [Inventory template](/en/docs/reference/grids-v2-templates#inventory-template)
+access is separate. The borrower page explicitly shares Code-read data only with
+its configured group and requires administrator approval; borrowers do not need
+base access. Return-desk visitors also need Read access to the base. Existing
+projects retain their source until a manager submits and approves a new version.
+See [Inventory template](/en/docs/reference/grids-v2-templates#inventory-template)
 for the setup and archive contract.
 
 This release also adds bounded filters and reference titles to the public

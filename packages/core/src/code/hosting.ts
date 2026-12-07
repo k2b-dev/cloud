@@ -11,6 +11,7 @@ import {
   auth,
   getEffectiveGroups,
   getLocale,
+  getTimeZone,
   middleware,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   setRequestTimeout,
@@ -306,6 +307,8 @@ export function createCodeHostingRoutes(
               body,
               params: matchCodeRoute(selected.route, c.req.method, path)!,
               user,
+              locale: getLocale(c),
+              timeZone: getTimeZone(c),
             }),
           }),
           signal,
@@ -350,26 +353,36 @@ export function createCodeHostingRoutes(
         }
         // A page's own fetch reads a page's HTML as text, never as a document of the Cloud origin.
         if (response.kind === "html" && marker === "raw")
-          return c.newResponse(c.req.method === "HEAD" ? null : response.body, 200, {
-            "Content-Type": "text/plain; charset=utf-8",
-            "X-Code-Answer": "html",
-          });
+          return c.newResponse(
+            c.req.method === "HEAD" ? null : response.body,
+            new Response(null, {
+              status: response.status,
+              headers: {
+                "Content-Type": "text/plain; charset=utf-8",
+                "X-Code-Answer": "html",
+              },
+            }),
+          );
         // A link or a form answered with data: the frame shows it as text, as a browser would.
         if ((response.kind === "json" || response.kind === "text") && marker === "frame")
-          return c.json(
-            {
-              document: codeFrameDocument({
-                body: `<pre style="white-space:pre-wrap;margin:16px">${escapeText(response.body)}</pre>`,
-                locale: getLocale(c),
-                theme: readThemeFromCookieHeader(c.req.header("Cookie")),
-              }),
-              title: c.get("settings")?.app?.name || "Cloud",
-              scripts: false,
-              csrf,
-              frame,
-            },
-            200,
-            { "X-Code-Page": "frame" },
+          return c.newResponse(
+            c.req.method === "HEAD" || [204, 205, 304].includes(response.status)
+              ? null
+              : JSON.stringify({
+                  document: codeFrameDocument({
+                    body: `<pre style="white-space:pre-wrap;margin:16px">${escapeText(response.body)}</pre>`,
+                    locale: getLocale(c),
+                    theme: readThemeFromCookieHeader(c.req.header("Cookie")),
+                  }),
+                  title: c.get("settings")?.app?.name || "Cloud",
+                  scripts: false,
+                  csrf,
+                  frame,
+                }),
+            new Response(null, {
+              status: response.status,
+              headers: { "Content-Type": "application/json", "X-Code-Page": "frame" },
+            }),
           );
         if (response.kind === "html") {
           const cloudName = c.get("settings")?.app?.name || "Cloud";
@@ -384,7 +397,13 @@ export function createCodeHostingRoutes(
           // The host page asks for the next page of its frame alone (a form answer, a reload, an own link). Code
           // responses cannot set headers, so this marker tells the host that Cloud built the frame's document.
           if (c.req.header("X-Code-Page") === "frame")
-            return c.json({ document, title, scripts, csrf, frame }, 200, { "X-Code-Page": "frame" });
+            return c.newResponse(
+              JSON.stringify({ document, title, scripts, csrf, frame }),
+              new Response(null, {
+                status: response.status,
+                headers: { "Content-Type": "application/json", "X-Code-Page": "frame" },
+              }),
+            );
           // The label beside the frame, reduced to this viewer; the card asks for the rest when it opens.
           const provenance: CodePageProvenanceSeed = {
             label: await waitCodeRequest(
@@ -397,6 +416,8 @@ export function createCodeHostingRoutes(
           };
           c.set("hostedCodePage", { document, title, scripts, codeId, csrf, provenance, frame });
           await waitCodeRequest(next(), signal);
+          if (c.res.status === 200)
+            c.res = c.newResponse(c.res.body, new Response(null, { status: response.status, headers: c.res.headers }));
           if (c.req.method === "HEAD") c.res = c.newResponse(null, c.res);
           return c.res;
         }

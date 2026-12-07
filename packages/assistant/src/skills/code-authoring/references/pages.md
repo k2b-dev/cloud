@@ -6,11 +6,22 @@ JavaScript, as for any web page, with the kit's classes where they fit. There
 is no build step, no framework and no Tailwind. Cloud shows the page in a
 sandboxed frame, with the kit already loaded.
 
+Return `c.html(page, 500)` for a recovery page after an unexpected failure.
+Pages default to 200; an explicit status is an integer in 200–299 or 400–599,
+except 204 and 205. Use `c.redirect` for redirects. Returned 5xx responses count
+as failed runs; returned 4xx responses remain successful. Cloud still checks access to the page's data
+before delivering the answer, and never retries the request automatically.
+
 Core hosts the active version at `/code/<code-id>/…`. Routes need a signed-in
 member unless they declare `{ public: true }`; guests are refused ([Access](access.md)).
 The handler gets `c.user` with `id`, `username`, effective `groupIds` and `groupNames`, account `kind`
 (always `"user"` here) and display `name`. Check these fields before reading or returning restricted data. Public
 routes always get `null`, including for signed-in visitors.
+
+Use `c.locale` and `c.timeZone` for the visitor's resolved request language and
+IANA time zone, including local date inputs. They follow Cloud's request
+preferences and installation defaults on public and member routes. They grant
+no authority; Code receives no cookies or incoming headers.
 
 ## Conventions
 

@@ -5,7 +5,7 @@ const messages = i18n.define({
   messages: {
     en: {
       readme:
-        "Two inventory pages: borrowers see only their own loans and borrow available items for themselves. The return desk records returns. Configure the borrowers' group and the return desk's group separately, grant the Code account Edit access to the base, approve and activate explicitly. Both audiences start empty. Grids checks that the end is not before the start and permits only one open loan per item. The Code page checks that the return date is not before the loan starts.",
+        "Two inventory pages: borrowers see only their own loans and borrow available items for themselves. The borrower page shares Code-read data only with its configured group, without giving visitors access to the base; administrator approval is required. The return desk records returns and its visitors also need Read access to the base. Configure the borrowers' group and the return desk's group separately, grant the Code account Edit access to the base, approve and activate explicitly. Both audiences start empty. Grids checks that the end is not before the start and permits only one open loan per item. The Code page checks that the return date is not before the loan starts.",
       mine: "My loans",
       intro: "Borrow an item for yourself. Bring it to the return desk when you are finished.",
       loans: "Your loans",
@@ -47,7 +47,7 @@ const messages = i18n.define({
     },
     de: {
       readme:
-        "Zwei Inventarseiten: Ausleihende sehen nur ihre eigenen Ausleihen und leihen verfügbare Gegenstände für sich selbst aus. Die Theke erfasst Rückgaben. Richte die Gruppe der Ausleihenden und die Gruppe an der Theke getrennt ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Beide Gruppenlisten sind zunächst leer. Grids prüft, dass das Ende nicht vor dem Beginn liegt, und erlaubt je Gegenstand nur eine offene Ausleihe. Die Code-Seite prüft, dass die Rückgabe nicht vor dem Beginn der Ausleihe liegt.",
+        "Zwei Inventarseiten: Ausleihende sehen nur ihre eigenen Ausleihen und leihen verfügbare Gegenstände für sich selbst aus. Die Ausleihseite zeigt von Code gelesene Daten nur der eingerichteten Gruppe, ohne ihr Zugriff auf die Base zu geben; dafür ist die Bestätigung durch einen Administrator nötig. Die Theke erfasst Rückgaben; ihre Gruppe braucht zusätzlich Leserecht auf die Base. Richte die Gruppe der Ausleihenden und die Gruppe an der Theke getrennt ein, gib dem Code-Konto Bearbeitungsrecht auf die Base und bestätige und aktiviere den Code ausdrücklich. Beide Gruppenlisten sind zunächst leer. Grids prüft, dass das Ende nicht vor dem Beginn liegt, und erlaubt je Gegenstand nur eine offene Ausleihe. Die Code-Seite prüft, dass die Rückgabe nicht vor dem Beginn der Ausleihe liegt.",
       mine: "Meine Ausleihen",
       intro: "Leihe einen Gegenstand für dich aus. Bring ihn nach Gebrauch zur Theke zurück.",
       loans: "Deine Ausleihen",
@@ -104,7 +104,7 @@ app.use(async (c, next) => {
   try { return await next(); }
   catch (error) {
     if (error instanceof CodeError && (error.status === 403 || error.status === 404)) return c.json({ error: t.denied }, error.status);
-    return html\`<title>\${t.failure}</title><main class="page narrow"><h1>\${t.failure}</h1><p class="notice" data-tone="bad">\${t.failed}</p><a class="btn" href="\${c.req.path.startsWith("/returns") ? "/returns" : "/"}">\${t.back}</a></main>\`;
+    return c.html(html\`<title>\${t.failure}</title><main class="page narrow"><h1>\${t.failure}</h1><p class="notice" data-tone="bad">\${t.failed}</p><a class="btn" href="\${c.req.path.startsWith("/returns") ? "/returns" : "/"}">\${t.back}</a></main>\`, 500);
   }
 });
 const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
@@ -123,7 +123,7 @@ function page(raw: string | undefined) {
 function errorText(code: string | undefined) {
   return code === "unique" ? t.unavailable : code === "record_changed" ? t.changed : code === "INVALID" || code === "check" ? t.invalid : code ? t.failed : "";
 }
-app.get("/", { title: ${JSON.stringify(resolved.t.mine)} }, async c => {
+app.get("/", { title: ${JSON.stringify(resolved.t.mine)}, audience: "owner-data" }, async c => {
   if (!c.user?.groupIds.some(id => borrowerGroupIds.includes(id))) return c.json({ error: t.denied }, 403);
   const offset = page(c.req.query("offset"));
   const itemsOffset = page(c.req.query("items"));
