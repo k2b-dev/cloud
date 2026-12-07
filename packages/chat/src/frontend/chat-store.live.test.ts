@@ -52,7 +52,13 @@ const viewer = (id: string): LiveViewer => ({
     }),
   },
 });
-const FrameSchema = z.object({ t: z.string(), id: z.string().optional(), data: z.unknown().optional(), code: z.string().optional() });
+const FrameSchema = z.object({
+  t: z.string(),
+  id: z.string().optional(),
+  cursor: z.string().optional(),
+  data: z.unknown().optional(),
+  code: z.string().optional(),
+});
 
 const unusedMemberRequest = async () => {
   throw new Error("Unused member request");
@@ -386,6 +392,7 @@ class BridgeSocket {
   readyState = BridgeSocket.CONNECTING;
   dead = false;
   dropNext = false;
+  cursor: string | null = null;
   onopen: ((e: Event) => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   onclose: ((e: { code: number; reason: string }) => void) | null = null;
@@ -421,6 +428,7 @@ class BridgeSocket {
                 if (revoked !== undefined && m.rev > revoked) owner.leaks++;
               }
               this.onmessage?.({ data });
+              if (frame.cursor) this.cursor = frame.cursor;
             }, 0);
           },
           close: (code = 1006, reason = "") => this.end(code, reason),
@@ -490,6 +498,25 @@ const until = async (condition: () => boolean, timeout = 2_000) => {
     await settle(5);
   }
 };
+const replayed = (store: ReturnType<typeof createChatStore>) => {
+  const open = store.openConversation;
+  return open?.status === "live" && open.caughtUp && open.watermark === world.models.get(X)!.rev;
+};
+const sidebarCurrent = (store: ReturnType<typeof createChatStore>, person: string) => {
+  const rows = world.list(person).items;
+  return (
+    store.sidebar.length === rows.length && rows.every((row, i) => store.sidebar[i]?.id === row.id && store.sidebar[i]?.rev === row.rev)
+  );
+};
+const delivered = async () => {
+  const head = world.topic.cursorSequence(await world.topic.head());
+  // A progress cursor covers preceding frames, including events that must leave the store unchanged.
+  await until(() =>
+    BridgeSocket.all
+      .filter((socket) => !socket.dead)
+      .every((socket) => socket.cursor !== null && world.topic.cursorSequence(socket.cursor) >= head),
+  );
+};
 const send = (id: string, body = "hello") => world.apply(id, { type: "send", actor: world.people[0]!, clientId: `k${world.tick}`, body });
 const check = (store: ReturnType<typeof createChatStore>, person: string) => {
   expect(store.liveStatus).toBe("live");
@@ -531,13 +558,13 @@ test("a lost last event replays, including a write between cursor and SSR snapsh
     send(X);
     world.dispatch();
   });
-  await settle();
+  await until(() => replayed(store));
   check(store, p);
   const socket = BridgeSocket.all.find((s) => !s.dead)!;
   socket.dropNext = true;
   send(X, "lost last frame");
   world.dispatch();
-  await until(() => store.openConversation?.watermark === world.models.get(X)!.rev);
+  await until(() => replayed(store) && sidebarCurrent(store, p));
   expect(world.dropped).toBeGreaterThan(0);
   check(store, p);
 });
@@ -546,20 +573,19 @@ test("ring overflow resyncs as a delta; oversized data reloads through changes",
   start();
   const p = world.people[1]!,
     store = await world.tab(p);
-  await settle();
+  await until(() => replayed(store));
   for (const socket of BridgeSocket.all) socket.end(1006);
   send(X, "missed");
   for (let i = 0; i < 30; i++) send(Z);
   world.dispatch();
-  await Bun.sleep(20);
-  await until(() => store.openConversation?.watermark === world.models.get(X)!.rev);
+  await until(() => replayed(store));
   expect(world.changesCalls).toBeGreaterThan(0);
   const before = world.changesCalls;
   const body = "😀".repeat(8_500);
   expect(SendMessageSchema.safeParse({ clientId: "big", body }).success).toBe(true);
   send(X, body);
   world.dispatch();
-  await until(() => store.openConversation?.watermark === world.models.get(X)!.rev);
+  await until(() => replayed(store) && sidebarCurrent(store, p));
   expect(world.changesCalls).toBeGreaterThan(before);
   check(store, p);
 });
@@ -567,7 +593,7 @@ test("ring overflow resyncs as a delta; oversized data reloads through changes",
 test("100 clients reconnect together and replay without extra resync", async () => {
   start(100);
   const tabs = await Promise.all(world.people.map((p) => world.tab(p)));
-  await settle(40);
+  await until(() => tabs.every(replayed));
   expect(BridgeSocket.all.filter((s) => !s.dead)).toHaveLength(100);
   const resyncs = world.resyncs;
   expect(tabs.every((tab) => tab.openConversation?.caughtUp)).toBe(true);
@@ -589,7 +615,7 @@ test("100 clients reconnect together and replay without extra resync", async () 
   const arrival = send(X)!;
   world.dispatch();
   const rev = world.models.get(X)!.rev;
-  await until(() => tabs.every((tab) => tab.openConversation?.watermark === rev && tab.openConversation.caughtUp));
+  await until(() => tabs.every((tab, i) => replayed(tab) && sidebarCurrent(tab, world.people[i]!)));
   const catchingUp = replayStates.filter((state) => !state.caughtUp);
   expect(catchingUp.length).toBeGreaterThan(0);
   for (const state of catchingUp) expect(state.messages).toEqual(beforeReplay);
@@ -603,19 +629,20 @@ test("older message and summary cannot overwrite newer revisions", async () => {
   start();
   const p = world.people[0]!,
     store = await world.tab(p);
-  await settle();
+  await until(() => replayed(store));
   const old = send(X, "old")!;
   world.dispatch();
-  await settle();
+  await until(() => replayed(store) && sidebarCurrent(store, p));
   const newer = send(X, "new")!;
   world.dispatch();
-  await until(() => store.openConversation?.watermark === newer.rev);
+  await until(() => replayed(store) && sidebarCurrent(store, p));
   const message = world.message(X, newer);
   // The same ID with an older revision exercises the message guard too.
   world.topic.publish({ v: 1, k: `c:${X}`, d: { type: "message", message: { ...message, rev: old.rev, body: "stale" } } });
   const summary = chatLiveUpdates(X, world.message(X, old), "old", [])[1]!;
   world.topic.publish({ v: 1, k: summary.key, d: summary.data });
-  await settle(40);
+  await delivered();
+  await until(() => replayed(store) && sidebarCurrent(store, p));
   expect(store.openConversation?.messages.find((m) => m.id === message.id)).toEqual(message);
   expect(store.sidebar.find((row) => row.id === X)).toMatchObject({ rev: newer.rev, lastActivityAt: message.createdAt });
   check(store, p);
@@ -666,10 +693,17 @@ test(`model-backed recovery over ${seeds} seeds × ${ops} operations`, async () 
         if (random.int(3) === 0) await Bun.sleep(0);
       }
       world.dispatch(random);
-      for (let i = 0; i < 6; i++) await settle(25);
+      await delivered();
+      await until(() => tabs.every((tab) => tab.openConversation?.status === "no-access" || tab.openConversation?.caughtUp === true));
       for (const [i, tab] of tabs.entries())
         if (tab.openConversation?.status !== "live" && world.readable(world.people[i]!, X)) await world.reopen(tab, world.people[i]!);
-      for (let i = 0; i < 6; i++) await settle(25);
+      await until(() =>
+        tabs.every(
+          (tab, i) =>
+            sidebarCurrent(tab, world.people[i]!) &&
+            (world.readable(world.people[i]!, X) ? replayed(tab) : tab.openConversation?.status === "no-access"),
+        ),
+      );
       for (const [i, tab] of tabs.entries()) check(tab, world.people[i]!);
     } catch (error) {
       throw new Error(`seed ${seed}; last operations: ${log.slice(-8).join(" | ")}`, { cause: error });
@@ -687,7 +721,7 @@ test("published remove and leave revoke with zero later message leaks; permissio
     ben = world.people[2]!;
   const a = await world.tab(ana),
     b = await world.tab(ben);
-  await settle();
+  await until(() => [a, b].every(replayed));
   world.apply(X, { type: "permission", actor: owner, member: ana, permission: "read" });
   world.dispatch();
   await until(() => a.openConversation?.conversation?.permission === "read");
@@ -699,7 +733,8 @@ test("published remove and leave revoke with zero later message leaks; permissio
   send(X, "after leave");
   world.dispatch();
   await until(() => b.openConversation?.status === "no-access");
-  await settle(60);
+  await delivered();
+  await until(() => sidebarCurrent(a, ana) && sidebarCurrent(b, ben));
   check(a, ana);
   check(b, ben);
 });
