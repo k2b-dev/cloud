@@ -39,8 +39,8 @@ export type SourceSnapshot = {
   memberships: SourceMembership[] | null;
   /** Required when final: the destruction limits of this source. */
   limits?: IpaDestructionGuardLimits;
-  /** Not final: the caller already locked these accounts in ID order; the snapshot matches and locks no other account. */
-  lockedAccounts?: readonly string[];
+  /** Not final: the one account the snapshot may match and write, which the caller already locked. */
+  onlyAccount?: string;
 };
 
 export const uniqueConflict = (error: unknown): SourceConflict["code"] | null => {
@@ -172,7 +172,7 @@ export const applySourceSnapshot = async (
     : await tx<AccountRow[]>`SELECT id, uid, external_id, status, profile FROM auth.users
         WHERE source = ${source} AND (external_id = ANY(${tx.array(externalIds, "text")})
           OR (external_id IS NULL AND uid = ANY(${tx.array(handles, "text")})))
-          AND (${!snapshot.lockedAccounts}::boolean OR id = ANY(${tx.array([...(snapshot.lockedAccounts ?? [])], "uuid")}))
+          AND (${snapshot.onlyAccount ?? null}::uuid IS NULL OR id = ${snapshot.onlyAccount ?? null}::uuid)
         ORDER BY id FOR NO KEY UPDATE`;
   const accountMatch = matchRows(accountRows, snapshot.accounts, (row) => row.uid);
   const groupRows = await tx<GroupRow[]>`SELECT id, cn, external_id FROM auth.groups WHERE source = ${source} ORDER BY id FOR UPDATE`;
