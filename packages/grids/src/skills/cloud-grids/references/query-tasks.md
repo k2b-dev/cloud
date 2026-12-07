@@ -74,6 +74,17 @@ approval is required. Times default to the creator's or the Cloud's zone, and da
 ambiguities are rejected. Existing bookings are edited in Grids. No public
 booking page or background automation is included.
 
+## Read a project timeline
+
+The v2 project template includes an inactive **Project timeline** Code page.
+The manager configures its group, grants the Code account Read access to the
+base, approves and activates it. Visitors also need Read access to the base.
+The page shows the selected project's tasks with dates, status, assignee and
+dependency sentences. Each list reads at most 50 rows per page with paging;
+the time axis covers the dated tasks on the current page. Undated tasks remain
+listed. Edit tasks and dependencies in Grids. The page neither checks cycles
+nor calculates a critical path or moves dates automatically.
+
 ## Read a pipeline report
 
 The v2 CRM template installs an inactive **Pipeline report** Code page. The

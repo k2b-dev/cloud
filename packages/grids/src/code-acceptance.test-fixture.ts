@@ -27,7 +27,11 @@ export const provider = acceptanceProvider("grids", gridsCapabilities);
 export const meta = app.meta;
 
 /** The shipped template, including its portable source, through normal Grids writes. */
-async function templateScenario(userId: string, examples: boolean, template: "rechnungen" | "inventar" | "belege" | "termine" | "crm") {
+async function templateScenario(
+  userId: string,
+  examples: boolean,
+  template: "rechnungen" | "inventar" | "belege" | "termine" | "projekte" | "crm",
+) {
   const user = await accounts.users.get({ id: userId });
   if (!user) throw new Error("Missing template manager");
   const caller = {
@@ -39,23 +43,27 @@ async function templateScenario(userId: string, examples: boolean, template: "re
   const table = template === "belege" ? "belege" : "rechnungen";
   const recordId = template === "belege" && examples ? "3" : "1";
   const name =
-    template === "crm"
-      ? "CRM"
-      : template === "termine"
-        ? examples
-          ? "Buchungen"
-          : "Bookings"
-        : template === "belege"
+    template === "projekte"
+      ? examples
+        ? "Projektplanung"
+        : "Project planning"
+      : template === "crm"
+        ? "CRM"
+        : template === "termine"
           ? examples
-            ? "Belege"
-            : "Receipts"
-          : template === "inventar"
+            ? "Buchungen"
+            : "Bookings"
+          : template === "belege"
             ? examples
-              ? "Inventar"
-              : "Inventory"
-            : examples
-              ? "Rechnungen"
-              : "Invoices";
+              ? "Belege"
+              : "Receipts"
+            : template === "inventar"
+              ? examples
+                ? "Inventar"
+                : "Inventory"
+              : examples
+                ? "Rechnungen"
+                : "Invoices";
   const made = await createBase(
     { name, template, examples },
     caller,
@@ -178,7 +186,7 @@ async function templateScenario(userId: string, examples: boolean, template: "re
       const grant = await grantBaseAccess({
         baseId,
         principal: { type: "service_account", serviceAccountId },
-        permission: template === "belege" || template === "crm" ? "read" : "write",
+        permission: template === "belege" || template === "projekte" || template === "crm" ? "read" : "write",
         caller,
       });
       if (!grant.ok) throw new Error(grant.error.message);
@@ -228,6 +236,45 @@ async function templateScenario(userId: string, examples: boolean, template: "re
 
 export const createTemplateScenario = (userId: string, examples: boolean, template: "rechnungen" | "belege" = "rechnungen") =>
   templateScenario(userId, examples, template);
+
+export async function createGanttTemplateScenario(userId: string, examples: boolean) {
+  const scenario = await templateScenario(userId, examples, "projekte");
+  return {
+    ...scenario,
+    async seed() {
+      const project = await scenario.insert("projekte", { name: "A Beispielprojekt" });
+      const other = await scenario.insert("projekte", { name: "Z Anderes Projekt" });
+      const first = await scenario.insert("aufgaben", {
+        name: "Planung abstimmen",
+        projekt: Number(project),
+        status: examples ? "Erledigt" : "Done",
+        start: "2026-12-07",
+        faellig: "2026-12-09",
+      });
+      const second = await scenario.insert("aufgaben", {
+        name: "Umsetzung vorbereiten",
+        projekt: Number(project),
+        status: examples ? "In Arbeit" : "In progress",
+        start: "2026-12-10",
+        faellig: "2026-12-14",
+      });
+      await scenario.insert("aufgaben", {
+        name: "Abschluss besprechen",
+        projekt: Number(project),
+        status: examples ? "Geplant" : "Planned",
+        start: "2026-12-15",
+        faellig: "2026-12-15",
+      });
+      await scenario.insert("aufgaben", { name: "Noch ohne Termine", projekt: Number(project), status: examples ? "Geplant" : "Planned" });
+      await scenario.insert("aufgaben", {
+        name: "Aufgabe im anderen Projekt",
+        projekt: Number(other),
+        status: examples ? "Geplant" : "Planned",
+      });
+      return { project, first, second };
+    },
+  };
+}
 
 export async function createCrmTemplateScenario(userId: string, examples: boolean) {
   const scenario = await templateScenario(userId, examples, "crm");

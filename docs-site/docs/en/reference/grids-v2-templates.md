@@ -222,7 +222,23 @@ Tasks with a due date appear in the calendar even without a start date.
 Moving a board card changes its status through ordinary record
 writes. The base has a violet folder sign. Optional examples contain one office
 move project, four tasks and three dependencies with fixed December 2026 dates.
-The template installs no Gantt page, Code or automation.
+With or without examples, creation saves an inactive **Project timeline** Code
+page. Its manager configures a group, grants the Code account Read access to
+the base, approves and activates it explicitly. The group starts empty, and
+visitors also need Read access to the base. The page shows the whole selected
+project; it does not share owner data with visitors who cannot read the base.
+
+Choose a project to see its tasks on a common time axis, their status, assignee
+and dependency sentences, also shown at the dependent task. The daily grid lightly
+shades weekends and marks today in the visitor’s time zone when it is in range.
+On a phone it shows fewer labels. Status words remain visible alongside muted,
+primary or outline bars. Each project, task and dependency list reads at most
+50 rows per page and has paging. The axis covers the dated tasks on the current
+page; tasks without both dates remain listed. Dependencies refer to successors
+on that task page, and can name predecessors on other pages. It does not
+calculate a critical path, check cycles or reschedule tasks. Make changes in
+Grids. No background automation is included. Export and re-import preserve the
+stored source but grant no access and activate no Code.
 
 ## Appointment planning template
 
