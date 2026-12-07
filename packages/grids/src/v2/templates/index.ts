@@ -14,7 +14,7 @@ import { appointmentsTemplate } from "./termine";
 
 export { type TemplateId, type TemplateSummary, templateSummaries } from "./summaries";
 
-export const baseTemplate = (id: string, locale: string, timeZone = "UTC"): BaseTemplate | undefined =>
+export const baseTemplate = (id: string, locale: string, timeZone: string): BaseTemplate | undefined =>
   id === "rechnungen"
     ? invoicesTemplate(locale)
     : id === "projekte"

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { launchBrowser, launchHookMs, settled } from "../../ui/test/browser";
 import { codeKitTokens } from "../scripts/code-kit-assets";
 
+const FIXTURE_NOW = "2026-12-09T12:00:00Z";
 const origin = "https://gantt-layout.test";
 const pages = new Map<string, string>();
 let browser: Browser;
@@ -123,7 +124,7 @@ beforeAll(async () => {
       moduleUrl(
         new Bun.Transpiler({ loader: "ts" }).transformSync(
           ganttSource(locale)
-            .replace("new Date()", 'new Date("2026-12-09T12:00:00Z")')
+            .replace(/new Date\(\)/g, `new Date(${JSON.stringify(FIXTURE_NOW)})`)
             .replace('from "@sdk"', `from ${JSON.stringify(sdkUrl)}`)
             .replace("const allowedGroupIds: string[] = [];", 'const allowedGroupIds: string[] = ["layout"];'),
         ),

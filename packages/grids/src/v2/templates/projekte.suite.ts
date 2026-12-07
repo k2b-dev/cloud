@@ -18,7 +18,7 @@ export function projectsSuite(host: Host) {
     expect(await base.get("aufgaben", 1)).toMatchObject({ status: projectTexts("de").active });
     await base.update(actor, "aufgaben", 1, { start: null });
     const table = base.table("aufgaben");
-    const display = baseTemplate("projekte", "de")!.displays.find((entry) => entry.table === "aufgaben")!.value;
+    const display = baseTemplate("projekte", "de", "UTC")!.displays.find((entry) => entry.table === "aufgaben")!.value;
     expect(display.calendar.start).toBe("faellig");
     const page = await tablePage(base, "aufgaben", {
       window: weekWindow(table, display.calendar.start!, weekOf("2026-12-07"), "UTC"),

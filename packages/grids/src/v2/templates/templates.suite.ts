@@ -23,7 +23,7 @@ export function templatesSuite(host: Host) {
 
     for (const examples of [false, true])
       test(`invoice template installs with examples=${examples}, retains metadata on import and reads table pages in one query`, async () => {
-        const template = baseTemplate("rechnungen", "de")!;
+        const template = baseTemplate("rechnungen", "de", "UTC")!;
         const started = performance.now();
         const base = await GridsBase.create(host, name(), template.schema, frozenClock());
         const writes = spyOn(base.store, "transaction");
@@ -74,7 +74,7 @@ export function templatesSuite(host: Host) {
       }, 30_000);
 
     test("invoice template rules protect dates, totals, finalization and reversal on ordinary writes", async () => {
-      const template = baseTemplate("rechnungen", "en")!;
+      const template = baseTemplate("rechnungen", "en", "UTC")!;
       const base = await GridsBase.create(host, name(), template.schema, frozenClock());
       await installTemplate(base, actor, template, true);
       expect(await base.get("kunden", 1)).toMatchObject({ name: "Küche Lindqvist" });

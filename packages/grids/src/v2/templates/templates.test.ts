@@ -13,7 +13,7 @@ import { templatesSuite } from "./templates.suite";
 templatesSuite(new MemoryHost());
 
 test("an invoice draft can omit line items and later restore its complete items", async () => {
-  const template = baseTemplate("rechnungen", "de")!;
+  const template = baseTemplate("rechnungen", "de", "UTC")!;
   const base = await GridsBase.create(new MemoryHost(), "invoice-draft", template.schema, frozenClock());
   const actor = { id: "account:template-creator" };
   await installTemplate(base, actor, template, true);
@@ -105,7 +105,7 @@ test("the template picker bundles for browsers without the installation engine o
   expect(templateSummaries("de").map((s) => s.id)).toEqual([...AVAILABLE_TEMPLATE_IDS]);
   for (const locale of ["de", "en"])
     for (const summary of templateSummaries(locale)) {
-      const template = baseTemplate(summary.id, locale)!;
+      const template = baseTemplate(summary.id, locale, "UTC")!;
       expect(summary.tables).toEqual(template.schema.tables.map((t) => t.label));
       expect(summary.views).toEqual(template.views.map(({ name, kind }) => ({ name, kind })));
       expect(summary.examples).toEqual(
@@ -135,14 +135,14 @@ test("the template picker bundles for browsers without the installation engine o
         for (const rule of [...(table.rules.checks ?? []), ...(table.rules.unique ?? []), ...(table.rules.noOverlap ?? [])])
           expect(summary.rules).toContain(rule.message);
     }
-  expect(baseTemplate("unknown-template", "de")).toBeUndefined();
+  expect(baseTemplate("unknown-template", "de", "UTC")).toBeUndefined();
   expect(templateSummaries("en").find((summary) => summary.id === "belege")?.sign.icon).toBe("paperclip");
 });
 
 test("example attachments are optional and cannot be assigned to an ordinary field", async () => {
   const host = new MemoryHost();
   const actor = { id: "account:template-creator" };
-  const template = baseTemplate("rechnungen", "en")!;
+  const template = baseTemplate("rechnungen", "en", "UTC")!;
   template.exampleFiles = receiptsTemplate("en").exampleFiles;
   template.examples = template.examples.map((row) =>
     row.table === "rechnungen" ? { ...row, values: { ...row.values, pdf: { file: "receipt" } } } : row,
