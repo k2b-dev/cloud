@@ -263,6 +263,8 @@ suiteFor("database", "valkey")("account source writes", () => {
 
     // a removal takes memberships and grants and tells the members' sessions; an older final snapshot does not bring the
     // group back
+    await accountSource.upsert({ observedAt: at(23), account: person("e-ada", "ada"), groups: ["g-staff"] });
+    expect(await memberships()).toEqual(["ada:team"]);
     const ada = await account("e-ada");
     const accessChanged = async () =>
       (await sql`SELECT 1 FROM events.outbox WHERE app_id = 'core' AND ordering_key = ${`identity.access:${ada?.id}`}`).length;
