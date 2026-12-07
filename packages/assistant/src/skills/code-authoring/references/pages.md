@@ -6,6 +6,12 @@ JavaScript, as for any web page, with the kit's classes where they fit. There
 is no build step, no framework and no Tailwind. Cloud shows the page in a
 sandboxed frame, with the kit already loaded.
 
+Return `c.html(page, 500)` for a recovery page after an unexpected failure.
+Pages default to 200; an explicit status is an integer from 200 through 599
+except 204, 205 and 304. Returned 5xx responses count as failed runs; returned
+4xx responses remain successful. Cloud still checks access to the page's data
+before delivering the answer, and never retries the request automatically.
+
 Core hosts the active version at `/code/<code-id>/…`. Routes need a signed-in
 member unless they declare `{ public: true }`; guests are refused ([Access](access.md)).
 The handler gets `c.user` with `id`, `username`, effective `groupIds` and `groupNames`, account `kind`

@@ -45,6 +45,7 @@ import { codeDownloadBinding, offerCodeDownload, takeCodeDownload } from "./file
 import { receiveCodeOutput, replayCodeOutput } from "./output";
 import * as ownerTransport from "./owner-transport";
 import { codeRequestVersion, finishCodeRequest, requestCodeRoute } from "./requests";
+import { countCodeRouteRuns } from "./run-counts";
 import {
   claimCodeJob,
   completeCodeJob,
@@ -152,7 +153,7 @@ suiteFor(
       bundle =
         sourceOverride ??
         (route
-          ? `async function page(input) { return ${reply === "json" ? '{kind: "json", status: 200, body: JSON.stringify({visitor: input.user?.id ?? null})}' : reply === "page" ? '{kind:"html",status:200,body:"<title>Fixture</title><p>Hello</p>"}' : '{kind:"html",status:201,body:"<p>Not a checked answer</p>"}'}; } export {page as "route:GET:/"};`
+          ? `async function page(input) { return ${reply === "json" ? '{kind: "json", status: 200, body: JSON.stringify({visitor: input.user?.id ?? null})}' : reply === "page" ? '{kind:"html",status:200,body:"<title>Fixture</title><p>Hello</p>"}' : '{kind:"html",status:600,body:"<p>Not a checked answer</p>"}'}; } export {page as "route:GET:/"};`
           : "export async function weekly() {}");
     const manifest: CodeCheckedVersionManifest = {
       version: 1,
@@ -617,16 +618,24 @@ suiteFor(
   });
 
   // Personal Code serves routes with its owner's mandate, exactly as resource Code does with its Code account.
-  for (const [reply, resource, paused] of [
-    ["json", true, false],
-    ["page", true, false],
-    ["invalid", true, false],
-    ["page", false, false],
-    ["page", true, true],
-    ["page", false, true],
+  for (const [reply, resource, paused, status] of [
+    ["json", true, false, 200],
+    ["json", true, false, 500],
+    ["json", true, false, 404],
+    ["page", true, false, 500],
+    ["page", true, false, 404],
+    ["page", true, false, 200],
+    ["invalid", true, false, 200],
+    ["page", false, false, 200],
+    ["page", true, true, 200],
+    ["page", false, true, 200],
   ] as const)
-    test(`HTTP ${reply} response of ${paused ? "manually paused" : "active"} ${resource ? "resource" : "personal"} Code reaches the runner and Core validates it before returning`, async () => {
-      const code = await fixture(owner, resource, true, reply);
+    test(`HTTP ${reply} ${status} response of ${paused ? "manually paused" : "active"} ${resource ? "resource" : "personal"} Code reaches the runner and Core validates it before returning`, async () => {
+      const answer =
+        status === 200
+          ? undefined
+          : `export async function page() { return ${JSON.stringify({ kind: reply === "json" ? "json" : "html", status, body: reply === "json" ? JSON.stringify({ visitor: other }) : "<title>Fixture</title><p>Hello</p>" })}; } export {page as "route:GET:/"};`;
+      const code = await fixture(owner, resource, true, reply, undefined, false, answer);
       if (paused) await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.codeId}`;
       expect(await codeRequestVersion(code.codeId)).toMatchObject({
         versionId: code.versionId,
@@ -694,10 +703,10 @@ suiteFor(
         else
           expect(await response).toEqual(
             reply === "json"
-              ? { kind: "json", status: 200, body: JSON.stringify({ visitor: other }), reads: [] }
+              ? { kind: "json", status, body: JSON.stringify({ visitor: other }), reads: [] }
               : {
                   kind: "html",
-                  status: 200,
+                  status,
                   body: "<title>Fixture</title><p>Hello</p>",
                   reads: [],
                 },
@@ -707,7 +716,7 @@ suiteFor(
         >`SELECT * FROM code.runs WHERE code_id=${code.codeId}`;
         expect(run).toMatchObject({
           trigger: "path",
-          state: reply === "invalid" ? "failed" : "succeeded",
+          state: reply === "invalid" || status >= 500 ? "failed" : "succeeded",
           input: null,
           output: null,
           generation: 1,
@@ -721,6 +730,11 @@ suiteFor(
           { id: string }[]
         >`INSERT INTO auth.access(user_id,permission) VALUES(${owner}::uuid,'write') RETURNING id`;
         await sql`INSERT INTO code.shares(code_id,access_id) VALUES(${code.codeId},${grant!.id}::uuid)`;
+        const [countClock] = await sql<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+        setSystemTime(countClock!.now);
+        expect(await countCodeRouteRuns({ codeId: code.codeId, days: 7 }, context())).toMatchObject({
+          items: [{ entrypoint: code.entrypoint, calls: 1, failed: reply === "invalid" || status >= 500 ? 1 : 0 }],
+        });
         await expect(
           startCodeRun({ codeId: code.codeId, entrypoint: code.entrypoint, idempotencyKey: "not-a-manual-start" }, context()),
         ).rejects.toThrow(paused ? "Code is not active" : "Unknown Code entrypoint");

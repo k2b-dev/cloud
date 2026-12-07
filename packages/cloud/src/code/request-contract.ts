@@ -32,7 +32,18 @@ export type CodeRouteRequest = z.infer<typeof CodeRouteRequestSchema>;
  * headers. A page is HTML that Core shows only inside its sandboxed frame, never as a document of the Cloud origin.
  */
 export const CodeRouteResponseSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("html"), status: z.literal(200), body: z.string() }).strict(),
+  z
+    .object({
+      kind: z.literal("html"),
+      status: z
+        .number()
+        .int()
+        .min(200)
+        .max(599)
+        .refine((status) => ![204, 205, 304].includes(status)),
+      body: z.string(),
+    })
+    .strict(),
   /** A file to save, its bytes base64 in the run's envelope; Core always answers it as an attachment. */
   z
     .object({

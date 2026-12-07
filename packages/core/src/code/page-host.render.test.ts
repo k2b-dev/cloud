@@ -48,7 +48,7 @@ const decoded = (value: string | undefined) =>
 const wrapperOf = (html: string) => decoded(html.match(/\ssrcdoc="([^"]*)"/)?.[1]);
 /** The frame's document inside the wrapper, decoded once more. */
 const srcdoc = (html: string) => decoded(wrapperOf(html)?.match(/\ssrcdoc="([^"]*)"/)?.[1]);
-test("Core hosts a complete page document with the page in a sandboxed frame, never as its own markup", async () => {
+test.each([200, 404, 500])("Core hosts a sandboxed page with its HTTP status (%s)", async (status) => {
   const rate = spyOn(server, "ratelimit").mockImplementation(({ id }) => ({
     id,
     check: async () => ({ limited: false, remaining: 1, resetIn: 1 }),
@@ -83,13 +83,13 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
         kit: async () => null,
         origin: async () => "https://cloud.test",
         version: async () => ({ versionId: "version", manifest, owner: { kind: "app" as const, appId: "probe" } }),
-        request: async () => ({ kind: "html", status: 200, body, reads: [] }),
+        request: async () => ({ kind: "html", status, body, reads: [] }),
       }),
     );
   try {
     const response = await router.request("https://cloud.test/code/c_page/");
     const html = await response.text();
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(status);
     expect(html.toLowerCase()).toContain("<!doctype html>");
     expect(html).toContain("data-code-page-frame");
     // The page is the frame's document: Cloud's policy first, then the page, decoded exactly from the attribute.
@@ -113,7 +113,7 @@ test("Core hosts a complete page document with the page in a sandboxed frame, ne
     expect(response.headers.get("X-Code-CSRF")).toBeNull();
     expect(response.headers.get("Cache-Control")).toContain("no-store");
     const head = await router.request("https://cloud.test/code/c_page/", { method: "HEAD" });
-    expect(head.status).toBe(200);
+    expect(head.status).toBe(status);
     expect(await head.text()).toBe("");
     // G1: a person who opens a page that read data they may not read gets the shared no-access page, never the frame.
     const refused = new Hono()

@@ -104,7 +104,7 @@ app.use(async (c, next) => {
   try { return await next(); }
   catch (error) {
     if (error instanceof CodeError && (error.status === 403 || error.status === 404)) return c.json({ error: t.denied }, error.status);
-    return html\`<title>\${t.failure}</title><main class="page narrow"><h1>\${t.failure}</h1><p class="notice" data-tone="bad">\${t.failed}</p><a class="btn" href="\${c.req.path.startsWith("/returns") ? "/returns" : "/"}">\${t.back}</a></main>\`;
+    return c.html(html\`<title>\${t.failure}</title><main class="page narrow"><h1>\${t.failure}</h1><p class="notice" data-tone="bad">\${t.failed}</p><a class="btn" href="\${c.req.path.startsWith("/returns") ? "/returns" : "/"}">\${t.back}</a></main>\`, 500);
   }
 });
 const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });

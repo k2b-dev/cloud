@@ -309,6 +309,34 @@ const frameAnswer = (body: string, csrf: string | null, frame: "workspace" | "re
   csrf,
   frame,
 });
+test("HTML error statuses reach frame, raw and HEAD responses with the recovery body", async () => {
+  const body = '<title>Try again</title><p role="alert">Please try again.</p>';
+  for (const status of [404, 500]) {
+    for (const marker of ["frame", "raw"]) {
+      const page = hosting(false, true, { kind: "html", status, body });
+      const response = await page.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": marker } });
+      expect(response.status).toBe(status);
+      if (marker === "frame") expect(await response.json()).toMatchObject(frameAnswer(body, expect.any(String), "workspace"));
+      else expect(await response.text()).toBe(body);
+      const head = await page.router.request(`/code/${codeId}/`, { method: "HEAD", headers: { "X-Code-Page": marker } });
+      expect(head.status).toBe(status);
+      expect(await head.text()).toBe("");
+    }
+  }
+  const denied = hosting(
+    false,
+    true,
+    { kind: "html", status: 500, body },
+    null,
+    person,
+    undefined,
+    [{ kind: "target", ref: { type: "example.record", id: "private" } }],
+    async () => "forbidden",
+  );
+  const response = await denied.router.request(`/code/${codeId}/`, { headers: { "X-Code-Page": "frame" } });
+  expect(response.status).toBe(403);
+  expect(await response.text()).not.toContain(body);
+});
 test("public forms need no CSRF token or binding cookie, even with a browser session", async () => {
   const body = "<title>Saved</title><p>Saved</p>";
   for (const signed of [false, true]) {

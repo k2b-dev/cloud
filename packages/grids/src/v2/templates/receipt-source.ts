@@ -116,7 +116,7 @@ app.use(async (c, next) => {
   catch (error) {
     if (error instanceof CodeError && (error.status === 403 || error.status === 404))
       return c.json({ error: error.status === 404 ? t.notFound : t.denied }, error.status);
-    return html\`<title>\${t.failure}</title><main class="page narrow"><h1>\${t.failure}</h1><p class="notice" role="alert">\${t.failed}</p><a class="btn" href="/">\${t.all}</a></main>\`;
+    return c.html(html\`<title>\${t.failure}</title><main class="page narrow"><h1>\${t.failure}</h1><p class="notice" role="alert">\${t.failed}</p><a class="btn" href="/">\${t.all}</a></main>\`, 500);
   }
 });
 const euro = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" });

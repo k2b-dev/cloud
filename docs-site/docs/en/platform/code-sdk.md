@@ -406,8 +406,8 @@ Resource- and app-owned projects start with a page in `code.ts`; personal
 projects start with a schedule and can add routes and pages the same way.
 
 A page is HTML. Write it with the `html` tag from `@sdk` and return it from
-the route directly; there is no `c.html()` and no build step. The kit's classes
-style it, free `<style>` and `<script>` are allowed, and Cloud shows it in a
+the route directly, or use `c.html(page, status)` to set its HTTP status. No build
+step is needed. The kit's classes style it, free `<style>` and `<script>` are allowed, and Cloud shows it in a
 sandboxed frame.
 
 <!-- code-page-example -->
@@ -1274,13 +1274,24 @@ route's pages run their own JavaScript and needs the `page_scripts` policy row
 [Where a page appears](#where-a-page-appears). Paths contain literal segments and named parameters
 such as `:id`; declarations match in order. A literal segment may hold dots,
 such as `/export.csv`, but is never `.` or `..`. `HEAD` uses the GET handler.
-Handlers return a page (`` html`…` ``), `c.json(value, status?)`,
+Handlers return a page (`` html`…` ``), `c.html(page, status?)`, `c.json(value, status?)`,
 `c.text(text, status?)`, `c.file(body, { name, type? })` or
 `c.redirect(path, status?)`. Redirects stay inside this Code's namespace;
 `/next` resolves to `/code/<code-id>/next`. Code cannot return arbitrary headers
 or cookies. Routes support `app.get(path, options, handler)` (and the same
 order for `post`, `put`, `delete` and `all`) so the handler stays last.
 `app.get(path, handler, options)` remains a compatibility overload.
+
+Pages default to status 200. `` c.html(html`…`, 500) `` returns a recovery page
+with an error status; it preserves HTML escaping and leaves the original page
+unchanged. The status must be an integer from 200 through 599, excluding
+204, 205 and 304, which cannot carry an HTML body. Invalid values throw
+`code_invalid_response`.
+
+A returned status of 500 or higher counts as a failed run, including JSON and
+text responses. A returned 4xx counts as a successful run: it is an expected
+refusal. The route's existing page data-access checks still apply before Cloud
+delivers the response. These requests are never automatically retried.
 
 An optional `title` names a page in the Code page list and its owner's
 navigation for member GET pages only (including `app.all` routes that serve
