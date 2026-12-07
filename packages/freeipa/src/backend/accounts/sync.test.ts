@@ -10,6 +10,7 @@ import {
   type SourceSyncResult,
 } from "@k2b/cloud/contracts";
 import type { Result } from "@k2b/stdlib";
+import type { LinuxFacts } from "./linux";
 import type { DirectoryRead } from "./snapshot";
 import { type AccountSyncDeps, AccountSyncRefused, settleLeftAccounts, syncAccounts } from "./sync";
 
@@ -23,6 +24,7 @@ const snapshot: DirectoryRead = {
   held: { externalIds: [], handles: [] },
   expired: { externalIds: [], handles: [] },
   linux: [],
+  unixGroups: [{ externalId: "g-staff", gidNumber: 2000 }],
   transitionPolicy: "demote_to_local_guest",
 };
 const keepNothing = async () => {};
@@ -48,7 +50,7 @@ const fake = (
 ) => {
   const read = mock(async (_observedAt: string): Promise<DirectoryRead> => snapshot);
   const write = mock(async (_input: unknown) => sync);
-  const storeLinux = mock(async (_generation: number, _identities: DirectoryRead["linux"]) => {});
+  const storeLinux = mock(async (_generation: number, _linux: LinuxFacts) => {});
   const deps: AccountSyncDeps = { source: { ...nothingRemoved, status: async () => status, sync: write }, read, storeLinux };
   return { read, write, storeLinux, deps };
 };
@@ -72,7 +74,11 @@ test("an owner sends one final snapshot with the generation and observation time
   // The directory is read as of Core's observation time, which also decides what has expired.
   expect(run.read.mock.calls[0]?.[0]).toBe(next.observedAt);
   // the Linux identities stay with the application, kept under the generation Core applied
-  expect(run.storeLinux).toHaveBeenCalledWith(next.generation, snapshot.linux);
+  expect(run.storeLinux).toHaveBeenCalledWith(next.generation, {
+    identities: snapshot.linux,
+    groups: snapshot.unixGroups,
+    memberships: snapshot.memberships,
+  });
   expect(run.write.mock.calls[0]?.[0]).toEqual({
     ...next,
     final: true,

@@ -2,7 +2,7 @@ import { lazySync } from "@k2b/cloud";
 import type { SourceRemovedAccount } from "@k2b/cloud/contracts";
 import { accountSource, logger, trace } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
-import { storeLinuxIdentities } from "./linux";
+import { type LinuxFacts, storeLinuxIdentities } from "./linux";
 import { type DirectoryRead, type DirectoryUsers, readSourceSnapshot, SnapshotRefused, type SourceSnapshot } from "./snapshot";
 
 const log = logger("freeipa:accounts");
@@ -26,7 +26,7 @@ export type AccountSyncDeps = {
   source: Pick<typeof accountSource, "status" | "sync" | "removed" | "settle">;
   read: (observedAt: string, signal?: AbortSignal) => Promise<DirectoryRead>;
   /** Keeps the snapshot's Linux identities once Core applied it; an older generation never replaces a newer one. */
-  storeLinux: (generation: number, identities: DirectoryRead["linux"]) => Promise<void>;
+  storeLinux: (generation: number, linux: LinuxFacts) => Promise<void>;
 };
 
 /** What became of the accounts the snapshot left out. */
@@ -116,11 +116,13 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
   if (!status.data.owned || !status.data.next) return { outcome: "skipped", reason: "not_owner" };
 
   const { generation, observedAt } = status.data.next;
-  const { skipped, held, expired, transitionPolicy, linux, ...snapshot } = await deps.read(observedAt, signal).catch((error: unknown) => {
-    if (signal?.aborted || error instanceof SnapshotRefused) throw error;
-    // FreeIPA unreachable or an incomplete list: routine, like the host sync.
-    throw new AccountSyncRefused(`FreeIPA could not deliver a snapshot: ${error instanceof Error ? error.message : String(error)}`);
-  });
+  const { skipped, held, expired, transitionPolicy, linux, unixGroups, ...snapshot } = await deps
+    .read(observedAt, signal)
+    .catch((error: unknown) => {
+      if (signal?.aborted || error instanceof SnapshotRefused) throw error;
+      // FreeIPA unreachable or an incomplete list: routine, like the host sync.
+      throw new AccountSyncRefused(`FreeIPA could not deliver a snapshot: ${error instanceof Error ? error.message : String(error)}`);
+    });
   const result = await deps.source.sync({ generation, observedAt, final: true, ...snapshot });
   if (!result.ok) {
     const { code, message } = result.error;
@@ -129,7 +131,7 @@ export const syncAccounts = async (deps: AccountSyncDeps, signal?: AbortSignal):
     if (code === "account_source_unavailable") throw new Error(`Core could not store the account sync: ${message}`);
     throw new AccountSyncRefused(`Core refused the account sync (${code}): ${message}`);
   }
-  await deps.storeLinux(generation, linux);
+  await deps.storeLinux(generation, { identities: linux, groups: unixGroups, memberships: snapshot.memberships });
   if (skipped.length) log.warn("FreeIPA entries Core cannot carry were skipped", { count: skipped.length, entries: skipped.slice(0, 20) });
   if (result.data.conflicts.length) log.warn("Core did not apply some FreeIPA entries", { count: result.data.conflicts.length });
   // Only a full run changes who is in scope; a single change never returns or deletes an account.
