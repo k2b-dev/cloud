@@ -45,6 +45,18 @@ lists in its scripts README, currently three manual Grids tools. The root
 `scripts/` directory is not typechecked. `bun run test` runs every workspace in
 its own process and reports the integration files it skipped.
 
+The root `tests/` folder belongs to no workspace, so the typecheck rule checks
+it on its own through `tests/tsconfig.json`. Every diagnostic in a root test
+fails the rule, and so do configuration errors, global errors, and a type
+checker that stops for any other reason. The root tests import application
+sources directly, and those sources use `@/` aliases that only their own
+workspace resolves. The rule therefore ignores the diagnostics in those
+application files, which each workspace's typecheck already covers. This
+makes the cross-package type coverage of the root tests partial: a type
+behind an unresolved alias, such as Spaces' `CreateItem` from `@/contracts`,
+is `any` where a root test uses it, so a change to that type does not fail
+the root tests' typecheck.
+
 Both commands are heavy: each takes one of the machine's heavy-run slots,
 waits when all are taken, and says so. By default there is one slot, so only
 one heavy run proceeds at a time. CI runs without slots. Package typechecks

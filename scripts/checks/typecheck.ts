@@ -7,16 +7,30 @@ import { capture, type Finding, type Rule } from "./rule";
 
 type PackageJson = { name?: string; scripts?: Record<string, string> };
 
+/** A diagnostic `tsc` reports at a position in an application's TypeScript source. */
+const PACKAGE_SOURCE_DIAGNOSTIC = /^packages\/[^(\s]+\.tsx?\(\d+,\d+\): error TS\d+: /;
+
 /**
- * The diagnostics of `tsc -p tests/tsconfig.json` that lie in the root tests. Those tests reach into application
- * sources whose `@/` aliases only their own workspace resolves; each workspace's typecheck checks those sources,
- * so only the tests' own files count here.
+ * What `tsc -p tests/tsconfig.json` leaves for the rule to report, or `null` when the root tests pass.
+ *
+ * The root tests import application sources whose `@/` aliases only their own workspace resolves, so `tsc` reports
+ * those imports as missing in the application's file, and each workspace's typecheck already checks that file.
+ * Only such diagnostics are ignored, and only when `tsc` exits with its diagnostics status 1. Everything else counts:
+ * a diagnostic in a root test, a configuration or global error, any other output, any other exit status.
+ *
+ * The coverage across packages is partial: a type behind an unresolved alias is `any` where a root test uses it
+ * (Spaces' `CreateItem` from `@/contracts`, for example), so a change to such a type escapes this check.
  */
-export const rootTestDiagnostics = (output: string): string[] =>
-  output
+export const rootTestsFailure = (code: number, output: string): string | null => {
+  if (code === 0) return null;
+  const blocks = output
     .split(/\n(?=\S)/)
-    .filter((block) => /^tests\/[^(]+\(\d+,\d+\): error /.test(block))
-    .map((block) => block.trimEnd());
+    .map((block) => block.trimEnd())
+    .filter(Boolean);
+  if (code !== 1 || blocks.length === 0) return output || "no output";
+  const reported = blocks.filter((block) => !PACKAGE_SOURCE_DIAGNOSTIC.test(block));
+  return reported.length > 0 ? reported.join("\n") : null;
+};
 
 /**
  * Runs every workspace's own `typecheck` script, then the root `tests/` folder, which belongs to no workspace.
@@ -47,13 +61,9 @@ export const rule: Rule = {
       const { code, output } = await capture([tsc, "--checkers", "2", "-p", "tests/tsconfig.json", "--noEmit", "--pretty", "false"], {
         cwd: workspaceRoot,
       });
-      const diagnostics = rootTestDiagnostics(output);
-      // A type checker that fails without any diagnostic (a crash, a broken configuration) fails the rule too.
-      if (diagnostics.length > 0 || (code !== 0 && !/\(\d+,\d+\): error TS\d+/.test(output)))
-        findings.push({
-          file: join(workspaceRoot, "tests"),
-          message: `root tests typecheck failed (exit ${code})\n${diagnostics.length > 0 ? diagnostics.join("\n") : output}`,
-        });
+      const failure = rootTestsFailure(code, output);
+      if (failure !== null)
+        findings.push({ file: join(workspaceRoot, "tests"), message: `root tests typecheck failed (exit ${code})\n${failure}` });
     };
 
     for (const entry of workspaces.filter((entry) => entry.builds)) await check(entry);

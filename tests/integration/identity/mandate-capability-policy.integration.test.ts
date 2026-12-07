@@ -100,7 +100,8 @@ suite("mandate capability policy through self-service and broker routes", () => 
       if (!mandate) throw new Error("Created mandate is missing");
       mandateIds.push(mandate.id);
       expect(mandate.confirmedAt).toBeNull();
-      expect(mandate.policy?.grants === undefined).toBe(!hasGrants);
+      if (!mandate.policy) throw new Error("Created mandate has no policy");
+      expect(mandate.policy.grants === undefined).toBe(!hasGrants);
       const invoke = (key: string, revision = mandate.revision) =>
         broker.request("/invoke", {
           method: "POST",
