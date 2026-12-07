@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bindProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { formatAppKey } from "@k2b/cloud/app-key";
+import { matchCodeRoute } from "@k2b/cloud/code";
 import { RUNNER_PATHS } from "@k2b/cloud/code/runner";
 import { CodeProjectSourceSchema } from "@k2b/cloud/contracts";
 import { AppAccessRuleSchema } from "@k2b/cloud/contracts/app-access";
@@ -15,7 +16,12 @@ import { appEventBroker, startAppEventBroker } from "@k2b/cloud/services/app-eve
 import { appKeys } from "@k2b/cloud/services/app-keys";
 import { signSessionToken } from "@k2b/cloud/services/identity";
 import { CLOUD_INVOCATION_JWKS_PATH, CLOUD_SESSION_JWKS_PATH } from "@k2b/cloud/services/identity/constants";
-import { initializeIdentityAuthority, listIdentityJwks, prepareIdentitySigner } from "@k2b/cloud/services/identity/key-ring";
+import {
+  clearIdentityKeyCachesForTest,
+  initializeIdentityAuthority,
+  listIdentityJwks,
+  prepareIdentitySigner,
+} from "@k2b/cloud/services/identity/key-ring";
 import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { migrateRsqlSchema } from "@k2b/cloud/services/rsql-migration";
@@ -43,8 +49,10 @@ import { activateCodeVersion, processCodeActivation, readCodeActivation } from "
 import { codeAuthoringServices } from "../src/code/authoring";
 import { CODE_RSQL_BUDGETS, type CodeDatabaseClient, createCodeDatabaseClient } from "../src/code/database-client";
 import { startCodeEventConsumer } from "../src/code/events";
+import { awaitCodeFileSettlement, codeFileBody } from "../src/code/file-channel";
 import { installCodeOwnerProject } from "../src/code/owner-project";
-import { codeRequestVersion, requestCodeRoute } from "../src/code/requests";
+import { checkCodeRouteReads } from "../src/code/page-reads";
+import { codeRequestVersion, finishCodeRequest, readCodeRequestReads, requestCodeRoute } from "../src/code/requests";
 import { createCodeBridgeRoutes, createCodeRunnerRoutes } from "../src/code/runner-routes";
 import { codeJobOutbox, codeRunOutbox } from "../src/code/scheduling-runtime";
 import { CODE_SETTINGS } from "../src/code/settings";
@@ -101,11 +109,13 @@ const GridsFixtureSchema = z.object({
   vatProject: z.record(z.string(), z.string()),
   invoiceProject: z.record(z.string(), z.string()),
   createTemplateScenario: z.function({
-    input: [z.uuid(), z.boolean()],
+    input: [z.uuid(), z.boolean(), z.enum(["rechnungen", "belege"]).optional()],
     output: z.promise(
       z.object({
         baseId: z.uuid(),
         name: z.string(),
+        recordId: z.string(),
+        finalize: z.function({ input: [], output: z.promise(z.void()) }),
         source: CodeProjectSourceSchema,
         install: z.function({ input: [z.string()], output: z.promise(z.boolean()) }),
         deliver: z.function({ input: [], output: z.promise(z.number()) }),
@@ -143,7 +153,8 @@ suiteFor(
   "rsql",
   "gotenberg",
 )("Grids invoice Code in the production sandbox", () => {
-  test("prepares invoice files and VAT, respects pause and grants, and leaves finalisation to a person", async () => {
+  test.each(["invoice", "receipts"] as const)("runs %s Code", runTemplate, 240_000);
+  async function runTemplate(templateKind: "invoice" | "receipts") {
     let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
     let connection: Awaited<ReturnType<typeof connectTestNats>> | undefined;
     let sync: ReturnType<typeof createSync> | undefined;
@@ -198,6 +209,7 @@ suiteFor(
       const grids = GridsFixtureSchema.parse(gridsModule);
       await setSetting("grids.v2_preview", true);
       await setSetting("gotenberg.url", requireInfraUrl("gotenberg"));
+      clearIdentityKeyCachesForTest();
       await initializeIdentityAuthority();
       const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,admin)
         VALUES('grids-code-runtime-owner','local','user','Runner owner',true) RETURNING id`;
@@ -225,7 +237,7 @@ suiteFor(
         locale: "en",
         signal: AbortSignal.timeout(180_000),
       };
-      scenario = await grids.createScenario(user.id);
+      if (templateKind === "invoice") scenario = await grids.createScenario(user.id);
       const key = APP_KEY_FIXTURES[0];
       const enrollment = await appKeys.register({ actor: user, appId: "runner", publicKey: key.publicKey });
       if (!enrollment.ok) throw new Error(enrollment.error.message);
@@ -308,363 +320,586 @@ suiteFor(
       const stopPublisher = await startAppEventDelivery("grids");
       if (stopPublisher) stops.push(stopPublisher);
       phase = "create owned Code";
-      const created = await codeAuthoringServices.init(
-        { title: "Rechnung ausstellen", owner: { kind: "resource", ref: { type: "grids.v2_base", id: scenario.baseId } } },
-        context,
-      );
-      const codeId = created.config.codeId;
-      const code = await findCode(codeId);
-      if (!code?.serviceAccountId) throw new Error("Owned Code has no execution account");
-      let baseVersionId: string | null = null;
-      const activate = async (files: Record<string, string>) => {
-        // Renew the actual discovery leases before another bounded authoring operation.
-        await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer!.port}`);
-        await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
-        const submission = await codeAuthoringServices.submit({ codeId, entry: "code.ts", baseVersionId, files }, context);
-        if (submission.submission.status === "pending")
-          await decideCodeVersion(submission.submission.binding, { outcome: "approved" }, context);
-        const activation = await activateCodeVersion(
-          { codeId, versionId: submission.submission.version.id, activationId: crypto.randomUUID() },
+      if (templateKind === "invoice") {
+        if (!scenario) throw new Error("Missing invoice scenario");
+        const created = await codeAuthoringServices.init(
+          { title: "Rechnung ausstellen", owner: { kind: "resource", ref: { type: "grids.v2_base", id: scenario!.baseId } } },
           context,
         );
-        await processCodeActivation(activation.id);
-        expect(await readCodeActivation({ codeId, activationId: activation.id }, context)).toMatchObject({
-          state: "active",
-          failure: null,
-        });
-        baseVersionId = submission.submission.version.id;
-      };
-      const page = async (method: "GET" | "POST" = "GET") => {
-        const version = await codeRequestVersion(codeId);
-        return requestCodeRoute({
-          codeId,
-          versionId: version.versionId,
-          entrypoint: `route:${method}:/invoices/:record`,
-          signal: AbortSignal.timeout(30_000),
-          request: {
+        const codeId = created.config.codeId;
+        const code = await findCode(codeId);
+        if (!code?.serviceAccountId) throw new Error("Owned Code has no execution account");
+        let baseVersionId: string | null = null;
+        const activate = async (files: Record<string, string>) => {
+          // Renew the actual discovery leases before another bounded authoring operation.
+          await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer!.port}`);
+          await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
+          const submission = await codeAuthoringServices.submit({ codeId, entry: "code.ts", baseVersionId, files }, context);
+          if (submission.submission.status === "pending")
+            await decideCodeVersion(submission.submission.binding, { outcome: "approved" }, context);
+          const activation = await activateCodeVersion(
+            { codeId, versionId: submission.submission.version.id, activationId: crypto.randomUUID() },
+            context,
+          );
+          await processCodeActivation(activation.id);
+          expect(await readCodeActivation({ codeId, activationId: activation.id }, context)).toMatchObject({
+            state: "active",
+            failure: null,
+          });
+          baseVersionId = submission.submission.version.id;
+        };
+        const page = async (method: "GET" | "POST" = "GET") => {
+          const version = await codeRequestVersion(codeId);
+          return requestCodeRoute({
             codeId,
-            method,
-            path: `/invoices/${scenario!.recordId}`,
-            query: "",
-            params: { record: scenario!.recordId },
-            contentType: "text/plain",
-            body: "",
-            user: null,
-          },
+            versionId: version.versionId,
+            entrypoint: `route:${method}:/invoices/:record`,
+            signal: AbortSignal.timeout(30_000),
+            request: {
+              codeId,
+              method,
+              path: `/invoices/${scenario!.recordId}`,
+              query: "",
+              params: { record: scenario!.recordId },
+              contentType: "text/plain",
+              body: "",
+              user: null,
+            },
+          });
+        };
+        phase = "no implicit target grant";
+        await activate({
+          "code.ts": `import { app, owner } from "@sdk"; app.get("/invoices/:record", async c => c.json(await owner.v2.record.read({ table: "invoice", record: c.req.param("record") }))); export default app;`,
         });
-      };
-      phase = "no implicit target grant";
-      await activate({
-        "code.ts": `import { app, owner } from "@sdk"; app.get("/invoices/:record", async c => c.json(await owner.v2.record.read({ table: "invoice", record: c.req.param("record") }))); export default app;`,
-      });
-      await expect(page()).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
-      phase = "direct Code grant";
-      const grantId = await scenario.grant(code.serviceAccountId);
-      expect(await page()).toMatchObject({ kind: "json", status: 200 });
-      phase = "activate VAT automation";
-      // Discard setup writes through the real delivery cursor before subscribing Code.
-      let acceptedChanges = 0;
-      const publishChanges = async () => {
-        acceptedChanges += await scenario!.deliver();
+        await expect(page()).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
+        phase = "direct Code grant";
+        const grantId = await scenario.grant(code.serviceAccountId);
+        expect(await page()).toMatchObject({ kind: "json", status: 200 });
+        phase = "activate VAT automation";
+        // Discard setup writes through the real delivery cursor before subscribing Code.
+        let acceptedChanges = 0;
+        const publishChanges = async () => {
+          acceptedChanges += await scenario!.deliver();
+          await until(
+            "committed Grids changes accepted by Core",
+            async () =>
+              (
+                await sql`SELECT id FROM events.app_events WHERE source='grids' AND state='accepted' AND envelope->'place'->>'id'=${scenario!.baseId}`
+              ).length === acceptedChanges,
+          );
+        };
+        await publishChanges();
+        await activate(grids.vatProject);
+        const before = await scenario.read(scenario.recordId);
+        await scenario.update(scenario.recordId, z.number().parse(before.revision), { order_ref: "VAT-acceptance" });
+        await publishChanges();
+        phase = "VAT write and terminating follow-up";
+        await until("VAT amounts", async () => (await scenario!.read(scenario!.recordId)).vat_total === 4055);
+        await publishChanges();
         await until(
-          "committed Grids changes accepted by Core",
+          "two completed VAT event runs",
+          async () => (await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND trigger='event' AND state='succeeded'`).length === 2,
+        );
+        await appEventBroker.work();
+        await until(
+          "event deliveries settled",
           async () =>
             (
-              await sql`SELECT id FROM events.app_events WHERE source='grids' AND state='accepted' AND envelope->'place'->>'id'=${scenario!.baseId}`
-            ).length === acceptedChanges,
-        );
-      };
-      await publishChanges();
-      await activate(grids.vatProject);
-      const before = await scenario.read(scenario.recordId);
-      await scenario.update(scenario.recordId, z.number().parse(before.revision), { order_ref: "VAT-acceptance" });
-      await publishChanges();
-      phase = "VAT write and terminating follow-up";
-      await until("VAT amounts", async () => (await scenario!.read(scenario!.recordId)).vat_total === 4055);
-      await publishChanges();
-      await until(
-        "two completed VAT event runs",
-        async () => (await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND trigger='event' AND state='succeeded'`).length === 2,
-      );
-      await appEventBroker.work();
-      await until(
-        "event deliveries settled",
-        async () =>
-          (
-            await sql`SELECT d.id FROM events.app_deliveries d JOIN events.app_events e ON e.id=d.event_id
+              await sql`SELECT d.id FROM events.app_deliveries d JOIN events.app_events e ON e.id=d.event_id
           WHERE e.source='grids' AND e.envelope->'place'->>'id'=${scenario!.baseId} AND d.state IN ('pending','retrying')`
-          ).length === 0,
-      );
-      const after = await scenario.read(scenario.recordId);
-      expect(after).toMatchObject({
-        net_total: 21732,
-        vat_total: 4055,
-        gross_total: 25787,
-        revision: z.number().parse(before.revision) + 2,
-      });
-      expect(await scenario.deliver()).toBe(0);
-      expect(
-        await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND trigger='event' AND state IN ('queued','running')`,
-      ).toHaveLength(0);
-      expect((await scenario.history(scenario.recordId)).entries.at(-1)).toMatchObject({
-        by: { id: `service_account:${code.serviceAccountId}`, kind: "code" },
-      });
-      phase = "manual pause preserves page reads";
-      expect(await setCodePaused(codeId, true, context)).toEqual({ state: "paused" });
-      await scenario.update(scenario.recordId, z.number().parse(after.revision), { order_ref: "paused" });
-      await publishChanges();
-      await appEventBroker.work();
-      expect(await page()).toMatchObject({ kind: "json", status: 200 });
-      expect(await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND trigger='event'`).toHaveLength(2);
-      phase = "grant revocation";
-      const revokedSnapshot = await scenario.read(scenario.recordId);
-      const revokedHistory = await scenario.history(scenario.recordId);
-      await scenario.revoke(grantId);
-      await expect(page()).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
-      // Resume checks the event place afresh and cannot recreate the revoked share.
-      await expect(setCodePaused(codeId, false, context)).rejects.toThrow();
-      expect(await scenario.read(scenario.recordId)).toEqual(revokedSnapshot);
-      expect(await scenario.history(scenario.recordId)).toEqual(revokedHistory);
-      phase = "prepare invoice PDF and XML through Code";
-      const invoiceGrant = await scenario.grant(code.serviceAccountId);
-      await activate(grids.invoiceProject);
-      const prepared = await page("POST");
-      expect(prepared).toMatchObject({ kind: "json", status: 200 });
-      const draft = await scenario.read(scenario.recordId);
-      expect(draft).toMatchObject({ state: "draft", vat_total: 4055, gross_total: 25787 });
-      expect(draft.pdf).toMatch(/^file:[a-f0-9]{64}:invoice\.pdf$/);
-      expect(draft.einvoice).toMatch(/^file:[a-f0-9]{64}:invoice\.xml$/);
-      const storedPdf = await scenario.file(scenario.recordId, "pdf");
-      expect(storedPdf.type).toBe("application/pdf");
-      expect(storedPdf.text.startsWith("%PDF-")).toBe(true);
-      const storedXml = await scenario.file(scenario.recordId, "einvoice");
-      expect(storedXml.type).toBe("application/xml");
-      expect(storedXml.text).toContain("CrossIndustryInvoice");
-      expect(storedXml.text).toContain(await scenario.nextNumber());
-      phase = "revoked invoice preparation cannot write";
-      const refusalHistory = await scenario.history(scenario.recordId);
-      await scenario.revoke(invoiceGrant);
-      expect(await page("POST")).toMatchObject({ kind: "json", status: 403, body: JSON.stringify({ code: "not_found" }) });
-      expect(await scenario.read(scenario.recordId)).toEqual(draft);
-      expect(await scenario.history(scenario.recordId)).toEqual(refusalHistory);
-      phase = "asking finalisation is refused without writes";
-      const historyBefore = await scenario.history(scenario.recordId);
-      const versionsBefore = await sql`SELECT id FROM code.versions WHERE code_id=${codeId}`;
-      const activeBefore = await findCode(codeId);
-      await expect(
-        codeAuthoringServices.submit(
-          {
-            codeId,
-            entry: "code.ts",
-            baseVersionId,
-            files: {
-              "code.ts": `import { app, owner } from "@sdk"; app.post("/invoices/:record", async c => c.json(await owner.v2.record.finalize({ table: "invoice", record: c.req.param("record"), revision: 0, idempotencyKey: "forbidden" }))); export default app;`,
-            },
-          },
-          context,
-        ),
-      ).rejects.toMatchObject({ code: "code_unattended_forbidden" });
-      expect(await sql`SELECT id FROM code.versions WHERE code_id=${codeId}`).toEqual(versionsBefore);
-      expect(await findCode(codeId)).toEqual(activeBefore);
-      expect(await scenario.read(scenario.recordId)).toEqual(draft);
-      expect(await scenario.history(scenario.recordId)).toEqual(historyBefore);
-      phase = "person finalises with number_changed protection";
-      const number = await scenario.nextNumber();
-      expect(await scenario.finalize(scenario.recordId, z.number().parse(draft.revision), "RE-STALE")).toMatchObject({
-        code: "NUMBER_CHANGED",
-        record: null,
-      });
-      expect(await scenario.read(scenario.recordId)).toEqual(draft);
-      expect(await scenario.history(scenario.recordId)).toEqual(historyBefore);
-      expect(await scenario.nextNumber()).toBe(number);
-      expect(await scenario.finalize(scenario.recordId, z.number().parse(draft.revision), number)).toMatchObject({
-        code: "OK",
-        record: { state: "final", number, pdf: draft.pdf, einvoice: draft.einvoice },
-      });
-      for (const examples of [false, true]) {
-        phase = `invoice template Code, examples=${examples}`;
-        const template = await grids.createTemplateScenario(user.id, examples);
-        try {
-          const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
-          await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
-          await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
-          const signed = await signSessionToken({
-            userId: user.id,
-            sid: sessionId,
-            authEpoch: 0,
-            issuedAt: new Date(),
-            expiresAt: sessionExpiry,
-            signer: sessionSigner,
-          });
-          expect(await template.install("session_token=" + signed.token)).toBe(true);
-          const installed = await installCodeOwnerProject(input, context);
-          expect(await installCodeOwnerProject(input, context)).toEqual(installed);
-          expect(template.source.files["README.md"]).toContain(examples ? "Bereitet Rechnungen" : "Prepares invoices");
-          const installedCode = await findCode(installed.codeId);
-          expect(installedCode).toMatchObject({ state: "draft", activeVersionId: null });
-          if (!installedCode?.serviceAccountId) throw new Error("Template account missing");
-          phase = `invoice template export/import, examples=${examples}`;
-          const imported = await template.roundTrip();
-          expect(imported.source).toEqual(template.source);
-          const rebound = await installCodeOwnerProject({ ...input, owner: { ...input.owner, id: imported.baseId } }, context);
-          expect(rebound.codeId).not.toBe(installed.codeId);
-          expect(await findCode(rebound.codeId)).toMatchObject({
-            owner: { kind: "resource", ref: { id: imported.baseId } },
-            state: "draft",
-            activeVersionId: null,
-          });
-          // A person explicitly chooses the page's audience; the shipped source defaults to deny.
-          phase = `invoice template configured-audience submission, examples=${examples}`;
-          const files = {
-            ...template.source.files,
-            "code.ts": template.source.files["code.ts"]!.replace(
-              "const allowedGroupIds: string[] = [];",
-              'const allowedGroupIds: string[] = ["invoice-preparers"];',
-            ),
-          };
-          if (process.env.CODE_TEMPLATE_ARTIFACTS)
-            await Bun.write(
-              join(process.env.CODE_TEMPLATE_ARTIFACTS, `configured-source-${examples ? "de" : "en"}.json`),
-              JSON.stringify(files),
-            );
-          const saved = await codeAuthoringServices.submit(
-            { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
-            context,
-          );
-          if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
-          const refused = await activateCodeVersion(
-            { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
-            context,
-          );
-          await processCodeActivation(refused.id);
-          expect(await readCodeActivation({ codeId: installed.codeId, activationId: refused.id }, context)).toMatchObject({
-            state: "failed",
-            failure: { code: "FORBIDDEN" },
-          });
-          const grant = await template.grant(installedCode.serviceAccountId);
-          phase = `invoice template activation and execution, examples=${examples}`;
-          const switched = await activateCodeVersion(
-            { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
-            context,
-          );
-          await processCodeActivation(switched.id);
-          expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
-            state: "active",
-          });
-          const invoke = async (method: "GET" | "POST", groupIds: string[], home = false) => {
-            await until("template event runs finish before interactive admission", async () => {
-              const [row] = await sql<
-                { count: number }[]
-              >`SELECT count(*)::int AS count FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`;
-              return row?.count === 0;
-            });
-            return requestCodeRoute({
-              codeId: installed.codeId,
-              versionId: saved.submission.version.id,
-              entrypoint: home ? "route:GET:/" : `route:${method}:/invoices/:record`,
-              signal: AbortSignal.timeout(30_000),
-              request: {
-                codeId: installed.codeId,
-                method,
-                path: home ? "/" : "/invoices/1",
-                query: "",
-                params: { record: "1" },
-                contentType: "application/x-www-form-urlencoded",
-                body: "",
-                user: { id: user.id, username: user.uid, kind: "user", name: "Template manager", groupNames: [], groupIds },
+            ).length === 0,
+        );
+        const after = await scenario.read(scenario.recordId);
+        expect(after).toMatchObject({
+          net_total: 21732,
+          vat_total: 4055,
+          gross_total: 25787,
+          revision: z.number().parse(before.revision) + 2,
+        });
+        expect(await scenario.deliver()).toBe(0);
+        expect(
+          await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND trigger='event' AND state IN ('queued','running')`,
+        ).toHaveLength(0);
+        expect((await scenario.history(scenario.recordId)).entries.at(-1)).toMatchObject({
+          by: { id: `service_account:${code.serviceAccountId}`, kind: "code" },
+        });
+        phase = "manual pause preserves page reads";
+        expect(await setCodePaused(codeId, true, context)).toEqual({ state: "paused" });
+        await scenario.update(scenario.recordId, z.number().parse(after.revision), { order_ref: "paused" });
+        await publishChanges();
+        await appEventBroker.work();
+        expect(await page()).toMatchObject({ kind: "json", status: 200 });
+        expect(await sql`SELECT id FROM code.runs WHERE code_id=${codeId} AND trigger='event'`).toHaveLength(2);
+        phase = "grant revocation";
+        const revokedSnapshot = await scenario.read(scenario.recordId);
+        const revokedHistory = await scenario.history(scenario.recordId);
+        await scenario.revoke(grantId);
+        await expect(page()).rejects.toMatchObject({ code: "code_request_failed", status: 503 });
+        // Resume checks the event place afresh and cannot recreate the revoked share.
+        await expect(setCodePaused(codeId, false, context)).rejects.toThrow();
+        expect(await scenario.read(scenario.recordId)).toEqual(revokedSnapshot);
+        expect(await scenario.history(scenario.recordId)).toEqual(revokedHistory);
+        phase = "prepare invoice PDF and XML through Code";
+        const invoiceGrant = await scenario.grant(code.serviceAccountId);
+        await activate(grids.invoiceProject);
+        const prepared = await page("POST");
+        expect(prepared).toMatchObject({ kind: "json", status: 200 });
+        const draft = await scenario.read(scenario.recordId);
+        expect(draft).toMatchObject({ state: "draft", vat_total: 4055, gross_total: 25787 });
+        expect(draft.pdf).toMatch(/^file:[a-f0-9]{64}:invoice\.pdf$/);
+        expect(draft.einvoice).toMatch(/^file:[a-f0-9]{64}:invoice\.xml$/);
+        const storedPdf = await scenario.file(scenario.recordId, "pdf");
+        expect(storedPdf.type).toBe("application/pdf");
+        expect(storedPdf.text.startsWith("%PDF-")).toBe(true);
+        const storedXml = await scenario.file(scenario.recordId, "einvoice");
+        expect(storedXml.type).toBe("application/xml");
+        expect(storedXml.text).toContain("CrossIndustryInvoice");
+        expect(storedXml.text).toContain(await scenario.nextNumber());
+        phase = "revoked invoice preparation cannot write";
+        const refusalHistory = await scenario.history(scenario.recordId);
+        await scenario.revoke(invoiceGrant);
+        expect(await page("POST")).toMatchObject({ kind: "json", status: 403, body: JSON.stringify({ code: "not_found" }) });
+        expect(await scenario.read(scenario.recordId)).toEqual(draft);
+        expect(await scenario.history(scenario.recordId)).toEqual(refusalHistory);
+        phase = "asking finalisation is refused without writes";
+        const historyBefore = await scenario.history(scenario.recordId);
+        const versionsBefore = await sql`SELECT id FROM code.versions WHERE code_id=${codeId}`;
+        const activeBefore = await findCode(codeId);
+        await expect(
+          codeAuthoringServices.submit(
+            {
+              codeId,
+              entry: "code.ts",
+              baseVersionId,
+              files: {
+                "code.ts": `import { app, owner } from "@sdk"; app.post("/invoices/:record", async c => c.json(await owner.v2.record.finalize({ table: "invoice", record: c.req.param("record"), revision: 0, idempotencyKey: "forbidden" }))); export default app;`,
               },
+            },
+            context,
+          ),
+        ).rejects.toMatchObject({ code: "code_unattended_forbidden" });
+        expect(await sql`SELECT id FROM code.versions WHERE code_id=${codeId}`).toEqual(versionsBefore);
+        expect(await findCode(codeId)).toEqual(activeBefore);
+        expect(await scenario.read(scenario.recordId)).toEqual(draft);
+        expect(await scenario.history(scenario.recordId)).toEqual(historyBefore);
+        phase = "person finalises with number_changed protection";
+        const number = await scenario.nextNumber();
+        expect(await scenario.finalize(scenario.recordId, z.number().parse(draft.revision), "RE-STALE")).toMatchObject({
+          code: "NUMBER_CHANGED",
+          record: null,
+        });
+        expect(await scenario.read(scenario.recordId)).toEqual(draft);
+        expect(await scenario.history(scenario.recordId)).toEqual(historyBefore);
+        expect(await scenario.nextNumber()).toBe(number);
+        expect(await scenario.finalize(scenario.recordId, z.number().parse(draft.revision), number)).toMatchObject({
+          code: "OK",
+          record: { state: "final", number, pdf: draft.pdf, einvoice: draft.einvoice },
+        });
+        for (const examples of [false, true]) {
+          phase = `invoice template Code, examples=${examples}`;
+          const template = await grids.createTemplateScenario(user.id, examples);
+          try {
+            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
+            await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
+            const signed = await signSessionToken({
+              userId: user.id,
+              sid: sessionId,
+              authEpoch: 0,
+              issuedAt: new Date(),
+              expiresAt: sessionExpiry,
+              signer: sessionSigner,
             });
-          };
-          expect(await invoke("POST", [])).toMatchObject({ kind: "json", status: 403 });
-          await template.update({ ust: 0, brutto: 0 });
-          const invoicePage = await invoke("GET", ["invoice-preparers"]);
-          expect(invoicePage).toMatchObject({ kind: "html", status: 200 });
-          if (invoicePage.kind === "html") {
-            expect(invoicePage.body).toContain(examples ? "Beträge vorbereiten" : "Prepare amounts");
-            expect(invoicePage.body).toContain(examples ? "119,00" : "119.00");
-          }
-          if (process.env.CODE_TEMPLATE_ARTIFACTS && invoicePage.kind === "html")
-            await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoice.html"), invoicePage.body);
-          const invoiceList = await invoke("GET", ["invoice-preparers"], true);
-          expect(invoiceList).toMatchObject({ kind: "html", status: 200 });
-          if (invoiceList.kind === "html") expect(invoiceList.body).toContain(examples ? "Rechnungen vorbereiten" : "Prepare invoices");
-          if (process.env.CODE_TEMPLATE_ARTIFACTS && invoiceList.kind === "html")
-            await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoices.html"), invoiceList.body);
-          expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
-          expect(await template.read()).toMatchObject({ ust: 1900, brutto: 11900, state: "draft" });
-          await template.deliver();
-          await template.update({ ust: 0, brutto: 0 });
-          await template.deliver();
-          await until("shipped template VAT event", async () => (await template.read()).ust === 1900);
-          await template.deliver();
-          const preparedTemplate = await template.read();
-          expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
-          expect(await template.read()).toEqual(preparedTemplate);
-          // A saved draft may have incomplete line items; preparing it must be a quiet no-op.
-          const completeLines = preparedTemplate.positionen;
-          await template.update({ positionen: null });
-          const incompleteTemplate = await template.read();
-          const incompletePage = await invoke("GET", ["invoice-preparers"]);
-          expect(incompletePage).toMatchObject({ kind: "html", status: 200 });
-          if (incompletePage.kind === "html") {
-            expect(incompletePage.body).toContain(examples ? "Vervollständige die Rechnungsangaben" : "Complete the invoice details");
-            expect(incompletePage.body).toMatch(/<button[^>]*disabled/);
+            expect(await template.install("session_token=" + signed.token)).toBe(true);
+            const installed = await installCodeOwnerProject(input, context);
+            expect(await installCodeOwnerProject(input, context)).toEqual(installed);
+            expect(template.source.files["README.md"]).toContain(examples ? "Bereitet Rechnungen" : "Prepares invoices");
+            const installedCode = await findCode(installed.codeId);
+            expect(installedCode).toMatchObject({ state: "draft", activeVersionId: null });
+            if (!installedCode?.serviceAccountId) throw new Error("Template account missing");
+            phase = `invoice template export/import, examples=${examples}`;
+            const imported = await template.roundTrip();
+            expect(imported.source).toEqual(template.source);
+            const rebound = await installCodeOwnerProject({ ...input, owner: { ...input.owner, id: imported.baseId } }, context);
+            expect(rebound.codeId).not.toBe(installed.codeId);
+            expect(await findCode(rebound.codeId)).toMatchObject({
+              owner: { kind: "resource", ref: { id: imported.baseId } },
+              state: "draft",
+              activeVersionId: null,
+            });
+            // A person explicitly chooses the page's audience; the shipped source defaults to deny.
+            phase = `invoice template configured-audience submission, examples=${examples}`;
+            const files = {
+              ...template.source.files,
+              "code.ts": template.source.files["code.ts"]!.replace(
+                "const allowedGroupIds: string[] = [];",
+                'const allowedGroupIds: string[] = ["invoice-preparers"];',
+              ),
+            };
             if (process.env.CODE_TEMPLATE_ARTIFACTS)
-              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoice-incomplete.html"), incompletePage.body);
-          }
-          expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
-          expect(await template.read()).toEqual(incompleteTemplate);
-          await template.update({ positionen: completeLines });
-          const restoredTemplate = await template.read();
-          if (process.env.CODE_TEMPLATE_ARTIFACTS) {
-            const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
-            pageApp.get("/page", async (c) => {
-              c.set("actor", { kind: "user", user });
-              c.set("user", user);
-              c.set("accessSubject", { type: "user", userId: user.id });
-              c.set("credentialKind", "session");
-              c.set("runtime", { apps: [] });
-              return c.json(
-                await loadCodePage(c, {
-                  owner: { ref: input.owner, title: "Rechnungen" },
-                  href: `/app/grids/v2/${template.baseId}/-/automationen`,
-                  canManageOwner: true,
-                  ui: "v2",
-                }),
+              await Bun.write(
+                join(process.env.CODE_TEMPLATE_ARTIFACTS, `configured-source-${examples ? "de" : "en"}.json`),
+                JSON.stringify(files),
               );
+            const saved = await codeAuthoringServices.submit(
+              { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
+              context,
+            );
+            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            const refused = await activateCodeVersion(
+              { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+              context,
+            );
+            await processCodeActivation(refused.id);
+            expect(await readCodeActivation({ codeId: installed.codeId, activationId: refused.id }, context)).toMatchObject({
+              state: "failed",
+              failure: { code: "FORBIDDEN" },
             });
-            const response = await pageApp.request("http://grids.test/page", {
-              headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": examples ? "de" : "en" },
+            const grant = await template.grant(installedCode.serviceAccountId);
+            phase = `invoice template activation and execution, examples=${examples}`;
+            const switched = await activateCodeVersion(
+              { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+              context,
+            );
+            await processCodeActivation(switched.id);
+            expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
+              state: "active",
             });
-            const model = await response.text();
-            expect(JSON.parse(model)).toMatchObject({
-              state: {
-                kind: "ready",
-                code: { state: "active" },
-                pages: { pages: [{ title: examples ? "Rechnungen vorbereiten" : "Prepare invoices" }] },
-                words: {
-                  current: {
-                    description: {
-                      state: "visible",
-                      modelLabel: examples ? "aus README.md · nicht von Cloud geprüft" : "from README.md · not checked by Cloud",
+            const invoke = async (method: "GET" | "POST", groupIds: string[], home = false) => {
+              await until("template event runs finish before interactive admission", async () => {
+                const [row] = await sql<
+                  { count: number }[]
+                >`SELECT count(*)::int AS count FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`;
+                return row?.count === 0;
+              });
+              return requestCodeRoute({
+                codeId: installed.codeId,
+                versionId: saved.submission.version.id,
+                entrypoint: home ? "route:GET:/" : `route:${method}:/invoices/:record`,
+                signal: AbortSignal.timeout(30_000),
+                request: {
+                  codeId: installed.codeId,
+                  method,
+                  path: home ? "/" : "/invoices/1",
+                  query: "",
+                  params: { record: "1" },
+                  contentType: "application/x-www-form-urlencoded",
+                  body: "",
+                  user: { id: user.id, username: user.uid, kind: "user", name: "Template manager", groupNames: [], groupIds },
+                },
+              });
+            };
+            expect(await invoke("POST", [])).toMatchObject({ kind: "json", status: 403 });
+            await template.update({ ust: 0, brutto: 0 });
+            const invoicePage = await invoke("GET", ["invoice-preparers"]);
+            expect(invoicePage).toMatchObject({ kind: "html", status: 200 });
+            if (invoicePage.kind === "html") {
+              expect(invoicePage.body).toContain(examples ? "Beträge vorbereiten" : "Prepare amounts");
+              expect(invoicePage.body).toContain(examples ? "119,00" : "119.00");
+            }
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && invoicePage.kind === "html")
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoice.html"), invoicePage.body);
+            const invoiceList = await invoke("GET", ["invoice-preparers"], true);
+            expect(invoiceList).toMatchObject({ kind: "html", status: 200 });
+            if (invoiceList.kind === "html") expect(invoiceList.body).toContain(examples ? "Rechnungen vorbereiten" : "Prepare invoices");
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && invoiceList.kind === "html")
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoices.html"), invoiceList.body);
+            expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
+            expect(await template.read()).toMatchObject({ ust: 1900, brutto: 11900, state: "draft" });
+            await template.deliver();
+            await template.update({ ust: 0, brutto: 0 });
+            await template.deliver();
+            await until("shipped template VAT event", async () => (await template.read()).ust === 1900);
+            await template.deliver();
+            const preparedTemplate = await template.read();
+            expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
+            expect(await template.read()).toEqual(preparedTemplate);
+            // A saved draft may have incomplete line items; preparing it must be a quiet no-op.
+            const completeLines = preparedTemplate.positionen;
+            await template.update({ positionen: null });
+            const incompleteTemplate = await template.read();
+            const incompletePage = await invoke("GET", ["invoice-preparers"]);
+            expect(incompletePage).toMatchObject({ kind: "html", status: 200 });
+            if (incompletePage.kind === "html") {
+              expect(incompletePage.body).toContain(examples ? "Vervollständige die Rechnungsangaben" : "Complete the invoice details");
+              expect(incompletePage.body).toMatch(/<button[^>]*disabled/);
+              if (process.env.CODE_TEMPLATE_ARTIFACTS)
+                await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "invoice-incomplete.html"), incompletePage.body);
+            }
+            expect(await invoke("POST", ["invoice-preparers"])).toMatchObject({ kind: "redirect" });
+            expect(await template.read()).toEqual(incompleteTemplate);
+            await template.update({ positionen: completeLines });
+            const restoredTemplate = await template.read();
+            if (process.env.CODE_TEMPLATE_ARTIFACTS) {
+              const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
+              pageApp.get("/page", async (c) => {
+                c.set("actor", { kind: "user", user });
+                c.set("user", user);
+                c.set("accessSubject", { type: "user", userId: user.id });
+                c.set("credentialKind", "session");
+                c.set("runtime", { apps: [] });
+                return c.json(
+                  await loadCodePage(c, {
+                    owner: { ref: input.owner, title: "Rechnungen" },
+                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    canManageOwner: true,
+                    ui: "v2",
+                  }),
+                );
+              });
+              const response = await pageApp.request("http://grids.test/page", {
+                headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": examples ? "de" : "en" },
+              });
+              const model = await response.text();
+              expect(JSON.parse(model)).toMatchObject({
+                state: {
+                  kind: "ready",
+                  code: { state: "active" },
+                  pages: { pages: [{ title: examples ? "Rechnungen vorbereiten" : "Prepare invoices" }] },
+                  words: {
+                    current: {
+                      description: {
+                        state: "visible",
+                        modelLabel: examples ? "aus README.md · nicht von Cloud geprüft" : "from README.md · not checked by Cloud",
+                      },
                     },
                   },
                 },
-              },
-            });
-            expect(model).toContain(examples ? "USt berechnen" : "Calculate VAT");
-            if (examples) expect(model).toContain("Datensatz gespeichert");
-            await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "code-page.json"), model);
+              });
+              expect(model).toContain(examples ? "USt berechnen" : "Calculate VAT");
+              if (examples) expect(model).toContain("Datensatz gespeichert");
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "code-page.json"), model);
+            }
+            await template.revoke(grant);
+            expect([403, 404]).toContain((await invoke("POST", ["invoice-preparers"])).status);
+            expect(await template.read()).toEqual(restoredTemplate);
+            await expect(installCodeOwnerProject(input, context)).rejects.toMatchObject({ code: "CONFLICT" });
+            console.info(
+              `Invoice template Code examples=${examples}: checked install, idempotent receipt, real workerd GET/POST, explicit audience and grant, no save loop, revocation, real event, source export/import and owner rebinding, edited-source protection`,
+            );
+          } finally {
+            await template.cleanup();
           }
-          await template.revoke(grant);
-          expect([403, 404]).toContain((await invoke("POST", ["invoice-preparers"])).status);
-          expect(await template.read()).toEqual(restoredTemplate);
-          await expect(installCodeOwnerProject(input, context)).rejects.toMatchObject({ code: "CONFLICT" });
-          console.info(
-            `Invoice template Code examples=${examples}: checked install, idempotent receipt, real workerd GET/POST, explicit audience and grant, no save loop, revocation, real event, source export/import and owner rebinding, edited-source protection`,
-          );
-        } finally {
-          await template.cleanup();
+        }
+      }
+      if (templateKind === "receipts") {
+        for (const examples of [false, true]) {
+          phase = `receipt template examples=${examples}`;
+          const template = await grids.createTemplateScenario(user.id, examples, "belege");
+          try {
+            const input = { ...template.source, owner: { type: "grids.v2_base", id: template.baseId }, title: template.name };
+            const signed = await signSessionToken({
+              userId: user.id,
+              sid: sessionId,
+              authEpoch: 0,
+              issuedAt: new Date(),
+              expiresAt: sessionExpiry,
+              signer: sessionSigner,
+            });
+            await publishProvider(grids.meta, grids.provider, `http://${gateway}:${gridsServer.port}`);
+            await publishProvider(MetaSchema.parse(coreApp.meta), coreProvider, process.env.CLOUD_CORE_INTERNAL_ORIGIN!);
+            expect(await template.install("session_token=" + signed.token)).toBe(true);
+            const installed = await installCodeOwnerProject(input, context);
+            expect(await installCodeOwnerProject(input, context)).toEqual(installed);
+            const code = await findCode(installed.codeId);
+            expect(code).toMatchObject({ state: "draft", activeVersionId: null });
+            if (!code?.serviceAccountId) throw new Error("Missing receipt Code account");
+            expect(template.source.files["code.ts"]).toContain("const allowedGroupIds: string[] = [];");
+            const imported = await template.roundTrip();
+            expect(imported.source).toEqual(template.source);
+            const rebound = await installCodeOwnerProject({ ...input, owner: { ...input.owner, id: imported.baseId } }, context);
+            expect(rebound.codeId).not.toBe(installed.codeId);
+            expect(await findCode(rebound.codeId)).toMatchObject({
+              owner: { kind: "resource", ref: { id: imported.baseId } },
+              activeVersionId: null,
+            });
+            const files = {
+              ...template.source.files,
+              "code.ts": template.source.files["code.ts"]!.replace(
+                "const allowedGroupIds: string[] = [];",
+                'const allowedGroupIds: string[] = ["bookkeepers"];',
+              ),
+            };
+            const saved = await codeAuthoringServices.submit(
+              { codeId: installed.codeId, entry: "code.ts", files, baseVersionId: installed.versionId },
+              context,
+            );
+            if (saved.submission.status === "pending") await decideCodeVersion(saved.submission.binding, { outcome: "approved" }, context);
+            const switched = await activateCodeVersion(
+              { codeId: installed.codeId, versionId: saved.submission.version.id, activationId: crypto.randomUUID() },
+              context,
+            );
+            await processCodeActivation(switched.id);
+            expect(await readCodeActivation({ codeId: installed.codeId, activationId: switched.id }, context)).toMatchObject({
+              state: "active",
+            });
+            const { manifest } = await codeRequestVersion(installed.codeId);
+            const invoke = async (method: "GET" | "POST", path: string, groupIds = ["bookkeepers"], body = "", query = "") => {
+              phase = `receipt examples=${examples}: ${method} ${path}`;
+              await until(
+                "receipt request settled",
+                async () =>
+                  (await sql`SELECT id FROM code.runs WHERE code_id=${installed.codeId} AND state IN('queued','running')`).length === 0,
+              );
+              const entry = manifest.entrypoints.find(
+                (entry) => entry.kind === "route" && entry.route && matchCodeRoute(entry.route, method, path),
+              );
+              if (!entry?.route) throw new Error("Missing receipt route");
+              return requestCodeRoute({
+                codeId: installed.codeId,
+                versionId: saved.submission.version.id,
+                entrypoint: entry.entrypoint,
+                signal: AbortSignal.timeout(30_000),
+                request: {
+                  codeId: installed.codeId,
+                  method,
+                  path,
+                  query,
+                  params: matchCodeRoute(entry.route, method, path)!,
+                  contentType: "application/x-www-form-urlencoded",
+                  body,
+                  user: { id: user.id, username: user.uid, kind: "user", name: "Example accountant", groupNames: [], groupIds },
+                },
+              });
+            };
+            expect(await invoke("GET", "/", [])).toMatchObject({ kind: "json", status: 403 });
+            await expect(invoke("GET", "/")).rejects.toMatchObject({ code: "code_request_failed" });
+            const grant = await template.grant(code.serviceAccountId);
+            const detail = "/receipts/" + template.recordId;
+            const csvPath = detail + "/export.csv";
+            const draft = await template.read();
+            const draftPage = await invoke("GET", detail);
+            expect(draftPage).toMatchObject({ kind: "html" });
+            if (draftPage.kind === "html")
+              expect(draftPage.body).toContain(examples ? "Finalisiere diesen Beleg" : "Finalize this receipt");
+            expect(await invoke("POST", csvPath)).toMatchObject({ kind: "html" });
+            expect(await template.read()).toEqual(draft);
+            await template.finalize();
+            const finalized = await template.read();
+            expect(finalized.state).toBe("final");
+            const list = await invoke("GET", "/");
+            const ready = await invoke("GET", detail);
+            expect(list).toMatchObject({ kind: "html" });
+            expect(ready).toMatchObject({ kind: "html" });
+            if (ready.kind === "html") {
+              expect(ready.body).toContain(examples ? "Buchung vorbereiten" : "Prepare posting");
+              expect(ready.body).toContain(examples ? "70,20" : "119.00");
+              expect(ready.body).toContain('name="a0"');
+              expect(ready.body).not.toContain('name="a0" inputmode="numeric" pattern="[0-9]{1,9}" maxlength="9" required value="4400"');
+            }
+            const fields = {
+              revision: String(finalized.revision),
+              consultant: "1001",
+              client: "1",
+              fiscal: "2026-01-01",
+              length: "4",
+              document: examples ? "EXAMPLE-001" : "CREDIT-001",
+              text: examples ? "Beispielbeleg" : "Example credit",
+              a0: "4400",
+              c0: "70000",
+              k0: "0009",
+              ...(examples ? { a1: "4300", c1: "70000", k1: "0008" } : {}),
+            };
+            const submit = (change = {}) =>
+              invoke("POST", csvPath, ["bookkeepers"], new URLSearchParams({ ...fields, ...change }).toString());
+            const invalid = await submit({ a0: "0" });
+            expect(invalid).toMatchObject({ kind: "html" });
+            if (invalid.kind === "html") {
+              expect(invalid.body).toContain('role="alert"');
+              expect(invalid.body).toContain('value="1001"');
+              expect(invalid.body).toContain(examples ? "Prüfe die Kontierung" : "Check the accounting details");
+            }
+            for (const invalidFields of [
+              { fiscal: "2027-01-01" },
+              { document: "bad;number" },
+              { k0: "9" },
+              { a0: "123456" },
+              { consultant: "1000" },
+              { revision: "-1" },
+            ])
+              expect(await submit(invalidFields)).toMatchObject({ kind: "html" });
+            expect(await invoke("POST", csvPath, [], new URLSearchParams(fields).toString())).toMatchObject({ kind: "json", status: 403 });
+            const download = await submit();
+            expect(download).toMatchObject({ kind: "file", status: 200, name: "receipt-" + template.recordId + ".csv" });
+            if (download.kind !== "file") throw new Error("No receipt file");
+            const file = download.file;
+            const bytes = file
+              ? await new Response(
+                  codeFileBody({
+                    file,
+                    signal: AbortSignal.timeout(30_000),
+                    authorize: async () => {
+                      expect(
+                        await checkCodeRouteReads({
+                          reads: await readCodeRequestReads(file.runId),
+                          route: { public: false },
+                          visitor: context.authority,
+                          locale: context.locale ?? "en",
+                          signal: context.signal ?? AbortSignal.timeout(30_000),
+                        }),
+                      ).toBe("deliver");
+                    },
+                    settled: () => awaitCodeFileSettlement(file.runId, AbortSignal.timeout(30_000)),
+                    finish: (status, code) => finishCodeRequest(file.runId, status, code),
+                  }),
+                ).text()
+              : Buffer.from(download.body, "base64").toString("utf8");
+            expect(bytes).toContain('"EXTF";700;21;"Buchungsstapel";13;');
+            const csvLines = bytes.trimEnd().split("\r\n");
+            expect(csvLines).toHaveLength(examples ? 4 : 3);
+            expect(csvLines[2]!.split(";").slice(0, 9)).toEqual([
+              examples ? "59,50" : "119,00",
+              examples ? '"S"' : '"H"',
+              '"EUR"',
+              "",
+              "",
+              "",
+              "4400",
+              "70000",
+              '"0009"',
+            ]);
+            if (examples) expect(csvLines[3]).toContain('10,70;"S";"EUR";;;;4300;70000;"0008"');
+            expect(await template.read()).toEqual(finalized);
+            expect(await invoke("GET", "/", ["bookkeepers"], "", "?offset=-1")).toMatchObject({ kind: "json", status: 400 });
+            if (process.env.CODE_TEMPLATE_ARTIFACTS && examples) {
+              for (const [name, result] of [
+                ["receipts", list],
+                ["receipt", ready],
+                ["receipt-draft", draftPage],
+                ["receipt-invalid", invalid],
+              ] as const)
+                if (result.kind === "html") await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, name + ".html"), result.body);
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "receipt.csv"), bytes);
+              const pageApp = new Hono<AuthContext & { Variables: { runtime: { apps: [] } } }>();
+              pageApp.get("/page", async (c) => {
+                c.set("actor", { kind: "user", user });
+                c.set("user", user);
+                c.set("accessSubject", { type: "user", userId: user.id });
+                c.set("credentialKind", "session");
+                c.set("runtime", { apps: [] });
+                return c.json(
+                  await loadCodePage(c, {
+                    owner: { ref: input.owner, title: "Belege" },
+                    href: `/app/grids/v2/${template.baseId}/-/automationen`,
+                    canManageOwner: true,
+                    ui: "v2",
+                  }),
+                );
+              });
+              const model = await (
+                await pageApp.request("http://grids.test/page", {
+                  headers: { cookie: "session_token=" + signed.token, "x-cloud-locale": "de" },
+                })
+              ).text();
+              expect(JSON.parse(model)).toMatchObject({ state: { kind: "ready", pages: { pages: [{ title: "Belege exportieren" }] } } });
+              await Bun.write(join(process.env.CODE_TEMPLATE_ARTIFACTS, "receipts-code-page.json"), model);
+            }
+            await template.revoke(grant);
+            await expect(submit()).rejects.toMatchObject({ code: "code_request_failed" });
+            expect(await template.read()).toEqual(finalized);
+          } finally {
+            await template.cleanup();
+          }
         }
       }
       await docker("stop", "--time", "10", container);
@@ -746,5 +981,5 @@ suiteFor(
       }
       if (errors.length) throw new AggregateError(errors, "Native runner cleanup failed");
     }
-  }, 240_000);
+  }
 });

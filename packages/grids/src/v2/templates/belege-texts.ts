@@ -71,6 +71,7 @@ export function receiptSummary(locale: string): TemplateSummary {
   const t = receiptTexts(locale);
   return {
     id: "belege",
+    code: true,
     title: t.title,
     tables: [t.receipts],
     views: [

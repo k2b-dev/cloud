@@ -153,6 +153,7 @@ export const openV2 = async (
   const context: BrowserContext = await current.browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
+    locale: "de-DE",
     isMobile: view.touch,
     hasTouch: view.touch,
     reducedMotion: "reduce",

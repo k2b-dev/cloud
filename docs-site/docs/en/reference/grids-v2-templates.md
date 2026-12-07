@@ -113,7 +113,26 @@ as pictures; PDFs show a file icon. The base has an emerald paperclip sign.
 Optional examples contain three draft receipts with
 fixed December 2026 dates and one small illustrative PDF, stored in the base through
 ordinary file writes. The PDF is marked as an example and is not a real receipt.
-The template installs no camera or AI capture page, DATEV export, Code or automation.
+The template also installs inactive Code for a receipt list and DATEV export.
+The pages and run titles follow the installation language (German or English).
+The manager configures the page audience, grants the Code account **Read** access
+to the base, approves the version and activates it. No rights or approval are
+granted by installing the template.
+
+A person finalizes the receipt in Grids before exporting it. The export asks for
+the consultant and client numbers, fiscal-year start, account length and document
+number, plus an account, counteraccount and optional four-digit tax key for each
+VAT line. It never guesses accounting mappings. Each nonzero VAT line becomes a
+gross-amount posting; negative amounts use the credit direction. The receipt date
+is the posting period. The file uses DATEV 700/13 in EUR with batch finalization
+off. It contains no receipt attachments. Check the file with your accountant
+before import; the page does not remember downloads or prevent duplicate imports.
+
+Exports support up to 50 VAT lines per receipt so the accounting form fits Code's
+8 KiB text-body limit and 128 KiB page limit. Larger receipts remain in Grids and
+show an explanation instead of a partial export. Invalid accounting input keeps
+the form values for correction; a changed receipt requires checking the form again.
+Camera and AI capture are not included. The template creates no automation.
 
 ## Contacts and deals template
 

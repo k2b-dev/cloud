@@ -53,6 +53,14 @@ A left join preserves unmatched readable source records. A relation with many ta
 
 ## Read stored document files
 
+The v2 receipt template includes an inactive DATEV export Code page. The manager
+chooses its audience, grants the Code account Read access to the base, approves
+and activates it explicitly. A person checks and finalizes each receipt in Grids;
+the page exports at most 50 VAT lines to DATEV 700/13 EUR without modifying the
+receipt. Obtain account mappings and tax keys from the person's accounting setup,
+never infer them from VAT rates. Receipt files, camera/AI capture and duplicate
+import tracking are not included. A download is not proof of an accounting import.
+
 For download links, use the downloadUrl returned by document.list/read/create verbatim; each artifacts[] entry carries its own downloadUrl. Every format (PDF, CSV, JSON, XML, renderer artifacts) uses the same links. They require the user's current Cloud session and are not a public share. Studio/code tools needing file bytes use document.content.read plus cloud.capabilities.streams.read; do not fetch invented paths.
 
 Use `grids.document.read` for metadata and available artifact keys. When the task needs actual PDF, XML or CSV bytes, use `grids.document.content.read` with the document ID and optional artifactKey; omission selects the primary artifact. In code mode, obtain the stream via cloud.capabilities.run in the current run and pass it to cloud.capabilities.streams.read to receive a File. Read XML/CSV as text or use an available PDF processor. A binary download alone does not extract PDF text or prove that you inspected its contents. Prefer GQL for structured data analysis. This is a read, not document issuance, a public share or sending a file. Respect the 50 MiB code-mode payload budget and 250 MiB total transfer budget; larger stored artifacts require a supported HTTP/CLI transfer. Streams expire, require current permissions and cannot be reused across turns or in mandate-backed background tasks. Never invent stream references or export capabilities.
