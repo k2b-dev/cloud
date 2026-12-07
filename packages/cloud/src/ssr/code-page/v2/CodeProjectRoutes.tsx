@@ -12,11 +12,25 @@ export const codeRoutes = (state: CodePageReady): CodePageAutomation[] =>
     .filter((automation) => automation.kind === "route" && automation.route && !automation.isNew)
     .sort((a, b) => Number(b.pageLink?.isRoot ?? false) - Number(a.pageLink?.isRoot ?? false));
 
+/** Checked hints describe conditions, not current group membership or a grant. Older versions stay cautious. */
+export const routeAccessText = (automation: CodePageAutomation, text: CodeProjectText) => {
+  const v = text.v();
+  const route = automation.route!;
+  if (route.public) return v.forPublic;
+  return route.accessHint === "code-readers"
+    ? v.forCodeReaders
+    : route.accessHint === "code"
+      ? v.forCode
+      : route.accessHint === "readers"
+        ? v.forReaders
+        : v.forMembers;
+};
+
 /** Who a page or route is for, in the words of the v1 page. */
 const forWho = (automation: CodePageAutomation, text: CodeProjectText) => {
   const v = text.v();
   const route = automation.route!;
-  if (route.public) return v.forPublic;
+  if (route.public || route.accessHint) return routeAccessText(automation, text);
   if (!["GET", "ALL"].includes(route.method)) return v.forInput;
   if (route.page === false) return v.forData;
   return v.forMembers;
@@ -90,7 +104,7 @@ const GROUPS = [
 /** Who may call a route: everyone without sign-in is marked, because anyone on the internet reaches it. */
 function RouteAccess(props: { automation: CodePageAutomation; text: CodeProjectText }) {
   return (
-    <Show when={props.automation.route!.public} fallback={props.text.v().forMembers}>
+    <Show when={props.automation.route!.public} fallback={routeAccessText(props.automation, props.text)}>
       <span class="cp-pub" data-public>
         <i class="ti ti-world" aria-hidden="true" />
         {props.text.v().forPublic}

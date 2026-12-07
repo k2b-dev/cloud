@@ -50,6 +50,28 @@ const groups = (markup: string) =>
 const lead = (markup: string) => words(markup.match(/<p class="cp-routes-lead"[^>]*>(.*?)<\/p>/)![1]!);
 
 describe("Routes tab", () => {
+  test("checked audiences name Code and reader conditions without promising admission to all members", () => {
+    for (const locale of ["de", "en"]) {
+      const state = routes({}, locale).state as CodePageReady;
+      for (const [accessHint, label] of [
+        ["code", locale === "de" ? "Zielgruppe im Code" : "audience defined in Code"],
+        ["readers", locale === "de" ? "angemeldet, mit Leserecht" : "signed in, with Read access"],
+        ["code-readers", locale === "de" ? "Code-Zielgruppe mit Leserecht" : "Code audience with Read access"],
+      ] as const) {
+        const automations = state.automations!.map((item) =>
+          item.route && !item.route.public ? { ...item, route: { ...item.route, accessHint } } : item,
+        );
+        const markup = html(routes({ automations }, locale), locale);
+        const memberRows = groups(markup)
+          .flatMap((group) => group.rows)
+          .filter((row) => row.entrypoint !== "route:POST:/zahlung");
+        expect(memberRows.every((row) => row.cells[2] === label)).toBe(true);
+        const overview = html({ ...routes({ automations }, locale), tab: "overview" }, locale);
+        expect(words(overview)).toContain(label);
+        expect(words(overview)).not.toContain(locale === "de" ? "alle Angemeldeten" : "everyone signed in");
+      }
+    }
+  });
   test("groups the routes as v4: pages and downloads, forms and API, webhooks, each with its number and hint", () => {
     const markup = html(routes());
     expect(groups(markup).map((group) => group.head)).toEqual([
@@ -65,14 +87,19 @@ describe("Routes tab", () => {
     // Columns: method and path, what, access, calls, failures, deed. The phone line under the path repeats the access.
     const [pages, input, hooks] = groups(markup);
     expect(pages!.rows[0]!.cells).toEqual([
-      "GET /rechnung alle Angemeldeten, ohne Gäste",
+      "GET /rechnung Anmeldung erforderlich; Code kann einschränken",
       "Rechnung ausstellen",
-      "alle Angemeldeten, ohne Gäste",
+      "Anmeldung erforderlich; Code kann einschränken",
       "38",
       "–",
       "Öffnen",
     ]);
-    expect(input!.rows[0]!.cells.slice(1, 5)).toEqual(["„Ausstellen“ auf der Seite", "alle Angemeldeten, ohne Gäste", "11", "–"]);
+    expect(input!.rows[0]!.cells.slice(1, 5)).toEqual([
+      "„Ausstellen“ auf der Seite",
+      "Anmeldung erforderlich; Code kann einschränken",
+      "11",
+      "–",
+    ]);
     expect(hooks!.rows[0]!.cells.slice(1, 5)).toEqual(["Zahlungseingang von der Bank", "alle, ohne Anmeldung", "17", "2"]);
     expect(hooks!.rows[0]!.html).toMatch(/<td class="cp-routes-end cp-routes-hp cp-routes-num" data-bad[^>]*>2<\/td>/);
     expect(words(markup.match(/<thead>(.*?)<\/thead>/)![1]!)).toBe("Methode und Pfad Was Zugriff Aufrufe Fehler Weitere");

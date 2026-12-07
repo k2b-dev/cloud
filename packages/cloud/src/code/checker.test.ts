@@ -134,6 +134,11 @@ test.each([
     { entrypoint: "route:POST:/invoices/:record", title: locale === "de" ? "Rechnung vorbereiten" : "Prepare invoice" },
   ]);
   expect(result.permissions.map((permission) => permission.operation)).toContain("grids.v2.record.update");
+  expect(result.manifest.entrypoints.filter((entry) => entry.route).map((entry) => entry.route!.accessHint)).toEqual([
+    "code-readers",
+    "code-readers",
+    "code-readers",
+  ]);
   expect(result.permissions.some((permission) => permission.operation === "grids.v2.record.finalize")).toBe(false);
 });
 const schedule = (body: string) =>
@@ -166,6 +171,12 @@ test.each(["en", "de"])("the shipped inventory template checks with separate pag
   expect([...new Set(result.permissions.map((permission) => permission.operation))].sort()).toEqual(
     ["grids.v2.record.create", "grids.v2.record.read", "grids.v2.record.update", "grids.v2.records.list"].sort(),
   );
+  expect(result.manifest.entrypoints.map((entry) => entry.route?.accessHint)).toEqual([
+    "code-readers",
+    "code",
+    "code-readers",
+    "code-readers",
+  ]);
 });
 
 const textFileSdk = () =>
