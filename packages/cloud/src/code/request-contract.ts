@@ -24,6 +24,9 @@ export const CodeRouteRequestSchema = z
       .strict()
       .nullable(),
     codeId: z.string(),
+    // Optional for queued requests created before visitor metadata was carried.
+    locale: z.string().optional(),
+    timeZone: z.string().optional(),
   })
   .strict();
 export type CodeRouteRequest = z.infer<typeof CodeRouteRequestSchema>;

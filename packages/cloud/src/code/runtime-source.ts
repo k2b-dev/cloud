@@ -382,6 +382,7 @@ const __codeSdk = Object.freeze({
       const status = (value) => { if (!Number.isInteger(value) || value < 200 || value > 599) throw new CodeError("code_invalid_response"); return value; };
       const variables = new Map();
       const c = {
+        locale: input.locale ?? "en", timeZone: input.timeZone ?? "UTC",
         set: (key, value) => { variables.set(key, value); },
         get: key => variables.get(key),
         user: registered.route.public || !input.user ? null : {

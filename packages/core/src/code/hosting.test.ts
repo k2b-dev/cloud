@@ -143,6 +143,52 @@ test("signed-in pages receive only the visitor projection; unsigned requests nev
   expect(JSON.stringify(signed.calls)).not.toContain("fixture-session");
   expect(response.headers.get("cache-control")).toContain("no-store");
 });
+test("Core carries resolved visitor locale and zone into the SDK without forwarding cookies", async () => {
+  for (const isPublic of [false, true]) {
+    const sdk = await import(
+      `data:text/javascript;base64,${Buffer.from(generateCodeSdk([], { mode: "personal" }).runtime + `\n// locale ${isPublic}`).toString("base64")}`
+    );
+    sdk.app.all(
+      "/",
+      (c: CodeContext) =>
+        c.json({
+          locale: c.locale,
+          timeZone: c.timeZone,
+          visitor: c.user?.id ?? null,
+          cookie: c.req.raw.headers.get("cookie"),
+          authorization: c.req.raw.headers.get("authorization"),
+        }),
+      { public: isPublic },
+    );
+    const page = hosting(isPublic, true, async (input) =>
+      CodeRouteResponseSchema.parse(await sdk.__codeSdk.run(input.entrypoint, input.request)),
+    );
+    const router = new Hono<AuthContext & { Variables: { settings: { app: { locale: string; timezone: string } } } }>();
+    router.use("*", async (c, next) => {
+      c.set("settings", { app: { locale: "en-GB", timezone: "Pacific/Auckland" } });
+      return next();
+    });
+    router.route("/", page.router);
+    for (const [headers, expected] of [
+      [
+        { Cookie: "cloud.locale=de-CH; cloud.timezone=Europe/Berlin; session_token=private" },
+        { locale: "de-CH", timeZone: "Europe/Berlin" },
+      ],
+      [
+        { "X-Cloud-Locale": "en-US", Cookie: "cloud.locale=de; cloud.timezone=Invalid/Zone" },
+        { locale: "en-US", timeZone: "Pacific/Auckland" },
+      ],
+      [{}, { locale: "en-GB", timeZone: "Pacific/Auckland" }],
+    ] as const) {
+      const response = await router.request(`/code/${codeId}/`, { headers, method: isPublic ? "POST" : "GET" });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ...expected, visitor: isPublic ? null : id, cookie: null, authorization: null });
+      expect(page.calls.at(-1)?.request).toMatchObject(expected);
+      expect(JSON.stringify(page.calls.at(-1))).not.toContain("session_token");
+    }
+  }
+});
+
 test("a Code's root without its slash moves to the slash, so the page's relative addresses stay below the Code", async () => {
   const signed = hosting(false, true);
   for (const method of ["GET", "HEAD"]) {

@@ -18,6 +18,11 @@ The handler gets `c.user` with `id`, `username`, effective `groupIds` and `group
 (always `"user"` here) and display `name`. Check these fields before reading or returning restricted data. Public
 routes always get `null`, including for signed-in visitors.
 
+Use `c.locale` and `c.timeZone` for the visitor's resolved request language and
+IANA time zone, including local date inputs. They follow Cloud's request
+preferences and installation defaults on public and member routes. They grant
+no authority; Code receives no cookies or incoming headers.
+
 ## Conventions
 
 - One route, one page. Give every page a `<title>` and one `<h1>`; Cloud shows the title outside the frame.
